@@ -286,10 +286,10 @@ final class _Widening(
     XorI64(:final left, :final right) => _both(.xor, left, right),
     BinaryF64(:final operation, :final left, :final right) => _both(
       switch (operation) {
-        .add => .addDouble,
-        .subtract => .subtractDouble,
-        .multiply => .multiplyDouble,
-        .divide => .divideDouble,
+        .add => .addFloating,
+        .subtract => .subtractFloating,
+        .multiply => .multiplyFloating,
+        .divide => .divideFloating,
       },
       left,
       right,

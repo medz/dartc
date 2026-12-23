@@ -1,13 +1,14 @@
 part of '../allocation.dart';
 
-/// A frame record and at most one word per LIR value, for its spill or a
-/// distinct saved register, plus the storage that callees borrow. A bank that
+/// A frame record and at most one word per LIR value, or two for lanes, for its
+/// spill or a distinct saved register, plus the storage that callees borrow. A bank that
 /// saves whole vectors has a second word for each. Count even tail transfers
 /// and frameless leaves as full calls for this bound.
 int integerFrameBound(LirFunction body, RegisterFile registers) {
   final function = separateProducts(body);
   final RegisterFile(:bank, :homeWords) = registers;
-  var bytes = 8 * (function.valueLimit + bank.length - bank.toSet().length);
+  final words = function.valueLimit + lanesOf(function).length;
+  var bytes = 8 * (words + bank.length - bank.toSet().length);
   var outgoing = 8 * (homeWords ?? 0);
   void pass(List<Location> places) {
     for (final at in places) {
@@ -38,6 +39,11 @@ int integerFrameBound(LirFunction body, RegisterFile registers) {
 bool _readsDoubles(WordOp op) =>
     op is BinaryF64 ||
     op is BinaryLanes ||
+    op is JoinWords ||
+    op is ShuffleLanes ||
+    op is RootLanes ||
+    op is WidenLanes ||
+    op is NarrowLanes ||
     op is SelectLanes ||
     op is HighLanes ||
     op is SwapLanes ||
@@ -56,6 +62,7 @@ bool _producesDouble(WordOp op) =>
     op is BinaryF64 ||
     op is ConvertFloat ||
     op is LaneOp ||
+    (op is LaneWord && op.floating) ||
     (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||
     op is RoundF64 ||

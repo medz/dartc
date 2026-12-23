@@ -101,28 +101,41 @@ final class _Leaf(final MirFunction body) {
           2 + body.parameters.length;
 
   /// Whether every call gives a new object that nothing else names.
-  late final makes = switch (body.blocks) {
-    [BasicBlock(:final definitions, end: Return(:final value))] =>
-      definitions.any((d) => d.$1 == value && d.$2 is NewInstance) &&
-          definitions.every((d) => _onlyFields(d.$2, value)),
+  late final makes = switch ([
+    for (final b in body.blocks)
+      if (b.end case Return(:final value) when failureIn(b) == null) value,
+  ]) {
+    [final object] when body.blocks.length == 1 || _short =>
+      body.operations[object] is NewInstance &&
+          body.blocks.every(
+            (b) =>
+                (b.end is Return || !b.end.inputs.contains(object)) &&
+                b.definitions.every((d) => _onlyFields(d.$2, object)),
+          ),
     _ => false,
   };
 
+  /// Whether the body can stand where an object is made: it has no loop and
+  /// calls only what rarely runs.
+  late final _short =
+      !loops &&
+      body.blocks.every(
+        (b) => b.cold
+            ? b.definitions.length <= 4
+            : b.definitions.every((d) => !d.$2.effects.calls),
+      );
+
   final _users = <int, bool>{};
 
-  /// Whether the body only reads and writes the fields of parameter [index],
-  /// and is short enough to stand where an object is made: it has no loop and
-  /// calls only what rarely runs.
+  /// Whether the body is short and only reads and writes the fields of parameter
+  /// [index].
   bool uses(int index) => _users.putIfAbsent(index, () {
     final object = body.parameters[index];
-    return !loops &&
+    return _short &&
         body.blocks.every(
           (b) =>
               !b.end.inputs.contains(object) &&
-              b.definitions.every((d) => _onlyFields(d.$2, object)) &&
-              (b.cold
-                  ? b.definitions.length <= 4
-                  : b.definitions.every((d) => !d.$2.effects.calls)),
+              b.definitions.every((d) => _onlyFields(d.$2, object)),
         );
   });
 

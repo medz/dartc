@@ -1,6 +1,6 @@
 part of '../mir.dart';
 
-/// Computes a raw word from raw words and nothing else.
+/// Computes a raw word, or lanes, from such values and nothing else.
 sealed class ScalarOp() extends MirOp {
   @override
   ScalarOp _reading(ValueId Function(ValueId) use) => switch (this) {
@@ -46,6 +46,20 @@ sealed class ScalarOp() extends MirOp {
     DoubleLess o => DoubleLess(use(o.left), use(o.right), orEqual: o.orEqual),
     DoubleEquals o => DoubleEquals(use(o.left), use(o.right)),
     IntDoubleEquals o => IntDoubleEquals(use(o.left), use(o.right)),
+    JoinedHalves o => JoinedHalves(use(o.left), use(o.right)),
+    LanesArithmetic o => LanesArithmetic(
+      o.operation,
+      o.width,
+      use(o.left),
+      use(o.right),
+    ),
+    HalfOf o => HalfOf(use(o.lanes), o.index),
+    LanesRoot o => LanesRoot(o.width, use(o.lanes)),
+    DoublesOf o => DoublesOf(use(o.singles), upper: o.upper),
+    SinglesOf o => SinglesOf(use(o.doubles)),
+    ShiftedLanes o => ShiftedLanes(o.shift, use(o.lanes), use(o.count)),
+    ChosenLanes o => ChosenLanes(use(o.mask), use(o.yes), use(o.no)),
+    ShuffledLanes o => ShuffledLanes(use(o.left), use(o.right), use(o.order)),
   };
 
   @override
@@ -57,6 +71,11 @@ sealed class ScalarOp() extends MirOp {
     DoubleProduct(:final mode) => (DoubleProduct, mode),
     DoubleArithmetic(:final operation) => (DoubleArithmetic, operation),
     DoubleLess(:final orEqual) => (DoubleLess, orEqual),
+    LanesArithmetic(:final operation, :final width) => (operation, width),
+    HalfOf(:final index) => (HalfOf, index),
+    LanesRoot(:final width) => (LanesRoot, width),
+    DoublesOf(:final upper) => (DoublesOf, upper),
+    ShiftedLanes(:final shift) => (ShiftedLanes, shift),
     IntShiftRight(:final signed) => (IntShiftRight, signed),
     NullLiteral() ||
     Uncaught() ||
@@ -66,6 +85,9 @@ sealed class ScalarOp() extends MirOp {
     SingleToDouble() ||
     DoubleSqrt() ||
     IsNull() ||
+    SinglesOf() ||
+    ChosenLanes() ||
+    ShuffledLanes() ||
     BinaryWord() => runtimeType,
   };
 

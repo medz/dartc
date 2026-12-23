@@ -155,6 +155,10 @@ extension on _Builder {
         _copyUnits(span, word(0), args[1].word, word(2), word(3));
       case 'fill':
         _fill(span, word(0), word(1), word(2));
+      case 'getLanes':
+        return _halvesOf(_readSpan(span, word(0), laneBytes));
+      case 'setLanes':
+        _writeSpan(span, word(0), _lanesOf(args[1]), laneBytes);
       default:
         throw const _OutsideSlice();
     }
@@ -491,7 +495,7 @@ extension on _Builder {
       'doubleFromBits' => .of(_Value.floating, word()),
       'singleBits' => _integer(_define(DoubleToSingle(number()))),
       'singleFromBits' => floating(SingleToDouble(word())),
-      _ => throw const _OutsideSlice(),
+      _ => _lanesPrimitive(name, args),
     };
   }
 

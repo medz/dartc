@@ -20,7 +20,9 @@ extension on _Widening {
     if (l == null || r == null) return null;
     final ValueId lanes;
     if (op case LessF64(:final orEqual)) {
-      final LaneArithmetic less = orEqual ? .lessOrEqualDouble : .lessDouble;
+      final LaneArithmetic less = orEqual
+          ? .lessOrEqualFloating
+          : .lessFloating;
       lanes = _add(_trip, BinaryLanes(less, _width, l.id, r.id));
     } else {
       final signed = _agree(l, r);

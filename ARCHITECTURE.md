@@ -756,6 +756,19 @@ stepped by an addition. A constant that is no operand of the instructions that
 use it [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop that
 calls nothing, or only where it rarely goes.
 
+### Vectors
+
+Two [vectors of `dart:typed_data`](std/lib/typed_data/typed_data.dart) are
+identical only if they are one object, since the specification excepts no more
+classes than those of numbers, booleans and null. So a vector is an object, with
+the halves of its sixteen bytes in two fields. [Operations](pub/dartc_ir/lib/src/lanes.dart)
+join the halves in a vector register and take the result apart again, which
+costs nothing where another operation follows. The object goes with all others
+whose address nothing asks for. A loop that makes it anew on each trip, such as a
+sum, [passes its fields](pub/dartc_optimize/lib/src/passed_objects.dart) to the
+next trip. Calls, fields and lists of objects see only the reference, and
+suspended functions keep the halves.
+
 ### Native auto-vectorization
 
 [Lowering](pub/dartc_lowering/lib/src/widen.dart) makes widths, addresses and tests

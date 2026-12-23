@@ -148,8 +148,7 @@ static Lanes *at(const Vectors *list, int64_t index) {
   if ((uint64_t)index >= (uint64_t)list->length) outside();
   return list->lanes + index;
 }
-static __attribute__((noinline)) void blend(const Vectors *x, const Vectors *y,
-                                            Lanes half) {
+HOT void blend(const Vectors *x, const Vectors *y, Lanes half) {
   for (int64_t i = 0; i < y->length; i++) *at(y, i) = *at(y, i) * half + *at(x, i);
 }
 static Vectors vectors(int64_t length) {
@@ -181,4 +180,105 @@ int64_t copy(const Bytes *to, const Bytes *from, int64_t rounds) {
   }
   return total;
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+/* x0 is the list to add and x1 the one to halve, v0 the half. */
+.globl NAME(blend)
+NAME(blend):
+  ldp x2, x3, [x0]
+  ldp x4, x5, [x1]
+  cmp x2, x4
+  csel x6, x2, x4, lo
+  subs x6, x6, #4
+  b.lo 2f
+1:
+  ldp q1, q2, [x5]
+  ldp q3, q4, [x5, #32]
+  ldp q5, q6, [x3], #32
+  ldp q7, q16, [x3], #32
+  fmul v1.4s, v1.4s, v0.4s
+  fmul v2.4s, v2.4s, v0.4s
+  fmul v3.4s, v3.4s, v0.4s
+  fmul v4.4s, v4.4s, v0.4s
+  fadd v1.4s, v1.4s, v5.4s
+  fadd v2.4s, v2.4s, v6.4s
+  fadd v3.4s, v3.4s, v7.4s
+  fadd v4.4s, v4.4s, v16.4s
+  stp q1, q2, [x5], #32
+  stp q3, q4, [x5], #32
+  subs x6, x6, #4
+  b.hs 1b
+2:
+  adds x6, x6, #4
+  b.eq 4f
+3:
+  ldr q1, [x5]
+  ldr q5, [x3], #16
+  fmul v1.4s, v1.4s, v0.4s
+  fadd v1.4s, v1.4s, v5.4s
+  str q1, [x5], #16
+  subs x6, x6, #1
+  b.ne 3b
+4:
+  cmp x2, x4
+  b.lo 5f
+  ret
+5:
+  stp x29, x30, [sp, #-16]!
+  bl NAME(outside)
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+/* rdi is the list to add and rsi the one to halve, xmm0 the half. */
+.globl NAME(blend)
+NAME(blend):
+  mov (%rdi), %rax
+  mov 8(%rdi), %rcx
+  mov (%rsi), %rdx
+  mov 8(%rsi), %r8
+  mov %rax, %r9
+  cmp %rdx, %rax
+  cmova %rdx, %r9
+  xor %r10d, %r10d
+  sub $2, %r9
+  jb 2f
+.p2align 4
+1:
+  movups (%r8,%r10), %xmm1
+  movups 16(%r8,%r10), %xmm2
+  movups (%rcx,%r10), %xmm3
+  movups 16(%rcx,%r10), %xmm4
+  mulps %xmm0, %xmm1
+  mulps %xmm0, %xmm2
+  addps %xmm3, %xmm1
+  addps %xmm4, %xmm2
+  movups %xmm1, (%r8,%r10)
+  movups %xmm2, 16(%r8,%r10)
+  add $32, %r10
+  sub $2, %r9
+  jae 1b
+2:
+  add $2, %r9
+  je 3f
+  movups (%r8,%r10), %xmm1
+  movups (%rcx,%r10), %xmm3
+  mulps %xmm0, %xmm1
+  addps %xmm3, %xmm1
+  movups %xmm1, (%r8,%r10)
+3:
+  cmp %rdx, %rax
+  jb 4f
+  ret
+4:
+  push %rbp
+  call NAME(outside)
 ```

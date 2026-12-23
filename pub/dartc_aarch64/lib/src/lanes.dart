@@ -97,8 +97,60 @@ extension on FunctionEmitter {
 
   void _takeLane(ValueId id, ValueId lanes, int index) {
     final d = _target(id), n = _readLanes(lanes, _doubleScratch);
-    _words.add(0x4e083c00 | index << 20 | n << 5 | d); // UMOV
+    if (d < d0) {
+      _words.add(0x4e083c00 | index << 20 | n << 5 | d); // UMOV
+    } else {
+      _words.add(0x5e080400 | index << 20 | n << 5 | d - d0); // DUP
+    }
     _write(id, d);
+  }
+
+  /// A right shift is a left one by a negative count.
+  void _shiftLanes(ShiftLanes op, int d) {
+    final n = _readLanes(op.value, _doubleScratch);
+    if (_allocation.constants[op.count] case final by? when by > 0) {
+      _words.add(switch (op.shift) {
+        .left => 0x4f005400 | 32 + by << 16 | n << 5 | d, // SHL
+        .right => 0x6f000400 | 64 - by << 16 | n << 5 | d, // USHR
+        .rightSigned => 0x4f000400 | 64 - by << 16 | n << 5 | d, // SSHR
+      });
+      return;
+    }
+    var count = _read(op.count, _left);
+    if (op.shift != .left) {
+      _words.add(0xcb0003e0 | count << 16 | _left); // NEG
+      count = _left;
+    }
+    final shift = op.shift == .right ? 0x6ea04400 : 0x4ea04400; // USHL, SSHL
+    _words
+      ..add(0x4e040c00 | count << 5 | 30) // DUP
+      ..add(shift | 30 << 16 | n << 5 | d);
+  }
+
+  /// One instruction for the orders that have one, or else lane by lane.
+  void _shuffleLanes(ShuffleLanes op, int d) {
+    final n = _readLanes(op.left, _doubleScratch);
+    final m = op.left == op.right ? n : _readLanes(op.right, d0 + 30);
+    final wanted = [
+      for (var i = 0; i < 4; i++)
+        (op.order >> 2 * i & 3) + (i < 2 || n == m ? 0 : 4),
+    ];
+    final numbers = n == m ? 3 : 7;
+    for (final MapEntry(key: opcode, value: order) in _orders.entries) {
+      if (sameValues([for (final at in order) at & numbers], wanted)) {
+        return _words.add(opcode | m << 16 | n << 5 | d);
+      }
+    }
+    final first = wanted.first;
+    final made = wanted.any((at) => at != first) && (d == n || d == m) ? 29 : d;
+    _words.add(0x4e040400 | first << 19 | n << 5 | made); // DUP
+    for (final (i, at) in wanted.indexed) {
+      if (at == first) continue;
+      final from = at < 4 ? n : m;
+      final lanes = (at & 3) << 13 | (i << 3 | 4) << 16;
+      _words.add(0x6e000400 | lanes | from << 5 | made); // INS
+    }
+    if (made != d) _words.add(0x4ea01c00 | made << 16 | made << 5 | d);
   }
 
   void _makeLanes(ValueId id, WordOp op) {
@@ -118,14 +170,31 @@ extension on FunctionEmitter {
       case BinaryLanes(:final operation, :final width, :final left):
         final l = _readLanes(left, _doubleScratch);
         final r = _readLanes(op.right, d0 + 30);
-        // For doubles there is only what is greater.
+        // Of floating lanes there is only what is greater.
         final (n, m) = switch (operation) {
-          .lessDouble || .lessOrEqualDouble => (r, l),
+          .lessFloating || .lessOrEqualFloating => (r, l),
           _ => (l, r),
         };
         _words.add(_laneOpcode(operation, width) | m << 16 | n << 5 | d);
       case SelectLanes():
         _chooseLanes(op, d);
+      case JoinWords(:final left, :final right):
+        final n = _read(left, _doubleScratch) - d0;
+        final m = _read(right, d0 + 30) - d0;
+        _words.add(0x4ec03800 | m << 16 | n << 5 | d); // ZIP1
+      case RootLanes(:final value, :final width):
+        final n = _readLanes(value, _doubleScratch);
+        _words.add(0x6ea1f800 | _twoLanes(width) | n << 5 | d); // FSQRT
+      case WidenLanes(:final value, :final upper):
+        final n = _readLanes(value, _doubleScratch);
+        _words.add((upper ? 0x4e617800 : 0x0e617800) | n << 5 | d); // FCVTL
+      case NarrowLanes(:final value):
+        final n = _readLanes(value, _doubleScratch);
+        _words.add(0x0e616800 | n << 5 | d); // FCVTN
+      case ShiftLanes():
+        _shiftLanes(op, d);
+      case ShuffleLanes():
+        _shuffleLanes(op, d);
       case HighLanes(:final value, :final first):
         final n = _readLanes(value, _doubleScratch);
         _words.add(0x6e000000 | n << 16 | first << 11 | n << 5 | d); // EXT
@@ -159,13 +228,33 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .and => 0x4e201c00,
       .or => 0x4ea01c00,
       .xor => 0x6e201c00,
-      .addDouble => 0x4e60d400,
-      .subtractDouble => 0x4ee0d400,
-      .multiplyDouble => 0x6e60dc00,
-      .divideDouble => 0x6e60fc00,
+      .addFloating => 0x4e20d400 | _twoLanes(width),
+      .subtractFloating => 0x4ea0d400 | _twoLanes(width),
+      .multiplyFloating => 0x6e20dc00 | _twoLanes(width),
+      .divideFloating => 0x6e20fc00 | _twoLanes(width),
       .equal => 0x6e208c00 | width.index << 22,
       .greater => 0x4e203400 | width.index << 22,
       .greaterUnsigned => 0x6e203400 | width.index << 22,
-      .lessDouble => 0x6ee0e400,
-      .lessOrEqualDouble => 0x6e60e400,
+      .equalFloating => 0x4e20e400 | _twoLanes(width),
+      .lessFloating => 0x6ea0e400 | _twoLanes(width),
+      .lessOrEqualFloating => 0x6e20e400 | _twoLanes(width),
     };
+
+/// The bit for two floating lanes in place of four.
+int _twoLanes(AccessWidth width) => width == .word ? 1 << 22 : 0;
+
+/// The instructions on two registers that take lanes in one order, where those
+/// of the second register count from four.
+const _orders = {
+  0x4e803800: [0, 4, 1, 5], // ZIP1
+  0x4e807800: [2, 6, 3, 7], // ZIP2
+  0x4e801800: [0, 2, 4, 6], // UZP1
+  0x4e805800: [1, 3, 5, 7], // UZP2
+  0x4e802800: [0, 4, 2, 6], // TRN1
+  0x4e806800: [1, 5, 3, 7], // TRN2
+  0x4ec03800: [0, 1, 4, 5], // ZIP1 of halves
+  0x4ec07800: [2, 3, 6, 7], // ZIP2 of halves
+  0x6e002000: [1, 2, 3, 4], // EXT
+  0x6e004000: [2, 3, 4, 5],
+  0x6e006000: [3, 4, 5, 6],
+};

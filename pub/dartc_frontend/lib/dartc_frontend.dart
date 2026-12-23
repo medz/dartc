@@ -21,6 +21,7 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
 
 part 'src/instances.dart';
+part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';
 part 'src/reasons.dart';

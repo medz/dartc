@@ -1,23 +1,19 @@
 part of 'views.dart';
 
-/// Four signed 32-bit integers.
-final class Int32x4._(final int x, final int y, final int z, final int w) {
-  factory(int x, int y, int z, int w) =>
-      Int32x4._(x.toSigned(32), y.toSigned(32), z.toSigned(32), w.toSigned(32));
+/// Four signed 32-bit integers, two in each half.
+final class Int32x4._(final double _low, final double _high) {
+  factory(int x, int y, int z, int w) => Int32x4._(_pair(x, y), _pair(z, w));
+
+  new _of(Halves lanes) : this._(lanes.$1, lanes.$2);
 
   factory splat(int value) => Int32x4(value, value, value, value);
 
-  factory zero() => Int32x4._(0, 0, 0, 0);
+  factory zero() => Int32x4._(0, 0);
 
   factory bool(bool x, bool y, bool z, bool w) =>
-      Int32x4._(_mask(x), _mask(y), _mask(z), _mask(w));
+      Int32x4(_mask(x), _mask(y), _mask(z), _mask(w));
 
-  factory fromFloat32x4Bits(Float32x4 x) => Int32x4(
-    singleBits(x.x),
-    singleBits(x.y),
-    singleBits(x.z),
-    singleBits(x.w),
-  );
+  factory fromFloat32x4Bits(Float32x4 x) => Int32x4._(x._low, x._high);
 
   static const int xxxx = 0x00;
   static const int xxxy = 0x40;
@@ -276,84 +272,72 @@ final class Int32x4._(final int x, final int y, final int z, final int w) {
   static const int wwwz = 0xBF;
   static const int wwww = 0xFF;
 
+  Halves get _halves => (_low, _high);
+
+  int get x => doubleBits(_low).toSigned(32);
+
+  int get y => doubleBits(_low) >> 32;
+
+  int get z => doubleBits(_high).toSigned(32);
+
+  int get w => doubleBits(_high) >> 32;
+
   Int32x4 operator |(Int32x4 other) =>
-      Int32x4._(x | other.x, y | other.y, z | other.z, w | other.w);
+      Int32x4._of(orLanes(_halves, other._halves));
 
   Int32x4 operator &(Int32x4 other) =>
-      Int32x4._(x & other.x, y & other.y, z & other.z, w & other.w);
+      Int32x4._of(andLanes(_halves, other._halves));
 
   Int32x4 operator ^(Int32x4 other) =>
-      Int32x4._(x ^ other.x, y ^ other.y, z ^ other.z, w ^ other.w);
+      Int32x4._of(xorLanes(_halves, other._halves));
 
-  Int32x4 operator ~() => Int32x4._(~x, ~y, ~z, ~w);
+  Int32x4 operator ~() => this ^ Int32x4.splat(-1);
 
   Int32x4 andNot(Int32x4 other) => this & ~other;
 
   Int32x4 operator +(Int32x4 other) =>
-      Int32x4(x + other.x, y + other.y, z + other.z, w + other.w);
+      Int32x4._of(addInts(_halves, other._halves));
 
   Int32x4 operator -(Int32x4 other) =>
-      Int32x4(x - other.x, y - other.y, z - other.z, w - other.w);
+      Int32x4._of(subtractInts(_halves, other._halves));
 
-  Int32x4 operator -() => Int32x4(-x, -y, -z, -w);
+  Int32x4 operator -() => Int32x4.zero() - this;
 
-  Int32x4 abs() => Int32x4(x.abs(), y.abs(), z.abs(), w.abs());
-
-  Int32x4 operator <<(int shiftAmount) {
-    final by = shiftAmount & 31;
-    return Int32x4(x << by, y << by, z << by, w << by);
+  Int32x4 abs() {
+    final negative = lessThan(Int32x4.zero());
+    return (this ^ negative) - negative;
   }
 
-  Int32x4 operator >>(int shiftAmount) {
-    final by = shiftAmount & 31;
-    return Int32x4(x >> by, y >> by, z >> by, w >> by);
-  }
+  Int32x4 operator <<(int shiftAmount) =>
+      Int32x4._of(shiftInts(_halves, shiftAmount & 31));
 
-  Int32x4 operator >>>(int shiftAmount) {
-    final by = shiftAmount & 31;
-    return Int32x4(
-      (x & 0xffffffff) >>> by,
-      (y & 0xffffffff) >>> by,
-      (z & 0xffffffff) >>> by,
-      (w & 0xffffffff) >>> by,
-    );
-  }
+  Int32x4 operator >>(int shiftAmount) =>
+      Int32x4._of(shiftIntsRight(_halves, shiftAmount & 31));
+
+  Int32x4 operator >>>(int shiftAmount) =>
+      Int32x4._of(shiftBitsRight(_halves, shiftAmount & 31));
 
   Int32x4 equal(Int32x4 other) =>
-      Int32x4.bool(x == other.x, y == other.y, z == other.z, w == other.w);
+      Int32x4._of(equalInts(_halves, other._halves));
 
-  Int32x4 notEqual(Int32x4 other) =>
-      Int32x4.bool(x != other.x, y != other.y, z != other.z, w != other.w);
+  Int32x4 notEqual(Int32x4 other) => ~equal(other);
 
-  Int32x4 lessThan(Int32x4 other) =>
-      Int32x4.bool(x < other.x, y < other.y, z < other.z, w < other.w);
+  Int32x4 lessThan(Int32x4 other) => other.greaterThan(this);
 
-  Int32x4 lessThanOrEqual(Int32x4 other) =>
-      Int32x4.bool(x <= other.x, y <= other.y, z <= other.z, w <= other.w);
+  Int32x4 lessThanOrEqual(Int32x4 other) => ~greaterThan(other);
 
   Int32x4 greaterThan(Int32x4 other) =>
-      Int32x4.bool(x > other.x, y > other.y, z > other.z, w > other.w);
+      Int32x4._of(greaterInts(_halves, other._halves));
 
-  Int32x4 greaterThanOrEqual(Int32x4 other) =>
-      Int32x4.bool(x >= other.x, y >= other.y, z >= other.z, w >= other.w);
+  Int32x4 greaterThanOrEqual(Int32x4 other) => ~other.greaterThan(this);
 
-  Int32x4 min(Int32x4 other) => Int32x4._(
-    x < other.x ? x : other.x,
-    y < other.y ? y : other.y,
-    z < other.z ? z : other.z,
-    w < other.w ? w : other.w,
-  );
+  Int32x4 min(Int32x4 other) => other.greaterThan(this)._choose(this, other);
 
-  Int32x4 max(Int32x4 other) => Int32x4._(
-    x > other.x ? x : other.x,
-    y > other.y ? y : other.y,
-    z > other.z ? z : other.z,
-    w > other.w ? w : other.w,
-  );
+  Int32x4 max(Int32x4 other) => greaterThan(other)._choose(this, other);
 
-  int get signMask => x >>> 63 | y >>> 63 << 1 | z >>> 63 << 2 | w >>> 63 << 3;
+  int get signMask => _signs(_low, _high);
 
-  bool get anyTrue => x | y | z | w != 0;
+  bool get anyTrue => doubleBits(_low) | doubleBits(_high) != 0;
 
   bool get allTrue => flagX && flagY && flagZ && flagW;
 
@@ -361,29 +345,16 @@ final class Int32x4._(final int x, final int y, final int z, final int w) {
 
   Int32x4 shuffleMix(Int32x4 other, int mask) {
     RangeError.checkValueInInterval(mask, 0, 255, 'mask');
-    return Int32x4._(
-      _lane(mask),
-      _lane(mask >> 2),
-      other._lane(mask >> 4),
-      other._lane(mask >> 6),
-    );
+    return Int32x4._of(shuffleLanes(_halves, other._halves, mask));
   }
 
-  /// The lane that the low two bits of [mask] select.
-  int _lane(int mask) => switch (mask & 3) {
-    0 => x,
-    1 => y,
-    2 => z,
-    _ => w,
-  };
+  Int32x4 withX(int x) => Int32x4._(_first(_low, x), _high);
 
-  Int32x4 withX(int x) => Int32x4._(x.toSigned(32), y, z, w);
+  Int32x4 withY(int y) => Int32x4._(_second(_low, y), _high);
 
-  Int32x4 withY(int y) => Int32x4._(x, y.toSigned(32), z, w);
+  Int32x4 withZ(int z) => Int32x4._(_low, _first(_high, z));
 
-  Int32x4 withZ(int z) => Int32x4._(x, y, z.toSigned(32), w);
-
-  Int32x4 withW(int w) => Int32x4._(x, y, z, w.toSigned(32));
+  Int32x4 withW(int w) => Int32x4._(_low, _second(_high, w));
 
   bool get flagX => x != 0;
 
@@ -393,22 +364,25 @@ final class Int32x4._(final int x, final int y, final int z, final int w) {
 
   bool get flagW => w != 0;
 
-  Int32x4 withFlagX(bool x) => Int32x4._(_mask(x), y, z, w);
+  Int32x4 withFlagX(bool x) => withX(_mask(x));
 
-  Int32x4 withFlagY(bool y) => Int32x4._(x, _mask(y), z, w);
+  Int32x4 withFlagY(bool y) => withY(_mask(y));
 
-  Int32x4 withFlagZ(bool z) => Int32x4._(x, y, _mask(z), w);
+  Int32x4 withFlagZ(bool z) => withZ(_mask(z));
 
-  Int32x4 withFlagW(bool w) => Int32x4._(x, y, z, _mask(w));
+  Int32x4 withFlagW(bool w) => withW(_mask(w));
+
+  Int32x4 _choose(Int32x4 trueValue, Int32x4 falseValue) =>
+      Int32x4._of(chooseBits(_halves, trueValue._halves, falseValue._halves));
 
   Float32x4 select(Float32x4 trueValue, Float32x4 falseValue) =>
-      Float32x4.fromInt32x4Bits(
-        this & Int32x4.fromFloat32x4Bits(trueValue) |
-            ~this & Int32x4.fromFloat32x4Bits(falseValue),
-      );
+      Float32x4._of(chooseBits(_halves, trueValue._halves, falseValue._halves));
 
   @override
   String toString() => '[$x, $y, $z, $w]';
 }
+
+/// Two lanes of 32 bits.
+double _pair(int x, int y) => doubleFromBits(x & 0xffffffff | y << 32);
 
 int _mask(bool lane) => lane ? -1 : 0;

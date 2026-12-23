@@ -94,7 +94,7 @@ final class _LocalObjects(
       _written.update(slot, (_) => null, ifAbsent: () => value);
 
   _Leaf? _leaf(StaticCall call) =>
-      inlined.contains(call.target) ? null : inliner._leaf(call.target);
+      inlined.contains(call.target) ? null : inliner._making(call.target);
 
   /// The body for [call] if that only uses the fields of argument [index].
   _Leaf? _user(StaticCall call, int index) {

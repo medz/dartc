@@ -1,33 +1,22 @@
 part of 'views.dart';
 
-/// Four 32-bit floating-point numbers.
-///
-/// Each lane keeps its number rounded to 32 bits. A 32-bit operation on such
-/// numbers gives the same result as the 64-bit one rounded once more.
-final class Float32x4._(
-  final double x,
-  final double y,
-  final double z,
-  final double w,
-) {
+/// Four 32-bit floating-point numbers, two in each half.
+final class Float32x4._(final double _low, final double _high) {
   factory(double x, double y, double z, double w) =>
-      Float32x4._(_single(x), _single(y), _single(z), _single(w));
+      Float32x4._(singlesOf((x, y)).$1, singlesOf((z, w)).$1);
+
+  new _of(Halves lanes) : this._(lanes.$1, lanes.$2);
 
   factory splat(double value) {
-    final lane = _single(value);
-    return Float32x4._(lane, lane, lane, lane);
+    final (half, _) = singlesOf((value, value));
+    return Float32x4._(half, half);
   }
 
-  factory zero() => Float32x4._(0, 0, 0, 0);
+  factory zero() => Float32x4._(0, 0);
 
-  factory fromInt32x4Bits(Int32x4 bits) => Float32x4._(
-    singleFromBits(bits.x),
-    singleFromBits(bits.y),
-    singleFromBits(bits.z),
-    singleFromBits(bits.w),
-  );
+  factory fromInt32x4Bits(Int32x4 bits) => Float32x4._(bits._low, bits._high);
 
-  factory fromFloat64x2(Float64x2 xy) => Float32x4(xy.x, xy.y, 0, 0);
+  factory fromFloat64x2(Float64x2 xy) => Float32x4._of(singlesOf(xy._halves));
 
   static const int xxxx = 0x00;
   static const int xxxy = 0x40;
@@ -286,156 +275,154 @@ final class Float32x4._(
   static const int wwwz = 0xBF;
   static const int wwww = 0xFF;
 
+  Halves get _halves => (_low, _high);
+
+  double get x => lowDoubles(_halves).$1;
+
+  double get y => lowDoubles(_halves).$2;
+
+  double get z => highDoubles(_halves).$1;
+
+  double get w => highDoubles(_halves).$2;
+
   Float32x4 operator +(Float32x4 other) =>
-      Float32x4(x + other.x, y + other.y, z + other.z, w + other.w);
+      Float32x4._of(addSingles(_halves, other._halves));
 
   Float32x4 operator -(Float32x4 other) =>
-      Float32x4(x - other.x, y - other.y, z - other.z, w - other.w);
+      Float32x4._of(subtractSingles(_halves, other._halves));
 
   Float32x4 operator *(Float32x4 other) =>
-      Float32x4(x * other.x, y * other.y, z * other.z, w * other.w);
+      Float32x4._of(multiplySingles(_halves, other._halves));
 
   Float32x4 operator /(Float32x4 other) =>
-      Float32x4(x / other.x, y / other.y, z / other.z, w / other.w);
+      Float32x4._of(divideSingles(_halves, other._halves));
 
-  Float32x4 operator -() => Float32x4._(-x, -y, -z, -w);
+  Float32x4 operator -() =>
+      Float32x4._of(xorLanes(_halves, _repeated(-0x7fffffff80000000)));
 
   Int32x4 lessThan(Float32x4 other) =>
-      Int32x4.bool(x < other.x, y < other.y, z < other.z, w < other.w);
+      Int32x4._of(lessSingles(_halves, other._halves));
 
   Int32x4 lessThanOrEqual(Float32x4 other) =>
-      Int32x4.bool(x <= other.x, y <= other.y, z <= other.z, w <= other.w);
+      Int32x4._of(atMostSingles(_halves, other._halves));
 
-  Int32x4 greaterThan(Float32x4 other) =>
-      Int32x4.bool(x > other.x, y > other.y, z > other.z, w > other.w);
+  Int32x4 greaterThan(Float32x4 other) => other.lessThan(this);
 
-  Int32x4 greaterThanOrEqual(Float32x4 other) =>
-      Int32x4.bool(x >= other.x, y >= other.y, z >= other.z, w >= other.w);
+  Int32x4 greaterThanOrEqual(Float32x4 other) => other.lessThanOrEqual(this);
 
   Int32x4 equal(Float32x4 other) =>
-      Int32x4.bool(x == other.x, y == other.y, z == other.z, w == other.w);
+      Int32x4._of(equalSingles(_halves, other._halves));
 
-  Int32x4 notEqual(Float32x4 other) =>
-      Int32x4.bool(x != other.x, y != other.y, z != other.z, w != other.w);
+  Int32x4 notEqual(Float32x4 other) => ~equal(other);
 
-  Float32x4 scale(double scale) =>
-      Float32x4(x * scale, y * scale, z * scale, w * scale);
+  Float32x4 scale(double scale) => this * Float32x4.splat(scale);
 
-  Float32x4 abs() => Float32x4._(x.abs(), y.abs(), z.abs(), w.abs());
+  Float32x4 abs() =>
+      Float32x4._of(andLanes(_halves, _repeated(0x7fffffff7fffffff)));
 
   Float32x4 clamp(Float32x4 lowerLimit, Float32x4 upperLimit) =>
       min(upperLimit).max(lowerLimit);
 
-  int get signMask => _sign(x) | _sign(y) << 1 | _sign(z) << 2 | _sign(w) << 3;
+  int get signMask => _signs(_low, _high);
 
   Float32x4 shuffle(int mask) => shuffleMix(this, mask);
 
   Float32x4 shuffleMix(Float32x4 other, int mask) {
     RangeError.checkValueInInterval(mask, 0, 255, 'mask');
-    return Float32x4._(
-      _lane(mask),
-      _lane(mask >> 2),
-      other._lane(mask >> 4),
-      other._lane(mask >> 6),
-    );
+    return Float32x4._of(shuffleLanes(_halves, other._halves, mask));
   }
 
-  /// The lane that the low two bits of [mask] select.
-  double _lane(int mask) => switch (mask & 3) {
-    0 => x,
-    1 => y,
-    2 => z,
-    _ => w,
-  };
+  Float32x4 withX(double x) => Float32x4._(_first(_low, singleBits(x)), _high);
 
-  Float32x4 withX(double x) => Float32x4._(_single(x), y, z, w);
+  Float32x4 withY(double y) => Float32x4._(_second(_low, singleBits(y)), _high);
 
-  Float32x4 withY(double y) => Float32x4._(x, _single(y), z, w);
+  Float32x4 withZ(double z) => Float32x4._(_low, _first(_high, singleBits(z)));
 
-  Float32x4 withZ(double z) => Float32x4._(x, y, _single(z), w);
+  Float32x4 withW(double w) => Float32x4._(_low, _second(_high, singleBits(w)));
 
-  Float32x4 withW(double w) => Float32x4._(x, y, z, _single(w));
+  Float32x4 min(Float32x4 other) => lessThan(other).select(this, other);
 
-  Float32x4 min(Float32x4 other) => Float32x4._(
-    x < other.x ? x : other.x,
-    y < other.y ? y : other.y,
-    z < other.z ? z : other.z,
-    w < other.w ? w : other.w,
-  );
+  Float32x4 max(Float32x4 other) => greaterThan(other).select(this, other);
 
-  Float32x4 max(Float32x4 other) => Float32x4._(
-    x > other.x ? x : other.x,
-    y > other.y ? y : other.y,
-    z > other.z ? z : other.z,
-    w > other.w ? w : other.w,
-  );
+  Float32x4 sqrt() => Float32x4._of(rootSingles(_halves));
 
-  Float32x4 sqrt() =>
-      Float32x4(squareRoot(x), squareRoot(y), squareRoot(z), squareRoot(w));
+  Float32x4 reciprocal() => Float32x4.splat(1) / this;
 
-  Float32x4 reciprocal() => Float32x4(1 / x, 1 / y, 1 / z, 1 / w);
-
-  Float32x4 reciprocalSqrt() => Float32x4(
-    squareRoot(1 / x),
-    squareRoot(1 / y),
-    squareRoot(1 / z),
-    squareRoot(1 / w),
-  );
+  Float32x4 reciprocalSqrt() => reciprocal().sqrt();
 
   @override
   String toString() => '[$x, $y, $z, $w]';
 }
 
-/// [value] rounded to 32 bits.
-double _single(double value) => singleFromBits(singleBits(value));
+/// The same [bits] in both halves.
+Halves _repeated(int bits) => (doubleFromBits(bits), doubleFromBits(bits));
 
-/// The sign bit of [value].
-int _sign(double value) => doubleBits(value) >>> 63;
+/// [half] with the low part of [bits] as its first lane of 32 bits.
+double _first(double half, int bits) =>
+    doubleFromBits(doubleBits(half) & -0x100000000 | bits & 0xffffffff);
+
+/// [half] with the low part of [bits] as its second lane of 32 bits.
+double _second(double half, int bits) =>
+    doubleFromBits(doubleBits(half) & 0xffffffff | bits << 32);
+
+/// The sign bits of four lanes, that of the first one lowest.
+int _signs(double low, double high) {
+  final a = doubleBits(low), b = doubleBits(high);
+  return a >>> 31 & 1 | a >>> 62 & 2 | b >>> 29 & 4 | b >>> 60 & 8;
+}
 
 /// Two 64-bit floating-point numbers.
 final class Float64x2._(final double x, final double y) {
   factory(double x, double y) = Float64x2._;
 
+  new _of(Halves lanes) : this._(lanes.$1, lanes.$2);
+
   factory splat(double v) => Float64x2._(v, v);
 
   factory zero() => Float64x2._(0, 0);
 
-  factory fromFloat32x4(Float32x4 v) => Float64x2._(v.x, v.y);
+  factory fromFloat32x4(Float32x4 v) => Float64x2._of(lowDoubles(v._halves));
+
+  Halves get _halves => (x, y);
 
   Float64x2 operator +(Float64x2 other) =>
-      Float64x2._(x + other.x, y + other.y);
+      Float64x2._of(addDoubles(_halves, other._halves));
 
   Float64x2 operator -(Float64x2 other) =>
-      Float64x2._(x - other.x, y - other.y);
+      Float64x2._of(subtractDoubles(_halves, other._halves));
 
   Float64x2 operator *(Float64x2 other) =>
-      Float64x2._(x * other.x, y * other.y);
+      Float64x2._of(multiplyDoubles(_halves, other._halves));
 
   Float64x2 operator /(Float64x2 other) =>
-      Float64x2._(x / other.x, y / other.y);
+      Float64x2._of(divideDoubles(_halves, other._halves));
 
-  Float64x2 operator -() => Float64x2._(-x, -y);
+  Float64x2 operator -() =>
+      Float64x2._of(xorLanes(_halves, _repeated(1 << 63)));
 
-  Float64x2 scale(double s) => Float64x2._(x * s, y * s);
+  Float64x2 scale(double s) => this * Float64x2.splat(s);
 
-  Float64x2 abs() => Float64x2._(x.abs(), y.abs());
+  Float64x2 abs() =>
+      Float64x2._of(andLanes(_halves, _repeated(0x7fffffffffffffff)));
 
   Float64x2 clamp(Float64x2 lowerLimit, Float64x2 upperLimit) =>
       min(upperLimit).max(lowerLimit);
 
-  int get signMask => _sign(x) | _sign(y) << 1;
+  int get signMask => doubleBits(x) >>> 63 | doubleBits(y) >>> 63 << 1;
 
   Float64x2 withX(double x) => Float64x2._(x, y);
 
   Float64x2 withY(double y) => Float64x2._(x, y);
 
-  Float64x2 min(Float64x2 other) =>
-      Float64x2._(x < other.x ? x : other.x, y < other.y ? y : other.y);
+  Float64x2 min(Float64x2 other) => Float64x2._of(
+    chooseBits(lessDoubles(_halves, other._halves), _halves, other._halves),
+  );
 
-  Float64x2 max(Float64x2 other) =>
-      Float64x2._(x > other.x ? x : other.x, y > other.y ? y : other.y);
+  Float64x2 max(Float64x2 other) => Float64x2._of(
+    chooseBits(lessDoubles(other._halves, _halves), _halves, other._halves),
+  );
 
-  Float64x2 sqrt() => Float64x2._(squareRoot(x), squareRoot(y));
+  Float64x2 sqrt() => Float64x2._of(rootDoubles(_halves));
 
   @override
   String toString() => '[$x, $y]';

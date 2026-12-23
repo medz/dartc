@@ -68,12 +68,15 @@ extension on _Lowering {
 
   WordOp _writeSpan(WriteSpan op) {
     final (base, at) = _spanPlace(op.owner, op.address, op.index, op.scale);
-    return StoreWord(base, op.value, _widthOf(op.bytes), at);
+    return op.bytes == laneBytes
+        ? StoreLanes(base, op.value, at)
+        : StoreWord(base, op.value, _widthOf(op.bytes), at);
   }
 
   WordOp _readSpan(ReadSpan op) {
     final ReadSpan(:bytes, :signed) = op;
     final (base, at) = _spanPlace(op.owner, op.address, op.index, op.scale);
+    if (bytes == laneBytes) return LoadLanes(base, at);
     final load = LoadWord(base, _widthOf(bytes), at);
     if (!signed || bytes == 8) return load;
     if (bytes == 4) return SignExtendI32(_add(load));

@@ -61,6 +61,7 @@ final class Bytes {
   external int getInt64(int offset);
   external double getFloat32(int offset);
   external double getFloat64(int offset);
+  external Halves getLanes(int offset);
 
   external void set8(int offset, int value);
   external void set16(int offset, int value);
@@ -68,6 +69,7 @@ final class Bytes {
   external void set64(int offset, int value);
   external void setFloat32(int offset, double value);
   external void setFloat64(int offset, double value);
+  external void setLanes(int offset, Halves value);
 
   /// Moves [count] bytes. The ranges may overlap.
   external void copy(int at, Bytes source, int start, int count);
@@ -77,6 +79,56 @@ final class Bytes {
 
   external void fill(int start, int end, int byte);
 }
+
+/// Sixteen bytes, as the bits of the doubles that the lower and the upper eight
+/// encode. The functions on them see lanes there, the first in the lowest
+/// bytes: doubles, singles of 32 bits or signed ints of 32 bits.
+typedef Halves = (double, double);
+
+/// Computes each lane from the same lane of [a] and [b], rounded to its width or
+/// wrapped. A comparison gives a lane of ones or, also for a NaN, of zeros.
+external Halves addSingles(Halves a, Halves b);
+external Halves subtractSingles(Halves a, Halves b);
+external Halves multiplySingles(Halves a, Halves b);
+external Halves divideSingles(Halves a, Halves b);
+external Halves equalSingles(Halves a, Halves b);
+external Halves lessSingles(Halves a, Halves b);
+external Halves atMostSingles(Halves a, Halves b);
+external Halves addDoubles(Halves a, Halves b);
+external Halves subtractDoubles(Halves a, Halves b);
+external Halves multiplyDoubles(Halves a, Halves b);
+external Halves divideDoubles(Halves a, Halves b);
+external Halves lessDoubles(Halves a, Halves b);
+external Halves addInts(Halves a, Halves b);
+external Halves subtractInts(Halves a, Halves b);
+external Halves equalInts(Halves a, Halves b);
+external Halves greaterInts(Halves a, Halves b);
+external Halves andLanes(Halves a, Halves b);
+external Halves orLanes(Halves a, Halves b);
+external Halves xorLanes(Halves a, Halves b);
+
+external Halves rootSingles(Halves value);
+external Halves rootDoubles(Halves value);
+
+/// The first two singles as doubles, and the last two.
+external Halves lowDoubles(Halves singles);
+external Halves highDoubles(Halves singles);
+
+/// Two doubles rounded to singles, before two zeros.
+external Halves singlesOf(Halves doubles);
+
+/// Shifts each int by [count] below 32. Copies of the sign come in from the
+/// left, or zeros.
+external Halves shiftInts(Halves value, int count);
+external Halves shiftIntsRight(Halves value, int count);
+external Halves shiftBitsRight(Halves value, int count);
+
+/// The bits of [yes] where [mask] has ones, and else those of [no].
+external Halves chooseBits(Halves mask, Halves yes, Halves no);
+
+/// Two lanes of 32 bits from [a] and then two from [b]. Two bits of [order] for
+/// each tell which, the lowest for the first.
+external Halves shuffleLanes(Halves a, Halves b, int order);
 
 /// Values in memory that no object owns, at [address] in the byte order of the
 /// machine.

@@ -57,12 +57,14 @@ extension on RegisterAllocation {
     return start <= (end ?? from) && from <= (reads[value] ?? start);
   }
 
-  /// The registers that [value] can have.
+  /// The registers that [value] can have. The conventions of C preserve no more
+  /// than the lower half of lanes everywhere, so a call leaves them in slots.
   List<int> _poolOf(ValueId value) => switch ((
     crosses: _preserve.contains(value),
     floating: doubles.contains(value),
   )) {
-    (crosses: true, floating: true) => registers.preservedDoubles,
+    (crosses: true, floating: true) =>
+      wide.contains(value) ? const [] : registers.preservedDoubles,
     (crosses: true, floating: false) => registers.preserved,
     (crosses: false, floating: true) => registers.doubles,
     (crosses: false, floating: false) => registers.words,
@@ -258,6 +260,8 @@ final class RegisterFile({
     _ when !overwrites => const [],
     BinaryF64(:final left) ||
     BinaryLanes(:final left) ||
+    JoinWords(:final left) ||
+    ShuffleLanes(:final left) ||
     SubI64(:final left) ||
     ShiftLeftI64(:final left) ||
     ShiftRightByI64(:final left) => [left],
@@ -269,7 +273,9 @@ final class RegisterFile({
     XorI64(:final left, :final right) ||
     MulI64(:final left, :final right) => [left, right],
     SelectLanes(:final ifTrue, :final ifFalse) => [ifTrue, ifFalse],
-    HighLanes(:final value) || SwapLanes(:final value) => [value],
+    HighLanes(:final value) ||
+    SwapLanes(:final value) ||
+    ShiftLanes(:final value) => [value],
     _ => const [],
   };
 

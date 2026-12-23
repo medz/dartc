@@ -36,6 +36,7 @@ part 'src/spaces.dart';
 part 'src/spans.dart';
 part 'src/suspension.dart';
 part 'src/text.dart';
+part 'src/vectors.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
 part 'src/entries.dart';

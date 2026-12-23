@@ -468,10 +468,14 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     if (op.predicate case final predicate?) _byte(predicate);
   }
 
-  /// Shifts each lane of [bytes] logically.
-  void shiftVector(int d, int bits, {required int bytes, bool left = false}) {
-    final opcode = 0x660f71 + bytes ~/ 4;
-    _reg(opcode, left ? 6 : 2, d, wide: false);
+  /// Shifts each lane of [bytes].
+  void shiftVector(int d, LaneShift shift, int bits, {required int bytes}) {
+    final operation = switch (shift) {
+      .left => 6,
+      .right => 2,
+      .rightSigned => 4,
+    };
+    _reg(0x660f71 + bytes ~/ 4, operation, d, wide: false);
     _byte(bits);
   }
 

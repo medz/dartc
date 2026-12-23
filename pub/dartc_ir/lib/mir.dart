@@ -19,6 +19,7 @@ part 'src/foreign.dart';
 part 'src/general.dart';
 part 'src/headers.dart';
 part 'src/instance.dart';
+part 'src/lanes.dart';
 part 'src/scalar.dart';
 part 'src/spans.dart';
 part 'src/references.dart';

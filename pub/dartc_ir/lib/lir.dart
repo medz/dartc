@@ -3,6 +3,10 @@ library;
 
 import 'ssa.dart';
 
+export 'ssa.dart' show AccessWidth, LaneArithmetic, LaneShift;
+
+part 'src/lane_words.dart';
+
 /// Every value is a 64-bit machine word, except that a [LaneOp] makes sixteen
 /// bytes. A comparison gives one or zero.
 typedef LirFunction = FunctionBody<WordOp>;
@@ -24,6 +28,9 @@ sealed class WordOp() implements Operation {
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
     LaneWord(:final value) ||
+    RootLanes(:final value) ||
+    WidenLanes(:final value) ||
+    NarrowLanes(:final value) ||
     HighLanes(:final value) ||
     SumHalves(:final value) ||
     SignedI64ToF64(:final value) ||
@@ -43,6 +50,9 @@ sealed class WordOp() implements Operation {
     ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
     BinaryLanes(:final left, :final right) ||
+    JoinWords(:final left, :final right) ||
+    ShuffleLanes(:final left, :final right) ||
+    ShiftLanes(value: final left, count: final right) ||
     ShiftRightByI64(:final left, :final right) ||
     MultiplyHighI64(:final left, :final right) ||
     AddI64(:final left, :final right) ||
@@ -265,13 +275,6 @@ final class AcquireWord(final ValueId address) extends WordOp;
 final class ReleaseWord(final ValueId address, final ValueId value)
     extends WordOp;
 
-enum AccessWidth(final int bytes) {
-  byte(1),
-  half(2),
-  word32(4),
-  word(8),
-}
-
 final class LoadWord(
   final ValueId address,
   final AccessWidth width, [
@@ -281,101 +284,6 @@ final class LoadWord(
 /// An aligned atomic 32-bit read, zero extended. Even a read whose value
 /// is discarded orders subsequent memory operations after the acquire.
 final class LoadAcquire32(final ValueId address) extends WordOp;
-
-/// Sixteen bytes in as many lanes of one width as they hold. Only operations
-/// on lanes read them, and parameters that every edge gives lanes. No call
-/// comes between.
-sealed class LaneOp() implements WordOp;
-
-final class LoadLanes(final ValueId address, [final int offset = 0])
-    extends WordOp
-    implements LaneOp;
-
-final class StoreLanes(
-  final ValueId address,
-  final ValueId value, [
-  final int offset = 0,
-]) extends WordOp;
-
-/// The low part of [value] in every lane. A [floating] one is a double.
-final class RepeatLane(
-  final ValueId value,
-  final AccessWidth width, {
-  final bool floating = false,
-}) extends ComputeOp implements LaneOp;
-
-enum LaneArithmetic() {
-  add,
-  subtract,
-  and,
-  or,
-  xor,
-  addDouble,
-  subtractDouble,
-  multiplyDouble,
-  divideDouble,
-  equal,
-  greater,
-  greaterUnsigned,
-  lessDouble,
-  lessOrEqualDouble,
-}
-
-/// Computes each lane from the same lane of [left] and [right].
-final class BinaryLanes(
-  final LaneArithmetic operation,
-  final AccessWidth width,
-  final ValueId left,
-  final ValueId right,
-) extends ComputeOp implements LaneOp;
-
-/// Each lane of [ifTrue] where that of [condition] has all of its bits, and of
-/// [ifFalse] where it has none.
-final class SelectLanes(
-  final ValueId condition,
-  final ValueId ifTrue,
-  final ValueId ifFalse,
-) extends ComputeOp implements LaneOp;
-
-/// The bytes of [value] from the one numbered [first] on. What follows the last
-/// of them is undefined.
-final class HighLanes(final ValueId value, final int first)
-    extends ComputeOp
-    implements LaneOp;
-
-/// The bytes of each number of [width] in [value] in the other order.
-final class SwapLanes(final ValueId value, final AccessWidth width)
-    extends ComputeOp
-    implements LaneOp;
-
-/// The word at [index] of two, lowest first.
-final class LaneWord(final ValueId value, final int index) extends ComputeOp;
-
-/// Two words, each the sum of the lanes in the same half of [value], numbers of
-/// [width] without a sign. A word is no such width, as it is its own sum.
-final class SumHalves(final ValueId value, final AccessWidth width)
-    extends ComputeOp
-    implements LaneOp;
-
-/// The values of [function] that have lanes.
-Set<ValueId> lanesOf(LirFunction function) {
-  final lanes = {
-    for (final block in function.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is LaneOp) id,
-  };
-  if (lanes.isEmpty) return lanes;
-  final parameters = {for (final b in function.blocks) b.id: b.parameters};
-  for (var known = 0; known != lanes.length;) {
-    known = lanes.length;
-    for (final edge in function.blocks.expand((b) => b.end.edges)) {
-      for (final (i, argument) in edge.arguments.indexed) {
-        if (lanes.contains(argument)) lanes.add(parameters[edge.block]![i]);
-      }
-    }
-  }
-  return lanes;
-}
 
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])

@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('private reads need one reaching value', _privateCell);
+  test('a loop passes the fields of what it makes anew', _madeAnew);
 }
 
 void _privateCell() {
@@ -56,5 +57,54 @@ void _privateCell() {
     program(escape: true),
   ]) {
     expect(body.operations[v(5)], isA<ReadCell>());
+  }
+}
+
+/// Counts to the argument in an object that each trip makes, or in one that it
+/// writes to or lets another function see.
+void _madeAnew() {
+  const v = ValueId.new, b = BlockId.new;
+  const see = (library: 'test', name: 'see');
+  for (final (extra, objects) in <(MirOp?, int)>[
+    (null, 0),
+    (WriteField(v(3), 0, v(0), size: 1), 2),
+    (StaticCall(see, [v(3)]), 2),
+    (WordEquals(v(3), v(2)), 2),
+  ]) {
+    final body = MirFunction(
+      (library: 'test', name: 'count'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [
+            (v(1), IntLiteral(5)),
+            (v(2), NewInstance(7, 1, storage: .heap)),
+            (v(12), WriteField(v(2), 0, v(1), size: 1)),
+          ],
+          Jump(Edge(b(1), [v(2)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(3)],
+          [(v(4), ReadField(v(3), 0, size: 1)), (v(5), IntLess(v(4), v(0)))],
+          Branch(v(5), Edge(b(2)), Edge(b(3))),
+        ),
+        BasicBlock(b(2), [], [
+          if (extra != null) (v(6), extra),
+          (v(7), IntLiteral(1)),
+          (v(8), IntAdd(v(4), v(7))),
+          (v(9), NewInstance(7, 1, storage: .heap)),
+          (v(13), WriteField(v(9), 0, v(8), size: 1)),
+        ], Jump(Edge(b(1), [v(9)]))),
+        BasicBlock(b(3), [], [
+          (v(10), ReadField(v(3), 0, size: 1)),
+        ], Return(v(10))),
+      ],
+    );
+    final result = dissolveObjects(body, maxValues: 100);
+    final values = result.operations.values;
+    expect(values.whereType<NewInstance>(), hasLength(objects));
+    if (extra == null) expect(values.whereType<ReadField>(), isEmpty);
   }
 }

@@ -20,10 +20,20 @@ void main() {
       (LaneArithmetic.and, AccessWidth.byte, 0x4e010c40, 0x4e201c21),
       (LaneArithmetic.or, AccessWidth.half, 0x4e020c40, 0x4ea01c21),
       (LaneArithmetic.xor, AccessWidth.word32, 0x4e040c40, 0x6e201c21),
-      (LaneArithmetic.addDouble, AccessWidth.word, 0x4e080c40, 0x4e60d421),
-      (LaneArithmetic.subtractDouble, AccessWidth.word, 0x4e080c40, 0x4ee0d421),
-      (LaneArithmetic.multiplyDouble, AccessWidth.word, 0x4e080c40, 0x6e60dc21),
-      (LaneArithmetic.divideDouble, AccessWidth.word, 0x4e080c40, 0x6e60fc21),
+      (LaneArithmetic.addFloating, AccessWidth.word, 0x4e080c40, 0x4e60d421),
+      (
+        LaneArithmetic.subtractFloating,
+        AccessWidth.word,
+        0x4e080c40,
+        0x4ee0d421,
+      ),
+      (
+        LaneArithmetic.multiplyFloating,
+        AccessWidth.word,
+        0x4e080c40,
+        0x6e60dc21,
+      ),
+      (LaneArithmetic.divideFloating, AccessWidth.word, 0x4e080c40, 0x6e60fc21),
       (LaneArithmetic.equal, AccessWidth.word32, 0x4e040c40, 0x6ea08c21),
       (LaneArithmetic.greater, AccessWidth.word, 0x4e080c40, 0x4ee03421),
       (
@@ -33,9 +43,9 @@ void main() {
         0x6e203421,
       ),
       // FCMGT and FCMGE with the operands exchanged.
-      (LaneArithmetic.lessDouble, AccessWidth.word, 0x4e080c40, 0x6ee1e401),
+      (LaneArithmetic.lessFloating, AccessWidth.word, 0x4e080c40, 0x6ee1e401),
       (
-        LaneArithmetic.lessOrEqualDouble,
+        LaneArithmetic.lessOrEqualFloating,
         AccessWidth.word,
         0x4e080c40,
         0x6e61e401,

@@ -151,6 +151,7 @@ extension on _Lowering {
     DoubleProduct(:final mode, :final left, :final right, :final term) =>
       ProductF64(mode, left, right, term),
     IsNull(:final value) => EqualI64(value, _number(0)),
+    LanesOp() => _lanes(op),
     BinaryWord(:final left, :final right) => _binary(op, left, right),
   };
 
@@ -187,6 +188,13 @@ extension on _Lowering {
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
     IntBelow() => UnsignedLessI64(left, right),
+    JoinedHalves() => _ofHalves(left, right),
+    LanesArithmetic(:final operation, :final width) => BinaryLanes(
+      operation,
+      width,
+      left,
+      right,
+    ),
   };
 
   /// What to shift by if [count] is below the number of bits in a word, or

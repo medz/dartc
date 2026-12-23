@@ -238,6 +238,12 @@ final class _Numbers(final MirFunction _body) {
         StaticCall(:final classTag?) => _Number(classTag),
         _ => null,
       },
+      HalfOf(:final lanes, :final index) => switch (_ops[lanes]) {
+        JoinedHalves(:final left, :final right) => _Same(
+          index == 0 ? left : right,
+        ),
+        _ => null,
+      },
       _ => null,
     };
     changed |= simpler != null;
@@ -287,6 +293,10 @@ final class _Numbers(final MirFunction _body) {
       IsNull(:final value) ||
       IntToDouble(:final value) ||
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
+      HalfOf(lanes: final value) ||
+      LanesRoot(lanes: final value) ||
+      DoublesOf(singles: final value) ||
+      SinglesOf(doubles: final value) => (op.form, value, null),
       ValueTag(:final value) => (ValueTag, value, null),
       ClassTag(:final receiver) => (ClassTag, receiver, null),
       StringLength(:final value) => (StringLength, value, null),
@@ -357,6 +367,12 @@ final class _Numbers(final MirFunction _body) {
         WordEquals(left: final x, right: final y)
             when _literal(y) == 0 && _isBit(_ops[x]) =>
           _Same(x),
+        _ => null,
+      },
+      JoinedHalves() => switch ((_ops[left], _ops[right])) {
+        (HalfOf(:final lanes, index: 0), final HalfOf upper)
+            when upper.lanes == lanes && upper.index == 1 =>
+          _Same(lanes),
         _ => null,
       },
       _ => null,

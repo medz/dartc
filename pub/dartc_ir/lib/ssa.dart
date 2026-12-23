@@ -9,6 +9,7 @@ part 'src/heap_services.dart';
 part 'src/operation.dart';
 part 'src/tables.dart';
 part 'src/throws.dart';
+part 'src/widths.dart';
 
 /// A top-level function, by its library and name.
 typedef Declaration = ({String library, String name});
@@ -415,7 +416,7 @@ Transfer mapTransfer(
 }
 
 /// Whether two lists of one length hold the same values.
-bool sameValues(List<ValueId> a, List<ValueId> b) {
+bool sameValues<T>(List<T> a, List<T> b) {
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
   }

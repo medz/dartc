@@ -71,6 +71,7 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   int getInt64(int offset) => _data.getInt64(offset, Endian.host);
   double getFloat32(int offset) => _data.getFloat32(offset, Endian.host);
   double getFloat64(int offset) => _data.getFloat64(offset, Endian.host);
+  Halves getLanes(int offset) => (getFloat64(offset), getFloat64(offset + 8));
 
   void set8(int offset, int value) => _bytes[offset] = value;
   void set16(int offset, int value) =>
@@ -83,6 +84,9 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
       _data.setFloat32(offset, value, Endian.host);
   void setFloat64(int offset, double value) =>
       _data.setFloat64(offset, value, Endian.host);
+  void setLanes(int offset, Halves value) => this
+    ..setFloat64(offset, value.$1)
+    ..setFloat64(offset + 8, value.$2);
 
   void copy(int at, Bytes source, int start, int count) =>
       _bytes.setRange(at, at + count, source._bytes, start);
@@ -96,6 +100,70 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   }
 
   void fill(int start, int end, int byte) => _bytes.fillRange(start, end, byte);
+}
+
+typedef Halves = (double, double);
+
+Halves addSingles(Halves a, Halves b) => _singles(a.singles + b.singles);
+Halves subtractSingles(Halves a, Halves b) => _singles(a.singles - b.singles);
+Halves multiplySingles(Halves a, Halves b) => _singles(a.singles * b.singles);
+Halves divideSingles(Halves a, Halves b) => _singles(a.singles / b.singles);
+Halves equalSingles(Halves a, Halves b) => _ints(a.singles.equal(b.singles));
+Halves lessSingles(Halves a, Halves b) => _ints(a.singles.lessThan(b.singles));
+Halves atMostSingles(Halves a, Halves b) =>
+    _ints(a.singles.lessThanOrEqual(b.singles));
+Halves addDoubles(Halves a, Halves b) => _doubles(a.doubles + b.doubles);
+Halves subtractDoubles(Halves a, Halves b) => _doubles(a.doubles - b.doubles);
+Halves multiplyDoubles(Halves a, Halves b) => _doubles(a.doubles * b.doubles);
+Halves divideDoubles(Halves a, Halves b) => _doubles(a.doubles / b.doubles);
+Halves lessDoubles(Halves a, Halves b) =>
+    _flags(a.$1 < b.$1 ? -1 : 0, a.$2 < b.$2 ? -1 : 0);
+Halves addInts(Halves a, Halves b) => _ints(a.ints + b.ints);
+Halves subtractInts(Halves a, Halves b) => _ints(a.ints - b.ints);
+Halves equalInts(Halves a, Halves b) =>
+    _eachInt((i) => a.int32s[i] == b.int32s[i] ? -1 : 0);
+Halves greaterInts(Halves a, Halves b) =>
+    _eachInt((i) => a.int32s[i] > b.int32s[i] ? -1 : 0);
+Halves andLanes(Halves a, Halves b) => _ints(a.ints & b.ints);
+Halves orLanes(Halves a, Halves b) => _ints(a.ints | b.ints);
+Halves xorLanes(Halves a, Halves b) => _ints(a.ints ^ b.ints);
+Halves rootSingles(Halves value) => _singles(value.singles.sqrt());
+Halves rootDoubles(Halves value) => _doubles(value.doubles.sqrt());
+Halves lowDoubles(Halves singles) => (singles.float32s[0], singles.float32s[1]);
+Halves highDoubles(Halves singles) =>
+    (singles.float32s[2], singles.float32s[3]);
+Halves singlesOf(Halves doubles) =>
+    _singles(Float32x4(doubles.$1, doubles.$2, 0, 0));
+Halves shiftInts(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i] << count);
+Halves shiftIntsRight(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i] >> count);
+Halves shiftBitsRight(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i].toUnsigned(32) >> count);
+Halves chooseBits(Halves mask, Halves yes, Halves no) =>
+    orLanes(andLanes(mask, yes), _ints(_flipped(mask) & no.ints));
+Int32x4 _flipped(Halves mask) => mask.ints ^ Int32x4(-1, -1, -1, -1);
+Halves shuffleLanes(Halves a, Halves b, int order) =>
+    _eachInt((i) => (i < 2 ? a : b).int32s[order >> 2 * i & 3]);
+Halves _ints(Int32x4 value) => _halves(Int32x4List(1)..[0] = value);
+Halves _singles(Float32x4 value) => _halves(Float32x4List(1)..[0] = value);
+Halves _doubles(Float64x2 value) => (value.x, value.y);
+Halves _flags(int low, int high) => _halves(Int64List.fromList([low, high]));
+Halves _eachInt(int Function(int) lane) =>
+    _halves(Int32List.fromList(List.generate(4, lane)));
+
+Halves _halves(TypedData sixteen) {
+  final halves = Float64List.sublistView(sixteen);
+  return (halves[0], halves[1]);
+}
+
+extension on Halves {
+  Float64List get _list => Float64List.fromList([$1, $2]);
+  Int32List get int32s => Int32List.sublistView(_list);
+  Float32List get float32s => Float32List.sublistView(_list);
+  Int32x4 get ints => Int32x4List.sublistView(_list)[0];
+  Float32x4 get singles => Float32x4List.sublistView(_list)[0];
+  Float64x2 get doubles => Float64x2($1, $2);
 }
 
 final class NarrowText._(final Uint8List _units) {
