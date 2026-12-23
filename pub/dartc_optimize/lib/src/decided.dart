@@ -17,6 +17,9 @@ final class _Decided(final MirFunction _body) {
   late final _readers = _findReaders();
   late final _values = _Slots(_body);
 
+  /// The arms that only a comparison leads to, and whether it holds there.
+  late final _taken = _findTaken();
+
   /// Blocks of this round. What one test changes no other may.
   final _touched = <BlockId>{};
   final _edges = <Edge, Edge>{};
@@ -40,10 +43,35 @@ final class _Decided(final MirFunction _body) {
     return readers;
   }
 
+  Map<Object, List<(BlockId, bool)>> _findTaken() {
+    final taken = <Object, List<(BlockId, bool)>>{};
+    for (final b in _body.blocks) {
+      if (b.end case Branch(:final condition, :final yes, :final no)
+          when yes.block != no.block) {
+        for (final (arm, holds) in [(yes.block, true), (no.block, false)]) {
+          if (_graph.incoming[arm]!.length == 1) {
+            (taken[_comparison(condition)] ??= []).add((arm, holds));
+          }
+        }
+      }
+    }
+    return taken;
+  }
+
+  /// What is the same for each computation of the word [v].
+  Object _comparison(ValueId v) => switch (_graph.ops[v]) {
+    BinaryWord(:final form, :final left, :final right) => (
+      form,
+      left,
+      _literalOf(_graph, right) ?? right,
+    ),
+    IsNull(:final value) => (IsNull, value),
+    _ => v,
+  };
+
   MirFunction lead() {
     for (final test in _body.blocks.skip(1)) {
-      if (test.end case Branch(:final condition, :final yes, :final no)
-          when test.parameters.isNotEmpty) {
+      if (test.end case Branch(:final condition, :final yes, :final no)) {
         _lead(test, condition, yes, no);
       }
     }
@@ -59,7 +87,7 @@ final class _Decided(final MirFunction _body) {
         if (b.end is! Catch)
           for (final edge in b.end.edges)
             if (edge.block == test.id)
-              if (_holds(test, condition, edge) case final holds?)
+              if (_holds(test, condition, b, edge) case final holds?)
                 edge: holds ? yes : no,
     };
     if (decided.isEmpty) return;
@@ -176,8 +204,22 @@ final class _Decided(final MirFunction _body) {
   }
 
   /// Whether the condition of [test] holds on the way through [edge], if
-  /// literals tell.
-  bool? _holds(BasicBlock<MirOp> test, ValueId condition, Edge edge) {
+  /// literals tell or [before] is behind the same comparison.
+  bool? _holds(
+    BasicBlock<MirOp> test,
+    ValueId condition,
+    BasicBlock<MirOp> before,
+    Edge edge,
+  ) {
+    final comparison = _comparison(condition);
+    if (before.end case Branch(condition: final earlier, :final yes, :final no)
+        when yes.block != no.block && _comparison(earlier) == comparison) {
+      return edge == yes;
+    }
+    for (final (arm, holds)
+        in _taken[comparison] ?? const <(BlockId, bool)>[]) {
+      if (_dominators.dominates(arm, before.id)) return holds;
+    }
     final word = _known(_graph, test, condition, {
       for (final (i, p) in test.parameters.indexed)
         p: _literalOf(_graph, edge.arguments[i]),
