@@ -11,13 +11,16 @@ extension on FunctionEmitter {
       ? _read(value, scratch == _right ? _doubleScratch : d0 + 30)
       : _wordRegister(value, scratch);
 
-  void _shift(int d, ValueId left, ValueId right) {
+  void _shift(ValueId id, int d, ValueId left, ValueId right) {
     final n = _read(left, _left), bits = _allocation.constants[right];
     _words.add(
       bits == null
           ? shiftLeftRegister(d, n, _read(right, _right))
           : shiftLeft(d, n, bits & 63),
     );
+    if (bits != null) {
+      _shiftSource = (id, _words.length - 1, n, leftBy(bits & 63));
+    }
   }
 
   /// Whether the last word subtracts, so that it can set the flags.
@@ -25,6 +28,13 @@ extension on FunctionEmitter {
     if (_allocation.constants[left] == -1) {
       _words.add(complement(d, _read(right, _right)));
       return false;
+    }
+    if (_takeShift(right, left, halves: _allocation.constants[left] != 0) case (
+      final m,
+      final form,
+    )) {
+      _words.add(subRegisters(d, _wordRegister(left, _left), m) | form);
+      return true;
     }
     _words.add(switch (_immediate(right, negated: true)) {
       final immediate? => addConstant(d, _read(left, _left), immediate),
@@ -206,6 +216,7 @@ extension on FunctionEmitter {
     final constants = _allocation.constants;
     if (_lowSource case (final value, final word)
         when word == _words.length - 1 &&
+            addsLow(_words[word]) &&
             _allocation.uses(value) == 1 &&
             (value == left && constants[right] == 0xffffffff ||
                 value == right && constants[left] == 0xffffffff)) {
@@ -251,7 +262,7 @@ extension on FunctionEmitter {
       if (exponentOf(n - 1) case final shift?) {
         final x = _read(value, _left);
         _words.add(addRegisters(d, x, x, shift));
-        return shift < 32;
+        return true;
       }
     }
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
@@ -350,7 +361,7 @@ extension on FunctionEmitter {
       _words
         ..add(subRegisters(_right, b, a))
         ..add(addRegisters(d, _right, a, bits));
-      if (bits < 32) _lowSource = (out, _words.length - 1);
+      _lowSource = (out, _words.length - 1);
     } else {
       // LSL and ADD immediate use no extra register for the addend.
       if (scale is! UnsignedDivideI64 &&
@@ -364,7 +375,7 @@ extension on FunctionEmitter {
       final word = combine(d, a, b, shift);
       final divided = scale is UnsignedDivideI64;
       _words.add(divided ? logicalRight(word) : word);
-      if (!divided && shift < 32) _lowSource = (out, _words.length - 1);
+      _lowSource = (out, _words.length - 1);
     }
     _write(out, d);
     return true;

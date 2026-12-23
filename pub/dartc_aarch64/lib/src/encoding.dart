@@ -122,6 +122,15 @@ int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
 /// An ADD or SUB shifted register with LSR instead of LSL.
 int logicalRight(int word) => word | 1 << 22;
 
+/// What the second register of arithmetic is shifted by before.
+int leftBy(int bits) => bits << 10;
+int rightBy(int bits, {required bool signed}) =>
+    (signed ? 2 : 1) << 22 | bits << 10;
+
+/// ADD and SUB can extend the low half of their second register, as SXTW does.
+/// Other operations have no such form.
+const extending = 1 << 21 | 0xc000;
+
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
@@ -244,6 +253,10 @@ int selectDouble(int d, int n, int m, Condition condition) =>
 /// CSNEG chooses n or its word-width negation.
 int negateIf(int d, int n, Condition condition) =>
     0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
+
+/// CSINV chooses n, or the complement of m where [condition] does not hold.
+int selectComplement(int d, int n, int m, Condition condition) =>
+    0xda800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 
 /// CSINC chooses n, or m plus one where [condition] does not hold.
 int selectIncrement(int d, int n, int m, Condition condition) =>
@@ -385,6 +398,12 @@ int call(int distance) => 0x94000000 | distance & 0x3ffffff;
 
 int branchIf(Condition condition, int distance) =>
     0x54000000 | (distance & 0x7ffff) << 5 | condition.bits;
+
+/// Whether the low half of what an addition or a subtraction gives comes from
+/// the low halves of its registers, which it then does not shift down.
+bool addsLow(int word) =>
+    word & 0x1f000000 != 0x0b000000 ||
+    word & 7 << 21 == 0 && (word >> 10) & 63 < 32;
 
 /// An addition, subtraction or multiply-add on 32-bit registers, into [d].
 int narrowed(int word, int d) => word & 0x7fffffe0 | d;

@@ -166,7 +166,7 @@ extension on FunctionEmitter {
       case final bits? when bits < 0 && bits > -4096:
         _words.add(compareNegated(_read(value, _left), -bits));
       default:
-        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+        return _compareWords(left, right, .eq);
     }
     return .eq;
   }
@@ -187,8 +187,7 @@ extension on FunctionEmitter {
       _words.add(compareImmediate(_read(right, _left), bits));
       return kind == .lt ? .gt : .hi;
     }
-    _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
-    return kind;
+    return _compareWords(left, right, kind);
   }
 
   /// Sets the flags from [value], unless they tell it already, and gives the

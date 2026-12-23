@@ -67,6 +67,10 @@ final class FunctionEmitter(
   /// the word that makes it.
   (ValueId value, int word)? _lowSource;
 
+  /// The value that a word only shifts, the word, the register that it reads
+  /// and how another instruction shifts that itself.
+  (ValueId value, int word, int register, int form)? _shiftSource;
+
   /// The value that holds one bit of another, the word that selects it, the
   /// register and the bit.
   (ValueId value, int word, int register, int bit)? _bitSource;
@@ -108,6 +112,8 @@ final class FunctionEmitter(
   Fragment? emit() {
     for (final (i, block) in _blocks.indexed) {
       _flagSource = null;
+      _bitSource = null;
+      _shiftSource = null;
       _flags = const {};
       _labels[block.id.index] = _words.length;
       _moveAll(_arrivals(block.id));
@@ -348,7 +354,7 @@ final class FunctionEmitter(
         } else if (_immediate(left) case final immediate?) {
           _words.add(addConstant(d, _read(right, _left), immediate));
         } else {
-          _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
+          _words.add(_sum(d, left, right));
         }
         _flagSource = (id, _words.length - 1, settingAddFlags);
         _lowSource = (id, _words.length - 1);
@@ -362,8 +368,7 @@ final class FunctionEmitter(
         final holds = _condition(condition);
         final d = _target(id);
         if (d < d0) {
-          final a = _wordRegister(ifTrue, _left), b = _wordRegister(ifFalse);
-          _words.add(select(d, a, b, holds));
+          _words.add(_choice(d, ifTrue, ifFalse, holds));
         } else {
           final a = _read(ifTrue, _doubleScratch), b = _read(ifFalse, d0 + 30);
           _words.add(selectDouble(d, a, b, holds));
@@ -401,19 +406,6 @@ final class FunctionEmitter(
     }
   }
 
-  void _logic(Logic logic, int d, ValueId left, ValueId right) {
-    final constants = _allocation.constants;
-    final swap = constants.containsKey(left);
-    final n = _read(swap ? right : left, _left);
-    final other = swap ? left : right, c = constants[other];
-    final mask = c == null ? null : maskOf(c);
-    _words.add(
-      mask == null
-          ? logic.registers(d, n, _read(other, _right))
-          : logic.immediate(d, n, mask),
-    );
-  }
-
   void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
@@ -425,7 +417,7 @@ final class FunctionEmitter(
           SignExtendI32() ||
           ZeroExtendI32() ||
           PopulationI64():
-        _bits(d, op);
+        _bits(id, d, op);
       case StackArguments(:final outgoing):
         final incoming = outgoing == 0 && _framed;
         _relative(d, incoming ? frame : sp, incoming ? 16 : 0);
@@ -461,7 +453,7 @@ final class FunctionEmitter(
       case AndI64(:final left, :final right):
         _mask(id, d, left, right);
       case ShiftLeftI64(:final left, :final right):
-        _shift(d, left, right);
+        _shift(id, d, left, right);
       case SubI64(:final left, :final right):
         if (_subtract(d, left, right)) {
           _flagSource = (id, _words.length - 1, settingAddFlags);

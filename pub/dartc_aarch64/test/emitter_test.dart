@@ -77,6 +77,7 @@ void main() {
   test('a mask and a shift select a bit field in one operation', _fields);
 
   test('a shifted sum may replace only a private product', _sums);
+  test('an operation shifts the operand that it alone reads', _operands);
 }
 
 void _thread() {
@@ -468,6 +469,43 @@ void _fields() {
     ]),
     [0xd374f800, 0xd65f03c0],
   );
+}
+
+void _operands() {
+  const v = ValueId.new;
+  List<int> made(WordOp first, WordOp then, {bool keep = false}) => _words(
+    LirFunction(
+      (library: 'test', name: 'operand'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), ConstI64(3)),
+            (v(3), first),
+            (v(4), then),
+            if (keep) (v(5), OrI64(v(4), v(3))),
+          ],
+          Return(v(keep ? 5 : 4)),
+        ),
+      ],
+    ),
+  );
+  final left = ShiftLeftI64(v(0), v(2));
+  final right = ShiftRightI64(v(0), 3, signed: true);
+  final half = SignExtendI32(v(0));
+  // Each reads X1 and then X0 shifted: EOR LSL #3, ORR ASR #3, ADD SXTW.
+  expect(made(left, XorI64(v(3), v(1))).first, 0xca000c20);
+  expect(made(right, OrI64(v(1), v(3))).first, 0xaa800c20);
+  expect(made(half, AddI64(v(3), v(1))).first, 0x8b20c020);
+  // CMP X1, X0, ASR #3 and CSET with the operands in the other order.
+  expect(made(right, SignedLessI64(v(3), v(1))).take(2), [
+    0xeb800c3f,
+    0x9a9fd7e0,
+  ]);
+  // Logic cannot extend a half, and what another instruction reads stays.
+  expect(made(half, XorI64(v(3), v(1))), hasLength(3));
+  expect(made(left, XorI64(v(3), v(1)), keep: true), hasLength(4));
 }
 
 void _sums() {
