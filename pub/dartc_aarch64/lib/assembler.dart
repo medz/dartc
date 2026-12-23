@@ -68,12 +68,9 @@ final class Arm64Assembler() extends Assembler {
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
   void cmp(int n, int m) => _emit(a64.compareRegisters(n, m));
   void cmpImmediate(int n, int value) {
-    if (value.abs() >= 4096) throw RangeError.value(value);
-    _emit(
-      value < 0
-          ? a64.compareNegated(n, -value)
-          : a64.compareImmediate(n, value),
-    );
+    final immediate = a64.addImmediateOf(value);
+    if (immediate == null) throw RangeError.value(value);
+    _emit(a64.compareConstant(n, immediate));
   }
 
   /// An ADD or SUB for each nonzero 12-bit part of the magnitude.

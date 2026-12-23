@@ -319,12 +319,6 @@ final class FunctionEmitter(
     }
   }
 
-  /// A constant that fits the 12 bits of an immediate operand.
-  int? _small(ValueId value) => switch (_allocation.constants[value]) {
-    final bits? when bits >= 0 && bits < 4096 => bits,
-    _ => null,
-  };
-
   AddImmediate? _immediate(ValueId value, {bool negated = false}) =>
       switch (_allocation.constants[value]) {
         final constant? => addImmediateOf(negated ? -constant : constant),

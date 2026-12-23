@@ -198,17 +198,13 @@ extension on FunctionEmitter {
   }
 
   Condition _compareEqual(ValueId left, ValueId right) {
-    final (value, constant) = _allocation.constants.containsKey(right)
-        ? (left, _allocation.constants[right])
-        : (right, _allocation.constants[left]);
-    if (constant == 0 && _resultFlags(value)) return .eq;
-    switch (constant) {
-      case final bits? when bits >= 0 && bits < 4096:
-        _words.add(compareImmediate(_read(value, _left), bits));
-      case final bits? when bits < 0 && bits > -4096:
-        _words.add(compareNegated(_read(value, _left), -bits));
-      default:
-        return _compareWords(left, right, .eq);
+    final (value, immediate) = switch (_immediate(right)) {
+      final immediate? => (left, immediate),
+      null => (right, _immediate(left)),
+    };
+    if (immediate == null) return _compareWords(left, right, .eq);
+    if (immediate.bits != 0 || !_resultFlags(value)) {
+      _words.add(compareConstant(_read(value, _left), immediate));
     }
     return .eq;
   }
@@ -220,13 +216,13 @@ extension on FunctionEmitter {
   }
 
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {
-    if (_small(right) case final bits?) {
-      if (kind == .lt && bits == 0 && _resultFlags(left)) return .mi;
-      _words.add(compareImmediate(_read(left, _left), bits));
+    if (_immediate(right) case final immediate?) {
+      if (kind == .lt && immediate.bits == 0 && _resultFlags(left)) return .mi;
+      _words.add(compareConstant(_read(left, _left), immediate));
       return kind;
     }
-    if (_small(left) case final bits?) {
-      _words.add(compareImmediate(_read(right, _left), bits));
+    if (_immediate(left) case final immediate?) {
+      _words.add(compareConstant(_read(right, _left), immediate));
       return kind == .lt ? .gt : .hi;
     }
     return _compareWords(left, right, kind);
@@ -239,7 +235,7 @@ extension on FunctionEmitter {
       return _compare(comparison);
     }
     if (_flags[value] case final holds?) return holds;
-    _words.add(compareImmediate(_read(value, _left), 0));
+    _words.add(compareConstant(_read(value, _left), noImmediate));
     _flags = {value: .ne};
     return .ne;
   }

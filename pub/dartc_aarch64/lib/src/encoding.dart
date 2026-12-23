@@ -204,6 +204,8 @@ int subImmediate(int d, int n, int value, {bool shifted = false}) =>
 /// The operand of an `add` or `sub` that adds a constant.
 typedef AddImmediate = ({int bits, bool shifted, bool negative});
 
+const AddImmediate noImmediate = (bits: 0, shifted: false, negative: false);
+
 /// How an `add` or `sub` adds [constant]: 12 bits of its magnitude, which
 /// may be shifted by 12, or null when no immediate encodes it.
 AddImmediate? addImmediateOf(int constant) {
@@ -229,12 +231,12 @@ int? exponentOf(int constant) => constant > 0 && constant & (constant - 1) == 0
 
 int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
 
-int compareImmediate(int n, int value) =>
-    0xf1000000 | value << 10 | n << 5 | zero;
-
-/// `cmn`: compares [n] with the negation of an unsigned 12-bit [value].
-int compareNegated(int n, int value) =>
-    0xb1000000 | value << 10 | n << 5 | zero;
+/// `cmp`, or `cmn` with the negation of a constant below zero.
+int compareConstant(int n, AddImmediate immediate) {
+  final (:bits, :shifted, :negative) = immediate;
+  final negated = (bits: bits, shifted: shifted, negative: !negative);
+  return addConstant(zero, n, negated) | 1 << 29;
+}
 
 /// `ccmp` where [holds]: compares [n] with [m], and otherwise sets [flags].
 int compareRegistersIf(Condition holds, int n, int m, int flags) =>
