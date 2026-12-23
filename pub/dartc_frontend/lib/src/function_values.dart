@@ -239,7 +239,7 @@ extension on _Builder {
     final message = _message(.method, method.name!);
     final kind = receiver.kind, base = method.baseElement;
     final type = _declared(
-      _seen(method.type, base, sources._functionTypeOf(base)),
+      _seen(receiver, method.type, base, sources._functionTypeOf(base)),
     )!;
     if (kind != _Value.nullValue && _isNull(receiver) != null) {
       return _amongFamilies(
@@ -344,11 +344,16 @@ extension on _Builder {
         : kind._or(nullable: nullable);
   }
 
-  /// The [type] that [member] gives, as far as the receiver's static type can
-  /// tell. Its type arguments can be narrower, so a function whose parameters
-  /// follow them can take less than [type] says.
+  /// The [type] that [member] gives, as far as is known of the [receiver]. Its
+  /// type arguments can be narrower than its static type says, so a function
+  /// whose parameters follow them can take less than [type] says.
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
-  DartType _seen(DartType type, ExecutableElement? member, DartType declared) {
+  DartType _seen(
+    _Typed receiver,
+    DartType type,
+    ExecutableElement? member,
+    DartType declared,
+  ) {
     final owner = member?.enclosingElement;
     if (type is VoidType ||
         owner is! InterfaceElement ||
@@ -358,14 +363,31 @@ extension on _Builder {
     }
     type = scope.resolve(type);
     final least = scope.resolve(
-      substitute(declared, owner.typeParameters, [
-        for (final _ in owner.typeParameters) library.typeProvider.neverType,
-      ]),
+      substitute(declared, owner.typeParameters, _leastOf(receiver, owner)),
     );
     final system = library.typeSystem;
     return system.isSubtypeOf(least, type)
         ? type
         : system.leastUpperBound(type, least);
+  }
+
+  /// The type arguments that [receiver] has as an [owner], with Never for one
+  /// that its instances do not share.
+  List<DartType> _leastOf(_Typed receiver, InterfaceElement owner) {
+    final each = switch (receiver.kind) {
+      _Instances(:final classes, types: []) => [
+        for (final c in classes)
+          ?sources._typeOf(c).asInstanceOf(owner)?.typeArguments,
+      ],
+      _ => const <List<DartType>>[],
+    };
+    return [
+      for (final (i, _) in owner.typeParameters.indexed)
+        switch ({for (final arguments in each) arguments[i]}.singleOrNull) {
+          final only? when !_isOpen(only) => only,
+          _ => library.typeProvider.neverType,
+        },
+    ];
   }
 
   /// The functions that a value of [kind] can be, once all are known.

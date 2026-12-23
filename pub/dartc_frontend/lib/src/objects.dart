@@ -94,9 +94,7 @@ extension on _Builder {
   _Typed _method(_Typed receiver, MethodInvocation call) {
     final resolved = call.methodName.element, name = call.methodName.name;
     final args = _arguments(call.argumentList);
-    if (resolved == null) {
-      throw const _OutsideSlice();
-    }
+    if (resolved == null) throw const _OutsideSlice();
     final result = switch (call.staticInvokeType) {
       FunctionType(:final returnType) => returnType,
       _ => library.typeProvider.dynamicType,
@@ -107,6 +105,7 @@ extension on _Builder {
       args,
       switch (resolved.baseElement) {
         final ExecutableElement base => _seen(
+          receiver,
           result,
           base,
           substitute(
@@ -538,6 +537,7 @@ extension on _Builder {
     _message(value == null ? .getter : .setter, resolved.name!),
     [if (value != null) (name: null, value: value)],
     _seen(
+      receiver,
       resolved.returnType,
       resolved.baseElement,
       resolved.baseElement.returnType,

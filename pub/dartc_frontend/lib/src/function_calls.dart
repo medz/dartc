@@ -212,13 +212,8 @@ extension on _Builder {
       checks: checks,
       isOpen: true,
     );
-    // One function then serves all calls with a function of this type.
     if (kind.type case final FunctionType type when !dynamicCall) {
-      final parameters = _parametersFor(args, type.formalParameters);
-      args = [
-        for (final (i, (:name, :value)) in args.indexed)
-          (name: name, value: _asKnown(parameters[i].type, value)),
-      ];
+      args = _asTaken(type, function.type, args);
     }
     final values = [function, for (final a in args) a.value];
     return _deferFor(types, name, values, given, (f, words, types) {
@@ -235,6 +230,30 @@ extension on _Builder {
             )
           : among(f, targets, words, types);
     });
+  }
+
+  /// The [args] as a function of the type [type] takes them, so that one
+  /// function serves all calls with it. It says Never for what only the type
+  /// [seen] by the call tells.
+  List<_Argument> _asTaken(
+    FunctionType type,
+    DartType? seen,
+    List<_Argument> args,
+  ) {
+    final own = _parametersFor(args, type.formalParameters);
+    final known = seen is FunctionType
+        ? _parametersFor(args, seen.formalParameters)
+        : own;
+    return [
+      for (final (i, (:name, :value)) in args.indexed)
+        (
+          name: name,
+          value: _asKnown(
+            (own[i].type is NeverType ? known : own)[i].type,
+            value,
+          ),
+        ),
+    ];
   }
 
   /// Whether a function of the static type [type] takes [args]. The receiver
