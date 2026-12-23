@@ -432,6 +432,25 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
      addToLogRing('[load][cycle: $cycle]');
  
      performance.getDataInt('cycleCount').increment();
+diff --git a/lib/src/dart/ast/ast.dart b/lib/src/dart/ast/ast.dart
+index 585b2afbf9dffa6dcb6d94b4f9a57fc504fec77d..f73987113d623006633a3bbda903209550b44668 100644
+--- a/lib/src/dart/ast/ast.dart
++++ b/lib/src/dart/ast/ast.dart
+@@ -3461,9 +3461,11 @@ sealed class AstNodeImpl extends SyntacticEntity implements AstNode {
+ 
+ /// Mixin for any [AstNodeImpl] that can potentially introduce a new scope.
+ base mixin AstNodeWithNameScopeMixin on AstNodeImpl {
+-  /// The [Scope] that was used while resolving `this`, or `null` if resolution
+-  /// has not been performed yet.
+-  Scope? nameScope;
++  /// Always `null`: only tools that complete code ask for the [Scope] that was
++  /// used while resolving `this`, and its tables take more room than the node.
++  Scope? get nameScope => null;
++
++  set nameScope(Scope? nameScope) {}
+ }
+ 
+ /// The result of attempting to evaluate an expression as a constant.
 diff --git a/lib/src/dart/constant/compute.dart b/lib/src/dart/constant/compute.dart
 index 3950531e6fb6a12192d85542c1745c1eebe305ba..8c78814299b8fff5369db1a39af9d097209be03d 100644
 --- a/lib/src/dart/constant/compute.dart
