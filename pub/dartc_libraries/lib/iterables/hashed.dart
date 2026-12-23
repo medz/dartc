@@ -26,25 +26,25 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void operator []=(K key, V value) {
-    final index = indexOf(key);
+    final place = _find(key);
     // Adding a key may replace the storage of the values.
-    final at = index < 0 ? addNew(key) : index;
+    final at = place.index < 0 ? _addNew(key, place) : place.index;
     _values[at] = value;
   }
 
   @override
   V putIfAbsent(K key, V Function() ifAbsent) {
-    final index = indexOf(key);
-    if (index >= 0) return _values[index];
+    final place = _find(key), changes = this.changes;
+    if (place.index >= 0) return _values[place.index];
     final value = ifAbsent();
-    // The function may have added the key.
-    this[key] = value;
-    return value;
+    if (changes != this.changes) return this[key] = value;
+    final at = _addNew(key, place);
+    return _values[at] = value;
   }
 
   @override
   V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
-    final index = indexOf(key);
+    final index = _find(key).index;
     if (index < 0) {
       if (ifAbsent == null) throw absentKey(key);
       return this[key] = ifAbsent();
@@ -199,8 +199,9 @@ base class HashedSet<E>(super.keying)
 
   @override
   bool add(E value) {
-    if (indexOf(value) >= 0) return false;
-    addNew(value);
+    final place = _find(value);
+    if (place.index >= 0) return false;
+    _addNew(value, place);
     return true;
   }
 
