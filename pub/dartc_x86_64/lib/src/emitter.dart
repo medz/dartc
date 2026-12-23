@@ -5,16 +5,18 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-/// Compiles one LIR function that calls others by the convention [abi].
+/// Compiles one LIR function that calls others by the convention [abi]. Only
+/// [fused] code takes the instructions that [fusedProbe] asks for.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool frameRoots = false,
+  bool fused = false,
   X64Abi abi = .systemV,
 }) => emitSplit(
-  separateProducts(function),
+  fused ? function : separateProducts(function),
   _files[(abi, false)]!,
   symbol,
   symbolOf,
@@ -408,6 +410,7 @@ final class _Emitter(
           SqrtF64() ||
           RoundF64() ||
           F64ToSignedI64() ||
+          ProductF64() ||
           BinaryF64():
         _onDoubles(d, op);
       case RotateRightI64(:final value, :final bits):

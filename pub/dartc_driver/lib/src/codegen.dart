@@ -124,7 +124,7 @@ final class _Codegen(
     return symbols[id] ?? _serviceSymbol(id);
   };
 
-  Fragment Function(LirFunction) _emitter(
+  List<Fragment> Function(LirFunction) _emitter(
     Map<Declaration, int>? legal,
     InitialGrant? grant,
     String Function(Declaration) symbol,
@@ -134,7 +134,7 @@ final class _Codegen(
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
-    final fragment = emitNativeFunction(
+    final fragments = emitProgramFunction(
       target,
       lir,
       symbol(lir.declaration),
@@ -144,9 +144,12 @@ final class _Codegen(
       frameRoots: frameRoots,
     );
     assert(
-      !frameRoots || fragment.safepoints.every((p) => p.registers.isEmpty),
+      !frameRoots ||
+          fragments.every(
+            (f) => f.safepoints.every((p) => p.registers.isEmpty),
+          ),
     );
-    return fragment;
+    return fragments;
   };
 
   Future<(CompiledCode, _Arguments, bool)> _compile(
@@ -219,9 +222,9 @@ final class _Codegen(
       return exports?.order(wide) ?? wide;
     }
 
-    final fragments = <Fragment>[if (entry != null) emit(entry)];
-    await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    if (suspends) fragments.add(emit(nativeExit()));
+    final fragments = <Fragment>[if (entry != null) ...emit(entry)];
+    await _drain(functions).map(lower).map(emit).forEach(fragments.addAll);
+    if (suspends) fragments.addAll(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,

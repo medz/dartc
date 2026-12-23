@@ -128,6 +128,7 @@ final class ManagedHeap(
 final _requests = {
   for (final e in HeapEntry.values) e.symbol,
   linuxOnlineFile,
+  x64.fusedProbeSymbol,
   heapState,
 };
 
@@ -171,6 +172,7 @@ assembleProgram(
     );
   }
   if (unwinding != null) fragments.add(_throwEntry(target));
+  if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
@@ -202,6 +204,7 @@ assembleProgram(
       // A handler can outlive all that threw to it.
       if (names(caughtObject)) caughtObject: 8,
       if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
+      if (names(x64.fusedState)) x64.fusedState: 4,
       ...transferStorage(text.relocations),
     },
   );

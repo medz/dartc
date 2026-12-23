@@ -22,9 +22,9 @@ extension WideVectors on X64Assembler {
   /// VZEROUPPER keeps the low halves and ends the penalty for SSE.
   void endWide() => const [0xc5, 0xf8, 0x77].forEach(_byte);
 
-  /// Goes to [no] unless the processor has AVX and the kernel saves its
-  /// registers. Overwrites RAX, RBX, RCX and RDX.
-  void canUseWide({required CodeLabel no}) {
+  /// Goes to [no] unless the processor has AVX, and with [fused] also FMA, and
+  /// the kernel saves the registers. Overwrites RAX, RBX, RCX and RDX.
+  void canUseWide({required CodeLabel no, bool fused = false}) {
     const ax = X64Assembler.rax, cx = X64Assembler.rcx;
     const avx = 1 << 28 | 1 << 27; // AVX and OSXSAVE
     void requires(int register, int bits) {
@@ -35,7 +35,7 @@ extension WideVectors on X64Assembler {
 
     constant(ax, 1);
     const [0x0f, 0xa2].forEach(_byte); // CPUID
-    requires(cx, avx);
+    requires(cx, fused ? avx | 1 << 12 : avx);
     constant(cx, 0);
     const [0x0f, 0x01, 0xd0].forEach(_byte); // XGETBV
     requires(ax, 6);

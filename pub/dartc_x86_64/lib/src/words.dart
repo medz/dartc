@@ -126,6 +126,8 @@ extension on _Emitter {
         _truncate(d, _read(value, _floatTemp));
       case BinaryF64():
         _floating(d, op);
+      case ProductF64():
+        _product(d, op);
       default:
         throw StateError('No operation on doubles: $op');
     }

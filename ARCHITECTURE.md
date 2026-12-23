@@ -381,6 +381,11 @@ will do, and take the exact error of a product where they need it. Large
 angles use just the digits of 2/π that can affect the quadrant and reduced
 angle. [C boundary cases](test/library/numbers.c)
 
+ARM64 has instructions for both. An x64 function with such products has
+[two bodies](pub/dartc_x86_64/lib/src/products.dart), one with FMA and one for
+every processor. Each call goes to the one that the processor can run, which is
+found out once. Other functions have one body.
+
 The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
 MIR before [selecting native work](#native-parallelism). It emits fragments
 in declaration order. The analyzer, its AST and mutable compiler state stay

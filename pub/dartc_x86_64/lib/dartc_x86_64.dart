@@ -16,6 +16,7 @@ part 'src/emitter.dart';
 part 'src/frames.dart';
 part 'src/lanes.dart';
 part 'src/opcodes.dart';
+part 'src/products.dart';
 part 'src/registers.dart';
 part 'src/vectors.dart';
 
@@ -159,15 +160,19 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     bool byte = false,
     int trailing = 0,
   }) {
-    final Memory(:base, :index, :shift, :offset) = address;
     _opcode(
       opcode,
       reg,
-      base,
-      index: index ?? 0,
+      address.base,
+      index: address.index ?? 0,
       wide: wide,
       byte: byte && reg >= 4,
     );
+    _address(reg, address, trailing);
+  }
+
+  void _address(int reg, Memory address, [int trailing = 0]) {
+    final Memory(:base, :index, :shift, :offset) = address;
     final field = (reg & 7) << 3;
     if (address._symbol case final symbol?) {
       _byte(field | 5);

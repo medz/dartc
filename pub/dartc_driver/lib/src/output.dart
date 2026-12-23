@@ -6,7 +6,7 @@ import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_isa/allocation.dart' show RegisterFile;
+import 'package:dartc_isa/allocation.dart' show RegisterFile, usesProducts;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/coff.dart';
@@ -19,6 +19,38 @@ import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'search_path.dart';
 
+/// The code of [function] for programs. Where products are faster on some
+/// processors only, it has two bodies, between which each call chooses.
+List<Fragment> emitProgramFunction(
+  Target target,
+  LirFunction function,
+  String symbol,
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+  bool hostLinked = false,
+  bool frameRoots = false,
+}) {
+  Fragment body(String symbol, {bool fused = false}) => emitNativeFunction(
+    target,
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    hostLinked: hostLinked,
+    frameRoots: frameRoots,
+    fused: fused,
+  );
+  if (target.architecture != .x64 || !usesProducts(function)) {
+    return [body(symbol)];
+  }
+  final fused = '$symbol.fused', separate = '$symbol.separate';
+  return [
+    x64.chooseProducts(symbol, fused: fused, separate: separate),
+    body(fused, fused: true),
+    body(separate),
+  ];
+}
+
 Fragment emitNativeFunction(
   Target target,
   LirFunction function,
@@ -27,6 +59,7 @@ Fragment emitNativeFunction(
   Map<String, int> isolated = const {},
   bool hostLinked = false,
   bool frameRoots = false,
+  bool fused = false,
 }) => switch (target.architecture) {
   .x64 => x64.compileFunction(
     function,
@@ -34,6 +67,7 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
+    fused: fused,
     abi: x64AbiOf(target),
   ),
   .arm64 => compileFunction(
