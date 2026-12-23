@@ -106,25 +106,13 @@ final class _Decided(final MirFunction _body) {
           when yes.block != no.block) {
         for (final (arm, holds) in [(yes.block, true), (no.block, false)]) {
           if (_graph.incoming[arm]!.length == 1) {
-            (taken[_comparison(condition)] ??= []).add((arm, holds));
+            (taken[_comparisonOf(_graph, condition)] ??= []).add((arm, holds));
           }
         }
       }
     }
     return taken;
   }
-
-  /// What is the same for each computation of the word [v]. The number of a
-  /// literal is no name of a value.
-  Object _comparison(ValueId v) => switch (_graph.ops[v]) {
-    BinaryWord(:final form, :final left, :final right) => (
-      form,
-      left,
-      _literalOf(_graph, right) ?? (right,),
-    ),
-    IsNull(:final value) => (IsNull, value),
-    _ => v,
-  };
 
   MirFunction lead() {
     for (final test in _body.blocks.skip(1)) {
@@ -269,9 +257,10 @@ final class _Decided(final MirFunction _body) {
     BasicBlock<MirOp> before,
     Edge edge,
   ) {
-    final comparison = _comparison(condition);
+    final comparison = _comparisonOf(_graph, condition);
     if (before.end case Branch(condition: final earlier, :final yes, :final no)
-        when yes.block != no.block && _comparison(earlier) == comparison) {
+        when yes.block != no.block &&
+            _comparisonOf(_graph, earlier) == comparison) {
       return edge == yes;
     }
     for (final (arm, holds)
@@ -307,6 +296,18 @@ final class _Decided(final MirFunction _body) {
       }(),
   ]);
 }
+
+/// What is the same for each computation of the word [v]. The number of a
+/// literal is no name of a value.
+Object _comparisonOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
+  BinaryWord(:final form, :final left, :final right) => (
+    form,
+    left,
+    _literalOf(graph, right) ?? (right,),
+  ),
+  IsNull(:final value) => (IsNull, value),
+  _ => v,
+};
 
 int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
   IntLiteral(:final value) => value,

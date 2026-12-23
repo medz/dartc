@@ -752,10 +752,12 @@ reads them or calls.
 A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
 its answer. The proof follows sums that cannot wrap and the tests on the way,
 and argues by induction over the arrivals at a loop's header. After threads
-have divided the loops, a loop that starts each trip by testing which of several
-states the last one left, as an inlined generator does, is
-[dissolved](pub/dartc_optimize/lib/src/dispatch.dart): every way back leads to
-what follows from its state, if that makes the function shorter. Then
+have divided the loops, a [choice](pub/dartc_optimize/lib/src/fixed_choices.dart)
+that no trip changes, such as which class the elements of a list have, is made
+before the loop. A loop that asks which of several numbers the last trip left,
+as an inlined generator or a sum of a `num` does, gets a
+[part for each](pub/dartc_optimize/lib/src/separate.dart) where that is decided,
+if the parts are shorter than the loop with its questions. Then
 [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
 moves before the loop, and an index that is a product with its counter is
 stepped by an addition. A constant that is no operand of the instructions that

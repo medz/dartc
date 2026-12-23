@@ -81,7 +81,7 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
 MirFunction _joinEqual(MirFunction body) {
   var joined = _joinPaths(body);
   while (true) {
-    final shared = _shareEqual(joined);
+    final shared = _shareEqual(_computeBehind(joined));
     if (identical(shared, joined)) return joined;
     joined = _joinPaths(shared);
   }

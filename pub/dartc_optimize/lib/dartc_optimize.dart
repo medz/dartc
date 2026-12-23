@@ -21,10 +21,11 @@ part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/decided.dart';
-part 'src/dispatch.dart';
 part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';
+part 'src/fixed_choices.dart';
+part 'src/joined_values.dart';
 part 'src/known.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
@@ -40,6 +41,7 @@ part 'src/reductions.dart';
 part 'src/repeats.dart';
 part 'src/rotation.dart';
 part 'src/scalars.dart';
+part 'src/separate.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
@@ -74,9 +76,10 @@ extension MirOptimization on MirFunction {
   /// only the last one has to write.
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
-    final led = _joinPaths(_dispatch(this));
+    final led = _joinPaths(this);
     final turned = _walkTails(_accumulateSums(led, some: true));
-    final stepped = _stepProducts(_moveOut(_testAhead(_writeBack(turned))));
+    final chosen = _separate(_chooseAhead(_testAhead(_writeBack(turned))));
+    final stepped = _stepProducts(_moveOut(chosen));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 

@@ -84,3 +84,20 @@ final class _Names(final _Slots _values) {
     );
   }
 }
+
+/// Numbers the blocks so that only the ways back to a loop go down.
+MirFunction _inOrder(MirFunction body) {
+  final order = body.dominators.order;
+  final numbers = {for (final (i, id) in order.indexed) id: BlockId(i)};
+  final blocks = body.blockTable;
+  return body.withBlocks([
+    for (final id in order)
+      BasicBlock(
+        numbers[id]!,
+        blocks[id]!.parameters,
+        blocks[id]!.definitions,
+        blocks[id]!.end.mapEdges((e) => Edge(numbers[e.block]!, e.arguments)),
+        cold: blocks[id]!.cold,
+      ),
+  ]);
+}
