@@ -1,4 +1,4 @@
-/// Text from UTF-8, for `dart:convert` and for what the system gives.
+/// Text from and to UTF-8, for `dart:convert` and for the system.
 library;
 
 import 'package:dartc_libraries/primitives.dart';
@@ -227,11 +227,126 @@ int asciiEnd(Bytes bytes, int at, int end) {
     at += 16;
   }
   for (; at + 8 <= end; at += 8) {
-    final tops = bytes.getInt64(at) & 0x8080808080808080;
+    final tops = bytes.getInt64(at) & _tops;
     if (tops != 0) return at + (trailingZeros(tops) >>> 3);
   }
   while (at < end && bytes.getUint8(at) < 0x80) {
     at++;
   }
   return at;
+}
+
+/// The top bit of each byte, and the lowest bit of each unit of sixteen.
+const _tops = 0x8080808080808080;
+const _ones16 = 0x0001000100010001;
+
+bool isHighSurrogate(int unit) => unit & 0xfc00 == 0xd800;
+bool isLowSurrogate(int unit) => unit & 0xfc00 == 0xdc00;
+
+/// How many bytes the units of [text] from [start] to [end] take.
+int utf8Length(String text, int start, int end) {
+  var length = end - start, at = start;
+  if (isNarrow(text)) {
+    for (; at + 8 <= end; at += 8) {
+      length += oneBits(textWordAt(text, at) & _tops);
+    }
+    for (; at < end; at++) {
+      length += narrowUnitAt(text, at) >>> 7;
+    }
+    return length;
+  }
+  for (; at + 4 <= end; at += 4) {
+    final word = textWordAt(text, 2 * at);
+    length += oneBits(_reaching(word, 0x80) | _reaching(word, 0x800) >>> 1);
+    if (_reaching(word ^ 0xd800 * _ones16, 0x800) != 0x8000 * _ones16) {
+      length -= 2 * _pairs(text, start, at, at + 4);
+    }
+  }
+  length -= 2 * _pairs(text, start, at, end);
+  for (; at < end; at++) {
+    final unit = wideUnitAt(text, at);
+    if (unit > 0x7f) length += unit > 0x7ff ? 2 : 1;
+  }
+  return length;
+}
+
+/// The top bit of each unit of [word] that is at least [least].
+int _reaching(int word, int least) =>
+    ((word & 0x7fff * _ones16) + (0x8000 - least) * _ones16 | word) &
+    0x8000 * _ones16;
+
+/// How many units from [from] to [to] end a pair that begins at [start] or
+/// later. A pair takes four bytes, and its halves alone would take three each.
+int _pairs(String text, int start, int from, int to) {
+  var count = 0;
+  for (var i = from == start ? from + 1 : from; i < to; i++) {
+    if (isLowSurrogate(wideUnitAt(text, i)) &&
+        isHighSurrogate(wideUnitAt(text, i - 1))) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/// Writes these units to the [length] bytes from [at] on that they take.
+void writeUtf8(
+  Bytes bytes,
+  int at,
+  int length,
+  String text,
+  int start,
+  int end,
+) {
+  if (isNarrow(text)) {
+    if (length == end - start) {
+      bytes.copyText(at, text, start, length);
+    } else {
+      _writeNarrowUtf8(bytes, at, text, start, end);
+    }
+  } else {
+    _writeWideUtf8(bytes, at, text, start, end);
+  }
+}
+
+void _writeNarrowUtf8(Bytes bytes, int at, String text, int start, int end) {
+  for (var i = start; i < end; i++) {
+    final unit = narrowUnitAt(text, i);
+    if (unit < 0x80) {
+      bytes.set8(at++, unit);
+    } else {
+      bytes.set16(at, 0x80c0 | unit >>> 6 | (unit & 0x3f) << 8);
+      at += 2;
+    }
+  }
+}
+
+void _writeWideUtf8(Bytes bytes, int at, String text, int start, int end) {
+  for (var i = start; i < end; i++) {
+    var unit = wideUnitAt(text, i);
+    if (unit < 0x80) {
+      bytes.set8(at++, unit);
+      continue;
+    }
+    if (unit < 0x800) {
+      bytes.set16(at, 0x80c0 | unit >>> 6 | (unit & 0x3f) << 8);
+      at += 2;
+      continue;
+    }
+    if (unit & 0xf800 == 0xd800) {
+      final next = i + 1 < end ? wideUnitAt(text, i + 1) : 0;
+      if (isHighSurrogate(unit) && isLowSurrogate(next)) {
+        final code = 0x10000 + ((unit & 0x3ff) << 10 | next & 0x3ff);
+        bytes.set16(at, 0x80f0 | code >>> 18 | (code >>> 12 & 0x3f) << 8);
+        bytes.set8(at + 2, 0x80 | code >>> 6 & 0x3f);
+        bytes.set8(at + 3, 0x80 | code & 0x3f);
+        at += 4;
+        i++;
+        continue;
+      }
+      unit = 0xfffd;
+    }
+    bytes.set16(at, 0x80e0 | unit >>> 12 | (unit >>> 6 & 0x3f) << 8);
+    bytes.set8(at + 2, 0x80 | unit & 0x3f);
+    at += 3;
+  }
 }

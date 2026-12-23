@@ -218,7 +218,7 @@ bool _namesProgram(Bytes path) {
   };
 }
 
-/// The status of an open file as a `struct statx` of Linux tells it.
+/// The status of an open file as a `struct stat` of Linux tells it.
 Bytes? _windowsStatus(int file) {
   const isReadOnly = 1;
   const isDirectory = 0x10;
@@ -228,7 +228,7 @@ Bytes? _windowsStatus(int file) {
   if (kind != 1) {
     const characters = 0x21b6;
     const pipe = 0x11b6;
-    return result..set16(28, kind == 3 ? pipe : characters);
+    return result..set16(FileStatus._modeAt, kind == 3 ? pipe : characters);
   }
   // A `BY_HANDLE_FILE_INFORMATION`.
   final facts = Bytes(52);
@@ -249,12 +249,12 @@ Bytes? _windowsStatus(int file) {
   int joined(int high, int low) =>
       facts.getUint32(high) << 32 | facts.getUint32(low);
   result
-    ..set16(28, type | rights | (type == 0x4000 ? 0x49 : 0))
-    ..set64(32, joined(44, 48))
-    ..set64(40, joined(32, 36))
-    ..set64(136, facts.getUint32(28));
+    ..set64(0, facts.getUint32(28))
+    ..set64(8, joined(44, 48))
+    ..set16(FileStatus._modeAt, type | rights | (type == 0x4000 ? 0x49 : 0))
+    ..set64(48, joined(32, 36));
   // Windows tells no change of the attributes, only when the file was made.
-  for (final (to, from) in const [(64, 12), (80, 4), (96, 4), (112, 20)]) {
+  for (final (to, from) in const [(72, 12), (88, 20), (104, 4)]) {
     final ticks = joined(from + 4, from) - _ticksBefore1970;
     result
       ..set64(to, ticks ~/ _ticksPerSecond)

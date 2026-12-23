@@ -205,9 +205,9 @@ abstract base class _JsonWriter(
     if (isNarrow(text)) return _plainEnd(text, at, end);
     for (; at < end; at++) {
       final unit = wideUnitAt(text, at);
-      if (_isSpecial(unit) || _isLowSurrogate(unit)) break;
-      if (_isHighSurrogate(unit)) {
-        if (at + 1 == end || !_isLowSurrogate(wideUnitAt(text, at + 1))) break;
+      if (_isSpecial(unit) || isLowSurrogate(unit)) break;
+      if (isHighSurrogate(unit)) {
+        if (at + 1 == end || !isLowSurrogate(wideUnitAt(text, at + 1))) break;
         at++;
       }
     }
@@ -299,14 +299,14 @@ final class _JsonUtf8Writer(
 
   @override
   void _writeSlice(String source, int start, int end) {
-    final length = _utf8Length(source, start, end);
+    final length = utf8Length(source, start, end);
     if (_used + length <= _size) {
-      _writeUtf8(_bytes, _used, length, source, start, end);
+      writeUtf8(_bytes, _used, length, source, start, end);
       _used += length;
       return;
     }
     final all = Bytes(length);
-    _writeUtf8(all, 0, length, source, start, end);
+    writeUtf8(all, 0, length, source, start, end);
     for (var at = 0; at < length;) {
       final count = math.min(length - at, _size - _used);
       _bytes.copy(_used, all, at, count);

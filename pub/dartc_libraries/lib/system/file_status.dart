@@ -16,20 +16,21 @@ final class FileStatus._(final Bytes _bytes) {
       final status = ofFile(file);
       closeFile(file);
       if (status != null && status.kind == .file && _namesProgram(path)) {
-        status._bytes.set16(28, status.mode | 0x49);
+        status._bytes.set16(_modeAt, status.mode | 0x49);
       }
       return status;
     }
-    final status = FileStatus._(Bytes(_size));
+    final status = FileStatus._(Bytes.unset(_size));
     final result = status._bytes;
     final code = isDarwin
         ? followsLinks
               ? _stat(addressOf(path), addressOf(result))
               : _lstat(addressOf(path), addressOf(result))
-        : _statx(
+        : systemCall(
+            _Call.statusAt,
             _linuxCurrentDirectory,
-            path,
-            result,
+            addressOf(path),
+            addressOf(result),
             followsLinks ? 0 : 0x100,
           );
     return code < 0 ? null : status;
@@ -40,30 +41,23 @@ final class FileStatus._(final Bytes _bytes) {
       final bytes = _windowsStatus(_handleOf(file));
       return bytes == null ? null : FileStatus._(bytes);
     }
-    const emptyPath = 0x1000;
-    final status = FileStatus._(Bytes(_size));
+    final status = FileStatus._(Bytes.unset(_size));
     final code = isDarwin
         ? _fstat(file, addressOf(status._bytes))
-        : _statx(file, Bytes(1), status._bytes, emptyPath);
+        : systemCall(_Call.status, file, addressOf(status._bytes));
     return code < 0 ? null : status;
   }
 
-  static int _statx(int directory, Bytes path, Bytes result, int flags) =>
-      systemCall(
-        _Call.status,
-        directory,
-        addressOf(path),
-        flags,
-        // What the older stat gives.
-        0x7ff,
-        addressOf(result),
-      );
+  // A `struct stat` of macOS, or of Linux for all others.
+  static const _size = 144;
+  static int get _modeAt => isDarwin
+      ? 4
+      : isArm64
+      ? 16
+      : 24;
 
-  // A `struct stat` on macOS and a `struct statx` elsewhere.
-  static const _size = 256;
-
-  int get mode => _bytes.getUint16(isDarwin ? 4 : 28);
-  int get size => _bytes.getInt64(isDarwin ? 96 : 40);
+  int get mode => _bytes.getUint16(_modeAt);
+  int get size => _bytes.getInt64(isDarwin ? 96 : 48);
 
   FileKind get kind => switch (mode & 0xf000) {
     0x8000 => .file,
@@ -79,13 +73,15 @@ final class FileStatus._(final Bytes _bytes) {
   bool isSame(FileStatus other) =>
       _inode == other._inode && _device == other._device;
 
-  int get _inode => _bytes.getInt64(isDarwin ? 8 : 32);
-  int get _device => isDarwin ? _bytes.getInt32(0) : _bytes.getInt64(136);
+  int get _inode => _bytes.getInt64(8);
+  int get _device => isDarwin ? _bytes.getInt32(0) : _bytes.getInt64(0);
 
   // Times in microseconds.
-  int get accessed => _time(isDarwin ? 32 : 64);
-  int get modified => _time(isDarwin ? 48 : 112);
-  int get changed => _time(isDarwin ? 64 : 96);
+  int get accessed => _time(isDarwin ? 32 : 72);
+  int get modified => _time(isDarwin ? 48 : 88);
+  int get changed => _time(isDarwin ? 64 : 104);
+
+  /// When it was made, which only macOS tells.
   int get created => _time(80);
 
   int _time(int at) =>

@@ -34,7 +34,8 @@ abstract final class _Call() {
   static int get synchronize => isArm64 ? 82 : 74;
   static int get control => isArm64 ? 25 : 72;
   static int get deviceControl => isArm64 ? 29 : 16;
-  static int get status => isArm64 ? 291 : 332;
+  static int get status => isArm64 ? 80 : 5;
+  static int get statusAt => isArm64 ? 79 : 262;
   static int get setTimes => isArm64 ? 88 : 280;
   static int get unlinkAt => isArm64 ? 35 : 263;
   static int get makeDirectoryAt => isArm64 ? 34 : 258;

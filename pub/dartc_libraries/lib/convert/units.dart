@@ -4,9 +4,6 @@ part of 'convert.dart';
 const _ones = 0x0101010101010101;
 const _tops = 0x80 * _ones;
 
-/// A word whose units of sixteen bits are each one.
-const _ones16 = 0x0001000100010001;
-
 int _unitAt(String text, int index) =>
     isNarrow(text) ? narrowUnitAt(text, index) : wideUnitAt(text, index);
 
@@ -43,6 +40,3 @@ int _plainEnd(String text, int at, int end) {
 }
 
 bool _isSpecial(int unit) => unit < 0x20 || unit == 0x22 || unit == 0x5c;
-
-bool _isHighSurrogate(int unit) => unit & 0xfc00 == 0xd800;
-bool _isLowSurrogate(int unit) => unit & 0xfc00 == 0xdc00;

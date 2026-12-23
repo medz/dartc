@@ -137,9 +137,14 @@ final class _OpenFile(@override final String path, final int _file)
 
   /// Reads as much of [count] as one call gives.
   (Bytes, int) _read(int count) {
-    final bytes = Bytes(count);
-    final result = readFile(_free, bytes, 0, count);
-    return (bytes, _checked(result, 'Cannot read file', path));
+    final file = _free, bytes = Bytes.unset(count);
+    final length = _checked(
+      readFile(file, bytes, 0, count),
+      'Cannot read file',
+      path,
+    );
+    bytes.fill(length, count, 0);
+    return (bytes, length);
   }
 
   @override
