@@ -189,8 +189,12 @@ extension on _Builder {
       );
       return dynamicCall ? value : _refined(value, result);
     }
-    final given = _declared(result);
-    if (given == null) throw const _OutsideSlice();
+    final own = _declared(result);
+    if (own == null) throw const _OutsideSlice();
+    final given = _sharedResult(own, switch (kind.type) {
+      FunctionType(:final returnType) => returnType,
+      _ => null,
+    });
     final how = dynamicCall ? ' dynamic' : (checks ? ' checked' : '');
     Declaration name(List<DartType> types) => (
       library: 'dartc:functions',
@@ -216,7 +220,7 @@ extension on _Builder {
       args = _asTaken(type, function.type, args);
     }
     final values = [function, for (final a in args) a.value];
-    return _deferFor(types, name, values, given, (f, words, types) {
+    final value = _deferFor(types, name, values, given, (f, words, types) {
       final targets = f._targetsOf(kind);
       final byTag = [for (final t in targets) (t.tag, t)];
       return _needsTable(byTag)
@@ -230,6 +234,7 @@ extension on _Builder {
             )
           : among(f, targets, words, types);
     });
+    return _as(value, own);
   }
 
   /// The [args] as a function of the type [type] takes them, so that one

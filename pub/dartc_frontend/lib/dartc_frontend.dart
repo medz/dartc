@@ -61,6 +61,7 @@ part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
+part 'src/interfaces.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
 part 'src/constants.dart';
