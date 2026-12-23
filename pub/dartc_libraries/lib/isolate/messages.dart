@@ -16,7 +16,7 @@ const _controlId = -1;
 /// A copy of a value that is ready to be sent.
 final class _Parcel(Object? value) {
   final _Copier _copier = _Copier(value);
-  late final int _word;
+  var _word = 0;
 
   this {
     _word = _copier.run();

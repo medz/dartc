@@ -63,7 +63,7 @@ final class _Copier(final Object? _root) {
 
   /// The address of each object and one more than its place. The size is a power
   /// of two, at least twice the number of objects.
-  var _places = Bytes(0);
+  var _places = Bytes(512);
   var _count = 0;
 
   final _notes = <int>[];
@@ -80,7 +80,6 @@ final class _Copier(final Object? _root) {
     // A number has no address of its own, only the object made for this.
     final object = valueOf(word);
     if (!isAllocated(word)) return word;
-    _makeRoom(1);
     _reserve(_objectsStart);
     final root = _placeOf(word) * _wordBytes + _isCopy;
     for (var at = _objectsStart; at < _end;) {
@@ -162,17 +161,23 @@ final class _Copier(final Object? _root) {
       _copies.set64(at, ~place);
       return _notes.add(at - _objectsStart + _isConstant);
     }
-    _copies.set64(at, place ~/ _wordBytes << 32 | _chain);
-    _chain = (at - _objectsStart) ~/ _wordBytes;
+    _copies.set64(at, place >> 3 << 32 | _chain);
+    _chain = at - _objectsStart >> 3;
   }
 
   /// The place of the copy of the object at [address], or the number of a
   /// constant with all bits inverted.
   int _placeOf(int address) {
-    _makeRoom(1);
     final at = _entryOf(address), known = _places.getInt64(at + 8);
-    if (known != 0) return known - 1;
-    _count++;
+    return known != 0 ? known - 1 : _enter(at, address);
+  }
+
+  /// Copies the object at [address], for which [at] is the free entry.
+  int _enter(int at, int address) {
+    if (++_count * 32 > _places.length) {
+      _makeRoom(0);
+      at = _entryOf(address);
+    }
     final type = _classOf(address);
     final isMade = _classes.getInt64(type + _shapeStart).isOdd;
     final number = isMade ? constantNumber(valueOf(address)!) : -1;
@@ -221,8 +226,8 @@ final class _Copier(final Object? _root) {
     }
     if (note == 0) return;
     _notes.add(at - _objectsStart + note);
-    if (note == _isTransferable) {
-      _givers.add((valueOf(address)! as _Transferable)..check());
+    if (valueOf(address) case final _Transferable giver) {
+      _givers.add(giver..check());
       // What frees the bytes stays here too. It is the last of the fields.
       _copies.set64(at + fixed - _wordBytes, 0);
     }
@@ -279,7 +284,7 @@ final class _Copier(final Object? _root) {
   void _makeRoom(int more) {
     final old = _places, least = (_count + more) * 32;
     if (least <= old.length) return;
-    var length = old.length == 0 ? 512 : 2 * old.length;
+    var length = old.length;
     while (length < least) {
       length *= 2;
     }
