@@ -116,6 +116,8 @@ WordOp _reading(
   ValueId word(ValueId v) => read(v, floating: false);
   ValueId double(ValueId v) => read(v, floating: true);
   return switch (op) {
+    // As a plain sum it would be no root.
+    ObjectAddress() => op,
     BinaryF64(:final operation, :final left, :final right) => BinaryF64(
       operation,
       double(left),
