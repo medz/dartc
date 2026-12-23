@@ -31,6 +31,8 @@ part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
 part 'src/arguments.dart';
+part 'src/numbers.dart';
+part 'src/retained.dart';
 part 'src/sinking.dart';
 part 'src/spaces.dart';
 part 'src/spans.dart';
@@ -224,14 +226,20 @@ final class _Lowering(
       );
     }
     final blocks = _withoutUnused(
-      _FrameWords(_choices().toList(), signature, _fresh).build(),
+      _withoutIdleRetains(
+        _FrameWords(
+          _carryBoth(_choices().toList(), _fresh),
+          signature,
+          _fresh,
+        ).build(),
+      ),
     );
     return LirFunction(
       function.declaration,
       _lastCalls(
         _lateSteps(
           _adjacentAccesses(
-            _branchesOnComparisons(
+            _testsOfComparisons(
               _openSpaces(
                 _Sinking(_withWaysIn(blocks, _label)).build(),
                 _fresh,

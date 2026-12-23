@@ -66,8 +66,8 @@ void main(List<String> args) {
   print(sum(1, 2.5));
   print(add(n + 5, 1));
   num acc = 0;
-  for (var i = 0; i < 4; i++) {
-    acc += i == 2 ? 0.5 : i;
+  for (var i = 0; i < 5; i++) {
+    acc += i == 2 || i == 4 ? 0.5 : i;
   }
   print(acc);
   int? count;

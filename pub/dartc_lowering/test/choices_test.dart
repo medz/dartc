@@ -17,72 +17,75 @@ void main() {
     expect(_choosesSum(carried: true), isFalse);
   });
 
-  test('a carried choice can split a complete set of cases by bit', () {
-    const b = BlockId.new, v = ValueId.new;
-    List<int> masks(int mask, {bool shared = false}) {
-      final f = MirFunction(
-        (library: 'test', name: 'pick'),
-        [
-          BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
-          BasicBlock(
-            b(1),
-            [v(2), v(3)],
-            [],
-            Branch(v(2), Edge(b(2)), Edge(b(7))),
-          ),
-          BasicBlock(b(2), [], [
-            (v(4), IntLiteral(mask)),
-            (v(5), IntAnd(v(1), v(4))),
-            (v(6), IntLiteral(4)),
-            (v(7), WordEquals(v(5), v(6))),
-          ], Branch(v(7), Edge(b(5), [v(1)]), Edge(b(3)))),
-          BasicBlock(b(3), [], [
-            (v(8), IntLiteral(0)),
-            (v(9), WordEquals(v(5), v(8))),
-          ], Branch(v(9), Edge(b(5), [shared ? v(5) : v(2)]), Edge(b(4)))),
-          BasicBlock(b(4), [], [
-            (v(10), IntLiteral(5)),
-            (v(11), WordEquals(v(5), v(10))),
-          ], Branch(v(11), Edge(b(5), [v(3)]), Edge(b(5), [v(6)]))),
-          BasicBlock(
-            b(5),
-            [v(12)],
-            [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
-            Jump(Edge(b(6), [v(14), v(12)])),
-          ),
-          // The choice goes on through another join.
-          BasicBlock(
-            b(6),
-            [v(15), v(16)],
-            [],
-            Jump(Edge(b(1), [v(15), v(16)])),
-          ),
-          BasicBlock(b(7), [], [], Return(v(3))),
-        ],
-      ).lower();
-      final ops = f.operations;
-      final made = [
-        for (final b in f.blocks)
-          for (final (_, op) in b.definitions) op,
-      ];
-      if (mask == 5 && !shared) {
-        // Low bit clear gives 0 or 4. Low bit set gives 1 (default) or 5.
-        final choices = made.whereType<SelectI64>();
-        expect(choices.take(2).map((op) => (op.ifTrue, op.ifFalse)), [
-          (v(2), v(1)),
-          (v(6), v(3)),
-        ]);
-      }
-      return [
-        for (final and in made.whereType<AndI64>())
-          (ops[and.right] as ConstI64).bits,
-      ];
-    }
+  test('a choice on a comparison being false tests the comparison', _negated);
 
-    expect(masks(5), [4, 4, 1]);
-    expect(masks(7), [7]);
-    expect(masks(5, shared: true), [5]);
-  });
+  test('results of integers and of doubles stay on their paths', _paths);
+
+  test('a number that a loop carries is in both kinds of register', _carried);
+
+  test('a carried choice can split a complete set of cases by bit', _cases);
+}
+
+void _cases() {
+  const b = BlockId.new, v = ValueId.new;
+  List<int> masks(int mask, {bool shared = false}) {
+    final f = MirFunction(
+      (library: 'test', name: 'pick'),
+      [
+        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+        BasicBlock(
+          b(1),
+          [v(2), v(3)],
+          [],
+          Branch(v(2), Edge(b(2)), Edge(b(7))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(4), IntLiteral(mask)),
+          (v(5), IntAnd(v(1), v(4))),
+          (v(6), IntLiteral(4)),
+          (v(7), WordEquals(v(5), v(6))),
+        ], Branch(v(7), Edge(b(5), [v(1)]), Edge(b(3)))),
+        BasicBlock(b(3), [], [
+          (v(8), IntLiteral(0)),
+          (v(9), WordEquals(v(5), v(8))),
+        ], Branch(v(9), Edge(b(5), [shared ? v(5) : v(2)]), Edge(b(4)))),
+        BasicBlock(b(4), [], [
+          (v(10), IntLiteral(5)),
+          (v(11), WordEquals(v(5), v(10))),
+        ], Branch(v(11), Edge(b(5), [v(3)]), Edge(b(5), [v(6)]))),
+        BasicBlock(
+          b(5),
+          [v(12)],
+          [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
+          Jump(Edge(b(6), [v(14), v(12)])),
+        ),
+        // The choice goes on through another join.
+        BasicBlock(b(6), [v(15), v(16)], [], Jump(Edge(b(1), [v(15), v(16)]))),
+        BasicBlock(b(7), [], [], Return(v(3))),
+      ],
+    ).lower();
+    final ops = f.operations;
+    final made = [
+      for (final b in f.blocks)
+        for (final (_, op) in b.definitions) op,
+    ];
+    if (mask == 5 && !shared) {
+      // Low bit clear gives 0 or 4. Low bit set gives 1 (default) or 5.
+      final choices = made.whereType<SelectI64>();
+      expect(choices.take(2).map((op) => (op.ifTrue, op.ifFalse)), [
+        (v(2), v(1)),
+        (v(6), v(3)),
+      ]);
+    }
+    return [
+      for (final and in made.whereType<AndI64>())
+        (ops[and.right] as ConstI64).bits,
+    ];
+  }
+
+  expect(masks(5), [4, 4, 1]);
+  expect(masks(7), [7]);
+  expect(masks(5, shared: true), [5]);
 }
 
 void _exceptionalReturn() {
@@ -163,3 +166,91 @@ bool _choosesSum({required bool carried}) {
   ).lower();
   return f.operations.values.any((op) => op is SelectI64);
 }
+
+ValueId _v(int index) => ValueId(index);
+
+void _negated() {
+  final f = MirFunction(
+    (library: 'test', name: 'least'),
+    [
+      BasicBlock(
+        BlockId(0),
+        [_v(0), _v(1)],
+        [
+          (_v(2), IntLess(_v(0), _v(1))),
+          (_v(3), IntLiteral(0)),
+          (_v(4), WordEquals(_v(2), _v(3))),
+        ],
+        Branch(_v(4), _to(1, _v(1)), _to(1, _v(0))),
+      ),
+      BasicBlock(BlockId(1), [_v(5)], [], Return(_v(5))),
+    ],
+  ).lower();
+  final ops = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+  expect(ops.whereType<EqualI64>(), isEmpty);
+  expect(
+    ops.whereType<SelectI64>().single,
+    isA<SelectI64>()
+        .having((s) => s.condition, 'condition', _v(2))
+        .having((s) => s.ifTrue, 'ifTrue', _v(0)),
+  );
+}
+
+/// Adds to a number as an integer or as a double in each trip.
+void _carried() {
+  final ops = MirFunction(
+    (library: 'test', name: 'total'),
+    [
+      BasicBlock(
+        BlockId(0),
+        [_v(0), _v(1), _v(2)],
+        [],
+        Jump(Edge(BlockId(1), [_v(0), _v(1)])),
+      ),
+      BasicBlock(
+        BlockId(1),
+        [_v(3), _v(4)],
+        [],
+        Branch(_v(3), Edge(BlockId(2)), Edge(BlockId(5))),
+      ),
+      BasicBlock(BlockId(2), [], [
+        (_v(5), StaticCall((library: 'test', name: 'next'), [_v(3)])),
+      ], Branch(_v(2), Edge(BlockId(3)), Edge(BlockId(4)))),
+      BasicBlock(BlockId(3), [], [
+        (_v(6), IntAdd(_v(4), _v(5))),
+      ], Jump(Edge(BlockId(1), [_v(5), _v(6)]))),
+      BasicBlock(BlockId(4), [], [
+        (_v(7), DoubleArithmetic(.add, _v(4), _v(5))),
+      ], Jump(Edge(BlockId(1), [_v(5), _v(7)]))),
+      BasicBlock(BlockId(5), [], [], Return(_v(4))),
+    ],
+  ).lower().operations;
+  expect((ops[_v(6)] as AddI64).left, _v(4));
+  expect((ops[_v(7)] as BinaryF64).left, isNot(_v(4)));
+}
+
+Edge _to(int block, ValueId argument) => Edge(BlockId(block), [argument]);
+
+void _paths() {
+  expect(_sums(IntAdd(_v(0), _v(1))).whereType<SelectI64>(), isEmpty);
+  final doubles = _sums(DoubleArithmetic(.subtract, _v(0), _v(1)));
+  expect(doubles.whereType<SelectI64>(), hasLength(1));
+}
+
+/// What a choice between [first] and a sum of doubles lowers to.
+Iterable<WordOp> _sums(MirOp first) => MirFunction(
+  (library: 'test', name: 'sum'),
+  [
+    BasicBlock(
+      BlockId(0),
+      [_v(0), _v(1), _v(2)],
+      [],
+      Branch(_v(2), Edge(BlockId(1)), Edge(BlockId(2))),
+    ),
+    BasicBlock(BlockId(1), [], [(_v(3), first)], Jump(_to(3, _v(3)))),
+    BasicBlock(BlockId(2), [], [
+      (_v(4), DoubleArithmetic(.add, _v(0), _v(1))),
+    ], Jump(_to(3, _v(4)))),
+    BasicBlock(BlockId(3), [_v(5)], [], Return(_v(5))),
+  ],
+).lower().blocks.expand((b) => b.definitions).map((d) => d.$2);

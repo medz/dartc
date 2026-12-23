@@ -121,7 +121,7 @@ extension on RegisterAllocation {
     doubles.addAll(wide);
     _lendWords();
     _passFloating(floating, passes);
-    _fold(tests, floatingOnly, immediateCopies, floatingWords);
+    _fold(tests, floating, floatingOnly, immediateCopies, floatingWords);
     _repeatReads();
   }
 
@@ -194,6 +194,7 @@ extension on RegisterAllocation {
   /// words that only floating-point arithmetic reads.
   void _fold(
     Map<ValueId, int> tests,
+    Map<ValueId, int> floating,
     bool Function(ValueId) floatingOnly,
     bool immediateCopies,
     bool floatingWords,
@@ -219,7 +220,17 @@ extension on RegisterAllocation {
           CopyI64() || LoadWord(width: .word) => true,
           _ => floatingWords && _floatingInputs(operation) != null,
         };
-        if (moves && floatingOnly(id)) doubles.add(id);
+        // A choice of two results of floating-point arithmetic stays with them
+        // if any more of it reads the choice.
+        final stays = switch (operation) {
+          SelectI64(:final ifTrue, :final ifFalse) =>
+            floatingWords &&
+                floating.containsKey(id) &&
+                doubles.contains(ifTrue) &&
+                doubles.contains(ifFalse),
+          _ => false,
+        };
+        if (stays || moves && floatingOnly(id)) doubles.add(id);
         if (operation is CopyI64) {
           // Some targets can store a literal directly or synthesize a
           // single-bit mask with the index alone.

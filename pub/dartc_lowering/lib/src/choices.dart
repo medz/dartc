@@ -161,23 +161,34 @@ extension on _Lowering {
 
   bool _isPowerOfTwo(int? n) => n != null && n > 0 && n & (n - 1) == 0;
 
+  /// The words that loops take from one trip to the next.
+  Set<ValueId> _carried() {
+    final headers = {
+      for (final b in _blocks)
+        for (final edge in b.end.edges)
+          if (edge.block.index <= b.id.index) edge.block,
+    };
+    return {
+      for (final b in _blocks)
+        if (headers.contains(b.id)) ...b.parameters,
+    };
+  }
+
   /// Fold only private arms with total word operations. A load, call,
   /// store or second entry ends the fold.
   Iterable<BasicBlock<WordOp>> _choices() {
     final returns = _shareEpilogue;
     final parents = <BlockId, int>{};
     final constants = <ValueId, int>{};
-    final carried = <ValueId>{};
-    final parameters = {for (final b in _blocks) b.id: b.parameters};
+    final carried = _carried();
+    final arithmetic = <ValueId, bool>{};
     for (final b in _blocks) {
       for (final edge in b.end.edges) {
         parents[edge.block] = (parents[edge.block] ?? 0) + 1;
-        if (edge.block.index <= b.id.index) {
-          carried.addAll(parameters[edge.block]!);
-        }
       }
       for (final (id, op) in b.definitions) {
         if (op case ConstI64(:final bits)) constants[id] = bits;
+        if (_isFloating(op) case final floating?) arithmetic[id] = floating;
       }
     }
     final blocks = <BlockId, BasicBlock<WordOp>>{};
@@ -197,6 +208,15 @@ extension on _Lowering {
         _ => null,
       };
     }
+
+    // A choice between a result of integer and one of floating-point arithmetic
+    // waits for both and for a move between the registers. In a loop that
+    // carries the choice, each trip would wait for the last one.
+    bool isMixed(Edge a, Edge b) => a.arguments.indexed.any((argument) {
+      final x = arithmetic[argument.$2],
+          y = arithmetic[b.arguments[argument.$1]];
+      return x != null && y != null && x != y;
+    });
 
     // Visit inner arms before their unique predecessor.
     for (final b in _blocks.reversed) {
@@ -218,6 +238,7 @@ extension on _Lowering {
         final a = through(yes), c = through(no);
         for (final (x, y) in [(yes, no), (a, no), (yes, c), (a, c)]) {
           if (x == null || y == null || x.block != y.block) continue;
+          if (isMixed(x, y)) continue;
           if (x != yes) absorbed.add(yes.block);
           if (y != no) absorbed.add(no.block);
           folded[b.id] = _chosen(condition, x, y);
