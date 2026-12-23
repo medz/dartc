@@ -185,23 +185,53 @@ for text in (styleText, styled, md, expected):
 
 ## Results
 
-On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rendered the formatter’s changelog. The small programs cover building and dropping lists, old objects refilled with young ones, prime sieving, tree allocation and the same integer sum with and without a record. Memory and time are medians of six runs.
+What programs compiled by [f28baddf7](https://github.com/medz/dartc/commit/f28baddf7), by dartc 0.7.0 and by the Dart SDK 3.14 take on macOS ARM64. dartc 0.7.0 was the last release with the earlier compiler. `dart_style` formats its 82 library files and `markdown` renders the formatter’s changelog. The small programs cover building and dropping lists, old objects refilled with young ones, prime sieving, tree allocation and the same integer sum with and without a record. All print the same. Memory, time and cycles are medians of eleven alternating runs.
 
-| Program | Compiler | Size | Peak RSS | Time |
-| --- | --- | ---: | ---: | ---: |
-| dart_style | dartc | 3.59 MiB | 23.81 MiB | 161.96 ms |
-| dart_style | Dart SDK | 9.57 MiB | 60.57 MiB | 122.53 ms |
-| markdown | dartc | 1.13 MiB | 10.63 MiB | 67.24 ms |
-| markdown | Dart SDK | 6.26 MiB | 16.53 MiB | 33.09 ms |
-| kept | dartc | 16.27 KiB | 11.77 MiB | 18.34 ms |
-| kept | Dart SDK | 5.45 MiB | 45.72 MiB | 109.63 ms |
-| lists | dartc | 16.24 KiB | 1.48 MiB | 3.45 ms |
-| lists | Dart SDK | 5.45 MiB | 13.89 MiB | 42.49 ms |
-| record_sum | dartc | 16.25 KiB | 1.44 MiB | 1.96 ms |
-| record_sum | Dart SDK | 5.45 MiB | 11.29 MiB | 32.89 ms |
-| sieve | dartc | 80.55 KiB | 32.53 MiB | 171.32 ms |
-| sieve | Dart SDK | 5.45 MiB | 78.21 MiB | 176.57 ms |
-| sum | dartc | 16.24 KiB | 1.44 MiB | 1.97 ms |
-| sum | Dart SDK | 5.45 MiB | 11.25 MiB | 34.04 ms |
-| trees | dartc | 16.29 KiB | 7.44 MiB | 6.95 ms |
-| trees | Dart SDK | 5.45 MiB | 51.39 MiB | 58.29 ms |
+| Program | Compiler | Bytes | Peak RSS | Time | Cycles |
+| --- | --- | ---: | ---: | ---: | ---: |
+| dart_style | dartc | 5,762,552 | 22.7 MiB | 121.2 ms | 415.9 M |
+| | dartc 0.7.0 | 4,023,192 | 26.6 MiB | 132.7 ms | 458.0 M |
+| | Dart SDK | 10,033,072 | 54.2 MiB | 120.8 ms | 404.3 M |
+| markdown | dartc | 854,106 | 5.0 MiB | 26.6 ms | 81.7 M |
+| | dartc 0.7.0 | 1,166,186 | 14.1 MiB | 51.2 ms | 166.1 M |
+| | Dart SDK | 6,569,296 | 16.8 MiB | 36.4 ms | 101.6 M |
+| kept | dartc | 16,662 | 7.7 MiB | 24.8 ms | 74.0 M |
+| | dartc 0.7.0 | 33,142 | 13.1 MiB | 53.0 ms | 177.1 M |
+| | Dart SDK | 5,715,664 | 45.3 MiB | 110.3 ms | 372.3 M |
+| lists | dartc | 16,631 | 1.5 MiB | 6.4 ms | 8.7 M |
+| | dartc 0.7.0 | 33,143 | 1.5 MiB | 8.7 ms | 17.7 M |
+| | Dart SDK | 5,715,664 | 13.8 MiB | 44.7 ms | 133.1 M |
+| record_sum | dartc | 49,644 | 1.5 MiB | 5.5 ms | 5.5 M |
+| | dartc 0.7.0 | 131,756 | 6.2 MiB | 31.6 ms | 97.4 M |
+| | Dart SDK | 5,715,664 | 11.1 MiB | 37.2 ms | 103.9 M |
+| sieve | dartc | 16,647 | 5.4 MiB | 75.2 ms | 254.2 M |
+| | dartc 0.7.0 | 98,903 | 36.1 MiB | 155.5 ms | 542.3 M |
+| | Dart SDK | 5,715,664 | 78.0 MiB | 178.0 ms | 618.3 M |
+| sum | dartc | 49,637 | 1.5 MiB | 5.7 ms | 5.5 M |
+| | dartc 0.7.0 | 131,749 | 1.7 MiB | 19.8 ms | 57.5 M |
+| | Dart SDK | 5,715,664 | 11.1 MiB | 36.5 ms | 103.3 M |
+| trees | dartc | 16,663 | 10.6 MiB | 24.9 ms | 73.4 M |
+| | dartc 0.7.0 | 98,903 | 34.1 MiB | 52.2 ms | 168.7 M |
+| | Dart SDK | 5,715,664 | 51.3 MiB | 58.9 ms | 183.8 M |
+
+Each time has about 4 ms in it for starting the program from the script that measures.
+
+What the compilers themselves take, the medians of three builds, while other work ran. dartc 0.7.0 comes as a library that a small program loads, so its rows have the start of that in them.
+
+| Build | Compiler | Time | Peak RSS |
+| --- | --- | ---: | ---: |
+| dart_style | dartc | 38.8 s | 1,910 MiB |
+| | dartc 0.7.0 | 16.4 s | 1,321 MiB |
+| | `dart compile exe` | 6.1 s | 409 MiB |
+| markdown | dartc | 2.6 s | 245 MiB |
+| | dartc 0.7.0 | 3.6 s | 415 MiB |
+| | `dart compile exe` | 1.1 s | 139 MiB |
+| itself, once | dartc | 122.9 s | 4,120 MiB |
+| | dartc 0.7.0 | 52.8 s | 2,375 MiB |
+
+| Distribution | dartc | dartc 0.7.0 |
+| --- | ---: | ---: |
+| Archive for macOS ARM64 | 4,547,396 | 5,037,864 |
+| Compiler that it built of itself | 18,074,614 | 16,762,710 |
+
+A large program is where dartc has lost: `dart_style` has 43% more bytes than from 0.7.0, and it and the compiler take 2.3 times as long to build. The whole program is now compiled by the one compiler, which makes code for more kinds of values.
