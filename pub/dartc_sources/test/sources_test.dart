@@ -129,9 +129,9 @@ void main() => print((one(), nothing));
       "import 'dart:isolate';\nvoid main() {}\n",
     );
     final program = await Program.load(path, _standard);
-    final (:libraries, :read) = program.standard;
-    final core = libraries.singleWhere((library) => library.isDartCore);
-    expect(await read(core), isNotEmpty);
+    final (own: _, :standard, :read) = program.sources;
+    final core = standard.singleWhere((library) => library.isDartCore);
+    expect(read(core), isNotEmpty);
   });
 
   test('packed libraries keep their code and its places', () async {
@@ -145,7 +145,7 @@ void main() => print((one(), nothing));
       final program = await Program.load(path, libraries);
       final core = program.library.firstFragment.importedLibraries.single;
       return [
-        for (final unit in await program.standard.read(core))
+        for (final unit in program.sources.read(core))
           for (final declaration in unit.declarations)
             '${unit.lineInfo.getLocation(declaration.firstTokenAfterCommentAndMetadata.offset)}',
       ];

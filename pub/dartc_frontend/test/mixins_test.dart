@@ -40,9 +40,8 @@ void main() { print(Twice(3).total(4) + Less(5).total(6)); }
         isWindows: false,
         isArm64: true,
       ),
-      program.units,
+      program.sources,
       entry: program.library.entryPoint!,
-      standard: program.standard,
     );
     final totals = await mir
         .command()

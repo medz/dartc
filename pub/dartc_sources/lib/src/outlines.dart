@@ -54,7 +54,12 @@ LibraryCycleLoader cachedOutlines(StandardLibraries standard, Cache cache) {
     loadUnit: (file, previous, performance) {
       final path = StandardLibraries.nameOf(file.path);
       return kept(path)?.units[path] ??
-          FileState.sourceUnit(file, previous, performance);
+          FileState.sourceUnit(
+            file,
+            previous,
+            performance,
+            signature: path == null ? null : _noSignature,
+          );
     },
     storesBytes: false,
   );
@@ -78,10 +83,14 @@ Uint8List outlineOf(LibraryContext context, LibraryCycle cycle) {
   return writer.takeBytes();
 }
 
+/// What stands for a file of the `dart:` libraries, linked or from the cache.
+/// The compiler itself tells which those are.
+final _noSignature = Uint8List(0);
+
 /// [unit] without offsets, which its text tells once a body of it is
 /// resolved, and without what only an analysis that watches files reads.
 UnlinkedUnit _withoutPlaces(UnlinkedUnit unit) => UnlinkedUnit(
-  apiSignature: Uint8List(0),
+  apiSignature: _noSignature,
   exports: unit.exports,
   hasDartCoreImport: unit.hasDartCoreImport,
   imports: unit.imports,

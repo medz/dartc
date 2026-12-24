@@ -75,9 +75,8 @@ Future<MirFunction> _command(String source, _Loader loader) async {
   final program = await Program.load(file.path, _standard);
   final mir = LibraryMir(
     machine: (isDarwin: true, isMobile: false, isWindows: false, isArm64: true),
-    program.units,
+    program.sources,
     entry: program.library.entryPoint!,
-    standard: program.standard,
     foreign: loader,
   );
   return mir.command().singleWhere(

@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
+
+import 'package:dartc_digest/dartc_digest.dart';
 
 import 'cache.dart';
 import 'session.dart';
@@ -17,8 +20,27 @@ Future<String> packLibraries(StandardLibraries libraries) async {
   };
   final outlines = await linkOutlines(StandardLibraries(files));
   return latin1.decode(
-    _codec.encode(utf8.encode(jsonEncode([files, outlines]))),
+    _codec.encode(
+      utf8.encode(jsonEncode([files, outlines, _checkerOf(files)])),
+    ),
   );
+}
+
+/// The digest of all that decides which errors a compiler with the libraries
+/// [files] finds: those, the analyzer, and how it is used here.
+String _checkerOf(Map<String, String> files) {
+  final all = StringBuffer(jsonEncode(files));
+  for (final name in ['_fe_analyzer_shared', 'analyzer', 'dartc_sources']) {
+    final lib = Isolate.resolvePackageUriSync(Uri.parse('package:$name/'));
+    final sources = {
+      for (final file in Directory.fromUri(lib!).listSync(recursive: true))
+        if (file is File) file.uri.path: file,
+    };
+    for (final path in sources.keys.toList()..sort()) {
+      all.write(sources[path]!.readAsStringSync());
+    }
+  }
+  return hexOf(sha256(utf8.encode('$all')));
 }
 
 /// The libraries that [packLibraries] made [text] of. What the analyzer links
@@ -27,12 +49,16 @@ StandardLibraries unpackLibraries(
   String text, {
   Map<String, String>? environment,
 }) {
-  final [files as Map<String, Object?>, outlines as Map<String, Object?>] =
-      jsonDecode(utf8.decode(_codec.decode(latin1.encode(text)))) as List;
+  final [
+    files as Map<String, Object?>,
+    outlines as Map<String, Object?>,
+    checker as String,
+  ] = jsonDecode(utf8.decode(_codec.decode(latin1.encode(text)))) as List;
   return StandardLibraries(
     files.cast(),
     outlines: outlines.cast(),
     cache: Cache.of(environment ?? Platform.environment),
+    checker: checker,
   );
 }
 

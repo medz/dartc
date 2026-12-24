@@ -54,9 +54,8 @@ void main() {
         isWindows: false,
         isArm64: true,
       ),
-      program.units,
+      program.sources,
       entry: program.library.entryPoint!,
-      standard: program.standard,
     );
     final ops = [
       await for (final f in mir.command())

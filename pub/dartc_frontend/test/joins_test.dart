@@ -36,9 +36,8 @@ void main() { print(read(false, 'x')); }
         isWindows: false,
         isArm64: true,
       ),
-      program.units,
+      program.sources,
       entry: program.library.entryPoint!,
-      standard: program.standard,
     );
     final read = await mir.command().singleWhere(
       (f) => mir.declarations[f.declaration]?.name == 'read',

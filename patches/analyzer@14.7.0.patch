@@ -136,7 +136,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
  
      for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/analysis/file_state.dart b/lib/src/dart/analysis/file_state.dart
-index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e222d9ff4 100644
+index edcad4f0732c8f87e54cfbedcfc1033e749645df..df3658cca40c9849ef9cd3cf6d17e04ff9b32c15 100644
 --- a/lib/src/dart/analysis/file_state.dart
 +++ b/lib/src/dart/analysis/file_state.dart
 @@ -464,6 +464,13 @@ abstract class FileKind {
@@ -231,7 +231,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
  
      var testData = _fsState.testData?.forFile(resource, uri);
      var fromStore = _fsState.unlinkedUnitStore.get(_unlinkedKey!);
-@@ -850,6 +859,43 @@ class FileState {
+@@ -850,6 +859,45 @@ class FileState {
        return result;
      }
  
@@ -243,11 +243,13 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
 +  }
 +
 +  /// Reads the source for a compiler that links the current contents directly.
++  /// Its [signature] stands for the contents.
 +  static AnalysisDriverUnlinkedUnit sourceUnit(
 +    FileState file,
 +    String? previous,
-+    OperationPerformanceImpl performance,
-+  ) {
++    OperationPerformanceImpl performance, {
++    Uint8List? signature,
++  }) {
 +    // Statements could still have errors that change what follows them, but not
 +    // those of the SDK, which dartc's tests also parse in full.
 +    var unit = file.parse(
@@ -266,7 +268,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
 +        exists: file.exists,
 +        isDartCore: file.uriStr == 'dart:core',
 +        performance: performance,
-+        contentSignature: file._unlinkedSignature,
++        contentSignature: signature ?? file._unlinkedSignature,
 +      ),
 +    );
 +  }
@@ -275,7 +277,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
      var unit = parse(performance: performance);
      _fsState._unlinkedUnitsForLinking?[this] = unit;
  
-@@ -871,18 +917,13 @@ class FileState {
+@@ -871,18 +919,13 @@ class FileState {
              canContainAnalyzerDiagnosticExpectations(uriStr),
        );
        var subtypedNames = computeSubtypedNames(unit);
@@ -295,7 +297,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
      });
    }
  
-@@ -972,6 +1013,7 @@ class FileState {
+@@ -972,6 +1015,7 @@ class FileState {
      required bool exists,
      required bool isDartCore,
      required OperationPerformanceImpl performance,
@@ -303,7 +305,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
    }) {
      List<UnlinkedLibraryImportDirective> buildDocImports(Directive directive) {
        var comment = directive.documentationComment;
-@@ -1075,19 +1117,23 @@ class FileState {
+@@ -1075,19 +1119,23 @@ class FileState {
        return UnlinkedDartdocTemplate(name: entry.key, value: entry.value);
      }).toList();
  
@@ -334,7 +336,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
        isDartCore: isDartCore,
        libraryDirective: libraryDirective,
        lineStarts: Uint32List.fromList(unit.lineInfo.lineStarts),
-@@ -1278,6 +1324,7 @@ class FileSystemState {
+@@ -1278,6 +1326,7 @@ class FileSystemState {
  
    final FileContentStrategy fileContentStrategy;
    final UnlinkedUnitStore unlinkedUnitStore;
@@ -342,7 +344,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
  
    /// The dartdoc directives in this context.
    final DartdocDirectiveInfo dartdocDirectiveInfo = DartdocDirectiveInfo();
-@@ -1331,6 +1378,7 @@ class FileSystemState {
+@@ -1331,6 +1380,7 @@ class FileSystemState {
      this.languageVersionOverride,
      required this.fileContentStrategy,
      required this.unlinkedUnitStore,
@@ -351,10 +353,23 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
      required this.isGenerated,
      required this.onNewFile,
 diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
-index f2e446fd9660303038722f5a01d4c8d08fccb0f1..7a4c34328a836bb5bb553a5f5c3c4eed14337a85 100644
+index f2e446fd9660303038722f5a01d4c8d08fccb0f1..6f3fe305a7665bed9043663df33fc910d50b2cef 100644
 --- a/lib/src/dart/analysis/library_analyzer.dart
 +++ b/lib/src/dart/analysis/library_analyzer.dart
-@@ -298,46 +298,7 @@ class LibraryAnalyzer {
+@@ -138,6 +138,12 @@ class LibraryAnalyzer {
+     return results;
+   }
+ 
++  /// Parses and resolves the files, without the checks that only find errors.
++  List<CompilationUnitImpl> resolve() {
++    _parseAndResolve();
++    return [for (var file in _libraryFiles.values) file.unit];
++  }
++
+   /// Analyze [file] for a completion result.
+   ///
+   /// This method aims to avoid work that [analyze] does which would be
+@@ -298,46 +304,7 @@ class LibraryAnalyzer {
  
      _libraryVerificationContext.constructorFieldsVerifier.report();
  
