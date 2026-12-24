@@ -386,12 +386,14 @@ extension on _Builder {
     final word = readTag();
     bool free(int tag) => !tags.contains(tag);
     final yes = _ranges(accepted, free);
-    final no = _ranges(tags.difference(accepted), free);
-    return _boolean(
-      yes.length <= no.length
-          ? _isWithin(word, yes)
-          : _define(_isZero(_isWithin(word, no))),
-    );
+    // The other tags take at least one range.
+    if (yes.length > 1) {
+      final no = _ranges(tags.difference(accepted), free);
+      if (no.length < yes.length) {
+        return _boolean(_define(_isZero(_isWithin(word, no))));
+      }
+    }
+    return _boolean(_isWithin(word, yes));
   }
 
   /// Whether a general word holds an instance of [type]. Only the closed
