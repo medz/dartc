@@ -4,8 +4,8 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 const _b = BlockId.new, _v = ValueId.new;
-const Declaration _body = (library: 'test', name: 'body');
-const Declaration _maker = (library: 'test', name: 'maker');
+const Declaration _body = Declaration(library: 'test', name: 'body');
+const Declaration _maker = Declaration(library: 'test', name: 'maker');
 const _tag = 7;
 
 /// The body with [blocks] after splitting, and the function that makes an

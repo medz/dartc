@@ -1,7 +1,8 @@
 part of '../dartc_runtime.dart';
 
 /// A function of the Windows API or of the C runtime that Windows has.
-Declaration _windows(String name) => (library: windowsLibrary, name: name);
+Declaration _windows(String name) =>
+    Declaration(library: windowsLibrary, name: name);
 
 const windowsLibrary = 'windows';
 
@@ -99,9 +100,9 @@ final windowsServiceCalls = {
   ..._windowsLibraryCalls,
 };
 
-const _output = (library: 'libc', name: 'write');
-const _outputVectors = (library: 'libc', name: 'writev');
-const _isTerminal = (library: 'libc', name: 'isatty');
+const _output = Declaration(library: 'libc', name: 'write');
+const _outputVectors = Declaration(library: 'libc', name: 'writev');
+const _isTerminal = Declaration(library: 'libc', name: 'isatty');
 
 // The process itself, and a wait without an end.
 const _thisProcess = -1, _forever = 0xffffffff;
@@ -145,14 +146,14 @@ Map<Declaration, LirFunction Function()> windowsServices({
     return b.call(_heapFree, [b.call(_processHeap, []), b.number(0), address]);
   }),
   for (final name in const ['memcpy', 'memmove'])
-    (library: 'libc', name: name): () =>
-        _wrap((library: 'libc', name: name), 3, (b, p) {
+    Declaration(library: 'libc', name: name): () =>
+        _wrap(Declaration(library: 'libc', name: name), 3, (b, p) {
           final [to, from, bytes] = p;
           b.call(_moveMemory, [to, from, bytes]);
           return to;
         }),
-  (library: 'libc', name: 'memset'): () =>
-      _wrap((library: 'libc', name: 'memset'), 3, (b, p) {
+  Declaration(library: 'libc', name: 'memset'): () =>
+      _wrap(Declaration(library: 'libc', name: 'memset'), 3, (b, p) {
         final [to, byte, bytes] = p;
         b.call(_fillMemory, [to, bytes, byte]);
         return to;
@@ -383,7 +384,7 @@ LirFunction _createWorker() => _wrap(_create, 4, (b, p) {
   return b.add(EqualI64(thread, zero));
 });
 
-const windowsStart = (library: 'dartc:runtime', name: 'start');
+const windowsStart = Declaration(library: 'dartc:runtime', name: 'start');
 
 /// Where a program starts. It gives [main] the arguments in UTF-8, if that
 /// [readsArguments], and ends the process with the result.

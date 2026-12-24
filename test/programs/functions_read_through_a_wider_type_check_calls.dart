@@ -9,6 +9,11 @@ class Dog extends Animal {}
 class Keeper<T> {
   Keeper(this.feed);
   final void Function(T) feed;
+
+  void take(Object? animal) {
+    final Keeper<Object?> self = this;
+    self.feed(animal);
+  }
 }
 
 class Cell<T> {
@@ -30,6 +35,7 @@ void main() {
   final Keeper<Animal> keeper = Keeper<Cat>((cat) => print('fed'));
   keeper.feed(Cat());
   print(attempt(() => keeper.feed(Dog())));
+  print(attempt(() => keeper.take(Dog())));
   print(
     attempt(() {
       final void Function(Animal) feed = keeper.feed;

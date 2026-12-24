@@ -98,7 +98,7 @@ final class _Writer(super.file, final String _path) extends Watcher {
   @override
   void onWritable() {
     if (!_continue() || _source == null) return;
-    unwatch();
+    watch(forReading: false, forWriting: false);
     _source!.resume();
   }
 }

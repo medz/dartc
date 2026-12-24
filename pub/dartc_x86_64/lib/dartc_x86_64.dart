@@ -1,3 +1,7 @@
+/// Writes x86-64 instructions, and emits functions in LIR as machine code.
+library;
+
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
@@ -16,11 +20,15 @@ part 'src/emitter.dart';
 part 'src/frames.dart';
 part 'src/lanes.dart';
 part 'src/opcodes.dart';
+part 'src/products.dart';
 part 'src/registers.dart';
+part 'src/slots.dart';
 part 'src/vectors.dart';
+part 'src/widths.dart';
+
+const x64StubBytes = 8;
 
 /// Jumps to [count] imports through consecutive slots, from [address] on.
-const x64StubBytes = 8;
 Uint8List x64Stubs(int count, int address, int slots) {
   final code = ByteData(count * x64StubBytes);
   for (var i = 0; i < count; i++) {
@@ -33,6 +41,21 @@ Uint8List x64Stubs(int count, int address, int slots) {
   return code.buffer.asUint8List();
 }
 
+const _doubles = 'dartc.double.';
+
+/// The bytes behind [symbol] if code refers to a double by it.
+Uint8List? doubleConstant(String symbol) {
+  if (!symbol.startsWith(_doubles)) return null;
+  final words = [
+    for (final at in [8, 0])
+      int.parse(
+        symbol.substring(_doubles.length + at).substring(0, 8),
+        radix: 16,
+      ),
+  ];
+  return Uint8List.sublistView(Uint32List.fromList(words));
+}
+
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
 final class const Memory._(
@@ -40,18 +63,13 @@ final class const Memory._(
   final int offset,
   final int? index,
   final int shift,
-  final bool _disp32,
   final String? _symbol,
 ) {
   const new(int base, {int offset = 0, int? index, int shift = 0})
-    : this._(base, offset, index, shift, false, null);
-
-  /// A fixed disp32 field, including for small symbol offsets.
-  const new displaced(int base, int offset)
-    : this._(base, offset, null, 0, true, null);
+    : this._(base, offset, index, shift, null);
 
   const new relative(String symbol, [int offset = 0])
-    : this._(0, offset, null, 0, true, symbol);
+    : this._(0, offset, null, 0, symbol);
 }
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
@@ -63,9 +81,6 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   final _bytes = CodePages();
   final _refs = <Relocation>[];
   final _branches = <_Branch>[];
-
-  @override
-  List<int> get preserved => abi.preserved;
 
   @override
   int get offset => _bytes.length;
@@ -144,15 +159,19 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     bool byte = false,
     int trailing = 0,
   }) {
-    final Memory(:base, :index, :shift, :offset) = address;
     _opcode(
       opcode,
       reg,
-      base,
-      index: index ?? 0,
+      address.base,
+      index: address.index ?? 0,
       wide: wide,
       byte: byte && reg >= 4,
     );
+    _address(reg, address, trailing);
+  }
+
+  void _address(int reg, Memory address, [int trailing = 0]) {
+    final Memory(:base, :index, :shift, :offset) = address;
     final field = (reg & 7) << 3;
     if (address._symbol case final symbol?) {
       _byte(field | 5);
@@ -161,7 +180,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       return;
     }
     if (!isImmediate(offset)) throw RangeError.value(offset, 'offset');
-    final mode = address._disp32 || offset.bitLength >= 8
+    final mode = offset.bitLength >= 8
         ? 2
         : offset != 0 || base & 7 == rbp
         ? 1
@@ -179,47 +198,89 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   static bool isImmediate(int value) => value.bitLength < 32;
 
+  int _literal = 0, _literalIn = 0, _literalEnd = -1;
+
+  /// Whether register [d] still holds the [value] that [constant] wrote.
+  bool _holds(int d, int value) =>
+      _literalEnd == offset && _literalIn == d && _literal == value;
+
+  final _copies = Copies();
+  static int _inFrame(Memory at) => at.offset - 1 << 32;
+
+  /// The instruction since [before] wrote only the place [d], if any.
+  void _keep(int before, [int? d]) {
+    if (_literalEnd == before && _literalIn != d) _literalEnd = offset;
+    _copies.wrote(before, offset, d);
+  }
+
+  /// Other ways lead to a label, so nothing stays known there.
+  @override
+  void bind(CodeLabel label) {
+    super.bind(label);
+    _literalEnd = -1;
+    _copies.forget();
+  }
+
+  /// Writes register [s] to a word of the frame that no address names.
+  void spill(int s, Memory at) {
+    final to = _inFrame(at), before = offset;
+    if (_copies.areSame(before, to, s)) return;
+    _memory(0x89, s, at);
+    _copies.copied(before, offset, to, s);
+  }
+
+  void fill(int d, Memory at, {bool narrow = false}) {
+    final from = _inFrame(at), before = offset;
+    if (_copies.areSame(before, d, from)) return;
+    if (_copies.registerWith(before, from) case final r?) return mov(d, r);
+    _memory(0x8b, d, at, wide: !narrow);
+    _copies.copied(before, offset, d, from);
+  }
+
   @override
   void constant(int d, int value) {
+    final before = offset;
     final zeroExtend = value >= 0 && value < 1 << 32;
     if (!zeroExtend && isImmediate(value)) {
       _reg(0xc7, 0, d);
       _int32(value);
-      return;
+      return _keep(before, d);
     }
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
-    noteLiteral(d, value);
-    _dividend = -1;
+    _keep(before, d);
+    _literal = value;
+    _literalIn = d;
+    _literalEnd = offset;
   }
 
-  void mov(int d, int m) {
+  void mov(int d, int m, {bool narrow = false}) {
     final before = offset;
-    _reg(0x89, m, d);
-    if (keepLiteral(before, d)) {
-      if (d == _dividend) _dividend = -1;
-      if (d == rax) _dividend = m;
-    }
+    if (!narrow && _copies.areSame(before, d, m)) return;
+    _reg(0x89, m, d, wide: !narrow);
+    _keep(before, d);
+    if (!narrow && d != m) _copies.copied(offset, offset, d, m);
   }
 
-  void extend32(int d, int m, {required bool signed}) =>
-      signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
-  void moveIf(X64Condition condition, int d, int m) =>
-      _reg(0x0f40 | condition.bits, d, m);
+  void extend32(int d, int m, {required bool signed}) {
+    final before = offset;
+    signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
+    _keep(before, d);
+  }
+
+  void swapBytes(int d, {required bool narrow}) =>
+      _opcode(0x0fc8 | d & 7, 0, d, wide: !narrow);
+  void moveIf(X64Condition condition, int d, int m, {bool narrow = false}) =>
+      _reg(0x0f40 | condition.bits, d, m, wide: !narrow);
   void binary(Alu op, int d, int m, {bool narrow = false}) {
     final before = offset;
     _reg(op.bits << 3 | 1, m, d, wide: !narrow);
-    _keepScratch(before, d);
+    _keep(before, d);
   }
 
-  // A scratch immediate can survive unrelated ALU operations. The
-  // dividend pattern, on the other hand, needs adjacent instructions.
-  void _keepScratch(int before, int d) {
-    if (keepLiteral(before, d)) _dividend = -1;
-  }
-
-  void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
+  void binaryAt(Alu op, Memory at, int m, {bool narrow = false}) =>
+      _memory(op.bits << 3 | 1, m, at, wide: !narrow);
   void binaryImmediate(Alu op, int d, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
@@ -235,108 +296,41 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       _reg(short ? 0x83 : 0x81, op.bits, d, wide: wide);
     }
     short ? _byte(value) : _int32(value);
-    if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
-      _overflowTest = offset;
-    }
+    _keep(at, op == .cmp ? null : d);
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
-  void shiftImmediate(Shift op, int d, int count) {
-    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d);
+  void shiftImmediate(Shift op, int d, int count, {bool narrow = false}) {
+    final before = offset;
+    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d, wide: !narrow);
     if (count != 1) _byte(count);
+    _keep(before, d);
   }
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
   void complement(int d) => _reg(0xf7, 2, d);
   void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
-  void divideUnsigned(int m) => _reg(0xf7, 6, m);
-  int _dividend = -1, _extended = -1, _overflowTest = -1;
+  void divideUnsigned(int m, {bool narrow = false}) =>
+      _reg(0xf7, 6, m, wide: !narrow);
 
-  void _multiplier(int at, int factor) {
-    _bytes.setByte(at, 0x48);
-    _bytes.setByte(at + 1, 0xba);
-    for (var i = 0; i < 8; i++) {
-      final p = at + 2 + i;
-      final byte = factor >> (8 * i);
-      if (p < offset) {
-        _bytes.setByte(p, byte);
-      } else {
-        _byte(byte);
-      }
-    }
-  }
-
-  int _divisionEnd = -1;
-
-  // TEST RAX,-2^30 and JNZ occupy exactly the positive divisor's dead
-  // overflow check and CQO. Let the low product fall through on a hit.
-  void _boundedDivision(int m, int n, int divisor) {
-    final wide = CodeLabel(), done = CodeLabel();
-    const test = [0x48, 0xa9, 0, 0, 0, 0xc0, 0x75];
-    for (var i = 0; i < test.length; i++) {
-      _bytes.setByte(offset - 8 + i, test[i]);
-    }
-    _branches.add(_Branch(offset - 2, 0x75, wide));
-    final shift = 30 + divisor.bitLength;
-    final factor = (1 << shift) ~/ divisor + 1;
-    imulImmediate(rax, n, factor);
-    shiftImmediate(.shr, rax, shift);
-    imulImmediate(rdx, rax, -divisor);
-    binary(.add, rdx, n);
-    _branch(0xeb, done);
-    bind(wide);
-    _opcode(0x99, 0, 0);
-    _reg(0xf7, 7, m);
-    bind(done);
-    _divisionEnd = offset;
-  }
-
-  void idiv(int m) {
-    final n = _dividend;
-    final divisor = literalOf(m);
-    if (divisor != null &&
-        offset == _extended &&
-        m != rax &&
-        n > 0 &&
-        n != rdx) {
-      if (reciprocal(divisor) case (final factor, final bits)) {
-        final at = offset - 2;
-        if (_branches.lastOrNull case _Branch(:final start, opcode: 0x74)
-            when start == _overflowTest && start + 2 == at) {
-          _branches.removeLast();
-          return _boundedDivision(m, n, divisor);
-        }
-        _multiplier(at, factor);
-        _reg(0xf7, 5, rdx);
-        if (factor < 0) binary(.add, rdx, n);
-        mov(rax, n);
-        shiftImmediate(.shr, rax, 63);
-        if (bits > 0) shiftImmediate(.sar, rdx, bits);
-        binary(.add, rax, rdx);
-        imulImmediate(rdx, rax, -divisor);
-        binary(.add, rdx, n);
-        return;
-      }
-    }
+  /// Divides the word in rax, whose sign fills rdx.
+  void divideSigned(int m) {
+    _byte(0x48);
+    _byte(0x99); // CQO
     _reg(0xf7, 7, m);
   }
 
-  void cqo() {
-    final at = offset;
-    _opcode(0x99, 0, 0);
-    if (keepLiteral(at, rdx)) _extended = offset;
-  }
-
-  void imul(int d, int m) => _reg(0x0faf, d, m);
+  void imul(int d, int m, {bool narrow = false}) =>
+      _reg(0x0faf, d, m, wide: !narrow);
   void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
-  void imulImmediate(int d, int m, int value) {
+  void imulImmediate(int d, int m, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final before = offset;
     final short = value.bitLength < 8;
-    _reg(short ? 0x6b : 0x69, d, m);
+    _reg(short ? 0x6b : 0x69, d, m, wide: !narrow);
     short ? _byte(value) : _int32(value);
-    _keepScratch(before, d);
+    _keep(before, d);
   }
 
   // Both scans set ZF on zero with an undefined destination. After BSR
@@ -352,8 +346,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
-  void test(int n, int m, {bool narrow = false}) =>
-      _reg(0x85, m, n, wide: !narrow);
+  void test(int n, int m, {bool narrow = false}) {
+    final before = offset;
+    _reg(0x85, m, n, wide: !narrow);
+    _keep(before);
+  }
+
   void testByteImmediate(int n, int mask) {
     _reg(0xf6, 0, n, wide: false, byte: n >= 4);
     _byte(mask);
@@ -364,26 +362,33 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void extendByte(int d, int m) =>
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
-  void lea(int d, Memory at) {
-    if (at case Memory(_disp32: false, :final base, index: null, offset: 0)) {
-      return mov(d, base);
+  void lea(int d, Memory at, {bool narrow = false}) {
+    if (at case Memory(_symbol: null, :final base, index: null, offset: 0)) {
+      return mov(d, base, narrow: narrow);
     }
     final before = offset;
-    _memory(0x8d, d, at);
-    _keepScratch(before, d);
+    _memory(0x8d, d, at, wide: !narrow);
+    _keep(before, d);
   }
 
-  void compare(int n, Memory at) => _memory(0x3b, n, at);
+  void compare(int n, Memory at) {
+    final before = offset;
+    _memory(0x3b, n, at);
+    _keep(before);
+  }
 
   void _compareToZero(Memory at, {required bool byte}) {
+    final before = offset;
     _memory(byte ? 0x80 : 0x83, 7, at, wide: false, trailing: 1);
     _byte(0);
+    _keep(before);
   }
 
-  void _compareToWord(Memory at, int value) {
-    final short = value < 0x80;
-    _memory(short ? 0x83 : 0x81, 7, at, wide: false, trailing: short ? 1 : 4);
+  void _compareToWord(Memory at, int value, {bool narrow = true}) {
+    final before = offset, short = value.bitLength < 8;
+    _memory(short ? 0x83 : 0x81, 7, at, wide: !narrow, trailing: short ? 1 : 4);
     short ? _byte(value) : _int32(value);
+    _keep(before);
   }
 
   /// Loads what tells threads apart from FS:[0], or on Windows the address of
@@ -397,35 +402,36 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _int32(abi == .windows ? 0x30 : 0);
   }
 
-  void load(int d, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  void store(int s, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+  void load(int d, Memory at, {bool float = false}) {
+    final before = offset;
+    _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
+    _keep(before, float ? null : d);
+  }
 
-  void loadWidth(Access width, int d, Memory at) {
+  void store(int s, Memory at, {bool float = false}) {
+    final before = offset;
+    _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+    _keep(before, _inFrame(at));
+  }
+
+  void loadWidth(AccessWidth width, int d, Memory at) {
+    final before = offset;
     switch (width) {
-      case .i8:
-        _memory(0x0fbe, d, at);
-      case .i16:
-        _memory(0x0fbf, d, at);
-      case .i32:
-        _memory(0x63, d, at);
-      case .u8:
+      case .byte:
         _memory(0x0fb6, d, at, wide: false);
-      case .u16:
+      case .half:
         _memory(0x0fb7, d, at, wide: false);
-      case .u32:
+      case .word32:
         _memory(0x8b, d, at, wide: false);
-      case .i64 || .f64:
-        load(d, at, float: width == .f64);
-      case .f32:
-        _memory(0xf30f10, d, at, wide: false);
-        sse(.cvtss2sd, d, d);
+      case .word:
+        load(d, at);
     }
+    _keep(before, d);
   }
 
   // A 64-bit store sign extends imm32.
   void _storeImmediate(AccessWidth width, int value, Memory at) {
+    final before = offset;
     if (width == .byte) {
       _memory(0xc6, 0, at, wide: false, trailing: 1);
       _byte(value);
@@ -437,22 +443,22 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       _memory(0xc7, 0, at, wide: width == .word, trailing: 4);
       _int32(value);
     }
+    _keep(before, _inFrame(at));
   }
 
-  void storeWidth(Access width, int s, Memory at, {required int scratch}) {
+  void storeWidth(AccessWidth width, int s, Memory at) {
+    final before = offset;
     switch (width) {
-      case .i8 || .u8:
+      case .byte:
         _memory(0x88, s, at, wide: false, byte: true);
-      case .i16 || .u16:
+      case .half:
         _memory(0x660089, s, at, wide: false);
-      case .i32 || .u32:
+      case .word32:
         _memory(0x89, s, at, wide: false);
-      case .i64 || .f64:
-        store(s, at, float: width == .f64);
-      case .f32:
-        sse(.cvtsd2ss, scratch, s);
-        _memory(0xf30f11, scratch, at, wide: false);
+      case .word:
+        store(s, at);
     }
+    _keep(before, _inFrame(at));
   }
 
   void loadVector(int d, Memory at) => _memory(0x0f10, d, at, wide: false);
@@ -461,6 +467,25 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _reg(op.opcode, d, m, wide: false);
     if (op.predicate case final predicate?) _byte(predicate);
   }
+
+  /// Shifts each lane of [bytes].
+  void shiftVector(int d, LaneShift shift, int bits, {required int bytes}) {
+    final operation = switch (shift) {
+      .left => 6,
+      .right => 2,
+      .rightSigned => 4,
+    };
+    _reg(0x660f71 + bytes ~/ 4, operation, d, wide: false);
+    _byte(bits);
+  }
+
+  /// Moves all bytes down by [count] and fills with zeroes.
+  void dropBytes(int d, int count) {
+    _reg(0x660f73, 3, d, wide: false); // PSRLDQ
+    _byte(count);
+  }
+
+  void sseAt(Sse op, int d, Memory m) => _memory(op.opcode, d, m, wide: false);
 
   void intToFloat(int d, int m) => _reg(0xf20f2a, d, m);
   void floatToInt(int d, int m) => _reg(0xf20f2c, d, m);
@@ -474,7 +499,6 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   @override
   void breakpoint() => _byte(0xcc);
-  void nop() => _byte(0x90);
   void syscall() {
     _byte(0x0f);
     _byte(0x05);
@@ -486,7 +510,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _memory(0x0fb1, replacement, address, wide: false);
   }
 
-  void exchange32(Memory address, int value) =>
+  void exchange(Memory address, int value) =>
       _memory(0x87, value, address, wide: false);
 
   /// LOCK DEC leaves ZF set when the word reaches zero.
@@ -519,18 +543,13 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void callLabel(CodeLabel label) => _branch(0xe8, label);
   @override
   void jump(CodeLabel label) {
-    // The narrow path can jump straight to the shared continuation.
-    // Keep the jump here for IDIV and any incoming edge at this PC.
-    if (offset == _divisionEnd) {
-      _branches.last = _Branch(_branches.last.start, 0xeb, label);
-    }
     _branch(0xeb, label);
   }
 
   void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) {
     final at = offset;
     _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
-    keepLiteral(at);
+    _keep(at);
   }
 
   void _branch(int opcode, CodeLabel label) {

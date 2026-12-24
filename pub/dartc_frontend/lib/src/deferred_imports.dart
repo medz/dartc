@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
-/// Libraries that are imported deferred are part of the program. Whatever
-/// their prefix names fails until the import is executed.
+/// Libraries that are imported deferred are part of the program, or of its
+/// modules if it is split. Whatever their prefix names fails until the import is executed.
 /// [Deferred imports](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20390-L20450)
 extension on _Builder {
   /// Checks that the library of the prefix in [name] is loaded, before any
@@ -21,7 +21,8 @@ extension on _Builder {
   /// The object that [prefix] has for the whole run.
   _Typed _deferredImport(PrefixElement prefix) {
     final cls = objects.own(_importClass, const []);
-    final id = sources._imports[prefix] ??= (
+    final feature = sources.features?.of(prefix);
+    final id = sources._imports[prefix] ??= Declaration(
       library: 'dartc:imports',
       name: '${sources._imports.length}',
     );
@@ -29,6 +30,7 @@ extension on _Builder {
       final create = cls.element.unnamedConstructor!;
       return f._instantiate(_Routine(create, const []), [
         f._text(prefix.name!),
+        if (feature != null) f._integer(f._literal(feature)),
       ]);
     });
   }
@@ -37,9 +39,10 @@ extension on _Builder {
     objects.own(_importClass, const []).element.getMethod(name)!,
     const [],
   );
-}
 
-const _importClass = '_DeferredImport';
+  String get _importClass =>
+      sources.features == null ? '_DeferredImport' : '_FeatureImport';
+}
 
 bool _isDeferred(Element? prefix) =>
     prefix is PrefixElement && prefix.fragments.any((f) => f.isDeferred);

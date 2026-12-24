@@ -1,3 +1,6 @@
+/// The code and data of a program in sections, with symbols and relocations.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -46,7 +49,7 @@ final class Fragment._(
   Iterable<Safepoint> safepoints, {
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
-  final List<HandlerSite> handlers = const [],
+  final List<HandlerRun> handlers = const [],
   final List<CodeFrame> frames = const [],
   final bool _continues = false,
 }) {
@@ -57,7 +60,7 @@ final class Fragment._(
     Iterable<AddressSite> addresses = const [],
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
-    List<HandlerSite> handlers = const [],
+    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -76,7 +79,7 @@ final class Fragment._(
     TextSection text, {
     List<CodeSpan> loops = const [],
     FrameExit? exit,
-    List<HandlerSite> handlers = const [],
+    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -121,18 +124,24 @@ final class Fragment._(
     return this;
   }
 
-  /// This function with [rest] behind it, to which its end leads.
+  /// This function with [rest] behind it, to which its end leads. Constants
+  /// behind its code keep the branch.
   Fragment followedBy(Fragment rest) {
     final first = before(rest.symbol), at = first.code.length;
+    final code = Uint8List.fromList([...first.code, ...rest.code]);
+    final words = ByteData.sublistView(code);
+    final (branches, others) = (<Relocation>[], <Relocation>[]);
+    for (final r in first.relocations) {
+      (r.symbol == rest.symbol ? branches : others).add(r);
+    }
+    for (final Relocation(:offset) in branches) {
+      words.setUint32(offset, 0x14000000 | (at - offset) >> 2, .little);
+    }
     return Fragment._(
       symbol,
-      (BytesBuilder(copy: false)
-            ..add(first.code)
-            ..add(rest.code))
-          .takeBytes()
-          .asUnmodifiableView(),
+      code.asUnmodifiableView(),
       .unmodifiable([
-        ...first.relocations,
+        ...others,
         for (final r in rest.relocations)
           Relocation(at + r.offset, r.kind, r.symbol, r.addend),
       ]),
@@ -146,10 +155,7 @@ final class Fragment._(
           (start: at + start, end: at + end),
       ],
       exit: rest.exit,
-      handlers: [
-        for (final (:returned, :handler) in rest.handlers)
-          (returned: at + returned, handler: at + handler),
-      ],
+      handlers: [for (final run in rest.handlers) run.at(at)],
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
     );
   }
@@ -190,19 +196,27 @@ final class const Safepoint(
 }
 
 /// How a throw leaves a frame. The registers of the preserved bank that are
-/// set in [saved] lie [distance] bytes below the frame record, in order of
-/// the bank. The stack pointer is [frame] bytes below the record.
-typedef FrameExit = ({int saved, int distance, int frame});
+/// set in `saved` lie `distance` bytes below the frame record, in order of
+/// the bank.
+typedef FrameExit = ({int saved, int distance});
 
-/// Where a call returns, and where it continues when it throws.
-typedef HandlerSite = ({int returned, int handler});
+/// Where the last of successive calls returns, and where each of them
+/// continues when it throws, or null if that is not in this function.
+typedef HandlerRun = ({int returned, int? handler});
+
+extension on HandlerRun {
+  HandlerRun at(int start) => (
+    returned: start + returned,
+    handler: handler == null ? null : start + handler!,
+  );
+}
 
 /// Receives, in the order of the text, where each function with a frame
-/// starts and where its calls have handlers, from the start of [anchor].
+/// starts and where its calls have handlers, from the start of `anchor`.
 typedef UnwindOutput = ({
   String anchor,
   void Function(int start, FrameExit exit) enter,
-  void Function(HandlerSite) handle,
+  void Function(HandlerRun) handle,
 });
 
 /// A final link can consume the roots as soon as their PCs are known.
@@ -291,14 +305,12 @@ final class TextSection.take(
     TextSection? prefix,
     FrameOutput? frames,
     UnwindOutput? unwinding,
-    Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
   }) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
-    final skip = leaves.isEmpty ? const <int>{} : _leafReturns(refs, leaves);
     final maps = <Safepoint>[], entries = [...?prefix?.frames];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
@@ -310,7 +322,7 @@ final class TextSection.take(
     }
 
     for (final p in prefix?.safepoints ?? const <Safepoint>[]) {
-      if (!skip.contains(p.offset)) record(p.offset, p);
+      record(p.offset, p);
     }
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
@@ -343,9 +355,7 @@ final class TextSection.take(
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         final start = at - definitions[output.anchor]!;
         output.enter(start, exit);
-        for (final (:returned, :handler) in fragment.handlers) {
-          output.handle((returned: start + returned, handler: start + handler));
-        }
+        fragment.handlers.map((run) => run.at(start)).forEach(output.handle);
       }
     }
 
@@ -369,14 +379,6 @@ final class TextSection.take(
     return .take(bytes, definitions, refs, maps, alignment, entries);
   }
 }
-
-/// The A64 call and the x64 displacement both end four bytes after the
-/// relocation. A direct leaf cannot collect above the caller.
-Set<int> _leafReturns(List<Relocation> refs, Set<String> leaves) => {
-  for (final r in refs)
-    if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
-      r.offset + 4,
-};
 
 /// The functions of an image that cannot share an equal body: those with
 /// other users than direct calls, and those that run on into another.

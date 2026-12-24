@@ -5,10 +5,12 @@ final class Array<T extends NativeType>._(
   super._bytes,
   super._offset,
   final int _length,
+  final int _limit,
   final int _stride,
   final _Rows? _inner,
 ) extends _Compound {
-  /// [_length] elements from an offset on. If they are arrays, [_inner] tells of
+  /// [_length] elements from an offset on, of which the program may use those
+  /// before [_limit]: more if only it knows the length. If they are arrays, [_inner] tells of
   /// their elements, and they take [_stride] bytes each.
   this;
 
@@ -42,7 +44,7 @@ final class Array<T extends NativeType>._(
 
   /// Where the element [index] of [size] bytes starts in [_bytes].
   int _at(int index, int size) {
-    if (index < 0 || index >= _length) {
+    if (index < 0 || index >= _limit) {
       throw IndexError.withLength(index, _length, indexable: this);
     }
     return _offset + index * size;
@@ -144,6 +146,7 @@ extension ArrayArray<T extends NativeType> on Array<Array<T>> {
     return ._(
       _bytes,
       _at(index, _stride),
+      rows.length,
       rows.length,
       _stride ~/ rows.length,
       rows.inner,

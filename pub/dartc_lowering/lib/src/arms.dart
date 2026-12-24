@@ -11,8 +11,15 @@ MirFunction _shareArms(MirFunction body) {
     entries[edge.block] = (entries[edge.block] ?? 0) + 1;
   }
   final byId = body.blockTable;
-  final shared = <ValueId, ValueId>{};
+  final shared = <ValueId, ValueId>{}, uses = _useCounts(body);
   var next = body.valueLimit;
+  // A branch tests a comparison before it without making its result. That of
+  // one before both branches would be a word.
+  bool onlyTests(BasicBlock<MirOp> arm, ValueId value, MirOp op) =>
+      _comparesNumbers(op) &&
+      uses[value] == 1 &&
+      arm.end.inputs.contains(value) &&
+      arm.end is Branch;
   bool private(Edge edge) => edge.arguments.isEmpty && entries[edge.block] == 1;
   // An arm can itself end in a branch, whose block comes later.
   for (final BasicBlock(:id) in body.blocks) {
@@ -24,6 +31,7 @@ MirFunction _shareArms(MirFunction body) {
       if (i == b.definitions.length) break;
       final (other, same) = b.definitions[i];
       if (a.catches(value) || b.catches(other)) break;
+      if (onlyTests(a, value, op) && onlyTests(b, other, same)) break;
       if (!_sameEffect(op, same, (v) => shared[v] ?? v)) break;
       final kept = ValueId(next++);
       shared[value] = shared[other] = kept;
@@ -46,6 +54,12 @@ BasicBlock<MirOp> _withDefinitions(
   BasicBlock<MirOp> b,
   Iterable<(ValueId, MirOp)> definitions,
 ) => b.changed(definitions: definitions);
+
+bool _comparesNumbers(MirOp op) => switch (op) {
+  IntLess() || IntBelow() || WordEquals() || IsNull() => true,
+  DoubleLess() || DoubleEquals() => true,
+  _ => false,
+};
 
 /// Whether [b] does what [a] does, where [use] gives the value of [a] that
 /// stands for one of [b].

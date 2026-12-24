@@ -9,9 +9,36 @@ answer is r(n - 1)n(2n - 1)/6 + (n(n - 1)/2)(r(r - 1)/2).
 
 Both stacks share one element type of eight bytes. An addition checks the
 capacity and doubles it when the stack is full. [Removing needs a stack that
-is not empty](../../src/sdk/std/lib/core/list.dart#L702-L710). Each object checks the memory
+is not empty](../../std/lib/core/list.dart#L702-L710). Each object checks the memory
 limit. Clang proves the first removal safe from the loop condition and tests
 the other stack once a round. The assembly tests it for each element.
+
+## Native measurements
+
+At [c4bab36d1](https://github.com/medz/dartc/commit/c4bab36d1) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1000 50000` | 268 M | 166 M | 1.61 | 102 ms | 55 ms | 1.85 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 18,592 / 972 | 19,952 / 1,184 | 21,584 / 1,187 |
+| File | 49,643 / 33,944 | 32,144 / 70,992 | 33,192 / 16,368 |
+
+The control knows when the objects of a round die and starts each round at the
+same address, so its 8 KB stay in the nearest cache. A collector learns that
+later, and its objects pass through the memory in between. The same C with a
+word for the class in each object takes 175 M if it starts again after 64 KB,
+and 315 M after 256 KB. dartc is between them.
 
 ## Program and expected output
 

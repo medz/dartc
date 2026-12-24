@@ -1,6 +1,6 @@
 # Changes in a directory
 
-[A watched directory](../../src/sdk/std/lib/io/file_system_entity.dart#L427-L468) gets
+[A watched directory](../../std/lib/io/file_system_entity.dart#L427-L468) gets
 one new file after the other, each once the event for the last arrived
 (`deliver`), or is only watched and left alone again (`subscribe`). Each event with
 the name of the awaited file adds one, and so does each subscription.
@@ -9,6 +9,49 @@ The C asks the same service: `inotify` on Linux and FSEvents without a delay on
 macOS, whose events come through a run loop. How long the system waits before it
 tells of a change is part of the elapsed time, so compare the time of the
 processor for the work.
+
+## Native measurements
+
+At [89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deliver 200` | 236 M | 209 M | 1.13 | 3.21 ms | 2.82 ms | 1.14 |
+| `subscribe 500` | 134 M | 118 M | 1.14 | 26.5 ms | 23.0 ms | 1.15 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 9.3 / 5.2 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 96,264 / 1,336 | 79,536 / 1,296 | 82,224 / 1,210 |
+| File | 181,081 / 35,456 | 163,232 / 71,536 | 163,584 / 16,896 |
+
+Both ask first whether the path is a directory. Most of the time of `subscribe` on
+macOS is in calls of the kernel for the queue and the port of the event stream.
+On Linux both make the same calls, as dartc adds an `inotify` to the queue of its
+event loop only if it still listens when it waits. The C delivers its events on the
+run loop of its thread on macOS.
+
+### Assembly
+
+The processor time by who uses it, at
+[89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `deliver 200` | 10.1 / 56.0 | 7.1 / 50.8 | 0.0 / 3.6 | 0.0 / 3.0 |
+| `subscribe 500` | 12.9 / 30.1 | 10.5 / 28.2 | 0.0 / 25.8 | 0.0 / 18.5 |
+
+The C only calls the service of the system, so there is no assembly control. The
+user time is that of its library on macOS. On Linux the times are near the clock
+tick of the kernel, and only their sums tell something.
 
 ## Program and expected output
 
@@ -97,9 +140,16 @@ int main(int argc, char **argv) {
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 static char awaited[32];
 static bool arrived;
+/* Each event tells whether it is about a directory. */
+static bool is_directory(const char *path) {
+  struct stat status;
+  if (stat(path, &status)) outside();
+  return S_ISDIR(status.st_mode);
+}
 static void on_created(const char *name) {
   if (strcmp(name, awaited) == 0) arrived = true;
 }
@@ -117,8 +167,11 @@ static void on_events(ConstFSEventStreamRef stream, void *context, size_t count,
 }
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static Watch start(const char *directory) {
+  /* The events have the path without links. */
+  char resolved[PATH_MAX];
+  if (!is_directory(directory) || !realpath(directory, resolved)) outside();
   CFStringRef path =
-      CFStringCreateWithCString(NULL, directory, kCFStringEncodingUTF8);
+      CFStringCreateWithCString(NULL, resolved, kCFStringEncodingUTF8);
   CFArrayRef paths =
       CFArrayCreate(NULL, (const void **)&path, 1, &kCFTypeArrayCallBacks);
   FSEventStreamRef stream = FSEventStreamCreate(
@@ -144,6 +197,7 @@ static void wait_for(Watch stream) {
 #include <sys/inotify.h>
 typedef int Watch;
 static Watch start(const char *directory) {
+  if (!is_directory(directory)) outside();
   int queue = inotify_init1(IN_CLOEXEC);
   if (queue < 0 || inotify_add_watch(queue, directory, IN_CREATE) < 0) outside();
   return queue;

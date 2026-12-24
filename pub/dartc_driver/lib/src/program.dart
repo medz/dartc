@@ -5,7 +5,7 @@ String _serviceSymbol(Declaration d) =>
     ? d.name
     : '${d.library}.${d.name}';
 
-const _start = (library: 'dartc', name: 'start');
+const _start = Declaration(library: 'dartc', name: 'start');
 
 List<LirFunction> _helpers(
   Target target,
@@ -83,8 +83,7 @@ _Arguments _argumentsOf(MirFunction main) {
 }
 
 (Fragment?, Set<String>) _commandServices(
-  CompiledCode code,
-  Map<int, HeapLayout>? layouts,
+  _CompiledCode code,
   Declaration main,
   Target target,
   _Arguments mode,
@@ -145,7 +144,7 @@ _Arguments _argumentsOf(MirFunction main) {
 }
 
 /// The symbols that [code] refers to.
-Set<String> _calledIn(CompiledCode code) {
+Set<String> _calledIn(_CompiledCode code) {
   final called = {
     for (final f in code.fragments)
       for (final r in f.relocations) r.symbol,
@@ -154,6 +153,7 @@ Set<String> _calledIn(CompiledCode code) {
     nativeAllocate.name,
     nativeFree.name,
     _serviceSymbol(enterKernel),
+    _serviceSymbol(startSteps),
   ]) {
     if (called.contains(symbol)) code.imports.add(symbol);
   }
@@ -164,7 +164,7 @@ Set<String> _calledIn(CompiledCode code) {
 /// call. They can also allocate. Include their calls and maps before selecting
 /// the collector and its frame reader.
 void _addHelpers(
-  CompiledCode code,
+  _CompiledCode code,
   Set<String> called,
   Target target,
   Fragment Function(LirFunction) compile, {
@@ -232,16 +232,12 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-  Set<String>? local,
 }) => emitNativeFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
   (id) {
-    if (_isService(id)) {
-      if (local != null) return _privateService(id, local);
-      imports.add(_serviceSymbol(id));
-    }
+    if (_isService(id)) imports.add(_serviceSymbol(id));
     return symbolOf(id);
   },
   isolated: isolated,
@@ -255,12 +251,14 @@ Fragment _compileService(
   Set<String> called,
   Map<String, ConstantData> pool,
   Map<StringData, String> literals,
-  Map<String, Uint8List> services, [
+  Map<String, Uint8List> services, {
   Uint8List? index,
-]) {
+  bool Function(String)? has,
+}) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
-  final pending = called.where(pool.containsKey).toList();
+  final here = has == null ? called : called.where(has).toSet();
+  final pending = here.where(pool.containsKey).toList();
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     if (data.containsKey(name) || plain.containsKey(name)) continue;
@@ -276,7 +274,9 @@ Fragment _compileService(
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {
           pointers[at] = symbol;
-          if (pool.containsKey(symbol)) pending.add(symbol);
+          if (pool.containsKey(symbol) && (has?.call(symbol) ?? true)) {
+            pending.add(symbol);
+          }
         } else {
           object.setInt64(at, word.bits, .little);
         }
@@ -293,8 +293,9 @@ Fragment _compileService(
     {
       for (final MapEntry(key: (:text, :cString), value: name)
           in literals.entries)
-        if (called.contains(name))
+        if (here.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
+      for (final name in called) name: ?x64.doubleConstant(name),
       ...services,
       if (called.contains(_serviceSymbol(watchStack))) ...stackMessage,
       ...plain,
@@ -311,24 +312,31 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     ? entry
     : null;
 
+/// What the code of a program names besides functions: its texts, its constant
+/// objects, and the functions at the places of its tables.
+typedef _Pool = ({
+  Map<StringData, String> literals,
+  Map<String, ConstantData> constants,
+  Map<String, Map<int, String>> tables,
+});
+
 /// Assemble a closed command with borrowed arguments and its entry symbol.
 (NativeObject, String) _commandObject(
   Target target,
-  CompiledCode code,
+  _CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
   required _AssetImage assets,
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
-  required Map<StringData, String> literals,
-  required Map<String, ConstantData> constants,
+  required _Pool pool,
   required GeneralTags? general,
-  required FunctionLabels? labels,
+  required _FunctionLabels? labels,
   required _Bindings bindings,
   required bool watches,
   required IsolateLayout? isolates,
-  SsaCodeContract? contract,
+  required _Split? split,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
@@ -343,7 +351,6 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
-    layouts,
     main,
     target,
     mode,
@@ -356,7 +363,14 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   );
   called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);
-  final image = assembleProgram(
+  split?.divide(fragments, private, [
+    start,
+    symbolOf(main),
+    first.symbol,
+    symbolOf(uncaughtObject),
+    ...?backed?.references.values,
+  ]);
+  final image = _assembleProgram(
     target,
     code,
     anchor: (_mapped(entry, fragments) ?? first).symbol,
@@ -364,18 +378,56 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     heap: _managedHeap(layouts, called, bindings, always: collectsAlways),
     grant: grant,
     isolated: isolated,
-    contract: contract,
     privateFunctions: private..remove(start),
+    split: split,
   );
-  final (plain, pointers) = _constantData(called, constants, literals, {
-    ...image.constants,
-    ...?labels?.data(called, image.text),
-  }, assets.index);
-  final object = NativeObject(
+  final object = _linkable(
+    image,
+    called,
+    imports,
+    pool,
+    labels: labels,
+    assets: assets,
+    bindings: bindings,
+    backed: backed,
+    isolates: isolates,
+    split: split,
+  );
+  return (object, image.entry!);
+}
+
+/// The object of a command with the [image] of its code. [backed] is what its
+/// variables start with, if they are in the file.
+NativeObject _linkable(
+  _ProgramImage image,
+  Set<String> called,
+  Set<String> imports,
+  _Pool pool, {
+  required _FunctionLabels? labels,
+  required _AssetImage assets,
+  required _Bindings bindings,
+  required DataFragment? backed,
+  required IsolateLayout? isolates,
+  required _Split? split,
+}) {
+  final (plain, pointers) = _constantData(
+    called,
+    pool.constants,
+    pool.literals,
+    {
+      ...image.constants,
+      ...?labels?.data(called, image.text),
+      ...?split?.tables,
+    },
+    index: assets.index,
+    has: split?.isThereFromTheStart,
+  );
+  return NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
     constants: plain,
+    tables: split?.tablesIn(null) ?? pool.tables,
     objects: {
       isolates == null ? bindingData : bindingTemplate: ?backed,
       ...pointers,
@@ -387,9 +439,11 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
       if (backed == null && isolates == null && bindings.length > 0)
         bindingData: bindings.length,
       ...assets.storage,
+      ...?split?.storage,
     },
+    buildIdSymbol: split == null ? null : _serviceSymbol(programId),
+    overlays: split?.overlays ?? const [],
   );
-  return (object, image.entry!);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
@@ -478,7 +532,7 @@ List<ValueId> _commandArguments(
   Map<Declaration, MirFunction> producers,
   Map<Declaration, int> arities,
 })?
-lineCommand(
+_lineCommand(
   CallInputs inputs, {
   required Host host,
   required _Arguments mode,
@@ -511,8 +565,8 @@ lineCommand(
 }
 
 PageServices _pages(Host host, {String? release}) => (
-  map: (library: 'libc', name: 'mmap'),
-  abort: (library: 'libc', name: 'abort'),
+  map: Declaration(library: 'libc', name: 'mmap'),
+  abort: Declaration(library: 'libc', name: 'abort'),
   anonymous: host == .linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
   commit: host == .windows ? protectPages : null,
   release: release,

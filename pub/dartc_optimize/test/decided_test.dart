@@ -3,9 +3,9 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _name = (library: 'test', name: 'walk');
-const _step = (library: 'test', name: 'step');
-const _next = (library: 'test', name: 'next');
+const _name = Declaration(library: 'test', name: 'walk');
+const _step = Declaration(library: 'test', name: 'step');
+const _next = Declaration(library: 'test', name: 'next');
 const _pair = CallSignature(resultLanes: [.word, .word]);
 
 /// What an iteration tells of its next element, whether there is one and the
@@ -29,14 +29,18 @@ void main() {
         (v(5), StaticCall(_step, [v(1)])),
         (v(6), IntLiteral(1)),
       ], Jump(Edge(b(4), [v(6), v(5)]))),
-      BasicBlock(b(4), [v(7), v(8)], [], Branch(v(7), Edge(b(5)), Edge(b(6)))),
-      BasicBlock(b(5), [], [
-        (v(9), StaticCall(_step, [v(8)])),
-      ], Jump(Edge(b(1), [v(9)]))),
-      BasicBlock(b(6), [], [], Return(v(1))),
+      // As the end of a function that was inlined, behind which its caller tests.
+      BasicBlock(b(4), [v(7), v(8)], [], Jump(Edge(b(5), [v(7), v(8)]))),
+      BasicBlock(b(5), [v(9), v(10)], [], Branch(v(9), Edge(b(6)), Edge(b(7)))),
+      BasicBlock(b(6), [], [
+        (v(11), StaticCall(_step, [v(10)])),
+      ], Jump(Edge(b(1), [v(11)]))),
+      BasicBlock(b(7), [], [], Return(v(1))),
     ]).optimize();
     expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
   });
+
+  test('ways that decide a test can come together before it', _together);
 
   test('ways that decide a test can share an arm with others', _sharedArm);
 
@@ -71,10 +75,35 @@ void main() {
     ]);
     final f = LeafInliner(
       {_name: caller, _next: callee},
-      roots: const {_name},
+      roots: {_name},
     ).inline(caller, maxValues: 100).optimize();
     expect(f.callees, [_step]);
   });
+}
+
+void _together() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [
+      (v(2), IntLiteral(0)),
+      (v(3), IntLiteral(1)),
+    ], Branch(v(1), Edge(b(3), [v(2)]), Edge(b(3), [v(3)]))),
+    BasicBlock(b(2), [], [(v(4), IntLiteral(0))], Jump(Edge(b(4), [v(4)]))),
+    BasicBlock(b(3), [v(5)], [], Jump(Edge(b(4), [v(5)]))),
+    BasicBlock(b(4), [v(6)], [], Branch(v(6), Edge(b(5)), Edge(b(6)))),
+    BasicBlock(b(5), [], [
+      (v(7), StaticCall(_step, [v(1)])),
+    ], Return(v(7))),
+    BasicBlock(b(6), [], [], Return(v(1))),
+  ]).optimize();
+  expect(
+    [
+      for (final b in f.blocks)
+        if (b.end case Branch(:final condition)) condition,
+    ],
+    [v(0), v(1)],
+  );
 }
 
 void _sharedArm() {

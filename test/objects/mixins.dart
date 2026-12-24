@@ -84,6 +84,10 @@ class W extends Q {
 }
 
 void main() {
+  // The program has no enum, so this never runs.
+  for (final value in <Enum>[]) {
+    print(value.name);
+  }
   final a = A(4);
   print(a.who());
   a.hit();

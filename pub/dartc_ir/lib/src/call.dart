@@ -5,10 +5,11 @@ sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp _reading(ValueId Function(ValueId) use) => switch (this) {
     FunctionReference() ||
+    FunctionTable() ||
     CaughtObject() ||
     FrameRecord() ||
     FunctionNames() => this,
-    SelectedFunction o => SelectedFunction(use(o.index), o.targets),
+    SelectedFunction o => SelectedFunction(use(o.index), o.table),
     Invoke o => Invoke(
       use(o.function),
       o.arguments.map(use),
@@ -29,7 +30,8 @@ sealed class FunctionOp() extends MirOp {
   @override
   Object get form => switch (this) {
     FunctionReference(:final target) => (FunctionReference, target),
-    SelectedFunction(:final targets) => (SelectedFunction, targets.join(' ')),
+    SelectedFunction(:final table) => (SelectedFunction, table),
+    FunctionTable() => this,
     CaughtObject() || FrameRecord() || FunctionNames() => runtimeType,
     Invoke(:final signature) => (Invoke, signature),
     StaticCall(:final target, :final signature) => (
@@ -44,6 +46,7 @@ sealed class FunctionOp() extends MirOp {
   Effects get effects => switch (this) {
     FunctionReference() ||
     SelectedFunction() ||
+    FunctionTable() ||
     FrameRecord() ||
     FunctionNames() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
@@ -61,7 +64,8 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) ||
     StaticCall(:final target) ||
     Activate(:final target) => [target],
-    SelectedFunction(:final targets) => targets,
+    SelectedFunction(:final table) => [table],
+    FunctionTable(:final targets) => targets,
     Invoke() ||
     CaughtObject() ||
     FrameRecord() ||
@@ -71,18 +75,52 @@ sealed class FunctionOp() extends MirOp {
 
   /// The functions that a value names from here on.
   List<Declaration> get named => switch (this) {
-    FunctionReference() || SelectedFunction() || Activate() => callees,
+    FunctionReference() ||
+    SelectedFunction() ||
+    FunctionTable() ||
+    Activate() => callees,
     _ => const [],
   };
 }
 
 final class FunctionReference(final Declaration target) extends FunctionOp;
 
-/// The address of the function at [index] among [targets].
-final class SelectedFunction(final ValueId index, Iterable<Declaration> targets)
+/// A table with the function in [targets] for each of [places], which ascend. No
+/// index leads to a place between them, so others can use it.
+///
+/// A body of its own returns the table, and nothing calls that. However many
+/// functions select from it, one body names what it has.
+final class FunctionTable(Iterable<int> places, Iterable<Declaration> targets)
     extends FunctionOp {
+  final List<int> places = .unmodifiable(places);
   final List<Declaration> targets = .unmodifiable(targets);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FunctionTable &&
+          other.places.length == places.length &&
+          places.indexed.every(
+            (p) =>
+                other.places[p.$1] == p.$2 &&
+                other.targets[p.$1] == targets[p.$1],
+          );
+
+  @override
+  int get hashCode => Object.hash(places.length, places.last, targets.last);
+
+  /// The table that [body] returns, if it does only that.
+  static FunctionTable? of(MirFunction body) =>
+      switch (body.blocks.first.definitions) {
+        [(_, final FunctionTable table)] => table,
+        _ => null,
+      };
 }
+
+/// The address of the function that the [FunctionTable] of [table] has at
+/// [index].
+final class SelectedFunction(final ValueId index, final Declaration table)
+    extends FunctionOp;
 
 /// The general value that led to the handler of a [Catch], before anything
 /// else there runs.
@@ -125,10 +163,10 @@ final class Suspend(final ValueId value, {final bool toOne = false})
     extends FunctionOp;
 
 /// All that a call can write that was there before: each field with the index
-/// of the argument that has it, or null for any object, and [elements]. One
-/// that [repeats] has no other effect either, and another call with the same
+/// of the argument that has it, or null for any object, and `elements`. One
+/// that `repeats` has no other effect either, and another call with the same
 /// arguments gives the same result until something is written. The fields it
-/// [reads] are told in the same way, or not at all if it can throw, since what
+/// `reads` are told in the same way, or not at all if it can throw, since what
 /// catches that can read any.
 typedef CallWrites = ({
   Set<(int?, int)> fields,
@@ -149,6 +187,18 @@ final class StaticCall(
   final bool fails = false,
 }) extends FunctionOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
+}
+
+/// Where [b] calls what never returns, if it does.
+int? failureIn(BasicBlock<MirOp> b) {
+  final at = b.definitions.indexWhere(
+    (d) => switch (d.$2) {
+      StaticCall(:final target, :final fails) =>
+        (fails || endings.contains(target)) && !b.catches(d.$1),
+      _ => false,
+    },
+  );
+  return at < 0 ? null : at;
 }
 
 extension MirCalls on MirFunction {

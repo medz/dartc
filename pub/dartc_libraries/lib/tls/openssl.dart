@@ -244,15 +244,60 @@ final class _OpenSslSession(
   final TlsRequest _request,
 ) extends TlsSession {
   this {
-    _sslSetBuffers(_connection, _input, _output);
+    // Whenever there is no input, the library shall ask again.
+    _bufferSetFlags(_buffer, _asksAgain);
+    _sslSetBuffers(_connection, _buffer, _buffer);
     _request.isServer ? _prepareServer() : _prepareClient();
   }
 
   late final int _connection = _sslNew(_context.context);
 
-  /// Where the bytes from the other side and those for it wait.
-  final int _input = OpenSsl._makeBuffer();
-  final int _output = OpenSsl._makeBuffer();
+  /// What the library reads and writes, which is [_transport].
+  final int _buffer = _bufferNew(_method);
+  final _transport = _MemoryTransport();
+
+  static const _asksAgain = 0x9;
+
+  static final int _method = () {
+    const anyKind = 0x400;
+    final result = _methodNew(anyKind, addressOf(toCString('dartc')));
+    void set(String part, int code) =>
+        callFunction(_addressIn(_crypto, 'BIO_meth_set_$part'), result, code);
+    set(
+      'read',
+      Pointer.fromFunction<Int Function(IntPtr, IntPtr, Int)>(_give, 0).address,
+    );
+    set(
+      'write',
+      Pointer.fromFunction<Int Function(IntPtr, IntPtr, Int)>(_take, 0).address,
+    );
+    set(
+      'ctrl',
+      Pointer.fromFunction<Long Function(IntPtr, Int, Long, IntPtr)>(
+        _answer,
+        0,
+      ).address,
+    );
+    return result;
+  }();
+
+  static int _give(int buffer, int address, int size) =>
+      _current!._transport.give(address, size);
+
+  static int _take(int buffer, int address, int size) {
+    _current!._transport.take(address, size);
+    return size;
+  }
+
+  static int _answer(int buffer, int question, int number, int place) {
+    const isAtEnd = 2;
+    const flush = 11;
+    return switch (question) {
+      isAtEnd when _current!._transport.isOver => 1,
+      flush => 1,
+      _ => 0,
+    };
+  }
 
   static const _verifyPeer = 1;
   static const _failWithout = 2;
@@ -344,7 +389,8 @@ final class _OpenSslSession(
 
   int _run(int Function() operation) {
     _current = this;
-    _errorClear();
+    // An old error would pass for one of the operation.
+    if (_errorPeek() != 0) _errorClear();
     try {
       return operation();
     } finally {
@@ -353,24 +399,16 @@ final class _OpenSslSession(
   }
 
   @override
-  void receive(Uint8List data) =>
-      _bufferWrite(_input, startOf(data), data.length);
+  void receive(Uint8List data) => _transport.receive(data);
 
   @override
   void receiveEnd() {
-    // An empty buffer is then the end, not a reason to wait.
-    const setEmptyResult = 130;
-    _bufferControl(_input, setEmptyResult, 0, 0);
+    _transport.isOver = true;
+    _bufferClearFlags(_buffer, _asksAgain);
   }
 
   @override
-  Uint8List? takeOutput() {
-    final size = _bufferPending(_output);
-    if (size == 0) return null;
-    final bytes = Bytes(size);
-    _bufferRead(_output, addressOf(bytes), size);
-    return listOf(bytes, size) as Uint8List;
-  }
+  Uint8List? takeOutput() => _transport.takeOutput();
 
   static const _wantsRead = 2;
   static const _isAtEnd = 6;
@@ -422,14 +460,13 @@ final class _OpenSslSession(
 
   @override
   Uint8List? read(int most) {
-    final bytes = Bytes(most);
-    final length = _run(
-      () => _sslReadData(_connection, addressOf(bytes), most),
+    var length = 0;
+    final result = _decrypted(
+      most,
+      (address, size) =>
+          length = _run(() => _sslReadData(_connection, address, size)),
     );
-    if (length > 0) {
-      return listOf(Bytes(length)..copy(0, bytes, 0, length), length)
-          as Uint8List;
-    }
+    if (result != null) return result;
     return switch (_sslError(_connection, length)) {
       _wantsRead => Uint8List(0),
       _isAtEnd => null,
@@ -440,7 +477,10 @@ final class _OpenSslSession(
   @override
   void write(Uint8List data) {
     final result = _run(
-      () => _sslWriteData(_connection, startOf(data), data.length),
+      () => _transport.write(
+        data,
+        (address, size) => _sslWriteData(_connection, address, size),
+      ),
     );
     if (result <= 0) throw OpenSsl._failure('Cannot write secure data');
   }
@@ -448,7 +488,7 @@ final class _OpenSslSession(
   @override
   void end() => _run(() => _sslShutdown(_connection));
 
-  // The connection owns its buffers.
+  // The connection owns its buffer.
   @override
   void close() => _sslFree(_connection);
 }

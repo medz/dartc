@@ -36,6 +36,39 @@ final class Shape extends Struct {
   external Pointer<Shape> next;
 }
 
+@AbiSpecificIntegerMapping({
+  Abi.linuxArm64: Int64(),
+  Abi.linuxX64: Int64(),
+  Abi.macosArm64: Int64(),
+  Abi.macosX64: Int64(),
+  Abi.windowsArm64: Int32(),
+  Abi.windowsX64: Int32(),
+})
+final class const Word() extends AbiSpecificInteger;
+
+final class Fields extends Struct {
+  @Int32()
+  external int number;
+  @Double()
+  external double fraction;
+  @Bool()
+  external bool isSet;
+  @Word()
+  external int word;
+  @Array(3)
+  external Array<Int16> numbers;
+}
+
+final class Counted extends Struct {
+  @Size()
+  external int count;
+  @Array.variableMulti([2])
+  external Array<Array<Uint16>> rows;
+}
+
+@Native<Int Function(Pointer<Void>, Pointer<Void>, Size)>(isLeaf: true)
+external int memcmp(Pointer<Void> a, Pointer<Void> b, int length);
+
 @Native<Quotient Function(Long, Long)>(symbol: 'ldiv')
 external Quotient divide(int a, int b);
 
@@ -112,6 +145,44 @@ void structs() {
   free.asFunction<void Function(Pointer<Void>)>()(shape.cast());
 }
 
+/// The place of a field or an element has an address, whatever it holds.
+void addresses() {
+  final fields = Struct.create<Fields>()
+    ..number = 1
+    ..fraction = 2
+    ..isSet = true
+    ..word = 3
+    ..numbers[2] = 4;
+  final bytes = Uint8List.fromList([9, 1, 0]);
+  print(memcmp(fields.number.address.cast(), bytes[1].address.cast(), 2));
+  print(memcmp(fields.isSet.address.cast(), bytes[1].address.cast(), 1));
+  final doubles = Float64List.fromList([0, 2]);
+  print(memcmp(fields.fraction.address.cast(), doubles[1].address.cast(), 8));
+  final words = Int32List.fromList([3]), short = Int16List.fromList([0, 4]);
+  print(memcmp(fields.word.address.cast(), words.address.cast(), 4));
+  print(memcmp(fields.numbers[2].address.cast(), short[1].address.cast(), 2));
+  try {
+    memcmp(fields.numbers[3].address.cast(), bytes[3].address.cast(), 1);
+  } on RangeError catch (error) {
+    print(error.invalidValue);
+  }
+}
+
+/// The size of a struct leaves out an array whose length the program knows.
+void variableLength() {
+  final counted = malloc(sizeOf<Counted>() + 12).cast<Counted>();
+  counted.ref
+    ..count = 3
+    ..rows[2][1] = 70000;
+  print('${sizeOf<Counted>()} ${counted.ref.rows[2][1]}');
+  try {
+    counted.ref.rows[2][2];
+  } on RangeError {
+    print('no such column');
+  }
+  free.asFunction<void Function(Pointer<Void>)>()(counted.cast());
+}
+
 void main() {
   final abs = process.lookupFunction<Int Function(Int), int Function(int)>(
     'abs',
@@ -122,6 +193,8 @@ void main() {
   print([for (final f in negate) f(-7)]);
   print(abs is int Function(int));
   structs();
+  addresses();
+  variableLength();
 
   final format = Uint8List.fromList('%d %.2f\u0000'.codeUnits);
   final out = Uint8List(32);

@@ -11,6 +11,22 @@ base class HashedMap<K, V>(super.keying)
   void packEntries(int capacity) =>
       _values = capacity == 0 ? Storage<V>.empty() : pack(_values, capacity);
 
+  /// Fills this empty map with the keys and values that take turns in [parts]
+  /// from [start] on, if the keys are the very objects that [other] has. Then
+  /// they are known to differ, and both maps have one table of them.
+  bool fillLike(HashedMap<K, V> other, List<V> parts, int start) {
+    final count = parts.length - start >> 1;
+    if (count != other.used || !other.lendsKeys) return false;
+    final keys = other.keySlots, values = Storage<V>(count);
+    for (var i = 0; i < count; i++) {
+      if (!identical(keys[i], parts[start + 2 * i])) return false;
+      values[i] = parts[start + 2 * i + 1];
+    }
+    shareKeys(other);
+    _values = values;
+    return true;
+  }
+
   @override
   int get length => count;
   @override
@@ -26,25 +42,25 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void operator []=(K key, V value) {
-    final index = indexOf(key);
+    final place = _find(key);
     // Adding a key may replace the storage of the values.
-    final at = index < 0 ? addNew(key) : index;
+    final at = place.index < 0 ? _addNew(key, place) : place.index;
     _values[at] = value;
   }
 
   @override
   V putIfAbsent(K key, V Function() ifAbsent) {
-    final index = indexOf(key);
-    if (index >= 0) return _values[index];
+    final place = _find(key), changes = this.changes;
+    if (place.index >= 0) return _values[place.index];
     final value = ifAbsent();
-    // The function may have added the key.
-    this[key] = value;
-    return value;
+    if (changes != this.changes) return this[key] = value;
+    final at = _addNew(key, place);
+    return _values[at] = value;
   }
 
   @override
   V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
-    final index = indexOf(key);
+    final index = _find(key).index;
     if (index < 0) {
       if (ifAbsent == null) throw absentKey(key);
       return this[key] = ifAbsent();
@@ -68,9 +84,9 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void forEach(void Function(K key, V value) action) {
-    final changes = this.changes;
+    final changes = this.changes, removed = _removed;
     for (var i = 0; i < used; i++) {
-      if (!isLive(i)) continue;
+      if (removed != null && _isRemoved(removed, i)) continue;
       action(keySlots[i], _values[i]);
       checkChanges(changes);
     }
@@ -109,13 +125,13 @@ final class ConstantMap<K, V>._(Storage<K> keys, int length)
     extends HashedMap<K, V>
     with LazyTable<K>, UnmodifiableEntries<K, V> {
   factory of(Map<K, V> other) {
-    final source = HashedMap<K, V>(EqualKeys())..addAll(other);
+    final source = HashedMap<K, V>(const EqualKeys())..addAll(other);
     return ConstantMap._(source.keySlots, source.length)
       .._values = source._values;
   }
 
   /// [keys] are all different.
-  this : super(EqualKeys()) {
+  this : super(const EqualKeys()) {
     adopt(keys, length);
   }
 }
@@ -150,7 +166,7 @@ final class _HashEntries<K, V>(final HashedMap<K, V> _map)
   @override
   Iterator<MapEntry<K, V>> get iterator => _HashEntryIterator<K, V>(
     HashIterator<K>(_map, _map.keySlots),
-    HashIterator<V>(_map, _map._values),
+    _map._values,
   );
   @override
   int get length => _map.count;
@@ -160,12 +176,19 @@ final class _HashEntries<K, V>(final HashedMap<K, V> _map)
 
 final class _HashEntryIterator<K, V>(
   final HashIterator<K> _keys,
-  final HashIterator<V> _values,
+  final Storage<V> _values,
 ) implements Iterator<MapEntry<K, V>> {
+  V? _value;
+
   @override
-  bool moveNext() => _keys.moveNext() && _values.moveNext();
+  bool moveNext() {
+    final isFound = _keys.moveNext();
+    _value = isFound ? _values[_keys.index] : null;
+    return isFound;
+  }
+
   @override
-  MapEntry<K, V> get current => MapEntry<K, V>(_keys.current, _values.current);
+  MapEntry<K, V> get current => MapEntry<K, V>(_keys.current, _value as V);
 }
 
 /// The one hash set, which keeps the order in which its elements were added.
@@ -192,8 +215,9 @@ base class HashedSet<E>(super.keying)
 
   @override
   bool add(E value) {
-    if (indexOf(value) >= 0) return false;
-    addNew(value);
+    final place = _find(value);
+    if (place.index >= 0) return false;
+    _addNew(value, place);
     return true;
   }
 
@@ -229,12 +253,12 @@ final class ConstantSet<E>._(Storage<E> elements, int length)
     extends HashedSet<E>
     with LazyTable<E>, UnmodifiableElementsOfSet<E> {
   factory of(Iterable<E> elements) {
-    final source = HashedSet<E>(EqualKeys())..addAll(elements);
+    final source = HashedSet<E>(const EqualKeys())..addAll(elements);
     return ConstantSet._(source.keySlots, source.length);
   }
 
   /// [elements] are all different.
-  this : super(EqualKeys()) {
+  this : super(const EqualKeys()) {
     adopt(elements, length);
   }
 

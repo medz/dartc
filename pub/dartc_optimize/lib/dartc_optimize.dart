@@ -1,3 +1,6 @@
+/// Rewrites functions in MIR to do the same with less.
+library;
+
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -18,10 +21,11 @@ part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/decided.dart';
-part 'src/dispatch.dart';
 part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';
+part 'src/fixed_choices.dart';
+part 'src/joined_values.dart';
 part 'src/known.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
@@ -30,12 +34,15 @@ part 'src/local_objects.dart';
 part 'src/members.dart';
 part 'src/names.dart';
 part 'src/parallel.dart';
+part 'src/passed_objects.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
 part 'src/repeats.dart';
 part 'src/rotation.dart';
 part 'src/scalars.dart';
+part 'src/separate.dart';
+part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
 part 'src/write_backs.dart';
@@ -46,20 +53,19 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
+    final ended = _endFailures(this), numbered = _numberValues(ended);
+    final shared = _foldLocalValues(_shareCalls(_shareReads(numbered)));
+    // Where the passes so far changed nothing, numbering again changes nothing.
     final known = _nonNullPaths(
-      _numberValues(
-        _foldLocalValues(
-          _shareCalls(_shareReads(_numberValues(_endFailures(this)))),
-        ),
-      ),
+      identical(shared, ended) ? shared : _numberValues(shared),
     );
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);
     final branches = _foldBooleanReturns(_decideRanges(locals));
-    final loops = constructInLoops(chainLoops(accumulateSums(branches)));
-    final folded = foldIntegerLoops(loops, addShift);
+    final loops = _constructInLoops(_chainLoops(_accumulateSums(branches)));
+    final folded = _foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
-    final short = _joinPaths(_shareEqual(_joinPaths(live))).shortcutTransfers();
+    final short = _joinEqual(live).shortcutTransfers();
     // The thread planner measures a function of scalars alone by its calls.
     return signature.references.isEmpty ? short : _walkTails(short);
   }
@@ -69,9 +75,10 @@ extension MirOptimization on MirFunction {
   /// only the last one has to write.
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
-    final led = _joinPaths(_dispatch(this));
-    final turned = _walkTails(accumulateSums(led, some: true));
-    final stepped = _stepProducts(_moveOut(_testAhead(_writeBack(turned))));
+    final led = _joinPaths(this);
+    final turned = _walkTails(_accumulateSums(led, some: true));
+    final chosen = _separate(_chooseAhead(_testAhead(_writeBack(turned))));
+    final stepped = _stepProducts(_moveOut(chosen));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 
@@ -137,7 +144,7 @@ extension MirOptimization on MirFunction {
           }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
-        case Return() || Catch():
+        case Return() || Catch() || Stop():
           break;
       }
       forwarded.add(block.changed(definitions: definitions, end: end));
@@ -260,13 +267,16 @@ final class _Returns(MirFunction body, {bool throughJoins = false}) {
 
 MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
-  final records = <ValueId, List<ValueId>>{};
+  final records = <ValueId, List<ValueId>>{}, lanes = <ValueId, int>{};
   final projections = <ValueId, ProjectRecord>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
       switch (op) {
+        case StaticCall(:final signature) || Invoke(:final signature):
+          stores.clear();
+          lanes[id] = signature.resultLanes.length;
         case WriteBinding(:final word, :final value):
           stores[word] = value;
         case ReadBinding(:final word):
@@ -292,6 +302,11 @@ MirFunction _foldLocalValues(MirFunction body) {
       aliases[key] = fields[value.index];
     }
   }
+  records.forEach((id, fields) {
+    if (_reassembled(fields, projections, lanes) case final call?) {
+      aliases[id] = call;
+    }
+  });
 
   final retained = {
     if (body.signature.returnsLanes)
@@ -322,6 +337,24 @@ MirFunction _foldLocalValues(MirFunction body) {
       ),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);
+}
+
+/// The call that returned [fields] in this order, and nothing else. [lanes] has
+/// the number of its results.
+ValueId? _reassembled(
+  List<ValueId> fields,
+  Map<ValueId, ProjectRecord> projections,
+  Map<ValueId, int> lanes,
+) {
+  final call = projections[fields.first]?.record;
+  bool isLane((int, ValueId) field) => switch (projections[field.$2]) {
+    ProjectRecord(:final record, :final index) =>
+      record == call && index == field.$1,
+    null => false,
+  };
+  return lanes[call] == fields.length && fields.indexed.every(isLane)
+      ? call
+      : null;
 }
 
 MirFunction _joinPaths(MirFunction body) {
@@ -406,11 +439,19 @@ void forwardVoidExits(
 }) {
   final known = {
     ...returnsNull,
+    terminates,
     for (final f in bodies.values)
-      if (_wordResult(f.signature) &&
-          f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
-        f.declaration,
+      if (_wordResult(f.signature)) f.declaration,
   };
+  final returned = {for (final f in bodies.values) f.declaration: _returned(f)};
+  // What stays returns null, or what another one that stays returns.
+  bool isRefuted(Declaration id) =>
+      returned.containsKey(id) &&
+      !(returned[id]?.every(known.contains) ?? false);
+  for (var count = 0; count != known.length;) {
+    count = known.length;
+    known.removeWhere(isRefuted);
+  }
   // A batched command returns an error to its owner. Only the standalone
   // service exits the process, so only it can end a caller's continuation.
   final exits = <Declaration>{
@@ -421,6 +462,32 @@ void forwardVoidExits(
     },
   };
   bodies.updateAll((_, f) => _forwardVoid(f, known, exits));
+}
+
+/// The functions whose results [f] returns beside null, or null if it returns
+/// anything else.
+Set<Declaration>? _returned(MirFunction f) {
+  late final arguments = _LoopGraph(f).arguments;
+  final values = {
+    for (final b in f.blocks)
+      if (b.end case Return(:final value)) value,
+  };
+  final targets = <Declaration>{}, pending = values.toList();
+  while (pending.isNotEmpty) {
+    final value = pending.removeLast();
+    switch (f.operations[value]) {
+      case NullLiteral():
+        break;
+      case StaticCall(:final target):
+        targets.add(target);
+      default:
+        // A handler gets what was thrown from no edge.
+        final passed = arguments[value];
+        if (passed == null || f.parameters.contains(value)) return null;
+        pending.addAll(passed.where(values.add));
+    }
+  }
+  return targets;
 }
 
 bool _exitsThrough(MirFunction f, Declaration terminates) {
@@ -438,13 +505,12 @@ bool _exitsThrough(MirFunction f, Declaration terminates) {
 // reference and a scalar. A void declaration alone says nothing about it.
 bool _wordResult(CallSignature s) => !s.returnsDouble && !s.returnsLanes;
 
-bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
-    switch ((b.definitions.lastOrNull, b.end)) {
-      ((final id, NullLiteral()), Return(:final value)) => id == value,
-      ((final id, StaticCall(:final target)), Return(:final value)) =>
-        id == value && target == terminates,
-      _ => false,
-    };
+bool _isNull(MirFunction f, ValueId? value) =>
+    value != null && f.operations[value] is NullLiteral;
+
+/// The place of the last operation of [b] that does something.
+int _lastWork(BasicBlock<MirOp> b) =>
+    b.definitions.lastIndexWhere((d) => d.$2 is! NullLiteral);
 
 MirFunction _forwardVoid(
   MirFunction f,
@@ -452,26 +518,44 @@ MirFunction _forwardVoid(
   Set<Declaration> exits,
 ) {
   if (!_wordResult(f.signature)) return f;
+  late final returns = _Returns(f, throughJoins: true);
   late final voidBlocks = {
     for (final b in f.blocks)
-      if (b.definitions.length == 1 && _voidExit(b)) b.id,
+      if (_lastWork(b) < 0 && _isNull(f, returns.value(b.end))) b.id,
+  };
+  bool leaves(Transfer end) =>
+      returns.value(end) != null ||
+      end is Jump && voidBlocks.contains(end.edge.block);
+  // Exits share the way out of a frame that other calls need. Each would have
+  // to leave it by itself.
+  late final keepsFrame = f.blocks.any(
+    (b) =>
+        !b.cold &&
+        b.definitions
+            .take(leaves(b.end) ? max(0, _lastWork(b)) : b.definitions.length)
+            .any((d) => d.$2.effects.calls),
+  );
+  bool isVoid(Transfer end) => switch (end) {
+    Jump(:final edge) =>
+      !keepsFrame &&
+          (voidBlocks.contains(edge.block) || _isNull(f, returns.value(end))),
+    _ => true,
   };
   final failures = <BlockId>{};
   List<BasicBlock<MirOp>>? changed;
   for (final (i, b) in f.blocks.indexed) {
     final defs = b.definitions;
     final last = switch (b.end) {
-      Return() when _voidExit(b) => defs.length - 2,
-      Jump() => defs.length - 1,
+      Return(:final value) when !_isNull(f, value) => -1,
+      Return() => _lastWork(b),
+      Jump() => _lastWork(b),
       _ => -1,
     };
     if (last < 0) continue;
     if (defs[last] case (final id, StaticCall(:final target, :final signature))
         when _wordResult(signature)) {
-      final end = b.end;
       if (!exits.contains(target) &&
-          (!known.contains(target) ||
-              end is Jump && !voidBlocks.contains(end.edge.block))) {
+          !(known.contains(target) && isVoid(b.end))) {
         continue;
       }
       if (exits.contains(target)) failures.add(b.id);

@@ -1,6 +1,34 @@
 part of '../dartc_optimize.dart';
 
 extension LocalObjects on LeafInliner {
+  /// The body of [target], with those of the calls in it where only they keep
+  /// it from making an object.
+  _Leaf? _making(Declaration target) {
+    final leaf = _leaf(target);
+    if (leaf == null || leaf.makes) return leaf;
+    final opened = _opened(target);
+    return opened != null && opened.makes ? opened : leaf;
+  }
+
+  /// The body of [target], with those of the calls in it that make an object or
+  /// only use the fields of one. None if there are no such calls.
+  _Leaf? _opened(Declaration target) => _opens.putIfAbsent(target, () {
+    final leaf = _leaf(target);
+    if (leaf == null || leaf.loops) return null;
+    final bodies = <ValueId, MirFunction>{};
+    for (final block in leaf.body.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is! StaticCall || block.cold || block.catches(id)) continue;
+        final inner = _leaf(op.target);
+        if (inner == null || op.arguments.isEmpty) continue;
+        if (inner.makes || inner.uses(0)) bodies[id] = inner.body;
+      }
+    }
+    return bodies.isEmpty
+        ? null
+        : _Leaf(_joinPaths(_moveBodies(leaf.body, bodies)));
+  });
+
   /// Puts into [function] what makes an object and what uses it, if only that
   /// keeps the object from being its fields. The bodies take the place of the
   /// calls and of the allocation.
@@ -94,12 +122,14 @@ final class _LocalObjects(
       _written.update(slot, (_) => null, ifAbsent: () => value);
 
   _Leaf? _leaf(StaticCall call) =>
-      inlined.contains(call.target) ? null : inliner._leaf(call.target);
+      inlined.contains(call.target) ? null : inliner._making(call.target);
 
   /// The body for [call] if that only uses the fields of argument [index].
   _Leaf? _user(StaticCall call, int index) {
     final callee = _leaf(call);
     if (callee == null || callee.uses(index)) return callee;
+    final opened = inliner._opened(call.target);
+    if (opened != null && opened.uses(index)) return opened;
     final resumed = callee.resumed(index);
     if (resumed == null) return null;
     // Only the object holds the activation, and both stay as they are made.

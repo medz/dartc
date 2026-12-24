@@ -58,7 +58,23 @@ extension UnionAddress<T extends Union> on T {
   Pointer<T> get address => ._(addressOf(_bytes) + _offset);
 }
 
-// The compiler has no address of a single element or field yet.
+// A number has no address, but the field or element that holds it does. The
+// compiler calls one of these in place of the getters below.
+
+// ignore: unused_element
+Pointer<Never> _addressInCompound(_Compound compound, int offset) =>
+    ._(addressOf(compound._bytes) + compound._offset + offset);
+
+// ignore: unused_element
+Pointer<Never> _addressInArray(Array array, int index, int size) =>
+    ._(addressOf(array._bytes) + array._at(index, size));
+
+// ignore: unused_element
+Pointer<Never> _addressInList(TypedData list, int index) {
+  final size = list.elementSizeInBytes;
+  RangeError.checkValidIndex(index, list, null, list.lengthInBytes ~/ size);
+  return ._(_startOf(list) + index * size);
+}
 
 extension IntAddress on int {
   external Pointer<Never> get address;

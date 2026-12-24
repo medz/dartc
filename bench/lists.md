@@ -1,7 +1,6 @@
 # Short-lived lists
 
-This is a complete program control for [#285](https://github.com/medz/dartc/issues/285)
-and the existing [list workload](programs/lists.dart). Repeating the same
+This is a complete program beside the [list workload](programs/lists.dart). Repeating the same
 work 40,000 times makes process launch a smaller fraction of the run.
 Each round builds a list of 1,000 three-word nodes and follows the links
 from 1,000 back to 1. Print the accumulated sum once.
@@ -15,8 +14,7 @@ and check that both construction and traversal remain.
 
 Run `dart run bench/compare.dart --references HEAD^ bench/lists.md` with
 the current `build/dartc`. See [native references](README.md#native-references)
-for the measurement protocol and [#285](https://github.com/medz/dartc/issues/285)
-for results.
+for the measurement protocol.
 
 ## Native measurements
 
@@ -35,6 +33,62 @@ the round gives back, as the controls do, and checks the limit. Its text holds
 so this tells nothing about the collector, which
 [objects that stay](mechanisms/retained.md) measure. Linux x64 has not been
 measured again since the lists have such a region.
+
+## Short lists for C
+
+[`list_sum`](../test/library/steps.dart) builds a list each time C calls it. Its
+nodes could lie in the frame of the call while there are few, which needs no
+export lock, no test of the limit and no rewind. This was written by hand and
+handed longer lists to what dartc emits:
+
+```asm
+_frame_sum:
+  cmp x0, #128
+  b.ls 5f
+  b _list_sum
+5:
+  mov x1, #0
+  cbz x0, 4f
+  mov x4, sp
+  sub sp, sp, x0, lsl #4
+  mov x3, sp
+  mov x2, #1
+1: stp x2, x1, [x3]
+  mov x1, x3
+  add x3, x3, #16
+  cmp x2, x0
+  add x2, x2, #1
+  b.ne 1b
+  mov x5, x1
+  mov x1, #0
+2: ldp x6, x5, [x5]
+  add x1, x1, x6
+  cbnz x5, 2b
+  mov sp, x4
+4: mov x0, x1
+  ret
+```
+
+The least of nine runs on the M3 Max with macOS 27.3, in ms for 4,000,000 calls,
+400,000 from 100 nodes on. C takes its nodes from a static array under a mutex.
+
+| Nodes | dartc | In the frame | C |
+| ---: | ---: | ---: | ---: |
+| 0 | 19.7 | 5.5 | 19.3 |
+| 1 | 21.2 | 5.6 | 19.5 |
+| 3 | 28.1 | 15.3 | 24.7 |
+| 5 | 32.5 | 19.8 | 29.0 |
+| 10 | 40.1 | 30.5 | 39.9 |
+| 100 | 23.8 | 55.5 | 48.5 |
+| 1000 | 205.4 | 200.4 | 545.6 |
+
+The frame needs 92 bytes beside the 316 that the export has. Neither loop can
+serve both ways without a test of its own, and the count, the frame and its
+release alone are more than nothing. It wins 3.5 to 4 ns up to one node and 2.4 ns
+for ten, all of it from the lock, and loses at 100 without the predicted walk,
+which takes more bytes. **Decision:** short lists stay in the heap, as speed may
+not grow programs. From ten nodes on dartc is at the level of C or faster. Below
+that it is 0.4 to 0.9 ns a call behind.
 
 ## Program and expected output
 

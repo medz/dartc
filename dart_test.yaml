@@ -1,21 +1,14 @@
 tags:
   # Run on every supported host, including in the default Linux suite.
   native:
-  # co19 through pub/: thousands of programs, run with `dart test -P conformance`.
+  # co19: thousands of programs, run with `dart test -P conformance`.
   conformance:
     skip: Run with -P conformance.
-  # co19 in the default build, where src/ builds each program that pub/ refuses.
-  conformance-default:
-    skip: Run with -P conformance-default.
 
 presets:
   conformance:
     include_tags: conformance
+    timeout: 4x
     tags:
       conformance:
-        skip: false
-  conformance-default:
-    include_tags: conformance-default
-    tags:
-      conformance-default:
         skip: false

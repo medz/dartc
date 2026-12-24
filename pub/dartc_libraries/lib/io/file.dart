@@ -255,13 +255,15 @@ final class _File(super.path, super._name) extends _Entity implements File {
 
   /// Opens the file for [mode], with the position where writing starts.
   int _openFor(FileMode mode) {
-    final creation = identical(mode, FileMode.read)
+    final isRead = identical(mode, FileMode.read);
+    final creation = isRead
         ? 0
         : OpenFlags.create | (mode._isAppended ? 0 : OpenFlags.truncate);
     final file = _open(mode._flags | creation, 'Cannot open file');
     // What is no file of a file system has no end.
     if (mode._isAppended) seekFile(file, 0, .end);
-    if (FileStatus.ofFile(file)?.kind == .directory) {
+    // The system refuses to write one.
+    if (isRead && FileStatus.ofFile(file)?.kind == .directory) {
       closeFile(file);
       throw _failure(ErrorCode.isDirectory, 'Cannot open file', path);
     }

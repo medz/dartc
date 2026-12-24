@@ -6,7 +6,7 @@ import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_isa/allocation.dart' show RegisterFile;
+import 'package:dartc_isa/allocation.dart' show RegisterFile, usesProducts;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/coff.dart';
@@ -19,6 +19,38 @@ import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'search_path.dart';
 
+/// The code of [function] for programs. Where products are faster on some
+/// processors only, it has two bodies, between which each call chooses.
+List<Fragment> emitProgramFunction(
+  Target target,
+  LirFunction function,
+  String symbol,
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+  bool hostLinked = false,
+  bool frameRoots = false,
+}) {
+  Fragment body(String symbol, {bool fused = false}) => emitNativeFunction(
+    target,
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    hostLinked: hostLinked,
+    frameRoots: frameRoots,
+    fused: fused,
+  );
+  if (target.architecture != .x64 || !usesProducts(function)) {
+    return [body(symbol)];
+  }
+  final fused = '$symbol.fused', separate = '$symbol.separate';
+  return [
+    x64.chooseProducts(symbol, fused: fused, separate: separate),
+    body(fused, fused: true),
+    body(separate),
+  ];
+}
+
 Fragment emitNativeFunction(
   Target target,
   LirFunction function,
@@ -27,6 +59,7 @@ Fragment emitNativeFunction(
   Map<String, int> isolated = const {},
   bool hostLinked = false,
   bool frameRoots = false,
+  bool fused = false,
 }) => switch (target.architecture) {
   .x64 => x64.compileFunction(
     function,
@@ -34,6 +67,7 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
+    fused: fused,
     abi: x64AbiOf(target),
   ),
   .arm64 => compileFunction(
@@ -115,12 +149,15 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
-/// The code of the service [name], if that is no body in SSA.
+/// The code of the service [name], if no function in LIR is it.
 Fragment? serviceLeafFor(Target target, String name, String label) =>
     switch (elfMachineFor(target)) {
       final machine? => linuxLeaf(machine, name, label),
       null => null,
     };
+
+/// The function of the Linux kernel that reads clocks.
+String clockNameFor(Target target) => linuxClockName(elfMachineFor(target)!);
 
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),
@@ -130,8 +167,36 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
 Map<String, int> transferStorage(Iterable<Relocation> code) =>
     linuxStorage(code);
 
-/// A linked command can be streamed to a file or read as a single buffer.
-final class CommandImage._(final ByteImage _file) {
+/// The files with what a program loads while it runs, by name, and a list of
+/// them in JSON: which of them each feature needs, their sizes and digests, and
+/// what the program tells its own by.
+final class ProgramModules(
+  final Map<String, Uint8List> files,
+  final String manifest,
+);
+
+int moduleSignatureBytes(Target target, int length, String name) =>
+    codeSignatureSize(length, name, _machoMachineFor(target));
+
+/// Signs a module whose first [codeBytes] are code.
+Uint8List signModule(
+  Target target,
+  ByteImage module,
+  String name,
+  int codeBytes,
+) => signCode(
+  module,
+  _machoMachineFor(target),
+  identifier: name,
+  textBytes: codeBytes,
+);
+
+/// A linked command can be streamed to a file or read as a single buffer. A
+/// split one has [modules].
+final class CommandImage._(
+  final ByteImage _file,
+  final ProgramModules? modules,
+) {
   Stream<Uint8List> get stream => _file.stream;
   Uint8List get bytes => _file.bytes;
 }
@@ -147,7 +212,14 @@ CommandImage linkNativeExecutable(
   required String identifier,
   required bool namesFunctions,
   AssetDemands? assets,
+  ProgramModules Function(NativeObject, List<LinkedOverlay>)? modules,
 }) {
+  ProgramModules? files;
+  final output = modules == null
+      ? null
+      : (NativeObject image, List<LinkedOverlay> overlays) {
+          files = modules(image, overlays);
+        };
   if (target.kernel == .darwin) {
     final libraries = assets?.bundledFor(target.label) ?? const {};
     if (libraries.isNotEmpty) {
@@ -155,12 +227,13 @@ CommandImage linkNativeExecutable(
       entry = searchPathEntry;
     }
   }
-  return ._(switch (target.kernel) {
+  final image = switch (target.kernel) {
     .linux => linkLinuxCommand(
       code,
       elfMachineFor(target)!,
       main: entry,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
     .darwin => linkMacho(
       code,
@@ -168,14 +241,17 @@ CommandImage linkNativeExecutable(
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
     .windows => linkPe(
       code,
       _coffMachineFor(target),
       entry: entry,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
-  });
+  };
+  return ._(image, files);
 }
 
 /// Every backend opens the libraries itself, so the check belongs to the
@@ -264,10 +340,14 @@ Uint8List writeNativeLibrary(
   }
 }
 
-/// What linkers need to bind a program to the shared library called [name],
-/// if they do not read that itself.
-Uint8List? writeLinkedNames(NativeObject code, Target target, String name) =>
-    target.kernel == .windows
+/// What linkers need to bind a program to the library called [name], if that is
+/// shared and they do not read it itself.
+Uint8List? writeLinkedNames(
+  NativeObject code,
+  Target target,
+  LibraryKind kind,
+  String name,
+) => kind == .shared && target.kernel == .windows
     ? writeImportLibrary(
         _coffMachineFor(target),
         Uri.file(name).pathSegments.last,

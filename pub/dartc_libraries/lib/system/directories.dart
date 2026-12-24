@@ -107,7 +107,7 @@ int changeDirectory(Bytes path) => isWindows
 }
 
 /// Reads the names in a directory one after the other.
-abstract interface class DirectoryReader {
+abstract interface class DirectoryReader() {
   /// Gives an error code if [path] cannot be opened.
   static (DirectoryReader?, int) open(Bytes path) =>
       isWindows ? _WindowsReader.open(path) : _UnixReader.open(path);

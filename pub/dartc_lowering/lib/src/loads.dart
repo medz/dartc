@@ -5,9 +5,38 @@ part of '../dartc_lowering.dart';
 /// other reads and register operations lie between them, and the address
 /// is defined before the first load, so the moved load sees the same
 /// memory and still precedes its uses.
-List<BasicBlock<WordOp>> _adjacentLoads(List<BasicBlock<WordOp>> blocks) => [
-  for (final b in blocks) b.changed(definitions: _pairLoads(b.definitions)),
+List<BasicBlock<WordOp>> _adjacentAccesses(List<BasicBlock<WordOp>> blocks) => [
+  for (final b in blocks)
+    b.changed(definitions: _pairStores(_pairLoads(b.definitions))),
 ];
+
+/// A word store waits for the next access of memory if that is a store to a
+/// neighbouring word, and goes where a target can write both at once.
+List<(ValueId, WordOp)> _pairStores(List<(ValueId, WordOp)> definitions) {
+  final ordered = <(ValueId, WordOp)>[];
+  // The store that waits, and where it was.
+  (StoreWord, int)? open;
+  for (final d in definitions) {
+    final op = d.$2;
+    if (op is StoreWord && op.width == .word) {
+      if (open case (final first, final at)?
+          when op.address == first.address &&
+              (op.offset - first.offset).abs() == 8) {
+        final other = ordered.removeAt(at);
+        ordered.addAll(op.offset > first.offset ? [other, d] : [d, other]);
+        open = null;
+        continue;
+      }
+      open = (op, ordered.length);
+    } else if (op.effects.reads.isNotEmpty ||
+        op.effects.writes.isNotEmpty ||
+        op.effects.collects) {
+      open = null;
+    }
+    ordered.add(d);
+  }
+  return ordered;
+}
 
 /// One pass: each load joins the earliest unpaired load before it from a
 /// neighbouring word of the same address, and a store or call ends the

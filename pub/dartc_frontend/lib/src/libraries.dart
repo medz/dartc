@@ -26,7 +26,7 @@ typedef _ConstructorSource = ({
 /// first. A `dart:` library is read when a body of it is built.
 final class _Declarations(
   Iterable<CompilationUnit> units,
-  final StandardSources? _standard,
+  final StandardSources _standard,
 ) {
   final functions = <ExecutableElement, FunctionDeclaration>{};
   final methods = <ExecutableElement, MethodDeclaration>{};
@@ -41,7 +41,7 @@ final class _Declarations(
     units.forEach(_add);
   }
 
-  Set<LibraryElement> get standard => _standard?.libraries ?? const {};
+  Set<LibraryElement> get standard => _standard.libraries;
 
   /// Whether the files of [library] are here or never will be.
   bool complete(LibraryElement library) =>
@@ -49,7 +49,7 @@ final class _Declarations(
 
   Future<void> read(LibraryElement library) async {
     if (complete(library)) return;
-    (await _standard!.read(library)).forEach(_add);
+    (await _standard.read(library)).forEach(_add);
     _read.add(library);
   }
 
@@ -116,55 +116,5 @@ final class _Declarations(
       }
     }
     return own;
-  }
-}
-
-/// Resolves independent entry points in one analyzer session. Only imported
-/// libraries are shared. Each entry starts with its own reachable set.
-final class LibraryResolver(final AnalysisSession _session) {
-  final _imports = <LibraryElement, ResolvedLibraryResult>{};
-
-  /// The entry library first, then the other libraries outside the SDK with
-  /// their parts. Returns null for a non-library entry point.
-  Future<List<ResolvedLibraryResult>?> resolve(String path) async {
-    final first = await _session.getResolvedLibrary(path);
-    if (first is! ResolvedLibraryResult) return null;
-    final own = [first];
-    final seen = {first.element};
-    for (var i = 0; i < own.length; i++) {
-      for (final next in _reachedBy(own[i].element)) {
-        if (!next.isInSdk && seen.add(next)) {
-          own.add(_imports[next] ??= await _resolve(next));
-        }
-      }
-    }
-    return own;
-  }
-
-  Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {
-    final result = await _session.getResolvedLibraryByElement(library);
-    return result is ResolvedLibraryResult
-        ? result
-        : throw StateError('Unresolved library ${library.uri}.');
-  }
-
-  static Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
-    for (final fragment in library.fragments) ...fragment.importedLibraries,
-    ...library.exportedLibraries,
-  ];
-
-  /// The URIs of the SDK libraries reached by this program.
-  static Set<String> neededOfSdk(List<ResolvedLibraryResult> own) {
-    final pending = [for (final library in own) library.element];
-    final seen = {...pending};
-    while (pending.isNotEmpty) {
-      for (final next in _reachedBy(pending.removeLast())) {
-        if (seen.add(next)) pending.add(next);
-      }
-    }
-    return {
-      for (final library in seen)
-        if (library.isInSdk) '${library.uri}',
-    };
   }
 }

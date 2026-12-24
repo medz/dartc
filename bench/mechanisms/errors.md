@@ -1,11 +1,11 @@
 # Errors, their text and their traces
 
 A read of a list with ten elements at the indices 10 to 17 fails. The programs
-catch [the error](../../src/sdk/std/lib/core/errors.dart#L241-L242) and add up
+catch [the error](../../std/lib/core/errors.dart#L241-L242) and add up
 its value and its end (`value`), or ask for its text, which is free, and count
 those that are not empty (`text`). Eight functions catch it and [throw it
 again](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19093-L19130) before the last handler takes the value (`rethrow`).
-[Its trace](../../src/sdk/std/lib/core/stacktrace.dart#L7-L13) from under 16
+[Its trace](../../std/lib/core/stacktrace.dart#L7-L13) from under 16
 calls is only kept (`trace`), or its text asked for too (`render`). [Classes
 of the program](exceptions.md) are thrown elsewhere.
 
@@ -16,6 +16,70 @@ An error in the C is a structure from `malloc`, given back by its handler, and
 a function returns it beside its value. Only the programs that ask for a trace
 record one. It holds the return addresses from the chain of frames, and its
 text finds the function of each by a binary search in a table of the names.
+
+## Native measurements
+
+At [a9c2616d2](https://github.com/medz/dartc/commit/a9c2616d2) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `value 20000000` | 1489 M | 1436 M | 1.04 | 418 ms | 185 ms | 2.26 |
+| `text 4000000` | 814 M | 617 M | 1.32 | 227 ms | 82 ms | 2.77 |
+| `rethrow 4000000` | 998 M | 380 M | 2.63 | 275 ms | 65 ms | 4.23 |
+| `trace 4000000` | 568 M | 786 M | 0.72 | 160 ms | 126 ms | 1.27 |
+| `render 400000` | 185 M | 389 M | 0.47 | 48 ms | 80 ms | 0.60 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 20,736 / 2,492 | 22,080 / 3,280 | 23,728 / 2,501 |
+| File | 49,641 / 50,912 | 35,216 / 72,304 | 36,424 / 17,304 |
+
+A value that is only caught costs the construction and the search for its handler.
+The C returns a code. A round of `rethrow` throws nine times and each of them
+looks up one frame, its caller, in about 28 cycles with the clause that catches
+it. The C tests one more result.
+Text is made only where the program asks for it, by one join of its parts. The C
+knows how long most of them are, writes the digits in place and asks for the kind
+of the round once, where the program compares two strings.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `value 20000000` | 1428 M | 1439 M | 1.01 | 207 ms | 207 ms | 1.00 |
+| `text 4000000` | 629 M | 631 M | 1.00 | 95.5 ms | 92.8 ms | 0.97 |
+| `rethrow 4000000` | 388 M | 390 M | 1.01 | 66.0 ms | 69.3 ms | 1.05 |
+| `trace 4000000` | 785 M | 796 M | 1.01 | 137 ms | 138 ms | 1.00 |
+| `render 400000` | 397 M | 259 M | 0.65 | 84.8 ms | 57.9 ms | 0.68 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 2,492 / 2,152 | 3,280 / 2,960 | 2,501 / 2,325 |
+| File | 50,904 / 50,840 | 72,312 / 72,232 | 17,304 / 17,176 |
+
+The assembly replaces the text of a trace, which joins short names. The C calls
+`strlen` and `memcpy` for each, 27% of its time. The other four programs share
+the C. The allocator takes 95% of the time of `value`, 88% of `text` and 73% of
+`trace`, whose loop loads two words and stores one for a frame. A function of
+`rethrow` does what an author would write after its call:
+
+```text
+cbz  x1, 1f        ; no error
+adrp x8, passed
+ldr  x9, [x8, #:lo12:passed]
+add  x9, x9, #1
+str  x9, [x8, #:lo12:passed]
+```
+
+The C of this table keeps the functions apart that the assembly replaces.
 
 ## Program and expected output
 
@@ -205,8 +269,8 @@ static Name names[] = {
     {(uintptr_t)pass, "pass"}, {(uintptr_t)burrow, "burrow"},
     {(uintptr_t)run, "main"}};
 enum { NAMES = sizeof(names) / sizeof(*names) };
-static const char *name_of(void *address) {
-  int low = 0, high = NAMES;
+static const char *name_of(const Name *names, int count, void *address) {
+  int low = 0, high = count;
   while (high - low > 1) {
     int middle = (low + high) / 2;
     if (names[middle].start <= (uintptr_t)address) low = middle;
@@ -214,12 +278,12 @@ static const char *name_of(void *address) {
   }
   return names[low].text;
 }
-static char *trace_text(const Trace *trace) {
+HOT char *trace_text(const Trace *trace, const Name *names, int count) {
   char *text = allocate(trace->count * 32 + 1), *to = text;
   for (int i = 0; i < trace->count; i++) {
     *to++ = '#';
     to = append(number(to, i), " ");
-    to = append(to, name_of(trace->addresses[i]));
+    to = append(to, name_of(names, count, trace->addresses[i]));
     *to++ = '\n';
   }
   *to = 0;
@@ -244,7 +308,7 @@ int64_t run(int64_t n, int kind, const int64_t *values, int64_t length) {
     if (kind == VALUE) {
       total += error->value + error->end;
     } else if (kind == TEXT || kind == RENDER) {
-      char *text = kind == TEXT ? error_text(error) : trace_text(error->trace);
+      char *text = kind == TEXT ? error_text(error) : trace_text(error->trace, names, NAMES);
       total += *text != 0;
       free(text);
     } else {
@@ -261,4 +325,188 @@ int64_t run(int64_t n, int kind, const int64_t *values, int64_t length) {
   free(kept);
   return total + passed;
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+/* x3 is where to write, x4 and x5 are the address and its end, x6 the number
+   of the frame, x7 the names and x8 how many there are. */
+.globl NAME(trace_text)
+NAME(trace_text):
+  stp x29, x30, [sp, #-48]!
+  mov x29, sp
+  stp x19, x20, [sp, #16]
+  str x21, [sp, #32]
+  mov x19, x0
+  mov x20, x1
+  mov w21, w2
+  ldrsw x9, [x0]
+  lsl x0, x9, #5
+  add x0, x0, #1
+  bl NAME(malloc)
+  cbz x0, 7f
+  mov x3, x0
+  ldrsw x9, [x19], #8
+  mov x4, x19
+  add x5, x19, x9, lsl #3
+  mov w6, #0
+  mov x7, x20
+  mov x8, x21
+  cmp x4, x5
+  b.eq 6f
+1:
+  mov w9, #'#'
+  strb w9, [x3], #1
+  cmp w6, #10
+  b.lo 2f
+  mov w10, #205
+  mul w10, w6, w10
+  lsr w10, w10, #11
+  mov w11, #10
+  msub w11, w10, w11, w6
+  add w10, w10, #'0'
+  strb w10, [x3], #1
+  b 3f
+2:
+  mov w11, w6
+3:
+  add w11, w11, #'0'
+  orr w11, w11, #0x2000
+  strh w11, [x3], #2
+  /* The last name whose function begins before the address. */
+  ldr x9, [x4], #8
+  mov x10, #0
+  mov x11, x8
+  b 5f
+4:
+  add x12, x10, x11
+  lsr x12, x12, #1
+  lsl x13, x12, #4
+  ldr x13, [x7, x13]
+  cmp x13, x9
+  csel x10, x12, x10, ls
+  csel x11, x11, x12, ls
+5:
+  sub x12, x11, x10
+  cmp x12, #1
+  b.gt 4b
+  add x10, x7, x10, lsl #4
+  ldr x10, [x10, #8]
+  ldrb w9, [x10], #1
+  cbz w9, 9f
+8:
+  strb w9, [x3], #1
+  ldrb w9, [x10], #1
+  cbnz w9, 8b
+9:
+  mov w9, #'\n'
+  strb w9, [x3], #1
+  add w6, w6, #1
+  cmp x4, x5
+  b.ne 1b
+6:
+  strb wzr, [x3]
+  ldr x21, [sp, #32]
+  ldp x19, x20, [sp, #16]
+  ldp x29, x30, [sp], #48
+  ret
+7:
+  bl NAME(exhausted)
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+/* rdi is where to write, rbx and rbp are the address and its end, esi is the
+   number of the frame, r12 has the names and r13 how many there are. */
+.globl trace_text
+.hidden trace_text
+trace_text:
+  push %rbp
+  push %rbx
+  push %r12
+  push %r13
+  push %rax
+  mov %rdi, %rbx
+  mov %rsi, %r12
+  mov %edx, %r13d
+  movslq (%rdi), %rdi
+  lea 8(%rbx,%rdi,8), %rbp
+  add $8, %rbx
+  shl $5, %rdi
+  inc %rdi
+  call malloc@PLT
+  test %rax, %rax
+  je 7f
+  mov %rax, %rdi
+  xor %esi, %esi
+  cmp %rbp, %rbx
+  je 6f
+1:
+  movb $'#', (%rdi)
+  inc %rdi
+  mov %esi, %ecx
+  cmp $10, %esi
+  jb 2f
+  imul $205, %esi, %edx
+  shr $11, %edx
+  imul $10, %edx, %r8d
+  sub %r8d, %ecx
+  add $'0', %edx
+  mov %dl, (%rdi)
+  inc %rdi
+2:
+  add $0x2030, %ecx
+  mov %cx, (%rdi)
+  add $2, %rdi
+  /* The last name whose function begins before the address. */
+  mov (%rbx), %r8
+  add $8, %rbx
+  xor %ecx, %ecx
+  mov %r13, %rdx
+  jmp 4f
+3:
+  lea (%rcx,%rdx), %r9
+  shr %r9
+  mov %r9, %r10
+  shl $4, %r10
+  cmp %r8, (%r12,%r10)
+  cmovbe %r9, %rcx
+  cmova %r9, %rdx
+4:
+  mov %rdx, %r9
+  sub %rcx, %r9
+  cmp $1, %r9
+  jg 3b
+  shl $4, %rcx
+  mov 8(%r12,%rcx), %rcx
+  movzbl (%rcx), %edx
+  test %dl, %dl
+  je 9f
+8:
+  mov %dl, (%rdi)
+  inc %rdi
+  inc %rcx
+  movzbl (%rcx), %edx
+  test %dl, %dl
+  jne 8b
+9:
+  movb $'\n', (%rdi)
+  inc %rdi
+  inc %esi
+  cmp %rbp, %rbx
+  jne 1b
+6:
+  movb $0, (%rdi)
+  pop %rdx
+  pop %r13
+  pop %r12
+  pop %rbx
+  pop %rbp
+  ret
+7:
+  call exhausted
 ```

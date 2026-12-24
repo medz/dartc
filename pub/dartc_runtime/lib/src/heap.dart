@@ -2,24 +2,27 @@ part of '../dartc_runtime.dart';
 
 /// A tag and an aligned byte count. The caller fills the payload before
 /// any read, publication or subsequent collection.
-const allocateObject = (library: 'dartc:runtime', name: 'allocate');
-
-/// A tag and a byte count. Return an aligned object with zeroed fields.
-const allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
+const allocateObject = Declaration(library: 'dartc:runtime', name: 'allocate');
 
 /// As [allocateBytes], but every byte of the new object must be written before
 /// it is read. A String needs no more than that.
-const allocateUnset = (library: 'dartc:runtime', name: 'allocateUnset');
-const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
-const allocateReferences = (
+const allocateUnset = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateUnset',
+);
+const allocateBytes = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateBytes',
+);
+const allocateReferences = Declaration(
   library: 'dartc:runtime',
   name: 'allocateReferences',
 );
 
 /// Returns one for a young collection and zero for a full trace or mapping.
-const collectGarbage = (library: 'dartc:runtime', name: 'collect');
+const _collectGarbage = Declaration(library: 'dartc:runtime', name: 'collect');
 
-const _nextHole = (library: 'dartc:runtime', name: 'hole');
+const _nextHole = Declaration(library: 'dartc:runtime', name: 'hole');
 
 /// The active grant, arena bounds and collection state of one isolate.
 const heapState = 'dartc.heap';
@@ -65,9 +68,15 @@ const _untraced = 160;
 // Where the arena began to grow for the array being made. What it adds is
 // still zero.
 const _added = 168, _collections = 176;
+// Where the last mark of a collection ends. What follows was granted at once.
+const _tail = 184;
 
-const heapStateBytes = _collections + 8;
-const _reuse = (library: 'dartc:runtime', name: 'refill');
+const _heapStateBytes = _tail + 8;
+// In an isolate, the memory for its heap, before it uses that too.
+const _held = _heapStateBytes;
+const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
+const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
+const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 /// The address space the heap may grow into, reserved once, so objects
 /// never move. Occupancy bits run backwards from the work stack.
@@ -83,8 +92,13 @@ const _minimum = 16, _granule = 8;
 // granule. It tells instead for how many words of marks its object goes on.
 const _wideMark = 1 << 62;
 // The gap below the bitmap holds one mask and 64 heads per row.
-const _rows = 26; // Exact words followed by exponents 9 through 33.
+const _rows = 33 - _wideBits + 1; // One for each exponent of a wide size.
 const _indexBytes = _rows * 65 * 8;
+// A span this wide covers a whole word of marks wherever it begins.
+const _wideBits = 10, _wide = 1 << _wideBits;
+// The shortest span that is worth a search. An object in a shorter one than a
+// line of the cache shares it with others anyway.
+const _line = 64;
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
 
@@ -115,7 +129,7 @@ typedef PageServices = ({
   String? release,
 });
 
-const releaseAtUnload = (library: 'libc', name: 'atexit');
+const releaseAtUnload = Declaration(library: 'libc', name: 'atexit');
 
 /// The complete set of layouts and root sources determines both the
 /// reserved bytes and the code that may access them.
@@ -127,6 +141,9 @@ final class HeapPlan(
 
   /// Whether the program asks how many collections there were.
   final bool counted = false,
+
+  /// Whether an isolate can get the memory of one that ended.
+  final bool handsOn = false,
 
   /// Whether pages take memory from others only once they are used.
   final bool overcommits = true,
@@ -150,7 +167,7 @@ final class HeapPlan(
 
   int get bytes {
     if (_rootless) return youngGrant + 8;
-    if (indexed || counted) return heapStateBytes;
+    if (indexed || counted) return _heapStateBytes;
     if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
@@ -165,17 +182,17 @@ final class HeapPlan(
     required Set<Declaration> entries,
     InitialGrant? grant,
     bool ownsCursor = false,
+    FeatureSpace? modules,
   }) {
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
-      _reserveInstance(),
       if (entries.contains(allocateUnset))
-        _array(pages, allocateUnset, 1, alone: alone, indexed: indexed),
+        _array(pages, allocateUnset, 1, alone: alone, plan: this),
       if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone: alone, indexed: indexed),
+        _array(pages, allocateBytes, 1, alone: alone, plan: this),
       if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone: alone, indexed: indexed),
+        _array(pages, allocateReferences, 8, alone: alone, plan: this),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -183,29 +200,26 @@ final class HeapPlan(
       ),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
-      if (indexed) _Refill().build() else if (!_rootless) _hole(),
-      frameLookup(instructionBytes),
+      if (indexed) ...[
+        _Refill().build(),
+        _gather(),
+        _insert(),
+      ] else if (!_rootless)
+        _hole(),
+      _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Collector(pages, anchor, features).build(),
       if (pages.commit case final commit?) _extend(features, commit, pages),
       ..._lifetimeServices(features),
-      if (entries.contains(hashAddress)) _identity(),
       if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(wordOfReference))
         _reinterpret(wordOfReference, const CallSignature(references: {0})),
       if (entries.contains(referenceOfWord))
         _reinterpret(referenceOfWord, _returnsReference),
       if (entries.contains(inArena)) _contains(this),
-      if (entries.contains(disposeHeap)) _dispose(features.mapped),
-      if (entries.contains(copyPayload)) _clonePayload(features),
-      for (final service in [
-        sizeOfInstance,
-        numberOfPointers,
-        pointerOffset,
-        deferredOffset,
-        selfContained,
-        hasAttachment,
-      ])
-        if (entries.contains(service)) _query(service, features),
+      for (final id in [disposeHeap, dropHeap])
+        if (entries.contains(id)) _dispose(id, features.mapped),
+      if (entries.contains(sizeOfInstance)) _sizeOf(features),
+      if (entries.contains(layoutTable)) _tableOfLayouts(),
     ];
   }
 }
@@ -248,7 +262,7 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .where((w) => w.native != null)
       .firstOrNull;
   bool get native => entries.contains(registerResource);
-  bool get dartEvents => entries.contains(nextAttachment);
+  bool get dartEvents => entries.contains(_nextAttachment);
 
   // Every queued address owns a different attachment in the arena.
   // Its smallest possible layout bounds the queue before code generation.
@@ -282,7 +296,7 @@ LirFunction _array(
   Declaration id,
   int stride, {
   required bool alone,
-  required bool indexed,
+  required HeapPlan plan,
 }) {
   final f = WordBuilder(id);
   final entry = f.block(2);
@@ -294,11 +308,17 @@ LirFunction _array(
   if (alone) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
-    (b, result) = _Arena(f, fits, pages, _reserve).base();
+    (b, result) = _Arena(
+      f,
+      fits,
+      pages,
+      _reserve,
+      handsOn: plan.handsOn,
+    ).base();
     b.add(StoreWord(result, tag, .word));
   } else {
     b = fits;
-    if (indexed && id != allocateUnset) {
+    if (plan.indexed && id != allocateUnset) {
       heap = b.add(DataAddress(heapState));
       b.add(StoreWord(heap, b.number(-1 >>> 1), .word, _added));
     }
@@ -340,7 +360,8 @@ LirFunction _array(
   PageServices pages,
 ) {
   final fits = f.block(), exhausted = f.block();
-  final limit = (_reserve - heapFormat.payload) ~/ stride;
+  // The first page has the header. A row of ones is one instruction.
+  final limit = (_reserve - 4096) ~/ stride;
   entry.end = Branch(
     entry.add(SignedLessI64(entry.number(limit), length)),
     exhausted.edge(),
@@ -376,33 +397,15 @@ LirFunction _array(
   return (cursor, after, limit);
 }
 
-/// A caller may publish the object before initializing every field.
-LirFunction _reserveInstance() {
-  final f = WordBuilder(allocateInitialized);
-  final entry = f.block(2);
-  final [tag, request] = entry.parameters;
-  final bytes = entry.alignedBytes(request);
-  final result = entry.add(
-    CallDirect(
-      allocateObject,
-      [tag, bytes],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
-  _clearPayload(entry, result, bytes);
-  entry.end = Return(result);
-  return f.finish(signature: _returnsReference);
-}
-
 /// Include the type, elements and final padding even on a recycled grant.
 void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
   final start = heapFormat.offsetOf(0);
   b.add(
-    CallDirect(
-      (library: 'libc', name: 'memset'),
-      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
-    ),
+    CallDirect(Declaration(library: 'libc', name: 'memset'), [
+      b.offset(result, start),
+      b.number(0),
+      b.offset(bytes, -start),
+    ]),
   );
 }
 
@@ -423,13 +426,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final [tag, request] = entry.parameters;
     bytes = request;
     if (plan._rootless && initial) {
-      final opened = f.block();
-      final address = _openArena(entry, pages, bytes, f.block(), opened);
-      _tag(opened, address, tag);
+      final opened = f.block(1);
+      _openArena(entry, pages, bytes, f.block(), opened);
+      _tag(opened, opened.parameters.single, tag);
       return f.finish(signature: _returnsReference);
     }
     if (plan._rootless) {
-      final arena = _Arena(f, entry, pages, _reserve);
+      final arena = _Arena(f, entry, pages, _reserve, handsOn: plan.handsOn);
       final (b, base) = arena.reissue(bytes);
       _tag(b, base, tag);
       return f.finish(signature: _returnsReference);
@@ -437,10 +440,18 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
 
     final attempt = f.block(1), none = f.block(), fits = f.block();
     CallDirect collect() =>
-        CallDirect(collectGarbage, [], collects: true, capture: capture);
+        CallDirect(_collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
-    entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
+    var first = entry;
+    if (!everyAllocation) {
+      // The usual way is in front of the loop, so it needs no frame.
+      final usual = f.block();
+      first = f.block();
+      final (cursor, _, _) = _claim(entry, usual, first, heap, bytes);
+      _tag(usual, cursor, tag);
+    }
+    first.end = Jump(attempt.edge([first.number(everyAllocation ? 1 : 0)]));
     final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
     _tag(fits, cursor, tag);
@@ -555,8 +566,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     );
     if (plan.indexed) {
       grown.grant(heap, base);
-      grown.charge(heap, base, rounded);
-      grown.add(StoreWord(heap, rounded, .word, _scan));
+      grown.charge(heap, end, rounded);
       grown.adds(heap, end);
     }
     if (pages.commit != null) grown.call(_extendHeap, [start, end, rounded]);
@@ -564,23 +574,4 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
   }
-}
-
-ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
-    block.add(
-      CallDirect(pages.map, [
-        block.number(0),
-        bytes,
-        // PROT_READ | PROT_WRITE
-        block.number(pages.commit == null ? 3 : 0),
-        block.number(2 | pages.anonymous), // MAP_PRIVATE
-        block.number(-1),
-        block.number(0),
-      ]),
-    );
-
-/// The language leaves running out of memory to the implementation.
-void _abort(WordBlock block, PageServices pages) {
-  block.add(CallDirect(pages.abort, []));
-  block.end = Return(block.number(0));
 }

@@ -5,16 +5,16 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'console_windows.dart';
 
-const _terminal = (library: 'libc', name: 'isatty');
-const _write = (library: 'libc', name: 'write');
-const _writev = (library: 'libc', name: 'writev');
-const _copy = (library: 'libc', name: 'memcpy');
-const _poll = (library: 'libc', name: 'poll');
-const _errc = (library: 'libc', name: 'errc');
-const _errno = (library: 'libc', name: '__error');
-const _ioctl = (library: 'libc', name: 'ioctl');
-const _waitForFd = (library: 'libc', name: 'ppoll');
-const _sigaction = (library: 'libc', name: 'rt_sigaction');
+const _terminal = Declaration(library: 'libc', name: 'isatty');
+const _write = Declaration(library: 'libc', name: 'write');
+const _writev = Declaration(library: 'libc', name: 'writev');
+const _copy = Declaration(library: 'libc', name: 'memcpy');
+const _poll = Declaration(library: 'libc', name: 'poll');
+const _errc = Declaration(library: 'libc', name: 'errc');
+const _errno = Declaration(library: 'libc', name: '__error');
+const _ioctl = Declaration(library: 'libc', name: 'ioctl');
+const _waitForFd = Declaration(library: 'libc', name: 'ppoll');
+const _sigaction = Declaration(library: 'libc', name: 'rt_sigaction');
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.
@@ -269,16 +269,14 @@ LirFunction _sendLine(
   WordBlock ready,
   ValueId buffer,
   ValueId length,
-  Host host, {
-  int descriptor = 1,
-}) {
+  Host host,
+) {
   final done = _sendBytes(
     f,
     ready,
     buffer,
     ready.offset(length, _feedBytes(host)),
     host,
-    descriptor: descriptor,
   );
   done.end = Return(done.number(0));
   return f.finish();

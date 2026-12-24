@@ -1,5 +1,5 @@
 /// The part of `package:test` that the tests of the libraries use, for
-/// programs that `pub/` builds. Its own runner brings the analyzer along.
+/// compiled programs. Its own runner brings the analyzer along.
 library;
 
 import 'dart:async';
@@ -67,7 +67,7 @@ final class _Throws(final Object? _expected) extends _Later {
   Future<void>? check(Object? actual) {
     final Object? result;
     try {
-      result = actual is Function() ? actual() : actual;
+      result = actual is Object? Function() ? actual() : actual;
     } on Object catch (error) {
       expect(error, _expected);
       return null;

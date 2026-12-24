@@ -133,7 +133,7 @@ extension on _Builder {
       );
     }
     types = [for (final t in types) scope.resolve(t)];
-    _Typed instance(_Target generic) => _viewing(generic, function.word, () {
+    _Typed instance(_Target generic) => _entering(generic, function.word, () {
       final routine = _bounding(_routineOf(generic).instantiate(types));
       if (generic.bound case final bound?) {
         return _functionObject(closures.target(routine, bound), routine.types, [
@@ -156,7 +156,7 @@ extension on _Builder {
       };
       return _deferFor(
         types,
-        (types) => (
+        (types) => Declaration(
           library: 'dartc:functions',
           name: '${kind.key}<${types.map(_typeKey).join(',')}>',
         ),
@@ -239,7 +239,7 @@ extension on _Builder {
     final message = _message(.method, method.name!);
     final kind = receiver.kind, base = method.baseElement;
     final type = _declared(
-      _seen(method.type, base, sources._functionTypeOf(base)),
+      _seen(receiver, method.type, base, sources._functionTypeOf(base)),
     )!;
     if (kind != _Value.nullValue && _isNull(receiver) != null) {
       return _amongFamilies(
@@ -253,7 +253,7 @@ extension on _Builder {
     }
     if (kind is _Instances && kind.types.isNotEmpty) {
       return _defer(
-        (
+        Declaration(
           library: 'dartc:members',
           name:
               '${kind.key}.${_messageKey(message, const [])}'
@@ -273,7 +273,7 @@ extension on _Builder {
 
   _Typed _methodOf(_Typed receiver, _Message message, _SuperOf? after) {
     _Member member(_Class c) =>
-        c.member(message, after: after, own: sources._argumentsOf(c)) ??
+        c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
     final provider = library.typeProvider;
     final own = switch (receiver.kind) {
@@ -292,7 +292,7 @@ extension on _Builder {
 
   /// The same method has one target, whatever is known of its receiver.
   _Typed _boundMethod(_Routine routine, _Typed receiver) {
-    final kind = _receiverKind(routine);
+    final kind = sources._receiverKind(routine)!;
     return _functionObject(closures.target(routine, kind), routine.types, [
       _as(receiver, kind),
     ]);
@@ -344,11 +344,16 @@ extension on _Builder {
         : kind._or(nullable: nullable);
   }
 
-  /// The [type] that [member] gives, as far as the receiver's static type can
-  /// tell. Its type arguments can be narrower, so a function whose parameters
-  /// follow them can take less than [type] says.
+  /// The [type] that [member] gives, as far as is known of the [receiver]. Its
+  /// type arguments can be narrower than its static type says, so a function
+  /// whose parameters follow them can take less than [type] says.
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
-  DartType _seen(DartType type, ExecutableElement? member, DartType declared) {
+  DartType _seen(
+    _Typed receiver,
+    DartType type,
+    ExecutableElement? member,
+    DartType declared,
+  ) {
     final owner = member?.enclosingElement;
     if (type is VoidType ||
         owner is! InterfaceElement ||
@@ -358,14 +363,32 @@ extension on _Builder {
     }
     type = scope.resolve(type);
     final least = scope.resolve(
-      substitute(declared, owner.typeParameters, [
-        for (final _ in owner.typeParameters) library.typeProvider.neverType,
-      ]),
+      substitute(declared, owner.typeParameters, _leastOf(receiver, owner)),
     );
     final system = library.typeSystem;
     return system.isSubtypeOf(least, type)
         ? type
         : system.leastUpperBound(type, least);
+  }
+
+  /// The type arguments that [receiver] has as an [owner]: those of `this`, or
+  /// otherwise Never for one that its instances do not share.
+  List<DartType> _leastOf(_Typed receiver, InterfaceElement owner) {
+    if (_argumentsOfThis(receiver, owner) case final own?) return own;
+    final each = switch (receiver.kind) {
+      _Instances(:final classes, types: []) => [
+        for (final c in classes)
+          ?sources._typeOf(c).asInstanceOf(owner)?.typeArguments,
+      ],
+      _ => const <List<DartType>>[],
+    };
+    return [
+      for (final (i, _) in owner.typeParameters.indexed)
+        switch ({for (final arguments in each) arguments[i]}.singleOrNull) {
+          final only? when !_isOpen(only) => only,
+          _ => library.typeProvider.neverType,
+        },
+    ];
   }
 
   /// The functions that a value of [kind] can be, once all are known.
@@ -383,7 +406,7 @@ extension on _Builder {
       if (common.every((t) => !t.comparesBound)) return same();
     }
     return _defer(
-      (library: 'dartc:functions', name: '${a.key} == ${b.key}'),
+      Declaration(library: 'dartc:functions', name: '${a.key} == ${b.key}'),
       [left, right],
       _Value.boolean,
       (f, words) {
@@ -401,7 +424,7 @@ extension on _Builder {
     final kind = function.kind as _Functions;
     if (kind.isOpen) {
       return _defer(
-        (library: 'dartc:functions', name: '${kind.key}.hashCode'),
+        Declaration(library: 'dartc:functions', name: '${kind.key}.hashCode'),
         [function],
         _Value.integer,
         (f, words) =>

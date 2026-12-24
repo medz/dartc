@@ -26,7 +26,7 @@ final class _RawSecureSocket(
       _raw.close();
       rethrow;
     }
-    if (early != null) _session.receive(_bytesFrom(early, 0, early.length));
+    if (early != null) _session.receive(Uint8List.fromList(early));
     final events = subscription ?? _raw.listen(null);
     events
       ..onData(_handle)

@@ -37,22 +37,12 @@ extension on _Builder {
       type: type,
       types: types,
     );
-    final self = _receiverKind(target);
+    final self = sources._receiverKind(target)!;
     return _callMember(
       target,
       sources._specializes(self) ? receiver : _as(receiver, self),
       args,
     );
-  }
-
-  /// What a method of a class or an extension takes as its receiver.
-  _Kind _receiverKind(_Routine method) {
-    final owner = method.element.enclosingElement as InstanceElement;
-    final type = owner is ExtensionElement
-        ? owner.extendedType
-        : owner.thisType;
-    return sources._declared(method.canonical.resolve(type)) ??
-        (throw const _OutsideSlice());
   }
 
   /// The code of [e], whose receiver has the static type [type], or that of

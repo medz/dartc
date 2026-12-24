@@ -9,33 +9,43 @@ const _fixed = 0x10;
 int get _anonymous => isDarwin ? 0x1000 : 0x20;
 
 /// New memory of [bytes] that holds zeros and does not belong to the collector.
-/// It starts at a multiple of [alignment], a power of two.
-int mapMemory(int bytes, {int alignment = 1}) {
-  if (isWindows) return _mapWindows(bytes, alignment);
-  final size = alignment == 1 ? bytes : bytes + alignment;
-  final flags = _private | _anonymous;
-  final start = _map(0, size, _readable | _writable, flags, -1);
-  if (alignment == 1) return start;
-  final address = (start + alignment - 1) & -alignment;
+int mapMemory(int bytes) {
+  if (isWindows) return _mapWindows(bytes);
+  return _map(0, bytes, _readable | _writable, _private | _anonymous, -1);
+}
+
+const chunkBytes = 1 << 16;
+
+/// As [mapMemory] for [chunkBytes] that start at a multiple of them.
+int mapChunk() {
+  // Every address that Windows gives is such a multiple.
+  if (isWindows) return _mapWindows(chunkBytes);
+  final start = mapMemory(2 * chunkBytes);
+  final address = (start + chunkBytes - 1) & -chunkBytes;
   if (address > start) _unmap(start, address - start);
-  if (address < start + alignment) {
-    _unmap(address + bytes, start + alignment - address);
-  }
+  _unmap(address + chunkBytes, start + chunkBytes - address);
   return address;
 }
 
-/// Memory of [bytes], a multiple of eight, that the process keeps.
+/// Memory of C until [freeMemory], without which nothing can go on.
+int needMemory(int bytes) {
+  final address = allocateMemory(bytes);
+  if (address == 0) _abort();
+  return address;
+}
+
+/// Memory of [bytes], a multiple of eight, that holds zeros and that the process
+/// keeps.
 int keepMemory(int bytes) {
-  if (_kept & (_keptBytes - 1) == 0 ||
-      (_kept & (_keptBytes - 1)) + bytes > _keptBytes) {
-    _kept = mapMemory(_keptBytes, alignment: _keptBytes);
+  // What is left up to the next multiple, which is nothing at the first call.
+  if (-_kept & (chunkBytes - 1) < bytes) {
+    _kept = mapChunk();
   }
   final address = _kept;
   _kept += bytes;
   return address;
 }
 
-const _keptBytes = 1 << 14;
 var _kept = 0;
 
 /// Gives back all that one call of [mapMemory] gave.
@@ -47,9 +57,7 @@ void _unmap(int address, int bytes) {
   isDarwin ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
 }
 
-/// Every address that Windows gives is a multiple of 64 KiB.
-int _mapWindows(int bytes, int alignment) {
-  assert(alignment <= 1 << 16);
+int _mapWindows(int bytes) {
   const reservedAndCommitted = 0x3000;
   const readWrite = 4;
   final address = _allocatePages(0, bytes, reservedAndCommitted, readWrite);
@@ -64,11 +72,23 @@ void _unmapWindows(int address) {
 
 /// Nothing can go on without this memory.
 int _map(int address, int bytes, int protection, int flags, int file) {
-  final result = isDarwin
-      ? _mmap(address, bytes, protection, flags, file, 0)
-      : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
+  final result = _tryMap(address, bytes, protection, flags, file);
   if (result < 0 && result >= -4095) _abort();
   return result;
+}
+
+int _tryMap(int address, int bytes, int protection, int flags, int file) =>
+    isDarwin
+    ? _mmap(address, bytes, protection, flags, file, 0)
+    : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
+
+/// Lets Windows run what the pages at [address] hold, which then stays.
+bool _makeCode(int address, int bytes) {
+  const executeRead = 0x20;
+  final before = addressOf(Bytes(4));
+  if (_protectPages(address, bytes, executeRead, before) == 0) return false;
+  _flushCode(_thisProcess, address, bytes);
+  return true;
 }
 
 /// What one thread waits for at the first descriptor, until another calls
@@ -86,6 +106,12 @@ void wake(int signal, int place) {
 
 void clearWait(int signal) {
   isWindows ? _clearRecord(signal) : readFile(signal, Bytes(8), 0, 8);
+}
+
+/// Closes what [openWait] gave, which is the same descriptor twice on Windows.
+void closeWait(int reader, int signal) {
+  closeFile(reader);
+  if (signal != reader) closeFile(signal);
 }
 
 /// A function of C, made while the program runs, that goes on with another
@@ -157,13 +183,9 @@ final class Trampoline._(final int code, final int _data) {
 
   /// Fills the pages at [target], which nothing can change afterwards.
   static int _writeCode(int target) {
-    const own = -1;
     const bytes = _count * _codeBytes;
-    const executeRead = 0x20;
     Bytes.at(target, bytes).copy(0, Bytes.at(trampolines(), bytes), 0, bytes);
-    final before = addressOf(Bytes(4));
-    if (_protectPages(target, bytes, executeRead, before) == 0) _abort();
-    _flushCode(own, target, bytes);
+    if (!_makeCode(target, bytes)) _abort();
     return target;
   }
 

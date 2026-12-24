@@ -3,7 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _sum = (library: 'test', name: 'sum');
+const _sum = Declaration(library: 'test', name: 'sum');
 
 void main() {
   test('code after a chained loop reads the chain', _chainExit);
@@ -13,6 +13,7 @@ void main() {
   test('counters with different steps stay apart', () => _counters(2, 2));
   test('an index that is a product is stepped', _products);
   test('a loop reads a fixed field once, behind its first test', _testAhead);
+  test('a loop chooses once what no trip changes', _fixedChoice);
   test('the last of two calls to itself becomes a loop', _lastCall);
 }
 
@@ -93,7 +94,7 @@ void _counters(int step, int kept) {
       Branch(v(6), Edge(b(2)), Edge(b(3))),
     ),
     BasicBlock(b(2), [], [
-      (v(7), StaticCall((library: 'test', name: 'read'), [v(5)])),
+      (v(7), StaticCall(Declaration(library: 'test', name: 'read'), [v(5)])),
       (v(8), IntAdd(v(4), v(2))),
       (v(9), IntAdd(v(5), v(3))),
     ], Jump(Edge(b(1), [v(8), v(9)]))),
@@ -172,7 +173,7 @@ MirFunction _chainLoop([(ValueId, MirOp)? effect, ValueId? result]) {
 void _effectfulHeader() {
   const v = ValueId.new;
   final word = (
-    getter: (library: 'test', name: 'count'),
+    getter: Declaration(library: 'test', name: 'count'),
     lane: 0,
     traced: false,
   );
@@ -227,4 +228,51 @@ void _testAhead() {
   expect(loop, isNot(contains(reads.single)));
   // The block that enters it all still reads nothing.
   expect(reads.single, isNot(b(0)));
+}
+
+/// `for (i = 0; i < n; i++) sum += a < 5 ? list[i] * 2 : list[i] * 3;`, where
+/// each arm reads the element.
+void _fixedChoice() {
+  const v = ValueId.new, b = BlockId.new;
+  BasicBlock<MirOp> arm(int id, int first, int by) => BasicBlock(b(id), [], [
+    (v(first), ReadElement(v(2), v(4), reference: false)),
+    (v(first + 1), IntLiteral(by)),
+  ], Jump(Edge(b(5), [v(first), v(first + 1)])));
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLiteral(0))],
+      Jump(Edge(b(1), [v(3), v(3)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(4), v(5)],
+      [(v(6), IntLess(v(4), v(0)))],
+      Branch(v(6), Edge(b(2)), Edge(b(6))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), IntLiteral(5)),
+      (v(8), IntLess(v(1), v(7))),
+    ], Branch(v(8), Edge(b(3)), Edge(b(4)))),
+    arm(3, 9, 2),
+    arm(4, 11, 3),
+    BasicBlock(
+      b(5),
+      [v(13), v(14)],
+      [
+        (v(15), IntMultiply(v(13), v(14))),
+        (v(16), IntAdd(v(5), v(15))),
+        (v(17), IntLiteral(1)),
+        (v(18), IntAdd(v(4), v(17))),
+      ],
+      Jump(Edge(b(1), [v(18), v(16)])),
+    ),
+    BasicBlock(b(6), [], [], Return(v(5))),
+  ], signature: const CallSignature(references: {2})).optimize().settleLoops();
+  final inside = Dominators(optimized.blocks).loops.values.single;
+  final loop = optimized.blocks.where((b) => inside.contains(b.id));
+  final reads = optimized.operations.values.whereType<ReadElement>();
+  expect(reads, hasLength(1));
+  expect(loop.map((b) => b.end).whereType<Branch>(), hasLength(1));
 }

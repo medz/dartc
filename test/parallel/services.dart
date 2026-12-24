@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'loops.dart' show pair;
@@ -149,6 +150,21 @@ Future<void> sockets(int n) async {
   await client.drain<void>();
 }
 
+/// A session begins, and a peer without TLS ends it.
+Future<void> secure(int n) async {
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final client = SecureSocket.connect(server.address, server.port);
+  final peer = await server.first;
+  final sum = both(n);
+  peer.write('No record of TLS starts like this.');
+  try {
+    (await client).destroy();
+  } on TlsException {
+    print('$sum refused');
+  }
+  peer.destroy();
+}
+
 /// A full buffer takes a part of the bytes, and the rest follows it.
 Future<void> partial(int n) async {
   final server = await RawServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -233,6 +249,20 @@ void tracing(int n) {
   }
 }
 
+/// The first lookup reads the configuration, which then stays as it was.
+Future<void> packages(int n) async {
+  final config = File('packages.json')
+    ..writeAsStringSync(
+      '{"packages": [{"name": "a", "rootUri": "a", "packageUri": "lib/"}]}',
+    );
+  final uri = Uri.parse('package:a/b.dart');
+  final found = Isolate.resolvePackageUriSync(uri);
+  final sum = both(n);
+  config.deleteSync();
+  final later = await Isolate.resolvePackageUri(uri);
+  print('$sum ${found == Uri.base.resolve('a/lib/b.dart')} ${later == found}');
+}
+
 /// The work before a throw is done, and that after it never starts. The error
 /// keeps the trace of its first throw.
 void throws(int n) {
@@ -266,10 +296,12 @@ const services = <String, FutureOr<void> Function(int)>{
   'weak': weak,
   'processes': processes,
   'sockets': sockets,
+  'secure': secure,
   'partial': partial,
   'changes': changes,
   'compression': compression,
   'tracing': tracing,
+  'packages': packages,
   'throws': throws,
 };
 

@@ -1,11 +1,11 @@
 part of '../dartc_driver.dart';
 
-const exportMutex = 'dartc.export.mutex';
+const _exportMutex = 'dartc.export.mutex';
 
 // A slim lock of Windows is a word, of which a futex takes half.
 const _lockBytes = 8;
-const _release = (library: 'dartc', name: 'release');
-const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
+const _release = Declaration(library: 'dartc', name: 'release');
+const _tryLock = Declaration(library: 'libc', name: 'pthread_mutex_trylock');
 final _releaseSymbol = _serviceSymbol(_release);
 
 /// Unmaps the heap when the image is unloaded or its process exits. A call
@@ -16,7 +16,7 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
   final builder = WordBuilder(_release);
   final entry = builder.block(), acquired = builder.block();
   final done = builder.block();
-  final lock = entry.add(DataAddress(exportMutex));
+  final lock = entry.add(DataAddress(_exportMutex));
   final status = entry.add(CallDirect(_tryLock, [lock]));
   entry.end = Branch(
     entry.add(ZeroExtendI32(status)),
@@ -57,10 +57,12 @@ bool _direct(ForeignPrototype abi) {
   return same(abi.result) && abi.arguments.every(same);
 }
 
-/// How C enters each export of a closed library.
+/// How C enters each export of a closed library, and each of its callbacks
+/// that takes a turn as the exports do.
 final class _ExportPlan(
   Map<Declaration, MirFunction> bodies,
-  Map<Declaration, ForeignPrototype> abis, {
+  Map<Declaration, ForeignPrototype> abis,
+  Map<Declaration, ForeignPrototype> callbacks, {
   required bool heap,
   required bool bindings,
   required bool allReturn,
@@ -122,7 +124,10 @@ final class _ExportPlan(
         for (final MapEntry(key: id, value: stored) in storedParameters(
           bodies,
         ).entries)
-          if (stored.isEmpty && abis.containsKey(id) && shared.contains(id)) id,
+          if (stored.isEmpty &&
+              shared.contains(id) &&
+              (abis.containsKey(id) || callbacks.containsKey(id)))
+            id,
     };
     final independent = pure.difference(shared);
     // A nested call must recognize the current owner. Waiting for an
@@ -134,18 +139,26 @@ final class _ExportPlan(
             roots.any(independent.contains)
         ? _wordResults(bodies, abis, independent)
         : const {};
+    CEntry enter(Declaration id, ForeignPrototype? prototype) => (
+      prototype: prototype,
+      mutex:
+          serialized &&
+              !(allReturn && independent.contains(id)) &&
+              !ordered.contains(id)
+          ? _exportMutex
+          : null,
+      wordLock: wordLocks,
+      reentrantHeap: heap && reentrant,
+      rewinds: rewinds.contains(id),
+      isolate: .current,
+    );
+    for (final MapEntry(key: id, value: abi) in callbacks.entries) {
+      entered[id] = enter(id, abi);
+    }
     final called = {for (final body in bodies.values) ...body.callees};
     for (final MapEntry(key: id, value: abi) in abis.entries) {
       final observe = ordered.contains(id);
-      final exclusive = serialized && !(allReturn && independent.contains(id));
-      final CEntry entry = (
-        prototype: _direct(abi) ? null : abi,
-        mutex: exclusive && !observe ? exportMutex : null,
-        wordLock: wordLocks,
-        reentrantHeap: heap && reentrant,
-        rewinds: rewinds.contains(id),
-        isolate: .current,
-      );
+      final entry = enter(id, _direct(abi) ? null : abi);
       if (entry.prototype == null &&
           entry.mutex == null &&
           !entry.rewinds &&
@@ -190,7 +203,7 @@ final class _CEntries(
       final call = StaticCall(target, args, signature: signature);
       final result = ValueId(count);
       final body = MirFunction(
-        (library: 'dartc:export', name: name),
+        Declaration(library: 'dartc:export', name: name),
         [
           BasicBlock(const BlockId(0), args, [(result, call)], Return(result)),
         ],
@@ -227,16 +240,15 @@ final class _CEntries(
 
 extension on _Codegen {
   NativeObject _libraryObject(
-    CompiledCode code,
+    _CompiledCode code,
     _CEntries entries, {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
-    SsaObjectContract? contract,
   }) {
     final heap = layouts.isEmpty
         ? null
-        : ManagedHeap(
+        : _ManagedHeap(
             layouts,
             everyAllocation: collectsAlways,
             roots: HeapRoots(
@@ -251,12 +263,11 @@ extension on _Codegen {
     if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
     final (called, places) = _serveLibrary(code);
     packFunctions(target, code.fragments);
-    final image = assembleProgram(
+    final image = _assembleProgram(
       target,
       code,
       anchor: code.fragments.first.symbol,
       heap: heap,
-      contract: contract,
       hostLinked: true,
     );
     final initial = bindings.length > 0 ? bindings.storage() : null;
@@ -272,16 +283,13 @@ extension on _Codegen {
           ? _releaseSymbol
           : null,
       constants: plain,
-      zeroFill: {
-        ...image.zeroFill,
-        ...places,
-        if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
-      },
+      tables: _tables,
+      zeroFill: {...image.zeroFill, ...places, ..._runtimeStorage(called)},
       objects: {
         bindingData: ?initial,
         ...pointers,
         if (entries.plan.serialized)
-          exportMutex: DataFragment(
+          _exportMutex: DataFragment(
             entries.plan.lock(target),
             const {},
             alignment: 8,
@@ -305,12 +313,12 @@ extension on _Codegen {
       }.toList(),
       alignment: heap == null ? 4 : 8,
     );
-    return _closedObject(object, target);
+    return _closedObject(object, target, isCommand: false);
   }
 
   /// Adds what the code of a library calls in the runtime and in others. Gives
   /// the symbols that it refers to and the storage that this needs.
-  (Set<String>, Map<String, int>) _serveLibrary(CompiledCode code) {
+  (Set<String>, Map<String, int>) _serveLibrary(_CompiledCode code) {
     Fragment compile(LirFunction f) => _compileService(
       target,
       f,

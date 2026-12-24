@@ -131,24 +131,25 @@ final _bufferWrite = _crypto
       Int Function(IntPtr, IntPtr, Int),
       int Function(int, int, int)
     >('BIO_write');
-final _bufferRead = _crypto
-    .lookupFunction<
-      Int Function(IntPtr, IntPtr, Int),
-      int Function(int, int, int)
-    >('BIO_read');
-final _bufferPending = _crypto
-    .lookupFunction<IntPtr Function(IntPtr), int Function(int)>(
-      'BIO_ctrl_pending',
+final _bufferSetFlags = _crypto
+    .lookupFunction<Void Function(IntPtr, Int), void Function(int, int)>(
+      'BIO_set_flags',
     );
-final _bufferControl = _crypto
-    .lookupFunction<
-      Long Function(IntPtr, Int, Long, IntPtr),
-      int Function(int, int, int, int)
-    >('BIO_ctrl');
+final _bufferClearFlags = _crypto
+    .lookupFunction<Void Function(IntPtr, Int), void Function(int, int)>(
+      'BIO_clear_flags',
+    );
+final _methodNew = _crypto
+    .lookupFunction<IntPtr Function(Int, IntPtr), int Function(int, int)>(
+      'BIO_meth_new',
+    );
 final _bufferFree = _crypto
     .lookupFunction<Int Function(IntPtr), int Function(int)>('BIO_free');
 final _errorGet = _crypto.lookupFunction<IntPtr Function(), int Function()>(
   'ERR_get_error',
+);
+final _errorPeek = _crypto.lookupFunction<IntPtr Function(), int Function()>(
+  'ERR_peek_error',
 );
 final _errorClear = _crypto.lookupFunction<Void Function(), void Function()>(
   'ERR_clear_error',

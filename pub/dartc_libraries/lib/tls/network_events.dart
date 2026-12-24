@@ -1,15 +1,17 @@
 part of 'tls.dart';
 
 /// What Network.framework tells a connection. Each message has its kind and two
-/// words after the head, and [output] has bytes after them.
+/// words after the head, and [output] and [content] have bytes after them.
 abstract final class _Event() {
-  static const started = 0;
+  static const below = 0;
   static const output = 1;
   static const state = 2;
   static const question = 3;
   static const content = 4;
   static const written = 5;
   static const quiet = 6;
+  static const above = 7;
+  static const end = 8;
 }
 
 const _eventKind = 16;
@@ -39,36 +41,36 @@ int _tell(int place, int kind, int first, int second) {
   return 0;
 }
 
-/// The connection reached the place of the transport below TLS.
+/// The connection reached the place of a framer.
 int _onStart(int block, int framer) {
   const isReady = 1;
   _tell(
     _word(block, 0),
-    _Event.started,
-    callFunction(_word(block, 1), framer),
+    _word(block, 1),
+    callFunction(_word(block, 2), framer),
     0,
   );
-  callFunction(_word(block, 2), framer, block + _captured + 24);
+  callFunction(_word(block, 3), framer, block + _captured + 32);
   return isReady;
 }
 
-/// TLS has output, which is taken piece by piece.
-int _onOutput(int block, int framer, int message, int length, int isEnd) {
+/// A framer has bytes, which are taken piece by piece.
+int _onBytes(int block, int framer) {
   const all = -1;
   while (callFunction(
-            _word(block, 1),
+            _word(block, 0),
             framer,
             1,
             all,
             0,
-            block + _captured + 16,
+            block + _captured + 8,
           ) &
           0xff !=
       0) {}
   return 0;
 }
 
-/// Gives how many bytes of the output it took.
+/// Gives how many of the bytes it took.
 int _onPiece(int block, int address, int length, int isEnd) {
   const most = 1 << 15;
   final count = length < most ? length : most;
@@ -78,7 +80,7 @@ int _onPiece(int block, int address, int length, int isEnd) {
   final message = reserveMessage(mailbox, size);
   if (message == 0) return count;
   store64(message + 8, loadInt64(place + 8));
-  store64(message + _eventKind, _Event.output);
+  store64(message + _eventKind, _word(block, 1));
   store64(message + _eventFirst, count);
   Bytes.at(
     message + _eventBytes,
@@ -103,16 +105,19 @@ int _onQuestion(int block, int metadata, int trust, int answer) => _tell(
   callFunction(_word(block, 2), answer),
 );
 
-int _onContent(int block, int data, int context, int isEnd, int error) => _tell(
-  _word(block, 0),
-  _Event.content,
-  data == 0 ? 0 : callFunction(_word(block, 2), data),
-  // The end comes alone or with the last data.
-  error == 0 ? isEnd & 0xff : 0,
-);
+/// The other side ended, or the connection did, which its state tells.
+int _onEnd(int block, int data, int context, int isEnd, int error) =>
+    error == 0 && isEnd & 0xff != 0
+    ? _tell(_word(block, 0), _Event.end, 0, 0)
+    : 0;
 
-int _onWritten(int block, int error) =>
-    _tell(_word(block, 0), _Event.written, 0, 0);
+/// Gives TLS output, and tells once TLS has encrypted it.
+int _deliverOutput(int block) {
+  final data = _word(block, 2);
+  callFunction(_word(block, 3), _word(block, 1), data);
+  callFunction(_word(block, 4), data);
+  return _tell(_word(block, 0), _Event.written, 0, 0);
+}
 
 /// Gives TLS input: the address and length of bytes, which this frees, and
 /// whether they are the last.

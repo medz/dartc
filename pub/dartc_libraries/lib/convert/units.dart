@@ -14,17 +14,22 @@ int _marks(int word, int value) {
   return difference - _ones & ~difference;
 }
 
+/// A word in which the lowest top bit marks the first byte of [word] that a
+/// JSON string cannot hold as it is: a quote, a backslash or a control
+/// character. With the second bit turned, a quote follows the control
+/// characters, which keep their range, and a space is after it.
+int _specialMarks(int word) =>
+    ((word ^ 2 * _ones) - 0x21 * _ones | (word ^ 0x5c * _ones) - _ones) &
+    ~word &
+    _tops;
+
 /// The first unit of [text] from [at] on that a JSON string cannot hold as it
-/// is, or [end]: a quote, a backslash or a control character.
+/// is, or [end]. The branch for each unit of a short rest foretells where it
+/// ends, so that what follows does not wait for it.
 int _plainEnd(String text, int at, int end) {
   if (isNarrow(text)) {
     for (; at + 8 <= end; at += 8) {
-      final word = textWordAt(text, at);
-      final marks =
-          (_marks(word, 0x22) |
-              _marks(word, 0x5c) |
-              word - 0x20 * _ones & ~word) &
-          _tops;
+      final marks = _specialMarks(textWordAt(text, at));
       if (marks != 0) return at + (trailingZeros(marks) >>> 3);
     }
   }
@@ -35,6 +40,3 @@ int _plainEnd(String text, int at, int end) {
 }
 
 bool _isSpecial(int unit) => unit < 0x20 || unit == 0x22 || unit == 0x5c;
-
-bool _isHighSurrogate(int unit) => unit & 0xfc00 == 0xd800;
-bool _isLowSurrogate(int unit) => unit & 0xfc00 == 0xdc00;

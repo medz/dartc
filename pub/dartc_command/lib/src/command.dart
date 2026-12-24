@@ -1,8 +1,8 @@
-import 'dart:io';
+import 'dart:convert' show utf8;
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show AssetDemands, AssetFailure, runBuildHooks;
+    show AssetDemands, AssetFailure, ProgramModules, runBuildHooks;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
@@ -47,7 +47,7 @@ Future<void> _writeExecutable(
           target,
           options.supplies,
           (source, packages, executable) =>
-              _compileHook(source, packages, executable, libraries, compile),
+              _compileHooks(source, packages, executable, libraries, compile),
           parallel: '${compile.parallel}',
         )
       : null;
@@ -57,27 +57,42 @@ Future<void> _writeExecutable(
     libraries,
     compile,
     assets: demands,
+    splits: options.splits,
   );
   final assets = demands.assemble(target);
   await assets.placeBeside(
     options.output,
     () => writeExecutable(image.stream, options.output),
   );
+  if (image.modules case final modules?) {
+    _writeModules(modules, '${options.output}.features');
+  }
   if (options.reportsAssets) {
     [...?hooks?.report, ...assets.report].forEach(output.writeln);
   }
 }
 
-/// Builds a build hook for this machine, where it runs, and gives the files
-/// it read.
-Future<({Iterable<String> files, String backend})> _compileHook(
+/// Writes the files that a split program looks for in [directory].
+void _writeModules(ProgramModules modules, String directory) {
+  final ProgramModules(:files, :manifest) = modules;
+  for (final MapEntry(key: name, value: bytes) in {
+    ...files,
+    'manifest.json': utf8.encode('$manifest\n'),
+  }.entries) {
+    writeOutput(bytes, '$directory/$name', isExecutable: false);
+  }
+}
+
+/// Builds the program of the build hooks for this machine, where it runs, and
+/// gives the files that each hook reaches.
+Future<Map<String, List<String>>> _compileHooks(
   String source,
   String packages,
   String executable,
   StandardLibraries libraries,
   CompileOptions program,
 ) async {
-  final sources = <String>{};
+  final sources = <String, List<String>>{};
   final image = await buildExecutable(
     source,
     libraries,
@@ -91,7 +106,7 @@ Future<({Iterable<String> files, String backend})> _compileHook(
     sources: sources,
   );
   await writeExecutable(image.stream, executable);
-  return (files: sources, backend: 'ssa');
+  return sources;
 }
 
 Future<void> _writeLibrary(
@@ -107,13 +122,8 @@ Future<void> _writeLibrary(
     name: options.output,
     installName: options.installName,
   );
-  if (options.header case final path?) File(path).writeAsStringSync(header);
-  writeOutput(bytes, options.output, isExecutable: kind == .shared);
-  if (linkedNames != null) {
-    final name = options.output.replaceFirst(
-      RegExp(r'(\.dll)?$', caseSensitive: false),
-      '.lib',
-    );
-    writeOutput(linkedNames, name, isExecutable: false);
+  if (options.header case final path?) {
+    writeOutput(utf8.encode(header), path, isExecutable: false);
   }
+  writeLibrary(bytes, linkedNames, options.output, kind);
 }

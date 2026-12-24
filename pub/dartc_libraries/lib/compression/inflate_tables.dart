@@ -2,50 +2,52 @@ part of 'compression.dart';
 
 /// Finds the symbol of a Huffman code by its first bits.
 ///
-/// An entry has the length of the code in 4 bits, the number of bits after it
-/// in 4, what it means in 2, and its value. The codes longer than [_root] bits
-/// share an entry that leads to a table of their own. An entry of 0 stands for
-/// no code.
+/// The low 6 bits of an entry are how many the code and those that belong to it
+/// have together, and bits 8 to 11 the length of the code alone. The upper half
+/// is what the code stands for. The codes longer than [_root] bits share an
+/// entry that leads to a table of their own. It has the number of bits that
+/// tell the place in that table instead of a length.
 final class _DecodingTable(
   final int _root,
 
   /// The most entries that codes of 15 bits can need.
   int size,
 ) {
-  static const base = 0;
-  static const literal = 1;
-  static const end = 2;
-  static const longer = 3;
+  /// The bits of an entry that tell what it is. One without any is a length or
+  /// distance, and one with [special] alone the end of the block.
+  static const literal = 1 << 6;
+  static const special = 1 << 7;
+  static const longer = 1 << 14 | special;
+  static const missing = 1 << 15 | special;
 
   static const _mostBits = 15;
 
-  final _entries = Bytes(size * 4);
+  final _entries = _numbers(size);
 
-  static int _entry(int value, int kind, int extra) =>
-      value << 10 | kind << 8 | extra << 4;
+  static int _entry(int value, int extra) => value << 16 | extra;
 
   /// Bytes, the end of a block and lengths.
   static final _literals = [
-    for (var i = 0; i < 256; i++) _entry(i, literal, 0),
-    _entry(0, end, 0),
+    for (var i = 0; i < 256; i++) _entry(i, 0) | literal,
+    special,
     for (final (i, start) in _lengthBases.indexed)
-      _entry(start, base, _lengthExtras[i]),
+      _entry(start, _lengthExtras[i]),
   ];
 
   static final _distances = [
     for (final (i, start) in _distanceBases.indexed)
-      _entry(start, base, _distanceExtras[i]),
+      _entry(start, _distanceExtras[i]),
   ];
 
   /// The codes for lengths of codes.
-  static final _lengths = [for (var i = 0; i < 19; i++) _entry(i, literal, 0)];
+  static final _lengths = [for (var i = 0; i < 19; i++) _entry(i, 0)];
 
   /// Fills the table for symbols with the lengths of their codes from [start]
   /// to [end] in [lengths]. A length of 0 is for a symbol that is not used.
   /// [meanings] has the entries without the lengths. False if there are more
   /// codes than bits, or fewer unless there is but one.
   bool fill(Bytes lengths, int start, int end, List<int> meanings) {
-    final counts = List.filled(_mostBits + 1, 0);
+    final counts = _numbers(_mostBits + 1);
     for (var i = start; i < end; i++) {
       counts[lengths.getUint8(i)]++;
     }
@@ -54,11 +56,12 @@ final class _DecodingTable(
     while (longest > 0 && counts[longest] == 0) {
       longest--;
     }
-    _entries.fill(0, _entries.length, 0);
+    // Each byte of the word has the bit that both flags have in theirs.
+    _entries.fill(0, _entries.length, special);
     if (longest == 0) return true;
 
     var left = 1;
-    final nextCodes = List.filled(_mostBits + 2, 0);
+    final nextCodes = _numbers(_mostBits + 2);
     for (var bits = 1; bits <= _mostBits; bits++) {
       left = 2 * left - counts[bits];
       if (left < 0) return false;
@@ -67,11 +70,11 @@ final class _DecodingTable(
     if (left > 0 && longest != 1) return false;
 
     // Symbols in the order of their codes.
-    final places = List.filled(_mostBits + 2, 0);
+    final places = _numbers(_mostBits + 2);
     for (var bits = 1; bits <= _mostBits; bits++) {
       places[bits + 1] = places[bits] + counts[bits];
     }
-    final sorted = List.filled(places[_mostBits + 1], 0);
+    final sorted = _numbers(places[_mostBits + 1]);
     for (var i = start; i < end; i++) {
       final bits = lengths.getUint8(i);
       if (bits > 0) sorted[places[bits]++] = i - start;
@@ -81,11 +84,11 @@ final class _DecodingTable(
   }
 
   void _fillEntries(
-    List<int> sorted,
+    Bytes sorted,
     Bytes lengths,
     int start,
-    List<int> counts,
-    List<int> nextCodes,
+    Bytes counts,
+    Bytes nextCodes,
     List<int> meanings,
     int longest,
   ) {
@@ -93,14 +96,17 @@ final class _DecodingTable(
     var prefix = -1;
     var table = 0;
     var tableBits = 0;
-    for (final symbol in sorted) {
+    for (var place = 0; place < sorted.length >> 2; place++) {
+      final symbol = sorted[place];
       final bits = lengths.getUint8(start + symbol);
       final code = _reversed(nextCodes[bits]++, bits);
-      // A symbol that the format reserves keeps 0, so that its use is an error.
-      final entry = symbol < meanings.length ? meanings[symbol] | bits : 0;
+      // It is an error to use a symbol that the format reserves.
+      final entry = symbol < meanings.length
+          ? meanings[symbol] + bits | bits << 8
+          : missing;
       if (bits <= _root) {
         for (var i = code; i < 1 << _root; i += 1 << bits) {
-          _entries.set32(i * 4, entry);
+          _entries[i] = entry;
         }
         counts[bits]--;
         continue;
@@ -119,12 +125,12 @@ final class _DecodingTable(
           room <<= 1;
         }
         free += 1 << tableBits;
-        _entries.set32(low * 4, _entry(table, longer, tableBits) | _root);
+        _entries[low] = _entry(table, _root) | tableBits << 8 | longer;
       }
       counts[bits]--;
       final step = 1 << bits - _root;
       for (var i = code >> _root; i < 1 << tableBits; i += step) {
-        _entries.set32((table + i) * 4, entry);
+        _entries[table + i] = entry;
       }
     }
   }

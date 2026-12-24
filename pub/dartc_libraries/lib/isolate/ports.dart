@@ -1,7 +1,7 @@
 part of 'internal.dart';
 
 /// Sends messages to one receive port.
-abstract interface class SendPort implements Capability {
+abstract interface class SendPort() implements Capability {
   void send(Object? message);
 
   @override
@@ -27,7 +27,7 @@ final class const _SendPort(final int _mailbox, final int _id)
 
 /// Receives messages in the root zone.
 abstract interface class RawReceivePort {
-  factory RawReceivePort([Function? handler, String debugName = '']) =>
+  factory([Function? handler, String debugName = '']) =>
       _RawReceivePort(handler, debugName);
 
   set handler(Function? newHandler);
@@ -41,7 +41,7 @@ abstract interface class RawReceivePort {
 }
 
 @pragma('vm:isolate-unsendable')
-final class _RawReceivePort([Function? handler, String debugName = ''])
+final class _RawReceivePort([Function? first, String debugName = ''])
     extends Receiver
     implements RawReceivePort {
   void Function(Never)? _handler;
@@ -52,7 +52,7 @@ final class _RawReceivePort([Function? handler, String debugName = ''])
   late final SendPort sendPort;
 
   this {
-    this.handler = handler;
+    handler = first;
     onUndelivered = _refuse;
     sendPort = _SendPort(mailbox, addReceiver(this));
     holdProgram();
@@ -101,10 +101,10 @@ final class _RawReceivePort([Function? handler, String debugName = ''])
 
 /// A stream of the messages of one port, which ends with [close].
 abstract interface class ReceivePort implements Stream<dynamic> {
-  factory ReceivePort([String debugName = '']) =>
+  factory([String debugName = '']) =>
       _ReceivePort(RawReceivePort(null, debugName));
 
-  factory ReceivePort.fromRawReceivePort(RawReceivePort rawPort) = _ReceivePort;
+  factory fromRawReceivePort(RawReceivePort rawPort) = _ReceivePort;
 
   @override
   StreamSubscription<dynamic> listen(

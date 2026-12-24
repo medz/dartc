@@ -1,11 +1,27 @@
+import 'dart:io';
+
+/// The command that runs [program] and tells its peak memory.
+List<String> measured(String program, List<String> arguments) => [
+  '/usr/bin/time',
+  Platform.isMacOS ? '-l' : '-v',
+  program,
+  ...arguments,
+];
+
+/// The peak memory in a [report] of that command: bytes on macOS, KiB on Linux.
+int peakBytes(String report) {
+  final line = Platform.isMacOS
+      ? RegExp(r'(\d+)\s+maximum resident set size')
+      : RegExp(r'Maximum resident set size \(kbytes\): (\d+)');
+  final count = int.parse(line.firstMatch(report)![1]!);
+  return Platform.isMacOS ? count : count * 1024;
+}
+
 String formatBytes(num bytes) => _format(bytes, const [
   (1, 'B'),
   (1 << 10, 'KiB'),
   (1 << 20, 'MiB'),
   (1 << 30, 'GiB'),
-  (1 << 40, 'TiB'),
-  (1 << 50, 'PiB'),
-  (1 << 60, 'EiB'),
 ]);
 
 String formatTime(num microseconds) => _format(microseconds, const [
@@ -13,8 +29,6 @@ String formatTime(num microseconds) => _format(microseconds, const [
   (Duration.microsecondsPerMillisecond, 'ms'),
   (Duration.microsecondsPerSecond, 's'),
   (Duration.microsecondsPerMinute, 'min'),
-  (Duration.microsecondsPerHour, 'h'),
-  (Duration.microsecondsPerDay, 'd'),
 ]);
 
 String _format(num amount, List<(int, String)> units) {

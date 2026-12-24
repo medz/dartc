@@ -1,6 +1,6 @@
 // Text is made of an object only where the program asks for it, in the order
 // of the [interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9761-L9777) or
-// of the writes to a [StringBuffer](../../src/sdk/std/lib/core/string_buffer.dart).
+// of the writes to a [StringBuffer](../../std/lib/core/string_buffer.dart).
 
 final log = <String>[];
 
@@ -51,7 +51,24 @@ void buffers() {
   print('${buffer.length} ${buffer.isEmpty} $buffer');
 }
 
-/// What reads the [fields](../../src/sdk/std/lib/core/errors.dart#L241-L305) of
+/// What a buffer holds is its parts one after another, wherever it grows.
+void grown(String start) {
+  final buffer = StringBuffer(start);
+  var text = start;
+  for (var i = -40; i < 40; i++) {
+    buffer
+      ..write('\u00ff\u0000$i, ')
+      ..writeln('and ${i * 123456789}')
+      ..write('longer than a word');
+    text +=
+        '\u00ff\u0000$i, '
+        'and ${i * 123456789}\n'
+        'longer than a word';
+    if ('$buffer' != text || buffer.length != text.length) throw text;
+  }
+}
+
+/// What reads the [fields](../../std/lib/core/errors.dart#L241-L305) of
 /// an error or only catches it makes no text.
 void errors(List<int> list, int index) {
   show(() {
@@ -86,7 +103,7 @@ void errors(List<int> list, int index) {
           identical(e.message, message);
     }
   });
-  // [safeToString](../../src/sdk/std/lib/core/errors.dart#L75-L78) keeps an
+  // [safeToString](../../std/lib/core/errors.dart#L75-L78) keeps an
   // error from running the code of the value it refuses. The message is asked.
   show(() {
     final text = '$error';
@@ -102,5 +119,7 @@ void main(List<String> args) {
   final bad = Shown('bad', fails: true);
   show(() => '${made('a', a)}${made('bad', bad)}${made('b', b)}');
   buffers();
+  grown('');
+  grown('\u6c34');
   errors([1, 2, 3], 7 + args.length);
 }

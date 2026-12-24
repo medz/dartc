@@ -6,35 +6,29 @@ After cloning or changing dependencies, run `dart pub get` and then `dart run pa
 
 ```sh
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
-dart test -P conformance                      # co19 through pub/ alone
-dart test -P conformance-default              # co19 in the default build; CO19_SHARD=0/16 selects the first of 16 workers
-dart run tool/co19_report.dart <report.json>  # totals JSON reports of either run
+dart test -P conformance                      # co19; CO19_SHARD=0/16 selects the first of 16 workers
+dart run tool/co19_report.dart <report.json>  # totals its JSON reports
 cd fuzz && dart run dartc_fuzz --seconds 600  # finds differences from the official dart; the specification decides each
-seed=/absolute/path/to/verified/dartc
-mkdir -p build
-"$seed" tool/build.dart -o build/dartc-build
-build/dartc-build --checkout="$PWD" --with="$seed" # build/dartc; --release for every target
-dart run bench/compare.dart --with="$seed" <before> [after]  # bytes/time; --conformance adds co19
+dart tool/build.dart --checkout="$PWD"        # build/dartc; --with=<dartc> for another seed, --release for every target
+dart run bench/compare.dart --with=<dartc> <before> [after]  # bytes/time; --conformance adds co19
 ```
 
-The standard libraries are `src/sdk/std`, the official sources, patched by `src/sdk/native`.
+`std/` holds the public interfaces of the standard libraries, without bodies. `pub/dartc_libraries` implements them.
 
 ## Where code goes
 
-Build each capability independently in `pub/`. Read [the migration order](ARCHITECTURE.md#integration-with-the-existing-compiler) and [#244](https://github.com/medz/dartc/issues/244) before starting. A list of old files in an issue names what to delete. It supplies no design. Start with a caller, the observable contract and the current SSA pipeline. Explain which data, checks and services that program actually needs.
+Build each capability independently in `pub/`. Start with a caller, the observable contract and the current SSA pipeline. Explain which data, checks and services that program actually needs.
 
-One compiler builds each program or library: `pub/` when it supports all that the entry or exports reach, otherwise `src/`. No image holds code of both.
+`pub/` is the only compiler. Never bring code of the retired compiler, which the history holds, back into it. Delete replaced code in the same change. Resolve missing contracts before expanding scope. Only `tool/std.dart` changes the interfaces in `std/`.
 
-Delete the superseded code in `src/` with its last caller. Only an explicitly authorized cutover such as #364 may also redirect existing calls directly through `dartc_driver` to the new public API. Name those calls and the code retired. Add no implementation, adapter, parallel runtime or legacy bridge. Never transplant, translate, rename or embed legacy code in `pub/`, or hide it behind an SDK overlay, analyzer exclusion or dependency exception. Resolve missing contracts before expanding scope. Keep the pinned upstream library sources intact until #274.
-
-macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported executable, object, static-library and shared-library code. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
+macOS ARM64, Linux ARM64 and Linux x64 all build executables, objects, static libraries and shared libraries. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
 
 ## Rules
 
-- Ground a language requirement in a normative clause of the pinned specification or an adopted feature for the target version. Keep its conditions, including any freedom it gives implementations. For a public library guarantee, use its declaration and documentation comment in `src/sdk/std`, not notes there on how a platform implements it. For FFI, use the C ABI (`dart_api_dl.h`). The official documentation site, SDK examples, implementation notes and output from the official `dart` describe that implementation. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
+- Ground a language requirement in a normative clause of the pinned specification or an adopted feature for the target version. Keep its conditions, including any freedom it gives implementations. For a public library guarantee, use its declaration and documentation comment in `std/`, not notes there on how a platform implements it. For FFI, use the C ABI (`dart_api_dl.h`). The official documentation site, SDK examples, implementation notes and output from the official `dart` describe that implementation. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
 - Agreement with the official `dart` proves nothing, since its bugs agree too. Derive every expected result from a clause.
 - Match optimized C in speed and size. Beating it is not a goal.
-- Design from the language, never from `src/`. How `src/` represents values, calls, errors and the runtime follows the official implementation and is no reference. Code in `pub/` pays only for what the language requires of the program it compiles.
+- Design from the language, never from an implementation of it. How the Dart SDK represents values, calls, errors and the runtime is no reference. Code in `pub/` pays only for what the language requires of the program it compiles.
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.
 - No code for features that are not there yet.
@@ -44,13 +38,13 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 
 ## Tests
 
-Exploratory tests build with `pub/` alone through `test/support/compile.dart` and can skip unsupported programs. Only claim an implemented capability when its required tests run.
+Exploratory tests build through `test/support/compile.dart` and can skip unsupported programs. Only claim an implemented capability when its required tests run.
 
-The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--only-ssa --report-backend`, execute the binaries, and require the named SSA bodies for C callers. Run `dart test --tags native`. Keep performance timing out of tests.
+The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command, execute the binaries, and require the named functions for C callers. Run `dart test --tags native`. Keep performance timing out of tests.
 
-- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_default_test.dart` runs it in the default build and reports for each program whether `pub/` (`ssa`) or `src/` (`legacy`) built it.
+- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.
-- An object test names the functions `pub/` must build.
+- An object test names the functions the compiler must build.
 - SSA is verified whenever asserts are on, as in every test.

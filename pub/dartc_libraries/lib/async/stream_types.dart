@@ -68,8 +68,9 @@ abstract interface class StreamIterator<T> {
 }
 
 /// Keeps its subscription paused while nobody waits for an event.
-final class _StreamIterator<T>(final Stream<T> _stream)
-    implements StreamIterator<T> {
+base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
+  /// The stream until this listens to it.
+  Stream<T>? _stream = stream;
   StreamSubscription<T>? _subscription;
 
   /// The future that the next event completes.
@@ -84,31 +85,51 @@ final class _StreamIterator<T>(final Stream<T> _stream)
   Future<bool> moveNext() {
     if (_next != null) throw StateError('moveNext is still at work');
     if (_isOver) return _Future.valued(false);
-    final next = _next = _Future<bool>();
+    return _ask(_Future<bool>());
+  }
+
+  /// Lets the next event complete [next].
+  _Future<bool> _ask(_Future<bool> next) {
+    _next = next;
     final subscription = _subscription;
-    if (subscription == null) {
-      _listen();
-    } else if (subscription.isPaused) {
-      subscription.resume();
+    if (subscription == null || subscription.isPaused) {
+      rare();
+      _wake(subscription);
     }
     return next;
   }
 
-  void _listen() => _subscription = _stream.listen(
-    (value) {
-      _value = value;
-      _take()?._finish(true);
-      if (_next == null && !_isOver) _subscription!.pause();
-    },
-    onError: (Object error, StackTrace stackTrace) {
-      final next = _end();
-      _afterCancel(
-        _subscription!,
-        () => next?._fail(AsyncError(error, stackTrace)),
-      );
-    },
-    onDone: () => _end()?._finish(false),
-  );
+  void _wake(StreamSubscription<T>? subscription) =>
+      subscription == null ? _listen() : subscription.resume();
+
+  void _listen() {
+    final stream = _stream!;
+    _stream = null;
+    void onData(T value) {
+      if (!_accept(value)) _subscription!.pause();
+    }
+
+    final subscription = _subscription = stream.listen(
+      onData,
+      onError: (Object error, StackTrace stackTrace) {
+        final next = _end();
+        _afterCancel(
+          _subscription!,
+          () => next?._fail(AsyncError(error, stackTrace)),
+        );
+      },
+      onDone: () => _end()?._finish(false),
+    );
+    if (subscription is _Subscription<T>) subscription._readBy(this, onData);
+  }
+
+  /// Gives [value] to who waits for an event. Returns whether somebody waits
+  /// for the next, now or because no more come.
+  bool _accept(T value) {
+    _value = value;
+    _take()?._finish(true);
+    return _next != null || _isOver;
+  }
 
   _Future<bool>? _take() {
     final next = _next;

@@ -50,6 +50,18 @@ int store(int lines) {
   }
 }
 
+/// Tells whether the system knows an address of this machine, and whether a
+/// secure connection to a [port] where nothing listens fails.
+@Export<Void Function(Int32, Pointer<Bool>, Pointer<Bool>)>()
+void reach(int port, Pointer<Bool> isKnown, Pointer<Bool> fails) {
+  InternetAddress.lookup('localhost')
+      .then((found) => isKnown.value = found.every((a) => a.isLoopback));
+  SecureSocket.connect('localhost', port).then(
+    (socket) => socket.destroy(),
+    onError: (Object error) => fails.value = error is IOException,
+  );
+}
+
 int _walk(int n, int acc) {
   if (n < 1) return acc;
   return _walk(n - 1, acc * 31 + n);

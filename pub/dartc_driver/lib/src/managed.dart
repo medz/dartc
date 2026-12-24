@@ -1,62 +1,15 @@
 part of '../dartc_driver.dart';
 
-/// Managed results must remain visible to the collector across later calls.
-enum HeapResult() {
-  none,
-  word,
-  reference,
-}
-
-/// Word calls available to SDK intrinsics and selectors. A declaration
-/// supplies both the symbol at a use and the definition selected at link.
-enum HeapEntry(
-  final Declaration declaration,
-  final int words, [
-  final HeapResult result = .word,
-]) {
-  reserve(allocateInitialized, 2, .reference),
-  storage(allocateObject, 2, .reference),
-  reserveUnset(allocateUnset, 2, .reference),
-  reserveBytes(allocateBytes, 2, .reference),
-  reserveReferences(allocateReferences, 2, .reference),
-  clonePayload(copyPayload, 2, .reference),
-  rememberOwner(rememberStore, 1, .none),
-  releaseArray(releaseStorage, 1, .none),
-  frameInfo(lookupFrame, 1),
-  objectHash(hashAddress, 1),
-  containsObject(inArena, 1),
-  revealReference(wordOfReference, 1),
-  restoreReference(referenceOfWord, 1, .reference),
-  instanceBytes(sizeOfInstance, 1),
-  edgeCount(numberOfPointers, 2),
-  edgeOffset(pointerOffset, 2),
-  weakOffset(deferredOffset, 2),
-  selfContainedMessage(selfContained, 1),
-  attachment(hasAttachment, 1),
-  watchNative(registerResource, 1, .none),
-  chargeExternal(accountExternal, 1, .none),
-  takeCollected(nextAttachment, 0, .reference),
-  inFinalizer(runningFinalizer, 0),
-  collectionCount(countCollections, 0),
-  closeResources(closeResourcesAtExit, 0, .none),
-  disposeArena(disposeHeap, 0, .none);
-
-  String get symbol => _serviceSymbol(declaration);
-}
-
 /// All code in an image uses one tag table. Each instance of the
 /// program needs its own writable storage. Closed commands can specialize
 /// the frame reader to the roots in their machine code. A library's
 /// [release] unmaps the heap when its image is unloaded.
-final class ManagedHeap(
+final class _ManagedHeap(
   final Map<int, HeapLayout> classes, {
   final bool everyAllocation = false,
   final String? release,
   final HeapRoots roots = const HeapRoots(),
 }) {
-  static const format = heapFormat;
-  static const storage = heapState;
-  static const bindings = bindingData;
   late HeapPlan _plan = _planFor(null, const {}, overcommits: true);
 
   HeapPlan _planFor(
@@ -69,6 +22,7 @@ final class ManagedHeap(
     roots: roots,
     frames: frames,
     counted: calls.contains(countCollections),
+    handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
   );
 
@@ -81,8 +35,8 @@ final class ManagedHeap(
   }
 
   static Set<Declaration> _entries(Set<String> used) => {
-    for (final e in HeapEntry.values)
-      if (used.contains(e.symbol)) e.declaration,
+    for (final service in heapServices.keys)
+      if (used.contains(_serviceSymbol(service))) service,
   };
 
   Iterable<LirFunction> _services(
@@ -91,6 +45,7 @@ final class ManagedHeap(
     String anchor,
     FrameUses? frames, {
     InitialGrant? grant,
+    FeatureSpace? modules,
   }) {
     final calls = _entries(used);
     final pages = _pagesOf(target);
@@ -103,8 +58,14 @@ final class ManagedHeap(
       entries: calls,
       grant: grant,
       ownsCursor: !used.contains(heapState),
+      modules: modules,
     );
-    assert(_verifiedHeap(functions, pages));
+    assert(
+      _verifiedHeap([
+        ...functions,
+        if (calls.contains(growStorage)) growingService(),
+      ], pages),
+    );
     final bodies = {for (final f in functions) f.declaration: f};
     final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
@@ -130,53 +91,71 @@ final class ManagedHeap(
 }
 
 final _requests = {
-  for (final e in HeapEntry.values) e.symbol,
-  linuxMainStack,
+  for (final service in heapServices.keys) _serviceSymbol(service),
   linuxOnlineFile,
+  x64.fusedProbeSymbol,
   heapState,
 };
 
-/// Consume the selected functions, including any startup and library
-/// helpers. Place all code once, then encode return PCs in the final layout.
-({
+/// The code of a program with where it starts, and what else it needs.
+typedef _ProgramImage = ({
   TextSection text,
   String? entry,
   Map<String, Uint8List> constants,
   Map<String, int> zeroFill,
-})
-assembleProgram(
+});
+
+/// Consume the selected functions, including any startup and library
+/// helpers. Place all code once, then encode return PCs in the final layout.
+_ProgramImage _assembleProgram(
   Target target,
-  CompiledCode code, {
+  _CompiledCode code, {
   required String anchor,
   String? entry,
-  TextSection? prefix,
-  ManagedHeap? heap,
+  _ManagedHeap? heap,
   InitialGrant? grant,
   Map<String, int> isolated = const {},
   Set<String> privateFunctions = const {},
-  SsaCodeContract? contract,
   bool hostLinked = false,
+  _Split? split,
 }) {
   final fragments = code.fragments;
-  final place = (
-    hosted: prefix != null,
-    hostLinked: hostLinked,
+  final all = fragments.followedBy(split?.functions ?? const []);
+  final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
+  // Threads share the work of a large move in a program that has them for it.
+  final mover = _serviceSymbol(moveMemory);
+  final divides = fragments.any((f) => f.symbol == mover);
+  Fragment compiled(LirFunction service) => _compileService(
+    target,
+    service,
+    code.imports,
+    (id) => divides && id == moveBytes ? mover : _serviceSymbol(id),
     isolated: isolated,
+    hostLinked: hostLinked,
   );
-  // The frames of a prefix are not known here.
-  final uses = prefix == null ? _frameUses(fragments) : null;
-  final used = _requested(code, prefix);
-  final stack = used.contains(linuxMainStack)
-      ? linuxMainStackQuery(target)
-      : null;
-  final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
-  final leaves = _appendServices(target, code, [
-    ...?stack?.bodies,
-    if (unwinding != null) _unwinding(target, anchor, fragments),
+  // It keeps a reference while it allocates, which the frames have to tell.
+  if (_requested(all, code.imports).contains(_serviceSymbol(growStorage))) {
+    fragments.add(compiled(growingService()));
+  }
+  final uses = _frameUses(all), used = _requested(all, code.imports);
+  final unwinding = _throws(all) ? _unwindTable(anchor, all) : null;
+  split?.assemble(private, heap == null ? null : uses, unwinding?.parts);
+  for (final service in [
+    if (unwinding != null) _unwinding(target, unwinding, fragments, split),
     if (heap != null)
-      ...heap._services(target, used, anchor, uses, grant: grant),
-  ], place);
-  if (unwinding != null) fragments.add(_throwEntry(target));
+      ...heap._services(
+        target,
+        used,
+        anchor,
+        uses,
+        grant: grant,
+        modules: split?.space,
+      ),
+  ]) {
+    fragments.add(compiled(service));
+  }
+  if (unwinding != null) fragments.addAll(_throwEntries(target, all));
+  if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
@@ -184,113 +163,58 @@ assembleProgram(
   );
   final text = TextSection.assemble(
     fragments,
-    prefix: prefix,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     unwinding: unwinding?.output,
-    leaves: leaves,
-    privateFunctions: privateFunctions,
+    privateFunctions: private,
   );
   fragments.clear();
   final constants = {
-    ...?stack?.data,
     if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
     if (heap != null) ...heap._constants(text, frames),
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
-  final embedded = isolated.containsKey(heapState);
-  bool names(String symbol) => text.relocations.any((r) => r.symbol == symbol);
-  final state = embedded || names(heapState) ? heap!.bytes : 0;
-  contract?._recordHeap(constants, state);
   return (
     text: text,
     entry: wrapper ?? entry,
     constants: constants,
-    zeroFill: {
-      if (!embedded && state != 0) heapState: state,
-      if (wrapper != null) threadPool: threadPoolBytes,
-      // A handler can outlive all that threw to it.
-      if (names(caughtObject)) caughtObject: 8,
-      if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
-      ...transferStorage(text.relocations),
-    },
+    zeroFill: _programStorage(
+      [text, ...?split?.overlays.map((o) => o.code.text)],
+      heap,
+      isEmbedded: isolated.containsKey(heapState),
+      hasWorkers: wrapper != null,
+    ),
   );
 }
 
-bool _throws(List<Fragment> fragments) {
-  final entry = _serviceSymbol(throwObject);
-  return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
-}
-
-LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
-  final report = _serviceSymbol(uncaughtObject);
-  return handlerSearch(
-    _preservedBank(target),
-    anchor,
-    reports: fragments.any((f) => f.symbol == report),
-  );
-}
-
-PreservedBank _preservedBank(Target target) => switch (target.architecture) {
-  .arm64 => arm64Bank,
-  .x64 => x64AbiOf(target).bank,
-};
-
-Fragment _throwEntry(Target target) {
-  final symbol = _serviceSymbol(throwObject);
-  final search = _serviceSymbol(findHandler);
-  return switch (target.architecture) {
-    .arm64 => arm64Throw(symbol, search: search),
-    .x64 => x64.x64Throw(symbol, search: search, abi: x64AbiOf(target)),
+/// The storage that the [parts] of a program need. An isolate has the state of
+/// the heap [isEmbedded] in what is its own.
+Map<String, int> _programStorage(
+  List<TextSection> parts,
+  _ManagedHeap? heap, {
+  required bool isEmbedded,
+  required bool hasWorkers,
+}) {
+  bool names(String symbol) =>
+      parts.any((part) => part.relocations.any((r) => r.symbol == symbol));
+  return {
+    if (!isEmbedded && names(heapState)) heapState: heap!.bytes,
+    if (hasWorkers) threadPool: threadPoolBytes,
+    // A handler can outlive all that threw to it.
+    if (names(caughtObject)) caughtObject: 8,
+    if (names(_serviceSymbol(sharedWord)))
+      _serviceSymbol(sharedWord): sharedWords * 8,
+    if (names(x64.fusedState)) x64.fusedState: 4,
+    ...transferStorage(parts.first.relocations),
   };
 }
 
-/// Stack discovery and heap management also use the worker's syscall
-/// leaves. Only include a shared leaf once in the entire image.
-Set<String> _appendServices(
-  Target target,
-  CompiledCode code,
-  List<LirFunction> functions,
-  ({bool hosted, bool hostLinked, Map<String, int> isolated}) place,
-) {
-  final (:hosted, :hostLinked, :isolated) = place;
-  final local = hosted && target.kernel == .linux ? <String>{} : null;
-  final leaves = <String>{};
-  for (final fn in functions) {
-    if (hosted && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
-    code.fragments.add(
-      _compileService(
-        target,
-        fn,
-        code.imports,
-        _serviceSymbol,
-        isolated: isolated,
-        hostLinked: hostLinked,
-        local: local,
-      ),
-    );
-  }
-  if (local != null && local.isNotEmpty) {
-    final labels = {for (final fn in code.fragments) fn.symbol};
-    local.removeWhere((name) => labels.contains(_localService(name)));
-    code.fragments.addAll(_ownFunctions(target, local, isolated: true));
-  }
-  return leaves;
-}
-
-/// The runtime services that [code] and [prefix] name.
-Set<String> _requested(CompiledCode code, TextSection? prefix) {
-  final (:fragments, :imports) = code;
-  final used = _requests.intersection(imports);
-  for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
-    fragments.expand((f) => f.relocations),
-  )) {
-    if (_requests.contains(r.symbol)) used.add(r.symbol);
-  }
-  return used;
-}
-
-bool _leaf(LirFunction fn) =>
-    fn.blocks.every((b) => b.definitions.every((d) => d.$2 is! CallOp));
+/// The runtime services that [fragments] and their [imports] name.
+Set<String> _requested(Iterable<Fragment> fragments, Set<String> imports) => {
+  ..._requests.intersection(imports),
+  for (final fragment in fragments)
+    for (final r in fragment.relocations)
+      if (_requests.contains(r.symbol)) r.symbol,
+};
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
@@ -298,19 +222,13 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     pages.map: 6,
     ?pages.commit: 3,
     pages.abort: 0,
-    (library: 'libc', name: 'memcpy'): 3,
-    (library: 'libc', name: 'memset'): 3,
-    (library: 'libc', name: 'munmap'): 2,
+    Declaration(library: 'libc', name: 'memcpy'): 3,
+    moveBytes: 3,
+    fillBytes: 3,
+    Declaration(library: 'libc', name: 'munmap'): 2,
     releaseAtUnload: 1,
   };
   for (final fn in functions) {
-    for (final entry in HeapEntry.values) {
-      if (entry.declaration != fn.declaration) continue;
-      if (entry.words != fn.parameters.length ||
-          (entry.result == .reference) != fn.signature.returnsReference) {
-        throw StateError('Wrong heap signature for ${entry.symbol}');
-      }
-    }
     verifyLir(fn, signatures);
   }
   return true;

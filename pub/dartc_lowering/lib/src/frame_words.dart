@@ -1,7 +1,7 @@
 part of '../dartc_lowering.dart';
 
-/// A word of the frame, or half of one: the storage that [space] names, from
-/// [at] on.
+/// A word of the frame, or half of one: the storage that `space` names, from
+/// `at` on.
 typedef _Slot = (ValueId space, int at);
 
 /// Which bytes of a slot an instruction reads or writes.

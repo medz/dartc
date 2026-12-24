@@ -3,21 +3,24 @@ part of '../dartc_runtime.dart';
 /// Installs the signal stack and the handler of an exhausted stack for the
 /// main thread of a command. A program calls it before Dart starts, and only
 /// if its calls can nest without a limit.
-const watchStack = (library: 'dartc:runtime', name: 'watchStack');
-const stackExhausted = (library: 'dartc:runtime', name: 'stackExhausted');
-const signalReturn = (library: 'linux', name: 'signalReturn');
+const watchStack = Declaration(library: 'dartc:runtime', name: 'watchStack');
+const _stackExhausted = Declaration(
+  library: 'dartc:runtime',
+  name: 'stackExhausted',
+);
+const signalReturn = Declaration(library: 'linux', name: 'signalReturn');
 const signalStack = 'dartc.signalStack';
 const _exhaustedText = 'dartc.stackExhausted';
 
 /// Enough for a kernel frame with every vector register on all targets.
 const signalStackBytes = 64 * 1024;
 
-/// The text the handler of [stackExhausted] writes.
+/// The text the handler of [_stackExhausted] writes.
 final stackMessage = {
   _exhaustedText: textConstant('Unhandled exception: stack exhausted\n'),
 };
 
-const _alternateStack = (library: 'libc', name: 'sigaltstack');
+const _alternateStack = Declaration(library: 'libc', name: 'sigaltstack');
 const _errors = 2;
 
 /// The layouts of siginfo_t, ucontext_t, stack_t and struct sigaction.
@@ -37,7 +40,7 @@ typedef SignalHost = ({
 SignalHost signalHost({required bool linux, required bool arm64}) => linux
     ? (
         linux: true,
-        action: const (library: 'libc', name: 'rt_sigaction'),
+        action: const Declaration(library: 'libc', name: 'rt_sigaction'),
         signals: const [11],
         address: 16,
         stackPointer: arm64 ? 432 : 160,
@@ -47,7 +50,7 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
       )
     : (
         linux: false,
-        action: const (library: 'libc', name: 'sigaction'),
+        action: const Declaration(library: 'libc', name: 'sigaction'),
         // A page without access is a bus error on Darwin.
         signals: const [10, 11],
         address: 24,
@@ -57,16 +60,6 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
         isolate: arm64 ? 240 : 136,
         returnBytes: arm64 ? 0 : 8,
       );
-
-/// Arities of the calls of [stackServices].
-Map<Declaration, int> stackCalls(SignalHost host) => {
-  _alternateStack: 2,
-  host.action: host.linux ? 4 : 3,
-  if (!host.linux) ...const {
-    (library: 'libc', name: 'write'): 3,
-    (library: 'libc', name: '_exit'): 1,
-  },
-};
 
 List<LirFunction> stackServices(
   SignalHost host, {
@@ -97,20 +90,25 @@ void _setAction(
   }
 }
 
-LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
-  final f = WordBuilder(watchStack), b = f.block();
+/// Lets the handlers of this thread run on the signal stack at [address].
+void _setSignalStack(WordBlock b, SignalHost host, ValueId address) {
   final stack = b.add(StackSpace(24)), zero = b.number(0);
   final size = b.number(signalStackBytes);
-  b.write(stack, 0, b.add(DataAddress(signalStack)));
+  b.write(stack, 0, address);
   b.write(stack, 8, host.linux ? zero : size);
   b.write(stack, 16, host.linux ? size : zero);
   b.call(_alternateStack, [stack, zero]);
-  final handler = b.add(DataAddress(symbol(stackExhausted)));
+}
+
+LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
+  final f = WordBuilder(watchStack), b = f.block();
+  _setSignalStack(b, host, b.add(DataAddress(signalStack)));
+  final handler = b.add(DataAddress(symbol(_stackExhausted)));
   final restorer = host.linux ? b.add(DataAddress(symbol(signalReturn))) : null;
   for (final signal in host.signals) {
     _setAction(b, host, b.number(signal), handler, restorer: restorer);
   }
-  b.end = Return(zero);
+  b.end = Return(b.number(0));
   return f.finish();
 }
 
@@ -125,7 +123,7 @@ LirFunction _onFault(
   IsolateLayout? isolates,
   String Function(Declaration) symbol,
 ) {
-  final f = WordBuilder(stackExhausted), b = f.block(3);
+  final f = WordBuilder(_stackExhausted), b = f.block(3);
   final report = f.block(), other = f.block();
   final [number, info, context] = b.parameters;
   const reach = 64 * 1024;
@@ -143,10 +141,11 @@ LirFunction _onFault(
   if (host.linux) {
     report.call(writeDiagnostic, [data, length]);
   } else {
-    report.call(
-      const (library: 'libc', name: 'write'),
-      [report.number(_errors), data, length],
-    );
+    report.call(const Declaration(library: 'libc', name: 'write'), [
+      report.number(_errors),
+      data,
+      length,
+    ]);
   }
   var exit = report;
   if (isolates != null) {
@@ -173,9 +172,10 @@ LirFunction _onFault(
       ..end = Return(block);
   }
   final status = exit.number(1);
-  exit.call(host.linux ? _exitGroup : const (library: 'libc', name: '_exit'), [
-    status,
-  ]);
+  exit.call(
+    host.linux ? _exitGroup : const Declaration(library: 'libc', name: '_exit'),
+    [status],
+  );
   exit.end = Return(status);
   final signal = other.add(ZeroExtendI32(number));
   _setAction(other, host, signal, other.number(0));

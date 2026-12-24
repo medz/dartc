@@ -119,6 +119,23 @@ extension on LibraryMir {
   DartType _plainType(DartType type) =>
       _system.promoteToNonNull(_closureOf(type));
 
+  /// What [method] takes as its receiver, or null if it has none. Only objects
+  /// of its own shape run the code of a class, though a static type with the
+  /// same arguments admits others.
+  _Kind? _receiverKind(_Routine method) {
+    final code = method.canonical;
+    return switch (method.element.enclosingElement) {
+      ExtensionElement(:final extendedType) => _declared(
+        code.resolve(extendedType),
+      ),
+      InstanceElement(:final thisType) => switch (code.resolve(thisType)) {
+        final InterfaceType type => _objects.receivers(type) ?? _declared(type),
+        final type => _declared(type),
+      },
+      _ => null,
+    };
+  }
+
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
   /// so that a body is built for each.
   bool _specializes(_Kind kind) =>
@@ -128,7 +145,7 @@ extension on LibraryMir {
       kind is _Numbers ||
       kind == _Value.managed;
 
-  /// What a call of [e] gives. A cast may observe the object returned even
+  /// What a call of [routine] gives. A cast may observe the object returned even
   /// through a void result.
   /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
   /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
@@ -254,8 +271,18 @@ bool _commandSignature(TopLevelFunctionElement element) {
   };
 }
 
-/// The lanes that hold objects follow from the kinds a body was specialized
-/// for. A function value counts even where its context is a frame address,
-/// which the collector passes over.
-CallSignature _callSignature(List<_Kind> parameters, _Kind result) =>
-    .lanes([for (final kind in parameters) ...kind.lanes], result.lanes);
+/// The signatures of the functions of the program. Those that agree share one.
+extension on LibraryMir {
+  /// The lanes that hold objects follow from the kinds a body was specialized
+  /// for. A function value counts even where its context is a frame address,
+  /// which the collector passes over.
+  CallSignature _callSignature(List<_Kind> parameters, _Kind result) =>
+      _signatureOf([
+        for (final kind in parameters) ...kind.lanes,
+      ], result.lanes);
+
+  CallSignature _signatureOf(List<Lane> parameters, List<Lane> results) {
+    final signature = CallSignature.lanes(parameters, results);
+    return _signatures[signature] ??= signature;
+  }
+}

@@ -5,9 +5,8 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
         CommandImage,
-        EmitCommand,
         ObjectPlan,
-        SsaRefusal,
+        Refusal,
         checkOutput,
         readCInterface,
         writeLinkedNames,
@@ -17,8 +16,10 @@ import 'package:dartc_sources/dartc_sources.dart';
 /// Compiles the program at [path], with the package configuration file
 /// [packages] if given.
 ///
-/// Records the code assets that its code references in [assets], and its
-/// files outside the SDK in [sources].
+/// Records the code assets that its code references in [assets], and in
+/// [sources] the files outside the SDK that each library which it imports
+/// reaches, by its own. A caller that builds many programs
+/// gives each as [program], loaded against the same libraries.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -26,26 +27,38 @@ Future<CommandImage> buildExecutable(
   CompileOptions options, {
   AssetDemands? assets,
   String? packages,
-  Set<String>? sources,
+  Map<String, List<String>>? sources,
+  Program? program,
+  bool splits = false,
 }) async {
-  // Its frame ends before the code is emitted, and the analysis with it.
-  Future<EmitCommand> select() async {
+  // Its frame ends before the functions are selected, and the analysis with it.
+  Future<ObjectPlan> read() async {
     checkOutput(options.target, null);
-    final program = await Program.load(
-      path,
-      libraries,
-      packages: packages,
-      declared: options.environment,
-    );
-    sources?.addAll(program.paths);
-    return _plan(program, options, isExecutable: true).command(
+    final source =
+        program ??
+        await Program.load(
+          path,
+          libraries,
+          packages: packages,
+          declared: options.environment,
+        );
+    sources?.addAll(source.imported);
+    final entry = source.library.entryPoint;
+    if (entry == null) throw Refusal('no entry point');
+    final plan = _plan(options, splits: splits);
+    await plan.readCommand(source.units, entry, standard: source.standard);
+    if (program == null) await source.close();
+    return plan;
+  }
+
+  final emit = await _reported(path, () async {
+    final plan = await read();
+    return plan.command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
     );
-  }
-
-  final emit = await _reported(path, select);
+  });
   return emit();
 }
 
@@ -71,7 +84,10 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     declared: options.environment,
   );
   final (:entries, :header) = readCInterface(program, options.target);
-  final code = await _plan(program, options).library(entries);
+  final plan = _plan(options);
+  await plan.readLibrary(program.units, entries, standard: program.standard);
+  await program.close();
+  final code = await plan.library();
   return (
     bytes: writeNativeLibrary(
       code,
@@ -82,35 +98,27 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
       namesFunctions: options.namesFunctions,
     ),
     header: header,
-    linkedNames: kind == .shared
-        ? writeLinkedNames(code, options.target, name)
-        : null,
+    linkedNames: writeLinkedNames(code, options.target, kind, name),
   );
 });
 
-ObjectPlan _plan(
-  Program program,
-  CompileOptions options, {
-  bool isExecutable = false,
-}) => ObjectPlan(
-  program.units,
+ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
   target: options.target,
-  simplifies: options.optimizations.contains(Optimization.simplifyMir),
+  simplifies: options.simplifies,
   parallel: (
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,
   ),
-  standard: program.standard,
-  entry: isExecutable ? program.library.entryPoint : null,
   checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
+  splits: splits,
 );
 
 /// What [build] gives. A refusal without a place concerns all of [path].
 Future<T> _reported<T>(String path, Future<T> Function() build) async {
   try {
     return await build();
-  } on SsaRefusal catch (refusal) {
+  } on Refusal catch (refusal) {
     final at = refusal.position ?? (path: path, line: 1, column: 1);
     throw CompileFailure([
       SourceProblem(

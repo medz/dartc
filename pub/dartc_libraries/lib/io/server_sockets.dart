@@ -5,7 +5,7 @@ abstract interface class RawServerSocket() implements Stream<RawSocket> {
   /// Listens at [address], a name or an [InternetAddress]. With [port] 0 the
   /// system chooses one.
   static Future<RawServerSocket> bind(
-    address,
+    dynamic address,
     int port, {
     int backlog = 0,
     bool v6Only = false,
@@ -25,7 +25,7 @@ abstract interface class ServerSocket() implements _ServerSocketBase<Socket> {
   /// Listens at [address], a name or an [InternetAddress]. With [port] 0 the
   /// system chooses one.
   static Future<ServerSocket> bind(
-    address,
+    dynamic address,
     int port, {
     int backlog = 0,
     bool v6Only = false,
@@ -49,7 +49,7 @@ abstract interface class ServerSocket() implements _ServerSocketBase<Socket> {
   Future<ServerSocket> close();
 
   static Future<ServerSocket> _bind(
-    address,
+    dynamic address,
     int port,
     int backlog,
     bool v6Only,
@@ -181,7 +181,7 @@ final class _Acceptor<T>(
         ),
       );
       // Most likely no more files can be open, so it takes others to go on.
-      unwatch();
+      watch(forReading: false, forWriting: false);
       Timer(const Duration(milliseconds: 100), _update);
       return;
     }
@@ -190,12 +190,12 @@ final class _Acceptor<T>(
   @override
   void onWritable() {}
 
+  @override
   void close() {
     if (_isClosed) return;
     _isClosed = true;
-    unwatch();
     _shared.remove(this);
-    closeFile(file);
+    super.close();
     _controller.close();
   }
 }

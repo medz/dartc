@@ -34,14 +34,16 @@ extension _NativeThreads on _Codegen {
   );
 
   /// Analyze the exact bodies being emitted, including any loop formation.
-  (Map<Declaration, MirFunction>, List<Fragment>) _parallelize(
+  /// It also gives the functions that a helper thread may run.
+  (Map<Declaration, MirFunction>, List<Fragment>, Set<Declaration>)
+  _parallelize(
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots, {
     required bool transfers,
     required bool persistent,
     required bool hasIsolates,
   }) {
-    if (parallel.maximum == 0) return (bodies, const []);
+    if (parallel.maximum == 0) return (bodies, const [], const {});
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
@@ -53,14 +55,15 @@ extension _NativeThreads on _Codegen {
         if (bounds.counter != null &&
             bounds.stackBytes + sumRangeValues * 8 <= _taskStackBytes &&
             bodies[id]!.valueLimit + sumRangeValues <= _maxInlined)
-          id: ?sumRange(bodies[id]!, (
-            library: 'dartc:sum',
-            name: symbols[id]!,
-          ), work: work),
+          id: ?sumRange(
+            bodies[id]!,
+            Declaration(library: 'dartc:sum', name: symbols[id]!),
+            work: work,
+          ),
     };
     final entries = <Declaration, LirFunction>{};
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
-      final entry = (library: 'dartc:worker', name: symbols[id]!);
+      final entry = Declaration(library: 'dartc:worker', name: symbols[id]!);
       final range = ranges[id]?.body;
       return workerEntry(entry, range ?? bodies[id]!, reduction: range != null);
     }).declaration;
@@ -69,14 +72,17 @@ extension _NativeThreads on _Codegen {
       run: runRanges,
       reductions: ranges,
       worker: worker,
-      batch: (caller, index) =>
-          (library: 'dartc:batch', name: '${symbols[caller]}.$index'),
+      batch: (caller, index) => Declaration(
+        library: 'dartc:batch',
+        name: '${symbols[caller]}.$index',
+      ),
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,
     ).schedule(bodies, work);
 
-    if (entries.isEmpty && !transfers) return (bodies, const []);
+    final onThreads = work.keys.toSet();
+    if (entries.isEmpty && !transfers) return (bodies, const [], onThreads);
     for (final MapEntry(key: id, value: body) in scheduled.entries) {
       _signatures?[id] = body.parameters.length;
     }
@@ -101,7 +107,32 @@ extension _NativeThreads on _Codegen {
     }
     final helpers = _threadCode(entries, ranges, transfers, runtime);
     _verifyPrepared(scheduled.values);
-    return (scheduled, helpers);
+    return (scheduled, helpers, onThreads);
+  }
+
+  /// Several threads share the trips of a loop over elements.
+  LoopDivision? get _division => parallel.maximum == 0
+      ? null
+      : LoopDivision(
+          _transferBytes,
+          _serviceSymbol,
+          (part) =>
+              integerFrameBound(part, registersFor(target)) <= _taskStackBytes,
+        );
+
+  /// The threads of a program that has only loops for them, with the
+  /// [libraries]' names that they need.
+  List<Fragment> _loopThreads(
+    Set<String> libraries,
+    bool persistent,
+    bool hasIsolates,
+  ) {
+    libraries.addAll(_workerImports(false, persistent));
+    final runtime = _threadRuntime(
+      persistent: persistent,
+      hasIsolates: hasIsolates,
+    );
+    return _threadCode(const {}, const {}, false, runtime);
   }
 
   Set<String> _workerImports(bool transfers, bool persistent) => {
@@ -116,7 +147,6 @@ extension _NativeThreads on _Codegen {
     bool transfers,
     List<LirFunction> runtime,
   ) {
-    if (entries.isEmpty && !transfers) return const [];
     final reductions = [for (final id in entries.keys) ?ranges[id]?.body];
     for (final fn in reductions) {
       _signatures?[fn.declaration] = fn.parameters.length;

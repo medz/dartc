@@ -9,11 +9,21 @@ Future<void> main(List<String> arguments) =>
       final config = input.config.code;
       final os = config.targetOS, arch = config.targetArchitecture;
       final name = switch ((os, arch)) {
-        (OS.macOS, Architecture.arm64) => 'libdartc.dylib',
+        (OS.macOS, Architecture.arm64 || Architecture.x64) => 'libdartc.dylib',
         (OS.linux, Architecture.arm64 || Architecture.x64) => 'libdartc.so',
+        (OS.windows, Architecture.arm64 || Architecture.x64) => 'dartc.dll',
         _ => null,
       };
       if (name == null) return;
+      output.assets.code.add(
+        CodeAsset(
+          package: input.packageName,
+          name: 'memory.dart',
+          linkMode: os == OS.windows
+              ? DynamicLoadingSystem(Uri.file('ucrtbase.dll'))
+              : LookupInProcess(),
+        ),
+      );
       final library = input.packageRoot.resolve('native/${os}_$arch/$name');
       output.dependencies.add(_dependencyOn(library));
       // Pub omits .pubignore from the archive. Only the checkout can

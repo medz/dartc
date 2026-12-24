@@ -10,6 +10,7 @@ Future<void> main() async {
   await conversation();
   await environments();
   await failures();
+  access();
   await signals();
   await detached();
   await pipes();
@@ -28,6 +29,21 @@ Future<bool> fails<T>(Future<Object?> Function() body) async {
     return error is T;
   }
   return false;
+}
+
+/// Only the superuser reads a file that nobody may read.
+void access() {
+  final file = File('${Directory.systemTemp.path}/access$pid')..createSync();
+  Process.runSync('chmod', ['0', file.path]);
+  final isSuperuser = Process.runSync('id', ['-u']).stdout == '0\n';
+  try {
+    file.readAsStringSync();
+    assert(isSuperuser);
+  } on PathAccessException catch (error) {
+    assert(!isSuperuser && error.path == file.path);
+  } finally {
+    file.deleteSync();
+  }
 }
 
 Future<void> results() async {

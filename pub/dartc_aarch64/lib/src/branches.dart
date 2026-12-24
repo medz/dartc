@@ -106,6 +106,7 @@ extension on FunctionEmitter {
     if (no.block != next || trampoline != null) _jump(no.block.index);
     if (trampoline == null) return;
     _labels[trampoline] = _words.length;
+    _copies.forget();
     _moveAll(yesMoves);
     if (yes.block != next) _jump(yes.block.index);
   }
@@ -115,22 +116,61 @@ extension on FunctionEmitter {
   /// true.
   Condition _compare(Comparison comparison) {
     final Comparison(:left, :right) = comparison;
-    final kind = switch (comparison) {
-      SignedLessI64() => Condition.lt,
-      UnsignedLessI64() => Condition.lo,
-      EqualI64() => Condition.eq,
-      LessF64(:final orEqual) => orEqual ? Condition.ls : Condition.mi,
-    };
-    final compared = (kind, left, right);
-    if (_flags case (final held, final holds) when held == compared) {
-      return holds;
-    }
+    final compared = comparison is JoinedTest
+        ? comparison
+        : (_kindOf(comparison), left, right);
+    if (_flags[compared] case final holds?) return holds;
     final holds = switch (comparison) {
       EqualI64() => _compareEqual(left, right),
-      CompareI64() => _compareLess(left, right, kind),
-      LessF64() => _compareDoubles(left, right, kind),
+      CompareI64() => _compareLess(left, right, _kindOf(comparison)),
+      CompareF64() => _compareDoubles(left, right, _kindOf(comparison)),
+      JoinedTest() => _compareJoined(comparison),
     };
-    _flags = (compared, holds);
+    _flags = {compared: holds};
+    return holds;
+  }
+
+  Condition _kindOf(Comparison comparison) => switch (comparison) {
+    SignedLessI64() => .lt,
+    UnsignedLessI64() => .lo,
+    EqualI64() || EqualF64() => .eq,
+    LessF64(:final orEqual) => orEqual ? .ls : .mi,
+    JoinedTest() => .ne,
+  };
+
+  /// Makes the right test, and then the left one if that leaves the answer
+  /// open. The flags otherwise become such as the answer has.
+  Condition _compareJoined(JoinedTest joined) {
+    final JoinedTest(:left, :right, :any, :negated) = joined;
+    final so = _condition(right);
+    final open = any ? so.inverse : so;
+    final test = _allocation.comparisons[left];
+    var kind = test == null ? Condition.ne : _kindOf(test);
+    final Comparison(left: a, right: b) = test ?? EqualI64(left, left);
+    final int Function(int flags) make;
+    if (test is CompareF64) {
+      final n = _read(a, _doubleScratch), m = _read(b, d0 + 30);
+      make = (flags) => compareDoublesIf(open, n, m, flags);
+    } else if (test == null) {
+      final n = _read(left, _left);
+      make = (flags) => compareConstantIf(open, n, 0, flags);
+    } else if (_allocation.constants[b] case final bits?) {
+      final n = _read(a, _left);
+      make = (flags) => compareConstantIf(open, n, bits, flags);
+    } else if (_allocation.constants[a] case final bits?) {
+      final n = _read(b, _left);
+      kind = switch (kind) {
+        .lt => .gt,
+        .lo => .hi,
+        final equal => equal,
+      };
+      make = (flags) => compareConstantIf(open, n, bits, flags);
+    } else {
+      final n = _read(a, _left), m = _read(b, _right);
+      make = (flags) => compareRegistersIf(open, n, m, flags);
+    }
+    final holds = negated ? kind.inverse : kind;
+    _words.add(make((any ? holds : holds.inverse).flags));
     return holds;
   }
 
@@ -140,7 +180,7 @@ extension on FunctionEmitter {
     if (_flagSource case (final value, final word, final setFlags)
         when value == id && word == _words.length - 1) {
       _words[word] = setFlags(_words[word]);
-      _flags = null;
+      _flags = const {};
       return true;
     }
     return false;
@@ -151,24 +191,20 @@ extension on FunctionEmitter {
   (int, int)? _takeBit(ValueId id) {
     if (_bitSource case (final value, final word, final register, final bit)
         when value == id && word == _words.length - 1) {
-      _words.removeLast();
+      _dropLast();
       return (register, bit);
     }
     return null;
   }
 
   Condition _compareEqual(ValueId left, ValueId right) {
-    final (value, constant) = _allocation.constants.containsKey(right)
-        ? (left, _allocation.constants[right])
-        : (right, _allocation.constants[left]);
-    if (constant == 0 && _resultFlags(value)) return .eq;
-    switch (constant) {
-      case final bits? when bits >= 0 && bits < 4096:
-        _words.add(compareImmediate(_read(value, _left), bits));
-      case final bits? when bits < 0 && bits > -4096:
-        _words.add(compareNegated(_read(value, _left), -bits));
-      default:
-        _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
+    final (value, immediate) = switch (_immediate(right)) {
+      final immediate? => (left, immediate),
+      null => (right, _immediate(left)),
+    };
+    if (immediate == null) return _compareWords(left, right, .eq);
+    if (immediate.bits != 0 || !_resultFlags(value)) {
+      _words.add(compareConstant(_read(value, _left), immediate));
     }
     return .eq;
   }
@@ -180,27 +216,27 @@ extension on FunctionEmitter {
   }
 
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {
-    if (_small(right) case final bits?) {
-      if (kind == .lt && bits == 0 && _resultFlags(left)) return .mi;
-      _words.add(compareImmediate(_read(left, _left), bits));
+    if (_immediate(right) case final immediate?) {
+      if (kind == .lt && immediate.bits == 0 && _resultFlags(left)) return .mi;
+      _words.add(compareConstant(_read(left, _left), immediate));
       return kind;
     }
-    if (_small(left) case final bits?) {
-      _words.add(compareImmediate(_read(right, _left), bits));
+    if (_immediate(left) case final immediate?) {
+      _words.add(compareConstant(_read(right, _left), immediate));
       return kind == .lt ? .gt : .hi;
     }
-    _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
-    return kind;
+    return _compareWords(left, right, kind);
   }
 
-  /// Sets the flags from [value] and gives the condition that holds where it
-  /// is true.
+  /// Sets the flags from [value], unless they tell it already, and gives the
+  /// condition that holds where it is true.
   Condition _condition(ValueId value) {
     if (_allocation.comparisons[value] case final comparison?) {
       return _compare(comparison);
     }
-    _words.add(compareImmediate(_read(value, _left), 0));
-    _flags = null;
+    if (_flags[value] case final holds?) return holds;
+    _words.add(compareConstant(_read(value, _left), noImmediate));
+    _flags = {value: .ne};
     return .ne;
   }
 
@@ -215,6 +251,7 @@ extension on FunctionEmitter {
           _jump(shared);
         } else {
           _labels[_epilogue = Object()] = _words.length;
+          _copies.forget();
           _restoreFrame();
           _words.add(returnToLink);
         }
@@ -224,16 +261,20 @@ extension on FunctionEmitter {
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
       case Catch(next: final edge, :final handler):
-        _handlers.add((_returned, handler));
+        _handlers.caught(handler);
         _transfer(Jump(edge), next);
+      case Stop():
+        break;
     }
   }
 
   /// The word at which the handler of [edge] starts, after its moves.
   int _landing(Edge edge) {
     final moves = _allocation.edgeMoves(edge), block = edge.block.index;
-    if (moves.isEmpty) return _labels[block]!;
+    final caught = _allocation.caught.contains(edge.block);
+    if (caught && moves.isEmpty) return _labels[block]!;
     final at = _words.length;
+    _regainStack();
     _moveAll(moves);
     _jump(block);
     return at;

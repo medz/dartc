@@ -53,6 +53,9 @@ extension on _Emitter {
     }
   }
 
+  /// Loads the only register that the frame saved.
+  void _loadSaved() => a.load(_saved.single, _place(_savedWords - 1));
+
   void _leave() {
     for (final (i, r) in _vectors.indexed) {
       a.loadVector(r - _xmm, _vectorAt(i));
@@ -60,7 +63,7 @@ extension on _Emitter {
     // A single load and leave are shorter than resetting SP to pop
     // one word. Two or more pops recover the cost of the adjustment.
     if (_saved.isEmpty || _saved.length == 1 && localBytes != 8) {
-      if (_saved.isNotEmpty) a.load(_saved.single, _place(_savedWords - 1));
+      if (_saved.isNotEmpty) _loadSaved();
       a.leave();
       return;
     }

@@ -38,6 +38,10 @@ int? total(List<int?> items) {
   return sum;
 }
 
+/// The function goes on in its own frame with both words of the number.
+num? last(List<num?> items, int i, num? found) =>
+    i == items.length ? found : last(items, i + 1, items[i] ?? found);
+
 String kind(Object? o) {
   if (o is int) return 'int ${o + 1}';
   if (o is double) return 'double ${-o}';
@@ -62,8 +66,8 @@ void main(List<String> args) {
   print(sum(1, 2.5));
   print(add(n + 5, 1));
   num acc = 0;
-  for (var i = 0; i < 4; i++) {
-    acc += i == 2 ? 0.5 : i;
+  for (var i = 0; i < 5; i++) {
+    acc += i == 2 || i == 4 ? 0.5 : i;
   }
   print(acc);
   int? count;
@@ -73,6 +77,7 @@ void main(List<String> args) {
   print(total([1, null, 3, n]));
   print(total([null]));
   print(total([]));
+  print(last([1, null, 2.5, null], n, null));
   final box = Box(half(n + 1), tri(n), pick(4));
   print(box);
   box.late = 3;

@@ -12,18 +12,13 @@ sealed class const Fixup() {
 }
 
 /// The address of an import, by its number.
-final class const Bind(final int import, [final int addend = 0]) extends Fixup {
+final class const Bind(final int import) extends Fixup {
   @override
-  int get _bits {
-    RangeError.checkValueInInterval(addend, 0, 255, 'addend');
-    return 1 << 63 | addend << 24 | import;
-  }
-
+  int get _bits => 1 << 63 | import;
   @override
-  bool operator ==(Object other) =>
-      other is Bind && other.import == import && other.addend == addend;
+  bool operator ==(Object other) => other is Bind && other.import == import;
   @override
-  int get hashCode => Object.hash(import, addend);
+  int get hashCode => import;
 }
 
 /// An address inside the image, by its distance from the start.

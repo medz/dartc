@@ -33,11 +33,16 @@ sealed class SpanOp() extends MirOp {
       use(o.count),
     ),
     FillSpan o => FillSpan(use(o.owner), use(o.to), use(o.count), use(o.value)),
+    ReadShared o => ReadShared(use(o.address)),
   };
 
   @override
   Object get form => switch (this) {
-    PayloadOf() || FinishText() || CopySpan() || FillSpan() => runtimeType,
+    PayloadOf() ||
+    FinishText() ||
+    CopySpan() ||
+    FillSpan() ||
+    ReadShared() => runtimeType,
     ReadSpan o => (ReadSpan, o.bytes, o.scale, o.signed, o.constant),
     WriteSpan o => (WriteSpan, o.bytes, o.scale),
   };
@@ -53,6 +58,11 @@ sealed class SpanOp() extends MirOp {
       reads: [.bytes, .native],
       writes: [.bytes, .native],
       result: .none,
+    ),
+    // Another thread may have written since the last access.
+    ReadShared() => const Effects(
+      reads: MemoryKind.values,
+      writes: MemoryKind.values,
     ),
   };
 }
@@ -100,3 +110,7 @@ final class FillSpan(
   final ValueId count,
   final ValueId value,
 ) extends SpanOp;
+
+/// Reads the word at [address], which eight divides. What another thread wrote
+/// before it stored that word there is visible after this.
+final class ReadShared(final ValueId address) extends SpanOp;

@@ -1,4 +1,5 @@
 name: dartc_runtime
+description: The code that programs share, such as the collector and the threads, in LIR.
 publish_to: none
 resolution: workspace
 

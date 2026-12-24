@@ -140,7 +140,7 @@ NativeCallable<T> _openListener<T extends Function>(
 ) {
   final listener = _Listener(reader, function);
   final index = addReceiver(listener);
-  final trampoline = Trampoline.open(code, index, mailbox);
+  final trampoline = Trampoline.open(code, index, mailboxForC());
   listener._trampoline = trampoline;
   return _ListenerCallable(trampoline, index);
 }

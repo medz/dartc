@@ -2,24 +2,16 @@ inheritance: true
 
 reviews:
   path_instructions:
-    - path: "src/**"
-      instructions: >-
-        Verify that each deletion retires a responsibility independently
-        implemented in pub/. Only an explicitly authorized cutover such as
-        #364 may redirect existing calls directly to the new public API.
-        Flag implementations, adapters, second runtimes, copies and
-        relocated code even when the net line count falls.
     - path: "pub/**"
       instructions: >-
         Compare the design with ARCHITECTURE.md, especially Native acceptance.
-        Request changes for a port from src/ or VM/AOT internals, even if
-        rewritten as LIR or hidden behind generated SDK sources. Check that
+        Request changes for a port of another implementation's internals, even if
+        rewritten as LIR. Check that
         each cited specification link names the commit the submodule pins and
         a line that says what is claimed. A library guarantee rests on its
-        declaration and documentation comment in src/sdk/std, never on the
-        documentation site. Code here never imports src/ or the
-        dartc_compiler package. Check the actual SSA bodies on macOS ARM64,
-        Linux ARM64 and Linux x64, including the default build. Require
+        declaration and documentation comment in std, never on the
+        documentation site. Check the actual machine code on macOS ARM64,
+        Linux ARM64 and Linux x64. Require
         equivalent hand-written C and assembly controls on each applicable
         host. A C caller or disassembly alone cannot establish C performance.
         Flag slower workloads, cherry-picked inputs, unequal lifetimes,
@@ -27,12 +19,11 @@ reviews:
         mandatory serial controls.
     - path: "test/**"
       instructions: >-
-        A required native test must run. Flag fallback, skips, platform
-        filters and dependency exceptions that hide failures. An object
-        must name the functions pub/ must build. No image holds code of
-        both compilers. Check every removal. A program in test/programs
-        either records a decision against the official dart with an
-        `// official:` line or is a regression found by fuzzing.
+        A required native test must run. Flag skips, platform
+        filters and dependency exceptions that hide failures. Check every
+        removal. A program in test/programs either records a decision against
+        the official dart with an `// official:` line or is a regression found
+        by fuzzing.
 
 issue_enrichment:
   auto_enrich:
@@ -68,7 +59,7 @@ issue_enrichment:
           diagnostics, or compile-time analysis and constant evaluation.
       - label: "area: translation"
         instructions: >-
-          Apply to translation of resolved Dart into SSA MIR, including
+          Apply to translation of resolved Dart into MIR, including
           null-short chains, closures, dispatch, and type adaptation.
       - label: "area: runtime"
         instructions: >-

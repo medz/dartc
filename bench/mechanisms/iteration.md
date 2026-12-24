@@ -1,6 +1,6 @@
 # Loops over iterables
 
-One function adds up what [an iterator](../../src/sdk/std/lib/core/iterator.dart#L35-L60)
+One function adds up what [an iterator](../../std/lib/core/iterator.dart#L35-L60)
 gives, for a growable list (`list`) and for a class of the program (`custom`),
 and stops at a limit (`early`). [A loop asks for one value after the
 other](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18547-L18565).
@@ -11,6 +11,51 @@ to 499,500 and 3 in each round.
 The C calls the iterator of the program through pointers and keeps it on the
 stack. The one of a list looks at the length in each step, since a change of
 it is an error.
+
+## Native measurements
+
+At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `list 200000` | 492 M | 624 M | 0.79 | 143 ms | 226 ms | 0.63 |
+| `custom 100000` | 711 M | 709 M | 1.00 | 198 ms | 196 ms | 1.01 |
+| `early 20000000` | 212 M | 566 M | 0.37 | 60.7 ms | 156 ms | 0.39 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.9 / 1.2 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 18,688 / 844 | 20,032 / 1,132 | 21,648 / 1,002 |
+| File | 49,641 / 34,016 | 32,144 / 71,128 | 33,256 / 16,432 |
+
+Both follow an iterator, and dartc has its calls inlined in the loop. Where the
+type of what the loop goes through is `List`, there is
+[no iterator](../../ARCHITECTURE.md#lists) for the lists of dartc.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `list 200000` | 625 M | 612 M | 0.98 | 227 ms | 171 ms | 0.75 |
+| `custom 100000` | 710 M | 308 M | 0.43 | 198 ms | 85.4 ms | 0.43 |
+| `early 20000000` | 567 M | 348 M | 0.61 | 159 ms | 96.4 ms | 0.61 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 844 / 584 | 1,132 / 828 | 1,002 / 778 |
+| File | 34,024 / 33,880 | 71,128 / 71,080 | 16,432 / 16,232 |
+
+The assembly keeps the state of an iterator in registers. The C of `custom` and
+`early` keeps it on the stack, and each step waits for the store of the last.
+All calls through pointers remain, so a step of `list` is bound by its three
+taken branches in both.
 
 ## Program and expected output
 
@@ -145,4 +190,150 @@ int64_t run_custom(int64_t count, int64_t limit, int64_t rounds) {
   Iterable custom = {numbers, count, NULL};
   return run(&custom, limit, rounds);
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+Loutside:
+  bl NAME(outside)
+/* An iterator is in registers: x9 its code, x10 its position, x11 its count.
+   x12 names what it goes over and x13 the values of a list. The next element
+   is in x0, and the flags say equal at the end. */
+Lelements:
+  adr x9, Lnext_element
+  mov x10, #0
+  ldp x11, x13, [x12, #8]
+  ret
+Lnext_element:
+  ldr x14, [x12, #8]
+  cmp x14, x11
+  b.ne Loutside
+  cmp x10, x11
+  b.eq 1f
+  ldr x0, [x13, x10, lsl #3]
+  add x10, x10, #1
+1:
+  ret
+Lnumbers:
+  adr x9, Lnext_number
+  mov x10, #0
+  ldr x11, [x12, #8]
+  ret
+Lnext_number:
+  cmp x10, x11
+  mov x0, x10
+  cinc x10, x10, ne
+  ret
+.globl NAME(run_custom)
+NAME(run_custom):
+  mov x3, x2
+  mov x2, x1
+  mov x1, x0
+  adr x8, Lnumbers
+  b 1f
+.globl NAME(run_list)
+NAME(run_list):
+  adr x8, Lelements
+1:
+  stp x29, x30, [sp, #-48]!
+  mov x29, sp
+  stp x8, x1, [sp, #16]
+  str x0, [sp, #32]
+  add x12, sp, #16
+  mov x4, #0
+  cmp x3, #0
+  b.le Ldone
+Lround:
+  ldr x8, [x12]
+  blr x8
+  b Lnext
+Lstep:
+  add x4, x4, x0
+Lnext:
+  blr x9
+  ccmp x0, x2, #4, ne
+  b.ne Lstep
+  subs x3, x3, #1
+  b.ne Lround
+Ldone:
+  mov x0, x4
+  ldp x29, x30, [sp], #48
+  ret
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+/* An iterator is in registers: r8 its code, r9 its position, r10 its count.
+   r11 names what it goes over and rdi the values of a list. The next element
+   is in rax, and the flags say equal at the end. */
+.Lelements:
+  lea .Lnext_element(%rip), %r8
+  xor %r9d, %r9d
+  mov 8(%r11), %r10
+  mov 16(%r11), %rdi
+  ret
+.p2align 4
+.Lnext_element:
+  cmp %r10, 8(%r11)
+  jne outside
+  cmp %r10, %r9
+  je 1f
+  mov (%rdi,%r9,8), %rax
+  lea 1(%r9), %r9
+1:
+  ret
+.Lnumbers:
+  lea .Lnext_number(%rip), %r8
+  xor %r9d, %r9d
+  mov 8(%r11), %r10
+  ret
+.p2align 4
+.Lnext_number:
+  mov %r9, %rax
+  cmp %r10, %r9
+  lea 1(%r9), %r9
+  ret
+.globl NAME(run_custom)
+NAME(run_custom):
+  mov %rdx, %rcx
+  mov %rsi, %rdx
+  mov %rdi, %rsi
+  lea .Lnumbers(%rip), %rax
+  jmp 1f
+.globl NAME(run_list)
+NAME(run_list):
+  lea .Lelements(%rip), %rax
+1:
+  sub $24, %rsp
+  mov %rax, (%rsp)
+  mov %rsi, 8(%rsp)
+  mov %rdi, 16(%rsp)
+  mov %rsp, %r11
+  xor %esi, %esi
+  test %rcx, %rcx
+  jle .Ldone
+.Lround:
+  call *(%r11)
+  jmp .Lnext
+.p2align 4
+.Lstep:
+  add %rax, %rsi
+.Lnext:
+  call *%r8
+  je .Lend
+  cmp %rdx, %rax
+  jne .Lstep
+.Lend:
+  dec %rcx
+  jne .Lround
+.Ldone:
+  mov %rsi, %rax
+  add $24, %rsp
+  ret
 ```

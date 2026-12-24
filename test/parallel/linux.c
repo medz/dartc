@@ -49,7 +49,7 @@ static uint64_t cpu(pid_t tid) {
 struct worker {
   pid_t tid;
   uint64_t address, caller, start, used;
-  int joining;
+  int joining, isolate;
   struct worker *next;
 };
 static struct worker *workers;
@@ -65,6 +65,9 @@ static void created(void) {
   if (!w) fail("worker");
   w->tid = tid;
   w->address = call.entry.args[2]; // parent_tid
+  // The word is in the record of a helper, but right above the first word of
+  // the stack of an isolate.
+  w->isolate = w->address == call.entry.args[1] + 8;
   // Include even the time between clone entry and the initial child stop.
   // Worker CPU covers its entire lifetime, so the wall interval must too.
   w->start = before_clone;
@@ -73,13 +76,18 @@ static void created(void) {
   workers = w;
 }
 
+// The thread of an isolate has no owner to join it. It has unmapped its own
+// stack by now or leaves it to the next isolate.
 static void exiting(pid_t tid) {
-  for (struct worker *w = workers; w; w = w->next) {
-    if (w->tid == tid) {
-      w->used = cpu(tid);
-      if (!w->used) fail("no worker CPU");
-      return;
-    }
+  for (struct worker **at = &workers; *at; at = &(*at)->next) {
+    struct worker *w = *at;
+    if (w->tid != tid) continue;
+    w->used = cpu(tid);
+    if (!w->used) fail("no worker CPU");
+    if (!w->isolate) return;
+    *at = w->next;
+    free(w);
+    return;
   }
   fail("unobserved worker");
 }
@@ -97,23 +105,6 @@ static void release(int completed) {
     }
     fprintf(stderr, "joined %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
             cpu(owner) - w->caller, w->used, nanos() - w->start);
-    *at = w->next;
-    free(w);
-    return;
-  }
-}
-
-// The thread of an isolate has no owner to join it and unmaps its own stack.
-static void left(pid_t tid) {
-  for (struct worker **at = &workers; *at; at = &(*at)->next) {
-    struct worker *w = *at;
-    if (w->tid != tid) continue;
-    uint32_t word;
-    struct iovec here = {&word, sizeof word};
-    struct iovec there = {(void *)w->address, sizeof word};
-    if (w->joining || process_vm_readv(owner, &here, 1, &there, 1, 0) >= 0)
-      return;
-    if (errno != EFAULT) fail("read stack");
     *at = w->next;
     free(w);
     return;
@@ -143,6 +134,26 @@ static void adjust(int reject, size_t bytes) {
 
 static void store(uint64_t address, uint64_t value) {
   if (ptrace(PTRACE_POKEDATA, owner, address, value)) fail("sample");
+}
+
+// The library of the kernel reads clocks without a call that a tracer sees.
+// Hide its address, the pair of type AT_SYSINFO_EHDR after the arguments and
+// the environment on the initial stack.
+static void hide(void) {
+#ifdef __aarch64__
+  struct user_pt_regs r;
+#define STACK r.sp
+#else
+  struct user_regs_struct r;
+#define STACK r.rsp
+#endif
+  struct iovec view = {&r, sizeof r};
+  if (ptrace(PTRACE_GETREGSET, owner, NT_PRSTATUS, &view)) fail("get registers");
+  uint64_t at = STACK;
+#define WORD ptrace(PTRACE_PEEKDATA, owner, at, 0)
+  for (at += 8 * (WORD + 2); WORD; at += 8) {}
+  for (at += 8; WORD != AT_NULL; at += 16)
+    if (WORD == AT_SYSINFO_EHDR) store(at, AT_IGNORE);
 }
 
 // Supply only the online list. The loader and any C fixture retain their
@@ -251,8 +262,6 @@ int main(int argc, char **argv) {
   owner = fork();
   if (owner < 0) fail("fork");
   if (!owner) {
-    const char *library = getenv("TEST_LIBRARY");
-    if (library && setenv("LD_PRELOAD", library, 1)) fail("foreign symbols");
     if (ptrace(PTRACE_TRACEME, 0, 0, 0) || raise(SIGSTOP)) fail("trace");
     // Concurrent tests may still have a write descriptor across a fork.
     do execv(argv[1], argv + 1); while (errno == ETXTBSY);
@@ -269,14 +278,12 @@ int main(int argc, char **argv) {
     if (tid < 0) fail("wait");
     if (WIFSIGNALED(state)) return 128 + WTERMSIG(state);
     if (WIFEXITED(state)) {
-      if (tid != owner) {
-        left(tid);
-        continue;
-      }
+      if (tid != owner) continue;
       if (workers || refused) fail("missing join");
       return WEXITSTATUS(state);
     }
     int sig = WSTOPSIG(state), event = state >> 16;
+    if (event == PTRACE_EVENT_EXEC && getenv("TEST_CPUS")) hide();
     if (event == PTRACE_EVENT_CLONE) created();
     if (event == PTRACE_EVENT_EXIT && tid != owner) exiting(tid);
     if (sig == (SIGTRAP | 0x80)) stop();

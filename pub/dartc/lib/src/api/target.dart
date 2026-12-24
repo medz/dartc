@@ -1,5 +1,3 @@
-import 'options.dart' show LibraryKind;
-
 /// The services that programs ask of the system. Systems that share them
 /// share the format of objects and images as well.
 enum Kernel() {
@@ -60,4 +58,11 @@ enum Target(final OperatingSystem system, final Architecture architecture) {
 
   /// What it is called in commands, and by the SDK.
   String get label => '${system.label}_${architecture.name}';
+}
+
+/// What can be made of a library.
+enum LibraryKind() {
+  object,
+  static,
+  shared,
 }

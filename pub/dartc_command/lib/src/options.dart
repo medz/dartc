@@ -23,6 +23,8 @@ Usage: dartc <source.dart> -o <output> [options]
   --parallel=N,auto    keep N workers on demand and expand automatically
   --parallel=N,none    use up to N workers without dynamic expansion
   --parallel=N,M       keep N workers on demand and expand up to M
+  --split              write what the program imports deferred to files in
+                       <output>.features, which it loads when they are needed
   --asset <id>=<supply>
                        supply a code asset: a library file, which is placed
                        in lib/ beside the executable, system:<name> or process
@@ -41,6 +43,7 @@ const _switches = {
   '--no-simplify-mir',
   '--no-hooks',
   '--report-assets',
+  '--split',
 };
 
 /// The options whose value follows, in the same argument after `=` or as the
@@ -67,6 +70,9 @@ final class CommandOptions._({
   required final Map<String, CodeSupply> supplies,
   required final bool runsHooks,
   required final bool reportsAssets,
+
+  /// Whether the program loads what it imports deferred from files.
+  required final bool splits,
   required final CompileOptions compile,
 }) {
   /// Throws [UsageError] if [arguments] do not make a command.
@@ -94,6 +100,10 @@ final class CommandOptions._({
         'for ${target.label}.',
       );
     }
+    final splits = given.has('--split');
+    if (splits && kind != null) {
+      throw UsageError('--split is for executables.');
+    }
     if (installName != null && (kind != .shared || target.system != .macos)) {
       throw UsageError('Only macOS shared libraries have an install name.');
     }
@@ -106,6 +116,7 @@ final class CommandOptions._({
       supplies: _suppliesOf(assets),
       runsHooks: runsHooks,
       reportsAssets: reportsAssets,
+      splits: splits,
       compile: CompileOptions(
         target: target,
         environment: {
@@ -115,10 +126,7 @@ final class CommandOptions._({
         checksAssertions: given.has('--enable-asserts'),
         namesFunctions: given.has('--symbols'),
         parallel: given.parallel,
-        optimizations: {
-          for (final pass in Optimization.values)
-            if (pass != .simplifyMir || !given.has('--no-simplify-mir')) pass,
-        },
+        simplifies: !given.has('--no-simplify-mir'),
       ),
     );
   }

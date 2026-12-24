@@ -15,6 +15,9 @@ typedef NativeField = ({
 
   /// For arrays, how many elements each dimension has.
   List<int> dimensions,
+
+  /// Whether only the program knows how many elements the array has.
+  bool isVariable,
 });
 
 /// What the types of `dart:ffi` are in C.
@@ -93,9 +96,6 @@ final class NativeTypes(final Target target) {
     // value. Pointers end the traversal. Cache only complete layouts.
     if (_compounds.containsKey(element)) return _compounds[element];
     _compounds[element] = null;
-    final isUnion = element.allSupertypes.any(
-      (type) => isFfi(type.element) && type.element.name == 'Union',
-    );
     final packing = element.metadata.annotations
         .map((annotation) => annotation.computeConstantValue())
         .map((value) => value?.getField('memberAlignment')?.toIntValue())
@@ -103,7 +103,7 @@ final class NativeTypes(final Target target) {
         .firstOrNull;
     final made = NativeCompound(
       element.displayName,
-      isUnion: isUnion,
+      isUnion: isUnion(element),
       packing: packing,
     );
     final fields = <(FieldElement, NativeType, List<int>)>[];
@@ -121,19 +121,16 @@ final class NativeTypes(final Target target) {
           offset: made.offsets[i],
           type: type,
           dimensions: dimensions,
+          isVariable: _isVariable(field),
         ),
     ];
     return _compounds[element] = made;
   }
 
-  /// Whether [element] is a struct or union.
-  static bool isCompound(Element? element) =>
-      element is InterfaceElement &&
-      element.allSupertypes.any(
-        (type) =>
-            isFfi(type.element) &&
-            const ['Struct', 'Union'].contains(type.element.name),
-      );
+  /// Whether [element], a struct or union, is a union.
+  static bool isUnion(InterfaceElement element) => element.allSupertypes.any(
+    (type) => isFfi(type.element) && type.element.name == 'Union',
+  );
 
   static bool _isNative(Element? element) =>
       element?.name == 'Native' && isFfi(element);
@@ -156,6 +153,7 @@ final class NativeTypes(final Target target) {
           offset: 0,
           type: type,
           dimensions: dimensions,
+          isVariable: _isVariable(element),
         ),
         _ => null,
       };
@@ -197,6 +195,10 @@ final class NativeTypes(final Target target) {
     ...field.metadata.annotations,
     ...?field.getter?.metadata.annotations,
   ].map((annotation) => annotation.computeConstantValue()).nonNulls;
+
+  static bool _isVariable(PropertyInducingElement field) => _annotationsOf(
+    field,
+  ).any((value) => value.getField('variableDimension')?.toIntValue() != null);
 
   /// The elements of each dimension of the array [field].
   static List<int>? _dimensionsOf(PropertyInducingElement field) {

@@ -6,8 +6,9 @@ typedef _Sameness = ValueId Function(_Typed left, _Typed right);
 /// Records, held as the lanes of their fields.
 extension on _Builder {
   _Typed _recordLiteral(RecordLiteral literal) {
-    if (literal.isConst)
+    if (literal.isConst) {
       return _constant(literal.computeConstantValue()?.value);
+    }
     final type = literal.staticType as RecordType;
     final kind = _declared(type);
     if (kind is! _Record) throw const _OutsideSlice();

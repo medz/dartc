@@ -1,17 +1,33 @@
 part of '../dartc_frontend.dart';
 
 /// Services that a value of any class can need. Each program has its own.
-const _equalsGeneral = (library: 'dartc:general', name: '==');
-const _identicalGeneral = (library: 'dartc:general', name: 'identical');
-const _toStringGeneral = (library: 'dartc:general', name: 'toString');
-const _instanceGeneral = (library: 'dartc:general', name: 'instanceText');
+const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
+const _identicalGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'identical',
+);
+const _toStringGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'toString',
+);
+const _instanceGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'instanceText',
+);
 
 /// The fewest ranges that have all of [tags] and none that is not [free].
 List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
   final result = <(int, int)>[];
+  bool isFree(int first, int end) {
+    for (var tag = first; tag < end; tag++) {
+      if (!free(tag)) return false;
+    }
+    return true;
+  }
+
   for (final tag in tags.toList()..sort()) {
     if (result.lastOrNull case (final first, final last)
-        when [for (var t = last + 1; t < tag; t++) t].every(free)) {
+        when isFree(last + 1, tag)) {
       result.last = (first, tag);
     } else {
       result.add((tag, tag));
@@ -19,6 +35,12 @@ List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
   }
   return result;
 }
+
+/// A name for [tags] that no others have, with the two ends of each range.
+String _tagsKey(Iterable<int> tags) => [
+  for (final (first, last) in _ranges(tags, (_) => false))
+    first == last ? '$first' : '$first-$last',
+].join(',');
 
 extension on _Builder {
   /// Names the function [id], which [emit] writes at the end. It takes types
@@ -32,6 +54,7 @@ extension on _Builder {
   ]) {
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
     return sources._deferred[id] ??= _Deferred(
+      id,
       routine,
       demand ?? _Demand(const []),
       kinds,
@@ -63,7 +86,10 @@ extension on _Builder {
       (f, words) => emit(f, words, given),
       _Demand(numbers),
     );
-    return _calling(id, [...arguments, ..._hiddenFor(call, variables)], result);
+    return _calling(call.id, [
+      ...arguments,
+      ..._hiddenFor(call, variables),
+    ], result);
   }
 
   ({
@@ -74,7 +100,7 @@ extension on _Builder {
   _numbered(List<DartType> types) {
     final free = {
       for (final t in types)
-        if (_isOpen(t)) ...variablesOf(t, library.typeSystem),
+        if (_isOpen(t)) ...variablesOf(t),
     }.toList();
     final numbers = [for (final (i, _) in free.indexed) sources._number(i)];
     return (
@@ -96,8 +122,13 @@ extension on _Builder {
     _Kind result,
     _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
   ) {
-    _deferred(id, [for (final a in arguments) a.kind], result, emit);
-    return _calling(id, arguments, result);
+    final call = _deferred(
+      id,
+      [for (final a in arguments) a.kind],
+      result,
+      emit,
+    );
+    return _calling(call.id, arguments, result);
   }
 
   ValueId _generalCall(Declaration op, List<ValueId> words) {
@@ -227,11 +258,30 @@ extension on _Builder {
     if (kind is! _Instances || kind.types.isNotEmpty) {
       throw const _OutsideSlice();
     }
-    return _selectByTag(
-      [for (final c in kind.classes) (c.tag, c)],
-      () => _define(ClassTag(receiver.word)),
-      (c, _, _) => _classText(c, receiver),
+    final tag = _define(ClassTag(receiver.word));
+    return _tellByTag(
+      library.typeProvider.stringType,
+      tag,
+      {for (final c in kind.classes) c.tag: _knownText(c)},
+      (tabled) => _selectByTag(
+        [
+          for (final c in kind.classes)
+            if (!tabled.contains(c.tag)) (c.tag, c),
+        ],
+        () => tag,
+        (c, _, _) => _classText(c, receiver),
+      ),
     );
+  }
+
+  /// The text for every instance of [c], if they have the same.
+  _Word? _knownText(_Class c) {
+    final type = _shownOf(c);
+    return c.element is EnumElement || _isOpen(type)
+        ? null
+        : _address(
+            sources._string("Instance of '${type.getDisplayString()}'").symbol,
+          );
   }
 
   _Typed _classText(_Class c, _Typed receiver) {
@@ -260,12 +310,23 @@ extension on _Builder {
     _ => [_typeOfWord(_typeWord(type))],
   };
 
-  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>
-      _selectByTag(
-        e.constants.indexed.toList(),
-        () => _define(ReadField(receiver.word, 0)),
-        (constant, _, _) => _text('$prefix${constant.name}'),
-      );
+  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
+    final index = _define(ReadField(receiver.word, 0));
+    final names = [for (final c in e.constants) '$prefix${c.name}'];
+    return _tellByTag(
+      library.typeProvider.stringType,
+      index,
+      {
+        for (final (i, name) in names.indexed)
+          i: _address(sources._string(name).symbol),
+      },
+      (_) => _selectByTag(
+        names.indexed.toList(),
+        () => index,
+        (name, _, _) => _text(name),
+      ),
+    );
+  }
 
   /// The name of an enum value of any class.
   _Typed _enumName(_Typed value) {
@@ -273,7 +334,7 @@ extension on _Builder {
     if (kind.nullable) throw const _OutsideSlice();
     if (kind.types.isNotEmpty) {
       return _defer(
-        (library: 'dartc:members', name: '${kind.key}.name'),
+        Declaration(library: 'dartc:members', name: '${kind.key}.name'),
         [value],
         _Value.string,
         (f, words) => f._enumName(words.single.as(f.objects.whole(kind))),

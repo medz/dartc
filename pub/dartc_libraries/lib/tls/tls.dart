@@ -5,6 +5,7 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
@@ -23,6 +24,7 @@ part 'ciphers.dart';
 part 'common_crypto.dart';
 part 'der.dart';
 part 'keys.dart';
+part 'memory_transport.dart';
 part 'network_events.dart';
 part 'network_framework.dart';
 part 'network_functions.dart';
@@ -149,7 +151,7 @@ abstract base class TlsSession() {
   /// or on closing, and calls [onProgress] when it is done.
   bool get isBusy => false;
 
-  /// Takes what the other side sent.
+  /// Takes what the other side sent. Nobody else may change [data] any more.
   void receive(Uint8List data);
 
   /// The other side sends no more.

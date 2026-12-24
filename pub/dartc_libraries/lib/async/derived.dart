@@ -65,6 +65,9 @@ abstract base class _Derivation<S, T>(
   Future<void>? _ended;
 
   @override
+  bool get _hasSource => true;
+
+  @override
   void _pauseSource() => _source.pause();
 
   @override

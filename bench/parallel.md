@@ -1,23 +1,12 @@
 # Native parallelism
 
-[Issue #392](https://github.com/medz/dartc/issues/392) covers all 17 packages
-under `pub/` at [the starting revision](https://github.com/medz/dartc/tree/fcc45c4cd1f641095023b3b18f56bfc54e7e652c/pub).
-The targets are macOS ARM64, Linux ARM64 and Linux x64.
-
-The automatic policy is opt-in. On the 14-core M3 Max, 14 independent
-hashes took 460.44 ms on the caller and 51.93 ms with native scheduling.
-The latter used 0.42 MiB more peak RSS. A compiler self-build had
-essentially the same median time and used 25.98% less peak RSS after
-releasing analysis state earlier. Short inputs and overlapping transfers
+On the 14-core M3 Max, 14 independent hashes took 460.44 ms on the caller and
+51.93 ms with `--parallel`, which used 0.42 MiB more peak RSS. Short inputs
 show why the workload matters.
-
-[Three targets](#native-measurements) · [Compiler costs](#compiler-costs) ·
-[Scaling by helper count](#helper-count-and-cpu-cost) ·
-[Package coverage](#selection-and-coverage) · [Research](#design-references)
 
 ## Method
 
-These are recorded measurements. The runner that made them is gone.
+Recorded at [1a825237](https://github.com/medz/dartc/commit/1a8252375a57b5404e9162647738f778d2ea24aa).
 
 [The probe](../test/parallel/observe.c) measures CPU on the caller and each
 created thread separately. For one batch, the first creation through the
@@ -66,12 +55,8 @@ verification, so it cannot isolate the crossover of a particular libc copy.
 
 ## Native measurements
 
-The [three-host run](https://github.com/medz/dartc/actions/runs/49080419744) used
-[1a825237](https://github.com/medz/dartc/commit/1a8252375a57b5404e9162647738f778d2ea24aa).
-Each row compares two executables built by that revision on the named
-host. All pairs, sums and hashes reported `backend=ssa`. The copy uses
-the mixed bridge in the automatic build. The serial transfer uses the
-existing compiler. Follow each host link for all workload sizes and build logs.
+Each row compares two executables built by one revision on the named host, in a
+[run on three hosts](https://github.com/medz/dartc/actions/runs/49080419744).
 
 | Native host | Helpers observed | Overlap lower bound | One helper | First clear gain per side, 160 pairs |
 | --- | ---: | ---: | ---: | --- |
@@ -96,24 +81,18 @@ Unless stated otherwise, the second build uses `--parallel=auto`.
 | macos-arm64 | Large pair, one helper | 107.63 ms / 26.36 ms | 54.33 ms / 11.13 ms | 1.31 MiB → 1.34 MiB | inconclusive |
 | macos-arm64 | 14 hashes | 624.78 ms / 62.23 ms | 250.39 ms / 17.28 ms | 1.31 MiB → 1.39 MiB | faster 59.9% |
 | macos-arm64 | 240 seeded sums | 244.66 ms / 70.47 ms | 132.65 ms / 32.12 ms | 1.42 MiB → 1.41 MiB | inconclusive |
-| macos-arm64 | 8 MiB copy | 34.32 ms / 7.51 ms | 34.3 ms / 6.19 ms | 17.5 MiB → 17.59 MiB | inconclusive |
-| macos-arm64 | 8 MiB overlap | 22.93 ms / 5.88 ms | 24.46 ms / 4.41 ms | 9.52 MiB → 9.52 MiB | inconclusive |
 | linux-arm64 | Tiny pair | 8.66 ms / 929 µs | 8.76 ms / 1.81 ms | 1004 KiB → 1008 KiB | inconclusive |
 | linux-arm64 | Uneven pair | 47.62 ms / 614 µs | 19.6 ms / 904 µs | 1004 KiB → 1.36 MiB | faster 58.8% |
 | linux-arm64 | Large pair | 83.07 ms / 845 µs | 26.35 ms / 435 µs | 1004 KiB → 1.42 MiB | faster 68.3% |
 | linux-arm64 | Large pair, one helper | 83.22 ms / 446 µs | 40.23 ms / 762 µs | 1.04 MiB → 1.36 MiB | faster 51.7% |
 | linux-arm64 | 14 hashes | 383.64 ms / 647 µs | 118.81 ms / 879 µs | 1004 KiB → 1.36 MiB | faster 69.0% |
 | linux-arm64 | 240 seeded sums | 146 ms / 1.19 ms | 64.65 ms / 822 µs | 1.04 MiB → 1.36 MiB | faster 55.7% |
-| linux-arm64 | 8 MiB copy | 31.76 ms / 468 µs | 30.38 ms / 1.01 ms | 17.56 MiB → 17.57 MiB | inconclusive |
-| linux-arm64 | 8 MiB overlap | 28.64 ms / 743 µs | 28.42 ms / 1.59 ms | 9.56 MiB → 9.57 MiB | inconclusive |
 | linux-x64 | Tiny pair | 6.58 ms / 207 µs | 6.69 ms / 591 µs | 1.57 MiB → 1.61 MiB | inconclusive |
 | linux-x64 | Uneven pair | 33.92 ms / 2.64 ms | 14.32 ms / 489 µs | 1.57 MiB → 2.02 MiB | faster 57.8% |
 | linux-x64 | Large pair | 64.35 ms / 4.59 ms | 23.95 ms / 3.15 ms | 1.64 MiB → 2.09 MiB | faster 62.8% |
 | linux-x64 | Large pair, one helper | 62.47 ms / 1.6 ms | 25.12 ms / 1.58 ms | 1.64 MiB → 1.89 MiB | faster 59.8% |
 | linux-x64 | 14 hashes | 390.16 ms / 16.08 ms | 118.08 ms / 5.68 ms | 1.61 MiB → 2.03 MiB | faster 69.7% |
 | linux-x64 | 240 seeded sums | 93.5 ms / 6.65 ms | 49.64 ms / 2.8 ms | 1.64 MiB → 2.07 MiB | faster 46.9% |
-| linux-x64 | 8 MiB copy | 20.95 ms / 1.17 ms | 19.98 ms / 1.37 ms | 18.14 MiB → 18.14 MiB | inconclusive |
-| linux-x64 | 8 MiB overlap | 17.25 ms / 373 µs | 17.2 ms / 253 µs | 10.14 MiB → 10.13 MiB | inconclusive |
 
 Whole file and text bytes are shown as `file / text`. The fixed team
 omits pressure queries. The automatic images contain the thread pool,
@@ -125,90 +104,14 @@ worker entries and synchronization imports.
 | macos-arm64 | Large pair, one helper | 33110 / 804 | 33430 / 2680 |
 | macos-arm64 | 14 hashes | 33111 / 804 | 33479 / 3852 |
 | macos-arm64 | 240 seeded sums | 33113 / 668 | 33481 / 2980 |
-| macos-arm64 | 8 MiB copy | 115322 / 69464 | 115690 / 71820 |
 | linux-arm64 | Large pair | 3456 / 964 | 7464 / 3268 |
 | linux-arm64 | Large pair, one helper | 3456 / 964 | 6640 / 2840 |
 | linux-arm64 | 14 hashes | 3456 / 964 | 8232 / 4036 |
 | linux-arm64 | 240 seeded sums | 3312 / 820 | 7368 / 3172 |
-| linux-arm64 | 8 MiB copy | 104096 / 69644 | 108048 / 72028 |
 | linux-x64 | Large pair | 3440 / 952 | 7816 / 3624 |
 | linux-x64 | Large pair, one helper | 3440 / 952 | 6912 / 3120 |
 | linux-x64 | 14 hashes | 3456 / 968 | 9032 / 4840 |
 | linux-x64 | 240 seeded sums | 3296 / 808 | 7752 / 3560 |
-| linux-x64 | 8 MiB copy | 111488 / 74040 | 115856 / 76840 |
-
-### Compiler costs
-
-With the verified v0.6.2 seed, `tool/build.dart` first builds an executable
-that understands the new flag. That compiler builds itself once with
-parallelism enabled. A compatible seed only needs the latter build.
-
-| Host | Base time | Bootstrap time | Rebuild time | Base → final bytes |
-| --- | ---: | ---: | ---: | ---: |
-| macos-arm64 | 121.0 s | 101.9 s | 90.5 s | 16779126 → 16270262 |
-| linux-arm64 | 98.5 s | 93.5 s | 98.6 s | 17112976 → 16611392 |
-| linux-x64 | 84.0 s | 77.0 s | 74.2 s | 18267712 → 17638528 |
-
-The following self-builds compile the same entry with symbols. Each cell
-contains one wall time and peak RSS. The old dispatcher used `--workers=2`.
-The two current compilers both target an executable with `--parallel`.
-These are single runs on shared hosts. They cannot establish a speedup.
-Worker CPU comes from a separate probe run. The single Linux x64 run
-was slower with the native compiler. The [six-round comparison](https://github.com/medz/dartc/actions/runs/49082053908)
-alternates build order to check how much these differences vary.
-
-| Host | Old dispatcher | Serial compiler | Native compiler | Joins | Worker CPU |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| macos-arm64 | 1.71 min, 2.22 GiB | 1.47 min, 1.66 GiB | 1.76 min, 1.7 GiB | 3 | 38.89 ms |
-| linux-arm64 | 1.62 min, 2.49 GiB | 1.6 min, 1.64 GiB | 1.64 min, 1.64 GiB | 3 | 21.37 ms |
-| linux-x64 | 1.29 min, 2.52 GiB | 1.29 min, 1.65 GiB | 1.46 min, 1.64 GiB | 4 | 20.97 ms |
-
-The current serial, parallel and instrumented compilers emitted identical
-files on each host. The previous revision used a different code generator.
-
-| Host | Bytes with symbols | SHA-256 of each of the three matching files |
-| --- | ---: | --- |
-| macos-arm64 | 18354278 | `2f45a223e9e9e2abfb503aeb21225592f84c97b60e10eefbf3af4f94f72660e3` |
-| linux-arm64 | 18970448 | `1eb4859a8bcbba349d845edbc96faaaa889ce24592a4f2b6ab8bda493acba712` |
-| linux-x64 | 19997584 | `3c20b4e62fbb7829b96dc3c9e1ca5f11cc9dc61fa4f43865b029c84504b5f104` |
-
-### What changed during measurement
-
-[The initial scheduler](https://github.com/medz/dartc/actions/runs/49070779020/job/150943580642)
-queried CPU availability for each submission. On Linux x64, 160 pairs
-of 250,000, 300,000 and 400,000 terms each took 33.2%, 36.9% and 28.5%
-longer than the serial build. [Sampling less often](https://github.com/medz/dartc/actions/runs/49072420983/job/150948820246)
-removed that regression. The [ARM64 comparison](https://github.com/medz/dartc/actions/runs/49072420983/job/150948820422)
-also showed a slowdown against the older parallel build, including below
-the thread threshold. That made the loop itself worth examining.
-
-The range now enters at the test and falls through from the body. On both
-architectures this leaves one branch in the hot loop. It also avoids keeping
-a second copy of the function when all uses have been replaced. This affects
-even a single range on the caller. Improvements below the thread threshold
-come from code generation. Above it, the comparison with the default
-measures both changes together. The fixed-helper runs use the same range
-body and keep the team smaller.
-
-[A previous run](https://github.com/medz/dartc/actions/runs/49074449341)
-on [b756ad2a](https://github.com/medz/dartc/commit/b756ad2a0836aa81375527e4f1358a4f9e3bcc34)
-illustrates host variability. The large pair improved by 70.4% on Linux
-ARM64 and 76.9% on Linux x64. On hosted macOS it had at least 21.83 ms
-of overlap, yet the timing spread made the speed comparison inconclusive.
-The 14 hashes improved by 60.2% there. Observing threads alone cannot
-establish a speedup.
-
-[Before the driver separated analysis from emission](https://github.com/medz/dartc/actions/runs/49077019832),
-six alternating self-builds on the local Mac went from 43.62 to 44.58 s
-and from 2359.5 to 2582.5 MiB median peak RSS. The resolver's stack and
-the compilation plan both kept source data live. In a diagnostic build,
-unwinding the resolver alone still peaked at 2551 MiB. Doing that and
-passing only the prepared bridge output peaked at 1692 MiB.
-
-The [driver](../src/lib/src/driver/compile.dart) now returns from the
-resolver after translation and hands off the MIR and the symbol tables.
-This still lets the final imports choose which bridge functions to emit.
-The repeated measurements below use that production path without probes.
 
 ### A larger host and C references
 
@@ -220,8 +123,6 @@ The first clear gain with 160 pairs was at 250,000 terms per side,
 from 48.51 ms to 17.99 ms.
 
 The tiny pair took 3.23 ms → 3.77 ms (inconclusive).
-The 8 MiB copy took 14.83 ms → 14.95 ms (inconclusive).
-The overlapping move took 13.81 ms → 14.09 ms (inconclusive).
 
 | Program | File / text bytes | Median | Spread | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
@@ -321,57 +222,65 @@ int main(int argc, char **argv) {
 
 </details>
 
-### Building the compiler on the larger host
+### Wide loops
 
-The same host built the base compiler in 48.4 s (16,762,710 bytes).
-Bootstrapping took 48.3 s and the rebuild took 45.1 s (16,270,262 bytes).
-The [v0.6.2 seed](https://github.com/medz/dartc/releases/tag/v0.6.2) predates
-this option. It needs the extra bootstrap pass once to produce a compiler
-that can generate its own workers. [Later builds](../tool/build.dart)
-use a single pass with a seed that understands the flag.
+Loops over typed data of the shared heap, on the M3 Max with macOS 27.3. Each
+number is the best of seven runs in microseconds, for 60 million elements in all,
+96 million where there are 16 million. Other work kept the load average at 9 to
+24, so differences below a tenth tell nothing. `xor` is `to[i] = from[i] ^ mask`
+and `sum` adds up, both with a `Uint32List`. `axpy` is `y[i] += a * x[i]` with a
+`Float64List`. C is clang 21 with `-O2`, on four threads that each call starts.
 
-The three builds with symbols took 48.68 s (2.3 GiB) with the old dispatcher,
-48.09 s (1.7 GiB) with the current serial compiler and 47.82 s (1.71 GiB)
-with native scheduling. The probe measured 6.16 ms of worker CPU across
-3 joins. The three current outputs shared SHA-256
-`55312d3efea3917fd04d892131332432da581c6baff9a335ffc51dd5ace0be5c`.
-Native work here consists of disjoint SDK transfers. Analysis, allocation,
-collection and code generation still run on the owner. The wall-time
-differences cannot be attributed to the worker CPU.
+| Loop, elements | One by one | Lanes | Lanes and threads | C one by one | C | C one by one, 4 threads | C, 4 threads |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| xor, 1000 | 28674 | 5327 | 5376 | 9563 | 3794 | 957679 | 944119 |
+| xor, 1 million | 25652 | 4980 | 5287 | 10797 | 4532 | 3538 | 2864 |
+| xor, 2 million | 25638 | 5076 | 2788 | 9683 | 4815 | 4702 | 3311 |
+| xor, 16 million | 46468 | 11870 | 9628 | 23773 | 13757 | 12789 | 10408 |
+| sum, 1000 | 16850 | 3305 | 3268 | 16837 | 2980 | 693635 | 689672 |
+| sum, 1 million | 16612 | 3981 | 3971 | 16443 | 2284 | 5406 | 1880 |
+| sum, 2 million | 16160 | 3973 | 1984 | 16690 | 2418 | 4824 | 1281 |
+| sum, 16 million | 28536 | 7875 | 3418 | 27802 | 6074 | 7174 | 3398 |
+| axpy, 1000 | 29133 | 10425 | 10497 | 11877 | 6750 | 887005 | 930859 |
+| axpy, 1 million | 30051 | 17101 | 18485 | 16270 | 12953 | 19271 | 17457 |
+| axpy, 2 million | 31619 | 17883 | 9778 | 17407 | 13712 | 15485 | 17437 |
+| axpy, 16 million | 53695 | 32071 | 21151 | 33385 | 27975 | 24881 | 23022 |
 
-### Repeated compiler builds
+A loop is divided from 4 MiB of one array on, so one million elements of `xor` and
+`sum` stay on one thread. One million doubles would be 8 MB and are divided, but
+under that load no core was free, and the pool left the work to the caller. Lanes
+alone win most of the time for short lists and threads add to them only once a
+thread has more to do than its start takes. With both, `xor` over 2 million
+elements used 17.79 instead of 17.78 MB of resident memory at most.
 
-On the same Mac we alternated the order in each round. The previous
-compiler used `--workers=2` and the new compiler used `--parallel`. Both
-compiled the same embedded entry with `--symbols --report-backend`.
-Peak RSS is from `/usr/bin/time -l`. Each compiler reproduced its own
-output in all six rounds. The native hash matches the one above.
+The program with these loops has about 2 KB more code with `--parallel=auto`, and
+none of it without. Emulated Linux x64 and Linux ARM64 give the same results as
+macOS ARM64, with and without threads. Their times need their own hardware.
 
-| Round | First | Previous time | Native time | Previous peak RSS | Native peak RSS |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | Previous | 46.13 s | 47.38 s | 2357.0 MiB | 1740.9 MiB |
-| 2 | Native | 48.23 s | 47.53 s | 2357.7 MiB | 1746.3 MiB |
-| 3 | Previous | 48.04 s | 48.01 s | 2355.7 MiB | 1746.2 MiB |
-| 4 | Native | 46.90 s | 46.97 s | 2359.3 MiB | 1744.8 MiB |
-| 5 | Previous | 46.83 s | 47.52 s | 2358.3 MiB | 1745.9 MiB |
-| 6 | Native | 48.54 s | 46.60 s | 2363.4 MiB | 1742.4 MiB |
-| Median | | 47.47 s | 47.45 s | 2358.0 MiB | 1745.4 MiB |
+The rest of the distance to C in `axpy` is where the elements begin. C gets
+them from `calloc` at a multiple of 16 bytes. The heap of dartc aligns objects
+to 8, so half of all arrays begin in the middle of a vector, and some accesses
+cross a cache line. The same dartc program over views that begin at either
+place takes these times for 20 million elements (M3 Max, best of nine):
 
-The change in median time (−0.04%) is inside the run-to-run variation.
-Median peak RSS fell 25.98%. The comparison spans the whole compiler change, including
-the removal of the per-compilation isolate dispatcher. It does not
-measure the contribution of workers in isolation.
+| Elements | Both at 16, µs | Both 8 past, µs |
+| --- | ---: | ---: |
+| 96 | 2290 | 3212 |
+| 1000 | 2265 | 3215 |
+| 1 million | 3731 | 4417 |
+
+The loop of C, given elements 8 past, loses as much: 2165 becomes 2999 at 1000
+elements. A second vector in each trip changed none of these times, so `axpy`
+keeps one.
 
 ### Helper count and CPU cost
 
 Each row on the same Mac runs the [14 hashes](../test/parallel/group.dart)
-under the indicated `--parallel` policy in strict SSA mode. A hash carries
+under the indicated `--parallel` policy. A hash carries
 state, so one hash can occupy only one participant. Unlike the sum, this
 test cannot benefit from a specialized range loop. No policy can use more
 than 13 helpers for these 14 jobs.
 
-Recompiling these eight policies with the measured revision reproduced
-the files from the [width sweep](https://github.com/medz/dartc/commit/7446f815bd183b80c889656e3d191451a4a3d9bd) byte for byte.
 The first launch is a warmup. Eleven rounds rotate the starting policy,
 including a second copy of the serial binary. Every launch checks the
 output. The verdict uses the serial control and the spread rule above.
@@ -398,142 +307,6 @@ automatic policy came within 0.29 ms of that fixed team's median. Reducing
 elapsed time from 460.44 ms to 51.93 ms cost about 50 ms more total CPU
 time and 0.42 MiB more peak RSS. A CPU budget and a latency target can
 therefore favor different team sizes even for the same program.
-
-### Invariant arguments and repeated copies
-
-The [earlier binaries](https://github.com/medz/dartc/commit/0b650155ff63d2a75da14897f34b36a343b7e0c9)
-for both of these programs also match those from the measured revision byte for byte.
-On the same host two strict SSA reductions each have an invariant factor.
-One also has an explicit initial accumulator. Their shared executable
-grew from 33,112 to 33,480 bytes (640 to 2,992 text bytes).
-The two invocations use zero and one argument respectively.
-
-The second program reuses a disjoint pair of arrays. Each transfer moves
-the stated MiB plus five bytes to an unaligned destination. The program
-reads back the changing last byte on every transfer and checks the rest
-once per page. The serial and automatic executables used 131,757 and
-148,525 bytes (78,976 and 81,332 text bytes). One additional Mach-O
-page accounts for most of the file growth.
-
-| Program | Iterations or copies | Serial time / spread | Auto time / spread | Peak RSS | Verdict |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Scaled | 30,000,000 | 20.82 ms / 564 µs | 5.69 ms / 649 µs | 1.63 MiB → 1.98 MiB | faster 72.7% |
-| Seeded | 30,000,001 | 20.99 ms / 992 µs | 5.99 ms / 738 µs | 1.63 MiB → 1.97 MiB | faster 71.5% |
-| 2 MiB | 128 | 7.91 ms / 1.12 ms | 8.03 ms / 903 µs | 5.78 MiB → 5.86 MiB | inconclusive |
-| 4 MiB | 128 | 11.93 ms / 852 µs | 11.43 ms / 1.26 ms | 9.89 MiB → 9.86 MiB | inconclusive |
-| 8 MiB | 64 | 13.24 ms / 1 ms | 12.33 ms / 1.41 ms | 17.8 MiB → 17.89 MiB | inconclusive |
-| 16 MiB | 32 | 14.8 ms / 712 µs | 12.32 ms / 1.1 ms | 33.8 MiB → 34.02 MiB | faster 16.7% |
-| 32 MiB | 16 | 17.54 ms / 1.14 ms | 14.28 ms / 1.23 ms | 65.78 MiB → 66.22 MiB | faster 18.6% |
-| 64 MiB | 8 | 31.84 ms / 6.99 ms | 18.6 ms / 882 µs | 129.84 MiB → 130.27 MiB | inconclusive |
-
-<details>
-<summary>Additional Dart inputs</summary>
-
-```dart
-int sum(int factor, int n) => n < 1 ? 0 : factor * n + sum(factor, n - 1);
-int seeded(int n, int acc, int bias) => 0 < n ? seeded(n - 1, acc + n * bias, bias) : acc;
-void main(List<String> args) {
-  final n = 30000000 + args.length;
-  if (args.length == 0) {
-    print(sum(3, n));
-  } else {
-    print(seeded(n, 17, 7));
-  }
-}
-```
-
-Pass the size in MiB and the number of transfers from the table.
-
-```dart
-import 'dart:typed_data';
-
-void main(List<String> args) {
-  final n = int.parse(args[0]) * (1 << 20) + 5;
-  final times = int.parse(args[1]);
-  final src = Uint8List(n);
-  final dst = Uint8List(n + 1);
-  var sum = 0;
-  for (var i = 0; i < n; i += 4096) {
-    src[i] = i >> 12;
-  }
-  for (var i = 0; i < times; ++i) {
-    src[n - 1] = i;
-    dst.setRange(1, n + 1, src);
-    sum += dst[n];
-  }
-  for (var i = 0; i < n; i += 4096) {
-    if (dst[i + 1] != ((i >> 12) & 255)) throw StateError('mismatch');
-  }
-  print(sum);
-}
-```
-
-</details>
-
-### The public interface and competing callers
-
-On macOS the native compiler library and the CLI produced byte-identical
-[14-hash programs](../test/parallel/group.dart) under each of four policies.
-With the [probe](../test/parallel/observe.c) reporting eight available CPUs
-at zero load, `0`, `auto`, `2,none` and `2,4` gave 0, 8, 2 and 4 joined helpers
-respectively. All printed `2659896744639301415`.
-
-With the same probe, one available CPU and a simulated load of 100,
-`auto` stayed serial and `1,auto` ran one helper. With eight idle CPUs
-both used eight. Under the two conditions `1,none` used one helper in
-each run and `0,3` used zero and three. These test the policy decisions.
-The Linux single-CPU test restricts the real process affinity.
-
-A separate mixed command ran three explicit `Isolate.run` clients while
-the caller evaluated the same recurrence with a different input. Each
-client ran nine pairs. A final microtask ran one more pair after
-`Future.wait`. In all three runs each with `auto`, `2,none` and `0`, the
-results matched an iterative version of the recurrence run by the Dart
-SDK. Both native policies used the SSA worker for the two-argument hash.
-The serial program kept the same SSA caller without a worker.
-
-### Existing workloads
-
-In [the existing benchmarks](programs), `kept` (33142 / 2912 bytes) and
-`lists` (33143 / 2436) produced identical files with the baseline, default
-and automatic builds. Both ran. Strict SSA builds kept the same positioned
-refusals remained for `record_sum:5:6` and `sum:3:6` (main), `sieve:30:3`
-and `trees:14:3` (for loops), and the [applications](run.dart)
-`format:9:10` (async entry) and `markdown:18:14` (unsupported entry).
-
-### Compiler output controls
-
-On macOS we also compiled eight programs in strict SSA mode for each
-of the three targets. The [base compiler](https://github.com/medz/dartc/commit/fcc45c4cd1f641095023b3b18f56bfc54e7e652c)
-produced identical bytes with `--workers=1` and `--workers=2` in all 24
-comparisons. The current compiler produced identical bytes with the default
-and `--parallel=0` in all 24. Across revisions, [pair and throws](../test/parallel)
-and [kept and lists](programs) were identical. For group, batches, serial
-and private the bytes differed on each target. All 12 differences vanished
-when both compilers used `--no-simplify-mir`.
-
-For example, in [group](../test/parallel/group.dart) the base compiler's
-ARM64 code pushes a 16-byte frame at every recursive hash call. It ran
-out of stack on the Mac at the full input. [Exposing the tail return](../pub/dartc_optimize/lib/dartc_optimize.dart)
-allows a jump that reuses the frame. Both current modes finish. The timing
-comparison above uses the current optimizer on both sides.
-
-We inspected the dynamic imports of the same hash program with
-`dyld_info -imports` for Mach-O and `objdump -T` for ELF. Fixed `2,none`
-and `2,2` produced identical binaries. They use pthreads and omit the clock,
-CPU and load queries. Zero helpers with `0,0` omit both sets of imports.
-
-## Selection and coverage
-
-| Packages | Work exercised on each target | Boundary |
-| --- | --- | --- |
-| [dartc](../pub/dartc/lib/src/api/options.dart), [dartc_driver](../pub/dartc_driver/lib/src/parallel.dart) | [CLI and policy tests](../test/parallel_test.dart), [mixed calls](https://github.com/medz/dartc/blob/9b2cd887/test/parallel/mixed.dart), compiler self-build | The default and zero produce identical serial bytes. A host compiler's policy and the policy requested for its output are independent. |
-| [dartc_frontend](../pub/dartc_frontend/lib/dartc_frontend.dart), [dartc_ir](../pub/dartc_ir/lib/mir.dart) | [Local scalar state](../test/parallel/private.dart), [argument effects, dependencies, heap access and indirect calls](../test/parallel/serial.dart), [typed catch](../test/parallel/throws.dart) | Only known scalar call trees can cross a thread boundary. The analyzer, callbacks, managed allocations, binding order and exceptions stay on the owner. |
-| [dartc_optimize](../pub/dartc_optimize/lib/src/parallel.dart), [dartc_lowering](../pub/dartc_lowering/lib/dartc_lowering.dart) | [Independent recurrences](../test/parallel/group.dart), [wrapped reductions](../test/parallel/pair.dart), [alternating seeded sums](../test/parallel/batches.dart), [nested calls](../pub/dartc_optimize/test/parallel_test.dart) | A recurrence with a carried hash remains ordered internally. An index-only sum with a neutral exit can split. A worker never starts another batch. |
-| [dartc_isa](../pub/dartc_isa/lib/allocation.dart), [dartc_aarch64](../pub/dartc_aarch64/lib/), [dartc_x86_64](../pub/dartc_x86_64/lib/) | [Floating and integer arguments](../test/parallel/roots.dart), [C caller](../test/parallel/roots.c), live results in the 14-call group | The native ABI carries raw scalar bits. A call that uses another's result waits for it. |
-| [dartc_object](../pub/dartc_object/lib/src/native.dart), [dartc_linker](../pub/dartc_linker/lib/), [dartc_macos](../pub/dartc_macos/lib/), [dartc_linux](../pub/dartc_linux/lib/) | Executed Mach-O and ELF images and C-linked objects from the [native tests](../test/parallel_test.dart) | Entry addresses are real relocations. Unselected images omit the pool and its imports. |
-| [dartc_runtime](../pub/dartc_runtime/lib/src/threads.dart), [dartc_ffi](../pub/dartc_ffi/lib/) | [Disjoint and overlapping transfers](https://github.com/medz/dartc/blob/9b2cd887/test/parallel/transfer.dart), failed and partial starts, reuse, retirement and C return | The owner retains storage until publication. Overlap uses one memmove. [External buffers](https://github.com/medz/dartc/blob/9b2cd887/test/parallel/outside.dart) and unknown calls remain serial. |
-| [dartc_assets](../pub/dartc_assets/test/assets_test.dart), [dartc_hooks](../pub/dartc_hooks/test/hooks_test.dart) | [Command tests](../test/command_test.dart) compile hooks with the selected mode and exercise code assets | Hooks consume earlier metadata and may write files. Preserve dependency order, supply ownership and policy-specific cache identity. |
 
 ## Design references
 

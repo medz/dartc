@@ -3,9 +3,10 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _sum = (library: 'test', name: 'sum');
+const _sum = Declaration(library: 'test', name: 'sum');
 
 void main() {
+  test('equal paths become one that knows the smallest object', _sizes);
   test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
@@ -54,6 +55,8 @@ void main() {
   test('all paths must agree on a fresh field', _freshJoin);
   test('only a shared tag survives a constant join', _constantTags);
   test('only a process exit can cut the error continuation', _exits);
+
+  test('a null through a join ends the caller too', _joinedNulls);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test(
     'binding aliases follow dominance even in reverse block order',
@@ -83,8 +86,8 @@ void _backEdge() {
 
 void _binding() {
   const v = ValueId.new, b = BlockId.new;
-  const get = (library: 'test', name: 'get');
-  const unknown = (library: 'test', name: 'effect');
+  const get = Declaration(library: 'test', name: 'get');
+  const unknown = Declaration(library: 'test', name: 'effect');
   const word = (getter: get, lane: 0, traced: false);
   final read = MirFunction(get, [
     BasicBlock(b(0), [], [(v(0), ReadBinding(word))], Return(v(0))),
@@ -206,8 +209,8 @@ void _assertion() {
 
 void _dispatch() {
   const v = ValueId.new, b = BlockId.new;
-  const method = (library: 'test', name: 'read');
-  const effect = (library: 'test', name: 'opaque');
+  const method = Declaration(library: 'test', name: 'read');
+  const effect = Declaration(library: 'test', name: 'opaque');
   const signature = CallSignature(references: {0});
   final read = MirFunction(method, [
     BasicBlock(
@@ -325,7 +328,11 @@ void _bits() {
 
 void _reverseAliases() {
   const v = ValueId.new, b = BlockId.new;
-  const word = (getter: (library: 'test', name: 'get'), lane: 0, traced: false);
+  const word = (
+    getter: Declaration(library: 'test', name: 'get'),
+    lane: 0,
+    traced: false,
+  );
   final body = MirFunction(_sum, [
     BasicBlock(b(0), [v(7)], [(v(0), IntLiteral(7))], Jump(Edge(b(1)))),
     BasicBlock(b(2), [], [
@@ -370,8 +377,8 @@ void _freshJoin() {
 
 void _exits() {
   const v = ValueId.new, b = BlockId.new;
-  const fail = (library: 'test', name: 'fail');
-  const stop = (library: 'test', name: 'stop');
+  const fail = Declaration(library: 'test', name: 'fail');
+  const stop = Declaration(library: 'test', name: 'stop');
   final bodies = {
     fail: MirFunction(fail, [
       BasicBlock(
@@ -407,6 +414,40 @@ void _exits() {
   }
 }
 
+/// A call that returns null through a join ends its caller, unless that keeps
+/// a frame for another call.
+void _joinedNulls() {
+  const v = ValueId.new, b = BlockId.new;
+  const fail = Declaration(library: 'test', name: 'fail');
+  const joined = Declaration(library: 'test', name: 'joined');
+  MirFunction choice(Declaration id, {bool calls = false}) => MirFunction(id, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        if (calls) (v(4), StaticCall(fail, [v(0)])),
+      ],
+      Branch(v(0), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(1), StaticCall(id == joined ? fail : joined, [v(0)])),
+      (v(2), NullLiteral()),
+    ], Jump(Edge(b(3), [v(2)]))),
+    BasicBlock(b(2), [], [
+      (v(5), StaticCall(fail, [v(0)])),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(3), [v(3)], [], Return(v(3))),
+  ]);
+  for (final calls in [false, true]) {
+    final bodies = {joined: choice(joined), _sum: choice(_sum, calls: calls)};
+    forwardVoidExits(bodies, returnsNull: endings, terminates: fail);
+    expect(
+      bodies[_sum]!.blockTable[b(1)]!.end,
+      calls ? isA<Jump>() : isA<Return>(),
+    );
+  }
+}
+
 void _constantTags() {
   const v = ValueId.new, b = BlockId.new;
   final f = MirFunction(_sum, [
@@ -427,7 +468,7 @@ void _constantTags() {
 
 void _checked() {
   const v = ValueId.new, b = BlockId.new;
-  const effect = (library: 'test', name: 'effect');
+  const effect = Declaration(library: 'test', name: 'effect');
   MirFunction loop({bool call = false, bool differ = false}) =>
       MirFunction(_sum, [
         BasicBlock(
@@ -463,4 +504,32 @@ void _checked() {
   expect(guard.no.arguments, [v(3), v(1), v(2)]);
   expect(loop(call: true).blocks.first.end, isA<Jump>());
   expect(loop(differ: true).blocks.first.end, isA<Jump>());
+}
+
+void _sizes() {
+  BasicBlock<MirOp> arm(int id, int size) => BasicBlock(BlockId(id), const [], [
+    (ValueId(id + 2), ReadField(const ValueId(1), 1, size: size)),
+  ], Jump(Edge(const BlockId(3), [ValueId(id + 2)])));
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      const BlockId(0),
+      const [ValueId(0), ValueId(1)],
+      const [],
+      Branch(const ValueId(0), Edge(const BlockId(1)), Edge(const BlockId(2))),
+    ),
+    arm(1, 3),
+    arm(2, 5),
+    BasicBlock(
+      const BlockId(3),
+      const [ValueId(5)],
+      const [],
+      Return(const ValueId(5)),
+    ),
+  ]).optimize();
+  final reads = [
+    for (final b in optimized.blocks)
+      for (final (_, op) in b.definitions)
+        if (op is ReadField) op.size,
+  ];
+  expect(reads, [3]);
 }

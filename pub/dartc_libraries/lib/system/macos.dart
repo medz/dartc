@@ -111,8 +111,8 @@ external int _poll(int entries, int count, int milliseconds);
 @Native<Int Function()>(symbol: 'kqueue', isLeaf: true)
 external int _kqueue();
 
-@Native<Int Function(Int, IntPtr, Int, IntPtr, Int, IntPtr)>(
-  symbol: 'kevent',
+@Native<Int Function(Int, IntPtr, Int, IntPtr, Int, UnsignedInt, IntPtr)>(
+  symbol: 'kevent64',
   isLeaf: true,
 )
 external int _kevent(
@@ -121,6 +121,7 @@ external int _kevent(
   int changeCount,
   int events,
   int eventCount,
+  int flags,
   int time,
 );
 

@@ -8,24 +8,24 @@ final class _BlockWriter(
 }) {
   /// Bytes and repetitions. The low 16 bits have a byte or the length less
   /// [_leastMatch], and those above the distance, or 0 for a byte.
-  late final _symbols = Bytes(_most * 4);
+  var _symbols = Bytes(0);
   var _count = 0;
 
   final _literals = _Codes(286);
   final _distances = _Codes(30);
-  late final _lengths = _Codes(19);
+  final _lengths = _Codes(19);
 
   static final _fixedLiterals = () {
     final codes = _Codes(288);
     for (var i = 0; i < 288; i++) {
-      codes.codes.set32(i * 4, _fixedLength(i) << 16);
+      codes.codes[i] = _fixedLength(i) << 16;
     }
     return codes..complete();
   }();
   static final _fixedDistances = () {
     final codes = _Codes(30);
     for (var i = 0; i < 30; i++) {
-      codes.codes.set32(i * 4, 5 << 16);
+      codes.codes[i] = 5 << 16;
     }
     return codes..complete();
   }();
@@ -49,9 +49,9 @@ final class _BlockWriter(
     return symbols;
   }();
 
-  static int _distanceSymbol(int distance) {
+  static int _distanceSymbol(Bytes symbols, int distance) {
     final from = distance - 1;
-    return _distanceSymbols.getUint8(from < 256 ? from : 256 + (from >> 7));
+    return symbols.getUint8(from < 256 ? from : 256 + (from >> 7));
   }
 
   var _output = Bytes(1 << 12);
@@ -62,29 +62,34 @@ final class _BlockWriter(
   var _bitCount = 0;
 
   bool get isFull => _count == _most;
+
+  /// Makes room for [count] more symbols and the one that waits, or for a whole
+  /// block.
+  void expect(int count) {
+    final room = min(_most, _count + count + 1) * 4;
+    if (room <= _symbols.length) return;
+    _symbols = Bytes(min(_most * 4, max(room, 2 * _symbols.length)))
+      ..copy(0, _symbols, 0, _count * 4);
+  }
+
   bool get isEmpty => _count == 0;
 
   void addByte(int byte) {
-    _symbols.set32(_count++ * 4, byte);
-    final counts = _literals.counts;
-    counts.set32(byte * 4, counts.getInt32(byte * 4) + 1);
+    _symbols[_count++] = byte;
+    _literals.counts[byte]++;
   }
 
   void addRepetition(int length, int distance) {
     final size = length - _leastMatch;
-    _symbols.set32(_count++ * 4, distance << 16 | size);
-    final literals = _literals.counts;
-    final symbol = (_endOfBlock + 1 + _lengthSymbols.getUint8(size)) * 4;
-    literals.set32(symbol, literals.getInt32(symbol) + 1);
-    final distances = _distances.counts;
-    final other = _distanceSymbol(distance) * 4;
-    distances.set32(other, distances.getInt32(other) + 1);
+    _symbols[_count++] = distance << 16 | size;
+    _literals.counts[_endOfBlock + 1 + _lengthSymbols.getUint8(size)]++;
+    _distances.counts[_distanceSymbol(_distanceSymbols, distance)]++;
   }
 
   /// What was written since the last call, without the last incomplete byte.
   Bytes? take() {
     if (_at == 0) return null;
-    final result = Bytes(_at)..copy(0, _output, 0, _at);
+    final result = Bytes.unset(_at)..copy(0, _output, 0, _at);
     _at = 0;
     return result;
   }
@@ -121,8 +126,7 @@ final class _BlockWriter(
   /// [start] to [end] of [data], or for more than are there if [start] is
   /// negative.
   void writeBlock(Bytes data, int start, int end, {required bool isLast}) {
-    final literals = _literals.counts;
-    literals.set32(_endOfBlock * 4, 1);
+    _literals.counts[_endOfBlock] = 1;
     final extraBits =
         _extraBits(_literals, _endOfBlock + 1, _lengthExtras) +
         _extraBits(_distances, 0, _distanceExtras);
@@ -165,7 +169,7 @@ final class _BlockWriter(
         write(_lengths.length(_lengthOrder[i]), 3);
       }
       for (final item in header) {
-        final code = _lengths.codes.getInt32((item & 0xff) * 4);
+        final code = _lengths.codes[item & 0xff];
         write(code & 0xffff, code >> 16);
         if (item >> 16 > 0) write(item >> 8 & 0xff, item >> 16);
       }
@@ -180,7 +184,7 @@ final class _BlockWriter(
   static int _extraBits(_Codes codes, int first, List<int> extras) {
     var result = 0;
     for (var i = first; i < codes._size; i++) {
-      result += codes.counts.getInt32(i * 4) * extras[i - first];
+      result += codes.counts[i] * extras[i - first];
     }
     return result;
   }
@@ -226,8 +230,7 @@ final class _BlockWriter(
     }
     _lengths.reset();
     for (final item in items) {
-      final place = (item & 0xff) * 4;
-      _lengths.counts.set32(place, _lengths.counts.getInt32(place) + 1);
+      _lengths.counts[item & 0xff]++;
     }
     _lengths.assign(7);
     _lengthCount = 19;
@@ -260,27 +263,28 @@ final class _BlockWriter(
     final literalCodes = literals.codes;
     final distanceCodes = distances.codes;
     final lengthSymbols = _lengthSymbols;
+    final distanceSymbols = _distanceSymbols;
     var at = _at;
     var bits = _bits;
     var count = _bitCount;
     for (var i = 0; i < _count; i++) {
-      final symbol = symbols.getInt32(i * 4);
+      final symbol = symbols.getUint32(i * 4);
       final size = symbol & 0xffff;
       final distance = symbol >>> 16;
       if (distance == 0) {
-        final code = literalCodes.getInt32(size * 4);
+        final code = literalCodes[size];
         bits |= (code & 0xffff) << count;
         count += code >> 16;
       } else {
         final lengthSymbol = lengthSymbols.getUint8(size);
-        var code = literalCodes.getInt32((_endOfBlock + 1 + lengthSymbol) * 4);
+        var code = literalCodes[_endOfBlock + 1 + lengthSymbol];
         bits |= (code & 0xffff) << count;
         count += code >> 16;
         bits |= size + _leastMatch - _lengthBases[lengthSymbol] << count;
         count += _lengthExtras[lengthSymbol];
 
-        final distanceSymbol = _distanceSymbol(distance);
-        code = distanceCodes.getInt32(distanceSymbol * 4);
+        final distanceSymbol = _distanceSymbol(distanceSymbols, distance);
+        code = distanceCodes[distanceSymbol];
         bits |= (code & 0xffff) << count;
         count += code >> 16;
         bits |= distance - _distanceBases[distanceSymbol] << count;
@@ -294,7 +298,7 @@ final class _BlockWriter(
     _at = at;
     _bits = bits;
     _bitCount = count;
-    final end = literalCodes.getInt32(_endOfBlock * 4);
+    final end = literalCodes[_endOfBlock];
     write(end & 0xffff, end >> 16);
   }
 }

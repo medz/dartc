@@ -1,71 +1,105 @@
 part of 'core.dart';
 
-/// Which characters each part of a URI can have besides escapes, as sets of
-/// bits in a table by unit.
-abstract final class _UriClass {
-  static const unreserved = 1;
-  static const scheme = 2;
-  static const userInfo = 4;
-  static const host = 8;
-  static const segment = 16;
-  static const path = 32;
+/// Characters of ASCII, as the bits of those below 64 and of the others.
+final class const _UriSet(final int _low, final int _high) {
+  /// Letters, digits and `-._~`.
+  static const unreserved = _UriSet(0x03ff600000000000, 0x47fffffe87fffffe);
 
-  /// Also for a fragment and the content of a `data:` URI.
-  static const query = 64;
+  /// Letters, digits and `+-.`, and these without the capital letters.
+  static const scheme = _UriSet(0x03ff680000000000, 0x07fffffe07fffffe);
+  static const lowerScheme = _UriSet(0x03ff680000000000, 0x07fffffe00000000);
 
-  /// What encodeURIComponent and encodeURI of ECMAScript leave as it is.
-  static const component = 128;
-  static const full = 256;
+  // What each part can have besides escapes. All have [unreserved] and
+  // ``!$&'()*+,;=``.
 
-  /// A token of RFC 2045 without the characters that a URI has to escape.
-  static const token = 512;
+  static const host = _UriSet(0x2bff7fd200000000, 0x47fffffe87fffffe);
+  static const lowerHost = _UriSet(0x2bff7fd200000000, 0x47fffffe80000000);
 
-  static final Bytes _sets = _table();
+  /// Also `:`.
+  static const userInfo = _UriSet(0x2fff7fd200000000, 0x47fffffe87fffffe);
 
-  static bool has(int unit, int set) =>
-      unit < 0x80 && _sets.getUint16(2 * unit) & set != 0;
+  /// Also `:@`.
+  static const segment = _UriSet(0x2fff7fd200000000, 0x47fffffe87ffffff);
 
-  static Bytes _table() {
-    final table = Bytes(256);
-    void add(String characters, int sets) {
-      for (var i = 0; i < characters.length; i++) {
-        final at = 2 * characters.codeUnitAt(i);
-        table.set16(at, table.getUint16(at) | sets);
+  /// Also `:@/`.
+  static const path = _UriSet(0x2fffffd200000000, 0x47fffffe87ffffff);
+
+  /// Also `:@/?`. A fragment and the content of a `data:` URI have it too.
+  static const query = _UriSet(0xafffffd200000000, 0x47fffffe87ffffff);
+
+  /// What encodeURIComponent and encodeURI of ECMAScript leave as it is:
+  /// [unreserved] with ``!*'()``, and [query] with `#`.
+  static const component = _UriSet(0x03ff678200000000, 0x47fffffe87fffffe);
+  static const full = _UriSet(0xafffffda00000000, 0x47fffffe87ffffff);
+
+  /// A token of RFC 2045 without the characters that a URI has to escape:
+  /// letters, digits and ``!$&'*+-._~``.
+  static const token = _UriSet(0x03ff6cd200000000, 0x47fffffe87fffffe);
+
+  /// The delimiters `#`, `?#`, `/?#`, `:/?#` and `:/?#[]@`.
+  static const fragmentStart = _UriSet(0x0000000800000000, 0);
+  static const pathEnd = _UriSet(0x8000000800000000, 0);
+  static const authorityEnd = _UriSet(0x8000800800000000, 0);
+  static const schemeEnd = _UriSet(0x8400800800000000, 0);
+  static const delimiters = _UriSet(0x8400800800000000, 0x28000001);
+
+  bool has(int unit) =>
+      unit < 0x80 && (unit < 64 ? _low : _high) >>> (unit & 63) & 1 != 0;
+
+  /// Where [text] has the first unit from [start] to [end] that is not in this
+  /// set, or [end].
+  int endIn(String text, int start, int end) => _find(text, start, end, 0);
+
+  /// Where [text] has the first unit from [start] to [end] that is in this set,
+  /// or [end].
+  int startIn(String text, int start, int end) => _find(text, start, end, 1);
+
+  /// Where [text] has the first unit from [start] to [end] whose bit is
+  /// [wanted], or [end]. As [has], but without a call for each narrow unit.
+  int _find(String text, int start, int end, int wanted) {
+    var at = start;
+    if (!isNarrow(text)) {
+      while (at < end && has(wideUnitAt(text, at)) != (wanted == 1)) {
+        at++;
       }
+      return at;
     }
-
-    add('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', -1);
-    const inUri = userInfo | host | segment | path | query;
-    add('-._~', unreserved | inUri | full);
-    add(r"!$&'()*+,;=", inUri | full);
-    add('+-.', scheme);
-    add(':', userInfo | segment | path | query | full);
-    add('@', segment | path | query | full);
-    add('/', path | query | full);
-    add('?', query | full);
-    add('#', full);
-    add("-_.!~*'()", component);
-    add(r"!$&'*+-._~", token);
-    return table;
+    // The bits of the units to find, so that no trip has to compare them.
+    final other = wanted - 1, low = _low ^ other, high = _high ^ other;
+    while (at < end) {
+      final unit = narrowUnitAt(text, at);
+      final bits = unit < 64
+          ? low
+          : unit < 0x80
+          ? high
+          : other;
+      if (bits >>> (unit & 63) & 1 != 0) break;
+      at++;
+    }
+    return at;
   }
-}
 
-/// Whether [text] has only characters of [set].
-bool _isAllowed(String text, int set) {
-  for (var i = 0; i < text.length; i++) {
-    if (!_UriClass.has(text.codeUnitAt(i), set)) return false;
+  /// Where the text from [start] to [end] stops being a component of this set
+  /// in its normal form, or [end].
+  int normalEnd(String text, int start, int end) {
+    var at = endIn(text, start, end);
+    while (at < end && _isNormalEscape(text, at, end)) {
+      at = endIn(text, at + 3, end);
+    }
+    return at;
   }
-  return true;
 }
 
 /// [text] in UTF-8, with an escape for each byte that is not in [set].
-String _escaped(String text, int set) =>
-    _isAllowed(text, set) ? text : _escapedBytes(utf8.encode(text), set, false);
+String _escaped(String text, _UriSet set) =>
+    set.endIn(text, 0, text.length) == text.length
+    ? text
+    : _escapedBytes(utf8.encode(text), set, false);
 
-String _escapedBytes(List<int> bytes, int set, bool plusForSpace) {
+String _escapedBytes(List<int> bytes, _UriSet set, bool plusForSpace) {
   final result = StringBuffer();
   for (final byte in bytes) {
-    if (_UriClass.has(byte, set)) {
+    if (set.has(byte)) {
       result.writeCharCode(byte);
     } else if (plusForSpace && byte == 0x20) {
       result.writeCharCode(0x2b);
@@ -122,24 +156,15 @@ String _unescaped(String text, Encoding encoding, bool spaceForPlus) {
 }
 
 /// [text] with escapes only where a component of [set] needs them.
-String _component(String text, int set) =>
+String _component(String text, _UriSet set) =>
     _normalComponent(text, 0, text.length, set) ?? text;
 
 /// The normal form of the text from [start] to [end], or null if it is this
 /// text. Escapes have upper case digits and stand for no unreserved character.
 /// A `%` that begins no escape is escaped, and a backslash in a path is a
 /// slash.
-String? _normalComponent(String text, int start, int end, int set) {
-  var at = start;
-  while (at < end) {
-    if (_UriClass.has(text.codeUnitAt(at), set)) {
-      at++;
-    } else if (_isNormalEscape(text, at, end)) {
-      at += 3;
-    } else {
-      break;
-    }
-  }
+String? _normalComponent(String text, int start, int end, _UriSet set) {
+  var at = set.normalEnd(text, start, end);
   if (at == end) return null;
 
   final result = StringBuffer(text.substring(start, at));
@@ -147,7 +172,7 @@ String? _normalComponent(String text, int start, int end, int set) {
     final unit = text.codeUnitAt(at);
     final escape = _escapeAt(text, at, end);
     if (escape >= 0) {
-      if (_UriClass.has(escape, _UriClass.unreserved)) {
+      if (_UriSet.unreserved.has(escape)) {
         result.writeCharCode(escape);
       } else {
         _writeEscape(result, escape);
@@ -156,9 +181,9 @@ String? _normalComponent(String text, int start, int end, int set) {
       continue;
     }
     final from = at++;
-    if (_UriClass.has(unit, set)) {
+    if (set.has(unit)) {
       result.writeCharCode(unit);
-    } else if (unit == 0x5c && set == _UriClass.path) {
+    } else if (unit == 0x5c && set == _UriSet.path) {
       result.writeCharCode(0x2f);
     } else {
       if (unit & 0xfc00 == 0xd800 &&
@@ -177,7 +202,7 @@ String? _normalComponent(String text, int start, int end, int set) {
 bool _isNormalEscape(String text, int at, int end) {
   final byte = _escapeAt(text, at, end);
   return byte >= 0 &&
-      !_UriClass.has(byte, _UriClass.unreserved) &&
+      !_UriSet.unreserved.has(byte) &&
       text.codeUnitAt(at + 1) == _upperDigit(byte >>> 4) &&
       text.codeUnitAt(at + 2) == _upperDigit(byte & 0xf);
 }

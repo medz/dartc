@@ -85,6 +85,9 @@ String _textBetween(String text, int start, int end) {
   final count = end - start;
   if (count == text.length) return text;
   if (count == 0) return '';
+  if (isNarrow(text)) {
+    return (NarrowText(count)..copyText(0, text, start, count)).finish();
+  }
   if (!_isNarrowBetween(text, start, end)) {
     return (WideText(count)..copyText(0, text, start, count)).finish();
   }

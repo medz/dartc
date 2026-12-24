@@ -46,9 +46,9 @@ final class UriData._(
         throw ArgumentError.value(mimeType, 'mimeType', 'Not a MIME type');
       }
       text
-        ..write(_escaped(mimeType.substring(0, slash), _UriClass.token))
+        ..write(_escaped(mimeType.substring(0, slash), _UriSet.token))
         ..write('/')
-        ..write(_escaped(mimeType.substring(slash + 1), _UriClass.token));
+        ..write(_escaped(mimeType.substring(slash + 1), _UriSet.token));
     }
     parameters.forEach((name, value) {
       if (name.isEmpty) {
@@ -56,9 +56,9 @@ final class UriData._(
       }
       text
         ..write(';')
-        ..write(_escaped(name, _UriClass.token))
+        ..write(_escaped(name, _UriSet.token))
         ..write('=')
-        ..write(_escaped(value, _UriClass.token));
+        ..write(_escaped(value, _UriSet.token));
     });
     if (isBase64) text.write(';base64');
     final comma = text.length;
@@ -67,7 +67,7 @@ final class UriData._(
       ..write(
         isBase64
             ? base64.encode(bytes)
-            : _escapedBytes(bytes, _UriClass.query, false),
+            : _escapedBytes(bytes, _UriSet.query, false),
       );
     return UriData._(text.toString(), comma, isBase64);
   }
@@ -83,8 +83,7 @@ final class UriData._(
   }
 
   static UriData parse(String uri) {
-    if (uri.length < _typeStart ||
-        uri.substring(0, _typeStart).toLowerCase() != 'data:') {
+    if (!_startsIgnoringCase(uri, 'data:')) {
       throw FormatException('Not a data URI', uri, 0);
     }
     final comma = uri.indexOf(',');
@@ -103,10 +102,10 @@ final class UriData._(
         throw FormatException('Not a parameter: ${parts[i]}', uri, comma);
       }
     }
-    final type = _component(uri.substring(_typeStart, comma), _UriClass.query);
+    final type = _component(uri.substring(_typeStart, comma), _UriSet.query);
     final content = isBase64
         ? base64.normalize(uri.substring(comma + 1))
-        : _component(uri.substring(comma + 1), _UriClass.query);
+        : _component(uri.substring(comma + 1), _UriSet.query);
     return UriData._('data:$type,$content', _typeStart + type.length, isBase64);
   }
 
@@ -171,11 +170,15 @@ final class UriData._(
 }
 
 /// Compares two texts apart from the case of ASCII letters.
-bool _equalsIgnoringCase(String a, String b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    final unit = a.codeUnitAt(i);
-    final difference = unit ^ b.codeUnitAt(i);
+bool _equalsIgnoringCase(String a, String b) =>
+    a.length == b.length && _startsIgnoringCase(a, b);
+
+/// Whether [text] begins with [start] apart from the case of ASCII letters.
+bool _startsIgnoringCase(String text, String start) {
+  if (text.length < start.length) return false;
+  for (var i = 0; i < start.length; i++) {
+    final unit = _unitAt(text, i);
+    final difference = unit ^ _unitAt(start, i);
     if (difference == 0) continue;
     final letter = (unit | 0x20) - 0x61;
     if (difference != 0x20 || letter < 0 || letter > 25) return false;

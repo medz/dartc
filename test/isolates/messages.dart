@@ -100,6 +100,22 @@ Future<void> graphs() async {
   check(count == 100000, 'a long chain');
 }
 
+/// A copy of a timer does not run, and leads to no other timer.
+Future<void> timers() async {
+  final port = ReceivePort();
+  final before = Timer(const Duration(hours: 1), port.close);
+  final timer = Timer(const Duration(hours: 1), () {});
+  final after = Timer(const Duration(hours: 1), port.close);
+  final copy = await sent(timer);
+  check(!copy.isActive && timer.isActive, 'a timer stays with its isolate');
+  copy.cancel();
+  check(before.isActive && after.isActive, 'its copy cancels no other');
+  for (final timer in [before, timer, after]) {
+    timer.cancel();
+  }
+  port.close();
+}
+
 Future<void> collections() async {
   final key = Node('key');
   final (map, set, own) = await sent((
@@ -112,6 +128,16 @@ Future<void> collections() async {
   check(set.contains(copy) && set.length == 1, 'a set');
   check(own.contains(copy) && !own.contains(key), 'a set by identity');
   check(map.keys.first == copy, 'the order');
+  final (names, weak) = await sent((
+    Expando<String>()..[key] = 'name',
+    [WeakReference(key), key],
+  ));
+  final other = weak.last as Node;
+  check(names[other] == 'name', 'what is attached to an object');
+  check(
+    identical((weak.first as WeakReference<Node>).target, other),
+    'a weak reference',
+  );
 }
 
 Future<void> bytes() async {
@@ -208,8 +234,12 @@ Future<void> transfers() async {
   }
 
   isSpent(bytes);
-  check('${moved.materialize().asUint8List()}' == '[1, 2, 3, 0]', 'bytes');
+  final buffer = moved.materialize();
   isSpent(moved);
+  // The bytes are those of the buffer now, which can be sent like any other.
+  final view = buffer.asUint8List()..[3] = 4;
+  check('${await sent(view)}' == '[1, 2, 3, 4]', 'bytes');
+  refuses(moved);
 
   // The bytes die with the object that has them, and with a message that
   // nobody receives.
@@ -218,8 +248,10 @@ Future<void> transfers() async {
   for (var i = 0; i < 64; i++) {
     TransferableTypedData.fromList([megabytes]);
     closed.sendPort.send(TransferableTypedData.fromList([megabytes]));
-    await sent(TransferableTypedData.fromList([megabytes]));
+    final given = await sent(TransferableTypedData.fromList([megabytes]));
+    given.materialize();
   }
+  check('$view' == '[1, 2, 3, 4]', 'the bytes of a buffer died before it');
   check(ProcessInfo.maxRss < 1 << 30, 'transferred bytes that nobody has');
 }
 
@@ -238,9 +270,30 @@ Future<void> rawPorts() async {
   RawReceivePort().keepIsolateAlive = false;
 }
 
+/// Sends numbers of three words each, some with what fills much of a chunk.
+void sendMany((SendPort, int) to) {
+  final (port, sender) = to;
+  for (var i = 0; i < 20000; i++) {
+    port.send((sender, i, i % 97 == 0 ? Uint8List(9000) : null));
+  }
+}
+
+/// Several isolates send at once, more than the spare chunks hold.
+Future<void> crowds() async {
+  final port = ReceivePort(), next = List.filled(4, 0);
+  for (var sender = 0; sender < next.length; sender++) {
+    await Isolate.spawn(sendMany, (port.sendPort, sender));
+  }
+  await for (final (int sender, int i, Uint8List? _) in port) {
+    if (next[sender]++ != i) throw StateError('$sender sent $i too early');
+    if (next.every((n) => n == 20000)) port.close();
+  }
+}
+
 Future<void> main() async {
   await scalars();
   await graphs();
+  await timers();
   await collections();
   await bytes();
   await closures();
@@ -248,6 +301,7 @@ Future<void> main() async {
   await isolation();
   await transfers();
   await rawPorts();
+  await crowds();
   refuses(ReceivePort()..close());
   refuses(RawReceivePort()..close());
   refuses(Finalizer<int>((_) {}));

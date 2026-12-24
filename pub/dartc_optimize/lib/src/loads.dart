@@ -2,8 +2,15 @@ part of '../dartc_optimize.dart';
 
 /// A field, an array element, or with neither the class of the owner. A guard
 /// can leave a read of one class in a path of another, whose field in the same
-/// slot is not a reference. Only a reference read is a root.
-typedef _Place = ({ValueId owner, int? field, ValueId? index, bool reference});
+/// slot is not a reference. Only a reference read is a root. In a span the
+/// owner is the address and an element has a width.
+typedef _Place = ({
+  ValueId owner,
+  int? field,
+  ValueId? index,
+  bool reference,
+  ({int bytes, int scale, bool signed})? span,
+});
 
 _Place? _readPlace(MirOp op) => switch (op) {
   ReadField(weak: true) => null,
@@ -12,21 +19,55 @@ _Place? _readPlace(MirOp op) => switch (op) {
     field: field,
     index: null,
     reference: reference,
+    span: null,
   ),
   ReadElement(:final array, :final index, :final reference) => (
     owner: array,
     field: null,
     index: index,
     reference: reference,
+    span: null,
   ),
   ClassTag(:final receiver) => (
     owner: receiver,
     field: null,
     index: null,
     reference: false,
+    span: null,
   ),
+  ReadSpan(
+    :final address,
+    :final index,
+    :final bytes,
+    :final scale,
+    :final signed,
+  ) =>
+    (
+      owner: address,
+      field: null,
+      index: index,
+      reference: false,
+      span: (bytes: bytes, scale: scale, signed: signed),
+    ),
   _ => null,
 };
+
+/// Whether [body] can find what it reads from an earlier read or store: in a
+/// loop, or if it reads or stores a place of the same kind elsewhere.
+bool _readsAgain(MirFunction body) {
+  final found = <_PlaceKind>{}, read = <_PlaceKind>{};
+  var loops = false;
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      final kind = _PlaceKind.used(op);
+      if (kind == null) continue;
+      if (op is! WriteField && op is! WriteElement) read.add(kind);
+      if (!found.add(kind) && read.contains(kind)) return true;
+    }
+    loops |= b.end.edges.any((e) => e.block.index <= b.id.index);
+  }
+  return loops && read.isNotEmpty;
+}
 
 /// What some operations can change. Different values can name one object,
 /// so a store changes the same field of every owner that is not known to be
@@ -36,7 +77,7 @@ final class _Changes(final _Loops _loops) {
 
   /// Fields that change in objects that no value here names.
   final _elsewhere = <int>{};
-  bool _elements = false, _fields = false;
+  bool _elements = false, _fields = false, _spans = false;
 
   void add(MirOp op) {
     switch (op) {
@@ -51,10 +92,13 @@ final class _Changes(final _Loops _loops) {
           }
         }
         _elements |= writes.elements;
+        _spans = true;
       default:
         final Effects(:calls, :writes) = op.effects;
         _fields |= calls;
         _elements |= calls || writes.contains(MemoryKind.elements);
+        _spans |=
+            calls || writes.any((kind) => kind == .bytes || kind == .native);
     }
   }
 
@@ -62,15 +106,19 @@ final class _Changes(final _Loops _loops) {
   Iterable<_PlaceKind> get kinds => [
     ..._written.keys.followedBy(_elsewhere).map(_PlaceKind.new),
     if (_elements) .elements,
+    if (_spans) .spans,
   ];
 
   bool reaches(_PlaceKind kind) => kind == .elements
       ? _elements
+      : kind == .spans
+      ? _spans
       : _fields ||
             _written.containsKey(kind.number) ||
             _elsewhere.contains(kind.number);
 
   bool keeps(_Place place) {
+    if (place.span != null) return !_spans;
     if (place.index != null) return !_elements;
     final owners = _written[place.field];
     return !_fields &&
@@ -84,14 +132,29 @@ final class _Changes(final _Loops _loops) {
 /// header, so what the loop keeps has the same value on each iteration.
 final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   final _changes = <BlockId, _Changes>{};
+  final _reads = <Set<BlockId>, Map<_Place, MirOp>>{};
 
-  /// The block of each value and its place there, parameters before all.
-  late final _places = <ValueId, (BlockId, int)>{
-    for (final b in graph.body.blocks) ...{
-      for (final p in b.parameters) p: (b.id, -1),
-      for (final (i, (v, _)) in b.definitions.indexed) v: (b.id, i),
-    },
-  };
+  late final _places = _placesIn(graph.body);
+
+  /// The places of values that the function gets while it is looked at.
+  final _added = <ValueId, (BlockId, int)>{};
+
+  /// The block of [v] and its place there, parameters before all.
+  (BlockId, int) place(ValueId v) => _places[v] ?? _added[v]!;
+
+  static ValueTable<(BlockId, int)> _placesIn(MirFunction body) {
+    final places = ValueTable<(BlockId, int)>(body.valueLimit);
+    for (final b in body.blocks) {
+      final before = (b.id, -1);
+      for (final p in b.parameters) {
+        places[p] = before;
+      }
+      for (var i = 0; i < b.definitions.length; i++) {
+        places[b.definitions[i].$1] = (b.id, i);
+      }
+    }
+    return places;
+  }
 
   /// The fields that the function reads.
   late final _read = {
@@ -100,14 +163,22 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
         if (op case ReadField(:final field)) field,
   };
 
+  /// The places outside of spans that the blocks of [loop] read, each with
+  /// the last read of it.
+  Map<_Place, MirOp> reads(Set<BlockId> loop) => _reads[loop] ??= {
+    for (final block in loop)
+      for (final (_, op) in graph.blocks[block]!.definitions)
+        if (_readPlace(op) case final place? when place.span == null) place: op,
+  };
+
   /// Whether two values name different objects because one was there before
   /// the other was made.
   bool differ(ValueId a, ValueId b) => _made(a, after: b) || _made(b, after: a);
 
   bool _made(ValueId v, {required ValueId after}) {
     if (graph.ops[v] is! NewInstance) return false;
-    final (block, i) = _places[v]!;
-    final (before, j) = _places[after]!;
+    final (block, i) = place(v);
+    final (before, j) = place(after);
     return block == before ? j < i : dominators.dominates(before, block);
   }
 
@@ -168,9 +239,7 @@ final class _KnownReads(final MirFunction _source) {
         ]);
 
   this {
-    if (_source.blocks.any(
-      (b) => b.definitions.any((d) => _readPlace(d.$2) != null),
-    )) {
+    if (_readsAgain(_source)) {
       _follow(propose: true);
       // Losing one parameter can only lose others.
       while (_retract()) {
@@ -190,6 +259,7 @@ final class _KnownReads(final MirFunction _source) {
       null => null,
     },
     reference: p.reference,
+    span: p.span,
   );
 
   void _follow({required bool propose}) {
@@ -210,11 +280,14 @@ final class _KnownReads(final MirFunction _source) {
   _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
     final known = _Known(_out[sources.firstOrNull?.id]);
-    final others = [for (final b in sources.skip(1)) _out[b.id]];
+    final others = [
+      for (var i = 1; i < sources.length; i++) _out[sources[i].id],
+    ];
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
-    if (propose && sources.isNotEmpty) {
+    // What the only way in does not know, no other one does.
+    if (propose && (changes != null || sources.length > 1)) {
       if (changes != null) {
         for (final place in known.carried(others, changes, _loops._read)) {
           _carry(id, place);
@@ -240,7 +313,7 @@ final class _KnownReads(final MirFunction _source) {
   void _carry(BlockId id, _Place place) {
     final parameter = ValueId(_next++);
     (_parameters[id] ??= {})[place] = parameter;
-    _loops._places[parameter] = (id, -1);
+    _loops._added[parameter] = (id, -1);
   }
 
   /// What a block reads before anything in it changes the place, of owners
@@ -250,9 +323,9 @@ final class _KnownReads(final MirFunction _source) {
     if (!definitions.any((d) => _readPlace(d.$2) != null)) return const {};
     final reads = <_Place, MirOp>{};
     final before = _Changes(_loops);
-    bool earlier(ValueId? v) => v == null || _loops._places[v]!.$1 != id;
+    bool earlier(ValueId? v) => v == null || _loops.place(v).$1 != id;
     for (final (_, op) in definitions) {
-      if (_readPlace(op) case final read?) {
+      if (_readPlace(op) case final read? when read.span == null) {
         final place = _named(read);
         if (earlier(place.owner) &&
             earlier(place.index) &&
@@ -286,11 +359,8 @@ final class _KnownReads(final MirFunction _source) {
     final loop = around.reduce((a, b) => a.length < b.length ? a : b);
     usual.add(_out[_loops.dominators.parent(id)]!);
     return {
-      for (final block in loop)
-        for (final (_, op) in _graph.blocks[block]!.definitions)
-          if (_readPlace(op) case final place?
-              when usual.every((o) => o[place] != null))
-            place: op,
+      for (final MapEntry(key: place, value: op) in _loops.reads(loop).entries)
+        if (usual.every((o) => o[place] != null)) place: op,
     };
   }
 
@@ -313,7 +383,7 @@ final class _KnownReads(final MirFunction _source) {
     if (missing.singleOrNull case final before?) {
       if (before.end is! Jump || _out[before.id] == null) return;
       final v = ValueId(_next++);
-      _loops._places[v] = (before.id, before.definitions.length);
+      _loops._added[v] = (before.id, before.definitions.length);
       (_ahead[before.id] ??= []).add((v, op));
       _out[before.id]!.set(place, v, _time++);
     }
@@ -339,7 +409,13 @@ final class _KnownReads(final MirFunction _source) {
         :final reference,
       ) =>
         (
-          (owner: receiver, field: field, index: null, reference: reference),
+          (
+            owner: receiver,
+            field: field,
+            index: null,
+            reference: reference,
+            span: null,
+          ),
           value,
         ),
       WriteElement(
@@ -349,7 +425,13 @@ final class _KnownReads(final MirFunction _source) {
         :final reference,
       ) =>
         (
-          (owner: array, field: null, index: index, reference: reference),
+          (
+            owner: array,
+            field: null,
+            index: index,
+            reference: reference,
+            span: null,
+          ),
           value,
         ),
       _ => (null, null),

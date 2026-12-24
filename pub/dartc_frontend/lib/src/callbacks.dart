@@ -38,8 +38,9 @@ extension on _Builder {
 
   /// Defines what C enters for a function of the type [native]. With
   /// [hasContext] the last value that [emit] gets is the address of the words
-  /// that belong to the callback. Only a function [forThreads] uses nothing
-  /// that belongs to an isolate.
+  /// that belong to the callback. A function [forThreads] uses nothing that
+  /// belongs to an isolate, and any other one of a library takes its turn among
+  /// the exports.
   Declaration _entry(
     String name,
     FunctionType native, {
@@ -50,17 +51,15 @@ extension on _Builder {
   }) {
     final type = _calledFromC(native);
     final prototype = sources.foreign!.lookup(native, type, callback: true);
-    // C enters the state of a library only by its exports, which take turns.
-    if (prototype == null || sources.entry == null && !forThreads) {
-      throw const _OutsideSlice();
-    }
-    final Declaration id = (
+    if (prototype == null) throw const _OutsideSlice();
+    final Declaration id = Declaration(
       library: 'dartc:callbacks',
       name: '$name ${_typeKey(native)}',
     );
     sources.entries[id] = (
       prototype: hasContext ? prototype.withContext() : prototype,
       isolate: isolate,
+      forThreads: forThreads,
     );
     final kinds = [
       for (final p in type.formalParameters) _fromCKind(p.type),
@@ -99,7 +98,7 @@ extension on _Builder {
     int failure, {
     required bool isCallable,
   }) {
-    _define(StaticCall(claimCallbacks, const []));
+    if (!sources.isLibrary) _define(StaticCall(claimCallbacks, const []));
     final entry = _knownEntry(native, function, failure);
     if (entry == null) {
       if (!isCallable) throw const _OutsideSlice();
@@ -114,7 +113,7 @@ extension on _Builder {
         : ('_functionAt', '_functionFor');
     final target = objects.ownFunction(shared, [native]);
     return _defer(
-      (library: 'dartc:callbacks', name: '$shared ${entry.name}'),
+      Declaration(library: 'dartc:callbacks', name: '$shared ${entry.name}'),
       [function],
       _declared(target.returnType)!,
       (f, given) => f.sources._startsIsolates
@@ -185,7 +184,7 @@ extension on _Builder {
     _Typed Function() function,
     ValueId Function() failure,
   ) {
-    _define(StaticCall(checkCallbackThread, const []));
+    if (!sources.isLibrary) _define(StaticCall(checkCallbackThread, const []));
     final (handler, _) = _guarded(const [], () {
       _normal(() {
         final result = _callFunction(function(), [
@@ -242,9 +241,11 @@ extension on _Builder {
     bool forThreads = false,
   }) {
     final target = (function.kind as _Functions).targets.single;
+    // What serves these belongs to a command.
+    if (sources.isLibrary && !forThreads) throw const _OutsideSlice();
     if (isolate == .fresh) sources.startsIsolates = true;
     if (isolate == .ofThread) sources.servesHandles = true;
-    final (:library, :name) = target.routine.declaration;
+    final Declaration(:library, :name) = target.routine.declaration;
     final entry = _entry(
       '$library $name',
       native,
@@ -258,7 +259,7 @@ extension on _Builder {
             for (final word in words)
               (name: null, value: f._integer(word.word)),
           ],
-          f.library.typeProvider.intType,
+          target.routine.returnType,
         );
         f._end(.of(f._result, result.word));
       },
@@ -287,6 +288,7 @@ extension on _Builder {
     'send',
     native,
     hasContext: true,
+    forThreads: true,
     emit: (f, type, words) {
       // A handle belongs to the thread that made it.
       if (type.returnType is! VoidType ||
@@ -322,7 +324,7 @@ extension on _Builder {
   /// Calls a function with the arguments in a message.
   Declaration _reader(FunctionType native) {
     final type = _calledFromC(native);
-    final Declaration id = (
+    final Declaration id = Declaration(
       library: 'dartc:callbacks',
       name: 'read ${_typeKey(native)}',
     );

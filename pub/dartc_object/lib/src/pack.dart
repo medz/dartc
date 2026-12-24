@@ -64,9 +64,12 @@ final class DataSection._(
     );
   }
 
+  /// Holds [data] and [tables]. The word at each place of a table has the
+  /// distance from the table to a symbol. Other tables lie in what is left
+  /// between them.
   factory _constants(
     Map<String, Uint8List> data,
-    Map<String, List<String>> tables,
+    Map<String, Map<int, String>> tables,
     int alignment,
     String? id,
     Map<String, int> alignments, {
@@ -93,17 +96,22 @@ final class DataSection._(
       start(id);
       out.add(Uint8List(16));
     }
-    tables.forEach((base, functions) {
-      start(base);
-      for (final (i, target) in functions.indexed) {
-        differences.add((
-          offset: out.length + i * 4,
-          base: base,
-          target: target,
-        ));
-      }
-      out.add(Uint8List(functions.length * 4));
-    });
+    out.add(Uint8List(-out.length % 4));
+    final origin = out.length, places = _Places();
+    // What has the fewest gaps left to fit in goes first. A sort may put equals
+    // in any order, so names tell those of one length apart.
+    for (final MapEntry(key: base, value: targets)
+        in tables.entries.toList()..sort((a, b) {
+          final byLength = b.value.length.compareTo(a.value.length);
+          return byLength != 0 ? byLength : a.key.compareTo(b.key);
+        })) {
+      final start = origin + places.take(targets.keys) * 4;
+      offsets[base] = start;
+      targets.forEach((i, target) {
+        differences.add((offset: start + i * 4, base: base, target: target));
+      });
+    }
+    out.add(Uint8List(places.end * 4));
     return DataSection._(
       out.toBytes(),
       offsets,
@@ -136,7 +144,7 @@ final class DataSection._(
     }
     var end = zeroFill.isEmpty ? out.length : max(next, out.length);
     zeroFill.forEach((name, bytes) {
-      final boundary = alignments[name] ?? 1;
+      final boundary = max(8, alignments[name] ?? 1);
       alignment = max(alignment, boundary);
       end = aligned(end, boundary);
       offsets[name] = end;
@@ -151,4 +159,48 @@ final class DataSection._(
       next: next,
     );
   }
+}
+
+/// The places in a row that something takes, a bit for each.
+final class _Places() {
+  var _taken = Uint32List(2);
+
+  /// No place before this one is free, and none is taken from [end] on.
+  var _free = 0, end = 0;
+
+  /// Takes the first places that lie as far from each other as [offsets],
+  /// which grow, and tells where those begin.
+  int take(Iterable<int> offsets) {
+    while (_from(_free) & 1 != 0) {
+      _free++;
+    }
+    var start = max(0, _free - offsets.first), taken = _all;
+    for (; taken == _all; start += 32) {
+      taken = 0;
+      for (final i in offsets) {
+        taken |= _from(start + i);
+        if (taken == _all) break;
+      }
+    }
+    // The first of the places at which all are free.
+    start += (~taken & taken + 1).bitLength - 33;
+    end = max(end, start + offsets.last + 1);
+    if (end >> 5 >= _taken.length) {
+      _taken = Uint32List((end >> 5) * 2)..setAll(0, _taken);
+    }
+    for (final i in offsets) {
+      _taken[start + i >> 5] |= 1 << (start + i & 31);
+    }
+    return start;
+  }
+
+  static const _all = 0xffffffff;
+
+  /// Which of the 32 places from [start] on are taken.
+  int _from(int start) {
+    final i = start >> 5;
+    return (_word(i) | _word(i + 1) << 32) >>> (start & 31) & _all;
+  }
+
+  int _word(int i) => i < _taken.length ? _taken[i] : 0;
 }

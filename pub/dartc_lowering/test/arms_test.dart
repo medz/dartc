@@ -14,26 +14,22 @@ LirFunction _choose(
   List<ValueId> passed = const [],
   List<ValueId> other = const [],
   List<(ValueId, MirOp)> before = const [],
-}) => MirFunction(
-  (library: 'test', name: 'pick'),
-  [
-    BasicBlock(
-      _b(0),
-      [_v(0), _v(1)],
-      before,
-      Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
-    ),
-    BasicBlock(_b(1), [], yes, Jump(Edge(_b(3), passed))),
-    BasicBlock(_b(2), [], no, Jump(Edge(_b(3), other))),
-    BasicBlock(
-      _b(3),
-      [for (final _ in passed) _v(9)],
-      [],
-      Return(_v(passed.isEmpty ? 0 : 9)),
-    ),
-  ],
-  signature: const CallSignature(references: {0}),
-).lower();
+}) => MirFunction(Declaration(library: 'test', name: 'pick'), [
+  BasicBlock(
+    _b(0),
+    [_v(0), _v(1)],
+    before,
+    Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+  ),
+  BasicBlock(_b(1), [], yes, Jump(Edge(_b(3), passed))),
+  BasicBlock(_b(2), [], no, Jump(Edge(_b(3), other))),
+  BasicBlock(
+    _b(3),
+    [for (final _ in passed) _v(9)],
+    [],
+    Return(_v(passed.isEmpty ? 0 : 9)),
+  ),
+], signature: const CallSignature(references: {0})).lower();
 
 Iterable<WordOp> _ops(LirFunction f) =>
     f.blocks.expand((b) => b.definitions).map((d) => d.$2);
@@ -91,21 +87,18 @@ void main() {
   });
 
   test('a call that one arm catches stays there', () {
-    const called = (library: 'test', name: 'called');
+    const called = Declaration(library: 'test', name: 'called');
     BasicBlock<MirOp> arm(int block, int call, Transfer end) =>
         BasicBlock(_b(block), [], [
           (_v(call), StaticCall(called, [_v(0)])),
         ], end);
-    final f = MirFunction(
-      (library: 'test', name: 'guard'),
-      [
-        BasicBlock(_b(0), [_v(0)], [], Branch(_v(0), Edge(_b(1)), Edge(_b(2)))),
-        arm(1, 1, Return(_v(1))),
-        arm(2, 2, Catch(_v(2), Edge(_b(3)), Edge(_b(4)))),
-        BasicBlock(_b(3), [], [], Return(_v(0))),
-        BasicBlock(_b(4), [], [(_v(3), IntLiteral(7))], Return(_v(3))),
-      ],
-    ).lower();
+    final f = MirFunction(Declaration(library: 'test', name: 'guard'), [
+      BasicBlock(_b(0), [_v(0)], [], Branch(_v(0), Edge(_b(1)), Edge(_b(2)))),
+      arm(1, 1, Return(_v(1))),
+      arm(2, 2, Catch(_v(2), Edge(_b(3)), Edge(_b(4)))),
+      BasicBlock(_b(3), [], [], Return(_v(0))),
+      BasicBlock(_b(4), [], [(_v(3), IntLiteral(7))], Return(_v(3))),
+    ]).lower();
     expect(_ops(f).whereType<CallDirect>(), hasLength(2));
   });
 }

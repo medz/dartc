@@ -1,86 +1,60 @@
-/// Builds programs with the `pub/` compiler alone, or as the command does by
-/// default. Until `pub/` builds dartc, it reaches `pub/` through the wiring in
-/// `src/`, which only this file names.
+/// Builds programs with the compiler of this checkout.
 library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
-import 'package:dartc_compiler/driver.dart'
-    show
-        Backend,
-        Program,
-        Sources,
-        SsaExecutableContract,
-        buildExecutable,
-        packagedSdk,
-        packagedSdkFor,
-        runCommand,
-        writeProgram;
-import 'package:dartc_compiler/source.dart' show SourceSnapshot;
+import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
-export 'package:dartc_compiler/driver.dart'
-    show
-        Backend,
-        SsaExecutableContract,
-        SsaObjectContract,
-        buildLibrary,
-        packagedSdk;
+export 'package:dartc_command/dartc_command.dart' show buildLibrary;
 
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
-final _sdk = packagedSdk(target);
+
+/// The libraries of this checkout.
+final libraries = StandardLibraries.read(Directory.current.uri);
 Sources? _fixtures;
 
 /// Share library analysis for the lifetime of a suite of immutable programs.
-Future<void> setUpFixtures() async {
-  _fixtures = await _sourcesAt(Directory.current.resolveSymbolicLinksSync());
+void setUpFixtures() {
+  _fixtures = _sourcesAt(Directory.current.resolveSymbolicLinksSync());
 }
 
-Future<String> _packages() async =>
-    File.fromUri((await Isolate.packageConfig)!).path;
-
-Future<Sources> _sourcesAt(String root) async =>
-    Sources(root, (await _sdk).standard, packages: await _packages());
+Sources _sourcesAt(String root) => Sources(
+  root,
+  libraries,
+  packages: Directory.current.uri
+      .resolve('.dart_tool/package_config.json')
+      .toFilePath(),
+);
 
 /// Builds the program at [path] into a temporary directory.
 ///
-/// Throws [CompileFailure] if the program has an error or `pub/` does not
-/// support it yet.
-Future<String> build(
-  String path, {
-  CompileOptions? options,
-  SsaExecutableContract? contract,
-}) async {
+/// Throws [CompileFailure] if the program has an error or is not supported
+/// yet.
+Future<String> build(String path, {CompileOptions? options}) async {
   final built = await buildExecutable(
     path,
-    await _sdk,
+    libraries,
     options ?? CompileOptions(target: target),
     program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    onlySsa: true,
-    contract: contract,
   );
   return _written(built.bytes);
 }
 
-/// One worker owns a fixed co19 checkout, host SDK and package configuration.
+/// One worker owns a fixed co19 checkout and package configuration.
 final class Co19Compiler() {
   Sources? _sources;
-  SourceSnapshot? _snapshot;
 
-  Future<void> close() async {
-    await _snapshot?.close();
-    _sources = null;
-    _snapshot = null;
-  }
+  void close() => _sources = null;
 
   Future<Program> _read(String file) async {
-    final sources = _sources ??= await _sourcesAt(file);
+    final sources = _sources ??= _sourcesAt(file);
     try {
       return await sources.load(file);
     } catch (error) {
@@ -91,66 +65,43 @@ final class Co19Compiler() {
     }
   }
 
-  Future<({String executable, Backend backend, SourceProblem? fallback})> build(
-    String path, {
-    required bool onlySsa,
-  }) async {
+  Future<String> build(String path) async {
     final file = File(path).resolveSymbolicLinksSync();
     final built = await buildExecutable(
       file,
-      await _sdk,
+      libraries,
       CompileOptions(target: target),
       program: await _read(file),
-      snapshot: onlySsa
-          ? null
-          : _snapshot ??= SourceSnapshot(file, await _sdk, await _packages()),
-      onlySsa: onlySsa,
     );
-    return (
-      executable: _written(built.bytes),
-      backend: built.backend,
-      fallback: built.fallback,
-    );
+    return _written(built.bytes);
   }
 }
 
 /// The path of a temporary executable holding [bytes]. co19 looks for a dot in
 /// the name of its script.
 String _written(Uint8List bytes) {
-  final directory = Directory.systemTemp.createTempSync('dartc-test-');
-  addTearDown(() => directory.deleteSync(recursive: true));
-  final executable = '${directory.path}/program.exe';
+  final executable = _temporaryExecutable();
   writeProgram(bytes, executable);
   return executable;
 }
 
-/// Builds the program at [path] by the ordinary command and with `--only-ssa`.
-/// `pub/` must build it both times, and both give the program returned.
+String _temporaryExecutable() {
+  final directory = Directory.systemTemp.createTempSync('dartc-test-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  return '${directory.path}/program.exe';
+}
+
+/// Builds the program at [path] by the command.
 Future<String> buildByCommand(
   String path, {
   List<String> flags = const [],
 }) async {
-  final directory = Directory.systemTemp.createTempSync('dartc-test-');
-  addTearDown(() => directory.deleteSync(recursive: true));
-  final executable = '${directory.path}/program.exe';
-  final programs = <Uint8List>[];
-  for (final strict in [false, true]) {
-    final result = await command([
-      path,
-      ...flags,
-      if (strict) '--only-ssa',
-      '--report-backend',
-      '-o',
-      executable,
-    ]);
-    expect(result, (
-      code: 0,
-      output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-      errors: '',
-    ));
-    programs.add(File(executable).readAsBytesSync());
-  }
-  expect(programs.last, programs.first);
+  final executable = _temporaryExecutable();
+  expect(await command([path, ...flags, '-o', executable]), (
+    code: 0,
+    output: '',
+    errors: '',
+  ));
   return executable;
 }
 
@@ -164,7 +115,7 @@ Future<void> expectRuns(
   final result = await runTestProgram(executable, environment: environment);
   if (result == null) return;
   expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-  if (output != null) expect(result.stdout, output);
+  if (output != null) expect(result.stdout, output, reason: result.stderr);
 }
 
 /// Linux refuses to run a file that any process holds open for writing
@@ -230,8 +181,8 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   return (exitCode: code, stdout: printed, stderr: err);
 }
 
-/// What [build] gives, or null after skipping the test with the reason
-/// `pub/` cannot build it yet.
+/// What [build] gives, or null after skipping the test with the reason that it
+/// is not supported yet.
 Future<T?> unlessUnsupported<T>(
   Future<T> build, {
   void Function(SourceProblem)? onRefused,
@@ -246,7 +197,7 @@ Future<T?> unlessUnsupported<T>(
   }
 }
 
-/// Whether [problem] says what `pub/` does not support yet.
+/// Whether [problem] says what is not supported yet.
 bool isUnsupported(SourceProblem problem) =>
     problem.message.startsWith(unsupported);
 
@@ -270,20 +221,23 @@ Future<String> buildTrace(String directory) async {
 
 typedef CommandResult = ({int code, String output, String errors});
 
-/// Runs the `dartc` command with [arguments].
-Future<CommandResult> command(
-  List<String> arguments, {
-  void Function(CompileOptions)? checkOptions,
-}) async {
+/// Runs the `dartc` command with [arguments]: the packaged one that `DARTC`
+/// names, or else that of this checkout.
+Future<CommandResult> command(List<String> arguments) async {
+  if (Platform.environment['DARTC'] case final packaged?) {
+    final run = await Process.run(packaged, arguments);
+    return (
+      code: run.exitCode,
+      output: run.stdout as String,
+      errors: run.stderr as String,
+    );
+  }
   final output = StringBuffer(), errors = StringBuffer();
   final code = await runCommand(
     arguments,
+    libraries,
     output: output,
     errors: errors,
-    sdk: (options) {
-      checkOptions?.call(options);
-      return packagedSdkFor(options);
-    },
   );
   return (code: code, output: '$output', errors: '$errors');
 }

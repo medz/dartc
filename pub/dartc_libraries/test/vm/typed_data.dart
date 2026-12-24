@@ -70,7 +70,13 @@ void main() {
   _bytes();
   _builders();
   _lanes();
+  _shuffles();
+  _vectors();
 }
+
+/// A function that no caller knows.
+void Function() _pause = () => _pause = _pauses.removeLast();
+final _pauses = <void Function()>[() {}];
 
 void _lanes() {
   test('32-bit lanes round every result', () {
@@ -94,6 +100,11 @@ void _lanes() {
     expect((a >>> 28).y, 15);
     expect((a << 33).w, 10);
     expect((a >> -1).y, -1);
+    for (var count = 0; count < 32; count++) {
+      expect((a << count).w, (5 << count).toSigned(32));
+      expect((a >>> count).y, (0xffffffff >> count).toSigned(32));
+      expect((a >> count).x, 0x7fffffff >> count);
+    }
     expect(Int32x4.splat(-0x80000000).abs().x, -0x80000000);
     expect((a.signMask, a.anyTrue, a.allTrue), (2, true, false));
     final chosen = Int32x4.bool(
@@ -111,6 +122,96 @@ void _lanes() {
     expect(Float64x2List.fromList([Float64x2(1, 2)]).single.y, 2);
     expect(Int32x4List(3).sublist(1), hasLength(2));
     expect((lanes + lanes)[3].w, 4);
+  });
+}
+
+void _shuffles() {
+  test('a shuffle takes the lanes that each order names', () {
+    final a = Float32x4(0, 1, 2, 3), b = Float32x4(4, 5, 6, 7);
+    List<double> lanes(Float32x4 v) => [v.x, v.y, v.z, v.w];
+    List<int> taken(int order, int second) => [
+      for (var i = 0; i < 4; i++) (order >> 2 * i & 3) + (i < 2 ? 0 : second),
+    ];
+    for (var order = 0; order < 256; order++) {
+      expect(lanes(a.shuffle(order)), taken(order, 0));
+      expect(lanes(a.shuffleMix(b, order)), taken(order, 4));
+    }
+    _shuffled(a).forEach((order, v) => expect(lanes(v), taken(order, 0)));
+    _mixed(a, b).forEach((order, v) => expect(lanes(v), taken(order, 4)));
+  });
+}
+
+/// Orders that the compiler knows.
+Map<int, Float32x4> _shuffled(Float32x4 a) => {
+  Float32x4.xyzw: a.shuffle(Float32x4.xyzw),
+  Float32x4.zwxy: a.shuffle(Float32x4.zwxy),
+  Float32x4.yzwx: a.shuffle(Float32x4.yzwx),
+  Float32x4.yxwz: a.shuffle(Float32x4.yxwz),
+  Float32x4.xxyy: a.shuffle(Float32x4.xxyy),
+  Float32x4.zzww: a.shuffle(Float32x4.zzww),
+  Float32x4.xzxz: a.shuffle(Float32x4.xzxz),
+  Float32x4.ywyw: a.shuffle(Float32x4.ywyw),
+  Float32x4.xxzz: a.shuffle(Float32x4.xxzz),
+  Float32x4.yyww: a.shuffle(Float32x4.yyww),
+  Float32x4.xxxx: a.shuffle(Float32x4.xxxx),
+  Float32x4.wwww: a.shuffle(Float32x4.wwww),
+  Float32x4.wzyx: a.shuffle(Float32x4.wzyx),
+  Float32x4.xyxy: a.shuffle(Float32x4.xyxy),
+  Float32x4.zwzw: a.shuffle(Float32x4.zwzw),
+  Float32x4.zxwy: a.shuffle(Float32x4.zxwy),
+};
+
+Map<int, Float32x4> _mixed(Float32x4 a, Float32x4 b) => {
+  Float32x4.xyzw: a.shuffleMix(b, Float32x4.xyzw),
+  Float32x4.zwxy: a.shuffleMix(b, Float32x4.zwxy),
+  Float32x4.yzwx: a.shuffleMix(b, Float32x4.yzwx),
+  Float32x4.yxwz: a.shuffleMix(b, Float32x4.yxwz),
+  Float32x4.xxyy: a.shuffleMix(b, Float32x4.xxyy),
+  Float32x4.zzww: a.shuffleMix(b, Float32x4.zzww),
+  Float32x4.xzxz: a.shuffleMix(b, Float32x4.xzxz),
+  Float32x4.ywyw: a.shuffleMix(b, Float32x4.ywyw),
+  Float32x4.xxzz: a.shuffleMix(b, Float32x4.xxzz),
+  Float32x4.yyww: a.shuffleMix(b, Float32x4.yyww),
+  Float32x4.xxxx: a.shuffleMix(b, Float32x4.xxxx),
+  Float32x4.wwww: a.shuffleMix(b, Float32x4.wwww),
+  Float32x4.wzyx: a.shuffleMix(b, Float32x4.wzyx),
+  Float32x4.xyxy: a.shuffleMix(b, Float32x4.xyxy),
+  Float32x4.zwzw: a.shuffleMix(b, Float32x4.zwzw),
+  Float32x4.zxwy: a.shuffleMix(b, Float32x4.zxwy),
+};
+
+void _vectors() {
+  test('vectors keep who they are in lists, records and loops', () {
+    final one = Float32x4.splat(1), kept = <Object>[one, (one, 2)];
+    expect(identical(kept.first, one), isTrue);
+    expect(one == Float32x4.splat(1), isFalse);
+    expect((kept.last as (Float32x4, int)).$1.w, 1);
+    var sum = Float64x2.zero(), most = Float32x4.zero(), last = one;
+    for (var i = 0; i < 9; i++) {
+      sum += Float64x2(i / 2, -i / 1);
+      most = most.max(Float32x4(i / 1, -1, (i & 1) / 1, 0));
+      if (i == 7) last = most;
+    }
+    expect((sum.x, sum.y, most.x, most.z, last.x), (18, -36, 8, 1, 7));
+    expect(identical(last, one), isFalse);
+  });
+
+  test('vectors stay as they are while others run', () async {
+    Future<List<double>> all(Float32x4 a, Float32x4 b, int count) async {
+      final sum = a + b, less = a.lessThan(b), wide = Float64x2(b.y, a.w);
+      _pause();
+      final mixed = sum.shuffleMix(b, Float32x4.wzyx), root = sum.sqrt();
+      final chosen = less.select(sum, b), shifted = less << count;
+      final singles = Float32x4.fromFloat64x2(wide), most = sum.max(b);
+      _pause();
+      await null;
+      final last = (mixed - root) * chosen + singles;
+      return [last.x, last.y, last.z, most.z, shifted.x / 1, shifted.w / 1];
+    }
+
+    // The sums are 4, 9, 16 and 25.
+    final result = await all(Float32x4(1, 2, 3, 20), Float32x4(3, 7, 13, 5), 4);
+    expect(result, [23.0 * 4 + 7, 13.0 * 9 + 20, 3.0 * 16, 16.0, -16.0, 0.0]);
   });
 }
 

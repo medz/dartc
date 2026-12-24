@@ -6,7 +6,7 @@ abstract class HttpServer implements Stream<HttpRequest> {
   abstract bool autoCompress;
   abstract Duration? idleTimeout;
   static Future<HttpServer> bind(
-    address,
+    dynamic address,
     int port, {
     int backlog = 0,
     bool v6Only = false,
@@ -23,7 +23,7 @@ abstract class HttpServer implements Stream<HttpRequest> {
   }
 
   static Future<HttpServer> bindSecure(
-    address,
+    dynamic address,
     int port,
     SecurityContext context, {
     int backlog = 0,

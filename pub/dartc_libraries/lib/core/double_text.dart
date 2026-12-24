@@ -18,25 +18,30 @@ const _hiddenBit = 0x10000000000000;
 /// This is Schubfach, by Raffaello Giulietti: the interval that rounds to the
 /// number is wider than one power of ten and no wider than ten of them, so
 /// four candidates suffice.
-(int, int) _shortestDigits(int bits) {
-  final (mantissa, exponent) = _decodeDouble(bits);
-  if (exponent <= 0 && exponent > -53) {
+(int, int) _shortestDigits(double value) {
+  final (mantissa, exponent) = _decodeDouble(doubleBits(value));
+  if (exponent <= 0 && trailingZeros(mantissa) >= -exponent) {
     // An integer below 2^53 has no shorter text than its own digits.
-    final whole = mantissa >>> -exponent;
-    if (whole << -exponent == mantissa) return _withoutZeros(whole, 0);
+    return _withoutZeros(mantissa >>> -exponent, 0);
+  }
+  // No two decimals of at most 15 digits are nearest to the same number, so
+  // thousandths that are nearest to this one have no shorter text.
+  final scaled = value * 1000, thousandths = truncated(scaled);
+  if (scaled < 1e15 && thousandths / 1000 == value) {
+    return _withoutZeros(thousandths, -3);
   }
   // Below a power of two the numbers are twice as dense.
   final narrow = mantissa == _hiddenBit && exponent > -1074;
   final scale = exponent * 1262611 - (narrow ? 524031 : 0) >> 22;
   final shift = exponent + _binaryExponent(-scale) + 1;
   final (high, low) = _powerOfTen(-scale);
-  final value = _roundToOdd(high, low, mantissa << 2 << shift);
+  final fourfold = _roundToOdd(high, low, mantissa << 2 << shift);
   // An odd mantissa does not own the ends of its interval.
   final odd = mantissa & 1;
   final from =
       _roundToOdd(high, low, (mantissa << 2) - (narrow ? 1 : 2) << shift) + odd;
   final to = _roundToOdd(high, low, (mantissa << 2) + 2 << shift) - odd;
-  final digits = value >> 2;
+  final digits = fourfold >> 2;
   if (digits >= 10) {
     final tens = digits ~/ 10, below = tens * 40;
     final hasBelow = from <= below, hasAbove = below + 40 <= to;
@@ -46,11 +51,10 @@ const _hiddenBit = 0x10000000000000;
   }
   final below = digits << 2;
   final hasBelow = from <= below, hasAbove = below + 4 <= to;
-  if (hasBelow != hasAbove) {
-    return _withoutZeros(hasAbove ? digits + 1 : digits, scale);
-  }
   final middle = below + 2;
-  final up = value > middle || value == middle && digits.isOdd;
+  final up = hasBelow != hasAbove
+      ? hasAbove
+      : fourfold > middle || fourfold == middle && digits.isOdd;
   return _withoutZeros(up ? digits + 1 : digits, scale);
 }
 
@@ -66,6 +70,13 @@ int _roundToOdd(int high, int low, int factor) {
 
 /// Moves the zeros at the end of [digits], which is not zero, to [exponent].
 (int, int) _withoutZeros(int digits, int exponent) {
+  if (digits % 10 != 0) return (digits, exponent);
+  // A short text has many zeros, of which this step takes most.
+  final eight = digits ~/ 100000000;
+  if (eight * 100000000 == digits) {
+    digits = eight;
+    exponent += 8;
+  }
   while (true) {
     final rest = digits ~/ 10;
     if (rest * 10 != digits) return (digits, exponent);
@@ -77,8 +88,8 @@ int _roundToOdd(int high, int low, int factor) {
 String _doubleText(double value) {
   final special = _specialText(value);
   if (special != null) return special;
-  if (value == 0) return value.isNegative ? '-0.0' : '0.0';
-  final (digits, exponent) = _shortestDigits(doubleBits(value));
+  if (value == 0) return doubleBits(value) < 0 ? '-0.0' : '0.0';
+  final (digits, exponent) = _shortestDigits(value.abs());
   final length = _decimalLength(-digits);
   final leading = exponent + length - 1;
   return leading < -6 || leading > 20

@@ -1,6 +1,6 @@
 part of '../mir.dart';
 
-/// Computes a raw word from raw words and nothing else.
+/// Computes a raw word, or lanes, from such values and nothing else.
 sealed class ScalarOp() extends MirOp {
   @override
   ScalarOp _reading(ValueId Function(ValueId) use) => switch (this) {
@@ -11,6 +11,7 @@ sealed class ScalarOp() extends MirOp {
     DoubleToSingle o => DoubleToSingle(use(o.value)),
     SingleToDouble o => SingleToDouble(use(o.value)),
     BitCount o => BitCount(o.of, use(o.value)),
+    SwapBytes o => SwapBytes(o.bytes, use(o.value)),
     DoubleSqrt o => DoubleSqrt(use(o.value)),
     DoubleProduct o => DoubleProduct(
       o.mode,
@@ -45,6 +46,20 @@ sealed class ScalarOp() extends MirOp {
     DoubleLess o => DoubleLess(use(o.left), use(o.right), orEqual: o.orEqual),
     DoubleEquals o => DoubleEquals(use(o.left), use(o.right)),
     IntDoubleEquals o => IntDoubleEquals(use(o.left), use(o.right)),
+    JoinedHalves o => JoinedHalves(use(o.left), use(o.right)),
+    LanesArithmetic o => LanesArithmetic(
+      o.operation,
+      o.width,
+      use(o.left),
+      use(o.right),
+    ),
+    HalfOf o => HalfOf(use(o.lanes), o.index),
+    LanesRoot o => LanesRoot(o.width, use(o.lanes)),
+    DoublesOf o => DoublesOf(use(o.singles), upper: o.upper),
+    SinglesOf o => SinglesOf(use(o.doubles)),
+    ShiftedLanes o => ShiftedLanes(o.shift, use(o.lanes), use(o.count)),
+    ChosenLanes o => ChosenLanes(use(o.mask), use(o.yes), use(o.no)),
+    ShuffledLanes o => ShuffledLanes(use(o.left), use(o.right), use(o.order)),
   };
 
   @override
@@ -52,9 +67,15 @@ sealed class ScalarOp() extends MirOp {
     IntLiteral(:final value) => (IntLiteral, value),
     DoubleRound(:final direction) => (DoubleRound, direction),
     BitCount(:final of) => (BitCount, of),
+    SwapBytes(:final bytes) => (SwapBytes, bytes),
     DoubleProduct(:final mode) => (DoubleProduct, mode),
     DoubleArithmetic(:final operation) => (DoubleArithmetic, operation),
     DoubleLess(:final orEqual) => (DoubleLess, orEqual),
+    LanesArithmetic(:final operation, :final width) => (operation, width),
+    HalfOf(:final index) => (HalfOf, index),
+    LanesRoot(:final width) => (LanesRoot, width),
+    DoublesOf(:final upper) => (DoublesOf, upper),
+    ShiftedLanes(:final shift) => (ShiftedLanes, shift),
     IntShiftRight(:final signed) => (IntShiftRight, signed),
     NullLiteral() ||
     Uncaught() ||
@@ -64,6 +85,9 @@ sealed class ScalarOp() extends MirOp {
     SingleToDouble() ||
     DoubleSqrt() ||
     IsNull() ||
+    SinglesOf() ||
+    ChosenLanes() ||
+    ShuffledLanes() ||
     BinaryWord() => runtimeType,
   };
 
@@ -104,6 +128,9 @@ enum CountedBits() {
 /// A count of bits in the word, where all 64 can be zeros.
 final class BitCount(final CountedBits of, final ValueId value)
     extends ScalarOp;
+
+/// The low [bytes] of the word in the other order, below zero bits.
+final class SwapBytes(final int bytes, final ValueId value) extends ScalarOp;
 
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends ScalarOp;
@@ -151,7 +178,7 @@ final class DoubleEquals(super.left, super.right) extends BinaryWord;
 
 final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
-/// Euclidean remainder. The divisor is an unsigned word other than zero.
+/// Euclidean remainder. The divisor is the magnitude of an int other than zero.
 final class IntModulo(super.left, super.right) extends BinaryWord;
 
 /// The signed left word divided by the right one, which is an unsigned word

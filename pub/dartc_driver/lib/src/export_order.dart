@@ -1,6 +1,6 @@
 part of '../dartc_driver.dart';
 
-const _waitToPublish = (library: 'dartc', name: 'waitToPublish');
+const _waitToPublish = Declaration(library: 'dartc', name: 'waitToPublish');
 
 /// A total call tree doing only integer arithmetic and record projections
 /// has a single visible effect, returning the C result. It can compute the
@@ -66,7 +66,7 @@ LirFunction _publishResult(LirFunction f) {
     BasicBlock(
       check,
       [word],
-      [(gate, DataAddress(exportMutex)), (busy, LoadAcquire32(gate))],
+      [(gate, DataAddress(_exportMutex)), (busy, LoadAcquire32(gate))],
       Branch(busy, Edge(wait), Edge(done)),
     ),
     BasicBlock(done, [], [], Return(word)),
@@ -88,7 +88,7 @@ LirFunction _publishResult(LirFunction f) {
 /// release wakes the next one.
 Fragment _waitForOrder(Target target, {required bool wordLock}) {
   final f = WordBuilder(_waitToPublish), b = f.block(1);
-  final mutex = b.add(DataAddress(exportMutex));
+  final mutex = b.add(DataAddress(_exportMutex));
   b.add(CallDirect(wordLock ? linuxContend : exportLock, [mutex]));
   b.add(CallDirect(wordLock ? linuxWakeContender : exportUnlock, [mutex]));
   b.end = Return(b.parameters.single);

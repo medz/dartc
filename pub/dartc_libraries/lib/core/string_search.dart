@@ -7,36 +7,71 @@ const _ones16 = 0x0001000100010001;
 int _unitAt(String text, int index) =>
     isNarrow(text) ? narrowUnitAt(text, index) : wideUnitAt(text, index);
 
-/// The number of units that are equal in [a] from [i] and [b] from [j], up to
-/// [count].
-int _commonLength(String a, int i, String b, int j, int count) {
+/// The number of units that [a] and [b] begin with alike, up to [count], which
+/// neither is shorter than.
+int _commonLength(String a, String b, int count) {
   final narrow = isNarrow(a);
   if (narrow != isNarrow(b)) {
     var at = 0;
-    while (at < count && _unitAt(a, i + at) == _unitAt(b, j + at)) {
+    while (at < count && _unitAt(a, at) == _unitAt(b, at)) {
       at++;
     }
     return at;
   }
-  final shift = narrow ? 0 : 1;
-  final bytes = count << shift, from = i << shift, to = j << shift;
-  var at = 0;
-  for (; at + 8 <= bytes; at += 8) {
-    final difference = textWordAt(a, from + at) ^ textWordAt(b, to + at);
+  final shift = narrow ? 0 : 1, bytes = count << shift;
+  for (var at = 0; at < bytes; at += 8) {
+    final difference = textWordAt(a, at) ^ textWordAt(b, at);
     if (difference != 0) {
-      return at + (trailingZeros(difference) >> 3) >> shift;
+      final same = at + (trailingZeros(difference) >> 3) >> shift;
+      return same < count ? same : count;
     }
   }
-  for (at >>= shift; at < count; at++) {
-    if (_unitAt(a, i + at) != _unitAt(b, j + at)) break;
-  }
-  return at;
+  return count;
 }
 
+/// Whether [text] has the units of [part] from [at] on.
 bool _hasTextAt(String text, int at, String part) {
+  if (classTag(text) != classTag(part)) {
+    return !isNarrow(text) && _hasNarrowAt(text, at, part);
+  }
+  final from = isNarrow(text) ? at : 2 * at, bytes = textBytes(part);
+  if (from + bytes > textBytes(text)) return false;
+  final last = bytes - 8;
+  if (last < 0) return bytes == 0 || _hasWordAt(text, from, part, 8 * bytes);
+  for (var at = 0; at < last - 8; at += 16) {
+    if (!_hasWordsAt(text, from, part, at, at + 8)) return false;
+  }
+  // They have some bytes again that the words before them have.
+  return _hasWordsAt(text, from, part, last < 8 ? 0 : last - 8, last);
+}
+
+/// Whether the words of [part] at [first] and [second] are those of [text] as
+/// far from [from].
+bool _hasWordsAt(String text, int from, String part, int first, int second) =>
+    textWordAt(text, from + first) ^ textWordAt(part, first) |
+        textWordAt(text, from + second) ^ textWordAt(part, second) ==
+    0;
+
+/// Whether [text] has the [bits] of [part], more than none and less than 64,
+/// from the byte at [from] on. It reads only words that begin in [text].
+bool _hasWordAt(String text, int from, String part, int bits) {
+  final before = 8 * from & 63, start = from & -8;
+  var word = textWordAt(text, start) >>> before;
+  if (before + bits > 64) {
+    word |= textWordAt(text, start + 8) << 1 << (~before & 63);
+  }
+  return (word ^ textWordAt(part, 0)) << (-bits & 63) == 0;
+}
+
+/// As [_hasTextAt], where only [text] takes two bytes for each unit. The other
+/// way round no unit above 0xff is in [text].
+bool _hasNarrowAt(String text, int at, String part) {
   final count = part.length;
-  return at + count <= text.length &&
-      _commonLength(text, at, part, 0, count) == count;
+  if (at + count > text.length) return false;
+  for (var i = 0; i < count; i++) {
+    if (wideUnitAt(text, at + i) != narrowUnitAt(part, i)) return false;
+  }
+  return true;
 }
 
 bool _textEquals(String a, String b) {
@@ -52,7 +87,7 @@ bool _textEquals(String a, String b) {
 
 int _compareText(String a, String b) {
   final m = a.length, n = b.length, count = m < n ? m : n;
-  final at = _commonLength(a, 0, b, 0, count);
+  final at = _commonLength(a, b, count);
   return at == count ? m - n : _unitAt(a, at) - _unitAt(b, at);
 }
 
@@ -68,16 +103,11 @@ int _textHash(String text) {
 }
 
 int _findHash(String text) {
-  final shift = isNarrow(text) ? 0 : 1, bytes = textBytes(text);
-  var hash = bytes, at = 0;
-  for (; at + 8 <= bytes; at += 8) {
+  final bytes = textBytes(text);
+  var hash = bytes;
+  for (var at = 0; at < bytes; at += 8) {
     hash = _mixed(hash, textWordAt(text, at));
   }
-  var rest = 0;
-  for (at >>= shift; at < text.length; at++) {
-    rest = rest << (8 << shift) | _unitAt(text, at);
-  }
-  hash = _mixed(hash, rest);
   hash = hash & 0x3fffffff | 0x40000000;
   keepHash(text, hash);
   return hash;
@@ -94,10 +124,11 @@ int _indexOfText(String text, String part, int start) {
   final count = part.length, last = text.length - count;
   if (count == 0) return start;
   final first = _unitAt(part, 0);
+  if (count == 1) return _indexOfUnit(text, first, start, text.length);
   for (var at = start; at <= last; at++) {
     at = _indexOfUnit(text, first, at, last + 1);
     if (at < 0) return -1;
-    if (_commonLength(text, at + 1, part, 1, count - 1) == count - 1) return at;
+    if (_hasTextAt(text, at, part)) return at;
   }
   return -1;
 }

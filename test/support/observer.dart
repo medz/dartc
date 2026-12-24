@@ -3,29 +3,27 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'c.dart';
 import 'compile.dart';
 
 /// Runs programs and sees the threads that they start.
 final class Observer._(
-  /// The library that tells of each thread that is joined.
-  final String _probe,
+  /// The library that tells of each thread that is joined, on macOS.
+  final String? _probe,
 
-  /// On Linux, the program that traces another.
+  /// On Linux and Windows, the program that traces another.
   final String? _trace,
 ) {
   static Future<Observer> start(String directory) async {
-    final probe = '$directory/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-      'test/parallel/observe.c',
-      if (Platform.isLinux) ...['-ldl', '-pthread'],
-      '-o',
-      probe,
-    ]);
-    expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    return ._(probe, Platform.isLinux ? await buildTrace(directory) : null);
+    if (Platform.isLinux) return ._(null, await buildTrace(directory));
+    if (Platform.isWindows) {
+      final trace = '$directory/trace.exe';
+      await compileC(['test/parallel/windows.c', '-o', trace]);
+      return ._(null, trace);
+    }
+    final probe = '$directory/observe.dylib';
+    await compileC(['-dynamiclib', 'test/parallel/observe.c', '-o', probe]);
+    return ._(probe, null);
   }
 
   /// Expects that [program] prints [output] and shares its work with a helper,
@@ -42,17 +40,14 @@ final class Observer._(
     int? failsAt,
     Object? load,
     bool lag = false,
-    bool foreign = false,
+    Map<String, String> environment = const {},
   }) async {
     final result = await runTestProgram(
       _trace ?? program,
       arguments: [if (_trace != null) program, ...args],
       environment: {
-        if (Platform.isMacOS)
-          'DYLD_INSERT_LIBRARIES': _probe
-        // Only the explicit process lookup needs the fixture's C symbols.
-        else if (foreign)
-          'TEST_LIBRARY': _probe,
+        ...environment,
+        'DYLD_INSERT_LIBRARIES': ?_probe,
         'TEST_CPUS': '$cpus',
         'TEST_ONLINE': ?online,
         if (load != null) 'TEST_LOAD': '$load',

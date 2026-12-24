@@ -18,20 +18,27 @@ extension on _Builder {
   /// to themselves.
   _Typed _runtimeType(_Typed value, {bool isShown = true}) {
     final kind = value.kind, how = isShown ? 'runtimeType' : 'type';
-    if (_coreType(kind) case final core?) return _typeValue(core);
-    if (kind == _Value.nullValue) {
-      return _typeValue(library.typeProvider.nullType);
-    }
+    if (_onlyType(kind) case final type?) return _typeValue(type);
     return switch (kind) {
+      _Record(nullable: true) ||
+      _Value.optionalString ||
+      _Value.optionalBoolean => _choose(
+        _isNull(value)!,
+        () => _typeValue(library.typeProvider.nullType),
+        () => _runtimeType(
+          _present(value, library.typeProvider.objectType),
+          isShown: isShown,
+        ),
+      ),
       _Functions(nullable: false, isOpen: true) => _defer(
-        (library: 'dartc:functions', name: '${kind.key}.$how'),
+        Declaration(library: 'dartc:functions', name: '${kind.key}.$how'),
         [value],
         sources._typeKind,
         (f, words) =>
             f._runtimeType(words.single.as(_Functions(f._targetsOf(kind)))),
       ),
       _Instances(types: [_, ...], nullable: false) => _defer(
-        (library: 'dartc:members', name: '${kind.key}.$how'),
+        Declaration(library: 'dartc:members', name: '${kind.key}.$how'),
         [value],
         sources._typeKind,
         (f, words) => f._runtimeType(
@@ -41,16 +48,9 @@ extension on _Builder {
       ),
       _Functions(targets: [], nullable: false) ||
       _Instances(classes: [], types: [], nullable: false) => _unreachable(),
-      _Functions(nullable: false, :final targets) => _selectByTag(
-        [for (final t in targets) (t.tag, t)],
-        () => _define(ClassTag(value.word)),
-        (t, _, _) {
-          final own = _typeOfTarget(t);
-          return _isOpen(own)
-              ? _viewing(t, value.word, () => _typeOfWord(_typeWord(own)))
-              : _typeValue(own, t.element);
-        },
-      ),
+      _Functions(nullable: false, :final targets) => _typeOfOne(value.word, {
+        for (final t in targets) t: _typeOfTarget(t),
+      }),
       _Instances(:final classes, types: [], nullable: false) => _typeOfOne(
         value.word,
         {
@@ -58,13 +58,9 @@ extension on _Builder {
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
       ),
-      final _Record record when !record.nullable => _recordType(
-        value,
-        record,
-        isShown: isShown,
-      ),
+      final _Record record => _recordType(value, record, isShown: isShown),
       _ => _defer(
-        (library: 'dartc:members', name: 'any.$how'),
+        Declaration(library: 'dartc:members', name: 'any.$how'),
         [_toGeneral(value)],
         sources._typeKind,
         (f, words) {
@@ -78,51 +74,93 @@ extension on _Builder {
     };
   }
 
-  /// The type of [object], which each class that it can have tells.
-  _Typed _typeOfOne(ValueId object, Map<_Class, DartType> types) {
+  /// The type of [object], which each class or function that it can be of
+  /// tells.
+  _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
     final tag = _define(ClassTag(object));
-    final closed = {
-      for (final MapEntry(key: c, value: type) in types.entries)
-        if (!_isOpen(type)) c.tag: type,
-    };
-    final first = closed.keys.firstOrNull ?? 0;
-    final last = closed.keys.lastOrNull ?? 0;
-    // A comparison with a jump and the address of a type take three words.
-    final hasTable = closed.length > _few && last - first < 3 * closed.length;
-    _Typed select() => _selectByTag(
-      [
+    ExecutableElement? functionOf(_Reified c) =>
+        c is _Target ? c.element : null;
+    return _tellByTag(
+      sources._anyType,
+      tag,
+      {
         for (final MapEntry(key: c, value: type) in types.entries)
-          if (_isOpen(type) || !hasTable)
-            (c.tag, (_isOpen(type) ? c : null, type)),
-      ],
-      () => tag,
-      (answer, _, _) {
-        final (c, type) = answer;
-        return c == null
-            ? _typeValue(type)
-            : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
+          c.tag: _isOpen(type)
+              ? null
+              : sources._typeObject(type, library, function: functionOf(c)),
       },
+      (tabled) => _selectByTag(
+        [
+          for (final MapEntry(key: c, value: type) in types.entries)
+            if (!tabled.contains(c.tag))
+              (c.tag, (_isOpen(type) ? c : null, type, functionOf(c))),
+        ],
+        () => tag,
+        (answer, _, _) {
+          final (c, type, function) = answer;
+          return c == null
+              ? _typeValue(type, function)
+              : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
+        },
+      ),
     );
-    if (!hasTable) return select();
-    final slots = _slotsOf(sources._anyType);
-    final table = sources._constantSlots(slots, [
-      for (var t = first; t <= last; t++)
-        closed[t] == null ? _bits(0) : sources._typeObject(closed[t]!, library),
+  }
+
+  /// The object of [type] that [words] has for [tag], one of its keys, which
+  /// ascend. That can be the index of an enum value too. Tables hold most of them. [select] tells the others, which are
+  /// null or alone.
+  _Typed _tellByTag(
+    DartType type,
+    ValueId tag,
+    Map<int, _Word?> words,
+    _Typed Function(Set<int> tabled) select,
+  ) {
+    final runs = _denseRuns([
+      for (final MapEntry(key: tag, value: word) in words.entries)
+        if (word != null) tag,
     ]);
-    _Typed read(ValueId index) => _typeOfWord(
-      _readSlot(
-        slots,
-        _define(ConstantReference(table.reference!)),
-        index,
-      ).word,
+    if (runs.isEmpty) return select(const {});
+    final slots = _slotsOf(type);
+    _Typed read(List<int> run) {
+      final [first, ..., last] = run;
+      final table = sources._constantSlots(slots, [
+        for (var t = first; t <= last; t++) words[t] ?? _bits(0),
+      ]);
+      final base = _define(ConstantReference(table.reference!));
+      return _readSlot(slots, base, _define(IntSubtract(tag, _literal(first))));
+    }
+
+    final kind = sources._declared(type)!,
+        tabled = {for (final r in runs) ...r};
+    if (tabled.length == words.length && runs.length == 1) {
+      return .of(kind, read(runs.single).word);
+    }
+    final known = runs.fold(
+      _null,
+      (rest, run) => _choose(
+        _isWithin(tag, [(run.first, run.last)]),
+        () => read(run),
+        () => rest,
+      ),
     );
-    final at = _define(IntSubtract(tag, _literal(first)));
-    if (closed.length == types.length) return read(at);
-    final isInside = _define(IntBelow(at, _literal(last - first + 1)));
-    return _choose(isInside, () {
-      final known = read(at);
-      return _choose(_define(IsNull(known.word)), select, () => known);
-    }, select);
+    return _choose(
+      _define(IsNull(known.word)),
+      () => select(tabled),
+      () => .of(kind, known.word),
+    );
+  }
+
+  /// The longest parts of [tags], which ascend, that a table serves best. A
+  /// comparison with a jump and the address of a type take three words.
+  List<List<int>> _denseRuns(Iterable<int> tags) {
+    final runs = <List<int>>[];
+    for (final tag in tags) {
+      final run = runs.lastOrNull;
+      run != null && tag - run.first < 3 * (run.length + 1)
+          ? run.add(tag)
+          : runs.add([tag]);
+    }
+    return runs.where((run) => run.length > _few).toList();
   }
 
   /// The type that an instance of [c] shows. A representation of the class is
@@ -139,19 +177,32 @@ extension on _Builder {
     ], sources._argumentsOf(t)),
   );
 
-  /// A record has the types of its fields.
-  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
+  /// The type of every value of [kind], if that alone says it.
+  DartType? _onlyType(_Kind kind) {
+    if (kind is! _Record || kind.nullable) return _coreType(kind);
+    final types = [for (final f in kind.fields) ?_onlyType(f)];
+    if (types.length < kind.fields.length) return null;
+    return recordType(types.sublist(0, kind.positional), {
+      for (final (i, name) in kind.names.indexed)
+        name: types[kind.positional + i],
+    });
+  }
+
+  /// What the types of all records with the shape of [kind] have in common.
+  _Typed _recordForm(_Record kind) {
     final provider = library.typeProvider;
     final shape = recordType(
       List.filled(kind.positional, provider.objectType),
       {for (final name in kind.names) name: provider.objectType},
     );
-    final (:form, arguments: _, bound: _, isNullable: _) = sources._shapedType(
-      shape,
-      const [],
-    );
+    final form = sources._shapedType(shape, const []).form;
+    return _object(form, objects.own('_TypeForm', const []));
+  }
+
+  /// A record has the types of its fields.
+  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
     return _callOwn('_madeType', const [], [
-      _object(form, objects.own('_TypeForm', const [])),
+      _recordForm(kind),
       _filledList('_UnmodifiableList', sources._anyType, [
         for (final (i, _) in kind.fields.indexed)
           _runtimeType(_fieldOf(value, i), isShown: isShown),

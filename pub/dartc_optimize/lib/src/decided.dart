@@ -5,21 +5,93 @@ part of '../dartc_optimize.dart';
 /// block as parameters. The header of a loop stays the only way in.
 MirFunction _passDecided(MirFunction body) {
   for (;;) {
-    final next = _Decided(body).lead();
-    if (identical(next, body)) return body;
+    final straight = _straightToTests(_testsAtJoins(body));
+    final next = _Decided(straight).lead();
+    if (identical(next, straight)) return straight;
     body = next;
   }
+}
+
+/// Moves a test that only an empty join leads to into the join. The end of a
+/// function that was inlined is one, and its caller tests the result.
+MirFunction _testsAtJoins(MirFunction body) {
+  final moved = <BlockId, BasicBlock<MirOp>>{}, gone = <BlockId>{};
+  for (final join in body.blocks.skip(1)) {
+    if (join.definitions.isNotEmpty || join.parameters.isEmpty) continue;
+    final passed = <BlockId>{};
+    var last = join;
+    while (last.definitions.isEmpty) {
+      if (last.end case Jump(:final edge)
+          when edge.arguments.isEmpty &&
+              body.incoming[edge.block]!.length == 1) {
+        passed.add(edge.block);
+        last = body.blockTable[edge.block]!;
+      } else {
+        break;
+      }
+    }
+    if (passed.isEmpty || last.end is! Branch) continue;
+    gone.addAll(passed);
+    moved[join.id] = join.changed(definitions: last.definitions, end: last.end);
+  }
+  if (moved.isEmpty) return body;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!gone.contains(b.id)) moved[b.id] ?? b,
+  ]);
+}
+
+/// Leads the ways into a block that only passes its parameters on to a test
+/// straight to that, where each can tell what it decides. The header of a loop
+/// keeps the block in front of it.
+MirFunction _straightToTests(MirFunction body) {
+  bool isAhead(BasicBlock<MirOp> b) =>
+      body.incoming[b.id]!.every((from) => from.id.index < b.id.index);
+  bool isRead(ValueId v, BlockId own) =>
+      body.readers[v]?.any((reader) => reader != own) ?? false;
+  final passing = <BlockId, BasicBlock<MirOp>>{};
+  for (final b in body.blocks.skip(1).toList().reversed) {
+    if (b.definitions.isNotEmpty || b.parameters.isEmpty) continue;
+    if (b.end case Jump(:final edge)) {
+      final next = body.blockTable[edge.block]!;
+      if ((next.end is Branch || passing.containsKey(next.id)) &&
+          isAhead(b) &&
+          isAhead(next) &&
+          !b.parameters.any((v) => isRead(v, b.id)) &&
+          body.incoming[b.id]!.every((from) => from.end is! Catch)) {
+        passing[b.id] = b;
+      }
+    }
+  }
+  if (passing.isEmpty) return body;
+  Edge straight(Edge edge) {
+    final b = passing[edge.block];
+    if (b == null) return edge;
+    final words = Map.fromIterables(b.parameters, edge.arguments);
+    final next = b.end.edges.single;
+    return straight(Edge(next.block, next.arguments.map((v) => words[v] ?? v)));
+  }
+
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!passing.containsKey(b.id)) b.changed(end: b.end.mapEdges(straight)),
+  ]);
 }
 
 final class _Decided(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   late final _dominators = _body.dominators;
-  late final _readers = _findReaders();
   late final _values = _Slots(_body);
+
+  /// The arms that only a comparison leads to, and whether it holds there.
+  late final _taken = _findTaken();
 
   /// Blocks of this round. What one test changes no other may.
   final _touched = <BlockId>{};
-  final _edges = <Edge, Edge>{};
+
+  /// What ways lead to from now on. Blocks can share an edge, so a way is one
+  /// together with the block that it leaves.
+  final _edges = <(BlockId, Edge), Edge>{};
 
   /// The parameters of a test that its arms get as well.
   final _added = <BlockId, List<ValueId>>{};
@@ -27,23 +99,24 @@ final class _Decided(final MirFunction _body) {
   /// What a test and the block behind both its arms define from now on.
   final _defined = <BlockId, List<(ValueId, MirOp)>>{};
 
-  Map<ValueId, Set<BlockId>> _findReaders() {
-    final readers = <ValueId, Set<BlockId>>{};
+  Map<Object, List<(BlockId, bool)>> _findTaken() {
+    final taken = <Object, List<(BlockId, bool)>>{};
     for (final b in _body.blocks) {
-      for (final v in [
-        for (final (_, op) in b.definitions) ...op.inputs,
-        ...b.end.inputs,
-      ]) {
-        (readers[v] ??= {}).add(b.id);
+      if (b.end case Branch(:final condition, :final yes, :final no)
+          when yes.block != no.block) {
+        for (final (arm, holds) in [(yes.block, true), (no.block, false)]) {
+          if (_graph.incoming[arm]!.length == 1) {
+            (taken[_comparisonOf(_graph, condition)] ??= []).add((arm, holds));
+          }
+        }
       }
     }
-    return readers;
+    return taken;
   }
 
   MirFunction lead() {
     for (final test in _body.blocks.skip(1)) {
-      if (test.end case Branch(:final condition, :final yes, :final no)
-          when test.parameters.isNotEmpty) {
+      if (test.end case Branch(:final condition, :final yes, :final no)) {
         _lead(test, condition, yes, no);
       }
     }
@@ -53,14 +126,14 @@ final class _Decided(final MirFunction _body) {
   void _lead(BasicBlock<MirOp> test, ValueId condition, Edge yes, Edge no) {
     final before = {...?_graph.incoming[test.id]};
     if (before.any((b) => b.id.index >= test.id.index)) return;
-    final decided = <Edge, Edge>{
+    final decided = <(BlockId, Edge), Edge>{
       for (final b in before)
         // Nothing but a caught call may enter its handler.
         if (b.end is! Catch)
           for (final edge in b.end.edges)
             if (edge.block == test.id)
-              if (_holds(test, condition, edge) case final holds?)
-                edge: holds ? yes : no,
+              if (_holds(test, condition, b, edge) case final holds?)
+                (b.id, edge): holds ? yes : no,
     };
     if (decided.isEmpty) return;
     final arms = {yes.block, no.block};
@@ -71,7 +144,7 @@ final class _Decided(final MirFunction _body) {
       ...arms,
       ...sunk.keys,
       for (final b in before)
-        if (b.end.edges.any(decided.containsKey)) b.id,
+        if (b.end.edges.any((e) => decided.containsKey((b.id, e)))) b.id,
     };
     if (changed.any(_touched.contains)) return;
     final own = {for (final (v, _) in kept) v};
@@ -92,14 +165,15 @@ final class _Decided(final MirFunction _body) {
       _added[arm] = given;
       for (final from in _graph.incoming[arm]!) {
         for (final edge in from.end.edges.where((e) => e.block == arm)) {
-          _edges[edge] = Edge(arm, [...edge.arguments, ...given]);
+          _edges[(from.id, edge)] = Edge(arm, [...edge.arguments, ...given]);
         }
       }
     }
     for (final MapEntry(key: way, value: arm) in decided.entries) {
-      final words = Map.fromIterables(test.parameters, way.arguments);
+      final words = Map.fromIterables(test.parameters, way.$2.arguments);
       _edges[way] = Edge(arm.block, [
-        for (final v in (_edges[arm] ?? arm).arguments) words[v] ?? v,
+        for (final v in (_edges[(test.id, arm)] ?? arm).arguments)
+          words[v] ?? v,
       ]);
     }
   }
@@ -130,7 +204,7 @@ final class _Decided(final MirFunction _body) {
     final tested = {...test.end.inputs};
     final readers = {
       for (final v in _Slots.definedBy(test))
-        v: {...?_readers[v]}..remove(test.id),
+        v: {...?_body.readers[v]}..remove(test.id),
     };
     final kept = <(ValueId, MirOp)>[];
     final sunk = <BlockId, List<(ValueId, MirOp)>>{};
@@ -176,8 +250,23 @@ final class _Decided(final MirFunction _body) {
   }
 
   /// Whether the condition of [test] holds on the way through [edge], if
-  /// literals tell.
-  bool? _holds(BasicBlock<MirOp> test, ValueId condition, Edge edge) {
+  /// literals tell or [before] is behind the same comparison.
+  bool? _holds(
+    BasicBlock<MirOp> test,
+    ValueId condition,
+    BasicBlock<MirOp> before,
+    Edge edge,
+  ) {
+    final comparison = _comparisonOf(_graph, condition);
+    if (before.end case Branch(condition: final earlier, :final yes, :final no)
+        when yes.block != no.block &&
+            _comparisonOf(_graph, earlier) == comparison) {
+      return edge == yes;
+    }
+    for (final (arm, holds)
+        in _taken[comparison] ?? const <(BlockId, bool)>[]) {
+      if (_dominators.dominates(arm, before.id)) return holds;
+    }
     final word = _known(_graph, test, condition, {
       for (final (i, p) in test.parameters.indexed)
         p: _literalOf(_graph, edge.arguments[i]),
@@ -185,28 +274,50 @@ final class _Decided(final MirFunction _body) {
     return word == null ? null : word != 0;
   }
 
-  MirFunction _rewritten() => _values.settle([
-    for (final b in _body.blocks)
-      () {
-        final added = _added[b.id] ?? const [];
-        final led = b.changed(
-          parameters: [...b.parameters, ...added],
-          definitions: _defined[b.id],
-          end: b.end.mapEdges((e) => _edges[e] ?? e),
-        );
-        final names = _Names(_values)
-          ..keep(_Slots.definedBy(b))
-          ..rename(added);
-        return names.block(
-          b.id,
-          led.parameters.map(names.use),
-          [led],
-          (use) => mapTransfer(led.end, use),
-          cold: b.cold,
-        );
-      }(),
-  ]);
+  /// Blocks that no test changes and that read nothing of one stay.
+  MirFunction _rewritten() {
+    final changed = {
+      ..._added.keys,
+      ..._defined.keys,
+      for (final (from, _) in _edges.keys) from,
+      for (final v in _values.all) ...?_body.readers[v],
+    };
+    return _values.settle([
+      for (final b in _body.blocks) changed.contains(b.id) ? _renamed(b) : b,
+    ]);
+  }
+
+  BasicBlock<MirOp> _renamed(BasicBlock<MirOp> b) {
+    final added = _added[b.id] ?? const [];
+    final led = b.changed(
+      parameters: [...b.parameters, ...added],
+      definitions: _defined[b.id],
+      end: b.end.mapEdges((e) => _edges[(b.id, e)] ?? e),
+    );
+    final names = _Names(_values)
+      ..keep(_Slots.definedBy(b))
+      ..rename(added);
+    return names.block(
+      b.id,
+      led.parameters.map(names.use),
+      [led],
+      (use) => mapTransfer(led.end, use),
+      cold: b.cold,
+    );
+  }
 }
+
+/// What is the same for each computation of the word [v]. The number of a
+/// literal is no name of a value.
+Object _comparisonOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
+  BinaryWord(:final form, :final left, :final right) => (
+    form,
+    left,
+    _literalOf(graph, right) ?? (right,),
+  ),
+  IsNull(:final value) => (IsNull, value),
+  _ => v,
+};
 
 int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
   IntLiteral(:final value) => value,

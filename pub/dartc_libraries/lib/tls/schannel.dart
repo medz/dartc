@@ -171,7 +171,7 @@ final class _SchannelSession(
   @override
   void receiveEnd() => _isInputOver = true;
 
-  final _output = BytesBuilder();
+  final _output = BytesBuilder(copy: false);
 
   @override
   Uint8List? takeOutput() => _output.isEmpty ? null : _output.takeBytes();

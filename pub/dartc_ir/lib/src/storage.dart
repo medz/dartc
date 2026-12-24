@@ -66,6 +66,14 @@ sealed class ArrayOp() extends MirOp {
       reference: o.reference,
       cleared: o.cleared,
     ),
+    GrowArray o => GrowArray(
+      use(o.array),
+      use(o.length),
+      use(o.used),
+      use(o.releases),
+      classTag: o.classTag,
+      bytes: o.bytes,
+    ),
     ReadElement o => ReadElement(
       use(o.array),
       use(o.index),
@@ -97,6 +105,7 @@ sealed class ArrayOp() extends MirOp {
       reference,
       cleared,
     ),
+    GrowArray(:final classTag, :final bytes) => (GrowArray, classTag, bytes),
     ReadElement(:final reference) => (ReadElement, reference),
     WriteElement(:final reference) => (WriteElement, reference),
     ElementCount(:final bytes) => (ElementCount, bytes),
@@ -109,6 +118,12 @@ sealed class ArrayOp() extends MirOp {
     NewArray(:final classTag, :final reference) => .allocation([
       (tag: classTag, fields: 0, stride: reference ? 8 : 1),
     ]),
+    GrowArray(:final classTag, :final bytes) => Effects(
+      reads: const [.elements],
+      writes: const [.elements],
+      allocates: [(tag: classTag, fields: 0, stride: bytes == null ? 8 : 1)],
+      collects: true,
+    ),
     ReadElement() => const Effects(reads: [.elements]),
     ElementCount() => .none,
     MoveElements() => const Effects(
@@ -129,6 +144,20 @@ final class NewArray(
   final ValueId length, {
   required final bool reference,
   final bool cleared = true,
+}) extends ArrayOp;
+
+/// [array] with [length] elements, or another array that starts with the first
+/// [used] of its elements. References beyond those are null and other elements
+/// are not set. The memory of an [array] that is not the result is given back if
+/// [releases] is true, and nothing reads or writes it after that. Each element
+/// has [bytes] bytes, or is a reference if that is null.
+final class GrowArray(
+  final ValueId array,
+  final ValueId length,
+  final ValueId used,
+  final ValueId releases, {
+  required final int classTag,
+  required final int? bytes,
 }) extends ArrayOp;
 
 final class ReadElement(

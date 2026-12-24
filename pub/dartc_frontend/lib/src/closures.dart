@@ -36,10 +36,10 @@ Element _rootOf(Element e) =>
 final class _Target(
   final _Routine routine,
   final _Kind? bound,
-  final int tag,
+  @override final int tag,
   @override final int size,
-  final InstanceEdges edges,
-  final int borrowed, {
+  @override final InstanceEdges edges,
+  @override final int borrowed, {
 
   /// The type of its objects, whose type arguments can be open.
   required final DartType type,
@@ -88,7 +88,7 @@ final class _Functions(
   late final String key =
       'fn${switch (type) {
         final type? => '<${_typeKey(type)}>',
-        null => targets.map((t) => t.tag).join('|'),
+        null => _tagsKey(targets.map((t) => t.tag)),
       }}${nullable ? '?' : ''}';
 
   @override
@@ -124,6 +124,8 @@ final class _Closures(final LibraryMir sources) {
   final _captures = <_Routine, List<_Capture>>{};
   final _boxes = <String, int>{};
 
+  Iterable<_Target> get targets => _targets.values;
+
   /// The variables that live in a [_Box].
   final boxed = <Element>{};
 
@@ -133,11 +135,10 @@ final class _Closures(final LibraryMir sources) {
   /// The targets of the functions whose type alone is known somewhere.
   final opened = <_Target>{};
 
-  late final _within = _Within(
-    opened,
-    (t, type) => sources._canBe(t.type, type),
-    (t) => t.tag,
-  );
+  late final _within = _Within(opened, (type) {
+    final canBe = sources._instancesOf(type);
+    return (_Target t) => canBe(t.type);
+  }, (t) => t.tag);
 
   /// The functions of [type] that a value can be, once all are known.
   List<_Target> within(DartType type) => sources._ask(() => _within.of(type));
@@ -166,7 +167,7 @@ final class _Closures(final LibraryMir sources) {
     return result;
   }
 
-  /// What the object of the local function [routine] holds, by its element.
+  /// What the object of the local function [of] holds, by its element.
   /// The receiver goes by the class around it.
   List<_Capture> captures(_Routine of) => _captures[of] ??= () {
     final routine = of.canonical;
@@ -205,39 +206,40 @@ final class _Closures(final LibraryMir sources) {
     return _Routine(f, outer.types.sublist(0, count), nth: nth);
   }
 
-  _Target target(_Routine routine, [_Kind? bound]) =>
-      _targets[(routine, bound?.key)] ??= () {
-        final held = bound != null
-            ? [(kind: bound, slot: 0)]
-            : [
-                if (routine.element is LocalFunctionElement)
-                  for (final c in captures(routine))
-                    (kind: c.kind, slot: c.slot),
-              ];
-        final InstanceEdges edges = (
-          strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
-          weak: null,
-        );
-        final borrowed = held.fold(
-          0,
-          (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
-        );
-        return _Target(
-          routine.canonical,
-          bound,
-          sources._traced(edges, borrowed: borrowed),
-          held.fold(0, (n, c) => n + c.kind.lanes.length),
-          edges,
-          borrowed,
-          type: _typeOf(routine.canonical),
-        );
-      }();
+  _Target target(
+    _Routine routine, [
+    _Kind? bound,
+  ]) => _targets[(routine, bound?.key)] ??= () {
+    final held = bound != null
+        ? [(kind: bound, slot: 0)]
+        : [
+            if (routine.element is LocalFunctionElement)
+              for (final c in captures(routine)) (kind: c.kind, slot: c.slot),
+          ];
+    final InstanceEdges edges = (
+      strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
+      weak: null,
+    );
+    final borrowed = held.fold(
+      0,
+      (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
+    );
+    return _Target(
+      routine.canonical,
+      bound,
+      sources._traced(edges, borrowed: borrowed, family: sources._functionTags),
+      held.fold(0, (n, c) => n + c.kind.lanes.length),
+      edges,
+      borrowed,
+      type: _typeOf(routine.canonical),
+    );
+  }();
 
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {
     final e = routine.element;
     if (_isForeign(e) && e.isExternal) return routine.types.last;
-    if (routine.alias case final alias?) {
+    if (routine.alias case final alias? when routine.types.isEmpty) {
       return constructorType(e as ConstructorElement, alias);
     }
     final type = sources._functionTypeOf(e);
@@ -364,7 +366,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
         _inside
           ..clear()
           ..add(closure);
-        init.accept(_InitializerNames(this));
+        init.accept(_InitializerNames(this, init));
         _inside.clear();
         pending.addAll(used.difference(before));
       }
@@ -516,17 +518,26 @@ bool _isUnqualified(Identifier node) => switch (node.parent) {
   _ => true,
 };
 
-/// The names in the initializer of a late variable, which count as uses where
-/// that is read.
-final class _InitializerNames(final _CapturePlan plan)
-    extends _ReachableVisitor {
+/// The names in the [initializer] of a late variable, which count as uses where
+/// that is read, but for those that it declares itself.
+final class _InitializerNames(
+  final _CapturePlan plan,
+  final Expression initializer,
+) extends _ReachableVisitor {
+  void _use(Element e, Element? owner) {
+    final at = e.firstFragment.offset;
+    final isOwn =
+        e is LocalElement && initializer.offset <= at && at < initializer.end;
+    if (!isOwn) plan._use(e, owner);
+  }
+
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     switch (node.element) {
       case final LocalFunctionElement f:
-        plan._use(f, _localOwner(f));
+        _use(f, _localOwner(f));
       case final VariableElement v when v is LocalElement:
-        plan._use(_shared(v), _declarerOf(v));
+        _use(_shared(v), _declarerOf(v));
       case final e? when _isOfThis(e, node):
         plan._useThis();
     }
@@ -537,8 +548,9 @@ final class _InitializerNames(final _CapturePlan plan)
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    for (final e in plan.free[node.declaredFragment?.element] ?? const {}) {
-      plan._use(e, null);
+    for (final e
+        in plan.free[node.declaredFragment?.element] ?? const <Element>{}) {
+      _use(e, null);
     }
   }
 }

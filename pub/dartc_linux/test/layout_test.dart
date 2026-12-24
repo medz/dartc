@@ -25,14 +25,11 @@ void main() {
             }, writable: false),
           },
         );
-        for (final bytes in [
+        final image = String.fromCharCodes(
           linkElfLibrary(code, target, .glibc, name: 'lookup.so'),
-          linkElf(code, target, entry: 'entry').bytes,
-        ]) {
-          final image = String.fromCharCodes(bytes);
-          expect(image.contains('libc.so.6\x00'), libc);
-          expect(image.contains('libm.so.6\x00'), libm);
-        }
+        );
+        expect(image.contains('libc.so.6\x00'), libc);
+        expect(image.contains('libm.so.6\x00'), libm);
       }
     }
   });
@@ -48,7 +45,12 @@ void main() {
           zeroFill: const {'owner': 8},
         );
         final elf = ByteData.sublistView(
-          linkElf(code, target, entry: 'entry').bytes,
+          linkLinuxCommand(
+            code,
+            target,
+            main: 'entry',
+            namesFunctions: false,
+          ).bytes,
         );
         int word(int at) => elf.getUint64(at, .little);
         final count = elf.getUint16(56, .little);

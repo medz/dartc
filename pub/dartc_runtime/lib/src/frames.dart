@@ -1,9 +1,9 @@
 part of '../dartc_runtime.dart';
 
 /// Given a byte offset into the image, return its frame description or zero.
-const lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
+const _lookupFrame = Declaration(library: 'dartc:runtime', name: 'lookupFrame');
 
-/// The [count] words of writable data from the word [first] on, which the
+/// The `count` words of writable data from the word `first` on, which the
 /// collector starts from.
 typedef RootWords = ({String symbol, int first, int count});
 
@@ -72,6 +72,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
     assert(pc >= _previous && pc % unit == 0);
     assert(_uses._registers?.containsAll(registers) ?? true);
+    assert(_uses._slots || slots.isEmpty);
     while (_starts.length <= pc ~/ _slice) {
       _previous = _starts.length * _slice;
       _plan = 0;
@@ -192,16 +193,40 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
 
 /// Only the bytes between consecutive slice starts can match the PC.
 /// Each iteration consumes one byte, including an offset digit or skip.
-LirFunction frameLookup(int unit) {
-  final f = WordBuilder(lookupFrame);
-  final entry = f.block(1), slice = f.block(), probe = f.block(4);
+LirFunction _frameLookup(
+  int unit, {
+  required String anchor,
+  FeatureSpace? features,
+}) {
+  final f = WordBuilder(_lookupFrame);
+  final first = f.block(1), offset = first.parameters.single;
+  if (features == null) {
+    _findFrame(f, first, offset, first.add(DataAddress(heapSafepoints)), unit);
+    return f.finish();
+  }
+  final find = f.block(2),
+      own = f.block(),
+      address = first.add(AddI64(offset, first.add(DataAddress(anchor))));
+  final (inside, module, at) = features.locate(f, first, address, own.edge());
+  inside.end = Jump(find.edge([at, features.table(inside, module, .frames)]));
+  own.end = Jump(find.edge([offset, own.add(DataAddress(heapSafepoints))]));
+  final [pc, table] = find.parameters;
+  _findFrame(f, find, pc, table, unit);
+  return f.finish();
+}
+
+void _findFrame(
+  WordBuilder f,
+  WordBlock entry,
+  ValueId offset,
+  ValueId table,
+  int unit,
+) {
+  final slice = f.block(), probe = f.block(4);
   final read = f.block(), step = f.block(), hit = f.block();
   final digit = f.block(), miss = f.block();
-  final table = entry.add(DataAddress(heapSafepoints));
   final n = entry.add(LoadWord(table, .word32));
-  final pc = entry.add(
-    UnsignedDivideI64(entry.parameters.single, entry.number(unit)),
-  );
+  final pc = entry.add(UnsignedDivideI64(offset, entry.number(unit)));
   final scale = entry.number(FrameTable._slice ~/ unit);
   final bucket = entry.add(UnsignedDivideI64(pc, scale));
   entry.end = Branch(
@@ -239,19 +264,18 @@ LirFunction frameLookup(int unit) {
   final key = unit == 1
       ? delta
       : step.add(UnsignedDivideI64(joined, step.number(span)));
-  final offset = step.add(XorI64(plan, key));
+  final program = step.add(XorI64(plan, key));
   final rest = step.add(SubI64(remaining, gap));
   final skip = step.add(EqualI64(byte, limitGap));
   step.end = Branch(
     step.add(SelectI64(skip, byte, rest)),
-    probe.edge([next, rest, offset, zero]),
+    probe.edge([next, rest, program, zero]),
     hit.edge(),
   );
   final end = hit.advance(table, n, 4);
   final plans = hit.add(AddI64(table, hit.add(LoadWord(end, .word32, 4))));
-  hit.end = Return(hit.add(AddI64(plans, offset)));
+  hit.end = Return(hit.add(AddI64(plans, program)));
   miss.end = Return(miss.number(0));
-  return f.finish();
 }
 
 extension _Frames on _Collector {
@@ -278,7 +302,7 @@ extension _Frames on _Collector {
     final record = walk.parameters.first;
     final text = walk.add(DataAddress(anchor));
     final pc = walk.add(SubI64(walk.add(LoadWord(record, .word, 8)), text));
-    final descriptor = walk.add(CallDirect(lookupFrame, [pc]));
+    final descriptor = walk.add(CallDirect(_lookupFrame, [pc]));
     final caller = walk.add(LoadWord(record, .word));
     next.end = Jump(
       walk.edge([caller, if (link != null) walk.parameters.last]),

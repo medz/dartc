@@ -5,16 +5,22 @@ part of 'async.dart';
 
 /// The body of a function with `async`. First it gets the future of its
 /// result. It runs until it has to wait, gives the future that it waits for
-/// and gets it back once that is done. It gives null after its last part,
+/// and gets it back once that is done. It gives [_nextTurn] to go on in a
+/// microtask, and null after its last part,
 /// which has settled the result unless it threw.
 typedef _Body = Suspended<_Future<Object?>, _Future<Object?>?>;
 
 /// Runs [body] up to its first suspension.
 Future<T> _begin<T>(_Body body) {
   final result = _Future<T>();
-  final waited = _advance(body, result, result);
+  _Future<Object?>? waited;
+  try {
+    waited = body.resume(result);
+  } catch (error, stackTrace) {
+    _threw(result, error, stackTrace);
+  }
   if (waited != null) {
-    waited._listen(_Waiting(result, body));
+    _Waiting(result, body)._waitFor(waited);
   } else if (result._isFailed) {
     // The caller cannot listen before it has the future.
     result._failLater(result._error!);
@@ -22,20 +28,11 @@ Future<T> _begin<T>(_Body body) {
   return result;
 }
 
-_Future<Object?>? _advance(
-  _Body body,
-  _Future<Object?> result,
-  _Future<Object?> passed,
-) {
-  try {
-    return body.resume(passed);
-  } catch (error, stackTrace) {
+/// Settles the [result] of a body that threw.
+void _threw(_Future<Object?> result, Object error, StackTrace stackTrace) =>
     result
       .._error = AsyncError(error, stackTrace)
       .._state = _hasError;
-    return null;
-  }
-}
 
 /// Goes on with a body when a future is done. One is enough for all that a
 /// body waits for, since it waits for one at a time.
@@ -48,11 +45,21 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
   _Future<Object?>? _take(_Future<Object?> source) {
     final outer = Zone._current;
     Zone._current = _zone;
-    final waited = _advance(_body, _result, source);
+    _Future<Object?>? waited;
+    try {
+      waited = _body.resume(source);
+    } catch (error, stackTrace) {
+      _threw(_result, error, stackTrace);
+    }
     Zone._current = outer;
     if (waited == null) return _result;
-    waited._listen(this);
+    _waitFor(waited);
     return null;
+  }
+
+  void _waitFor(_Future<Object?> waited) {
+    if (waited._state != _resting) return waited._listen(this);
+    _follow(waited.._state = _pending);
   }
 }
 
@@ -63,6 +70,10 @@ _Future<T> _awaited<T>(FutureOr<T> value) => value is Future<T>
 
 _Future<T> _awaitedFuture<T>(Future<T> value) =>
     value is _Future<T> ? value : (_Future<T>().._follow(value));
+
+/// What `await` waits for if the operand is no future, where [result] is that of
+/// the body. The operand stays in the body.
+_Future<T> _nextTurn<T>(_Future<T> result) => result.._state = _resting;
 
 /// What `await` gives when [source] is done.
 T _received<T>(_Future<T> source) {
@@ -95,7 +106,7 @@ final class _GeneratedStream<T>(final _StreamBody _body) extends Stream<T> {
   }) {
     if (_wasListened) throw StateError('Stream has already been listened to');
     _wasListened = true;
-    return _Generator<T>(_body, onData, onError, onDone, cancelOnError ?? false)
+    return _Generator<T>(this, onData, onError, onDone, cancelOnError ?? false)
       .._schedule();
   }
 }
@@ -103,7 +114,9 @@ final class _GeneratedStream<T>(final _StreamBody _body) extends Stream<T> {
 /// Runs a body with `async*` for its one listener. Each task goes on with the
 /// body up to its next value, which the listener gets at once.
 final class _Generator<T>(
-  final _StreamBody _body,
+  /// What holds the body, until that has ended. What the body used can be
+  /// large, and its end can lead to all the rest of the program.
+  var _GeneratedStream<T>? _source,
   super.onData,
   super.onError,
   super.onDone,
@@ -113,15 +126,14 @@ final class _Generator<T>(
   /// makes it go on.
   var _isIdle = true;
 
-  /// The value that the body stopped at.
-  _Event<T>? _yielded;
+  /// The value that the body stopped at, if it did at one.
+  T? _yielded;
+  var _hasYielded = false;
 
   /// The stream whose events the body adds as its own, and what tells the body
   /// that there are no more.
   StreamSubscription<T>? _inner;
   _Future<void>? _innerEnd;
-
-  var _isDone = false;
 
   /// What waits after a cancellation for the end of the body.
   _Future<void>? _end;
@@ -129,57 +141,94 @@ final class _Generator<T>(
   late final _GeneratorWait _wait = _GeneratorWait(this);
 
   @override
-  bool get _hasNext => _isIdle || !_waiting.isEmpty;
-
-  @override
-  void _next() => _waiting.isEmpty ? _step(this) : super._next();
+  bool get _hasNext => _isIdle || _hasEvent;
 
   /// A pause holds the body at its next value. So once a resume has let the
   /// body go on, it does, although another pause has come since.
   /// [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19641-L19646)
   @override
   void run() {
-    final isHeld = _pauses > 0 && _waiting.isEmpty;
-    if (!_isOver && !isHeld) return super.run();
+    if (_hasEvent) {
+      rare();
+      return super.run();
+    }
     _isScheduled = false;
-    if (_isIdle) _step(this);
+    if (_isIdle) _goOn(this);
   }
 
-  /// Goes on with the body, which gets [passed].
-  void _step(Object passed) {
-    _isIdle = false;
-    final _Future<Object?>? waited;
+  /// Goes on with the body, which gets [passed]: this in a task of its own, or
+  /// the future that it waited for.
+  void _goOn(Object passed) {
+    final outer = Zone._current;
+    Zone._current = _zone;
+    // The next task goes on at once if nothing comes before it.
+    while (_step(passed) && identical(passed, this) && _isAlone) {}
+    Zone._current = outer;
+    if (_isIdle && _pauses == 0) _schedule();
+  }
+
+  /// Whether a task that this schedules is the next one to run. An event that
+  /// waits and a cancellation have scheduled theirs.
+  bool get _isAlone =>
+      !hasTasks && _pauses == 0 && !_zone._interceptsMicrotasks;
+
+  /// Goes on with the body, which gets [passed]. Returns whether it stands
+  /// after a value.
+  bool _step(Object passed) {
+    _Future<Object?>? waited;
     try {
-      waited = _body.resume(passed);
+      do {
+        _isIdle = false;
+        waited = _source!._body.resume(passed);
+        passed = this;
+        // The body goes on by itself after a cancellation.
+      } while (_isIdle && _isOver);
     } catch (error, stackTrace) {
-      final failure = AsyncError(error, stackTrace);
-      _isDone = true;
-      final end = _end;
-      if (end != null) return end._fail(failure);
-      _addError(failure);
-      return _close();
+      _failed(AsyncError(error, stackTrace));
+      return false;
     }
-    if (waited != null) return waited._listen(_wait);
-    if (!_isIdle) return _finish();
-    // The body goes on by itself after a cancellation.
-    if (_isOver) return _step(this);
-    final event = _yielded;
+    if (waited != null) {
+      waited._listen(_wait);
+      return false;
+    }
+    if (!_isIdle) {
+      _finish();
+      return false;
+    }
+    if (!_hasYielded) return false;
+    final value = _yielded as T;
+    _hasYielded = false;
     _yielded = null;
-    if (event != null) _give(event);
+    // No callback of the listener runs now, and nothing outside of the body
+    // has to know what the listener does.
+    if (_pauses > 0 || _hasEvent) {
+      _put(_Event(.data, value, null));
+    } else if (_reader case final reader?) {
+      if (!reader._accept(value)) _pauses++;
+    } else {
+      _deliverData(value);
+    }
+    return true;
+  }
+
+  /// The body threw.
+  void _failed(AsyncError failure) {
+    _source = null;
+    final end = _end;
+    if (end != null) return end._fail(failure);
+    _addError(failure);
+    _close();
   }
 
   /// The body has ended.
   void _finish() {
-    _isDone = true;
+    _source = null;
     final end = _end;
     end == null ? _close() : end._finish(null);
   }
 
-  void _goOn(_Future<Object?> source) {
-    _step(source);
-    // A cancellation has scheduled the body by itself.
-    if (_hasNext) _schedule();
-  }
+  @override
+  bool get _hasSource => _inner != null;
 
   @override
   void _pauseSource() => _inner?.pause();
@@ -190,7 +239,7 @@ final class _Generator<T>(
   @override
   Future<void>? _cancelSource() {
     // The done event also cancels.
-    if (_isDone) return null;
+    if (_source == null) return null;
     final inner = _inner;
     if (inner != null) {
       _inner = null;
@@ -212,10 +261,7 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
 
   @override
   _Future<Object?>? _take(_Future<Object?> source) {
-    final outer = Zone._current;
-    Zone._current = _zone;
     _generator._goOn(source);
-    Zone._current = outer;
     return null;
   }
 }
@@ -223,7 +269,8 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
 /// Adds [value] to the stream of [generator]. The body must stop then.
 void _yield<T>(_Generator<T> generator, T value) => generator
   .._isIdle = true
-  .._yielded = _Event(.data, value, null);
+  .._hasYielded = true
+  .._yielded = value;
 
 /// Whether the body must stop before it adds a stream. Then it goes on when
 /// the listener is not paused any more or has canceled.
@@ -245,3 +292,31 @@ _Future<void> _yieldAll<T>(_Generator<T> generator, Stream<T> stream) {
   );
   return end;
 }
+
+/// The events of an `await for`. Its body waits for one at a time and alone
+/// sees the future of the next, so one future serves them all.
+final class _LoopEvents<T>(super._stream) extends _StreamIterator<T> {
+  final _future = _Future<bool>.valued(true);
+
+  /// Only the body waits for [_future], and it reads the result only after the
+  /// last event.
+  @override
+  bool _accept(T value) {
+    _value = value;
+    final waiter = _future._listeners;
+    if (waiter == null) {
+      // A stream of the program can give an event before the body waits.
+      _take()?._state = _hasValue;
+      return false;
+    }
+    _next = null;
+    _future._listeners = null;
+    final ended = waiter._take(_future);
+    if (ended != null) _tell(ended);
+    return _next != null || _isOver;
+  }
+}
+
+/// The future that `await for` waits for before each round.
+_Future<bool> _nextRound<T>(_LoopEvents<T> events) =>
+    events._ask(events._future.._state = _pending);

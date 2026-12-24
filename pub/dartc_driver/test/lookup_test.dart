@@ -40,13 +40,13 @@ void main(List<String> args) {
         final path = '${work.path}/lookup-$name.dart';
         final program = await Program.load(path, standard);
         for (final arm in [false, true]) {
-          final plan = ObjectPlan(
+          final plan = ObjectPlan(target: arm ? .linuxArm64 : .linuxX64);
+          await plan.readCommand(
             program.units,
-            target: arm ? .linuxArm64 : .linuxX64,
-            entry: program.library.getTopLevelFunction('main')!,
+            program.library.getTopLevelFunction('main')!,
             standard: program.standard,
           );
-          final emit = await plan.command(
+          final emit = plan.command(
             identifier: 'lookup',
             namesFunctions: false,
           );

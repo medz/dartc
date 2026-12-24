@@ -7,21 +7,33 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
+  late final _own = _substitution(types);
+  late final _shared = _substitution(_ownTypes(parameters, types));
+
+  DartType Function(DartType) _substitution(List<DartType> types) =>
+      substitution(parameters.sublist(0, types.length), types);
+
   /// The run-time type that [type] stands for here. A narrowed type parameter
   /// gives the narrower type.
-  DartType resolve(DartType type) => _resolved(type, types);
+  DartType resolve(DartType type) => _resolved(type, _own);
 
   /// As [resolve] for all types that have the same code as these.
-  DartType resolveShared(DartType type) =>
-      _resolved(type, _ownTypes(parameters, types));
+  DartType resolveShared(DartType type) => _resolved(type, _shared);
 
-  DartType _resolved(DartType type, List<DartType> types) {
-    final own = types.isEmpty
-        ? type
-        : substitute(type, parameters.sublist(0, types.length), types);
-    final result = normalize(own, library.typeSystem);
+  DartType _resolved(DartType type, DartType Function(DartType) own) {
+    // Such a class names no other type and is no other type at run time.
+    if (type
+        case InterfaceType(
+          typeArguments: [],
+          nullabilitySuffix: .none,
+          :final element,
+        )
+        when element is! ExtensionTypeElement) {
+      return type;
+    }
+    final result = normalize(own(type), library.typeSystem);
     if (narrowed(type) case final bound?) {
-      final other = _resolved(bound, types);
+      final other = _resolved(bound, own);
       if (!library.typeSystem.isSubtypeOf(result, other)) return other;
     }
     return result;
@@ -48,7 +60,8 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// the [nth] of them.
 ///
 /// A constructor without types is a generic function of them, or of the type
-/// parameters of the [alias] that named the class in another way.
+/// parameters of the [alias] that named the class in another way. That alias
+/// has a function of its own, so what comes from it equals no other.
 ///
 /// Its code depends on the [shape] of the types alone, and so do its name and
 /// what is equal to it.
@@ -89,22 +102,30 @@ final class _Routine(
       _Routine(element, types, isBody: isBody, alias: alias, nth: nth);
 
   /// The type parameters that nothing stands for yet.
-  List<TypeParameterElement> get ownParameters =>
-      alias?.typeParameters ?? parameters.sublist(types.length);
+  List<TypeParameterElement> get ownParameters => switch (alias) {
+    TypeAliasElement(:final typeParameters) when types.isEmpty =>
+      typeParameters,
+    _ => parameters.sublist(types.length),
+  };
 
   /// This where [arguments] stand for the [ownParameters].
   _Routine instantiate(List<DartType> arguments) => arguments.isEmpty
       ? this
-      : _Routine(element, switch (alias) {
-          TypeAliasElement(:final typeParameters, :final aliasedType) => [
-            for (final t in (aliasedType as InterfaceType).typeArguments)
-              normalize(
-                substitute(t, typeParameters, arguments),
-                library.typeSystem,
-              ),
-          ],
-          null => [...types, ...arguments],
-        }, nth: nth);
+      : _Routine(
+          element,
+          switch (alias) {
+            TypeAliasElement(:final typeParameters, :final aliasedType) => [
+              for (final t in (aliasedType as InterfaceType).typeArguments)
+                normalize(
+                  substitute(t, typeParameters, arguments),
+                  library.typeSystem,
+                ),
+            ],
+            null => [...types, ...arguments],
+          },
+          alias: alias,
+          nth: nth,
+        );
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);
@@ -127,7 +148,6 @@ final class _Routine(
   };
 
   _Routine get body => _Routine(element, types, isBody: true);
-  _Routine get whole => isBody ? _Routine(element, types) : this;
 
   Declaration get declaration {
     final id = declarationOf(element);
@@ -135,7 +155,7 @@ final class _Routine(
     final time = nth == 0 ? '' : '.$nth';
     return arguments.isEmpty && time.isEmpty && !isBody
         ? id
-        : (
+        : Declaration(
             library: id.library,
             name: '${id.name}$arguments$time${isBody ? '.body' : ''}',
           );
@@ -216,7 +236,10 @@ bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
       ) =>
         () {
           final all = {...bound, ...typeParameters};
-          return _isOpen(returnType, all) ||
+          bool isOpenBound(TypeParameterElement p) =>
+              p.bound != null && _isOpen(p.bound!, all);
+          return typeParameters.any(isOpenBound) ||
+              _isOpen(returnType, all) ||
               formalParameters.any((p) => _isOpen(p.type, all));
         }(),
       _ => false,

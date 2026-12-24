@@ -11,15 +11,10 @@ String _scheme(String scheme) {
 
 /// Where the text from [start] on stops being a scheme.
 int _schemeEnd(String text, int start, int end) {
-  for (var at = start; at < end; at++) {
-    final unit = text.codeUnitAt(at);
-    final letter = (unit | 0x20) - 0x61;
-    if (!_UriClass.has(unit, _UriClass.scheme) ||
-        at == start && (letter < 0 || letter > 25)) {
-      return at;
-    }
-  }
-  return end;
+  final last = _UriSet.scheme.endIn(text, start, end);
+  if (last == start) return start;
+  final letter = (_unitAt(text, start) | 0x20) - 0x61;
+  return letter < 0 || letter > 25 ? start : last;
 }
 
 /// Zero for a scheme without a default port.
@@ -33,26 +28,25 @@ int _defaultPort(String scheme) => switch (scheme) {
 /// brackets.
 String _constructedHost(String host) =>
     host.contains(':') && !host.startsWith('[')
-    ? _normalHost('[$host]', 0, host.length + 2)
-    : _normalHost(host, 0, host.length);
+    ? _constructedHost('[$host]')
+    : _normalHost(host, 0, host.length) ?? host;
 
-/// The normal host between [start] and [end], with the brackets of an address.
-String _normalHost(String text, int start, int end) {
+/// The normal form of the host between [start] and [end] with the brackets of
+/// an address, or null if it is this text.
+String? _normalHost(String text, int start, int end) {
   if (start < end && text.codeUnitAt(start) == 0x5b) {
     if (text.codeUnitAt(end - 1) != 0x5d) {
       throw FormatException("No ']' after the address", text, end);
     }
-    return '[${_address(text, start + 1, end - 1)}]';
+    final address = '[${_address(text, start + 1, end - 1)}]';
+    return _hasTextAt(text, start, address) ? null : address;
   }
-  for (var i = start; i < end; i++) {
-    if (':/?#[]@'.contains(text[i])) {
-      throw FormatException('Not a character of a host', text, i);
-    }
+  if (_UriSet.lowerHost.normalEnd(text, start, end) == end) return null;
+  final delimiter = _UriSet.delimiters.startIn(text, start, end);
+  if (delimiter < end) {
+    throw FormatException('Not a character of a host', text, delimiter);
   }
-  final name =
-      _normalComponent(text, start, end, _UriClass.host) ??
-      text.substring(start, end);
-  return _lowerHost(name);
+  return _lowerHost(_component(text.substring(start, end), _UriSet.host));
 }
 
 /// Lower case except for the digits of escapes.
@@ -78,8 +72,7 @@ String _address(String text, int start, int end) {
     }
     final isWhole =
         dot > start + 1 && dot + 1 < end && text.codeUnitAt(dot) == 0x2e;
-    if (!isWhole ||
-        !_isAllowed(text.substring(dot + 1, end), _UriClass.userInfo)) {
+    if (!isWhole || _UriSet.userInfo.endIn(text, dot + 1, end) < end) {
       throw FormatException('Not an address', text, start);
     }
     return text.substring(start, end).toLowerCase();
@@ -92,7 +85,7 @@ String _address(String text, int start, int end) {
   if (!isZoned) return address;
   final from = text.startsWith('%25', zone) ? zone + 3 : zone + 1;
   if (from >= end) throw FormatException('No name of a zone', text, from);
-  final name = _component(text.substring(from, end), _UriClass.unreserved);
+  final name = _component(text.substring(from, end), _UriSet.unreserved);
   return '$address%25$name';
 }
 
@@ -179,20 +172,20 @@ Uint8List _readIPv6(String host, int start, int end) {
 /// The path of either argument, or null without one.
 String? _path(String? path, Iterable<String>? segments) {
   if (segments == null) {
-    return path == null ? null : _component(path, _UriClass.path);
+    return path == null ? null : _component(path, _UriSet.path);
   }
   if (path != null) {
     throw ArgumentError('Both path and pathSegments specified');
   }
   return segments
-      .map((segment) => _escaped(segment, _UriClass.segment))
+      .map((segment) => _escaped(segment, _UriSet.segment))
       .join('/');
 }
 
 /// The query of either argument, or null without one.
 String? _query(String? query, Map<String, dynamic>? parameters) {
   if (parameters == null) {
-    return query == null ? null : _component(query, _UriClass.query);
+    return query == null ? null : _component(query, _UriSet.query);
   }
   if (query != null) {
     throw ArgumentError('Both query and queryParameters specified');
@@ -237,48 +230,66 @@ void _forEachParameter(
   }
 }
 
-/// Whether a segment of the path from [start] to [end] is `.` or `..`.
-bool _hasDotSegment(String text, int start, int end) {
-  var from = start;
-  for (var at = start; at <= end; at++) {
-    if (at < end && text.codeUnitAt(at) != 0x2f) continue;
-    final length = at - from;
-    if ((length == 1 || length == 2) &&
-        text.codeUnitAt(from) == 0x2e &&
-        text.codeUnitAt(at - 1) == 0x2e) {
-      return true;
-    }
-    from = at + 1;
-  }
-  return false;
+/// The dots of the segment that begins at [at] in a path until [end], or zero
+/// if it is neither `.` nor `..`. The path is normal but for those, so [text]
+/// is narrow.
+int _dotsAt(String text, int at, int end) {
+  if (at == end || narrowUnitAt(text, at) != 0x2e) return 0;
+  final next = at + 1 < end && narrowUnitAt(text, at + 1) == 0x2e
+      ? at + 2
+      : at + 1;
+  return next == end || narrowUnitAt(text, next) == 0x2f ? next - at : 0;
 }
+
+/// The first segment from [start] on that is `.` or `..`, or [end].
+int _firstDots(String text, int start, int end) {
+  // Few paths have more than one dot, and each segment has a slash.
+  for (var from = start; ;) {
+    final dot = _indexOfUnit(text, 0x2e, from, end);
+    if (dot < 0) return end;
+    final isFirst = dot == start || narrowUnitAt(text, dot - 1) == 0x2f;
+    if (isFirst && _dotsAt(text, dot, end) > 0) return dot;
+    from = dot + 1;
+  }
+}
+
+/// Whether [path], which is normal but for dots, begins with a slash.
+bool _hasRoot(String path) => path.isNotEmpty && narrowUnitAt(path, 0) == 0x2f;
 
 /// [path] without `.` segments and the `..` that follow another segment. Those
 /// at the start stay if [isRelative], when nothing is known before them.
 String _withoutDots(String path, bool isRelative) {
-  if (!_hasDotSegment(path, 0, path.length)) return path;
-  final isAbsolute = path.startsWith('/');
-  final segments = path.split('/');
-  final result = <String>[];
-  var endsOpen = false;
-  for (var i = isAbsolute ? 1 : 0; i < segments.length; i++) {
-    final segment = segments[i];
-    endsOpen = segment == '.' || segment == '..';
-    if (!endsOpen) {
-      result.add(segment);
-    } else if (segment == '..') {
-      if (result.isNotEmpty && result.last != '..') {
-        result.removeLast();
-      } else if (isRelative && !isAbsolute) {
-        result.add(segment);
-      }
+  final length = path.length, root = _hasRoot(path) ? 1 : 0;
+  var at = _firstDots(path, root, length);
+  if (at == length) return path;
+  // Each segment is written with its slash, which `..` at the end has not yet.
+  final units = NarrowText(length + 1)..copyText(0, path, 0, at);
+  // No `..` takes away what is before [fixed].
+  var to = at, fixed = root;
+  while (at < length) {
+    final dots = _dotsAt(path, at, length);
+    if (dots == 0) {
+      int unit;
+      do {
+        unit = narrowUnitAt(path, at++);
+        units[to++] = unit;
+      } while (unit != 0x2f && at < length);
+      continue;
+    }
+    at += dots + 1;
+    if (dots == 1) continue;
+    if (to > fixed) {
+      do {
+        to--;
+      } while (to > fixed && units[to - 1] != 0x2f);
+    } else if (isRelative) {
+      units[to] = units[to + 1] = 0x2e;
+      units[to + 2] = 0x2f;
+      fixed = to += 3;
     }
   }
-  if (endsOpen) result.add('');
-  if (isAbsolute) return '/${result.join('/')}';
-  // An empty segment at the start would make the path absolute or empty.
-  if (result.first.isEmpty && (isRelative || result.length > 1)) {
-    result.insert(0, '.');
-  }
-  return result.join('/');
+  if (to == 0) return isRelative ? './' : '';
+  final result = (NarrowText(to)..copy(0, units, 0, to)).finish();
+  // An empty segment at the start would make the path absolute.
+  return root == 0 && units[0] == 0x2f ? './$result' : result;
 }

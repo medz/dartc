@@ -117,11 +117,6 @@ abstract base class _SecuritySession(
   /// Decides about the other side by its [trust], which this takes over. Throws
   /// if nobody trusts it.
   void _judge(int trust) {
-    final chain = _trustChain(trust);
-    if (chain != 0) {
-      certificate = _SecurityLibrary._certificatesOf(chain).firstOrNull;
-      cf.release(chain);
-    }
     final host = _request.host;
     final name = host == null ? 0 : cf.makeString(host);
     final policy = _policyCreate(host == null ? 0 : 1, name);
@@ -140,6 +135,12 @@ abstract base class _SecuritySession(
     final error = _written((place) {
       isTrusted = _trustEvaluate(trust, place) != 0;
     });
+    // Asked before, the system would evaluate twice.
+    final chain = _trustChain(trust);
+    if (chain != 0) {
+      certificate = _SecurityLibrary._certificatesOf(chain).firstOrNull;
+      cf.release(chain);
+    }
     cf.release(trust);
     if (isTrusted) return;
     final failure = _distrust(error);

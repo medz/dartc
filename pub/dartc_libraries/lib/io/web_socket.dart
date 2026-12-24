@@ -17,34 +17,29 @@ abstract class WebSocketStatus() {
 }
 
 class const CompressionOptions({
-  this.clientNoContextTakeover = false,
-  this.serverNoContextTakeover = false,
-  this.clientMaxWindowBits,
-  this.serverMaxWindowBits,
-  this.enabled = true,
+  final bool clientNoContextTakeover = false,
+  final bool serverNoContextTakeover = false,
+  final int? clientMaxWindowBits,
+  final int? serverMaxWindowBits,
+  final bool enabled = true,
 }) {
   static const CompressionOptions compressionDefault = CompressionOptions();
   static const CompressionOptions compressionOff = CompressionOptions(
     enabled: false,
   );
-  final bool clientNoContextTakeover;
-  final bool serverNoContextTakeover;
-  final int? clientMaxWindowBits;
-  final int? serverMaxWindowBits;
-  final bool enabled;
 }
 
 abstract class WebSocketTransformer
     implements StreamTransformer<HttpRequest, WebSocket> {
   factory({
-    Function(List<String> protocols)? protocolSelector,
+    dynamic Function(List<String> protocols)? protocolSelector,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     int maxPayloadLength = _mostPayload,
   }) => _WebSocketTransformer(protocolSelector, compression, maxPayloadLength);
 
   static Future<WebSocket> upgrade(
     HttpRequest request, {
-    Function(List<String> protocols)? protocolSelector,
+    dynamic Function(List<String> protocols)? protocolSelector,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     int maxPayloadLength = _mostPayload,
   }) => _WebSocketTransformer(
@@ -103,9 +98,13 @@ abstract class WebSocket() implements Stream<dynamic>, StreamSink<dynamic> {
   String? get protocol;
   int? get closeCode;
   String? get closeReason;
+  @override
   Future close([int? code, String? reason]);
+  @override
   void add(data);
+  @override
   void addError(Object error, [StackTrace? stackTrace]);
+  @override
   Future addStream(Stream stream);
   void addUtf8Text(List<int> bytes);
 

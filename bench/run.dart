@@ -6,7 +6,7 @@ import 'answers.dart';
 import 'format.dart';
 import 'programs.dart';
 
-typedef BenchmarkProgram = ({String name, File entry, List<String> args});
+typedef _Program = ({String name, File entry, List<String> args});
 
 final class _Build(final String compiler, final File executable) {
   final micros = <int>[];
@@ -28,7 +28,7 @@ void main(List<String> args) {
   try {
     print('| Program | Compiler | Size | Peak RSS | Time |');
     print('| --- | --- | ---: | ---: | ---: |');
-    for (final program in benchmarkPrograms(bench, scratch)) {
+    for (final program in _benchmarkPrograms(bench, scratch)) {
       _compare(program, dartc, scratch);
     }
   } finally {
@@ -36,7 +36,7 @@ void main(List<String> args) {
   }
 }
 
-List<BenchmarkProgram> benchmarkPrograms(Uri bench, Directory scratch) {
+List<_Program> _benchmarkPrograms(Uri bench, Directory scratch) {
   Uri rootOf(String name) =>
       Isolate.resolvePackageUriSync(Uri.parse('package:$name/$name.dart'))!
           .resolve('../');
@@ -79,7 +79,7 @@ List<BenchmarkProgram> benchmarkPrograms(Uri bench, Directory scratch) {
   ];
 }
 
-void _compare(BenchmarkProgram program, String dartc, Directory scratch) {
+void _compare(_Program program, String dartc, Directory scratch) {
   File output(String compiler) {
     final file = File.fromUri(
       scratch.uri.resolve('${program.name}/$compiler/app'),
@@ -124,28 +124,11 @@ void _compare(BenchmarkProgram program, String dartc, Directory scratch) {
   }
 }
 
-// Read this process's peak RSS on a separate run so the timer measures the
-// executable directly. Darwin reports bytes and GNU time reports KiB.
+/// The peak memory of a run of its own, so that the timer measures only the
+/// program.
 int _peakRss(String exe, List<String> args) {
-  if (Platform.isMacOS) {
-    final result = _run('/usr/bin/time', ['-l', exe, ...args]);
-    final match = RegExp(
-      r'^\s*(\d+)\s+maximum resident set size\s*$',
-      multiLine: true,
-    ).firstMatch(result.stderr as String)!;
-    return int.parse(match[1]!);
-  }
-  if (Platform.isLinux) {
-    final result = _run('/usr/bin/time', ['-f', 'rss=%M', exe, ...args]);
-    final match = RegExp(
-      r'^rss=(\d+)$',
-      multiLine: true,
-    ).firstMatch(result.stderr as String)!;
-    return int.parse(match[1]!) * 1024;
-  }
-  throw UnsupportedError(
-    'Peak RSS is unavailable on ${Platform.operatingSystem}.',
-  );
+  final [command, ...rest] = measured(exe, args);
+  return peakBytes(_run(command, rest).stderr as String);
 }
 
 ProcessResult _run(String command, List<String> args) {

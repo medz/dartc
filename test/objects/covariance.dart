@@ -21,6 +21,10 @@ class Box<T> {
   void set(T v) {
     value = v;
   }
+
+  void take(Box<T> other) {
+    value = other.value;
+  }
 }
 
 void put(Box<Animal> b, Animal a) {
@@ -47,7 +51,89 @@ void widened(List<num> values, num value) {
   }
 }
 
+// The type arguments below are each the only one of the program that is
+// narrower than what the write goes through, and each gets there in its own way.
+class A {}
+
+class A1 extends A {}
+
+class B {}
+
+class B1 extends B {}
+
+class C {}
+
+class C1 extends C {}
+
+class D {}
+
+class D1 extends D {}
+
+class E {}
+
+class F {}
+
+class Named extends Box<B1> {
+  Named() : super(B1());
+}
+
+abstract class Maker {
+  Object make<T>(T value);
+}
+
+class Boxes implements Maker {
+  Object make<T>(T value) => Box<T>(value);
+}
+
+class Lists implements Maker {
+  Object make<T>(T value) => [value];
+}
+
+Box<T> boxed<T>(T value) => Box(value);
+Box<Object?> optional<T>(T value) => Box<T?>(value);
+
+bool refuses(void Function() write) {
+  try {
+    write();
+    return false;
+  } on TypeError {
+    return true;
+  }
+}
+
+void hidden(List<Maker> makers) {
+  final narrow = boxed(A1());
+  Box<A> a = narrow;
+  Box<B> b = Named();
+  final made = [for (final m in makers) m.make<C1>(C1())];
+  final c = made.first as Box<C>, cs = made.last as List<C>;
+  final Box<D1> Function(D1) tearOff = boxed;
+  Box<D> d = tearOff(D1());
+  Box<E?> e = Box<E>(E());
+  List<F> f = <Never>[];
+  final o = optional(F());
+  Comparable<Object> text = 'a';
+  print([
+    refuses(() => a.set(A())),
+    refuses(() => b.value = B()),
+    refuses(() => c.set(C())),
+    refuses(() => cs.addAll([C()])),
+    refuses(() => d.set(D())),
+    refuses(() => e.set(null)),
+    refuses(() => f.add(F())),
+    refuses(() => o.set(E())),
+    refuses(() => text.compareTo(1)),
+  ]);
+  a.set(A1());
+  o.set(null);
+  print([a.value is A1, o.value, f.length, cs.length]);
+  // Two objects of a class can have different type arguments.
+  final wide = [C()], other = Box(C());
+  print([refuses(() => cs.addAll(wide)), refuses(() => c.take(other))]);
+}
+
 void main() {
+  hidden([Boxes(), Lists()]);
   final ints = [1];
   widened(ints, 2);
   widened(ints, 1.5);

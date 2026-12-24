@@ -7,11 +7,12 @@ import 'package:test/test.dart';
 
 void _floatingTests() {
   test('a dying left operand stays in the SSE2 destination', _difference);
+  test('arithmetic reads a constant where the program has it', _constantFactor);
 
   test('a branch on a mask tests the word in place', _maskedBranch);
 
   test('a polynomial step uses baseline SSE2', () {
-    const id = (library: 'test', name: 'polynomial');
+    const id = Declaration(library: 'test', name: 'polynomial');
     final f = WordBuilder(id);
     final b = f.block(3);
     final [a, x, c] = b.parameters;
@@ -26,7 +27,7 @@ void _floatingTests() {
   });
 
   test('a double goes to memory and back in its own registers', () {
-    const fn = (library: 'test', name: 'root');
+    const fn = Declaration(library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);
     final [pointer, value] = block.parameters;
     block.add(StoreWord(pointer, value, .word));
@@ -52,7 +53,7 @@ void _floatingTests() {
 
 void _threadTests() {
   test('the System V thread pointer comes from FS at offset zero', () {
-    final f = WordBuilder((library: 'test', name: 'thread'));
+    final f = WordBuilder(Declaration(library: 'test', name: 'thread'));
     final b = f.block();
     b.end = Return(b.add(ThreadPointer()));
     final code = compileFunction(f.finish(), 'thread', (d) => d.name).code;
@@ -60,14 +61,14 @@ void _threadTests() {
   });
 
   test('exchange with LOCK CMPXCHG and hand off with aligned words', () {
-    final f = WordBuilder((library: 'test', name: 'exchange'));
+    final f = WordBuilder(Declaration(library: 'test', name: 'exchange'));
     final b = f.block(3);
     b.end = Return(b.add(CallDirect(compareExchange, b.parameters)));
     final code = compileFunction(f.finish(), 'exchange', (d) => d.name).code;
     // MOV rax, rsi, LOCK CMPXCHG [rdi], rdx, RET
     expect(code, [0x48, 0x89, 0xf0, 0xf0, 0x48, 0x0f, 0xb1, 0x17, 0xc3]);
 
-    final release = WordBuilder((library: 'test', name: 'release'));
+    final release = WordBuilder(Declaration(library: 'test', name: 'release'));
     final p = release.block(1);
     final turn = p.add(AcquireWord(p.parameters.single));
     p
@@ -80,7 +81,7 @@ void _threadTests() {
   });
 
   test('a word lock branches on the flags of its own atomic access', () {
-    final f = WordBuilder((library: 'test', name: 'word'));
+    final f = WordBuilder(Declaration(library: 'test', name: 'word'));
     final b = f.block(1), busy = f.block(), held = f.block();
     final wake = f.block(), done = f.block();
     final lock = b.parameters.single;
@@ -102,7 +103,7 @@ void _threadTests() {
     expect(code, isNot(contains(0x85)));
 
     // A discarded result still takes and releases the word.
-    final discard = WordBuilder((library: 'test', name: 'discard'));
+    final discard = WordBuilder(Declaration(library: 'test', name: 'discard'));
     final d = discard.block(1);
     d
       ..add(TryLock32(d.parameters.single))
@@ -113,7 +114,7 @@ void _threadTests() {
     expect(both.sublist(take.length, take.length + 3), [0xf0, 0xff, 0x0f]);
 
     // A released word kept as a value comes from XADD.
-    final kept = WordBuilder((library: 'test', name: 'kept'));
+    final kept = WordBuilder(Declaration(library: 'test', name: 'kept'));
     final k = kept.block(1);
     k.end = Return(k.add(ReleaseLock32(k.parameters.single)));
     final value = compileFunction(kept.finish(), 'kept', (d) => d.name).code;
@@ -132,7 +133,7 @@ void main() {
   _integerTests();
 
   test('an acquire used as a branch compares the whole 32-bit word', () {
-    const id = (library: 'test', name: 'read');
+    const id = Declaration(library: 'test', name: 'read');
     final f = WordBuilder(id);
     final b = f.block(), busy = f.block(), ready = f.block();
     b.add(LoadAcquire32(b.add(DataAddress('first'))));
@@ -151,7 +152,7 @@ void main() {
   });
 
   test('a branch that returns the loaded byte must retain its value', () {
-    const id = (library: 'test', name: 'flag');
+    const id = Declaration(library: 'test', name: 'flag');
     final f = WordBuilder(id);
     final b = f.block(1), yes = f.block(), no = f.block();
     final byte = b.add(LoadWord(b.parameters.single, .byte, 4));
@@ -178,7 +179,7 @@ void main() {
 void _referenceTests() {
   test('RIP uses the end of the instruction', _relativeState);
   test('a reference walk can branch back to its own load', () {
-    const fn = (library: 'test', name: 'walk');
+    const fn = Declaration(library: 'test', name: 'walk');
     final f = WordBuilder(fn);
     final start = f.block(1), loop = f.block(1), done = f.block();
     start.end = Jump(loop.edge(start.parameters));
@@ -205,7 +206,7 @@ void _referenceTests() {
   });
 
   test('a nullable field falls through to its non-null value', () {
-    const fn = (library: 'test', name: 'payload');
+    const fn = Declaration(library: 'test', name: 'payload');
     final f = WordBuilder(fn);
     final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
     final p = b.add(LoadReference(b.parameters.single, 24));
@@ -234,8 +235,8 @@ void _referenceTests() {
   });
 
   test('only a matching result register permits a tail jump', () {
-    const fn = (library: 'test', name: 'forward');
-    const callee = (library: 'test', name: 'callee');
+    const fn = Declaration(library: 'test', name: 'forward');
+    const callee = Declaration(library: 'test', name: 'callee');
     for (final floating in [false, true]) {
       final builder = WordBuilder(fn), block = builder.block();
       final signature = CallSignature(returnsDouble: floating);
@@ -255,7 +256,7 @@ void _referenceTests() {
 }
 
 void _relativeState() {
-  const id = (library: 'test', name: 'state');
+  const id = Declaration(library: 'test', name: 'state');
   final f = WordBuilder(id);
   final b = f.block(), yes = f.block(), no = f.block();
   b.add(StoreWord(b.add(DataAddress('state')), b.number(1), .word, 16));
@@ -275,7 +276,7 @@ void _pairedSum() {
   // The walk keeps its node past the link load, which leaves the address
   // intact; overwriting the node instead would keep a separate field load.
   List<int> walk({required bool keep}) {
-    final f = WordBuilder((library: 'test', name: 'walk'));
+    final f = WordBuilder(Declaration(library: 'test', name: 'walk'));
     final entry = f.block(1), test = f.block(3), step = f.block();
     final done = f.block(1);
     final first = entry.parameters.single;
@@ -304,7 +305,8 @@ void _pairedSum() {
   expect(adds(walk(keep: false)), isFalse);
 
   // Constant addresses pass through R10, which the link load reuses.
-  final f = WordBuilder((library: 'test', name: 'sums')), b = f.block();
+  final f = WordBuilder(Declaration(library: 'test', name: 'sums')),
+      b = f.block();
   final [c, a, n] = [
     for (final k in [1, 2, 3]) b.number(k << 16),
   ];
@@ -321,7 +323,7 @@ void _pairedSum() {
 }
 
 void _liveProduct() {
-  const fn = (library: 'test', name: 'product');
+  const fn = Declaration(library: 'test', name: 'product');
   final f = WordBuilder(fn), b = f.block(1);
   final p = b.parameters.single;
   final x = b.add(LoadWord(p, .word, 8));
@@ -340,7 +342,7 @@ void _liveProduct() {
 }
 
 void _liveIndex() {
-  const fn = (library: 'test', name: 'field');
+  const fn = Declaration(library: 'test', name: 'field');
   final f = WordBuilder(fn), b = f.block(2);
   final [base, tag] = b.parameters;
   final at = b.add(SubProductI64(base, tag, b.number(8)));
@@ -362,8 +364,8 @@ void _liveIndex() {
 }
 
 void _branchRoots() {
-  const fn = (library: 'test', name: 'f');
-  const collect = (library: 'test', name: 'collect');
+  const fn = Declaration(library: 'test', name: 'f');
+  const collect = Declaration(library: 'test', name: 'collect');
   final builder = WordBuilder(fn);
   final start = builder.block(3),
       work = builder.block(),
@@ -398,7 +400,7 @@ void _branchRoots() {
 }
 
 void _scaled() {
-  const id = (library: 'test', name: 'scale');
+  const id = Declaration(library: 'test', name: 'scale');
   final f = WordBuilder(id), b = f.block(2);
   final [x, y] = b.parameters;
   final product = b.add(MulI64(x, b.number(3)));
@@ -410,7 +412,7 @@ void _scaled() {
 
 void _signChoice() {
   List<int> body({bool reverse = false, bool invert = false}) {
-    const id = (library: 'test', name: 'choose');
+    const id = Declaration(library: 'test', name: 'choose');
     final f = WordBuilder(id);
     final b = f.block(2);
     final [x, y] = b.parameters;
@@ -438,7 +440,7 @@ void _integerTests() {
     _reversedImmediate,
   );
   test('one division supplies a quotient and its own remainder', () {
-    const id = (library: 'test', name: 'digits');
+    const id = Declaration(library: 'test', name: 'digits');
     final f = WordBuilder(id), b = f.block(1);
     final x = b.parameters.single, base = b.number(10);
     final q = b.add(UnsignedDivideI64(x, base));
@@ -460,7 +462,7 @@ void _integerTests() {
   test('the base and scaled index can name the same factor', _scaled);
 
   test('a known shift count leaves the fourth argument in RCX', () {
-    const id = (library: 'test', name: 'shift');
+    const id = Declaration(library: 'test', name: 'shift');
     final f = WordBuilder(id), b = f.block(4);
     final shifted = b.add(ShiftLeftI64(b.parameters.first, b.number(66)));
     b.end = Return(b.add(XorI64(shifted, b.parameters.last)));
@@ -476,7 +478,7 @@ void _integerTests() {
   });
 
   test('a shared multiplicand and addend need only the shift', () {
-    const id = (library: 'test', name: 'scaled');
+    const id = Declaration(library: 'test', name: 'scaled');
     final f = WordBuilder(id), b = f.block(1);
     final x = b.parameters.single;
     final product = b.add(MulI64(x, b.number(15)));
@@ -490,7 +492,7 @@ void _integerTests() {
   });
 
   test('an unobserved product and offset share a single address', () {
-    const id = (library: 'test', name: 'update');
+    const id = Declaration(library: 'test', name: 'update');
     final f = WordBuilder(id), b = f.block(1);
     final x = b.parameters.single;
     final product = b.add(MulI64(x, b.number(5)));
@@ -519,7 +521,7 @@ void _byteMask() {
     (256, [0xf7, 0xc7, 0, 1, 0, 0]), // TEST EDI, 256
     (-1, [0x48, 0xf7, 0xc7, 0xff, 0xff, 0xff, 0xff]), // TEST RDI, -1
   ]) {
-    const id = (library: 'test', name: 'pick');
+    const id = Declaration(library: 'test', name: 'pick');
     final f = WordBuilder(id), b = f.block(2);
     final [x, y] = b.parameters;
     final zero = b.number(0);
@@ -534,7 +536,7 @@ void _byteMask() {
 
 void _countedChoice() {
   List<int> body({required bool zero, required bool counts}) {
-    const id = (library: 'test', name: 'count');
+    const id = Declaration(library: 'test', name: 'count');
     final f = WordBuilder(id), b = f.block(2);
     final [x, n] = b.parameters;
     final next = b.add(AddI64(n, b.number(1)));
@@ -561,7 +563,7 @@ void _countedChoice() {
 
 /// The argument stays as it is, and only the last mask needs all 64 bits.
 void _maskedBranch() {
-  const fn = (library: 'test', name: 'flagged');
+  const fn = Declaration(library: 'test', name: 'flagged');
   for (final (mask, bytes) in [
     (8, [0x40, 0xf6, 0xc7, 0x08, 0x74]), // TEST DIL, 8; JE
     (0x100, [0xf7, 0xc7, 0x00, 0x01, 0x00, 0x00, 0x74]), // TEST EDI, 256; JE
@@ -587,7 +589,7 @@ void _maskedBranch() {
 }
 
 void _reversedImmediate() {
-  const fn = (library: 'test', name: 'positive');
+  const fn = Declaration(library: 'test', name: 'positive');
   final f = WordBuilder(fn), b = f.block(1);
   final n = b.parameters.single;
   final above = b.add(SignedLessI64(b.number(0), n));
@@ -603,7 +605,7 @@ void _reversedImmediate() {
 }
 
 void _difference() {
-  const id = (library: 'test', name: 'ratio');
+  const id = Declaration(library: 'test', name: 'ratio');
   final f = WordBuilder(id);
   final b = f.block(3);
   final [x, y, z] = b.parameters;
@@ -615,4 +617,21 @@ void _difference() {
   // SUBSD XMM2,XMM1 and DIVSD XMM0,XMM2. XMM0 stays live through SUBSD.
   final code = compileFunction(body, id.name, (d) => d.name).code;
   expect(code, [0xf2, 0xf, 0x5c, 0xd1, 0xf2, 0xf, 0x5e, 0xc2, 0xc3]);
+}
+
+void _constantFactor() {
+  const id = Declaration(library: 'test', name: 'scaled');
+  final f = WordBuilder(id);
+  final b = f.block(1);
+  final factor = b.add(ConstI64(0x3ff0000080000001));
+  b.end = Return(b.add(BinaryF64(.multiply, factor, b.parameters.single)));
+  final body = f.finish(
+    signature: const CallSignature(doubles: {0}, returnsDouble: true),
+  );
+  // MULSD XMM0,[RIP+factor].
+  final code = compileFunction(body, id.name, (d) => d.name);
+  expect(code.code, [0xf2, 0xf, 0x59, 5, 0, 0, 0, 0, 0xc3]);
+  expect(doubleConstant(code.relocations.single.symbol), [
+    ...[1, 0, 0, 0x80, 0, 0, 0xf0, 0x3f],
+  ]);
 }

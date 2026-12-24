@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import 'respond.dart' show respond;
+import 'support/respond.dart' show respond;
 
 final class Lease(final int id) implements Finalizable;
 

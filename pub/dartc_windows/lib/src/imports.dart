@@ -1,6 +1,6 @@
 part of '../dartc_windows.dart';
 
-/// The tables from which the loader binds the [functions] of other libraries.
+/// The tables from which the loader binds the functions of other libraries.
 /// The slots that it fills are in the order of the libraries, each group with
 /// a zero behind it.
 final class _Imports(List<String> functions) {

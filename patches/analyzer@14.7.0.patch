@@ -432,6 +432,25 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
      addToLogRing('[load][cycle: $cycle]');
  
      performance.getDataInt('cycleCount').increment();
+diff --git a/lib/src/dart/ast/ast.dart b/lib/src/dart/ast/ast.dart
+index 585b2afbf9dffa6dcb6d94b4f9a57fc504fec77d..f73987113d623006633a3bbda903209550b44668 100644
+--- a/lib/src/dart/ast/ast.dart
++++ b/lib/src/dart/ast/ast.dart
+@@ -3461,9 +3461,11 @@ sealed class AstNodeImpl extends SyntacticEntity implements AstNode {
+ 
+ /// Mixin for any [AstNodeImpl] that can potentially introduce a new scope.
+ base mixin AstNodeWithNameScopeMixin on AstNodeImpl {
+-  /// The [Scope] that was used while resolving `this`, or `null` if resolution
+-  /// has not been performed yet.
+-  Scope? nameScope;
++  /// Always `null`: only tools that complete code ask for the [Scope] that was
++  /// used while resolving `this`, and its tables take more room than the node.
++  Scope? get nameScope => null;
++
++  set nameScope(Scope? nameScope) {}
+ }
+ 
+ /// The result of attempting to evaluate an expression as a constant.
 diff --git a/lib/src/dart/constant/compute.dart b/lib/src/dart/constant/compute.dart
 index 3950531e6fb6a12192d85542c1745c1eebe305ba..8c78814299b8fff5369db1a39af9d097209be03d 100644
 --- a/lib/src/dart/constant/compute.dart
@@ -1173,6 +1192,22 @@ index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daaf
  
    bool get isConstraintSetEmpty => _constraints.isEmpty;
  
+diff --git a/lib/src/dart/element/type_system.dart b/lib/src/dart/element/type_system.dart
+index bfc393033b1b36e8b045180f7db08820c3acdb76..a14849a111c0d71b9c57c10d5607c027a076d328 100644
+--- a/lib/src/dart/element/type_system.dart
++++ b/lib/src/dart/element/type_system.dart
+@@ -736,6 +736,11 @@ class TypeSystemImpl implements TypeSystem {
+       return const <TypeImpl>[];
+     }
+ 
++    // Inside the declaration of [fnType] the context can name its type
++    // parameters, which stand for known types there.
++    fnType = getFreshTypeParameters(fnType.typeParameters)
++        .applyToFunctionType(fnType);
++
+     inferenceLogWriter?.enterGenericInference(fnType.typeParameters, fnType);
+     // Create a TypeSystem that will allow certain type parameters to be
+     // inferred. It will optimistically assume these type parameters can be
 diff --git a/lib/src/dart/resolver/assignment_expression_resolver.dart b/lib/src/dart/resolver/assignment_expression_resolver.dart
 index 8d974a938308518b12c7c0ccc2f9f95da2f5a326..f1c98e76d76b58b63d26fd81eeb6a7e8f9222f3f 100644
 --- a/lib/src/dart/resolver/assignment_expression_resolver.dart
@@ -1551,10 +1586,29 @@ index a0597833f6239207fbb851461da24b469ee0651d..a31762ab83829bc5a4100f59b045ff6b
    void _checkPrivateOptionalParameter(FormalParameter node) {
      var element = node.declaredFragment!.element;
 diff --git a/lib/src/generated/ffi_verifier.dart b/lib/src/generated/ffi_verifier.dart
-index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265cc82e36ab 100644
+index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b9cf1a4fa9593889d9e501b39d704177a1905163 100644
 --- a/lib/src/generated/ffi_verifier.dart
 +++ b/lib/src/generated/ffi_verifier.dart
-@@ -1346,7 +1346,7 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+@@ -1219,11 +1219,14 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+   }
+ 
+   void _validateAbiSpecificIntegerAnnotation(ClassDeclaration2Impl node) {
++    var constKeyword = switch ((node.namePart, node.body.members)) {
++      (PrimaryConstructorDeclaration(:var constKeyword), []) => constKeyword,
++      (NameWithTypeParameters(), [ConstructorDeclaration2(:var constKeyword)]) =>
++        constKeyword,
++      _ => null,
++    };
+     if ((node.namePart.typeParameters?.length ?? 0) != 0 ||
+-        node.body.members.length != 1 ||
+-        node.body.members.single is! ConstructorDeclaration2 ||
+-        (node.body.members.single as ConstructorDeclaration2).constKeyword ==
+-            null) {
++        constKeyword == null) {
+       _diagnosticReporter.report(
+         diag.abiSpecificIntegerInvalid.at(node.namePart.typeName),
+       );
+@@ -1346,7 +1349,7 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
      if (receiver == null) {
        return;
      }
@@ -1563,7 +1617,7 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265c
        case ReceiverIndexExpression(receiver: Expression indexedReceiver):
          // Array or TypedData element.
          var type = indexedReceiver.staticType;
-@@ -1356,11 +1356,18 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+@@ -1356,11 +1359,18 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
          if (type?.isTypedData ?? false) {
            return;
          }

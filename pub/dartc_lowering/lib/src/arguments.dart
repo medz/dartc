@@ -179,7 +179,7 @@ final class LoweringPlan._(
 /// the scalar worker table, must be local to the activation using it.
 bool _privateCalls(CallInputs inputs) {
   final collecting = inputs.closed.collecting;
-  const services = {consoleLine, decimalLine, runRanges};
+  final services = {consoleLine, decimalLine, runRanges};
   for (final f in inputs.bodies) {
     if (f.signature.returnsLanes) return false;
     final tracked = collecting.contains(f.declaration);

@@ -55,8 +55,8 @@ final class Suspensions(
   }
 }
 
-/// Where a body goes on after a [Suspend]: at [block], where [passed] is the
-/// reference from the resumer. [kept] is what the rest of the body uses.
+/// Where a body goes on after a [Suspend]: at `block`, where `passed` is the
+/// reference from the resumer. `kept` is what the rest of the body uses.
 typedef _Resumption = ({
   BlockId from,
   BlockId block,
@@ -68,6 +68,7 @@ typedef _Resumption = ({
 final class _Split(final MirFunction body, final int classTag) {
   late final _ops = body.operations;
   late final _references = body.references;
+  late final _lanes = body.lanes;
   late var _nextValue = body.valueLimit;
   late var _nextBlock = body.blockLimit;
 
@@ -82,7 +83,8 @@ final class _Split(final MirFunction body, final int classTag) {
   };
   final _live = <BlockId, Set<ValueId>>{};
 
-  /// The field of each value that the activation keeps.
+  /// The field of each value that the activation keeps. Lanes take the next
+  /// field too.
   final slots = <ValueId, int>{};
 
   /// The arguments whose fields never change.
@@ -206,7 +208,9 @@ final class _Split(final MirFunction body, final int classTag) {
         throw StateError('A frame does not outlive a suspension: $value');
       }
       if (_references.contains(value)) references.add(next);
-      return next++;
+      final first = next;
+      next += _lanes.contains(value) ? 2 : 1;
+      return first;
     }
 
     // The suspensions that need each value, and by field those that need any
@@ -240,6 +244,10 @@ final class _Split(final MirFunction body, final int classTag) {
     final traced = <int>{...references};
     for (final MapEntry(key: value, value: points) in kept.entries) {
       if (slots.containsKey(value)) continue;
+      if (_lanes.contains(value)) {
+        slots[value] = fresh(value);
+        continue;
+      }
       final isTraced = _references.contains(value);
       final slot = slots[value] =
           shared.entries
@@ -357,13 +365,20 @@ final class _Resumer(final _Split split) {
       if (value == r.passed) return _passed;
       if (names[value] case final known?) return known;
       final MirOp op;
-      if (split._isRepeated(value)) {
+      final slot = split._isRepeated(value) ? null : split.slots[value]!;
+      if (slot == null) {
         op = split._ops[value]!.withInputs(name);
+      } else if (split._lanes.contains(value)) {
+        final low = split._value, high = split._value;
+        definitions
+          ..add((low, _field(slot)))
+          ..add((high, _field(slot + 1)));
+        op = JoinedHalves(low, high);
       } else {
-        op = _field(split.slots[value]!);
+        op = _field(slot);
       }
       final id = names[value] = split._value;
-      if (!split._isRepeated(value)) _fields[id] = split.slots[value]!;
+      if (slot != null) _fields[id] = slot;
       definitions.add((id, op));
       return id;
     }
@@ -473,7 +488,16 @@ final class _Resumer(final _Split split) {
     ));
     for (final v in kept) {
       final name = use(v), slot = split.slots[v]!;
-      if (!split._fixed.contains(v) && _fields[name] != slot) write(slot, name);
+      if (split._fixed.contains(v) || _fields[name] == slot) continue;
+      if (!split._lanes.contains(v)) {
+        write(slot, name);
+        continue;
+      }
+      for (final i in [0, 1]) {
+        final half = split._value;
+        definitions.add((half, HalfOf(name, i)));
+        write(slot + i, half);
+      }
     }
     final number = split._value;
     definitions.add((number, IntLiteral(state)));

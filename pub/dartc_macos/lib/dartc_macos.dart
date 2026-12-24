@@ -1,6 +1,10 @@
+/// Links and signs Mach-O images.
+library;
+
 import 'dart:typed_data';
 
-export 'src/executable.dart' show linkMacho, linkMachoLibrary;
+export 'src/executable.dart' show linkMacho, linkMachoLibrary, signCode;
+export 'src/format/code_signature.dart' show codeSignatureSize;
 
 /// Darwin's PTHREAD_MUTEX_INITIALIZER in `<pthread.h>`.
 Uint8List macosMutex() =>

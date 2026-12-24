@@ -1,11 +1,26 @@
 part of '../dartc_frontend.dart';
 
-const _receivesFromC = (library: 'dartc:general', name: 'receivesFromC');
-const _servesHandles = (library: 'dartc:general', name: 'servesHandles');
-const _isolateOrNone = (library: 'dartc:general', name: 'currentIsolate');
-const _messageShape = (library: 'dartc:general', name: 'messageShape');
-const _constantNumber = (library: 'dartc:general', name: 'constantNumber');
-const _constantAt = (library: 'dartc:general', name: 'constantAt');
+const _receivesFromC = Declaration(
+  library: 'dartc:general',
+  name: 'receivesFromC',
+);
+const _servesHandles = Declaration(
+  library: 'dartc:general',
+  name: 'servesHandles',
+);
+const _isolateOrNone = Declaration(
+  library: 'dartc:general',
+  name: 'currentIsolate',
+);
+const _messageShape = Declaration(
+  library: 'dartc:general',
+  name: 'messageShape',
+);
+const _constantNumber = Declaration(
+  library: 'dartc:general',
+  name: 'constantNumber',
+);
+const _constantAt = Declaration(library: 'dartc:general', name: 'constantAt');
 
 /// What `primitives.dart` has for the messages between isolates.
 extension on _Builder {
@@ -31,10 +46,7 @@ extension on _Builder {
       'valueOf' => object(referenceOfWord, [word(0)]),
       'isAllocated' => _boolean(_define(StaticCall(inArena, [word(0)]))),
       'objectSize' => number(sizeOfInstance, [word(0)]),
-      'edgeCount' => number(numberOfPointers, [word(0), _literal(1)]),
-      'edgeOffset' => number(pointerOffset, [word(0), word(1)]),
-      'copyObject' => object(copyPayload, [word(0), word(1)]),
-      'rememberEdges' => _command(given(rememberStore)),
+      'objectLayouts' => number(layoutTable, const []),
       'startIsolate' => _startIsolate(word(0)),
       'receivesFromC' => _defer(
         _receivesFromC,
@@ -82,7 +94,7 @@ extension on _Builder {
   /// Only this names what the new thread runs.
   _Typed _startIsolate(ValueId mailbox) {
     // The threads of C share what a library has.
-    if (sources.entry == null) throw const _OutsideSlice();
+    if (sources.isLibrary) throw const _OutsideSlice();
     sources.startsIsolates = true;
     ValueId function(String name) => _define(
       FunctionReference(
@@ -102,7 +114,7 @@ extension on _Builder {
   /// Only a thread that this program started ends here.
   Never _endIsolate() {
     _defer(
-      (library: 'dartc:isolates', name: 'end'),
+      Declaration(library: 'dartc:isolates', name: 'end'),
       const [],
       _Value.nullValue,
       (f, _) {
@@ -178,7 +190,7 @@ extension on LibraryMir {
       type.allSupertypes.any((t) => _isUnsendable(t.element));
 }
 
-/// The first lane of each [Bytes] in a value of [kind] at [slot], as bits. The
+/// The first lane of each `Bytes` in a value of [kind] at [slot], as bits. The
 /// lane has an address in the object of the third.
 int _borrowedLanes(_Kind kind, int slot) => switch (kind) {
   _Memory(type: .bytes) => 1 << slot,

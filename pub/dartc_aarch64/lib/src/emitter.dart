@@ -1,10 +1,10 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_isa/dartc_isa.dart' show Copies;
 import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
-import '../assembler.dart' show Arm64Assembler;
 import 'allocation.dart';
 import 'encoding.dart';
 
@@ -14,16 +14,16 @@ part 'pairs.dart';
 part 'calls.dart';
 part 'lanes.dart';
 part 'words.dart';
+part 'copies.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
 
-/// Whether a constant takes more than one instruction to make and is no
-/// immediate operand. One beside a power of two is a shift and a sum.
+/// Whether a constant takes an instruction to make, since it is no immediate
+/// operand. One beside a power of two is a shift and a sum.
 bool needsRegister(int bits, {required bool floating}) => floating
-    ? immediateDouble(0, bits) == null
-    : materialize(0, bits).length > 1 &&
-          Arm64Assembler.maskOf(bits) == null &&
+    ? bits != 0
+    : maskOf(bits) == null &&
           addImmediateOf(bits) == null &&
           exponentOf(bits - 1) == null &&
           exponentOf(bits + 1) == null;
@@ -55,7 +55,8 @@ final class FunctionEmitter(
   );
 
   /// Whether the function has its frame from the start to the end.
-  late final _framed = _allocation.needsFrame && _allocation.framedCall == null;
+  late final _framed =
+      _allocation.needsFrame && _allocation.framedCalls.isEmpty;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
@@ -63,16 +64,27 @@ final class FunctionEmitter(
   late final _blocks = _allocation.layout(last: last);
   late final _entries = _branchEntries();
   final _words = <int>[];
+  final _copies = Copies();
+
+  /// How many words [_copies] knows of.
+  var _copied = 0;
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
 
   /// The value whose low half needs only the low halves of its operands, and
   /// the word that makes it.
   (ValueId value, int word)? _lowSource;
 
+  /// The value that a word only shifts, the word, the register that it reads
+  /// and how another instruction shifts that itself.
+  (ValueId value, int word, int register, int form)? _shiftSource;
+
   /// The value that holds one bit of another, the word that selects it, the
   /// register and the bit.
   (ValueId value, int word, int register, int bit)? _bitSource;
   final _labels = <Object, int>{};
+
+  /// The doubles behind the code, each with its label.
+  final _doubles = <int, Object>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
   final _addresses = <AddressSite>[];
@@ -83,17 +95,17 @@ final class FunctionEmitter(
   var _enteredAt = 0;
   final _frames = <CodeFrame>[];
 
-  /// The return address of each caught call, with the label and the moves of
-  /// its handler, and the last return address.
-  final _handlers = <(int, Edge)>[];
-  var _returned = 0;
+  /// The runs of calls with one handler, which has a label and moves, or with
+  /// none.
+  final _handlers = HandlerRuns<Edge>();
 
   /// The frame's restore and return, which later returns branch to.
   Object? _epilogue;
 
-  /// The comparison the flags hold, and the condition that tests it. A call
-  /// or a block start, which other code may reach, forgets it.
-  ((Condition, ValueId, ValueId), Condition)? _flags;
+  /// What the flags tell, a comparison or a value that is zero or not, and the
+  /// condition that holds where it is true. A call or a block start, which
+  /// other code may reach, forgets it.
+  var _flags = const <Object, Condition>{};
 
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
@@ -106,8 +118,12 @@ final class FunctionEmitter(
   Fragment? emit() {
     for (final (i, block) in _blocks.indexed) {
       _flagSource = null;
-      _flags = null;
+      _bitSource = null;
+      _shiftSource = null;
+      _copies.forget();
+      _flags = const {};
       _labels[block.id.index] = _words.length;
+      if (_allocation.caught.contains(block.id)) _regainStack();
       _moveAll(_arrivals(block.id));
       if (i == 0) {
         if (_framed) _enter();
@@ -126,9 +142,16 @@ final class FunctionEmitter(
       _transfer(block.end, _blocks.elementAtOrNull(i + 1)?.id);
     }
     final handlers = [
-      for (final (returned, edge) in _handlers)
-        (returned: returned, handler: 4 * _landing(edge)),
+      for (final (returned, edge) in _handlers.finish())
+        (returned: returned, handler: edge == null ? null : 4 * _landing(edge)),
     ];
+    if (_framed) _describeFrame();
+    for (final MapEntry(key: bits, value: label) in _doubles.entries) {
+      _labels[label] = _words.length;
+      _words
+        ..add(bits & 0xffffffff)
+        ..add(bits >>> 32);
+    }
     for (final (at, label, bits, encode) in _fixups) {
       final distance = _labels[label]! - at;
       if (distance.bitLength >= bits) {
@@ -137,7 +160,6 @@ final class FunctionEmitter(
       }
       _words[at] = encode(distance);
     }
-    if (_framed) _describeFrame();
     return Fragment(
       symbol,
       instructionBytes(_words),
@@ -145,7 +167,7 @@ final class FunctionEmitter(
       addresses: _addresses,
       safepoints: _safepoints,
       exit: _allocation.needsFrame
-          ? _allocation.frameExit(distance: _extra, frame: recordOffset)
+          ? _allocation.frameExit(distance: _extra)
           : null,
       handlers: handlers,
       frames: _frames,
@@ -180,18 +202,28 @@ final class FunctionEmitter(
 
   int _slot(int slot) => _outgoing ~/ 8 + _allocation.saved.length + slot;
 
+  /// The register that a place in memory is above, and by how many words.
+  (int, int) _wordOf(Location at) => switch (at.incomingWord) {
+    final word? when _framed => (frame, word + 2),
+    final word? => (sp, word),
+    null => (sp, at.outgoingWord ?? _slot(at.slot!)),
+  };
+
   /// Loads or stores [register] at a place in memory. The return address is
   /// saved in the frame of a function with that many words, so its register
   /// forms the address.
   void _transferWord(int register, Location at, {required bool load}) {
-    final (base, index) = switch (at.incomingWord) {
-      final word? when _framed => (frame, word + 2),
-      final word? => (sp, word),
-      null => (sp, at.outgoingWord ?? _slot(at.slot!)),
-    };
+    final (base, index) = _wordOf(at);
     final access = load ? loadWord : store;
     if (index < 4096) {
-      _words.add(access(register, base, index));
+      final word = access(register, base, index);
+      if (at.slot == null || register >= d0) {
+        _words.add(word);
+      } else if (load) {
+        _copy(register, -1 - index, word);
+      } else {
+        _copy(-1 - index, register, word);
+      }
     } else {
       _words
         ..add(addImmediate(link, base, index >> 9, shifted: true))
@@ -211,8 +243,8 @@ final class FunctionEmitter(
 
   /// After each call.
   void _return(ValueId call) {
-    _flags = null;
-    _returned = _words.length * 4;
+    _flags = const {};
+    _handlers.returned(_words.length * 4);
     if (_allocation.safepoints[call] case final live?) {
       final traced = _allocation.traced[call] ?? const <int>{};
       _frame.safepoint(_words.length * 4, live, [
@@ -220,6 +252,16 @@ final class FunctionEmitter(
       ]);
     }
   }
+
+  /// How often the function reads each constant. From the second read on a
+  /// double behind the code takes no more room than two instructions for each.
+  late final _constantUses = () {
+    final uses = <int, int>{};
+    _allocation.constants.forEach((id, bits) {
+      uses[bits] = (uses[bits] ?? 0) + _allocation.uses(id);
+    });
+    return uses;
+  }();
 
   void _constant(int register, int bits) {
     if (register >= d0) {
@@ -229,13 +271,20 @@ final class FunctionEmitter(
       }
     }
     final word = register < d0 ? register : _left;
-    final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
-    if (mask != null) {
-      _words.add(moveMask(word, mask));
-    } else {
-      _words.addAll(materialize(word, bits));
+    final mask = bits.bitLength > 16 ? maskOf(bits) : null;
+    final made = mask != null
+        ? [moveMask(word, mask)]
+        : materialize(word, bits);
+    if (word != register &&
+        (made.length > 1 || _constantUses[bits]! > 1) &&
+        !far) {
+      final label = _doubles.putIfAbsent(bits, Object.new);
+      _fixups.add((_words.length, label, 19, (n) => loadNear(register, n)));
+      _words.add(0);
+      return;
     }
-    if (word != register) _words.add(move(register, word));
+    _words.addAll(made);
+    if (word != register) _move(register, word);
   }
 
   /// The register that has [value], using [scratch] if it is not in one.
@@ -247,7 +296,7 @@ final class FunctionEmitter(
     final at = _allocation.locations[value]!;
     if (at.isRegister) {
       if ((at.register < d0) == (scratch < d0)) return at.register;
-      _words.add(move(scratch, at.register));
+      _move(scratch, at.register);
     } else {
       _transferWord(scratch, at, load: true);
     }
@@ -267,15 +316,9 @@ final class FunctionEmitter(
     if (!at.isRegister) {
       _transferWord(register, at, load: false);
     } else if (at.register != register) {
-      _words.add(move(at.register, register));
+      _move(at.register, register);
     }
   }
-
-  /// A constant that fits the 12 bits of an immediate operand.
-  int? _small(ValueId value) => switch (_allocation.constants[value]) {
-    final bits? when bits >= 0 && bits < 4096 => bits,
-    _ => null,
-  };
 
   AddImmediate? _immediate(ValueId value, {bool negated = false}) =>
       switch (_allocation.constants[value]) {
@@ -311,6 +354,8 @@ final class FunctionEmitter(
           ProductF64() ||
           BinaryF64():
         _floating(id, operation);
+      case AddI64() || AndI64() when _allocation.doubles.contains(id):
+        _floating(id, operation);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_immediate(right) case final immediate?) {
@@ -318,20 +363,25 @@ final class FunctionEmitter(
         } else if (_immediate(left) case final immediate?) {
           _words.add(addConstant(d, _read(right, _left), immediate));
         } else {
-          _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
+          _words.add(_sum(d, left, right));
         }
         _flagSource = (id, _words.length - 1, settingAddFlags);
         _lowSource = (id, _words.length - 1);
         _write(id, d);
       case Comparison():
-        final d = _target(id);
-        _words.add(setIf(d, _compare(operation)));
+        final d = _target(id), holds = _compare(operation);
+        _words.add(setIf(d, holds));
         _write(id, d);
+        _flags = {..._flags, id: holds};
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         final holds = _condition(condition);
         final d = _target(id);
-        final a = _wordRegister(ifTrue, _left), b = _wordRegister(ifFalse);
-        _words.add(select(d, a, b, holds));
+        if (d < d0) {
+          _words.add(_choice(d, ifTrue, ifFalse, holds));
+        } else {
+          final a = _read(ifTrue, _doubleScratch), b = _read(ifFalse, d0 + 30);
+          _words.add(selectDouble(d, a, b, holds));
+        }
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, place) = _memory(address, offset, width);
@@ -347,6 +397,8 @@ final class FunctionEmitter(
         _storeLanes(operation);
       case LaneOp():
         _makeLanes(id, operation);
+      case LaneWord(:final value, :final index):
+        _takeLane(id, value, index);
       case ConstI64():
         break;
       default:
@@ -363,19 +415,6 @@ final class FunctionEmitter(
     }
   }
 
-  void _logic(Logic logic, int d, ValueId left, ValueId right) {
-    final constants = _allocation.constants;
-    final swap = constants.containsKey(left);
-    final n = _read(swap ? right : left, _left);
-    final other = swap ? left : right, c = constants[other];
-    final mask = c == null ? null : Arm64Assembler.maskOf(c);
-    _words.add(
-      mask == null
-          ? logic.registers(d, n, _read(other, _right))
-          : logic.immediate(d, n, mask),
-    );
-  }
-
   void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
@@ -384,10 +423,11 @@ final class FunctionEmitter(
           ShiftRightByI64() ||
           MultiplyHighI64() ||
           CountZerosI64() ||
+          SwapBytesI64() ||
           SignExtendI32() ||
           ZeroExtendI32() ||
           PopulationI64():
-        _bits(d, op);
+        _bits(id, d, op);
       case StackArguments(:final outgoing):
         final incoming = outgoing == 0 && _framed;
         _relative(d, incoming ? frame : sp, incoming ? 16 : 0);
@@ -423,7 +463,7 @@ final class FunctionEmitter(
       case AndI64(:final left, :final right):
         _mask(id, d, left, right);
       case ShiftLeftI64(:final left, :final right):
-        _shift(d, left, right);
+        _shift(id, d, left, right);
       case SubI64(:final left, :final right):
         if (_subtract(d, left, right)) {
           _flagSource = (id, _words.length - 1, settingAddFlags);
@@ -436,6 +476,8 @@ final class FunctionEmitter(
           final shift? => shiftRight(d, _read(left, _left), shift),
           null => divideUnsigned(d, _read(left, _left), _read(right, _right)),
         });
+      case SignedDivideI64(:final left, :final right):
+        _words.add(divideSigned(d, _read(left, _left), _read(right, _right)));
       case SubProductI64(:final from, :final left, :final right):
         final x = _read(left, _left);
         final base = _read(from, 8);
@@ -482,16 +524,52 @@ final class FunctionEmitter(
 
   /// Performs [moves] as if at once.
   void _moveAll(List<Move> moves) {
-    for (final (:from, :bits, :to) in sequenceMoves(moves)) {
-      switch ((from, to.isRegister)) {
-        case (null, _):
-          _constant(to.register, bits!);
-        case (final from?, true) when from.isRegister:
-          _words.add(move(to.register, from.register));
-        case (final from?, true):
-          _transferWord(to.register, from, load: true);
-        case (final from?, false):
-          _transferWord(from.register, to, load: false);
+    final writes = sequenceMoves(moves);
+    for (var i = 0; i < writes.length;) {
+      final (:from, :bits, :to, :wide) = writes[i];
+      if (wide) {
+        _moveLanes(from!, to);
+      } else if (from == null) {
+        _constant(to.register, bits!);
+      } else if (from.isRegister && to.isRegister) {
+        _move(to.register, from.register);
+      } else {
+        final run = writes
+            .skip(i)
+            .takeWhile(
+              (m) =>
+                  !m.wide &&
+                  m.from?.isRegister == from.isRegister &&
+                  m.to.isRegister == to.isRegister,
+            )
+            .toList();
+        _transferWords([
+          for (final (:from, bits: _, :to, wide: _) in run)
+            from!.isRegister ? (from.register, to) : (to.register, from),
+        ], load: to.isRegister);
+        i += run.length;
+        continue;
+      }
+      i++;
+    }
+  }
+
+  /// Loads or stores [registers] in any order, two at once where they are of
+  /// one kind and their words are neighbours.
+  void _transferWords(List<(int, Location)> registers, {required bool load}) {
+    final sorted = [
+      for (final (register, at) in registers) (register, at, _wordOf(at)),
+    ]..sort((a, b) => a.$3.$2 - b.$3.$2);
+    for (var i = 0; i < sorted.length; i++) {
+      final (first, at, (base, index)) = sorted[i];
+      if (sorted.elementAtOrNull(i + 1) case (final second, _, final next)
+          when next == (base, index + 1) &&
+              first < d0 == second < d0 &&
+              index < 64) {
+        _words.add(pair(first, second, base, index, load: load));
+        i++;
+      } else {
+        _transferWord(first, at, load: load);
       }
     }
   }

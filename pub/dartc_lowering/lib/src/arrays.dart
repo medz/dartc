@@ -12,12 +12,30 @@ extension on _Lowering {
       _number(classTag),
       _wordBytes(length),
     ),
+    GrowArray() => _grow(op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
     ElementCount(:final array, :final bytes) => _count(array, bytes),
     MoveElements() => _move(id, op),
     ClearElements() => _clear(op),
   };
+
+  WordOp _grow(GrowArray op) {
+    final GrowArray(:array, :length, :used, :bytes) = op;
+    // An array counts references or bytes.
+    final count = bytes == 8 ? _wordBytes(length) : length;
+    final kept = bytes == 1 ? used : _size(used);
+    final shift = _number(bytes == null ? 3 : 0);
+    return _onSpans(
+      [array],
+      CallDirect(
+        growStorage,
+        [array, _number(op.classTag), count, kept, shift, op.releases],
+        signature: const CallSignature(references: {0}, returnsReference: true),
+        collects: true,
+      ),
+    );
+  }
 
   WordOp _count(ValueId array, int bytes) {
     final count = LoadWord(array, .word, heapFormat.count);
@@ -35,15 +53,25 @@ extension on _Lowering {
     return _add(SubProductI64(_payload(array), of, _number(-bytes)));
   }
 
-  /// What the bytes of [words] words are a multiple of. A shift by two powers
-  /// of two is one shift.
-  (ValueId, int) _scaled(ValueId words) => switch (_sources[words]) {
-    IntMultiply(:final left, :final right) => switch (_bounds.literal(right)) {
-      final n? when n > 0 && n < 1 << 24 && n & (n - 1) == 0 => (left, 8 * n),
-      _ => (words, 8),
-    },
-    _ => (words, 8),
-  };
+  /// What the bytes of [count] elements of [size] bytes are a multiple of. A
+  /// shift by two powers of two is one shift.
+  (ValueId, int) _scaled(ValueId count, [int size = 8]) {
+    switch (_sources[count]) {
+      case IntMultiply(:final left, :final right):
+        for (final (value, factor) in [(left, right), (right, left)]) {
+          final n = _bounds.literal(factor) ?? 0;
+          if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) {
+            return (value, size * n);
+          }
+        }
+      case IntShiftLeft(:final left, :final right):
+        final bits = _bounds.literal(right) ?? 24;
+        if (bits < 24) return (left, size << bits);
+      default:
+        break;
+    }
+    return (count, size);
+  }
 
   /// As many stores as a call takes instructions need no more room than it.
   WordOp _clear(ClearElements op) {
@@ -99,7 +127,7 @@ extension on _Lowering {
         ? (index, 0)
         : _distance(index);
     if (from == null) return (payload ?? array, first + 8 * words);
-    final address = _elements[(array, from)] ??= () {
+    final address = (_elements[array] ??= {})[(from, 8)] ??= () {
       final (of, bytes) = _scaled(from);
       return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
     }();
@@ -144,6 +172,10 @@ extension on _Lowering {
       IntAdd(:final left, :final right) when near(right) != null => (
         left,
         near(right)!,
+      ),
+      IntAdd(:final left, :final right) when near(left) != null => (
+        right,
+        near(left)!,
       ),
       IntSubtract(:final left, :final right) when (near(right) ?? 33) <= 32 => (
         left,

@@ -1,13 +1,13 @@
 part of '../dartc_driver.dart';
 
-ManagedHeap? _managedHeap(
+_ManagedHeap? _managedHeap(
   Map<int, HeapLayout>? layouts,
   Set<String> called,
   _Bindings bindings, {
   required bool always,
 }) => layouts == null
     ? null
-    : ManagedHeap(
+    : _ManagedHeap(
         layouts,
         everyAllocation: always,
         roots: HeapRoots(
@@ -28,7 +28,7 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 
-final class SsaRefusal(
+final class Refusal(
   final String reason, [
   final ({String path, int line, int column})? position,
 ]) implements Exception;
@@ -38,36 +38,75 @@ final class SsaRefusal(
 void checkOutput(Target target, LibraryKind? kind) {
   if (target.makes(kind)) return;
   final output = kind == null ? 'an executable' : 'a ${kind.name} library';
-  throw SsaRefusal('$output for ${target.label.replaceAll('_', '-')}');
+  throw Refusal('$output for ${target.label.replaceAll('_', '-')}');
 }
 
 extension on _Codegen {
   String _symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
 
+  /// The most bytes that a line of the program has, if that is known.
+  int? _lineBytes(Iterable<MirFunction> bodies) =>
+      simplifies && bodies.any((f) => f.callees.contains(consoleLine))
+      ? maxUtf8Argument(bodies, consoleLine, 0)
+      : null;
+
+  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
+      target.kernel == .darwin
+      ? .darwin
+      : target.kernel == .windows
+      ? .windows
+      : bodies.any((f) => f.callees.contains(openLibrary))
+      ? .linuxHost
+      : .linuxKernel;
+
+  IsolateLayout _isolateLayout(_Bindings bindings, CallbackThread thread) =>
+      IsolateLayout(
+        bindings.length,
+        hasTemplate: bindings.template != null,
+        host: thread,
+      );
+
+  _AssetImage _emitAssets(_CompiledCode code, AssetDemands? demands) =>
+      _assets.emit(
+        code,
+        demands,
+        target,
+        _literal,
+        (fn) => _compileService(target, fn, code.imports, _symbol),
+      );
+
+  InitialGrant _grant(Declaration root) => InitialGrant(root, symbols[root]!);
+
+  _Pool get _pool =>
+      (literals: _literals, constants: constants, tables: _tables);
+
+  _Split? _split(Features? features) => features == null
+      ? null
+      : _Split(target, features, symbols, _pool, _functionLabels);
+
   EmitCommand _command(
     Declaration root,
-    Map<Declaration, MirFunction> bodies,
-    Map<int, HeapLayout> heap, {
-    required CallbackThread thread,
-    required IsolateLayout? isolates,
+    Map<Declaration, MirFunction> bodies, {
+    required bool hasIsolates,
+    required bool callsBack,
     required Map<Declaration, CEntry> entered,
-    required _Bindings bindings,
     required AssetDemands? demands,
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
-    required SsaCodeContract? contract,
-    required Map<Declaration, String> aliases,
+    required Features? features,
   }) => () async {
-    final lineBytes =
-        simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
-        ? maxUtf8Argument(bodies.values, consoleLine, 0)
-        : null;
+    _prepare([root], bodies, features: features);
+    entered.removeWhere((id, _) => !bodies.containsKey(id));
+    final heap = _heapLayouts(bodies.values);
+    if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
+    final bindings = _bindingLayout(bodies.values);
+    final thread = _callbackThread(bodies.values);
+    final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
+    final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    final grant =
-        simplifies && !collectsAlways && heap.isNotEmpty && isolates == null
-        ? InitialGrant(root, symbols[root]!)
-        : null;
+    final grants = simplifies && !collectsAlways && isolates == null;
+    final grant = grants && heap.isNotEmpty ? _grant(root) : null;
     final watches = _nestsWithoutLimit(bodies);
     final arguments = _argumentsOf(bodies[root]!);
     final (code, mode, frames) = await _compile(
@@ -78,7 +117,6 @@ extension on _Codegen {
       transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
       mode: arguments,
       everyAllocation: collectsAlways,
-      contract: contract,
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
@@ -86,14 +124,8 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    contract?._checkBodies(symbols, code.fragments, aliases);
-    final assets = _assets.emit(
-      code,
-      demands,
-      target,
-      _literal,
-      (fn) => _compileService(target, fn, code.imports, _symbol),
-    );
+    final assets = _emitAssets(code, demands);
+    final split = _split(features);
     final (object, main) = _commandObject(
       target,
       code,
@@ -104,13 +136,12 @@ extension on _Codegen {
       isolates: isolates,
       grant: grant,
       lineBytes: lineBytes,
-      literals: _literals,
-      constants: constants,
+      pool: _pool,
       general: general,
       labels: _functionLabels,
       bindings: bindings,
-      contract: contract,
       watches: watches,
+      split: split,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
@@ -122,6 +153,7 @@ extension on _Codegen {
       identifier: identifier,
       namesFunctions: namesFunctions,
       assets: demands,
+      modules: split?.files,
     );
   };
 }
@@ -134,9 +166,11 @@ extension on _Codegen {
   String main,
   _Arguments arguments,
 ) {
-  if (target.kernel != .windows) return (_closedObject(object, target), main);
+  if (target.kernel != .windows) {
+    return (_closedObject(object, target, isCommand: true), main);
+  }
   final readsArguments = arguments == .vector;
-  const called = (library: 'dartc', name: 'command');
+  const called = Declaration(library: 'dartc', name: 'command');
   final body = startWindows(called, readsArguments: readsArguments);
   final entry = _serviceSymbol(windowsStart);
   final imports = <String>{};
@@ -146,7 +180,7 @@ extension on _Codegen {
     return _serviceSymbol(id);
   });
   final started = object.including([code], imports: imports);
-  return (_closedObject(started, target), entry);
+  return (_closedObject(started, target, isCommand: true), entry);
 }
 
 /// Whether [body] moves a range that a worker could share. A bounded copy

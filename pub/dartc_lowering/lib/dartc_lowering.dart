@@ -1,3 +1,6 @@
+/// Translates functions in MIR to LIR.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -7,7 +10,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-export 'src/widen.dart' show widenLoops;
+export 'src/widen.dart' show LaneOrders, LoopDivision, widenLoops;
 
 part 'src/arms.dart';
 part 'src/instance.dart';
@@ -23,15 +26,19 @@ part 'src/walks.dart';
 part 'src/placement.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
+part 'src/barriers.dart';
 part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
 part 'src/arguments.dart';
+part 'src/numbers.dart';
+part 'src/retained.dart';
 part 'src/sinking.dart';
 part 'src/spaces.dart';
 part 'src/spans.dart';
 part 'src/suspension.dart';
 part 'src/text.dart';
+part 'src/vectors.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
 part 'src/entries.dart';
@@ -57,10 +64,11 @@ const HeapCalls noHeapCalls = (collecting: {}, retainingNothing: {});
 extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
+  /// With [returnsErrors] a command error comes back to its callers, and else
+  /// it ends the program.
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
-    String Function(List<Declaration>)? functions,
     Map<BindingWord, int> bindings = const {},
     CallbackThread callbackThread = .darwin,
     bool needsClassTags = true,
@@ -68,11 +76,14 @@ extension MirLowering on MirFunction {
     HeapCalls heapCalls = noHeapCalls,
     LoweringPlan? inputs,
     CEntry? entry,
+    bool returnsErrors = false,
   }) => _Lowering(
-    _walkBodies(_shareArms(_countDownLoops(this))),
+    _rememberAhead(
+      _nameObjects(_walkBodies(_shareArms(_countDownLoops(this)))),
+      heapCalls,
+    ),
     literal,
     symbol,
-    functions,
     bindings,
     callbackThread,
     needsClassTags,
@@ -80,18 +91,17 @@ extension MirLowering on MirFunction {
     !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
     inputs,
     entry,
+    returnsErrors,
   ).build();
 }
 
 /// Calls to collecting functions can reach the collector, and so can every
 /// call through a closure in a program that has any.
 final class _Lowering(
-  final MirFunction function,
+  final _Ahead _ahead,
   final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
 
-  /// Names a constant object whose fields are the addresses of functions.
-  final String Function(List<Declaration>)? functions,
   final Map<BindingWord, int> bindings,
   final CallbackThread callbackThread,
   final bool needsClassTags,
@@ -99,7 +109,9 @@ final class _Lowering(
   final HeapCalls heapCalls,
   final LoweringPlan? inputs,
   final CEntry? entry,
+  final bool returnsErrors,
 ) {
+  late final function = _ahead.body;
   late var _next = function.valueLimit;
   late final _frames = everyAllocation ? null : inputs?._destinations;
   late final _result = _frames?[function.declaration] == null ? null : _fresh();
@@ -120,6 +132,7 @@ final class _Lowering(
   }();
 
   late final _dominators = function.dominators;
+  late final _zeroTested = _findZeroTested();
 
   /// Where each object is known to have so many fields.
   late final _accesses = () {
@@ -160,9 +173,9 @@ final class _Lowering(
   _Entered? _entered;
   ValueId? _resultArea;
 
-  /// The addresses in arrays that this block has computed since the last call,
-  /// by array and index.
-  final _elements = <(ValueId, ValueId), ValueId>{};
+  /// The addresses in arrays and spans that this block has computed since the
+  /// last call, by array or first byte, then by index and size of an element.
+  final _elements = <ValueId, Map<(ValueId, int), ValueId>>{};
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
@@ -216,14 +229,25 @@ final class _Lowering(
       );
     }
     final blocks = _withoutUnused(
-      _FrameWords(_carriedChoices().toList(), signature, _fresh).build(),
+      _withoutIdleRetains(
+        _FrameWords(
+          _carryBoth(_choices().toList(), _fresh),
+          signature,
+          _fresh,
+        ).build(),
+      ),
     );
     return LirFunction(
       function.declaration,
       _lastCalls(
-        _adjacentLoads(
-          _branchesOnComparisons(
-            _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+        _lateSteps(
+          _adjacentAccesses(
+            _testsOfComparisons(
+              _openSpaces(
+                _Sinking(_withWaysIn(blocks, _label)).build(),
+                _fresh,
+              ),
+            ),
           ),
         ),
       ),
@@ -288,6 +312,14 @@ final class _Lowering(
     _definitions = [];
   }
 
+  /// What [call], which never returns, needs of the frame.
+  StopFrame _frameAt(StaticCall call) =>
+      function.declaration.library == tracedThrows
+      ? .left
+      : call.target.library == tracedThrows
+      ? .kept
+      : .any;
+
   void _block(BasicBlock<MirOp> block) {
     if (_absorbed.contains(block.id)) return;
     _sourceBlock = block.id;
@@ -318,6 +350,10 @@ final class _Lowering(
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;
     var until = -1;
+    // Without optimization a failure can still lead to other blocks.
+    final failure = returnsErrors || block.end is! Return
+        ? null
+        : failureIn(block);
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final last?) {
         mark ??= _mark();
@@ -344,14 +380,20 @@ final class _Lowering(
         _definitions.insertAll(before, _clearing());
         _elements.clear();
       }
+      if (i == failure) {
+        _definitions.length =
+            1 + _definitions.lastIndexWhere((d) => d.$1 == id);
+        return _end(Stop(id, frame: _frameAt(op as StaticCall)));
+      }
       // Only an instance is known to be young after its own allocation.
       if (collects) {
-        _covered = {if (op is InstanceOp) id};
+        _covered = _youngAfter(id, op);
         if (_allocation?.object != id) _allocation = null;
       }
       if (i == until) mark = _release(mark!);
     }
     _definitions.addAll(_clearing());
+    _ahead.last[block.id]?.forEach(_tell);
     _finishBlock(block.end);
   }
 
@@ -403,7 +445,7 @@ final class _Lowering(
     RecordOp() => _record(op),
     ByteListOp() => _byteOperation(id, op),
     ArrayOp() => _arrayOperation(id, op),
-    SpanOp() => _span(id, op),
+    SpanOp() => _span(op),
     GeneralOp() => _general(id, op),
     TextOp() => _text(id, op),
     ForeignOp() => _foreign(id, op),

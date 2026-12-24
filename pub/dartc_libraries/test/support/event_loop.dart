@@ -9,10 +9,32 @@ abstract class Task() {
   void run();
 }
 
+/// The VM does not tell, so a task never goes on in place of the next.
+bool get hasTasks => true;
+
 void schedule(Task task) => scheduleMicrotask(task.run);
 
 /// The microtasks run once the VM gets its turn.
 void runTasks() {}
+
+abstract class Alarm() {
+  Timer? _timer;
+
+  bool get isSet => _timer != null;
+
+  void ring();
+
+  /// The libraries above only set alarms that are due.
+  void set(int due) => _timer = Timer(Duration.zero, () {
+    _timer = null;
+    ring();
+  });
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+}
 
 abstract class EventSource() {
   var _awaited = 0;

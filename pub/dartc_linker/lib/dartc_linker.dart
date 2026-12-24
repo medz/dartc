@@ -1,3 +1,6 @@
+/// Gives the sections of an image their addresses and applies relocations.
+library;
+
 import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
@@ -24,7 +27,30 @@ extension ImageSections on NativeObject {
       (data.offsets, dataAt),
     ])
       for (final MapEntry(:key, :value) in offsets.entries) key: start + value,
+    for (final overlay in overlays)
+      ...overlay.addresses(dataAt + data.offsets[overlay.space]!),
   };
+
+  List<LinkedOverlay> linkedOverlays(Map<String, int> symbols) => [
+    for (final overlay in overlays) _linkedOverlay(overlay, symbols),
+  ];
+
+  LinkedOverlay _linkedOverlay(Overlay overlay, Map<String, int> symbols) {
+    final Overlay(:at, :code, :constantsAt, :dataAt) = overlay;
+    final space = symbolAddress(symbols, overlay.space);
+    final bytes = Uint8List(overlay.bytes)
+      ..setAll(0, code.linkedText(symbols, space + at))
+      ..setAll(constantsAt, code.linkedConstants(symbols))
+      ..setAll(dataAt, code.readOnly.bytes);
+    final words = ByteData.sublistView(bytes), pointers = <int>[];
+    code.readOnly.pointers.forEach((offset, target) {
+      final place = dataAt + offset;
+      final distance = symbolAddress(symbols, target) - space;
+      words.setInt64(place, distance, .little);
+      pointers.add(place);
+    });
+    return (bytes: bytes, pointers: pointers);
+  }
 
   /// A link borrows sections that need no patching. The symbolic input
   /// remains available to another link.
@@ -42,7 +68,7 @@ extension ImageSections on NativeObject {
       final address = symbolAddress(symbols, target);
       data.setUint32(
         offset - start,
-        _signed(address - symbolAddress(symbols, base), 32, target),
+        _signed(address - symbolAddress(symbols, base), target),
         .little,
       );
     },
@@ -88,11 +114,7 @@ extension ImageSections on NativeObject {
               .little,
             );
           case .call32 || .relative32:
-            words.setUint32(
-              local,
-              _signed(target - (at + 4), 32, symbol),
-              .little,
-            );
+            words.setUint32(local, _signed(target - (at + 4), symbol), .little);
         }
       });
 
@@ -169,10 +191,9 @@ Iterable<Uint8List> _relocate<T>(
   }
 }
 
-int _signed(int value, int bits, String symbol) {
-  final limit = 1 << (bits - 1);
-  if (value < -limit || value >= limit) {
+int _signed(int value, String symbol) {
+  if (value != value.toSigned(32)) {
     throw ImageError('$symbol is out of reach.');
   }
-  return value & ((1 << bits) - 1);
+  return value.toUnsigned(32);
 }

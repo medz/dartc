@@ -17,9 +17,18 @@ final class _Microtask(final Zone _zone, final void Function() _callback)
 }
 
 /// Runs [task] later, as a microtask of [zone].
-void _enqueue(Zone zone, Task task) => zone._interceptsMicrotasks
-    ? zone.scheduleMicrotask(task.run)
-    : schedule(task);
+void _enqueue(Zone zone, Task task) {
+  if (zone._interceptsMicrotasks) {
+    rare();
+    return _offer(zone, task);
+  }
+  schedule(task);
+}
+
+/// Lets the handlers of [zone] decide when [task] runs.
+void _offer(Zone zone, Task task) {
+  zone.scheduleMicrotask(() => task.run());
+}
 
 /// Reports an error that nobody handled, once no code of the program is left on
 /// the stack that could catch it. The program ends unless [onUncaughtError]

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 import 'support/observer.dart';
 import 'support/parallel_outputs.dart';
@@ -14,16 +15,19 @@ void main() {
   setUpAll(setUpFixtures);
   late Directory work;
   late Observer observe;
+  late String foreign;
 
   setUpAll(() async {
     work = Directory.systemTemp.createTempSync('dartc-parallel-');
     addTearDown(() => work.deleteSync(recursive: true));
     observe = await Observer.start(work.path);
+    foreign = '${work.path}/foreign.${LibraryKind.shared.extension}';
+    await compileSharedC('test/parallel/foreign.c', foreign);
   });
 
   Future<String> compileWithFlag(String source, String flag) async {
-    final path = '${work.path}/$flag';
-    final result = await command([source, flag, '--only-ssa', '-o', path]);
+    final path = '${work.path}/$flag.exe';
+    final result = await command([source, flag, '-o', path]);
     expect(result.code, 0, reason: result.errors);
     return path;
   }
@@ -36,6 +40,8 @@ void main() {
       ),
   ];
   final parallel = CompileOptions(target: target, parallel: .auto);
+  // Windows does not tell how much work waits for its processors.
+  final hasLoad = !Platform.isWindows;
 
   test('the owner sends repeated lines and reports the first error', () async {
     for (final (options, _) in policies) {
@@ -131,6 +137,35 @@ void main() {
     }
   });
 
+  test('threads share a loop only if no trip needs another one', () async {
+    for (final (options, serial) in policies) {
+      final program = await build('test/parallel/trips.dart', options: options);
+      // Each loop passes enough bytes for one helper.
+      for (final (name, n, output) in [
+        ('other', 1200064, '(0, 0)'),
+        ('same', 1200064, '0'),
+        ('half', 2400064, '0'),
+        ('next', 1200064, '0'),
+        ('short', 1200064, '0'),
+        ('total', 1200064, 'true'),
+        ('marked', 600064, 'true'),
+        ('doubles', 600064, '0'),
+      ]) {
+        await observe(
+          program,
+          '$output\n',
+          args: [name, '$n'],
+          serial: serial || name == 'next',
+        );
+      }
+      // No list is long enough to pay for a thread.
+      await observe(program, '0\n', args: ['same', '900000'], serial: true);
+      if (!serial) {
+        await observe(program, '0\n', args: ['half', '2400064'], fail: true);
+      }
+    }
+  });
+
   test('independent sums share the work wherever they stand', () async {
     for (final (options, serial) in policies) {
       final program = await build(
@@ -161,6 +196,7 @@ void main() {
           '$output\n',
           args: [service, '24000000'],
           serial: serial,
+          environment: const {'DARTC_PACKAGE_CONFIG': 'packages.json'},
         );
       }
     }
@@ -208,28 +244,18 @@ void main() {
   test('scalar C calls stay ordered on the owner across a join', () async {
     const source = 'test/parallel/foreign.dart';
     for (final (options, serial) in policies) {
-      final program = await build(
-        source,
-        options: options,
-        contract: SsaExecutableContract(
-          requiredBodies: {
-            (library: File(source).absolute.uri.toString(), name: 'main'),
-          },
-        ),
-      );
+      final program = await build(source, options: options);
       // The loops contribute 1954913424. The shared log returns 1 then 12.
       await observe(
         program,
         '1954913437\n',
-        foreign: true,
-        args: ['24000000'],
+        args: ['24000000', foreign],
         serial: serial,
       );
       await observe(
         program,
         '1954913437\n',
-        foreign: true,
-        args: ['24000000', 'ordered'],
+        args: ['24000000', foreign, 'ordered'],
         serial: true,
       );
     }
@@ -240,21 +266,11 @@ void main() {
     () async {
       const source = 'test/parallel/callback.dart';
       for (final (options, serial) in policies) {
-        final program = await build(
-          source,
-          options: options,
-          contract: SsaExecutableContract(
-            requiredBodies: {
-              for (final name in ['main', 'respond'])
-                (library: File(source).absolute.uri.toString(), name: name),
-            },
-          ),
-        );
+        final program = await build(source, options: options);
         await observe(
           program,
           '1954913424\n',
-          foreign: true,
-          args: ['24000000'],
+          args: ['24000000', foreign],
           serial: serial,
         );
       }
@@ -284,7 +300,7 @@ void main() {
     final serial = await build(source);
     expect(
       latin1.decode(File(serial).readAsBytesSync()),
-      isNot(contains('pthread_create')),
+      isNot(contains(Platform.isWindows ? 'CreateThread' : 'pthread_create')),
     );
     await observe(serial, output, serial: true);
 
@@ -298,7 +314,7 @@ void main() {
     await observe(program, '2359680311630391303\n', args: ['one'], joins: 2);
     await observe(program, '686901\n', args: ['one', 'two'], serial: true);
     // All 160 batches share one resident worker until contention retires it.
-    for (final load in ['0', '0,1,0']) {
+    for (final load in ['0', if (hasLoad) '0,1,0']) {
       await observe(
         program,
         '1666686666760000160\n',
@@ -316,9 +332,18 @@ void main() {
     const args = ['250000'];
     final program = await build(source, options: parallel);
     await observe(program, output, args: args, cpus: 1);
-    await observe(program, output, args: args, cpus: 1, load: 1, serial: true);
     await observe(program, output, args: args, cpus: 3, joins: 3);
-    await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    if (hasLoad) {
+      await observe(
+        program,
+        output,
+        args: args,
+        cpus: 1,
+        load: 1,
+        serial: true,
+      );
+      await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    }
     if (Platform.isLinux) {
       // Three allowed CPUs on an eight-CPU host. The load is host-wide.
       await observe(
@@ -354,22 +379,16 @@ void main() {
     final program = await build(source, options: parallel);
     await observe(program, output, cpus: 7, joins: 7);
     // Load 15 reduces the pool to three. The next large sum adds four.
-    await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
+    if (hasLoad) {
+      await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
+    }
   });
 
   test('each call owns its local fields and mutable frame storage', () async {
     const source = 'test/parallel/private.dart';
     const output = '1783104163300195777\n';
     await observe(await build(source), output, serial: true);
-    final program = await build(
-      source,
-      options: parallel,
-      contract: SsaExecutableContract(
-        requiredBodies: {
-          (library: File(source).absolute.uri.toString(), name: 'seeded'),
-        },
-      ),
-    );
+    final program = await build(source, options: parallel);
     await observe(program, output);
     // One reduction can call a second, closed scalar function per term.
     await observe(
@@ -475,56 +494,27 @@ void main() {
     },
   );
 
-  for (final (kind, extension) in [
-    (LibraryKind.object, 'o'),
-    (LibraryKind.static, 'a'),
-    (LibraryKind.shared, target.system == .macos ? 'dylib' : 'so'),
-  ]) {
+  for (final kind in LibraryKind.values) {
     test('only independent scalar calls start a worker in a C export '
         'from ${kind.name} output', () async {
-      final source = File('test/parallel/roots.dart').absolute;
-      final library = '${work.path}/roots.$extension';
-      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
-        source.path,
+      final linked = await buildForC(
+        File('test/parallel/roots.dart').absolute.path,
         kind,
-        await packagedSdk(target),
-        name: library,
+        directory: work.path,
         options: parallel,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in [
-              'walk',
-              'root',
-              'dependent',
-              'independent',
-              'chain',
-              'alongside',
-            ])
-              (library: source.uri.toString(), name: name),
-          },
-        ),
       );
-      File(library).writeAsBytesSync(bytes);
-      File('${work.path}/roots.h').writeAsStringSync(header);
-      final caller = '${work.path}/caller';
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        '-iquote',
-        work.path,
-        'test/parallel/roots.c',
-        library,
-        if (kind == .shared) '-Wl,-rpath,${work.path}',
-        '-pthread',
-        '-o',
-        caller,
+      final caller = '${work.path}/caller.exe';
+      await compileC([
+        ...['-iquote', work.path, 'test/parallel/roots.c', linked],
+        ...['-o', caller],
+        if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
       ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
-      const output = '16 9 5850080104682465642\n';
-      await observe(caller, output, joins: 2);
-      // Either export runs serially when its worker cannot start.
-      await observe(caller, output, failsAt: 1);
-      await observe(caller, output, failsAt: 2);
+      const output = '16 9 5850080104682465642 41199999\n';
+      await observe(caller, output, joins: 3);
+      // Each export runs serially when its worker cannot start.
+      for (final i in [1, 2, 3]) {
+        await observe(caller, output, joins: 2, failsAt: i);
+      }
     });
   }
 }

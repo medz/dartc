@@ -1,11 +1,11 @@
 # Messages between isolates
 
 A second isolate answers [each
-message](../../src/sdk/std/lib/isolate/isolate.dart#L847-L905). It gets a copy of a list
+message](../../std/lib/isolate/isolate.dart#L847-L905). It gets a copy of a list
 of 1,000 objects, changes and adds up the copy (`copy`), or a mebibyte that [moves
-without one](../../src/sdk/std/lib/isolate/isolate.dart#L1052-L1062) and back
+without one](../../std/lib/isolate/isolate.dart#L1052-L1062) and back
 (`transfer`), for which each side makes a message of its bytes. [An isolate for one
-computation](../../src/sdk/std/lib/isolate/isolate.dart#L152-L253) starts and ends in
+computation](../../std/lib/isolate/isolate.dart#L152-L253) starts and ends in
 each round of the last program (`run`).
 
 The numbers 0 to 999 are one more in the copy and add up to 500,500. The
@@ -15,9 +15,52 @@ and each computation gives one more than its round, which adds up to n(n + 1)/2.
 The C has a thread for an isolate and a mailbox with a lock and a condition for
 each direction. It copies each object with `malloc`, and the receiver gives them
 back. A message takes a copy of the mebibyte, as [its
-constructor](../../src/sdk/std/lib/isolate/isolate.dart#L1063-L1068) says, and moves as a
+constructor](../../std/lib/isolate/isolate.dart#L1063-L1068) says, and moves as a
 pointer. dartc also keeps shared objects shared, for
 which the C puts the copy of an object in a table by its address.
+
+## Native measurements
+
+At [299dbe55b](https://github.com/medz/dartc/commit/299dbe55b) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `copy 5000` | 455 M | 407 M | 1.12 | 190 ms | 185 ms | 1.03 |
+| `transfer 5000` | 828 M | 649 M | 1.28 | 390 ms | 365 ms | 1.07 |
+| `run 2000` | 98 M | 104 M | 0.94 | 83 ms | 80 ms | 1.04 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 17.2 / 5.8 MB.
+It does not grow with the isolates that ended: that of dartc is 2.7 MB for
+`run 2000` and for `run 48000`.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 96,720 / 1,684 | 95,728 / 2,112 | 101,088 / 2,277 |
+| File | 197,625 / 50,976 | 205,648 / 71,496 | 208,192 / 16,880 |
+
+The receiver copies all objects of a message at once and then adds their address
+to each reference. In `transfer` the bytes of earlier rounds stay until a
+collection, so more of them are in use than in the C and the caches hold fewer: five
+blocks on average with the one just made, and two in the C. On Linux the
+allocator of dartc keeps as many freed blocks as are in use and one more, so the
+two that a collection frees serve the next rounds: the system has 53 ms, and 49
+in the C. While it kept one block of each size, `transfer` took 505 ms and `run`
+87, since each round mapped one anew. An isolate has the memory and the stack of
+the one before it. The system still makes a thread for each, and what it waits
+with.
+
+### Assembly
+
+Of the samples of the C on macOS 61% wait for the other thread in `copy` and 59%
+in `transfer`, which spends 37% in `memmove`. `run` makes a thread in each
+round. The own loops of `copy` have 4%, and the rest is the allocator, so an
+assembly control would measure the same calls and there is none.
 
 ## Program and expected output
 

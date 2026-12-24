@@ -19,8 +19,8 @@ dart run dartc hello.dart -o hello
 ```
 
 This package requires Dart SDK 3.14 or later in the 3.x series. It includes the
-compiler library for macOS ARM64, Linux ARM64 and Linux x64. Output executables
-do not require the Dart SDK.
+compiler library for macOS, Linux and Windows, each on ARM64 and x64. Output
+executables do not require the Dart SDK.
 
 ## Compile from Dart
 
@@ -28,19 +28,13 @@ do not require the Dart SDK.
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram(
-    'hello.dart',
-    CompileOptions(target: hostTarget!),
-  );
+  final bytes = await compileProgram('hello.dart');
   writeProgram(bytes, 'hello');
 }
 ```
 
-The command targets the host by default. Pass `target: hostTarget!` as
-above for the same behavior in the Dart API. If you omit the options or
-their target, both `compileProgram` and `compileLibrary` currently select
-`Target.macosArm64` even on Linux. For cross-compilation, pass the
-intended target explicitly, such as `CompileOptions(target: .linuxX64)`.
+The command and these functions build for the machine that they run on. For
+another one, name it, as in `CompileOptions(target: .linuxX64)`.
 
 Use `compileLibrary` for object files and libraries. For functions that a
 native caller can use, import `package:dartc/interop.dart` and annotate them with

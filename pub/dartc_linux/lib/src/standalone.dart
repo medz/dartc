@@ -2,18 +2,12 @@ part of '../dartc_linux.dart';
 
 // An object can define any of the linker's preferred labels. Pick names
 // independently from disjoint suffix sequences, before adding the entry.
-final class _Entry(
-  final NativeObject code,
-  final String target,
-  final bool raw,
-) {
+final class _Entry(final NativeObject code, final String target) {
   final int count = code.readOnly.pointers.length + code.data.pointers.length;
   final bool seal = code.readOnly.bytes.isNotEmpty;
   bool get hosted => code.externals.isNotEmpty;
-  bool get direct =>
-      raw && (hosted || (count == 0 && !seal && code.finalizer == null));
 
-  late final start = unused(raw ? '.linuxInit' : '.linuxEntry');
+  late final start = unused('.linuxEntry');
   late final base = unused('.linux.base');
   late final relative = unused('.linux.relative');
   late final sealFrom = unused('.linux.sealFrom');
@@ -32,9 +26,11 @@ final class _Entry(
     return name;
   }
 
+  bool get keepsStack => code.data.offsets.containsKey(_linuxStack);
+
   TextSection assemble(ElfMachine machine) => switch ((hosted, machine)) {
-    (true, .arm64) => _armStart(target),
-    (true, .x64) => _x64Start(target),
+    (true, .arm64) => _armStart(target, keepsStack: keepsStack),
+    (true, .x64) => _x64Start(target, keepsStack: keepsStack),
     (false, .arm64) => _armEntry(),
     (false, .x64) => _x64Entry(),
   };
@@ -46,22 +42,23 @@ final class _Entry(
     final finalizer = code.finalizer;
     const sp = Arm64Assembler.stack;
     final a = Arm64Assembler();
+    if (keepsStack) _keepArmStack(a);
     if (count != 0) {
-      final next = a.label();
+      final next = CodeLabel();
       a
         ..address(0, base)
         ..address(1, relative)
         ..constant(2, count)
         ..bind(next)
-        ..pair(3, 4, 1, 0, load: true, float: false)
+        ..loadPair(3, 4, 1, 0)
         ..add(4, 0, 4)
-        ..storeIndexed(4, 0, 3)
+        ..storeWidthAt(.word, 4, 0, 3)
         ..addSigned(1, 1, 16)
         ..addSigned(2, 2, -1)
         ..jumpIfZero(2, next, isZero: false);
     }
     if (seal) {
-      final ready = a.label();
+      final ready = CodeLabel();
       a
         ..address(0, sealFrom)
         ..address(1, sealTo)
@@ -74,18 +71,6 @@ final class _Entry(
         ..bind(ready);
     }
     a.constant(Arm64Assembler.frame, 0);
-    if (raw) {
-      // The initial stack still belongs to the caller. x0 holds rtld_fini.
-      if (finalizer == null) {
-        a.constant(0, 0);
-      } else {
-        a.address(0, finalizer);
-      }
-      a
-        ..constant(30, 0)
-        ..tailCall(target);
-      return a.finish().text;
-    }
     a
       ..load(0, sp, 0)
       ..addSigned(1, sp, 8)
@@ -110,8 +95,9 @@ final class _Entry(
     const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
     const di = X64Assembler.rdi, si = X64Assembler.rsi;
     final a = X64Assembler();
+    if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
     if (count != 0) {
-      final next = a.label();
+      final next = CodeLabel();
       a
         ..lea(dx, Memory.relative(base))
         ..lea(si, Memory.relative(relative))
@@ -126,7 +112,7 @@ final class _Entry(
         ..jumpIf(.notEqual, next);
     }
     if (seal) {
-      final ready = a.label();
+      final ready = CodeLabel();
       a
         ..lea(di, Memory.relative(sealFrom))
         ..lea(si, Memory.relative(sealTo))
@@ -140,16 +126,6 @@ final class _Entry(
         ..bind(ready);
     }
     a.binary(.xor, fp, fp);
-    if (raw) {
-      // System V starts a process with argc at RSP and rtld_fini in RDX.
-      if (finalizer == null) {
-        a.binary(.xor, dx, dx);
-      } else {
-        a.lea(dx, Memory.relative(finalizer));
-      }
-      a.tailCall(target);
-      return a.finish().text;
-    }
     a
       ..load(di, Memory(sp))
       ..lea(si, Memory(sp, offset: 8))

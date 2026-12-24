@@ -1,18 +1,7 @@
-import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-// Calling these needs no process, so that the compiler can compile itself.
-@Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
-external Pointer<Uint8> _allocate(int bytes);
-
-@Native<Void Function(Pointer<Uint8>)>(symbol: 'free')
-external void _release(Pointer<Uint8> bytes);
-
-// Some systems take 16 bits, which are then those.
-@Native<Int32 Function(Pointer<Uint8>, Uint32)>(symbol: 'chmod')
-external int _changeMode(Pointer<Uint8> path, int mode);
+import 'target.dart';
 
 /// Publish a complete file only after the last write and chmod succeed.
 final class _Output(final String path) {
@@ -41,6 +30,23 @@ void writeOutput(Uint8List bytes, String output, {required bool isExecutable}) {
   }
 }
 
+/// Writes a library to [output] and beside it [linkedNames], the import library
+/// that linkers read in place of a shared library of Windows.
+void writeLibrary(
+  Uint8List library,
+  Uint8List? linkedNames,
+  String output,
+  LibraryKind kind,
+) {
+  writeOutput(library, output, isExecutable: kind == .shared);
+  if (linkedNames == null) return;
+  final names = output.replaceFirst(
+    RegExp(r'(\.dll)?$', caseSensitive: false),
+    '.lib',
+  );
+  writeOutput(linkedNames, names, isExecutable: false);
+}
+
 /// Write the linked sections in order without collecting the file in memory.
 Future<void> writeExecutable(Stream<Uint8List> sections, String output) async {
   final staged = _Output(output);
@@ -67,18 +73,8 @@ void writeProgram(Uint8List program, String output) =>
 
 /// Lets everyone who can read [file] run it.
 void _makeExecutable(File file) {
-  final mode = file.statSync().mode & 0xfff;
-  final text = utf8.encode(file.path);
-  final path = _allocate(text.length + 1);
-  if (path == nullptr) throw FileSystemException('No memory', file.path);
-  try {
-    path.asTypedList(text.length + 1)
-      ..setAll(0, text)
-      ..last = 0;
-    if (_changeMode(path, mode | (mode & 0x124) >> 2) != 0) {
-      throw FileSystemException('Cannot be made executable', file.path);
-    }
-  } finally {
-    _release(path);
+  final run = Process.runSync('chmod', ['+x', file.absolute.path]);
+  if (run.exitCode != 0) {
+    throw FileSystemException('Cannot be made executable', file.path);
   }
 }

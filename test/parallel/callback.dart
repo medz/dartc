@@ -8,7 +8,6 @@ typedef Address = Pointer<NativeFunction<Visit>>;
 final class Lease() implements Finalizable;
 
 int respond(int n) {
-  final lib = DynamicLibrary.process();
   final owner = lib.lookupFunction<Int64 Function(), int Function()>(
     'dartc_test_owner',
   );
@@ -16,8 +15,10 @@ int respond(int n) {
   return fold(n, 37) + fold(n + 1, 53);
 }
 
+late final DynamicLibrary lib;
+
 void main(List<String> args) {
-  final lib = DynamicLibrary.process();
+  lib = DynamicLibrary.open(args[1]);
   final invoke = lib
       .lookupFunction<
         Int64 Function(Address, Int64),

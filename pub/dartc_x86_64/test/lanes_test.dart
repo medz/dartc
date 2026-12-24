@@ -19,12 +19,18 @@ void main() {
       (LaneArithmetic.and, AccessWidth.byte, 0xdb),
       (LaneArithmetic.or, AccessWidth.half, 0xeb),
       (LaneArithmetic.xor, AccessWidth.word32, 0xef),
-      (LaneArithmetic.addDouble, AccessWidth.word, 0x58),
-      (LaneArithmetic.subtractDouble, AccessWidth.word, 0x5c),
-      (LaneArithmetic.multiplyDouble, AccessWidth.word, 0x59),
-      (LaneArithmetic.divideDouble, AccessWidth.word, 0x5e),
+      (LaneArithmetic.addFloating, AccessWidth.word, 0x58),
+      (LaneArithmetic.subtractFloating, AccessWidth.word, 0x5c),
+      (LaneArithmetic.multiplyFloating, AccessWidth.word, 0x59),
+      (LaneArithmetic.divideFloating, AccessWidth.word, 0x5e),
+      (LaneArithmetic.equal, AccessWidth.byte, 0x74),
+      (LaneArithmetic.equal, AccessWidth.half, 0x75),
+      (LaneArithmetic.equal, AccessWidth.word32, 0x76),
+      (LaneArithmetic.greater, AccessWidth.byte, 0x64),
+      (LaneArithmetic.greater, AccessWidth.half, 0x65),
+      (LaneArithmetic.greater, AccessWidth.word32, 0x66),
     ]) {
-      final f = WordBuilder((library: 'test', name: 'lanes'));
+      final f = WordBuilder(Declaration(library: 'test', name: 'lanes'));
       final b = f.block(3);
       final [base, by, word] = b.parameters;
       final all = b.add(RepeatLane(word, width));
@@ -50,7 +56,48 @@ void main() {
       expect(code.take(expected.length), expected);
     }
   });
+
+  test('neighbours add up until there are two words', () {
+    for (final (width, neighbours) in [
+      (AccessWidth.byte, _bytes),
+      (AccessWidth.half, _halves),
+      (AccessWidth.word32, _units),
+    ]) {
+      final f = WordBuilder(Declaration(library: 'test', name: 'sum'));
+      final b = f.block(1);
+      final lanes = b.add(LoadLanes(b.parameters.single));
+      b.end = Return(b.add(LaneWord(b.add(SumHalves(lanes, width)), 0)));
+      final code = compileFunction(f.finish(), 'sum', (d) => d.name).code;
+      final expected = [
+        ...[0x0f, 0x10, 0x07],
+        ...neighbours,
+        ...[0x66, 0x48, 0x0f, 0x7e, 0xc0],
+      ];
+      expect(code.take(expected.length), expected);
+    }
+  });
 }
 
 /// PSHUFD, which repeats the lowest four bytes.
 const _lowest = [0x66, 0x0f, 0x70, 0xc0, 0x00];
+
+/// Each works on XMM0 and copies it to XMM14 first. A shift tells which part of
+/// a pair goes to the other one.
+const _units = [
+  ...[0x66, 0x44, 0x0f, 0x28, 0xf0],
+  ...[0x66, 0x41, 0x0f, 0x73, 0xd6, 32],
+  ...[0x66, 0x0f, 0x73, 0xf0, 32],
+  ...[0x66, 0x0f, 0x73, 0xd0, 32],
+  ...[0x66, 0x41, 0x0f, 0xd4, 0xc6],
+];
+const _halves = [
+  ...[0x66, 0x44, 0x0f, 0x28, 0xf0],
+  ...[0x66, 0x41, 0x0f, 0x72, 0xd6, 16],
+  ...[0x66, 0x0f, 0x72, 0xf0, 16],
+  ...[0x66, 0x0f, 0x72, 0xd0, 16],
+  ...[0x66, 0x41, 0x0f, 0xfe, 0xc6],
+  ..._units,
+];
+
+/// PXOR and PSADBW.
+const _bytes = [0x66, 0x45, 0x0f, 0xef, 0xf6, 0x66, 0x41, 0x0f, 0xf6, 0xc6];

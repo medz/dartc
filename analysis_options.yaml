@@ -1,31 +1,13 @@
-include: package:lints/recommended.yaml
+include: pub/analysis_options.yaml
 
 analyzer:
   exclude:
     - build/**
     # Upstream checkouts: the language specification and co19.
     - third_party/**
+    # The public interfaces, which are only valid as SDK libraries.
+    - std/**
     # Programs that are only compiled.
-    - test/programs/**
-    - test/objects/**
-    # The official libraries and the patches that only resolve within them.
-    - src/sdk/std/**
-    - src/sdk/native/**
-    # dart:core is only valid as dart:core, which its interface test checks.
-    - pub/dartc_libraries/lib/core/**
-    # The parts of it that the Dart VM can load, and their tests.
-    - pub/dartc_libraries/test/support/core.dart
-    - pub/dartc_libraries/test/vm/core/**
-  errors:
-    # The analyzer knows types such as FutureOr by the name of their library.
-    unnecessary_library_name: ignore
-
-linter:
-  rules:
-    - comment_references
-    - unnecessary_primary_constructor_body
-    - unnecessary_type_name_in_constructor
-    - use_declaring_parameters
-    - use_primary_constructors
-    - use_null_aware_elements
-    - use_super_parameters
+    - test/{assets,callbacks,collection,hooks,isolates,iteration,language}/**
+    - test/{library,lists,mobile,objects,parallel,programs,suspension}/**
+    - test/{values,windows}/**

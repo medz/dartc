@@ -26,6 +26,10 @@ int rotateRight(int d, int n, int bits) =>
 
 int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
 
+/// REV of the whole register, or of its low half with zeros above.
+int reverseBytes(int d, int n, {required bool whole}) =>
+    (whole ? 0xdac00c00 : 0x5ac00800) | n << 5 | d;
+
 int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
 
 /// Count the eight bytes in parallel and add them in the low lane.
@@ -51,6 +55,8 @@ int roundDouble(Rounding direction, int d, int n) =>
     } |
     (n - d0) << 5 |
     (d - d0);
+int negateDouble(int d, int n) => 0x1e614000 | (n - d0) << 5 | (d - d0);
+int absoluteDouble(int d, int n) => 0x1e60c000 | (n - d0) << 5 | (d - d0);
 int doubleToSigned(int d, int n) => 0x9e780000 | (n - d0) << 5 | d;
 int compareDoubles(int n, int m) => 0x1e602000 | (m - d0) << 16 | (n - d0) << 5;
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
@@ -90,6 +96,14 @@ enum Condition(final int bits) {
 
   /// The condition that holds where this one does not.
   Condition get inverse => values[index ^ 1];
+
+  /// Flags (NZCV) where this condition holds.
+  int get flags => switch (this) {
+    eq || le => 4,
+    hs || hi => 2,
+    mi || lt => 8,
+    ne || lo || pl || ls || ge || gt => 0,
+  };
 }
 
 int addRegisters(int d, int n, int m, [int shift = 0]) =>
@@ -120,12 +134,22 @@ int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
 /// An ADD or SUB shifted register with LSR instead of LSL.
 int logicalRight(int word) => word | 1 << 22;
 
+/// What the second register of arithmetic is shifted by before.
+int leftBy(int bits) => bits << 10;
+int rightBy(int bits, {required bool signed}) =>
+    (signed ? 2 : 1) << 22 | bits << 10;
+
+/// ADD and SUB can extend the low half of their second register, as SXTW does.
+/// Other operations have no such form.
+const extending = 1 << 21 | 0xc000;
+
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
 int addProduct(int d, int n, int m, int a) =>
     0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
+int divideSigned(int d, int n, int m) => 0x9ac00c00 | m << 16 | n << 5 | d;
 int multiplyHigh(int d, int n, int m) => 0x9bc07c00 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
@@ -134,8 +158,8 @@ int pageAddress(int d) => 0x90000000 | d;
 
 int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
 
-int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
-    storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;
+int loadSized(int d, int n, int bytes, int scaled) =>
+    storeSized(d, n, bytes, scaled) | 1 << 22;
 
 int storeSized(int t, int n, int bytes, int scaled) =>
     0x39000000 |
@@ -151,6 +175,25 @@ int settingAddFlags(int add) => add | 1 << 29;
 /// AND and ANDS differ only in opc, for both immediate and register forms.
 int settingAndFlags(int and) => and | 3 << 29;
 
+/// The N, immr and imms fields of a logical immediate. Rotate the first
+/// circular run of ones to bit zero. The next run gives the period.
+int? maskOf(int value) {
+  if (value == 0 || value == -1) return null;
+  int first(int bits) => ((bits & -bits) - 1).bitLength;
+  int rotate(int n) => value >>> n | value << (64 - n);
+  final start = first(value & ~(value << 1 | value >>> 63));
+  final runs = rotate(start);
+  final ones = first(~runs);
+  final rest = runs & (runs + 1);
+  final size = rest == 0 ? 64 : first(rest);
+  if (size & (size - 1) != 0 || rotate(size) != value) return null;
+  final rotation = -start & (size - 1);
+  return (size == 64 ? 1 << 12 : 0) |
+      rotation << 6 |
+      (-2 * size & 63) |
+      (ones - 1);
+}
+
 /// `add` of an unsigned 12-bit [value], which may be shifted by 12.
 int addImmediate(int d, int n, int value, {bool shifted = false}) =>
     0x91000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;
@@ -160,6 +203,8 @@ int subImmediate(int d, int n, int value, {bool shifted = false}) =>
 
 /// The operand of an `add` or `sub` that adds a constant.
 typedef AddImmediate = ({int bits, bool shifted, bool negative});
+
+const AddImmediate noImmediate = (bits: 0, shifted: false, negative: false);
 
 /// How an `add` or `sub` adds [constant]: 12 bits of its magnitude, which
 /// may be shifted by 12, or null when no immediate encodes it.
@@ -186,12 +231,28 @@ int? exponentOf(int constant) => constant > 0 && constant & (constant - 1) == 0
 
 int compareRegisters(int n, int m) => 0xeb000000 | m << 16 | n << 5 | zero;
 
-int compareImmediate(int n, int value) =>
-    0xf1000000 | value << 10 | n << 5 | zero;
+/// `cmp`, or `cmn` with the negation of a constant below zero.
+int compareConstant(int n, AddImmediate immediate) {
+  final (:bits, :shifted, :negative) = immediate;
+  final negated = (bits: bits, shifted: shifted, negative: !negative);
+  return addConstant(zero, n, negated) | 1 << 29;
+}
 
-/// `cmn`: compares [n] with the negation of an unsigned 12-bit [value].
-int compareNegated(int n, int value) =>
-    0xb1000000 | value << 10 | n << 5 | zero;
+/// `ccmp` where [holds]: compares [n] with [m], and otherwise sets [flags].
+int compareRegistersIf(Condition holds, int n, int m, int flags) =>
+    0xfa400000 | m << 16 | holds.bits << 12 | n << 5 | flags;
+
+/// `ccmp` or `ccmn`: the same with a constant below 32 in magnitude.
+int compareConstantIf(Condition holds, int n, int value, int flags) =>
+    (value < 0 ? 0xba400800 : 0xfa400800) |
+    value.abs() << 16 |
+    holds.bits << 12 |
+    n << 5 |
+    flags;
+
+/// `fccmp` where [holds]: compares two doubles, and otherwise sets [flags].
+int compareDoublesIf(Condition holds, int n, int m, int flags) =>
+    0x1e600400 | (m - d0) << 16 | holds.bits << 12 | (n - d0) << 5 | flags;
 
 /// `lsl` by [shift] bits (UBFM Xd, Xn, #(-shift mod 64), #(63 - shift)).
 int shiftLeft(int d, int n, int shift) =>
@@ -201,9 +262,10 @@ int shiftLeft(int d, int n, int shift) =>
 int shiftRight(int d, int n, int shift) =>
     0xd340fc00 | shift << 16 | n << 5 | d;
 
-/// `ubfx`: [width] bits of [n] from bit [low].
+/// `ubfx`: [width] bits of [n] from bit [low]. Below zero this is `ubfiz`,
+/// where [width] counts the zeroes below them.
 int extractBits(int d, int n, int low, int width) =>
-    0xd3400000 | low << 16 | (low + width - 1) << 10 | n << 5 | d;
+    0xd3400000 | (low & 63) << 16 | (low + width - 1) << 10 | n << 5 | d;
 
 /// `asr`: [n] shifted right by [shift] bits, copying the sign bit.
 int shiftRightSigned(int d, int n, int shift) =>
@@ -212,9 +274,21 @@ int shiftRightSigned(int d, int n, int shift) =>
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 
+/// Chooses between the doubles in [n] and [m].
+int selectDouble(int d, int n, int m, Condition condition) =>
+    0x1e600c00 |
+    (m - d0) << 16 |
+    condition.bits << 12 |
+    (n - d0) << 5 |
+    (d - d0);
+
 /// CSNEG chooses n or its word-width negation.
 int negateIf(int d, int n, Condition condition) =>
     0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
+
+/// CSINV chooses n, or the complement of m where [condition] does not hold.
+int selectComplement(int d, int n, int m, Condition condition) =>
+    0xda800000 | m << 16 | condition.bits << 12 | n << 5 | d;
 
 /// CSINC chooses n, or m plus one where [condition] does not hold.
 int selectIncrement(int d, int n, int m, Condition condition) =>
@@ -357,6 +431,12 @@ int call(int distance) => 0x94000000 | distance & 0x3ffffff;
 int branchIf(Condition condition, int distance) =>
     0x54000000 | (distance & 0x7ffff) << 5 | condition.bits;
 
+/// Whether the low half of what an addition or a subtraction gives comes from
+/// the low halves of its registers, which it then does not shift down.
+bool addsLow(int word) =>
+    word & 0x1f000000 != 0x0b000000 ||
+    word & 7 << 21 == 0 && (word >> 10) & 63 < 32;
+
 /// An addition, subtraction or multiply-add on 32-bit registers, into [d].
 int narrowed(int word, int d) => word & 0x7fffffe0 | d;
 
@@ -368,6 +448,14 @@ int branchOnBit(int t, int bit, int distance, {required bool set}) =>
     (bit & 31) << 19 |
     (distance & 0x3fff) << 5 |
     t;
+
+/// Loads the word or the double at [n] into [t] and moves [n] past it.
+int loadAndAdvance(int t, int n) =>
+    (t < d0 ? 0xf8408400 : 0xfc408400) | n << 5 | t & 31;
+
+/// Loads the double [distance] words from the instruction.
+int loadNear(int d, int distance) =>
+    0x5c000000 | (distance & 0x7ffff) << 5 | (d - d0);
 
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>

@@ -38,7 +38,7 @@ final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends CellOp;
 
 /// A word of a library or static variable in the current isolate. The
-/// collector starts from the [traced] ones.
+/// collector starts from the `traced` ones.
 typedef BindingWord = ({Declaration getter, int lane, bool traced});
 
 final class ReadBinding(final BindingWord word) extends CellOp;

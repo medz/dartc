@@ -1,3 +1,7 @@
+/// The functions in LIR that programs share: the heap with its collector,
+/// threads, isolates, throwing and services of the systems.
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,11 +11,13 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
 part 'src/access.dart';
+part 'src/arena.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
+part 'src/features.dart';
 part 'src/frames.dart';
 part 'src/growth.dart';
 part 'src/heap.dart';
@@ -20,6 +26,7 @@ part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/linux.dart';
+part 'src/linux_clock.dart';
 part 'src/linux_workers.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';
@@ -36,36 +43,49 @@ part 'src/windows_stack.dart';
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';
 
+/// Word counts of the calls that the collector and the allocator answer.
+final heapServices = {
+  allocateObject: 2,
+  allocateUnset: 2,
+  allocateBytes: 2,
+  allocateReferences: 2,
+  rememberStore: 1,
+  growStorage: 6,
+  releaseStorage: 1,
+  _lookupFrame: 1,
+  inArena: 1,
+  wordOfReference: 1,
+  referenceOfWord: 1,
+  sizeOfInstance: 1,
+  layoutTable: 0,
+  registerResource: 1,
+  accountExternal: 1,
+  _nextAttachment: 0,
+  runningFinalizer: 0,
+  countCollections: 0,
+  closeResourcesAtExit: 0,
+  disposeHeap: 0,
+  dropHeap: 0,
+};
+
 /// Word counts of calls implemented by the runtime at the library boundary.
-const libraryServices = {
+final libraryServices = {
+  ...heapServices,
   copyString: 3,
   joinStrings: 2,
   stringUtf8: 1,
-
   commandError: 1,
   consoleLine: 1,
   monotonicTime: 0,
   wallTime: 0,
-  countCollections: 0,
-  rememberStore: 1,
-  releaseStorage: 1,
-  inArena: 1,
-  sizeOfInstance: 1,
-  numberOfPointers: 2,
-  pointerOffset: 2,
-  copyPayload: 2,
   startIsolate: 3,
   endIsolate: 0,
-  wordOfReference: 1,
-  referenceOfWord: 1,
   enterKernel: 7,
-  registerResource: 1,
-  accountExternal: 1,
+  startSteps: 1,
   nativeAllocate: 1,
   nativeFree: 1,
   makeThreadKey: 2,
   setThreadValue: 2,
-  runningFinalizer: 0,
   returnFromC: 0,
   enterC: 0,
   openLibrary: 2,
@@ -77,9 +97,13 @@ const libraryServices = {
   trampolines: 0,
   currentIsolate: 0,
   sharedWord: 0,
+  featureSpace: 0,
+  featureTable: 0,
+  featureLock: 0,
+  programId: 0,
 };
-const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
-const decimalText = (library: 'dartc:runtime', name: 'decimalText');
+const decimalLine = Declaration(library: 'dartc:runtime', name: 'decimalLine');
+const decimalText = Declaration(library: 'dartc:runtime', name: 'decimalText');
 
 /// An unsigned byte length followed by UTF-8. The supported string operations
 /// borrow this view for the duration of a call, including embedded zero bytes.

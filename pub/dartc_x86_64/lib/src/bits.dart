@@ -1,12 +1,5 @@
 part of '../dartc_x86_64.dart';
 
-Access _width(AccessWidth width) => switch (width) {
-  .byte => .u8,
-  .half => .u16,
-  .word32 => .u32,
-  .word => .i64,
-};
-
 extension on MaskOperation {
   Alu get opcode => switch (this) {
     .and => .and,
@@ -16,42 +9,40 @@ extension on MaskOperation {
 }
 
 extension on _Emitter {
-  void _multiply(int d, ValueId left, ValueId right) {
+  void _multiply(int d, ValueId left, ValueId right, {bool narrow = false}) {
     if (_immediate(right) case final n?) {
+      final place = alloc.locations[left];
+      // Only a small factor into another register is shorter as a product.
+      if (_shift(n) case final shift?
+          when n > 127 ||
+              place == null ||
+              !place.isRegister ||
+              place.register == d) {
+        _into(d, left);
+        return a.shiftImmediate(.shl, d, shift, narrow: narrow);
+      }
       final value = _read(left, _tmp);
       if (_shift(n - 1) case final shift? when shift <= 3) {
-        a.lea(d, Memory(value, index: value, shift: shift));
+        a.lea(
+          d,
+          Memory(value, index: value, shift: shift),
+          narrow: narrow,
+        );
       } else {
-        a.imulImmediate(d, value, n);
+        a.imulImmediate(d, value, n, narrow: narrow);
       }
       return;
     }
-    final r = _read(right, _tmp);
-    if (d == r) {
-      a.imul(d, _read(left, _other));
-    } else {
+    if (alloc.locations[right] == Location.inRegister(d)) {
+      (left, right) = (right, left);
+    }
+    if (_slotOf(right) case final at?) {
       _into(d, left);
-      a.imul(d, r);
+      return a.multiplyAt(d, at);
     }
-  }
-
-  void _floating(int d, BinaryF64 op) {
-    final BinaryF64(:operation, :left, :right) = op;
-    // SSE2 overwrites the first operand. Preserve a dying right
-    // operand when its register was assigned to this result.
-    var r = _read(right, _floatRight);
-    if (r == d && left != right) {
-      _copy(_floatRight, r);
-      r = _floatRight;
-    }
+    final r = _read(right, d == _other ? _tmp : _other);
     _into(d, left);
-    final code = switch (operation) {
-      .add => Sse.addsd,
-      .subtract => Sse.subsd,
-      .multiply => Sse.mulsd,
-      .divide => Sse.divsd,
-    };
-    a.sse(code, d - _xmm, r - _xmm);
+    a.imul(d, r, narrow: narrow);
   }
 
   // Keep a shared base for repeated accesses on the hot path. A single
@@ -91,8 +82,7 @@ extension on _Emitter {
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
     if (_zero != (id, a.offset)) {
-      final r = _read(id, _tmp);
-      a.test(r, r, narrow: _narrow.contains(id));
+      _compareTo(id, 0, narrow: _narrow.contains(id));
     }
     return .notEqual;
   }
@@ -250,25 +240,31 @@ extension on _Emitter {
   // Flags have no live range between LIR operations. Use destructive
   // arithmetic for an expiring operand and LEA for three distinct places.
   /// Whether ZF tells whether the sum is zero. LEA leaves the flags.
-  bool _add(int d, ValueId left, ValueId right) {
+  bool _add(int d, ValueId left, ValueId right, {required bool narrow}) {
     if (_immediate(left) != null && _immediate(right) == null) {
       (left, right) = (right, left);
     }
-    final base = _read(left, _tmp);
     if (_immediate(right) case final n?) {
+      final base = _read(left, _tmp);
       if (d == base && (n == 1 || n == -1)) {
-        a._reg(0xff, n > 0 ? 0 : 1, d);
+        a._reg(0xff, n > 0 ? 0 : 1, d, wide: !narrow);
         return true;
       }
-      a.lea(d, Memory(base, offset: n));
+      a.lea(d, Memory(base, offset: n), narrow: narrow);
       return false;
     }
-    final index = _read(right, _other);
-    if (base == d || index == d) {
-      a.binary(.add, d, base == d ? index : base);
+    final own = Location.inRegister(d);
+    if (alloc.locations[right] == own ||
+        alloc.locations[left] != own && _slotOf(left) != null) {
+      (left, right) = (right, left);
+    }
+    if (alloc.locations[left] == own || _slotOf(right) != null) {
+      _into(d, left);
+      _apply(.add, d, right, narrow: narrow);
       return true;
     }
-    a.lea(d, Memory(base, index: index));
+    final base = _read(left, _tmp), index = _read(right, _other);
+    a.lea(d, Memory(base, index: index), narrow: narrow);
     return false;
   }
 
@@ -294,7 +290,7 @@ extension on _Emitter {
           ? _tmp
           : d;
       _into(result, left);
-      a.binary(.sub, result, _read(right, _other));
+      _apply(.sub, result, right);
       _copy(d, result);
     }
     return true;
@@ -305,8 +301,8 @@ extension on _Emitter {
     final (id, op) = ops[i];
     // DIV writes both words. Its register file reserves RDX even
     // while the quotient is moved into its allocated location.
-    if (op is UnsignedDivideI64 &&
-        _shift(alloc.constants[op.right]) == null &&
+    if (op is DivideI64 &&
+        (op is SignedDivideI64 || _shift(alloc.constants[op.right]) == null) &&
         alloc.locations[id] != const Location.inRegister(_dx)) {
       if (alloc.remainder(ops, i) case final result?) {
         _operation(id, op);
@@ -380,6 +376,7 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
+    final narrow = _narrow.contains(result);
     if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
@@ -389,7 +386,8 @@ extension on _Emitter {
       final offset = _immediate(use.right);
       if (shift != null && shift <= 3 && offset != null) {
         final n = _read(op.left, _tmp);
-        a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+        final sum = Memory(n, index: n, shift: shift, offset: offset);
+        a.lea(d, sum, narrow: narrow);
       } else if (!_shiftSum(d, id, op.left, factor, use.right)) {
         return false;
       }
@@ -399,7 +397,11 @@ extension on _Emitter {
       final offset = _immediate(use.right);
       if (offset == null || _immediate(op.right) != null) return false;
       final base = _read(op.left, _tmp), index = _read(op.right, _other);
-      a.lea(d, Memory(base, index: index, offset: offset));
+      a.lea(
+        d,
+        Memory(base, index: index, offset: offset),
+        narrow: narrow,
+      );
     } else if (op is StackSpace && use is AddI64 && use.left == id) {
       final offset = _immediate(use.right);
       if (offset == null) return false;
@@ -423,10 +425,11 @@ extension on _Emitter {
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
         _testMask(input, mask);
-        a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
+        final other = _read(use.ifFalse, _other);
+        a.moveIf(.notEqual, d, other, narrow: narrow);
       } else {
         _testMask(input, mask);
-        _select(d, use.ifTrue, use.ifFalse, .equal);
+        _select(d, use.ifTrue, use.ifFalse, .equal, narrow: narrow);
       }
     } else {
       return false;
@@ -524,7 +527,17 @@ extension on _Emitter {
 
   // XOR must precede the test. No input of the condition or the
   // surviving alternative may be in the register that it clears.
-  void _choose(int d, ValueId condition, ValueId yes, ValueId no) {
+  void _choose(
+    int d,
+    ValueId condition,
+    ValueId yes,
+    ValueId no, {
+    required bool narrow,
+  }) {
+    if ((_immediate(yes), _immediate(no)) case (1, 0) || (0, 1)) {
+      final holds = _condition(condition);
+      return _boolean(d, _immediate(yes) == 1 ? holds : holds.inverse);
+    }
     final clear = _immediate(yes) == 0;
     final alternative = clear ? no : yes;
     bool occupies(ValueId value) =>
@@ -537,19 +550,26 @@ extension on _Emitter {
       if (op == null || !occupies(op.left) && !occupies(op.right)) {
         a._reg(0x31, d, d, wide: false);
         final test = _condition(condition);
-        a.moveIf(clear ? test.inverse : test, d, _read(alternative, _other));
+        final holds = clear ? test.inverse : test;
+        _moveIf(holds, d, alternative, narrow: narrow);
         return;
       }
     }
-    _select(d, yes, no, _condition(condition));
+    _select(d, yes, no, _condition(condition), narrow: narrow);
   }
 
-  void _select(int d, ValueId ifTrue, ValueId ifFalse, X64Condition holds) {
+  void _select(
+    int d,
+    ValueId ifTrue,
+    ValueId ifFalse,
+    X64Condition holds, {
+    bool narrow = false,
+  }) {
     if (alloc.locations[ifTrue] == Location.inRegister(d)) {
-      a.moveIf(holds.inverse, d, _read(ifFalse, _other));
+      _moveIf(holds.inverse, d, ifFalse, narrow: narrow);
     } else {
       _into(d, ifFalse);
-      a.moveIf(holds, d, _read(ifTrue, _other));
+      _moveIf(holds, d, ifTrue, narrow: narrow);
     }
   }
 

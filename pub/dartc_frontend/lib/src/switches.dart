@@ -140,7 +140,7 @@ extension on _Builder {
       bodies: bodies,
     );
     final missed =
-        _dense(node, bodies, value, variables) ??
+        _dense(bodies, value, variables) ??
         _inOrder(node, bodies, value, variables);
     if (missed) {
       final other = bodies
@@ -289,12 +289,7 @@ extension on _Builder {
 
   /// Finds the case of an integer, a boolean or an enum value by halving the
   /// constants, or gives null if a case has another pattern.
-  bool? _dense(
-    SwitchStatement node,
-    List<_Body> bodies,
-    _Typed value,
-    List<Element> variables,
-  ) {
+  bool? _dense(List<_Body> bodies, _Typed value, List<Element> variables) {
     final keys = <int, _Body>{};
     for (final body in bodies) {
       for (final member in body.members) {

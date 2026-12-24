@@ -326,7 +326,7 @@ final class _HttpClient(final SecurityContext? _context) implements HttpClient {
     bool Function(X509Certificate cert, String host, int port)? callback,
   ) => _acceptsBad = callback;
   @override
-  set keyLog(Function(String line)? callback) => _keyLog = callback;
+  set keyLog(dynamic Function(String line)? callback) => _keyLog = callback;
 
   @override
   void close({bool force = false}) {

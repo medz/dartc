@@ -3,7 +3,7 @@ part of '../dartc_optimize.dart';
 /// Accumulate the addend of a returned recursive call before its back
 /// edge. Addition wraps and is associative, so the order of effects is
 /// unchanged. Unless [some] calls may stay, recursion must end altogether.
-MirFunction accumulateSums(MirFunction body, {bool some = false}) {
+MirFunction _accumulateSums(MirFunction body, {bool some = false}) {
   final recursive = _recursiveSums(body, some: some);
   if (recursive == null) return body;
   var next = body.valueLimit;
@@ -49,9 +49,14 @@ MirFunction accumulateSums(MirFunction body, {bool some = false}) {
 
 /// Whether the function makes storage in its frame. A loop runs every
 /// iteration in one frame, so storage an argument names would be made again
-/// while the next iteration still reads it.
+/// while the next iteration still reads it. A record is only its words.
 bool _makesFrameStorage(MirFunction body) => body.blocks.any(
-  (block) => block.definitions.any((d) => d.$2.effects.result == .frame),
+  (block) => block.definitions.any(
+    (d) => switch (d.$2) {
+      ConstructRecord() || StaticCall() || Invoke() => false,
+      final op => op.effects.result == .frame,
+    },
+  ),
 );
 
 /// The blocks that return the sum of a value and a call to the function
@@ -107,7 +112,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
 /// which keeps the frame. Other calls to itself stay. No address borrowed
 /// from this frame may survive its reuse.
 MirFunction _walkTails(MirFunction body) {
-  if (body.signature.returnsLanes || _makesFrameStorage(body)) return body;
+  if (_makesFrameStorage(body)) return body;
   final first = body.blocks.first;
   Transfer? again(BasicBlock<MirOp> b) =>
       switch ((b.definitions.lastOrNull, b.end)) {

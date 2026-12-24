@@ -52,9 +52,14 @@ extension on LibraryMir {
   ]) {
     final limits = _limitsOf(routine), id = _instance(routine, kinds, limits);
     // A call of main in the program is not the end of it.
-    final Declaration own = (library: id.library, name: '${id.name}.called');
     final isCall = origin != null && (id == start || _lending.contains(id));
-    return _enqueue(isCall ? own : id, routine, kinds, limits, origin);
+    return _enqueue(
+      isCall ? Declaration(library: id.library, name: '${id.name}.called') : id,
+      routine,
+      kinds,
+      limits,
+      origin,
+    );
   }
 
   Declaration _enqueue(
@@ -85,7 +90,7 @@ extension on LibraryMir {
         _wait(known);
       }
     }
-    return id;
+    return known.id;
   }
 
   void _wait(_Instance instance) {
@@ -130,19 +135,15 @@ extension on LibraryMir {
     return result;
   }
 
-  /// What the types of the parameters of [routine] tell of their values, or
+  /// What the types of the parameters of [called] tell of their values, or
   /// null where a call always tells the same.
   List<_Kind?> _limitsOf(_Routine called) => _limits[called] ??= () {
     final routine = called.canonical, e = routine.element;
-    _Kind? own() => switch (e.enclosingElement) {
-      ExtensionElement(:final extendedType) => _declared(
-        routine.resolve(extendedType),
-      ),
-      InstanceElement(:final thisType) => _declared(routine.resolve(thisType)),
-      _ => null,
-    };
     return [
-      if (e is LocalFunctionElement) null else if (routine.hasReceiver) own(),
+      if (e is LocalFunctionElement)
+        null
+      else if (routine.hasReceiver)
+        _receiverKind(routine),
       for (final p
           in routine.isBody ? _bodyParameters(routine) : e.formalParameters)
         _declared(routine.typeOf(p)),
@@ -182,6 +183,9 @@ extension on LibraryMir {
     ];
     return facts.isEmpty
         ? id
-        : (library: id.library, name: '${id.name}<${facts.join(',')}>');
+        : Declaration(
+            library: id.library,
+            name: '${id.name}<${facts.join(',')}>',
+          );
   }
 }

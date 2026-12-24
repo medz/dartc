@@ -53,6 +53,10 @@ void _files(Directory directory) {
   assert(file.lastModifiedSync().isAtSameMomentAs(time), '14');
   final status = file.statSync();
   assert(status.type == .file && status.size == 5, '15');
+  assert(status.modeString() == 'rw-rw-rw-', status.modeString());
+  final program = File('${directory.path}/run.Exe')..createSync();
+  assert(program.statSync().modeString() == 'rwxrwxrwx', program.path);
+  program.deleteSync();
   final inner = Directory('${directory.path}/a/b')..createSync(recursive: true);
   file.copySync('${inner.path}/copy');
   file.renameSync('${directory.path}/a/moved');

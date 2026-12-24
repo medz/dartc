@@ -11,64 +11,46 @@ Uint8List linuxRecursiveMutex(ElfMachine machine) =>
 
 /// Builds a Linux executable.
 ///
-/// [entry] receives the initial stack and optional exit callback after
-/// relocation. Use [linkLinuxCommand] for a returning main function.
-/// With [namesFunctions], profilers find the name of every function.
-ByteImage linkElf(
-  NativeObject code,
-  ElfMachine machine, {
-  required String entry,
-  bool namesFunctions = false,
-}) => _executable(
-  code.forEntry(entry),
-  machine,
-  entry,
-  namesFunctions,
-  raw: true,
-);
-
-/// Both entries pass the kernel's argc and argv to [main]. Only a hosted
-/// command takes a finalizer from the dynamic loader.
+/// The entry passes the kernel's argc and argv to [main]. Only a command with
+/// imports takes a finalizer from the dynamic loader. With [namesFunctions],
+/// profilers find the name of every function.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
-}) => _executable(code, machine, main, namesFunctions, raw: false);
-
-ByteImage _executable(
-  NativeObject code,
-  ElfMachine machine,
-  String target,
-  bool namesFunctions, {
-  required bool raw,
+  OverlayOutput? overlays,
 }) {
-  final init = _Entry(code, target, raw);
-  // An interpreter performs relocation before a caller's own entry. The
-  // kernel can enter it directly if the image needs no initialization.
-  final start = init.direct ? target : init.start;
-  final image = init.direct
-      ? code
-      : code
-            .including([
-              Fragment.assembled(start, init.assemble(machine)),
-            ], imports: init.hosted ? const [_libcStart] : const [])
-            .forEntry(start);
-  return _ElfImage(
+  final init = _Entry(code, main);
+  final image = code
+      .including([
+        Fragment.assembled(init.start, init.assemble(machine)),
+      ], imports: init.hosted ? const [_libcStart] : const [])
+      .forEntry(init.start);
+  final result = _ElfImage(
     image,
     machine,
     .glibc,
-    entry: start,
-    initialization: init.direct || init.hosted ? null : init,
+    entry: init.start,
+    initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
-  ).build();
+  );
+  overlays?.call(image, image.linkedOverlays(result.addresses));
+  return result.build();
 }
 
 const _libcStart = '__libc_start_main';
 
-TextSection _armStart(String main) {
+void _keepArmStack(Arm64Assembler a) => a
+  ..address(1, _linuxStack)
+  ..addSigned(2, Arm64Assembler.stack, 0)
+  ..store(2, 1, 0);
+
+TextSection _armStart(String main, {required bool keepsStack}) {
   const sp = Arm64Assembler.stack;
-  final a = Arm64Assembler()
+  final a = Arm64Assembler();
+  if (keepsStack) _keepArmStack(a);
+  a
     ..constant(Arm64Assembler.frame, 0)
     ..constant(30, 0)
     ..mov(5, 0)
@@ -83,10 +65,12 @@ TextSection _armStart(String main) {
   return a.finish().text;
 }
 
-TextSection _x64Start(String main) {
+TextSection _x64Start(String main, {required bool keepsStack}) {
   const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
   const cx = X64Assembler.rcx, dx = X64Assembler.rdx, r8 = X64Assembler.r8;
-  final a = X64Assembler()
+  final a = X64Assembler();
+  if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
+  a
     ..binary(.xor, fp, fp)
     ..mov(X64Assembler.r9, dx)
     ..pop(X64Assembler.rsi)

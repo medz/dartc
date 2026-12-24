@@ -1,6 +1,6 @@
 part of '../dartc_runtime.dart';
 
-const _extendHeap = (library: 'dartc:runtime', name: 'extendHeap');
+const _extendHeap = Declaration(library: 'dartc:runtime', name: 'extendHeap');
 
 /// Makes the heap at the first parameter usable from the second one up to the
 /// third, with the parts of its tables that such objects can need.

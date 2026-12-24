@@ -13,6 +13,51 @@ Python and multiplies the sum by the number of cycles.
 A text in the C is its length and its bytes from `malloc`, given back at once.
 It writes the digits of a number from the end into a buffer on the stack.
 
+## Native measurements
+
+At [68fde7942](https://github.com/medz/dartc/commit/68fde7942) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `numbers 20480000` | 1090 M | 1846 M | 0.59 | 306 ms | 291 ms | 1.05 |
+| `objects 10240000` | 866 M | 2456 M | 0.35 | 257 ms | 410 ms | 0.63 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 17,872 / 1,568 | 19,216 / 1,836 | 21,056 / 2,081 |
+| File | 49,647 / 34,288 | 31,120 / 71,224 | 32,600 / 16,560 |
+
+The hot loop of the C makes the digits by a multiplication, a shift, a
+subtraction and a store each, and dartc divides instead. It copies the parts
+from the last one to the first, each of up to eight units as one word.
+
+### Assembly
+
+The allocator takes about three quarters of the time of the C on macOS, `memcpy`
+11 to 13% and its own code 6% of `numbers` and 10% of `objects`. The digits are
+what an author would write for a number of any size:
+
+```text
+umulh x13, x9, x11           ; a tenth, times eight
+lsr   x13, x13, #3
+msub  w14, w13, w12, w9
+orr   w14, w14, #0x30
+strb  w14, [x10, w15, sxtw]
+```
+
+Three assembly controls counted the digits first and wrote them right into the
+text: with this loop, and without a branch from the end and from the start of
+the text. They took 0.84 to 1.02 times the cycles of the C on macOS, but 0.95 to
+1.6 times its time on Linux. So the C stays the control.
+
 ## Program and expected output
 
 ```dart program.dart

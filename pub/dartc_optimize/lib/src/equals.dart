@@ -44,8 +44,10 @@ final class _Form(
     }
   }
 
-  /// A call to the function itself names no other.
+  /// A call to the function itself names no other. Code can do the same with
+  /// objects of which it knows different sizes.
   Object _formOf(MirOp op) => switch (op) {
+    FieldAccess() => op.sized(0).form,
     StaticCall(:final target, :final signature) when target == _self => (
       StaticCall,
       signature,
@@ -73,6 +75,17 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
   b.definitions.firstOrNull?.$2.runtimeType,
   b.definitions.lastOrNull?.$2.runtimeType,
 );
+
+/// Joins paths and gives equal blocks one place. A choice between equal blocks
+/// is none, which can make the block before them equal to another.
+MirFunction _joinEqual(MirFunction body) {
+  var joined = _joinPaths(body);
+  while (true) {
+    final shared = _shareEqual(_computeBehind(joined));
+    if (identical(shared, joined)) return joined;
+    joined = _joinPaths(shared);
+  }
+}
 
 /// Gives equal blocks one place. A back edge keeps the block that it leaves,
 /// and so does a value that another block reads.
@@ -103,7 +116,7 @@ MirFunction _shareEqual(MirFunction body) {
   }
   final caught = _caughtTargets(body.blocks);
   final first = <_Form, BlockId>{}, shared = <BlockId, BlockId>{};
-  final warm = <BlockId>{};
+  final warm = <BlockId>{}, known = <BlockId, BasicBlock<MirOp>>{};
   BlockId place(BlockId id) => shared[id] ?? id;
   // What a block leads to has its place before the block itself.
   for (final b in body.blocks.skip(1).toList().reversed) {
@@ -116,13 +129,14 @@ MirFunction _shareEqual(MirFunction body) {
     }
     final kept = first.putIfAbsent(_Form([b], leading: place), () => b.id);
     if (kept != b.id) shared[b.id] = kept;
+    known[kept] = _knownToBoth(known[kept] ?? b, b);
     if (!b.cold) warm.add(kept);
   }
   if (shared.isEmpty) return body;
   return body.withBlocks([
     for (final b in body.blocks)
       if (!shared.containsKey(b.id))
-        b.changed(
+        (known[b.id] ?? b).changed(
           end: switch (mapTransfer(b.end, (v) => v, place)) {
             Branch(:final yes, :final no) when _isSame(yes, no) => Jump(yes),
             final end => end,
@@ -131,3 +145,23 @@ MirFunction _shareEqual(MirFunction body) {
         ),
   ]);
 }
+
+/// [kept] with no more knowledge of its objects than [other] has, which does
+/// the same.
+BasicBlock<MirOp> _knownToBoth(
+  BasicBlock<MirOp> kept,
+  BasicBlock<MirOp> other,
+) => kept.changed(
+  definitions: [
+    for (final (i, (id, op)) in kept.definitions.indexed)
+      (
+        id,
+        switch ((op, other.definitions[i].$2)) {
+          (FieldAccess a, FieldAccess b) when b.size < a.size => a.sized(
+            b.size,
+          ),
+          _ => op,
+        },
+      ),
+  ],
+);

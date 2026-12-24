@@ -9,6 +9,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'linux.clone' => _clone(machine),
     'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
+    'linux.startSteps' => _startSteps(machine),
     'memcpy' => _bytes(machine, fill: false),
     'memmove' => _bytes(machine, fill: false, overlap: true),
     'memset' => _bytes(machine, fill: true),
@@ -32,6 +33,7 @@ const _syscalls = {
   'munmap': _Call(215, 11),
   'system.terminate': _exitGroup,
   'linux.exitGroup': _exitGroup,
+  'linux.exitThread': _Call(93, 60),
   'linux.getpid': _Call(172, 39),
   'linux.tgkill': _Call(131, 234),
   'system.gettid': _Call(178, 186),
@@ -44,10 +46,18 @@ const _syscalls = {
   'linux.prlimit64': _Call(261, 302, fourth: true),
   'sysinfo': _Call(179, 99),
   'sched_getaffinity': _Call(123, 204),
-  'clock_gettime': _Call(113, 228),
+  'clock_gettime': _readClock,
+  'linux.clock_gettime': _readClock,
 };
+const _readClock = _Call(113, 228);
 const _exitGroup = _Call(94, 231);
 const _protect = _Call(226, 10);
+
+/// The function in the library of the kernel that `clock_gettime` of C calls.
+String linuxClockName(ElfMachine machine) => switch (machine) {
+  .arm64 => '__kernel_clock_gettime',
+  .x64 => '__vdso_clock_gettime',
+};
 
 /// Any call of the kernel: its number and then six arguments, of which x86-64
 /// passes the last on the stack.
@@ -86,7 +96,7 @@ TextSection _clone(ElfMachine machine) {
   const flags = 0x350f00;
   if (machine == .arm64) {
     final a = Arm64Assembler();
-    final parent = a.label();
+    final parent = CodeLabel();
     a
       ..mov(5, 0)
       ..constant(0, flags)
@@ -108,7 +118,7 @@ TextSection _clone(ElfMachine machine) {
   }
   const ax = X64Assembler.rax, di = X64Assembler.rdi, bp = X64Assembler.rbp;
   final a = X64Assembler();
-  final parent = a.label();
+  final parent = CodeLabel();
   a
     ..mov(X64Assembler.r9, di)
     ..constant(di, flags)
@@ -123,6 +133,86 @@ TextSection _clone(ElfMachine machine) {
     ..callRegister(X64Assembler.r9)
     ..binary(.xor, di, di)
     ..constant(ax, 60)
+    ..syscall()
+    ..breakpoint()
+    ..bind(parent)
+    ..ret();
+  return a.finish().text;
+}
+
+/// Starts a process that shares the memory and the stack of this one, so it uses
+/// neither but for the steps. The parent waits until the last step ran another
+/// program or one failed.
+TextSection _startSteps(ElfMachine machine) {
+  // linux/sched.h: VM, VFORK and SIGCHLD.
+  const flags = 0x4111;
+  const stepSize = 40;
+  final parent = CodeLabel(), next = CodeLabel();
+  if (machine == .arm64) {
+    // The kernel keeps all registers but the first.
+    const steps = 9, step = 10;
+    final a = Arm64Assembler()
+      ..mov(steps, 0)
+      ..addSigned(step, 0, 8)
+      ..constant(0, flags)
+      ..constant(1, 0) // the same stack
+      ..constant(8, 220)
+      ..supervisorCall()
+      ..jumpIfZero(0, parent, isZero: false)
+      ..bind(next)
+      ..loadPair(8, 0, step, 0)
+      ..loadPair(1, 2, step, 16)
+      ..load(3, step, 32)
+      ..addSigned(step, step, stepSize)
+      ..supervisorCall()
+      ..cmpImmediate(0, 0)
+      ..jumpIf(.ge, next)
+      ..load(3, steps, 0)
+      ..store(0, steps, 0)
+      ..mov(0, 3)
+      ..mov(1, steps)
+      ..constant(2, 8)
+      ..constant(8, 64) // write
+      ..supervisorCall()
+      ..constant(0, 127)
+      ..constant(8, 94) // exit_group
+      ..supervisorCall()
+      ..breakpoint()
+      ..bind(parent)
+      ..ret();
+    return a.finish().text;
+  }
+  const ax = X64Assembler.rax, di = X64Assembler.rdi, si = X64Assembler.rsi;
+  const dx = X64Assembler.rdx, r10 = X64Assembler.r10;
+  // The kernel keeps these two.
+  const steps = X64Assembler.r8, step = X64Assembler.r9;
+  final a = X64Assembler()
+    ..mov(steps, di)
+    ..constant(di, flags)
+    ..constant(si, 0) // the same stack
+    ..constant(ax, 56)
+    ..mov(step, steps)
+    ..syscall()
+    ..test(ax, ax)
+    ..jumpIf(.notEqual, parent)
+    ..bind(next)
+    ..load(ax, const Memory(step, offset: 8))
+    ..load(di, const Memory(step, offset: 16))
+    ..load(si, const Memory(step, offset: 24))
+    ..load(dx, const Memory(step, offset: 32))
+    ..load(r10, const Memory(step, offset: 40))
+    ..binaryImmediate(.add, step, stepSize)
+    ..syscall()
+    ..test(ax, ax)
+    ..jumpIf(.greaterOrEqual, next)
+    ..load(di, const Memory(steps))
+    ..store(ax, const Memory(steps))
+    ..mov(si, steps)
+    ..constant(dx, 8)
+    ..constant(ax, 1) // write
+    ..syscall()
+    ..constant(di, 127)
+    ..constant(ax, 231) // exit_group
     ..syscall()
     ..breakpoint()
     ..bind(parent)
@@ -158,14 +248,14 @@ TextSection _endThread(ElfMachine machine) {
 TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
   if (machine == .arm64) {
     final a = Arm64Assembler();
-    final again = a.label(), busy = a.label();
+    final again = CodeLabel(), busy = CodeLabel();
     if (tryLock) a.constant(1, 1);
     a
       ..bind(again)
-      ..loadAcquireExclusive32(2, 0);
+      ..loadAcquireExclusive(2, 0);
     if (tryLock) a.jumpIfZero(2, busy, isZero: false);
     a
-      ..storeReleaseExclusive32(3, 1, 0)
+      ..storeReleaseExclusive(3, 1, 0)
       ..jumpIfZero(3, again, isZero: false)
       ..mov(0, 2)
       ..ret();
@@ -189,7 +279,7 @@ TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
   } else {
     a
       ..mov(ax, si)
-      ..exchange32(address, ax);
+      ..exchange(address, ax);
   }
   a.ret();
   return a.finish().text;
@@ -208,7 +298,7 @@ final class const _Call(
         ..supervisorCall();
       if (map) {
         // The shared page allocator expects MAP_FAILED for every errno.
-        final done = a.label();
+        final done = CodeLabel();
         a
           ..cmpImmediate(0, -4095)
           ..jumpIf(.lo, done)
@@ -229,7 +319,7 @@ final class const _Call(
       ..constant(ax, x64)
       ..syscall();
     if (map) {
-      final done = a.label();
+      final done = CodeLabel();
       a
         ..binaryImmediate(.cmp, ax, -4095)
         ..jumpIf(.below, done)

@@ -13,6 +13,21 @@ extension on _Emitter {
   /// Slots grow down, so the second one has the lower address.
   Memory _twoSlots(Location at) => _place(_savedWords + at.slot! + 1);
 
+  void _moveLanes(Location from, Location to) {
+    int lanes(Location at) => switch (at.register) {
+      moves.left => _floatTemp,
+      moves.right => _floatRight,
+      final r => r,
+    };
+    if (from.isRegister && to.isRegister) {
+      _copy(lanes(to), lanes(from));
+    } else if (from.isRegister) {
+      a.storeVector(lanes(from) - _xmm, _twoSlots(to));
+    } else {
+      a.loadVector(lanes(to) - _xmm, _twoSlots(from));
+    }
+  }
+
   /// Loads or stores lanes at [place].
   void _lanesAt(ValueId id, WordOp op, Memory place) {
     if (op is StoreLanes) {
@@ -32,19 +47,151 @@ extension on _Emitter {
       case RepeatLane():
         _repeat(d, op);
       case BinaryLanes(:final operation, :final width, :final left):
-        // SSE2 overwrites its first operand.
-        var r = _readLanes(op.right, _floatRight);
         final l = _readLanes(left, _floatTemp);
-        if (r == d && l != d) {
-          a.sse(.movapd, _floatRight - _xmm, r);
-          r = _floatRight - _xmm;
+        final r = _readLanes(op.right, _floatRight);
+        a.sse(_laneOpcode(operation, width), d, _over(d, l, r));
+      case ShuffleLanes(:final left, :final right, :final order):
+        final l = _readLanes(left, _floatTemp);
+        final r = _readLanes(right, _floatRight);
+        a
+          ..sse(.shufps, d, _over(d, l, r))
+          .._byte(order);
+      case JoinWords(:final left, :final right):
+        final l = _read(left, _floatTemp) - _xmm;
+        final r = _read(right, _floatRight) - _xmm;
+        a.sse(.punpcklqdq, d, _over(d, l, r));
+      case RootLanes(:final value, :final width):
+        final from = _readLanes(value, _floatTemp);
+        a.sse(width == .word ? .sqrtpd : .sqrtps, d, from);
+      case NarrowLanes(:final value):
+        a.sse(.cvtpd2ps, d, _readLanes(value, _floatTemp));
+      case WidenLanes(:final value, :final upper):
+        var from = _readLanes(value, _floatTemp);
+        if (upper) {
+          a
+            ..sse(.pshufd, d, from)
+            .._byte(0xee);
+          from = d;
         }
-        if (l != d) a.sse(.movapd, d, l);
-        a.sse(_laneOpcode(operation, width), d, r);
+        a.sse(.cvtps2pd, d, from);
+      case ShiftLanes():
+        _shiftLanes(d, op);
+      case SelectLanes():
+        _chooseLanes(d, op);
+      case SumHalves():
+        _sumHalves(d, op);
+      case HighLanes(:final value, :final first):
+        final from = _readLanes(value, _floatTemp);
+        if (from != d) a.sse(.movapd, d, from);
+        a.dropBytes(d, first);
+      case SwapLanes(:final value, :final width):
+        final from = _readLanes(value, _floatTemp);
+        if (from != d) a.sse(.movapd, d, from);
+        _swapLanes(d, width);
       default:
         throw StateError('No operation on lanes: $op');
     }
     if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  /// SSE2 overwrites its first operand. Copies [l] to [d] for that, and gives
+  /// the place of [r] after it.
+  int _over(int d, int l, int r) {
+    if (l == d) return r;
+    if (r == d) a.sse(.movapd, r = _floatRight - _xmm, d);
+    a.sse(.movapd, d, l);
+    return r;
+  }
+
+  void _shiftLanes(int d, ShiftLanes op) {
+    final count = alloc.constants[op.count];
+    if (count == null) {
+      a.bitsToFloat(_floatRight - _xmm, _read(op.count, _tmp));
+    }
+    final from = _readLanes(op.value, _floatTemp);
+    if (from != d) a.sse(.movapd, d, from);
+    if (count != null) return a.shiftVector(d, op.shift, count, bytes: 4);
+    final Sse shift = switch (op.shift) {
+      .left => .pslld,
+      .right => .psrld,
+      .rightSigned => .psrad,
+    };
+    a.sse(shift, d, _floatRight - _xmm);
+  }
+
+  /// Swaps the bytes of each half and then the halves of each number.
+  void _swapLanes(int d, AccessWidth width) {
+    final other = _floatRight - _xmm;
+    a
+      ..sse(.movapd, other, d)
+      ..shiftVector(other, .right, 8, bytes: 2)
+      ..shiftVector(d, .left, 8, bytes: 2)
+      ..sse(.por, d, other);
+    if (width == .half) return;
+    final order = width == .word ? 0x1b : 0xb1;
+    a
+      ..sse(.pshuflw, d, d)
+      .._byte(order)
+      ..sse(.pshufhw, d, d)
+      .._byte(order);
+  }
+
+  /// Exchanges the bits in which the two differ where [SelectLanes.condition]
+  /// has them.
+  void _chooseLanes(int d, SelectLanes op) {
+    int? place(ValueId v) => switch (alloc.locations[v]!) {
+      final at when at.isRegister => at.register - _xmm,
+      _ => null,
+    };
+    int read(ValueId v) => _readLanes(v, _floatRight);
+    final no = place(op.ifFalse);
+    final made = d == no || d == place(op.condition) ? _floatTemp - _xmm : d;
+    final yes = _readLanes(op.ifTrue, made + _xmm);
+    if (yes != made) a.sse(.movapd, made, yes);
+    a
+      ..sse(.pxor, made, read(op.ifFalse))
+      ..sse(.pand, made, read(op.condition));
+    if (d == no) {
+      a.sse(.pxor, d, made);
+    } else {
+      a.sse(.pxor, made, read(op.ifFalse));
+      if (d != made) a.sse(.movapd, d, made);
+    }
+  }
+
+  void _takeLane(int d, ValueId value, int index) {
+    final lanes = _readLanes(value, _floatTemp);
+    if (index == 0) return _copy(d, lanes + _xmm);
+    final to = d >= _xmm ? d : _floatTemp;
+    a
+      ..sse(.pshufd, to - _xmm, lanes)
+      .._byte(0xee);
+    _copy(d, to);
+  }
+
+  /// Adds neighbours until two words are left.
+  void _sumHalves(int d, SumHalves op) {
+    final other = _floatRight - _xmm;
+    final from = _readLanes(op.value, _floatTemp);
+    if (from != d) a.sse(.movapd, d, from);
+    if (op.width == .byte) {
+      a
+        ..sse(.pxor, other, other)
+        ..sse(.psadbw, d, other);
+      return;
+    }
+    for (final (bytes, add) in [
+      if (op.width == .half) (4, Sse.paddd),
+      (8, Sse.paddq),
+    ]) {
+      final bits = 4 * bytes;
+      a
+        ..sse(.movapd, other, d)
+        ..shiftVector(other, .right, bits, bytes: bytes)
+        ..shiftVector(d, .left, bits, bytes: bytes)
+        ..shiftVector(d, .right, bits, bytes: bytes)
+        ..sse(add, d, other);
+    }
   }
 
   void _repeat(int d, RepeatLane op) {
@@ -79,8 +226,24 @@ Sse _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .and => .pand,
       .or => .por,
       .xor => .pxor,
-      .addDouble => .addpd,
-      .subtractDouble => .subpd,
-      .multiplyDouble => .mulpd,
-      .divideDouble => .divpd,
+      .addFloating => width == .word ? .addpd : .addps,
+      .subtractFloating => width == .word ? .subpd : .subps,
+      .multiplyFloating => width == .word ? .mulpd : .mulps,
+      .divideFloating => width == .word ? .divpd : .divps,
+      .equal => switch (width) {
+        .byte => .pcmpeqb,
+        .half => .pcmpeqw,
+        .word32 => .pcmpeqd,
+        .word => throw StateError('SSE2 compares no words'),
+      },
+      .greater => switch (width) {
+        .byte => .pcmpgtb,
+        .half => .pcmpgtw,
+        .word32 => .pcmpgtd,
+        .word => throw StateError('SSE2 compares no words'),
+      },
+      .greaterUnsigned => throw StateError('SSE2 knows only signed numbers'),
+      .equalFloating => width == .word ? .cmpeqpd : .cmpeqps,
+      .lessFloating => width == .word ? .cmpltpd : .cmpltps,
+      .lessOrEqualFloating => width == .word ? .cmplepd : .cmpleps,
     };

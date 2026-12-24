@@ -36,11 +36,23 @@ extension on _Emitter {
     if (d == _tmp) _copy(_ax, _floatTemp);
   }
 
+  void _swapBytes(int d, SwapBytesI64 op) {
+    _into(d, op.value);
+    a.swapBytes(d, narrow: op.width != .word);
+    if (op.width == .half) a.shiftImmediate(.shr, d, 16, narrow: true);
+  }
+
   /// Whether ZF tells whether the result is zero.
-  bool _logic(int d, ValueId left, ValueId right, Alu kind) {
+  bool _logic(
+    int d,
+    ValueId left,
+    ValueId right,
+    Alu kind, {
+    required bool narrow,
+  }) {
     if (kind == .xor && _immediate(right) == -1) {
       _into(d, left);
-      a._reg(0xf7, 2, d); // NOT r64
+      a.complement(d);
       return false;
     } else if (_immediate(right) case final n? when kind == Alu.and) {
       if (n == 255) {
@@ -51,22 +63,22 @@ extension on _Emitter {
         // A register AND saves at least three bytes per imm32. Two
         // such uses pay for loading the six-byte scratch constant.
         if (n > 127 && alloc.uses(right) > 2) {
-          if (a.literalOf(_other) != n) a.constant(_other, n);
-          a.binary(kind, d, _other);
+          if (!a._holds(_other, n)) a.constant(_other, n);
+          a.binary(kind, d, _other, narrow: narrow);
         } else {
-          a.binaryImmediate(kind, d, n);
+          a.binaryImmediate(kind, d, n, narrow: narrow);
         }
       }
     } else if (alloc.locations[right] == Location.inRegister(d)) {
-      a.binary(kind, d, _read(left, _other));
+      _apply(kind, d, left, narrow: narrow);
     } else {
       _into(d, left);
-      a.binary(kind, d, _read(right, _other));
+      _apply(kind, d, right, narrow: narrow);
     }
     return true;
   }
 
-  void _shiftLeft(int d, ValueId left, ValueId right) {
+  void _shiftLeft(int d, ValueId left, ValueId right, {required bool narrow}) {
     final bits = alloc.constants[left];
     if (alloc.constants[right] case final count?) {
       final n = count & 63;
@@ -74,7 +86,7 @@ extension on _Emitter {
         _constant(d, bits << n);
       } else {
         _into(d, left);
-        if (n != 0) a.shiftImmediate(.shl, d, n);
+        if (n != 0) a.shiftImmediate(.shl, d, n, narrow: narrow);
       }
       return;
     }
@@ -83,7 +95,7 @@ extension on _Emitter {
     if (bits == 1 || bits == -1) {
       final index = _read(right, _other);
       final target = index == d ? _tmp : d;
-      a.binary(.xor, target, target);
+      a.binary(.xor, target, target, narrow: true);
       a.setBit(target, index);
       if (bits == -1) a.neg(target);
       _copy(d, target);
@@ -126,9 +138,35 @@ extension on _Emitter {
         _truncate(d, _read(value, _floatTemp));
       case BinaryF64():
         _floating(d, op);
+      case ProductF64():
+        _product(d, op);
       default:
         throw StateError('No operation on doubles: $op');
     }
+  }
+
+  void _floating(int d, BinaryF64 op) {
+    var BinaryF64(:operation, :left, :right) = op;
+    final (code, swaps) = switch (operation) {
+      .add => (Sse.addsd, true),
+      .subtract => (Sse.subsd, false),
+      .multiply => (Sse.mulsd, true),
+      .divide => (Sse.divsd, false),
+    };
+    if (swaps && _doubleAt(left) != null) (left, right) = (right, left);
+    if (_doubleAt(right) case final at?) {
+      _into(d, left);
+      return a.sseAt(code, d - _xmm, at);
+    }
+    // SSE2 overwrites the first operand. Preserve a dying right
+    // operand when its register was assigned to this result.
+    var r = _read(right, _floatRight);
+    if (r == d && left != right) {
+      _copy(_floatRight, r);
+      r = _floatRight;
+    }
+    _into(d, left);
+    a.sse(code, d - _xmm, r - _xmm);
   }
 
   void _multiplyHigh(int d, ValueId left, ValueId right) {

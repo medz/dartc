@@ -3,7 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _sum = (library: 'test', name: 'sum');
+const _sum = Declaration(library: 'test', name: 'sum');
 
 void main() {
   test('borrow only the final use of a private String', _stringOutput);
@@ -20,7 +20,7 @@ void _stringOutput() {
     narrow: 4,
     wide: 5,
   );
-  const send = (library: 'test', name: 'send');
+  const send = Declaration(library: 'test', name: 'send');
   const ref = CallSignature(references: {0});
   final writer = MirFunction(send, [
     BasicBlock(
@@ -36,28 +36,25 @@ void _stringOutput() {
   ], signature: ref);
 
   List<MirOp> output({bool shared = false, bool fits = true}) {
-    final caller = MirFunction(
-      (library: 'test', name: 'show'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0)],
-          [
-            (v(1), ConstantReference('low', text: '\udd1e')),
-            (
-              v(2),
-              StaticCall(integerString, [
-                v(0),
-              ], signature: const CallSignature(returnsReference: true)),
-            ),
-            (v(3), JoinStrings([v(1), v(2)], tags)),
-            if (shared) (v(4), WriteString(v(3))),
-            (v(5), StaticCall(send, [v(3)], signature: ref)),
-          ],
-          Return(v(5)),
-        ),
-      ],
-    );
+    final caller = MirFunction(Declaration(library: 'test', name: 'show'), [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), ConstantReference('low', text: '\udd1e')),
+          (
+            v(2),
+            StaticCall(integerString, [
+              v(0),
+            ], signature: const CallSignature(returnsReference: true)),
+          ),
+          (v(3), JoinStrings([v(1), v(2)], tags)),
+          if (shared) (v(4), WriteString(v(3))),
+          (v(5), StaticCall(send, [v(3)], signature: ref)),
+        ],
+        Return(v(5)),
+      ),
+    ]);
     return projectStringOutputs(caller, {
       send: writer,
     }, reserve: (_) => fits).operations.values.toList();

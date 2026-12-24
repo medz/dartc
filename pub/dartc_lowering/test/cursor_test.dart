@@ -9,10 +9,10 @@ void main() {
   test(
     'reuse a bump only if every trip reserves, and reload after a refill',
     () {
-      const make = (library: 'test', name: 'make');
+      const make = Declaration(library: 'test', name: 'make');
       const b = BlockId.new, v = ValueId.new;
       const global = (
-        getter: (library: 'test', name: 'saved'),
+        getter: Declaration(library: 'test', name: 'saved'),
         lane: 0,
         traced: false,
       );

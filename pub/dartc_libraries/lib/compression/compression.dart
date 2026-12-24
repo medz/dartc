@@ -7,6 +7,7 @@ library;
 
 import 'dart:math' show max, min;
 
+import 'package:dartc_libraries/iterables/iterables.dart' show sortNaturally;
 import 'package:dartc_libraries/primitives.dart';
 
 part 'bit_reader.dart';

@@ -10,6 +10,7 @@ part 'inverse.dart';
 part 'point.dart';
 part 'random.dart';
 part 'rectangle.dart';
+part 'tangent.dart';
 
 const double e = 2.718281828459045;
 const double ln10 = 2.302585092994046;
@@ -22,6 +23,7 @@ const double sqrt2 = 1.4142135623730951;
 
 /// The lesser of [a] and [b], where -0.0 is less than 0.0. NaN if either is.
 T min<T extends num>(T a, T b) {
+  if (a is int && b is int) return b < a ? b : a;
   if (a < b) return a;
   if (b < a) return b;
   // Equal numbers can differ in the sign of zero. The others are not ordered.
@@ -30,6 +32,7 @@ T min<T extends num>(T a, T b) {
 
 /// The larger of [a] and [b], where 0.0 is more than -0.0. NaN if either is.
 T max<T extends num>(T a, T b) {
+  if (a is int && b is int) return b > a ? b : a;
   if (a > b) return a;
   if (b > a) return b;
   return (a == b ? !a.isNegative : a.isNaN) ? a : b;

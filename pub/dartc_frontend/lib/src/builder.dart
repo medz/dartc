@@ -269,19 +269,22 @@ final class _Builder(
     parameters.insertAll(parameters.length - _last, hidden);
     sources.signatures?[declaration] = parameters.length;
     if (hidden.isNotEmpty) sources.scalarFunctions?.remove(declaration);
+    final blocks = [
+      for (final block in _blocks)
+        BasicBlock(
+          block.id,
+          block.parameters,
+          block.definitions,
+          block.end,
+          cold: block.cold,
+        ),
+    ];
+    // Deferred functions can keep this for what it knows of types and names.
+    _blocks.clear();
     return MirFunction(
       declaration,
-      coolDominated([
-        for (final block in _blocks)
-          BasicBlock(
-            block.id,
-            block.parameters,
-            block.definitions,
-            block.end,
-            cold: block.cold,
-          ),
-      ]),
-      signature: .lanes(lanes, results ?? _result.lanes),
+      coolDominated(blocks),
+      signature: sources._signatureOf(lanes, results ?? _result.lanes),
     );
   }
 

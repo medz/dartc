@@ -20,31 +20,22 @@ void main() {
       await compileSharedC('test/callbacks/$name.c', '$work/$library');
     }
   });
-  for (final (name, bodies) in [
-    ('local', {'respond'}),
-    ('listener', {'onOwner'}),
-    for (final name in [
-      'batch',
-      'isolates',
-      'sequence',
-      'ports',
-      'handles',
-      'values',
-    ])
-      (name, <String>{}),
-    ('resources', {'exercise'}),
+  for (final name in [
+    'local',
+    'listener',
+    'batch',
+    'isolates',
+    'sequence',
+    'ports',
+    'handles',
+    'values',
+    'resources',
   ]) {
-    test('native $name through SSA', () async {
+    test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;
       final exe = await build(
         file.path,
         options: CompileOptions(target: target, collectsAlways: true),
-        contract: SsaExecutableContract(
-          requiredBodies: {
-            for (final body in {'main', ...bodies})
-              (library: file.uri.toString(), name: body),
-          },
-        ),
       );
       expect(await runTestProgram(exe, workingDirectory: work), (
         exitCode: 0,
@@ -68,21 +59,31 @@ void main() {
   }
 
   // Its function may run while the program runs, and then sees only fields
-  // that every isolate shares. The program has none.
-  test('a callback for any thread is refused', () async {
-    final file = File('$work/group.dart')
-      ..writeAsStringSync('''
+  // that every isolate shares. The program has none. Code that nothing reaches
+  // is not built, so it needs no callback either.
+  test('a callback for any thread is refused where one is made', () async {
+    final file = File('$work/group.dart');
+    Future<String> made(String when) {
+      file.writeAsStringSync('''
 import 'dart:ffi';
 int twice(int n) => 2 * n;
-void main() {
+void make() {
   NativeCallable<Int64 Function(Int64)>.isolateGroupBound(
     twice,
     exceptionalReturn: 0,
   ).close();
 }
+void main() {
+  if ($when) make();
+  print(twice(21));
+}
 ''');
+      return build(file.path);
+    }
+
+    await expectRuns(await made('false'), output: '42\n');
     await expectLater(
-      build(file.path),
+      made('twice(1) == 2'),
       throwsA(
         isA<CompileFailure>().having(
           (e) => '$e',

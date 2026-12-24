@@ -2,16 +2,19 @@ part of 'internal.dart';
 
 /// Bytes that move to another isolate without a copy.
 abstract final class TransferableTypedData {
-  factory TransferableTypedData.fromList(List<TypedData> list) =
-      _Transferable.of;
+  factory fromList(List<TypedData> list) = _Transferable.of;
 
   ByteBuffer materialize();
 }
 
 /// The [_length] bytes at [_address], in memory of C that belongs to one object
-/// at a time. A message takes them from the object that it copies.
-final class _Transferable._(final int _address, final int _length)
+/// at a time. A message takes them from the object that it copies. The buffer of
+/// [materialize] keeps this alive, and with it the bytes.
+final class _Transferable._(final int _length)
     implements TransferableTypedData {
+  var _address = 0;
+  var _isMaterialized = false;
+
   /// Frees the bytes once this dies. No bytes are here when it is not due.
   Release? _release;
 
@@ -20,7 +23,12 @@ final class _Transferable._(final int _address, final int _length)
     for (final data in list) {
       length += data.lengthInBytes;
     }
+    // The collector runs with the next object if these bytes make that due. What
+    // it frees then can serve for them.
+    addExternalBytes(length + 1);
+    final result = _Transferable._(length);
     final address = allocateMemory(length + 1);
+    addExternalBytes(-length - 1);
     if (address == 0) throw const OutOfMemoryError();
     final target = Bytes.at(address, length);
     var at = 0;
@@ -29,41 +37,44 @@ final class _Transferable._(final int _address, final int _length)
       target.copy(at, bytesOf(data.buffer), data.offsetInBytes, count);
       at += count;
     }
-    return _Transferable._(address, length)..take();
+    return result
+      .._address = address
+      ..take();
   }
 
   /// The bytes are from now on those of this object.
   void take() =>
       _release = Release(this, freeFunction(), _address, _length + 1);
 
-  /// The bytes are from now on another's.
+  /// The bytes are from now on another's, after a [check].
   void give() {
-    check();
     _release!.cancel();
     _release = null;
   }
 
   void check() {
-    if (_release == null) {
+    if (_isMaterialized || _release == null) {
       throw ArgumentError('The bytes were transferred or materialized before.');
     }
   }
 
   @override
   ByteBuffer materialize() {
-    give();
-    final bytes = Bytes(_length)
-      ..copy(0, Bytes.at(_address, _length), 0, _length);
-    freeMemory(_address);
-    return bufferOf(bytes);
+    check();
+    _isMaterialized = true;
+    return bufferOf(Bytes.at(_address, _length, this));
   }
 
   /// Frees what the [length] bytes of copies at [address] took.
   static void refuse(int address, int length) {
-    for (var at = address; at < address + length;) {
-      final object = valueOf(at);
-      if (object is _Transferable) freeMemory(object._address);
-      at += _aligned(objectSize(at));
+    if (length == 0) return;
+    final objects = address + _objectsStart;
+    var note = objects + loadInt64(address);
+    for (; note < address + length; note += _wordBytes) {
+      final word = loadInt64(note);
+      if (word & _kindMask != _isTransferable) continue;
+      final object = valueOf(objects + word - _isTransferable);
+      freeMemory((object! as _Transferable)._address);
     }
   }
 }

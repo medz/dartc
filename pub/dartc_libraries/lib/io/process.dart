@@ -241,7 +241,9 @@ _Started _launch(
   final process = startProcess(
     program: program,
     arguments: arguments,
-    environment: {if (includesOurs) ...system.environment, ...?environment},
+    variables: includesOurs && environment == null
+        ? null
+        : {if (includesOurs) ...system.environment, ...?environment},
     directory: directory,
     files: theirs,
     isDetached:
@@ -326,8 +328,7 @@ final class _End(final int _process, {required final bool isAwaited})
 
   @override
   void onReadable() {
-    unwatch();
-    closeFile(file);
+    close();
     _finish();
   }
 

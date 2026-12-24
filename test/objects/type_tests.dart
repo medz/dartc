@@ -88,4 +88,16 @@ void main() {
   print(p.allMatches('abab').length);
   FutureOr<int> z = 4;
   if (z is int) print(z + 1);
+  final values = [null, 1, true, 1.5, 'a', '\u{100}', (1,), main, D()];
+  for (final test in [
+    isT<Object>,
+    isT<num>,
+    isT<bool?>,
+    isT<String>,
+    isT<Record>,
+    isT<Function>,
+    isT<Comparable<D>>,
+  ]) {
+    print(values.map(test).map((has) => has ? 1 : 0).join());
+  }
 }

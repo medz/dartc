@@ -49,8 +49,9 @@ final class _PageEncoderSink(final Sink<List<int>> _sink)
     final isHalf = text.codeUnitAt(text.length - 1) & 0xfc00 == 0xd800;
     final end = isHalf ? text.length - 1 : text.length;
     _half = text.substring(end);
-    if (end > 0)
+    if (end > 0) {
       _sink.add(const _PageEncoder().convert(text.substring(0, end)));
+    }
   }
 
   @override

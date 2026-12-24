@@ -1,29 +1,32 @@
 part of '../dartc_runtime.dart';
 
-const _mutexInit = (library: 'libc', name: 'pthread_mutex_init');
-const _mutexDestroy = (library: 'libc', name: 'pthread_mutex_destroy');
-const _mutexLock = (library: 'libc', name: 'pthread_mutex_lock');
-const _mutexUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
-const _condInit = (library: 'libc', name: 'pthread_cond_init');
-const _condDestroy = (library: 'libc', name: 'pthread_cond_destroy');
-const _wait = (library: 'libc', name: 'pthread_cond_wait');
-const _wake = (library: 'libc', name: 'pthread_cond_broadcast');
-const _signal = (library: 'libc', name: 'pthread_cond_signal');
-const _create = (library: 'libc', name: 'pthread_create');
-const _join = (library: 'libc', name: 'pthread_join');
-const abortProcess = (library: 'libc', name: 'abort');
-const onProcessExit = (library: 'libc', name: '__cxa_atexit');
+const _mutexInit = Declaration(library: 'libc', name: 'pthread_mutex_init');
+const _mutexDestroy = Declaration(
+  library: 'libc',
+  name: 'pthread_mutex_destroy',
+);
+const _mutexLock = Declaration(library: 'libc', name: 'pthread_mutex_lock');
+const _mutexUnlock = Declaration(library: 'libc', name: 'pthread_mutex_unlock');
+const _condInit = Declaration(library: 'libc', name: 'pthread_cond_init');
+const _condDestroy = Declaration(library: 'libc', name: 'pthread_cond_destroy');
+const _wait = Declaration(library: 'libc', name: 'pthread_cond_wait');
+const _wake = Declaration(library: 'libc', name: 'pthread_cond_broadcast');
+const _signal = Declaration(library: 'libc', name: 'pthread_cond_signal');
+const _create = Declaration(library: 'libc', name: 'pthread_create');
+const _join = Declaration(library: 'libc', name: 'pthread_join');
+const abortProcess = Declaration(library: 'libc', name: 'abort');
+const onProcessExit = Declaration(library: 'libc', name: '__cxa_atexit');
 
-const _open = (library: 'dartc:runtime', name: 'openPool');
-const _close = (library: 'dartc:runtime', name: 'closePool');
-const _grow = (library: 'dartc:runtime', name: 'growPool');
-const _trim = (library: 'dartc:runtime', name: 'trimPool');
-const _serve = (library: 'dartc:runtime', name: 'worker');
+const _open = Declaration(library: 'dartc:runtime', name: 'openPool');
+const _close = Declaration(library: 'dartc:runtime', name: 'closePool');
+const _grow = Declaration(library: 'dartc:runtime', name: 'growPool');
+const _trim = Declaration(library: 'dartc:runtime', name: 'trimPool');
+const _serve = Declaration(library: 'dartc:runtime', name: 'worker');
 
 /// A process owns one pool. A C caller lends its pool only until it returns.
 const threadPool = 'dartc.pool';
-const threadMain = (library: 'dartc:runtime', name: 'threadMain');
-const threadBody = (library: 'dartc:runtime', name: 'threadBody');
+const threadMain = Declaration(library: 'dartc:runtime', name: 'threadMain');
+const threadBody = Declaration(library: 'dartc:runtime', name: 'threadBody');
 
 // pthread_mutex_t takes up to 64 bytes and pthread_cond_t 48 on these ABIs.
 // One mutex at the base protects all fields, including worker retirement.

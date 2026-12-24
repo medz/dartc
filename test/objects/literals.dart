@@ -57,6 +57,10 @@ void main(List<String> args) {
     ],
   );
   show(() => [logged(1), ...Counted(1), if (yes) failed(), logged(2)]);
+  // What an element changes is not seen by those before it.
+  final few = [7, 8];
+  show(() => [logged(1), ...few, few.removeLast(), ...few, logged(few.length)]);
+  show(() => [0, for (final n in few) logged(n + 1), 3]);
   // [Keys](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10301-L10306) come before their
   // values. A key met [again](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11732-L11736) gets the new value at its old
   // place.
@@ -69,6 +73,7 @@ void main(List<String> args) {
     },
   );
   show(() => {logged('a'): logged(1), logged('b'): failed(), logged('c'): 1});
+  show(() => {logged(1): 0, 2: 2, 3: 3, 4: 4, 5: 5, logged(1): 6});
   // Without its [key](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.8/null-aware-elements/feature-specification.md#L525-L528)
   // an entry does not ask for its value.
   show(

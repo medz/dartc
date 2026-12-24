@@ -12,7 +12,7 @@ void main() {
   if (!Platform.isLinux) return;
   late final String trace;
   setUpAll(() async {
-    await setUpFixtures();
+    setUpFixtures();
     final work = Directory.systemTemp.createTempSync('dartc-trace-');
     addTearDown(() => work.deleteSync(recursive: true));
     trace = await buildTrace(work.path);
@@ -46,71 +46,54 @@ void main() {
       addTearDown(() => work.deleteSync(recursive: true));
       final executable = kind == 'exe';
       final file = '${work.path}/program';
-      for (final strict in [false, true]) {
-        final built = await command([
-          source,
-          '--kind',
-          kind,
-          if (executable)
-            '--parallel=auto'
-          else ...[
-            '--header',
-            '${work.path}/steps.h',
-          ],
-          if (strict) '--only-ssa',
-          '--report-backend',
-          '--symbols',
-          '-o',
-          file,
-        ]);
-        expect(built, (
-          code: 0,
-          output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-          errors: '',
-        ));
-        final elf = await Process.run(
-          'readelf',
-          ['-Whlds', file],
-          environment: {'LC_ALL': 'C'},
-        );
-        expect(elf.exitCode, 0, reason: '${elf.stderr}');
-        final headers = elf.stdout as String;
-        final machine = target == .linuxArm64 ? 'AArch64' : 'X86-64';
-        expect(headers, matches(RegExp('Machine:[^\\n]*$machine')));
-        expect(headers, contains('Symbol table'));
-        expect(headers, isNot(contains('INTERP')));
-        expect(headers, isNot(contains('(NEEDED)')));
-        // The unnamed null entry is mandatory in every ELF symbol table.
-        expect(headers, isNot(matches(RegExp(r'\bUND[ \t]+\S'))));
-        if (!executable) {
-          await _order(work.path, file);
-          continue;
-        }
-        expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
-        if (source == constants) expect(headers, contains('GNU_RELRO'));
-        for (final (args, output) in programs[source]!) {
-          final result = await runTestProgram(file, arguments: args);
-          expect(result, (exitCode: 0, stdout: output, stderr: ''));
-        }
+      final built = await command([
+        source,
+        '--kind',
+        kind,
+        if (executable)
+          '--parallel=auto'
+        else ...[
+          '--header',
+          '${work.path}/steps.h',
+        ],
+        '--symbols',
+        '-o',
+        file,
+      ]);
+      expect(built, (code: 0, output: '', errors: ''));
+      final elf = await Process.run(
+        'readelf',
+        ['-Whlds', file],
+        environment: {'LC_ALL': 'C'},
+      );
+      expect(elf.exitCode, 0, reason: '${elf.stderr}');
+      final headers = elf.stdout as String;
+      final machine = target == .linuxArm64 ? 'AArch64' : 'X86-64';
+      expect(headers, matches(RegExp('Machine:[^\\n]*$machine')));
+      expect(headers, contains('Symbol table'));
+      expect(headers, isNot(contains('INTERP')));
+      expect(headers, isNot(contains('(NEEDED)')));
+      // The unnamed null entry is mandatory in every ELF symbol table.
+      expect(headers, isNot(matches(RegExp(r'\bUND[ \t]+\S'))));
+      if (!executable) {
+        await _order(work.path, file);
+        return;
+      }
+      expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
+      if (source == constants) expect(headers, contains('GNU_RELRO'));
+      for (final (args, output) in programs[source]!) {
+        final result = await runTestProgram(file, arguments: args);
+        expect(result, (exitCode: 0, stdout: output, stderr: ''));
       }
     });
   }
 
-  for (final (name, entry, value) in [
-    ('owner', 'next', 17),
-    ('inbox', 'receive', 23),
-  ]) {
+  for (final (name, value) in [('owner', 17), ('inbox', 23)]) {
     test('a live $name sleeps without a C host', () async {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
-        options: CompileOptions(target: target, optimizations: {}),
-        contract: SsaExecutableContract(
-          requiredBodies: {
-            for (final fn in ['main', entry])
-              (library: source.uri.toString(), name: fn),
-          },
-        ),
+        options: CompileOptions(target: target, simplifies: false),
       );
       final result = (await runTestProgram(
         trace,

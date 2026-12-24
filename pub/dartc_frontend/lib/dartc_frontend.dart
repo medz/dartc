@@ -1,13 +1,15 @@
+/// Translates the functions of a resolved program to MIR, each once for the
+/// representations that reach it.
+library;
+
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
-import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart'
     as ast
-    show FunctionReference, NullLiteral;
+    show FunctionReference, NullLiteral, StringLiteral;
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
@@ -19,6 +21,7 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
 
 part 'src/instances.dart';
+part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';
 part 'src/reasons.dart';
@@ -44,7 +47,9 @@ part 'src/bindings.dart';
 part 'src/routines.dart';
 part 'src/shapes.dart';
 part 'src/reified.dart';
+part 'src/covariance.dart';
 part 'src/classes.dart';
+part 'src/object_classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
 part 'src/weak.dart';
@@ -55,12 +60,15 @@ part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_values.dart';
 part 'src/function_calls.dart';
+part 'src/open_calls.dart';
 part 'src/function_apply.dart';
 part 'src/messages.dart';
 part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
+part 'src/features.dart';
+part 'src/interfaces.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
 part 'src/constants.dart';
@@ -84,9 +92,15 @@ Declaration declarationOf(ExecutableElement element) {
           ? owner.getter!
           : owner as ExecutableElement,
     );
-    return (
+    // A standalone dartc has the libraries without documentation, which leaves
+    // code on its lines.
+    final fragment = element.firstFragment;
+    final place = fragment.libraryFragment.lineInfo.getLocation(
+      fragment.offset,
+    );
+    return Declaration(
       library: parent.library,
-      name: '${parent.name}.closure@${element.firstFragment.offset}',
+      name: '${parent.name}.closure@${place.lineNumber}:${place.columnNumber}',
     );
   }
   final member = switch (element) {
@@ -96,7 +110,7 @@ Declaration declarationOf(ExecutableElement element) {
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
   };
-  return (
+  return Declaration(
     library: '${element.library.uri}',
     name: switch (element.enclosingElement) {
       final InterfaceElement owner when element is! ConstructorElement =>
@@ -119,13 +133,18 @@ final class LibraryMir(
   /// What the program is compiled for.
   required final ({bool isDarwin, bool isMobile, bool isWindows, bool isArm64})
   machine,
-  final StandardSources? standard,
+  required final StandardSources standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,
   final Set<Declaration>? scalarFunctions,
   final bool checksAssertions = false,
+
+  /// Whether what the program imports deferred is loaded while it runs.
+  bool splits = false,
 }) {
+  final Features? features = splits ? Features(entry!.library) : null;
+
   /// The functions asked for whose code is missing or out of date.
   final _waiting = <_Instance>[];
 
@@ -154,7 +173,13 @@ final class LibraryMir(
 
   /// How C calls the functions that it gets the addresses of.
   final entries =
-      <Declaration, ({ForeignPrototype prototype, EntryIsolate isolate})>{};
+      <
+        Declaration,
+        ({ForeignPrototype prototype, EntryIsolate isolate, bool forThreads})
+      >{};
+
+  /// Whether C enters the program by its exports.
+  bool get isLibrary => entry == null;
 
   final _constants = _Constants();
 
@@ -171,6 +196,7 @@ final class LibraryMir(
     }
     final takesAny = entry!.formalParameters.any((p) => p.isPositional);
     _deferred[start!] = _Deferred(
+      start!,
       main,
       _Demand(const []),
       [if (takesAny) _Value.arguments],
@@ -209,6 +235,11 @@ final class LibraryMir(
 
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
+  final _signatures = <CallSignature, CallSignature>{};
+
+  /// The body that has each table.
+  final _tables = <FunctionTable, Declaration>{};
+  final _tableBodies = <Declaration, MirFunction>{};
 
   /// What the functions of each table take.
   final _shared = <Declaration, _Demand>{};
@@ -253,10 +284,16 @@ final class LibraryMir(
       }
       _finishConstants();
       _describeForms();
+      _coverTypes();
       // Those have objects of their own.
       if (_completeAll(reached)) continue;
-      for (final id in reached) {
-        if (_bodyAt(id) case final body?) yield body;
+      final bodies = Queue.of([for (final id in reached) ?_bodyAt(id)]);
+      // Whoever gets them decides how long they last.
+      _instances.clear();
+      _deferred.clear();
+      _tableBodies.clear();
+      while (bodies.isNotEmpty) {
+        yield bodies.removeFirst();
       }
       return;
     }
@@ -294,7 +331,7 @@ final class LibraryMir(
   }
 
   MirFunction? _bodyAt(Declaration id) =>
-      _instances[id]?.body ?? _deferred[id]?.body;
+      _instances[id]?.body ?? _deferred[id]?.body ?? _tableBodies[id];
 
   /// Where the building of each function that was left out stopped.
   final refusals = <Declaration, AstNode>{};
@@ -309,21 +346,16 @@ final class LibraryMir(
   final _borrowed = <int, int>{};
   final _unsendable = <InterfaceElement, bool>{};
 
-  // Heap tags follow the classes. Frame closures count from zero and
-  // never share a tag with a closure carrying a heap receiver.
-  final _tags = <int>{};
-  late final _next = [0, _objects.elements.length];
+  /// The first tag after those of the declared classes that is still free.
+  late var _free = _objects.elements.length;
+  final _objectTags = _Tags(), _functionTags = _Tags();
 
-  int _tag({required bool heap}) {
-    final i = heap ? 1 : 0;
-    while (!_tags.add(_next[i])) {
-      _next[i]++;
-    }
-    return _next[i]++;
-  }
+  /// The first of [count] tags in a row that nothing else has.
+  int _newTags(int count) => (_free += count) - count;
+  int _tag([_Tags? family]) => (family ?? _objectTags)._take(_newTags);
 
-  int _traced(InstanceEdges edges, {int borrowed = 0}) {
-    final id = _tag(heap: true);
+  int _traced(InstanceEdges edges, {int borrowed = 0, _Tags? family}) {
+    final id = _tag(family);
     layouts[id] = edges;
     _borrowed[id] = borrowed;
     return id;
@@ -332,22 +364,34 @@ final class LibraryMir(
   /// The tags of general values, assigned when a body first needs one.
   GeneralTags? get generalTags => _general;
   GeneralTags? _general;
-  GeneralTags get _generalTags => _general ??= (
-    none: _tag(heap: true),
-    integer: _traced((strong: const [], weak: null)),
-    boolean: _tag(heap: true),
-    floating: _traced((strong: const [], weak: null)),
-    narrow: _tag(heap: true),
-    wide: _tag(heap: true),
-  );
+  GeneralTags get _generalTags => _general ??= () {
+    // The tag of a word that is no address is computed from these.
+    final first = _newTags(6);
+    const plain = (strong: <int>[], weak: null);
+    layouts[first + 1] = plain;
+    layouts[first + 3] = plain;
+    return (
+      none: first,
+      integer: first + 1,
+      boolean: first + 2,
+      floating: first + 3,
+      narrow: first + 4,
+      wide: first + 5,
+    );
+  }();
 
-  late final _byteList = _tag(heap: true);
-  late final _references = _tag(heap: true);
-  late final _words = _tag(heap: true);
+  late final _byteList = _tag();
+  late final _references = _tag();
+  late final _words = _tag();
+
+  late final _library = units.first.declaredFragment!.element;
+  late final _system = _library.typeSystem;
+  late final _provider = _library.typeProvider;
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
   late final _declarations = _Declarations(units, standard);
+  late final _arguments = _Arguments(this);
   late final _failures = _Failures(this);
 
   /// The text of the error object that a failed check throws, and the symbol
@@ -383,7 +427,7 @@ final class LibraryMir(
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
-  final _runtimeTypes = <String, ({_Word word, int hash})>{};
+  final _runtimeTypes = <String, ({_Word word, int hash, DartType type})>{};
 
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
@@ -446,7 +490,7 @@ final class LibraryMir(
     return function;
   }
 
-  /// Whether [element] has parameters and a result this front end builds.
+  /// Whether [routine] has parameters and a result this front end builds.
   bool _canBuild(_Routine routine, Declaration id) =>
       _supports(routine, resultUnused: id == start);
 
@@ -456,7 +500,7 @@ final class LibraryMir(
   late final start = switch (entry) {
     null => null,
     final main when _commandSignature(main) => declarationOf(main),
-    _ => (library: 'dartc:runtime', name: 'main'),
+    _ => Declaration(library: 'dartc:runtime', name: 'main'),
   };
 
   /// All the code of a function, method or factory. A generative constructor
@@ -469,6 +513,20 @@ final class LibraryMir(
       _declarations.methods[e]?.body,
     _ => _declarations.functions[e]?.functionExpression.body,
   };
+}
+
+/// The class tags of one family. It gets as many at a time as it has, so few
+/// ranges hold all of them however it takes turns with others.
+final class _Tags() {
+  var _next = 0, _left = 0, _count = 0;
+
+  /// The next tag. [more] gives the first of so many others.
+  int _take(int Function(int count) more) {
+    if (_left == 0) _next = more(_left = _count == 0 ? 1 : _count);
+    _left--;
+    _count++;
+    return _next++;
+  }
 }
 
 final class const _OutsideSlice() implements Exception;

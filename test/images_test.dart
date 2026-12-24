@@ -18,12 +18,7 @@ void main() {
   Future<Uint8List> image(String text) async {
     final source = File('${work.path}/main.dart')..writeAsStringSync(text);
     final program = File('${work.path}/program');
-    final built = await command([
-      source.path,
-      '--only-ssa',
-      '-o',
-      program.path,
-    ]);
+    final built = await command([source.path, '-o', program.path]);
     expect((built.code, built.errors), (0, ''));
     return program.readAsBytesSync();
   }
@@ -76,6 +71,8 @@ Future<void> main(List<String> args) async {
       for (final name
           in Platform.isMacOS
               ? ['Network.framework/', 'Security.framework/']
+              : Platform.isWindows
+              ? ['SECUR32.dll', 'CRYPT32.dll']
               : ['libssl', 'libcrypto']) {
         expect(bytes.contains(name), uses, reason: name);
       }

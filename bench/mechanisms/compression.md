@@ -1,14 +1,52 @@
 # Compressed streams
 
-[`gzip`](../../src/sdk/std/lib/io/data_transformer.dart#L152-L154) encodes and
+[`gzip`](../../std/lib/io/data_transformer.dart#L152-L154) encodes and
 decodes 100 bytes (`small`) or a mebibyte in parts of 64 KiB (`sustained`) at level
 6. The format leaves the size of the result to the encoder.
 
 The bytes are lines with a number in each, and the decoded bytes have to be the
-same. The answer adds up the decoded lengths.
+same, which both programs find out byte by byte. The answer adds up the decoded lengths.
 
 The C asks zlib with the same level, window and memory for the same parts. Its
 output grows by 64 KiB. zlib checks the checksum and the length at the end.
+
+## Native measurements
+
+At [89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `small 20000` | 270 M | 273 M | 0.99 | 83.5 ms | 458 ms | 0.18 |
+| `sustained 10` | 183 M | 166 M | 1.10 | 53.5 ms | 47.0 ms | 1.14 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 7.3 / 5.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 51,840 / 1,384 | 53,200 / 1,548 | 58,880 / none |
+| File | 98,889 / 34,400 | 78,224 / 71,240 | 81,736 / none |
+
+The Linux C calls the zlib of the system. The image of the emulated x64 system
+has no zlib, so its C size is missing.
+
+`sustained` spends the most on finding repetitions, where dartc takes about 5%
+more than the zlib of Linux. It reads the parts back in about the time of that
+one, but the zlib of macOS needs half. That also has the checksum from
+instructions of the processor, and dartc from tables on every target. The parts are
+joined at the end, while the C lets zlib write into the result.
+
+### Assembly
+
+No sample of the C is in its own code. zlib has all of `sustained`, and `small`
+is zlib, the allocator and clearing its tables. The C calls zlib once or twice
+for each 64 KiB, so an assembly control would measure zlib again and there is
+none.
 
 ## Program and expected output
 
@@ -91,7 +129,6 @@ int main(int argc, char **argv) {
 ```c kernel.c
 #include "control.h"
 #include <stdlib.h>
-#include <string.h>
 #include <zlib.h>
 enum { PART = 1 << 16 };
 typedef struct Bytes { int64_t length, capacity; uint8_t *bytes; } Bytes;
@@ -132,8 +169,10 @@ int64_t run(const uint8_t *bytes, int64_t length, int64_t rounds) {
     if (inflateInit2(&inflating, 31)) exhausted();
     through(inflate, packed.bytes, packed.length, &inflating, &decoded);
     inflateEnd(&inflating);
-    if (decoded.length == length && memcmp(decoded.bytes, bytes, length) == 0)
-      total += decoded.length;
+    bool same = decoded.length == length;
+    for (int64_t i = 0; same && i < length; i++)
+      same = decoded.bytes[i] == bytes[i];
+    if (same) total += decoded.length;
     free(packed.bytes);
     free(decoded.bytes);
   }

@@ -50,21 +50,22 @@ enum Strategy() {
 final class _Deflater(
   int level,
   final int _windowBits,
-  final int _memoryLevel,
+  int memoryLevel,
   final Strategy _strategy,
 ) {
   final _Effort? _effort = level == 0 ? null : _Effort.levels[level - 1];
 
-  late final _window = max(1 << _windowBits, _leastWindow);
+  final int _window = _windowOf(_windowBits);
 
   /// The search needs room for a repetition after the window.
-  static const _leastWindow = 512;
+  static int _windowOf(int bits) => max(1 << bits, 512);
 
   /// The data: the last [_window] bytes and what comes after them. Some bytes
-  /// after it can be read, but mean nothing.
-  late final _data = Bytes(2 * _window + 16);
-  late final writer = _BlockWriter(
-    1 << _memoryLevel + 6,
+  /// after it can be read, but mean nothing. It grows up to two windows.
+  var _data = Bytes(_spare);
+  static const _spare = 16;
+  final writer = _BlockWriter(
+    1 << memoryLevel + 6,
     isFixed: _strategy == .fixed,
   );
 
@@ -74,11 +75,16 @@ final class _Deflater(
   var _at = 0;
   var _start = 0;
 
-  // The last place of each hash, and for each place the one before with the
-  // same hash. 0 stands for none.
-  late final _hashBits = _memoryLevel + 7;
-  late final _last = Bytes(2 << _hashBits);
-  late final _before = Bytes(2 * _window);
+  // The last place of each hash modulo 2^16, and for each place how far back
+  // the one before with the same hash is. Without compression nobody asks for
+  // them.
+  final int _hashShift = 32 - (memoryLevel + 7);
+  final _last = Bytes(level == 0 ? 0 : 2 << memoryLevel + 7);
+  var _before = Bytes(0);
+
+  /// The place of the first byte of [_data]. It grows as the data moves, and
+  /// starts so that a hash without a place is out of reach.
+  var _origin = _mostWindow;
 
   /// How much must follow a byte so that no repetition is cut off.
   static const _needed = _mostMatch + _leastMatch + 1;
@@ -91,10 +97,13 @@ final class _Deflater(
   /// Starts with [dictionary], as if it stood before the data.
   void setDictionary(Bytes dictionary) {
     final length = min(dictionary.length, _window);
+    _widen(length);
     _data.copy(0, dictionary, dictionary.length - length, length);
     _end = _start = length;
-    for (; _at < length - 2; _at++) {
-      _remember(_at);
+    if (_effort != null) {
+      for (; _at < length - 2; _at++) {
+        _remember(_at);
+      }
     }
     _at = length;
   }
@@ -104,13 +113,26 @@ final class _Deflater(
   void add(Bytes input, int start, int end) {
     var from = start;
     while (from < end) {
-      if (_end == 2 * _window) _slide();
-      final count = min(end - from, 2 * _window - _end);
+      final room = _data.length - _spare;
+      if (_end == room) {
+        room < 2 * _window ? _widen(end - from) : _slide();
+      }
+      final count = min(end - from, _data.length - _spare - _end);
       _data.copy(_end, input, from, count);
       _end += count;
       from += count;
       _compress(_end - _needed);
     }
+  }
+
+  /// Makes room for [count] more bytes as far as they are kept.
+  void _widen(int count) {
+    final room = min(2 * _window, max(2 * _end, _end + count));
+    _data = Bytes(room + _spare)..copy(0, _data, 0, _end);
+    if (_effort == null) return;
+    final places = min(room, _window);
+    if (2 * places == _before.length) return;
+    _before = Bytes(2 * places)..copy(0, _before, 0, _before.length);
   }
 
   /// Compresses all that waits. The block that ends then is the last one if
@@ -144,33 +166,27 @@ final class _Deflater(
     _at -= window;
     _start -= window;
     _oldPlace -= window;
-    if (_effort == null) return;
-    _shift(_last);
-    _shift(_before);
+    _origin += window;
   }
 
-  void _shift(Bytes places) {
-    final window = _window;
-    for (var i = 0; i < places.length; i += 2) {
-      final place = places.getUint16(i);
-      places.set16(i, place > window ? place - window : 0);
-    }
-  }
-
-  /// Keeps the three bytes at [place] and gives the last place that may have
-  /// the same, or 0.
-  int _remember(int place) {
-    final bytes = _data.getUint32(place) & 0xffffff;
-    final hash = (bytes * 0x9e3779b1 & 0xffffffff) >> 32 - _hashBits;
-    final last = _last.getUint16(hash * 2);
-    _before.set16((place & _window - 1) * 2, last);
+  /// Keeps the three bytes at [at] and gives where the last ones with the same
+  /// hash are, which can be before all data. A place that is no longer there
+  /// counts as another one, and only what the data has there matters.
+  int _remember(int at) {
+    final bytes = _data.getUint32(at) << 8;
+    final hash = (bytes * 0x9e3779b1 & 0xffffffff) >> (_hashShift & 31);
+    final place = _origin + at;
+    final distance = (place - 1 - _last.getUint16(hash * 2) & 0xffff) + 1;
+    _before.set16((at & _window - 1) * 2, distance);
     _last.set16(hash * 2, place);
-    return last;
+    return at - distance;
   }
 
   /// Compresses up to [limit], or further by a repetition.
   void _compress(int limit) {
     final effort = _effort;
+    // Each step takes at least one byte and writes at most one symbol.
+    if (effort != null) writer.expect(limit - _at);
     if (effort == null) {
       _at = max(_at, limit);
     } else if (_strategy == .huffmanOnly) {
@@ -189,7 +205,7 @@ final class _Deflater(
 
   void _findRuns(int limit) {
     while (_at < limit) {
-      final length = _at == 0 ? 0 : _matchingLength(_at - 1, _at);
+      final length = _at == 0 ? 0 : _runLength(_at);
       if (length >= _leastMatch) {
         writer.addRepetition(length, 1);
         _at += length;
@@ -200,14 +216,24 @@ final class _Deflater(
     }
   }
 
+  /// How many bytes at [at] are the same as the one before.
+  int _runLength(int at) {
+    final most = min(_mostMatch, _end - at), byte = _data.getUint8(at - 1);
+    var length = 0;
+    while (length < most && _data.getUint8(at + length) == byte) {
+      length++;
+    }
+    return length;
+  }
+
   /// Takes every repetition that is found.
   void _takeFirst(int limit, _Effort effort) {
     while (_at < limit) {
       final at = _at;
       var length = 0;
       if (at + _leastMatch <= _end) {
-        final place = _remember(at);
-        if (place > 0) length = _longest(place, _leastMatch - 1, effort);
+        final from = _remember(at);
+        if (from >= 0) length = _longest(from, _leastMatch - 1, effort);
       }
       if (length >= _leastMatch) {
         writer.addRepetition(length, at - _place);
@@ -238,9 +264,9 @@ final class _Deflater(
       final oldPlace = _oldPlace;
       var length = _leastMatch - 1;
       if (at + _leastMatch <= _end) {
-        final place = _remember(at);
-        if (place > 0 && oldLength < effort.lazy) {
-          length = _longest(place, oldLength, effort);
+        final from = _remember(at);
+        if (from >= 0 && oldLength < effort.lazy) {
+          length = _longest(from, oldLength, effort);
           final isTooShort =
               length <= 5 &&
               (_strategy == .filtered ||
@@ -268,35 +294,39 @@ final class _Deflater(
   /// Where the last search of [_longest] found the repetition.
   var _place = 0;
 
-  /// The length of the longest repetition at [_at], of which [place] is the
-  /// first candidate, or [least] if none is longer.
-  int _longest(int place, int least, _Effort effort) {
+  /// The length of the longest repetition at [_at], or [least] if none is
+  /// longer. [candidate] is the first one to try.
+  int _longest(int candidate, int least, _Effort effort) {
     final data = _data;
     final before = _before;
     final at = _at;
-    final mask = _window - 1;
+    final places = _window - 1;
     // The window of the decoder may be smaller than ours.
-    final first = max(0, at - (1 << _windowBits));
+    final first = max(0, at - (1 << (_windowBits & 31)));
     final most = min(_mostMatch, _end - at);
     final nice = min(effort.nice, most);
     var left = least >= effort.good ? effort.chain >> 2 : effort.chain;
     var best = least;
     if (best >= most) return least;
-    var tail = data.getUint16(at + best - 1);
-    final head = data.getUint16(at);
+    // A longer one has the same byte at [best] and before. A word up to there
+    // decides for most. Until [best] is 7 it has all of them.
+    var offset = max(0, best - 7);
+    var mask = -1 >>> (max(0, 7 - best) * 8 & 63);
+    var word = data.getInt64(at + offset);
     for (
-      var from = place;
-      from > first;
-      from = before.getUint16((from & mask) * 2)
+      var from = candidate;
+      from >= first;
+      from -= before.getUint16((from & places) * 2)
     ) {
-      if (data.getUint16(from + best - 1) == tail &&
-          data.getUint16(from) == head) {
-        final length = _matchingLength(from, at);
+      if ((data.getInt64(from + offset) ^ word) & mask == 0) {
+        final length = _matchingLength(data, from, at, most);
         if (length > best) {
           best = length;
           _place = from;
           if (best >= nice) return best;
-          tail = data.getUint16(at + best - 1);
+          offset = max(0, best - 7);
+          mask = -1 >>> (max(0, 7 - best) * 8 & 63);
+          word = data.getInt64(at + offset);
         }
       }
       if (--left == 0) break;
@@ -304,10 +334,8 @@ final class _Deflater(
     return best;
   }
 
-  /// How many bytes at [from] and [at] are the same.
-  int _matchingLength(int from, int at) {
-    final data = _data;
-    final most = min(_mostMatch, _end - at);
+  /// How many of [most] bytes at [from] and [at] are the same.
+  static int _matchingLength(Bytes data, int from, int at, int most) {
     for (var i = 0; i < most; i += 8) {
       final difference = data.getInt64(from + i) ^ data.getInt64(at + i);
       if (difference != 0) {

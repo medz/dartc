@@ -18,6 +18,54 @@ The C calls `malloc` and `free` for each object, since they die one by one, and
 `free` has to trace what lives, and has to have room for the objects that died
 since. The room grows with the root of what lives.
 
+## Native measurements
+
+At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `append 10000000` | 558 M | 401 M | 1.39 | 141 ms | 170 ms | 0.83 |
+| `queue 30000000` | 941 M | 1496 M | 0.63 | 366 ms | 216 ms | 1.70 |
+| `replace 20000000` | 559 M | 1081 M | 0.52 | 175 ms | 156 ms | 1.12 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 410.6 / 244.4 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 19,004 / 872 | 20,352 / 1,084 | 21,936 / 1,002 |
+| File | 49,641 / 34,000 | 32,912 / 70,984 | 34,072 / 16,416 |
+
+Of the time of `append` more than half is the collector, which copies and frees
+what survives. The C gives each block back at a known point.
+
+### Assembly
+
+The allocator takes 91% of the time of `append` in the C on macOS, 95% of
+`queue` and 98% of `replace`. The loop of `replace` has nothing to leave out,
+and so there is no assembly control:
+
+```text
+madd w8, w23, w24, w25       ; the next slot
+and  x23, x8, #0x1ffff
+ldr  x0, [x20, x23, lsl #3]
+cbz  x0, 1f
+ldr  x8, [x0]
+add  x21, x8, x21
+1:
+bl   free
+mov  w0, #16
+bl   malloc
+cbz  x0, 2f
+stp  x22, xzr, [x0]
+str  x0, [x20, x23, lsl #3]
+```
+
 ## Program and expected output
 
 ```dart program.dart

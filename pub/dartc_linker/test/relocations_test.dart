@@ -61,7 +61,7 @@ void main() {
     final code = NativeObject(
       TextSection(Uint8List(0), const {}, const []),
       tables: const {
-        'table': ['f'],
+        'table': {0: 'f'},
       },
     );
     expect(

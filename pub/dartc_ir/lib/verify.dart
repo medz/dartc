@@ -1,3 +1,6 @@
+/// Checks that functions in MIR and LIR are well formed.
+library;
+
 import 'dart:typed_data';
 
 import 'lir.dart';
@@ -82,7 +85,7 @@ void verifyMir(
           signatures,
           closed,
         );
-      case FunctionReference() || SelectedFunction():
+      case FunctionReference() || SelectedFunction() || FunctionTable():
         for (final target in operation.callees) {
           if (closed && !signatures.containsKey(target)) {
             verifier.fail('missing signature for ${target.name}', block, value);
@@ -131,7 +134,7 @@ void _verifyRecordResults(
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
-  final lanes = _checkLanes(body, verifier);
+  final lanes = _checkLanes(body);
   _checkVectors(body, verifier);
   verifier.verify(false, arity, (block, value, operation) {
     switch (operation) {
@@ -154,17 +157,24 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
 
 /// Only an operation on lanes reads what another makes.
 void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
-  final vectors = {
-    for (final block in body.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is LaneOp) id,
-  };
+  final vectors = lanesOf(body);
   if (vectors.isEmpty) return;
+  final parameters = {for (final b in body.blocks) b.id: b.parameters};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       final read = switch (op) {
-        BinaryLanes(:final left, :final right) => [left, right],
-        StoreLanes(:final value) => [value],
+        BinaryLanes(:final left, :final right) ||
+        ShuffleLanes(:final left, :final right) => [left, right],
+        SelectLanes() => op.inputs,
+        StoreLanes(:final value) ||
+        LaneWord(:final value) ||
+        RootLanes(:final value) ||
+        WidenLanes(:final value) ||
+        NarrowLanes(:final value) ||
+        ShiftLanes(:final value) ||
+        HighLanes(:final value) ||
+        SwapLanes(:final value) ||
+        SumHalves(:final value) => [value],
         _ => const <ValueId>[],
       };
       for (final input in op.inputs) {
@@ -173,14 +183,19 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
         }
       }
     }
-    for (final input in block.end.inputs.where(vectors.contains)) {
-      verifier.fail('lanes cannot cross a transfer', block.id, input);
+    for (final edge in block.end.edges) {
+      for (final (i, argument) in edge.arguments.indexed) {
+        if (vectors.contains(parameters[edge.block]![i]) !=
+            vectors.contains(argument)) {
+          verifier.fail('lanes and words differ', block.id, argument);
+        }
+      }
     }
   }
 }
 
 /// The lanes that directly follow a call with as many results.
-Set<ValueId> _checkLanes(LirFunction body, _Verifier<WordOp> verifier) {
+Set<ValueId> _checkLanes(LirFunction body) {
   final lanes = <ValueId>{};
   for (final block in body.blocks) {
     ValueId? call;
@@ -268,7 +283,7 @@ final class _Verifier<O extends Operation>(
     _dominators = body.dominators;
     for (final block in body.blocks) {
       if (!_dominators.reaches(block.id)) fail('unreachable block', block.id);
-      if (block.end case final Catch end) _checkCatch(block, end, entered);
+      _checkLastCall(block, entered);
     }
     for (final block in body.blocks) {
       final id = block.id;
@@ -308,6 +323,16 @@ final class _Verifier<O extends Operation>(
       if (op is! ResultLane) return null;
     }
     return null;
+  }
+
+  void _checkLastCall(BasicBlock<O> block, BlockTable<int> entered) {
+    switch (block.end) {
+      case final Catch end:
+        _checkCatch(block, end, entered);
+      case Stop(:final call) when _results(block, call) == null:
+        fail('a call that never returns must end its block', block.id, call);
+      default:
+    }
   }
 
   void _checkCatch(BasicBlock<O> block, Catch end, BlockTable<int> entered) {

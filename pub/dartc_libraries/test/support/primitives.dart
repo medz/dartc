@@ -14,17 +14,18 @@ final class Storage<E>._(final List<Object?> _slots) {
   E operator [](int index) => _slots[index] as E;
   void operator []=(int index, E value) => _slots[index] = value;
 
-  bool isUnset(int index) => _slots[index] == null;
-
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
+
+  Storage<E> grow(int length, int used, bool releases) =>
+      Storage(length)..copy(0, this, 0, used);
 
   void clear(int start, int end) => _slots.fillRange(start, end, null);
   void release() => _slots.fillRange(0, length, null);
 }
 
 /// Only the compiler makes one.
-abstract final class Suspended<A, R> {
+abstract final class Suspended<A, R>() {
   R resume(A passed);
 }
 
@@ -37,6 +38,8 @@ external void _free(Pointer<Void> bytes);
 /// Lives outside the heap of the VM, so that system calls can have its
 /// address.
 final class Bytes._(final int _address, final Uint8List _bytes) {
+  factory unset(int length) = Bytes;
+
   factory(int length) {
     final address = _allocate(length + 1, 1);
     return Bytes._(
@@ -68,6 +71,7 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   int getInt64(int offset) => _data.getInt64(offset, Endian.host);
   double getFloat32(int offset) => _data.getFloat32(offset, Endian.host);
   double getFloat64(int offset) => _data.getFloat64(offset, Endian.host);
+  Halves getLanes(int offset) => (getFloat64(offset), getFloat64(offset + 8));
 
   void set8(int offset, int value) => _bytes[offset] = value;
   void set16(int offset, int value) =>
@@ -80,6 +84,9 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
       _data.setFloat32(offset, value, Endian.host);
   void setFloat64(int offset, double value) =>
       _data.setFloat64(offset, value, Endian.host);
+  void setLanes(int offset, Halves value) => this
+    ..setFloat64(offset, value.$1)
+    ..setFloat64(offset + 8, value.$2);
 
   void copy(int at, Bytes source, int start, int count) =>
       _bytes.setRange(at, at + count, source._bytes, start);
@@ -95,8 +102,75 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   void fill(int start, int end, int byte) => _bytes.fillRange(start, end, byte);
 }
 
+typedef Halves = (double, double);
+
+Halves addSingles(Halves a, Halves b) => _singles(a.singles + b.singles);
+Halves subtractSingles(Halves a, Halves b) => _singles(a.singles - b.singles);
+Halves multiplySingles(Halves a, Halves b) => _singles(a.singles * b.singles);
+Halves divideSingles(Halves a, Halves b) => _singles(a.singles / b.singles);
+Halves equalSingles(Halves a, Halves b) => _ints(a.singles.equal(b.singles));
+Halves lessSingles(Halves a, Halves b) => _ints(a.singles.lessThan(b.singles));
+Halves atMostSingles(Halves a, Halves b) =>
+    _ints(a.singles.lessThanOrEqual(b.singles));
+Halves addDoubles(Halves a, Halves b) => _doubles(a.doubles + b.doubles);
+Halves subtractDoubles(Halves a, Halves b) => _doubles(a.doubles - b.doubles);
+Halves multiplyDoubles(Halves a, Halves b) => _doubles(a.doubles * b.doubles);
+Halves divideDoubles(Halves a, Halves b) => _doubles(a.doubles / b.doubles);
+Halves lessDoubles(Halves a, Halves b) =>
+    _flags(a.$1 < b.$1 ? -1 : 0, a.$2 < b.$2 ? -1 : 0);
+Halves addInts(Halves a, Halves b) => _ints(a.ints + b.ints);
+Halves subtractInts(Halves a, Halves b) => _ints(a.ints - b.ints);
+Halves equalInts(Halves a, Halves b) =>
+    _eachInt((i) => a.int32s[i] == b.int32s[i] ? -1 : 0);
+Halves greaterInts(Halves a, Halves b) =>
+    _eachInt((i) => a.int32s[i] > b.int32s[i] ? -1 : 0);
+Halves andLanes(Halves a, Halves b) => _ints(a.ints & b.ints);
+Halves orLanes(Halves a, Halves b) => _ints(a.ints | b.ints);
+Halves xorLanes(Halves a, Halves b) => _ints(a.ints ^ b.ints);
+Halves rootSingles(Halves value) => _singles(value.singles.sqrt());
+Halves rootDoubles(Halves value) => _doubles(value.doubles.sqrt());
+Halves lowDoubles(Halves singles) => (singles.float32s[0], singles.float32s[1]);
+Halves highDoubles(Halves singles) =>
+    (singles.float32s[2], singles.float32s[3]);
+Halves singlesOf(Halves doubles) =>
+    _singles(Float32x4(doubles.$1, doubles.$2, 0, 0));
+Halves shiftInts(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i] << count);
+Halves shiftIntsRight(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i] >> count);
+Halves shiftBitsRight(Halves value, int count) =>
+    _eachInt((i) => value.int32s[i].toUnsigned(32) >> count);
+Halves chooseBits(Halves mask, Halves yes, Halves no) =>
+    orLanes(andLanes(mask, yes), _ints(_flipped(mask) & no.ints));
+Int32x4 _flipped(Halves mask) => mask.ints ^ Int32x4(-1, -1, -1, -1);
+Halves shuffleLanes(Halves a, Halves b, int order) =>
+    _eachInt((i) => (i < 2 ? a : b).int32s[order >> 2 * i & 3]);
+Halves _ints(Int32x4 value) => _halves(Int32x4List(1)..[0] = value);
+Halves _singles(Float32x4 value) => _halves(Float32x4List(1)..[0] = value);
+Halves _doubles(Float64x2 value) => (value.x, value.y);
+Halves _flags(int low, int high) => _halves(Int64List.fromList([low, high]));
+Halves _eachInt(int Function(int) lane) =>
+    _halves(Int32List.fromList(List.generate(4, lane)));
+
+Halves _halves(TypedData sixteen) {
+  final halves = Float64List.sublistView(sixteen);
+  return (halves[0], halves[1]);
+}
+
+extension on Halves {
+  Float64List get _list => Float64List.fromList([$1, $2]);
+  Int32List get int32s => Int32List.sublistView(_list);
+  Float32List get float32s => Float32List.sublistView(_list);
+  Int32x4 get ints => Int32x4List.sublistView(_list)[0];
+  Float32x4 get singles => Float32x4List.sublistView(_list)[0];
+  Float64x2 get doubles => Float64x2($1, $2);
+}
+
 final class NarrowText._(final Uint8List _units) {
   factory(int length) => NarrowText._(Uint8List(length));
+
+  NarrowText grow(int length, int used, bool releases) =>
+      NarrowText(length)..copy(0, this, 0, used);
 
   int operator [](int index) => _units[index];
   void operator []=(int index, int unit) {
@@ -106,8 +180,16 @@ final class NarrowText._(final Uint8List _units) {
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
 
-  void setWord(int index, int word) =>
-      ByteData.sublistView(_units).setInt64(index, word, Endian.host);
+  void setWord(int index, int word) {
+    final units = Uint8List.sublistView(Int64List(1)..[0] = word);
+    for (final (i, unit) in units.indexed) {
+      if (index + i < _units.length) {
+        _units[index + i] = unit;
+      } else {
+        assert(index & 7 == 0 && unit == 0);
+      }
+    }
+  }
 
   void copy(int at, NarrowText from, int start, int count) =>
       _units.setRange(at, at + count, from._units, start);
@@ -126,6 +208,9 @@ final class NarrowText._(final Uint8List _units) {
 
 final class WideText._(final Uint16List _units) {
   factory(int length) => WideText._(Uint16List(length));
+
+  WideText grow(int length, int used, bool releases) =>
+      WideText(length)..copy(0, this, 0, used);
 
   int operator [](int index) => _units[index];
   void operator []=(int index, int unit) {
@@ -197,6 +282,10 @@ int multiplyHigh(int a, int b) =>
         .toSigned(64)
         .toInt();
 
+int swapped16(int value) => (value & 0xff) << 8 | value >> 8 & 0xff;
+int swapped32(int value) => swapped16(value) << 16 | swapped16(value >> 16);
+int swapped64(int value) => swapped32(value) << 32 | swapped32(value >> 32);
+
 int leadingZeros(int value) => value < 0 ? 0 : 64 - value.bitLength;
 int trailingZeros(int value) => oneBits((value & -value) - 1);
 int oneBits(int value) {
@@ -206,6 +295,8 @@ int oneBits(int value) {
   }
   return count;
 }
+
+T known<T extends Object>(Object object) => object as T;
 
 E entryOf<E>(List<E> table, int index) => table[index];
 
@@ -223,16 +314,16 @@ double productError(double x, double y, double product) {
   return a * c - product + a * d + b * c + b * d;
 }
 
+/// A number for each object in place of its address.
+final _words = Expando<int>();
+var _known = 0;
+int wordOf(Object? value) => value == null ? 0 : _words[value] ??= ++_known;
+
 // No test sends a message on the VM.
-int wordOf(Object? value) => throw UnsupportedError('wordOf');
 Object? valueOf(int word) => throw UnsupportedError('valueOf');
 bool isAllocated(int word) => throw UnsupportedError('isAllocated');
 int objectSize(int address) => throw UnsupportedError('objectSize');
-int edgeCount(int address) => throw UnsupportedError('edgeCount');
-int edgeOffset(int address, int index) => throw UnsupportedError('edgeOffset');
-Object copyObject(int address, int size) =>
-    throw UnsupportedError('copyObject');
-void rememberEdges(Object object) => throw UnsupportedError('rememberEdges');
+int objectLayouts() => throw UnsupportedError('objectLayouts');
 int messageShape(int tag) => throw UnsupportedError('messageShape');
 int constantNumber(Object object) => throw UnsupportedError('constantNumber');
 Object constantAt(int number) => throw UnsupportedError('constantAt');
@@ -240,7 +331,8 @@ bool startIsolate(int mailbox) => throw UnsupportedError('startIsolate');
 Never endIsolate() => throw UnsupportedError('endIsolate');
 
 int identityHash(Object object) => identityHashCode(object);
-int classTag(Object object) => object.runtimeType.hashCode;
+int classTag(Object object) =>
+    object is String ? (isNarrow(object) ? 0 : 1) : object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
 
 /// The VM records its own traces.
@@ -275,12 +367,12 @@ final class Ephemeron<K extends Object, V extends Object>._(
 
 /// The VM does not tell, so every question may follow a collection.
 /// The target keeps its release, so the bytes can go with that.
-final class Release implements Finalizable {
+final class Release(Object target, int callback, int token, int size)
+    implements Finalizable {
   final NativeFinalizer _finalizer;
   bool isDue = true;
 
-  Release(Object target, int callback, int token, int size)
-    : _finalizer = NativeFinalizer(Pointer.fromAddress(callback)) {
+  this : _finalizer = NativeFinalizer(Pointer.fromAddress(callback)) {
     final bytes = Pointer<Void>.fromAddress(token);
     _finalizer.attach(this, bytes, detach: this, externalSize: size);
   }
@@ -290,6 +382,9 @@ final class Release implements Finalizable {
     isDue = false;
   }
 }
+
+/// Only the collector of the compiler counts bytes outside its heap.
+void addExternalBytes(int count) {}
 
 var _collections = 0;
 int collections() => ++_collections;
@@ -322,6 +417,8 @@ int compareExchange(int address, int expected, int value) {
   return old;
 }
 
+int loadShared(int address) => loadInt64(address);
+
 bool receivesFromC() => false;
 bool servesHandles() => false;
 int allocateMemory(int bytes) => _allocate(1, bytes).address;
@@ -344,8 +441,12 @@ int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
 int currentIsolate() => throw UnsupportedError('Code of the compiler');
 int sharedWord() => _shared.address;
-final _shared = _allocate(3, 8);
+final _shared = _allocate(9, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');
+int featureSpace() => 0;
+int featureTable() => 0;
+int featureLock() => 0;
+int programId() => 0;
 
 int systemCall(
   int number, [
@@ -358,6 +459,27 @@ int systemCall(
 ]) {
   final result = _syscall(number, a, b, c, d, e, f);
   return result < 0 ? -_errno().value : result;
+}
+
+/// The VM cannot share its stack, so that a copy of it takes the steps.
+int startSteps(int steps) {
+  final isArm64 = Abi.current() == Abi.linuxArm64;
+  final process = systemCall(isArm64 ? 220 : 56, 17);
+  if (process != 0) return process;
+  for (var step = steps + 8; ; step += 40) {
+    final result = systemCall(
+      loadInt64(step),
+      loadInt64(step + 8),
+      loadInt64(step + 16),
+      loadInt64(step + 24),
+      loadInt64(step + 32),
+    );
+    if (result >= 0) continue;
+    final file = loadInt64(steps);
+    store64(steps, result);
+    systemCall(isArm64 ? 64 : 1, file, steps, 8);
+    systemCall(isArm64 ? 94 : 231, 127);
+  }
 }
 
 int addressOf(Bytes bytes) =>

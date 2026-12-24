@@ -18,6 +18,15 @@ WeakReference<Item> attach(Item kept) {
   return WeakReference(Item(7));
 }
 
+/// Gives the numbers of two lists that nothing needs after its end.
+Stream<int> numbers(List<WeakReference<Object>> lists) async* {
+  final own = [8], last = [9];
+  lists.addAll([own, last].map(WeakReference.new));
+  yield own.single;
+  yield* Stream.fromIterable(last);
+  print(own.length);
+}
+
 int fill() {
   var sum = 0;
   for (var i = 0; i < 300; i++) {
@@ -46,4 +55,11 @@ Future<void> main() async {
       print('refused');
     }
   }
+  final lists = <WeakReference<Object>>[];
+  await for (final number in numbers(lists)) {
+    print(number);
+  }
+  // The end of the stream leads here at once, and its body is no more.
+  print(fill());
+  print([for (final list in lists) list.target]);
 }

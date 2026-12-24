@@ -63,7 +63,32 @@ mixin Q<T> on P<T> {
   }
 }
 
+// The arguments of a mixin are covariant, whether the class that applies it
+// names them or has them from its own.
+// [Covariance](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21996-L22004)
+abstract interface class Sized {
+  int get size;
+}
+
+mixin Holds<T, S extends Sized> implements Sized {
+  T get held;
+  Held<T> get view => Held<T>(this);
+}
+
+final class Held<T>(final Holds<T, Sized> of);
+
+abstract interface class Named implements Sized {}
+
+final class Name(final int size) with Holds<String, Named> implements Named {
+  String get held => 'name';
+}
+
+final class Any<T>(final T held, final int size) with Holds<T, Named>;
+
+int sizes(Holds<String, Sized> x) => x.held.length + x.size;
+
 void main() {
+  print([Name(2).view.of.size, sizes(Name(3)), sizes(Any('ab', 40))]);
   final c = C();
   print(c.f());
   print(c.f());

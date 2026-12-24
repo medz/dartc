@@ -3,8 +3,9 @@ part of 'emitter.dart';
 extension on FunctionEmitter {
   void _directCall(ValueId id, CallDirect site) {
     final CallDirect(:target, :arguments, :signature) = site;
-    final tail = _allocation.tailCalls.contains(id);
-    if (id == _allocation.framedCall) _enter();
+    final stops = _allocation.stops.contains(id);
+    final tail = _allocation.tailCalls.contains(id) || stops && !_framed;
+    if (_allocation.framedCalls.contains(id)) _enterFor(id);
     _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
     if (tail && _framed) _restoreFrame();
@@ -12,14 +13,22 @@ extension on FunctionEmitter {
       _words.addAll(exchangeWord(lse: true));
       if (tail) _words.add(returnToLink);
     } else {
-      _calls.add(CallSite(_words.length * 4, symbolOf(target)));
+      final outward =
+          !tail && _allocation.throwsOutward(id, site) && _restoresAtOnce;
+      if (outward) {
+        for (final group in _savedGroups) {
+          _words.add(_access(group, load: true));
+        }
+      }
+      final entered = outward ? throwOutward : target;
+      _calls.add(CallSite(_words.length * 4, symbolOf(entered)));
       _words.add(tail ? branch(0) : call(0));
     }
-    _return(id);
     if (tail) return;
+    _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
-    if (id == _allocation.framedCall) _restoreFrame();
+    if (_allocation.framedCalls.contains(id)) _leaveAfter(id);
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
@@ -30,13 +39,13 @@ extension on FunctionEmitter {
       site,
       signature.indirectResult ? _right : 8,
     );
-    if (id == _allocation.framedCall) _enter();
+    if (_allocation.framedCalls.contains(id)) _enterFor(id);
     _moveAll(_allocation.shelve(id));
     _moveAll(moves);
     _words.add(callRegister(target));
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
-    if (id == _allocation.framedCall) _restoreFrame();
+    if (_allocation.framedCalls.contains(id)) _leaveAfter(id);
   }
 }

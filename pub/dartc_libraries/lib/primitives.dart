@@ -20,10 +20,6 @@ final class Storage<E> {
   external E operator [](int index);
   external void operator []=(int index, E value);
 
-  /// Whether the slot at [index] holds no reference. Only for types that are
-  /// kept as a reference.
-  external bool isUnset(int index);
-
   /// Moves [count] values from [start] of [source] to [at]. The ranges may
   /// overlap. If [source] was created for a subtype of [E], its values may be
   /// in another representation, and then they are converted.
@@ -33,7 +29,12 @@ final class Storage<E> {
   /// keep no object alive.
   external void clear(int start, int end);
 
-  /// Gives the memory back. Nobody reads or writes this storage after that.
+  /// Storage of [length] slots, more than here, that starts with the first
+  /// [used] of these. It is this one if that can grow where it is. Otherwise
+  /// [releases] gives the memory of this one back, as [release] does.
+  external Storage<E> grow(int length, int used, bool releases);
+
+  /// Gives the memory back. Nobody reads or writes it after that.
   external void release();
 }
 
@@ -41,6 +42,9 @@ final class Storage<E> {
 /// Words are read and written in the byte order of the machine.
 final class Bytes {
   external factory(int length);
+
+  /// Bytes that are anything until each is written. Nobody may see one before.
+  external factory unset(int length);
 
   /// The [length] bytes at [address], which nobody else moves or frees as long
   /// as [owner] is alive.
@@ -57,6 +61,7 @@ final class Bytes {
   external int getInt64(int offset);
   external double getFloat32(int offset);
   external double getFloat64(int offset);
+  external Halves getLanes(int offset);
 
   external void set8(int offset, int value);
   external void set16(int offset, int value);
@@ -64,6 +69,7 @@ final class Bytes {
   external void set64(int offset, int value);
   external void setFloat32(int offset, double value);
   external void setFloat64(int offset, double value);
+  external void setLanes(int offset, Halves value);
 
   /// Moves [count] bytes. The ranges may overlap.
   external void copy(int at, Bytes source, int start, int count);
@@ -73,6 +79,56 @@ final class Bytes {
 
   external void fill(int start, int end, int byte);
 }
+
+/// Sixteen bytes, as the bits of the doubles that the lower and the upper eight
+/// encode. The functions on them see lanes there, the first in the lowest
+/// bytes: doubles, singles of 32 bits or signed ints of 32 bits.
+typedef Halves = (double, double);
+
+/// Computes each lane from the same lane of [a] and [b], rounded to its width or
+/// wrapped. A comparison gives a lane of ones or, also for a NaN, of zeros.
+external Halves addSingles(Halves a, Halves b);
+external Halves subtractSingles(Halves a, Halves b);
+external Halves multiplySingles(Halves a, Halves b);
+external Halves divideSingles(Halves a, Halves b);
+external Halves equalSingles(Halves a, Halves b);
+external Halves lessSingles(Halves a, Halves b);
+external Halves atMostSingles(Halves a, Halves b);
+external Halves addDoubles(Halves a, Halves b);
+external Halves subtractDoubles(Halves a, Halves b);
+external Halves multiplyDoubles(Halves a, Halves b);
+external Halves divideDoubles(Halves a, Halves b);
+external Halves lessDoubles(Halves a, Halves b);
+external Halves addInts(Halves a, Halves b);
+external Halves subtractInts(Halves a, Halves b);
+external Halves equalInts(Halves a, Halves b);
+external Halves greaterInts(Halves a, Halves b);
+external Halves andLanes(Halves a, Halves b);
+external Halves orLanes(Halves a, Halves b);
+external Halves xorLanes(Halves a, Halves b);
+
+external Halves rootSingles(Halves value);
+external Halves rootDoubles(Halves value);
+
+/// The first two singles as doubles, and the last two.
+external Halves lowDoubles(Halves singles);
+external Halves highDoubles(Halves singles);
+
+/// Two doubles rounded to singles, before two zeros.
+external Halves singlesOf(Halves doubles);
+
+/// Shifts each int by [count] below 32. Copies of the sign come in from the
+/// left, or zeros.
+external Halves shiftInts(Halves value, int count);
+external Halves shiftIntsRight(Halves value, int count);
+external Halves shiftBitsRight(Halves value, int count);
+
+/// The bits of [yes] where [mask] has ones, and else those of [no].
+external Halves chooseBits(Halves mask, Halves yes, Halves no);
+
+/// Two lanes of 32 bits from [a] and then two from [b]. Two bits of [order] for
+/// each tell which, the lowest for the first.
+external Halves shuffleLanes(Halves a, Halves b, int order);
 
 /// Values in memory that no object owns, at [address] in the byte order of the
 /// machine.
@@ -99,11 +155,15 @@ external void storeFloat64(int address, double value);
 final class NarrowText {
   external factory(int length);
 
+  /// As [Storage.grow]. Nobody finishes a text that grew.
+  external NarrowText grow(int length, int used, bool releases);
+
   external int operator [](int index);
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
 
-  /// Writes eight units, the first of them from the low byte of [word].
+  /// Writes eight units, the first of them from the low byte of [word]. Those
+  /// after the end are zero, and [index] is a multiple of eight if there are any.
   external void setWord(int index, int word);
 
   /// Moves [count] units. The ranges may overlap.
@@ -120,6 +180,9 @@ final class NarrowText {
 /// above 0xff at the end.
 final class WideText {
   external factory(int length);
+
+  /// As [Storage.grow]. Nobody finishes a text that grew.
+  external WideText grow(int length, int used, bool releases);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
@@ -158,7 +221,7 @@ external void keepHash(String text, int hash);
 
 /// A call of a function with `sync*`, `async` or `async*` whose body has not
 /// begun or has stopped.
-final class Suspended<A, R> {
+final class Suspended<A, R>() {
   /// Goes on until the body stops again or ends. The body gets [passed] where
   /// it stopped, and this gives what the body has for it.
   external R resume(A passed);
@@ -180,8 +243,16 @@ external bool isIndex(int index, int length);
 /// The upper 64 bits of the product of two unsigned words.
 external int multiplyHigh(int a, int b);
 
+/// [object], which is a [T] that is not null, without a test.
+external T known<T extends Object>(Object object);
+
 /// The element of a constant list at [index], which is in range.
 external E entryOf<E>(List<E> table, int index);
+
+/// The low bytes of [value] in the other order, below zero bits.
+external int swapped16(int value);
+external int swapped32(int value);
+external int swapped64(int value);
 
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
@@ -193,15 +264,17 @@ external double squareRoot(double value);
 /// [term] + [x] * [y], where the product may be rounded or not, as is faster.
 external double productSum(double term, double x, double y);
 
-/// The exact [x] * [y] - [product], where [product] is the rounded one. The
-/// numbers are far enough from the ends of the range to split them.
+/// The exact [x] * [y] - [product], where [product] is the rounded one, or the
+/// nearly exact one for another number. The numbers are far enough from the
+/// ends of the range to split them.
 external double productError(double x, double y, double product);
 
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.
 external int identityHash(Object object);
 
-/// A number for the class of [object], equal for objects of one class.
+/// A number for the class of [object], equal for objects of one class. The
+/// texts of either width count as a class.
 external int classTag(Object object);
 
 /// The word that stands for [value] where a reference can be: the address of an
@@ -213,16 +286,12 @@ external Object? valueOf(int word);
 /// neither a constant nor another number.
 external bool isAllocated(int word);
 
-/// The bytes of the object at [address], and how many references it has. Each
-/// is at an offset from the address. A copy of the object elsewhere also does.
+/// The bytes of the object at [address].
 external int objectSize(int address);
-external int edgeCount(int address);
-external int edgeOffset(int address, int index);
 
-/// A new object with the [size] bytes at [address], but null for each
-/// reference. After the last is written, [rememberEdges] tells the collector.
-external Object copyObject(int address, int size);
-external void rememberEdges(Object object);
+/// Where the collector knows from what objects look like. At four times the tag
+/// of a class is the offset of its layout.
+external int objectLayouts();
 
 /// What a message needs to know of the objects of the class [tag]: -1 if they
 /// cannot be sent, or a bit for each word of them that is the first of the three
@@ -266,19 +335,17 @@ final class Ephemeron<K extends Object, V extends Object> {
 /// A call of a function of C that is due when an object dies. The collector
 /// reads the fields by their order and clears them all once the call is made.
 @pragma('vm:isolate-unsendable')
-final class Release {
-  // ignore_for_file: unused_field
-  Object? _target;
-  int _callback;
-  final int token;
-  int _size;
-
-  Release._(this._target, this._callback, this.token, this._size);
-
+final class Release._(
+  // ignore: unused_field_from_primary_constructor
+  var Object? _target,
+  var int _callback,
+  final int token,
+  var int _size,
+) {
   /// Calls the function at [callback] with [token] once: when [target] is not
   /// alive any more, or else when the program ends. [size] tells the collector
   /// how many bytes that frees.
-  factory Release(Object target, int callback, int token, int size) {
+  factory(Object target, int callback, int token, int size) {
     final release = Release._(target, callback, token, size);
     addRelease(release);
     addExternalBytes(size);
@@ -315,6 +382,11 @@ external int wallMicroseconds();
 /// is there. Gives what was there. Another thread that finds the value with
 /// this also finds everything written before it.
 external int compareExchange(int address, int expected, int value);
+
+/// The word at [address], which eight divides. Who finds the value of a
+/// [compareExchange] with this also finds everything written before it. No such
+/// read comes before an earlier [compareExchange] of the same thread.
+external int loadShared(int address);
 
 /// Whether some code of the program lets C send objects.
 external bool receivesFromC();
@@ -367,8 +439,16 @@ external int trampolines();
 /// The address of what the isolate has for itself, in a program that starts any.
 external int currentIsolate();
 
-/// The address of three words that all isolates share. They start with zeros.
+/// The address of the words that all isolates share. They start with zeros.
 external int sharedWord();
+
+/// In a split program, the places of its modules, what tells which of them each
+/// feature needs, a word for who loads one, and what all of one build start
+/// with. A program that is one whole has zero for each.
+external int featureSpace();
+external int featureTable();
+external int featureLock();
+external int programId();
 
 /// Enters the kernel on Linux with the number and arguments of a system call.
 /// The result is negative for an error, whose code it negates.
@@ -381,6 +461,13 @@ external int systemCall(
   int e = 0,
   int f = 0,
 ]);
+
+/// Starts a process on Linux that shares the memory of this one and makes the
+/// system calls in [steps]: after a word with a descriptor each has its number
+/// and four arguments. The last runs another program. If a step fails, the
+/// descriptor gets the word of its error and the process ends. Gives the number
+/// of the process, or an error, as soon as it has its own memory or is over.
+external int startSteps(int steps);
 
 /// The record of the function that calls this: the address of its caller's
 /// record, then the address where it returns to that caller.

@@ -6,7 +6,7 @@ part of '../dartc_linux.dart';
 /// Import slots and constant objects share a read-only-after-relocation
 /// segment. Writable objects begin on a new page and need a separate file
 /// mapping only when they have initial bytes.
-final class ElfLayout({
+final class _ElfLayout({
   /// The unit of memory protection.
   required final int pageBytes,
   required final int alignment,
@@ -25,7 +25,7 @@ final class ElfLayout({
   required final int dynamicBytes,
   required final int constObjectBytes,
   required final int dataBytes,
-  final ElfLayout? pageResidues,
+  final _ElfLayout? pageResidues,
 }) {
   late final parts = _place();
 

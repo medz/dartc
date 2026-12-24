@@ -1,4 +1,5 @@
 name: dartc_frontend
+description: Translates resolved Dart to MIR.
 publish_to: none
 resolution: workspace
 

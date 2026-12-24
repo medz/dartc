@@ -26,10 +26,6 @@ final _start = _services
     .lookupFunction<Uint8 Function(IntPtr), int Function(int)>(
       'FSEventStreamStart',
     );
-final _flush = _services
-    .lookupFunction<Void Function(IntPtr), void Function(int)>(
-      'FSEventStreamFlushSync',
-    );
 final _end = _services
     .lookupFunction<Void Function(IntPtr), void Function(int)>(
       'FSEventStreamStop',
@@ -66,7 +62,6 @@ final class _EventStream(
     final context = Bytes(40)..set64(8, _number);
     const sinceNow = -1;
     const isPrompt = 0x2;
-    const watchesRoot = 0x4;
     const tellsFiles = 0x10;
     _stream = _create(
       0,
@@ -75,14 +70,11 @@ final class _EventStream(
       paths,
       sinceNow,
       0.01,
-      isPrompt | watchesRoot | tellsFiles,
+      isPrompt | tellsFiles,
     );
     cf.release(paths);
     _RunLoop.instance.add(this);
     _start(_stream);
-    // What the system has kept from before the watch.
-    _flush(_stream);
-    _events.clear();
   }
 
   static final _all = <int, _EventStream>{};
@@ -142,7 +134,8 @@ final class _EventStream(
       final name = _nameOf(path);
       if (name == null) continue;
       if (status != null) {
-        _tellPresent(name, flags, status);
+        // The system also tells of what came shortly before the watch.
+        if (_isSince(status.changed)) _tellPresent(name, flags, status);
       } else if (i + 1 < events.length && _isMove(flags)) {
         final (next, nextFlags) = events[i + 1];
         // Both names of a file that moved follow each other.
@@ -186,7 +179,7 @@ final class _EventStream(
   void _tellPresent(String name, int flags, FileStatus status) {
     final isKnown = _known[name]?.isSame(status) ?? false;
     if (!isKnown) {
-      // The flags may be about what came before the watch.
+      // The flags may also be about what came before the watch.
       final isNew =
           flags & _Flag.created != 0 && _isSince(status.created) ||
           flags & _Flag.renamed != 0;

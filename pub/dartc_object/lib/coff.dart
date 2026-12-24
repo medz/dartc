@@ -1,3 +1,6 @@
+/// The COFF objects and archives of Windows.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max;
 import 'dart:typed_data';

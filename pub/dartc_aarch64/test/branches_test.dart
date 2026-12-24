@@ -10,19 +10,16 @@ void main() {
     const v = ValueId.new, b = BlockId.new;
     for (final bit in [0, 40, 63]) {
       final code = compileFunction(
-        LirFunction(
-          (library: 'test', name: 'odd'),
-          [
-            BasicBlock(
-              b(0),
-              [v(0), v(1)],
-              [(v(2), ConstI64(1 << bit)), (v(3), AndI64(v(0), v(2)))],
-              Branch(v(3), Edge(b(1)), Edge(b(2))),
-            ),
-            BasicBlock(b(1), [], [], Return(v(0))),
-            BasicBlock(b(2), [], [], Return(v(1))),
-          ],
-        ),
+        LirFunction(Declaration(library: 'test', name: 'odd'), [
+          BasicBlock(
+            b(0),
+            [v(0), v(1)],
+            [(v(2), ConstI64(1 << bit)), (v(3), AndI64(v(0), v(2)))],
+            Branch(v(3), Edge(b(1)), Edge(b(2))),
+          ),
+          BasicBlock(b(1), [], [], Return(v(0))),
+          BasicBlock(b(2), [], [], Return(v(1))),
+        ]),
         'odd',
         (d) => d.name,
       ).code;
@@ -33,27 +30,27 @@ void main() {
     }
   });
 
+  test('choices by one comparison read the flags it left', _choices);
+
+  test('tests that choose together take no branch', _joinedTests);
+
   test('a path without a call returns before the frame is built', () {
     const v = ValueId.new, b = BlockId.new;
-    const other = (library: 'test', name: 'other');
+    const other = Declaration(library: 'test', name: 'other');
     final fragment = compileFunction(
-      LirFunction(
-        (library: 'test', name: 'known'),
-        [
-          BasicBlock(
-            b(0),
-            [v(0)],
-            [(v(1), LoadWord(v(0), .word))],
-            Branch(v(1), Edge(b(2), [v(1)]), Edge(b(1))),
-          ),
-          BasicBlock(b(1), [], [
-            (v(2), CallDirect(other, [v(0)], collects: true)),
-            (v(3), StoreWord(v(0), v(2), .word)),
-          ], Jump(Edge(b(2), [v(2)]))),
-          BasicBlock(b(2), [v(4)], [], Return(v(4))),
-        ],
-        signature: const CallSignature(references: {0}),
-      ),
+      LirFunction(Declaration(library: 'test', name: 'known'), [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [(v(1), LoadWord(v(0), .word))],
+          Branch(v(1), Edge(b(2), [v(1)]), Edge(b(1))),
+        ),
+        BasicBlock(b(1), [], [
+          (v(2), CallDirect(other, [v(0)], collects: true)),
+          (v(3), StoreWord(v(0), v(2), .word)),
+        ], Jump(Edge(b(2), [v(2)]))),
+        BasicBlock(b(2), [v(4)], [], Return(v(4))),
+      ], signature: const CallSignature(references: {0})),
       'known',
       (d) => d.name,
     );
@@ -70,4 +67,72 @@ void main() {
     expect(fragment.safepoints.single.offset, call + 4);
     expect(fragment.exit, isNotNull);
   });
+}
+
+void _choices() {
+  const v = ValueId.new;
+  final code = compileFunction(
+    LirFunction(Declaration(library: 'test', name: 'ordered'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), SignedLessI64(v(0), v(1))),
+          (v(3), SelectI64(v(2), v(0), v(1))),
+          (v(4), SelectI64(v(2), v(1), v(0))),
+          (v(5), SubI64(v(4), v(3))),
+        ],
+        Return(v(5)),
+      ),
+    ]),
+    'ordered',
+    (d) => d.name,
+  ).code;
+  final data = ByteData.sublistView(code);
+  final compares = [
+    for (var at = 0; at < code.length; at += 4)
+      if (data.getUint32(at, .little) case final word
+          when word & 0xff00001f == 0xeb00001f || // CMP of registers
+              word & 0xff80001f == 0xf100001f) // and with a constant
+        word,
+  ];
+  expect(compares, hasLength(1));
+}
+
+/// `value != 0 && (best == 0 || value > best) ? value : best`, of which the
+/// last block has two parameters.
+void _joinedTests() {
+  const v = ValueId.new, b = BlockId.new;
+  final code = compileFunction(
+    LirFunction(Declaration(library: 'test', name: 'greater'), [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [],
+        Branch(v(0), Edge(b(1)), Edge(b(4), [v(1), v(1)])),
+      ),
+      BasicBlock(b(1), [], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (v(2), SignedLessI64(v(1), v(0))),
+      ], Branch(v(2), Edge(b(3)), Edge(b(4), [v(1), v(1)]))),
+      BasicBlock(b(3), [], [
+        (v(3), ConstI64(1)),
+      ], Jump(Edge(b(4), [v(3), v(0)]))),
+      BasicBlock(
+        b(4),
+        [v(4), v(5)],
+        [(v(6), XorI64(v(4), v(5)))],
+        Return(v(6)),
+      ),
+    ]),
+    'greater',
+    (d) => d.name,
+  ).code;
+  final data = ByteData.sublistView(code);
+  final words = [
+    for (var at = 0; at < code.length; at += 4) data.getUint32(at, .little),
+  ];
+  // CMP, CCMP of X1 and of X0 with zero, two choices, EOR and RET.
+  expect(words, hasLength(7));
+  expect(words.where((w) => w & 0xffe00c10 == 0xfa400800), hasLength(2));
 }

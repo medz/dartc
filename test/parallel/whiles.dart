@@ -1,5 +1,5 @@
-// The counted fold from loops.dart, written with each kind of loop that
-// SSA builds. The first argument selects the kind, in the order below.
+// The counted fold from loops.dart, written with each kind of loop.
+// The first argument selects the kind, in the order below.
 int fold(int end, int seed) {
   var x = seed, i = 0;
   while (i < end) {

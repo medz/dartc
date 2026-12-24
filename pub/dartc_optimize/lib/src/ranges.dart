@@ -42,34 +42,50 @@ MirFunction _decideRanges(MirFunction body) {
 }
 
 /// Drop scalars that nothing uses. Returns, branches and arguments
-/// on every outgoing edge are uses, including those on back edges.
+/// on every outgoing edge are uses, including those on back edges. A scalar
+/// never leads back to itself, so one that is unused starts with one that
+/// nothing reads.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
-  final tests = ValueTable<MirOp>(), pending = <ValueId>[];
-  var unread = 0;
+  var limit = 0;
+  for (final b in blocks) {
+    for (final (v, _) in b.definitions) {
+      if (v.index >= limit) limit = v.index + 1;
+    }
+  }
+  final reads = Int32List(limit);
+  void read(ValueId v) {
+    if (v.index < limit) reads[v.index]++;
+  }
+
+  for (final b in blocks) {
+    for (final (_, op) in b.definitions) {
+      op.inputs.forEach(read);
+    }
+    b.end.inputs.forEach(read);
+  }
+  bool unused((ValueId, MirOp) definition) =>
+      reads[definition.$1.index] == 0 &&
+      (definition.$2 is ScalarOp || definition.$2 is RecordOp);
+  final pending = [
+    for (final b in blocks)
+      for (final d in b.definitions)
+        if (unused(d)) d,
+  ];
+  if (pending.isEmpty) return blocks;
+  final ops = ValueTable<MirOp>(limit);
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
-      if (op is ScalarOp) {
-        tests[v] = op;
-        unread++;
-      } else {
-        pending.addAll(op.inputs);
-      }
-    }
-    if (b.end case Return(:final value)) pending.add(value);
-    if (b.end case Branch(:final condition)) pending.add(condition);
-    for (final e in b.end.edges) {
-      pending.addAll(e.arguments);
+      ops[v] = op;
     }
   }
   while (pending.isNotEmpty) {
-    final op = tests.remove(pending.removeLast());
-    if (op != null) {
-      pending.addAll(op.inputs);
-      unread--;
+    for (final v in pending.removeLast().$2.inputs) {
+      final op = ops[v];
+      if (op == null) continue;
+      reads[v.index]--;
+      if (unused((v, op))) pending.add((v, op));
     }
   }
-  if (unread == 0) return blocks;
-  bool unused((ValueId, MirOp) definition) => tests.containsKey(definition.$1);
   return [
     for (final b in blocks)
       b.definitions.any(unused)
@@ -136,7 +152,10 @@ final class _Ranges(final MirFunction _body) {
       for (final (id, op) in b.definitions) {
         _homes[id] = b.id;
         final point = _Point(b.id, .end);
-        if (op case NewArray(:final length) || NewByteList(:final length)) {
+        if (op
+            case NewArray(:final length) ||
+                GrowArray(:final length) ||
+                NewByteList(:final length)) {
           _between(length, point, 0, _longest);
         }
       }

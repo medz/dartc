@@ -153,6 +153,8 @@ extension on _Builder {
       case final GetterElement get when _ownerless(get):
         _checkLoaded(source);
         return _refined(_global(get), node.staticType!);
+      case final GetterElement get when _isPlaceAddress(get):
+        return _placeAddress(source!.unParenthesized);
     }
     final value = _instantiated(
       _property(_receiver(source), source, member.name, member.element),

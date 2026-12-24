@@ -5,310 +5,209 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 
-/// C programs call Dart functions that `pub/` compiles into an object, a
+/// C programs call Dart functions that dartc compiles into an object, a
 /// static library or a shared library, through the header it writes.
 void main() {
   final plain = CompileOptions(target: target);
-  for (final (program, kind, options, callerSource, bodies) in [
+  for (final (program, kind, options, callerSource) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
-        CompileOptions(target: target, optimizations: {}),
+        CompileOptions(target: target, simplifies: false),
         CompileOptions(target: target, collectsAlways: true),
       ])
-        (
-          'steps',
-          kind,
-          options,
-          'caller',
-          [
-            'step',
-            'callStep',
-            'directSum',
-            'recordSum',
-            'narrowStep',
-            'listSum',
-            'listSums',
-          ],
-        ),
+        ('steps', kind, options, 'caller'),
     // A straight-line entry that allocates still takes turns with the heap.
     for (final kind in [LibraryKind.object, LibraryKind.shared])
       for (final options in [
         plain,
-        CompileOptions(target: target, optimizations: {}),
+        CompileOptions(target: target, simplifies: false),
       ])
-        ('pairs', kind, options, 'threads', ['pairSum']),
+        ('pairs', kind, options, 'threads'),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
         CompileOptions(target: target, collectsAlways: true),
       ])
-        ('reentry', kind, options, 'reentry', ['outer', 'inner', 'sum']),
-    ('bindings', LibraryKind.object, plain, 'bindings', ['deposit']),
+        ('reentry', kind, options, 'reentry'),
     for (final kind in LibraryKind.values)
-      (
-        'numbers',
-        kind,
+      for (final options in [
         plain,
-        'numbers',
-        [
-          'sine',
-          'cosine',
-          'tangent',
-          'arcSine',
-          'arcCosine',
-          'arcTangent',
-          'angle',
-          'exponential',
-          'logarithm',
-          'power',
-          'residue',
-          'modulo',
-          'signedInterval',
-          'wrappedInterval',
-          'root',
-        ],
-      ),
+        CompileOptions(target: target, collectsAlways: true),
+      ])
+        ('callbacks', kind, options, 'callbacks'),
+    ('bindings', LibraryKind.object, plain, 'bindings'),
+    for (final kind in LibraryKind.values) ('numbers', kind, plain, 'numbers'),
     for (final options in [
       plain,
       CompileOptions(target: target, collectsAlways: true),
     ])
-      ('throws', LibraryKind.shared, options, 'throws', ['settled']),
+      ('throws', LibraryKind.shared, options, 'throws'),
     // The process ends as the host decides, at the end of its own stack.
-    for (final kind in LibraryKind.values)
-      ('depth', kind, plain, 'depth', ['depth']),
+    for (final kind in LibraryKind.values) ('depth', kind, plain, 'depth'),
     // The native entry resumes a generic callback and catches its throw.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
-      ('features', kind, plain, 'features', ['evaluate']),
+      ('features', kind, plain, 'features'),
   ]) {
-    final mode = options.optimizations.isEmpty
-        ? ' without MIR optimization'
+    final mode = !options.simplifies
+        ? ' without simplification'
         : options.collectsAlways
         ? ' collecting always'
         : '';
     test('C calls $program from ${kind.name} output$mode', () async {
       final work = Directory.systemTemp.createTempSync('dartc-library-');
       addTearDown(() => work.deleteSync(recursive: true));
-      final source = File('test/library/$program.dart').absolute.path;
-      final extension = switch (kind) {
-        .object => 'o',
-        .static => 'a',
-        .shared => target.system == .macos ? 'dylib' : 'so',
-      };
-      final library = '${work.path}/$program.$extension';
-      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
-        source,
+      final linked = await buildForC(
+        File('test/library/$program.dart').absolute.path,
         kind,
-        await packagedSdk(target),
-        name: library,
+        directory: work.path,
         options: options,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in bodies)
-              (library: Uri.file(source).toString(), name: name),
-          },
-        ),
       );
-      File(library).writeAsBytesSync(bytes);
-      File('${work.path}/$program.h').writeAsStringSync(header);
-      final caller = '${work.path}/caller';
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
+      final caller = '${work.path}/caller.exe';
+      await compileC([
         // The generated "features.h" must not hide glibc's <features.h>.
-        '-iquote',
-        work.path,
-        File('test/library/$callerSource.c').absolute.path,
-        library,
-        if (kind == .shared) '-Wl,-rpath,${work.path}',
-        '-pthread',
-        '-o',
-        caller,
+        ...['-iquote', work.path],
+        ...['test/library/$callerSource.c', linked, '-o', caller],
+        if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
       ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
-      final run = await Process.run(caller, const []);
-      final output = File('test/library/$program.out').readAsStringSync();
-      expect((run.exitCode, run.stdout), (0, output), reason: '${run.stderr}');
+      await expectRuns(
+        caller,
+        output: File('test/library/$program.out').readAsStringSync(),
+      );
     });
   }
 
   test('a command does the same list work as the C caller', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
-    final executable = '${work.path}/sums';
-    for (final strict in [false, true]) {
-      final result = await command([
-        'test/library/sums.dart',
-        if (strict) '--only-ssa',
-        '--report-backend',
-        '-o',
-        executable,
-      ]);
-      expect(result, (
-        code: 0,
-        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-        errors: '',
-      ));
-      final run = await Process.run(executable, const []);
-      expect((run.exitCode, run.stdout), (0, '1333333000\n'));
-    }
+    final executable = '${work.path}/sums.exe';
+    final result = await command(['test/library/sums.dart', '-o', executable]);
+    expect(result, (code: 0, output: '', errors: ''));
+    await expectRuns(executable, output: '1333333000\n');
   });
 
   test('powers preserve the result kind through numeric operators', () async {
     final work = Directory.systemTemp.createTempSync('dartc-numbers-');
     addTearDown(() => work.deleteSync(recursive: true));
-    final executable = '${work.path}/calculation';
-    for (final strict in [false, true]) {
-      final result = await command([
-        'test/library/calculation.dart',
-        if (strict) '--only-ssa',
-        '--report-backend',
-        '-o',
-        executable,
-      ]);
-      expect(result, (
-        code: 0,
-        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-        errors: '',
-      ));
-      for (final (count, output) in [
-        (
-          0,
-          'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n0.0\ntrue\nfalse\n',
-        ),
-        (
-          4,
-          '16\n4096\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
-        ),
-      ]) {
-        final run = await Process.run(executable, List.filled(count, 'x'));
-        expect(
-          (run.exitCode, run.stdout),
-          (0, output),
-          reason: '${run.stderr}',
-        );
-      }
+    final executable = '${work.path}/calculation.exe';
+    final result = await command([
+      'test/library/calculation.dart',
+      '-o',
+      executable,
+    ]);
+    expect(result, (code: 0, output: '', errors: ''));
+    for (final (count, output) in [
+      (
+        0,
+        'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n0.0\ntrue\nfalse\n',
+      ),
+      (
+        4,
+        '16\n4096\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
+      ),
+    ]) {
+      expect(
+        await runTestProgram(executable, arguments: List.filled(count, 'x')),
+        (exitCode: 0, stdout: output, stderr: ''),
+      );
     }
   });
 
   test('a command builds a shared library a C host loads', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
-    final library =
-        '${work.path}/steps.${target.system == .macos ? 'dylib' : 'so'}';
-    final loader = '${work.path}/loader';
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      File('test/library/loader.c').absolute.path,
-      if (target.system != .macos) '-ldl',
+    final library = '${work.path}/steps.${LibraryKind.shared.extension}';
+    final loader = '${work.path}/loader.exe';
+    await compileC(['test/library/loader.c', '-o', loader]);
+    const loaded = (exitCode: 0, stdout: '5 1333333000\n', stderr: '');
+    final result = await command([
+      'test/library/steps.dart',
+      '--kind',
+      'shared',
       '-o',
-      loader,
+      library,
     ]);
-    expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    for (final strict in [false, true]) {
-      final result = await command([
-        'test/library/steps.dart',
-        '--kind',
-        'shared',
-        if (strict) '--only-ssa',
-        '--report-backend',
-        '-o',
-        library,
-      ]);
-      expect(result, (
-        code: 0,
-        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-        errors: '',
-      ));
-      final run = await Process.run(loader, [library]);
-      expect(
-        (run.exitCode, run.stdout),
-        (0, '5 1333333000\n'),
-        reason: '${run.stderr}',
-      );
-    }
+    expect(result, (code: 0, output: '', errors: ''));
+    expect(await runTestProgram(loader, arguments: [library]), loaded);
     // A host's own library that links the object returns the heap too.
-    final object = '${work.path}/steps.o',
-        host = '${work.path}/host.${target.system == .macos ? 'dylib' : 'so'}';
+    final object = '${work.path}/steps.${LibraryKind.object.extension}',
+        host = '${work.path}/host.${LibraryKind.shared.extension}';
     expect(
       (await command([
         'test/library/steps.dart',
         '--kind',
         'object',
-        '--only-ssa',
         '-o',
         object,
       ])).code,
       0,
     );
-    final linked = await Process.run('cc', ['-shared', object, '-o', host]);
-    expect(linked.exitCode, 0, reason: '${linked.stderr}');
-    final run = await Process.run(loader, [host]);
-    expect(
-      (run.exitCode, run.stdout),
-      (0, '5 1333333000\n'),
-      reason: '${run.stderr}',
-    );
+    await compileSharedC(object, host, exports: ['step', 'list_sum']);
+    expect(await runTestProgram(loader, arguments: [host]), loaded);
   });
 
-  for (final (kind, extension) in [
-    ('object', 'o'),
-    ('static', 'a'),
-    ('shared', target.system == .macos ? 'dylib' : 'so'),
-  ]) {
+  test('where a library is compiled is not part of it', () async {
+    final work = Directory('.dart_tool').createTempSync('library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final source = File('test/library/language.dart');
+    for (final system in ['macos_arm64', 'linux_x64', 'windows_x64']) {
+      final built = <List<int>>[];
+      for (final place in ['here', 'elsewhere']) {
+        final directory = '${work.path}/$place';
+        Directory(directory).createSync();
+        source.copySync('$directory/language.dart');
+        final result = await command([
+          ...['$directory/language.dart', '--kind=shared', '--symbols'],
+          '--target=$system',
+          if (system == 'macos_arm64') '--install-name=language',
+          ...['-o', '$directory/language'],
+        ]);
+        expect(result, (code: 0, output: '', errors: ''));
+        built.add(File('$directory/language').readAsBytesSync());
+      }
+      expect(built.first, built.last, reason: system);
+    }
+  });
+
+  for (final kind in LibraryKind.values) {
     test(
-      'the end of an export runs what it scheduled or threw, $kind',
+      'the end of an export runs what it scheduled or threw, ${kind.name}',
       () async {
         final work = Directory.systemTemp.createTempSync('dartc-library-');
         addTearDown(() => work.deleteSync(recursive: true));
-        final library = '${work.path}/language.$extension';
-        final caller = '${work.path}/caller';
-        for (final strict in [false, true]) {
-          final built = await command([
-            'test/library/language.dart',
-            '--kind',
-            kind,
-            if (strict) '--only-ssa',
-            '--report-backend',
-            '--header',
-            '${work.path}/language.h',
-            '-o',
-            library,
-          ]);
-          expect(built, (
-            code: 0,
-            output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-            errors: '',
-          ));
-          final cc = await Process.run('cc', [
-            '-Wall',
-            '-Werror',
-            '-iquote',
-            work.path,
-            'test/library/language.c',
-            library,
-            if (kind == 'shared') '-Wl,-rpath,${work.path}',
-            '-o',
-            caller,
-          ]);
-          expect(cc.exitCode, 0, reason: '${cc.stderr}');
-          final run = await Process.run(caller, const []);
-          expect(
-            run.stdout,
-            'square 5 of [5]\n25\nlater 3\nback\n'
-            'turn 5\nBad state: after 18\ntimer 18\n36\n3.5\nfine\n',
-          );
-          expect(
-            run.stderr,
-            startsWith('Unhandled exception:\nBad state: no 3\n'),
-          );
-          expect(run.exitCode, isNot(0));
-        }
+        final library = '${work.path}/language.${kind.extension}';
+        final caller = '${work.path}/caller.exe';
+        final built = await command([
+          'test/library/language.dart',
+          '--kind',
+          kind.name,
+          '--header',
+          '${work.path}/language.h',
+          '-o',
+          library,
+        ]);
+        expect(built, (code: 0, output: '', errors: ''));
+        await compileC([
+          ...['-iquote', work.path, 'test/library/language.c'],
+          ...[linkedBy(library), '-o', caller],
+          if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
+        ]);
+        final run = (await runTestProgram(caller))!;
+        expect(
+          run.stdout,
+          'square 5 of [5]\n25\nlater 3\nback\n'
+          'turn 5\nBad state: after 18\ntimer 18\n36\n3.5\nfine\n',
+        );
+        expect(
+          run.stderr,
+          startsWith('Unhandled exception:\nBad state: no 3\n'),
+        );
+        expect(run.exitCode, isNot(0));
       },
     );
   }

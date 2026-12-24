@@ -17,8 +17,21 @@ int check(Link? link, int i) => link == null
 int sum(Wide? link) =>
     link == null ? 0 : link.value + link.extra + sum(link.next);
 
+/// Every call passes the link on, and only the last one makes objects of it.
+Link topped(int depth, Link link) {
+  if (depth > 0) return Link(topped(depth - 1, link), depth);
+  return link.value.isEven ? Link(link, -1) : Link(Link(link, 1), -2);
+}
+
+int total(Link? link) => link == null ? 0 : link.value + total(link.next);
+
 void main() {
   print(check(chain(0), 0));
   print(check(chain(2733), 2733));
   print(sum(padded(2049)));
+  var values = 0;
+  for (var i = 0; i < 1000; i++) {
+    values += total(topped(3, Link(null, i)));
+  }
+  print(values);
 }

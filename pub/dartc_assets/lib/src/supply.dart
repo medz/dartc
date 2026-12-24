@@ -1,8 +1,5 @@
 /// What supplies a code asset to a program.
-sealed class const CodeSupply() {
-  /// How the program finds the asset, as its lookup table tells.
-  String get placement;
-}
+sealed class const CodeSupply();
 
 /// A dynamic library file, placed in `lib/` beside the executable.
 final class LibraryFile._(final String path, final String name)
@@ -44,22 +41,13 @@ final class LibraryFile._(final String path, final String name)
     }
     return false;
   }
-
-  @override
-  String get placement => 'bundled:lib/$name';
 }
 
 /// A dynamic library that the system where the program runs has.
-final class SystemLibrary(final String name) extends CodeSupply {
-  @override
-  String get placement => 'system:$name';
-}
+final class SystemLibrary(final String name) extends CodeSupply;
 
 /// The symbols that the process already has.
-final class const InProcess() extends CodeSupply {
-  @override
-  String get placement => 'process';
-}
+final class const InProcess() extends CodeSupply;
 
 /// The supplies that `--asset <id>=<supply>` options give, by asset ID.
 ///

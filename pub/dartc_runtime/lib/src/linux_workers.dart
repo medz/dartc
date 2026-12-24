@@ -1,14 +1,14 @@
 part of '../dartc_runtime.dart';
 
-const _map = (library: 'libc', name: 'mmap');
-const protectPages = (library: 'system', name: 'protect');
-const _signalMask = (library: 'linux', name: 'signalMask');
-const _clone = (library: 'linux', name: 'clone');
-const _mapWorker = (library: 'linux', name: 'mapWorker');
-const _unmapWorker = (library: 'linux', name: 'unmapWorker');
-const _startWorker = (library: 'linux', name: 'startWorker');
-const _joinWorker = (library: 'linux', name: 'joinWorker');
-const _stackCalls = {
+const _map = Declaration(library: 'libc', name: 'mmap');
+const protectPages = Declaration(library: 'system', name: 'protect');
+const _signalMask = Declaration(library: 'linux', name: 'signalMask');
+const _clone = Declaration(library: 'linux', name: 'clone');
+const _mapWorker = Declaration(library: 'linux', name: 'mapWorker');
+const _unmapWorker = Declaration(library: 'linux', name: 'unmapWorker');
+const _startWorker = Declaration(library: 'linux', name: 'startWorker');
+const _joinWorker = Declaration(library: 'linux', name: 'joinWorker');
+final _stackCalls = {
   _mapWorker: 0,
   _unmapWorker: 1,
   _startWorker: 2,

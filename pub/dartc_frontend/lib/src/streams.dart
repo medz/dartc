@@ -92,7 +92,7 @@ extension on _Builder {
       _expression(source),
       source: own,
     );
-    final events = _createOwn('_StreamIterator', [element], [stream]);
+    final events = _createOwn('_LoopEvents', [element], [stream]);
     return _withFinally(
       _modified(node),
       () => _loop(
@@ -102,13 +102,16 @@ extension on _Builder {
           element,
         ),
         () {
-          final next = _send(
-            events,
-            _message(.method, 'moveNext'),
-            const [],
-            provider.futureType(provider.boolType),
+          final next = _callOwn('_nextRound', [element], [events]);
+          final done = _Typed.of(next.kind, _define(Suspend(next.word)));
+          // There is an event unless the stream is over. Only then the future
+          // tells whether the loop ends or throws.
+          final more = _choose(
+            _readOwn(events, '_isOver').word,
+            () => _callOwn('_received', [provider.boolType], [done]),
+            () => _flag(true),
           );
-          return _decision(_waitFor(next, provider.boolType).word);
+          return _decision(more.word);
         },
       ),
       () {

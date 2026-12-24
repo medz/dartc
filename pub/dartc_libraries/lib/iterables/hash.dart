@@ -39,8 +39,8 @@ final class CustomKeys<K>(
     int Function(K key)? hashCode,
     bool Function(Object? key)? isValidKey,
   ) => switch ((equals, hashCode, isValidKey)) {
-    (null, null, null) => EqualKeys(),
-    (identical, identityHashCode, null) => IdenticalKeys(),
+    (null, null, null) => const EqualKeys(),
+    (identical, identityHashCode, null) => const IdenticalKeys(),
     _ => CustomKeys<K>(equals, hashCode, isValidKey),
   };
 
@@ -55,41 +55,55 @@ final class CustomKeys<K>(
       key is K && (_isValidKey == null || _isValidKey(key));
 }
 
-/// The cells of every table without entries: two that are free.
-final _noCells = Bytes(8);
-
-/// Where a key was found: the offset of its cell and the index of its entry.
+/// Where a key was found: the number of its cell and the index of its entry.
+/// For a key that is not in the table, the free cell where it belongs and its
+/// hash, made negative. A table that never had a key tells of neither.
 typedef _Place = ({int cell, int index});
 
 const _nowhere = (cell: -1, index: -1);
 
+/// A table whose copy in another isolate has keys with other hash codes.
+abstract interface class Rehashed() {
+  /// Finds a new place for each key.
+  void enterAgain();
+}
+
 /// Keys in the order in which they were added, and a table of cells that finds
 /// them. A subclass keeps what belongs to a key at the same index.
 ///
-/// The table has `2^b` cells of 32 bits and at most half as many entries. A
-/// cell is zero if it is free. Otherwise its low `b` bits are the index of an
-/// entry plus one, and the others those bits of the hash, so that most keys
-/// that differ are not compared. The high `b` bits of the hash choose the
-/// first cell, and the next cells follow.
+/// The table has `2^b` cells of 32 bits and at most half as many entries, or no
+/// cells if no key was ever added. A cell is zero if it is free. Otherwise its
+/// low `b` bits are the index of an entry plus one, and the others those bits of
+/// the hash, so that most keys that differ are not compared. The high `b` bits
+/// of the hash choose the first cell, and the next cells follow.
 ///
 /// The index of a removed key stays unused until the table is rebuilt.
-abstract base class HashTable<K>(final Keying keying) {
-  Bytes _cells = _noCells;
+abstract base class HashTable<K>(final Keying keying) implements Rehashed {
+  Bytes? _cells;
+
+  /// `2^b - 1`, the number of the last cell.
+  int _mask = 0;
 
   /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
-  int _shift = 63;
+  int _shift = 0;
 
   Storage<K> _keys = Storage<K>.empty();
 
   /// A bit for each index whose key was removed, or null if none was.
   Bytes? _removed;
   int _used = 0;
-  int _length = 0;
+
+  /// How many of the indices in use are of removed keys.
+  int _gone = 0;
+
+  /// Whether another table may have the same [_keys] and [_cells]. They have no
+  /// room for another key, and one is removed only after [enterAgain].
+  bool _isShared = false;
 
   /// Tells an iterator that the keys changed.
   int _changes = 0;
 
-  int get count => _length;
+  int get count => _used - _gone;
 
   /// The number of indices in use, some of which may be of removed keys.
   int get used => _used;
@@ -99,51 +113,74 @@ abstract base class HashTable<K>(final Keying keying) {
 
   Storage<K> get keySlots => _keys;
 
+  /// The key at [index], or null if there is none or any key was removed.
+  K? keyAt(int index) =>
+      isIndex(index, _used) && _removed == null ? _keys[index] : null;
+
+  /// Whether other tables that compare by [EqualKeys] can have these keys.
+  bool get lendsKeys => _removed == null && keying is EqualKeys;
+
+  /// Gives this empty table the keys of [other], which [lendsKeys].
+  void shareKeys(HashTable<K> other) {
+    if (other._used < other.capacity) {
+      other._keys = other.pack(other._keys, other._used);
+    }
+    _keys = other._keys;
+    _cells = other._cells;
+    _mask = other._mask;
+    _shift = other._shift;
+    _used = other._used;
+    _isShared = other._isShared = true;
+  }
+
   /// Replaces what belongs to the keys by [pack] of it.
   void packEntries(int capacity);
 
   bool isLive(int index) {
     final removed = _removed;
-    return removed == null ||
-        removed.getUint8(index >> 3) >> (index & 7) & 1 == 0;
+    return removed == null || !_isRemoved(removed, index);
   }
 
   /// 64 bits, of which the high ones depend on all of [hash].
   static int _spread(int hash) => hash * 0x9e3779b97f4a7c15;
 
-  /// What the cell of an entry holds beside its number, for cells whose last
-  /// index is [mask].
-  static int _markOf(int hash, int mask) => hash & (0xffffffff ^ mask);
-
-  /// The index of [key], or -1.
-  int indexOf(K key) => _find(key).index;
+  /// The bits of a hash that a cell holds beside the number of its entry.
+  static int _marks(int mask) => 0xffffffff ^ mask;
 
   _Place _find(K key) {
-    final hash = _spread(keying.hash(key));
     // Comparing keys can run code that changes the table.
-    final cells = _cells, keys = _keys, changes = _changes;
-    final last = cells.length - 4, mask = last >>> 2;
-    final mark = _markOf(hash, mask);
-    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
-      final cell = cells.getUint32(at);
-      if (cell == 0) return _nowhere;
-      final index = (cell ^ mark) - 1;
-      if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
+    final cells = _cells;
+    if (cells != null) {
+      final hash = _spread(keying.hash(key)), mask = _mask;
+      var at = hash >>> (_shift & 63);
+      var cell = cells.getUint32(at << 2);
+      if (cell != 0) {
+        final keys = _keys, changes = _changes, mark = hash & _marks(mask);
+        do {
+          final index = (cell ^ mark) - 1;
+          if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
+            checkChanges(changes);
+            return (cell: at, index: index);
+          }
+          at = at + 1 & mask;
+          cell = cells.getUint32(at << 2);
+        } while (cell != 0);
         checkChanges(changes);
-        return (cell: at, index: index);
       }
+      return (cell: at, index: hash | 1 << 63);
     }
+    return _nowhere;
   }
 
   /// As [_find] for a key that is not a [K] but may equal one, as 1.0 does.
   _Place _findOther(Object? key) {
-    if (keying is! EqualKeys) return _nowhere;
+    final cells = _cells;
+    if (cells == null || keying is! EqualKeys) return _nowhere;
     final hash = _spread(key.hashCode);
-    final cells = _cells, keys = _keys, changes = _changes;
-    final last = cells.length - 4, mask = last >>> 2;
-    final mark = _markOf(hash, mask);
-    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
-      final cell = cells.getUint32(at);
+    final keys = _keys, changes = _changes;
+    final mask = _mask, mark = hash & _marks(mask);
+    for (var at = hash >>> (_shift & 63); ; at = at + 1 & mask) {
+      final cell = cells.getUint32(at << 2);
       if (cell == 0) return _nowhere;
       final index = (cell ^ mark) - 1;
       if (isIndex(index, mask) && keys[index] == key) {
@@ -159,73 +196,93 @@ abstract base class HashTable<K>(final Keying keying) {
             : _nowhere
       : _findOther(key);
 
-  /// As [indexOf] for a key of any type.
+  /// The index of [key], or a negative number.
   int indexOfAny(Object? key) => _findAny(key).index;
 
-  /// Adds [key], which is not in the table, and returns its index.
-  int addNew(K key) {
-    if (_used == _keys.length) {
+  /// Adds [key], for which there is only the place [free], and returns its
+  /// index.
+  int _addNew(K key, _Place free) {
+    final index = _used;
+    if (index == _keys.length) {
       rare();
-      // Growing by half the entries or more keeps an insertion constant.
-      _rebuild(4 * _length > 3 * _used ? 2 * _used : _used);
+      return _addByGrowing(key);
     }
-    final index = _used++;
     _keys[index] = key;
-    _length++;
+    _cells?.set32(free.cell << 2, free.index & _marks(_mask) | index + 1);
+    _used = index + 1;
     _changes++;
-    _enter(key, _used);
     return index;
   }
 
-  /// Puts the entry [number], counted from one, in the first free cell.
-  void _enter(K key, int number) {
-    final hash = _spread(keying.hash(key));
-    final cells = _cells;
-    final last = cells.length - 4;
-    var at = hash >>> (_shift & 63) << 2;
-    while (cells.getUint32(at) != 0) {
-      at = at + 4 & last;
-    }
-    cells.set32(at, _markOf(hash, last >>> 2) | number);
+  int _addByGrowing(K key) {
+    final index = count;
+    // Growing by half the entries or more keeps an insertion constant.
+    final keys = _packKeys(4 * _gone < _used ? 2 * _used : _used);
+    keys[index] = key;
+    _rebuild(keys, index + 1);
+    return index;
   }
 
   /// Makes room for [count] more keys.
   void reserve(int count) {
-    if (_used + count > _keys.length) _rebuild(_length + count);
-  }
-
-  /// Closes the gaps of removed keys and makes room for [least] or more.
-  void _rebuild(int least) {
-    final bits = least <= 4 ? 3 : (least - 1).bitLength + 1;
-    final capacity = 1 << bits - 1;
-    packEntries(capacity);
-    _keys = pack(_keys, capacity);
-    _removed = null;
-    _used = _length;
-    _changes++;
-    _makeCells(bits);
-  }
-
-  /// Finds a new cell for each key, for keys that have other hash codes now.
-  void enterAgain() {
-    if (_shift < 63) _rebuild(_length);
-  }
-
-  void _makeCells(int bits) {
-    _cells = Bytes(4 << bits);
-    _shift = 64 - bits;
-    for (var i = 0; i < _used; i++) {
-      _enter(_keys[i], i + 1);
+    if (_used + count > _keys.length) {
+      _rebuild(_packKeys(this.count + count), this.count);
     }
+  }
+
+  /// The keys without gaps and with room for [least] or more.
+  Storage<K> _packKeys(int least) =>
+      pack(_keys, least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63));
+
+  /// Replaces the keys by the first [used] of [keys], which are those of this
+  /// table and may be a new one behind them.
+  void _rebuild(Storage<K> keys, int used) {
+    packEntries(keys.length);
+    _keys = keys;
+    _removed = null;
+    _isShared = false;
+    _used = count;
+    _gone = 0;
+    _changes++;
+    // This can fail, and the new key has nothing that belongs to it yet.
+    _makeCells(used);
+    _used = used;
+  }
+
+  @override
+  void enterAgain() {
+    if (_cells != null) _rebuild(_packKeys(count), count);
+  }
+
+  /// Makes the cells for as many keys as there is room for and puts each of the
+  /// first [used], all live, in one that is free.
+  void _makeCells(int used) {
+    final bits = (capacity - 1).bitLength + 1 & 63;
+    // To hash a key can run code that changes the table.
+    final cells = _cells = Bytes(4 << bits);
+    final shift = _shift = 64 - bits, mask = _mask = (1 << bits) - 1;
+    final marks = _marks(mask);
+    final keys = _keys, changes = _changes;
+    for (var i = 0; i < used; i++) {
+      final hash = _spread(keying.hash(keys[i]));
+      var at = hash >>> (shift & 63);
+      while (cells.getUint32(at << 2) != 0) {
+        at = at + 1 & mask;
+      }
+      cells.set32(at << 2, hash & marks | i + 1);
+    }
+    checkChanges(changes);
   }
 
   /// The values of [from] at live indices, in a storage of [capacity] values.
   Storage<T> pack<T>(Storage<T> from, int capacity) {
     final to = Storage<T>(capacity);
-    if (_removed == null) return to..copy(0, from, 0, _used);
+    if (_used == 0) return to;
+    final removed = _removed;
+    if (removed == null) return to..copy(0, from, 0, _used);
     var next = 0;
     for (var i = 0; i < _used; i++) {
-      if (isLive(i)) to[next++] = from[i];
+      if (!_isRemoved(removed, i)) to[next++] = from[i];
     }
     return to;
   }
@@ -234,8 +291,13 @@ abstract base class HashTable<K>(final Keying keying) {
   int removeKey(Object? key) {
     final (:cell, :index) = _findAny(key);
     if (index < 0) return -1;
+    if (_isShared) {
+      rare();
+      enterAgain();
+      return removeKey(key);
+    }
     // No entry has the number zero, and the cell is not free.
-    _cells.set32(cell, -(_cells.length >> 2));
+    _cells?.set32(cell << 2, -_mask - 1);
     _mark(index);
     return index;
   }
@@ -245,13 +307,13 @@ abstract base class HashTable<K>(final Keying keying) {
     final at = index >> 3;
     removed.set8(at, removed.getUint8(at) | 1 << (index & 7));
     _keys.clear(index, index + 1);
-    _length--;
+    _gone++;
     _changes++;
   }
 
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
-    final before = _length;
+    final before = _gone;
     final changes = _changes;
     final doomed = Bytes((_used >> 3) + 1);
     for (var i = 0; i < _used; i++) {
@@ -260,20 +322,22 @@ abstract base class HashTable<K>(final Keying keying) {
     }
     checkChanges(changes);
     for (var i = 0; i < _used; i++) {
-      if (doomed.getUint8(i >> 3) >> (i & 7) & 1 != 0) _mark(i);
+      if (!_isRemoved(doomed, i)) continue;
+      if (_isShared) enterAgain();
+      _mark(i);
     }
-    if (_length < before) _rebuild(_length);
+    if (_gone > before) _rebuild(_packKeys(count), count);
   }
 
   void clear() {
     if (_used == 0) return;
     packEntries(0);
-    _cells = _noCells;
-    _shift = 63;
+    _cells = null;
     _keys = Storage<K>.empty();
     _removed = null;
+    _isShared = false;
     _used = 0;
-    _length = 0;
+    _gone = 0;
     _changes++;
   }
 
@@ -290,11 +354,10 @@ base mixin LazyTable<K> on HashTable<K> {
   void adopt(Storage<K> keys, int length) {
     _keys = keys;
     _used = length;
-    _length = length;
   }
 
   void _prepare() {
-    if (_shift == 63 && _used > 0) _makeCells((_used - 1 | 1).bitLength + 1);
+    if (_cells == null && _used > 0) _makeCells(_used);
   }
 
   @override
@@ -310,29 +373,49 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 }
 
-/// Goes through the values that [_slots] has for the keys of a table.
+/// Goes through the values that [_slots] has for the keys of a table. Each step
+/// fails if the keys changed, so what the table said of them still holds.
 final class HashIterator<T>(
   final HashTable<Object?> _table,
   final Storage<T> _slots,
 ) implements Iterator<T> {
-  final int _changes = _table.changes;
+  final int _changes = _table.changes, _used = _table.used;
+  final Bytes? _removed = _table._removed;
   int _next = 0;
   T? _current;
+
+  /// Where the current key is.
+  int get index => _next - 1;
 
   @override
   bool moveNext() {
     _table.checkChanges(_changes);
-    while (_next < _table.used) {
-      final index = _next++;
-      if (_table.isLive(index)) {
-        _current = _slots[index];
-        return true;
-      }
+    final removed = _removed;
+    var index = _next;
+    if (removed != null) {
+      rare();
+      index = _firstLive(removed, index, _used);
     }
-    _current = null;
-    return false;
+    if (index >= _used) {
+      _current = null;
+      return false;
+    }
+    _next = index + 1;
+    _current = _slots[index];
+    return true;
   }
 
   @override
   T get current => _current as T;
+}
+
+bool _isRemoved(Bytes removed, int index) =>
+    removed.getUint8(index >> 3) >> (index & 7) & 1 != 0;
+
+/// The first index from [index] on whose key was not removed, or [end].
+int _firstLive(Bytes removed, int index, int end) {
+  while (index < end && _isRemoved(removed, index)) {
+    index++;
+  }
+  return index;
 }

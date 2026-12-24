@@ -3,14 +3,34 @@ name: Release
 on:
   push:
     tags: ['v*']
+    # What packages a release is tested before one is due.
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - pub/dartc/**
+      - pub/dartc_command/**
+      - tool/build.dart
+      - tool/release.dart
+      - tool/smoke/**
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # Every host makes the code of all targets. Building dartc needs more memory
+  # than the runners for macOS have.
   package:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        target:
+          - macos_arm64
+          - macos_x64
+          - linux_arm64
+          - linux_x64
+          - windows_arm64
+          - windows_x64
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,40 +40,24 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - name: Build release with the published dartc seed
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          # Update the version and digest together after verifying a new seed.
-          seed_version=v0.6.2
-          seed_sha256=bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
-          seed_dir="$(mktemp -d "$RUNNER_TEMP/dartc-seed.XXXXXX")"
-          archive="$seed_dir/dartc-macos_arm64.tar.xz"
-          curl --fail --location --retry 3 --output "$archive" \
-            "https://github.com/medz/dartc/releases/download/$seed_version/dartc-macos_arm64.tar.xz"
-          printf '%s  %s\n' "$seed_sha256" "$archive" | shasum -a 256 -c -
-          tar -xf "$archive" -C "$seed_dir"
-          mkdir -p build "$seed_dir/tools"
-          ln -s "$(command -v xz)" "$seed_dir/tools/xz"
-          PATH="$seed_dir/tools" "$seed_dir/dartc" tool/build.dart -o build/dartc-build
-          PATH="$seed_dir/tools" build/dartc-build --checkout="$PWD" \
-            --with="$seed_dir/dartc" --release
-      - run: cd pub/dartc && dart test
+      # The official dart runs the compiler of this checkout, which then builds
+      # the release.
+      - run: dart tool/build.dart --checkout=. --release=${{ matrix.target }}
       - uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: release-${{ matrix.target }}
           if-no-files-found: error
           path: |
             build/standalone/*.tar.xz
             build/standalone/*.json
       - uses: actions/upload-artifact@v7
         with:
-          name: pub-native
+          name: pub-native-${{ matrix.target }}
           if-no-files-found: error
           path: pub/dartc/native
 
-  # Each archived compiler builds and runs a program on its own system.
+  # Each archived compiler builds and runs a program on its own system, and
+  # each bundled library serves the published package there.
   run:
     needs: package
     strategy:
@@ -61,38 +65,111 @@ jobs:
       matrix:
         include:
           - {runner: macos-latest, target: macos_arm64}
+          - {runner: macos-15-intel, target: macos_x64}
           - {runner: ubuntu-latest, target: linux_x64}
           - {runner: ubuntu-24.04-arm, target: linux_arm64}
+          - {runner: windows-latest, target: windows_x64}
+          - {runner: windows-11-arm, target: windows_arm64}
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
-        if: matrix.target == 'macos_arm64'
         with:
           persist-credentials: false
-          sparse-checkout: tool/smoke
       - uses: actions/download-artifact@v8
         with:
-          name: release
-          # The sparse checkout still includes the workspace pubspec.
-          path: ${{ runner.temp }}/dartc-release-smoke
+          name: release-${{ matrix.target }}
+          # Outside the workspace, whose packages these programs do not need.
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: pub-native-${{ matrix.target }}
+          path: pub/dartc/native
       - name: Run the archived compiler
-        working-directory: ${{ runner.temp }}/dartc-release-smoke
-        shell: bash
+        working-directory: ${{ runner.temp }}/release
         run: |
           tar -xf "dartc-${{ matrix.target }}.tar.xz"
           echo "void main() => print('hello');" > hello.dart
-          ./dartc hello.dart -o hello
-          output="$(./hello)"
-          test "$output" = hello
+          ./dartc hello.dart -o hello.exe
+          # Windows ends a line with two characters.
+          test "$(./hello.exe | tr -d '\r')" = hello
+      - name: Check that the Linux compiler needs no loader and no library
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          readelf -Wld dartc \
+            "$GITHUB_WORKSPACE/pub/dartc/native/${{ matrix.target }}/libdartc.so" > headers.txt
+          test "$(grep -cE 'INTERP|NEEDED' headers.txt)" = 0
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
-        if: matrix.target == 'macos_arm64'
+        if: runner.os == 'macOS'
         timeout-minutes: 2
-        working-directory: ${{ runner.temp }}/dartc-release-smoke
-        shell: bash
+        working-directory: ${{ runner.temp }}/release
         run: |
-          cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" io_progress.dart
+          cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" .
           ./dartc io_progress.dart -o io-progress
           output="$(./io-progress)"
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: cd pub/dartc && dart test
+      # C, Swift and Java call what the archived compiler makes for this system
+      # and for the mobile ones.
+      - run: dart run patchwork apply
+      - if: matrix.runner == 'macos-latest'
+        run: |
+          xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
+          echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+      - if: matrix.target == 'linux_x64'
+        run: |
+          sudo chmod a+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;google_apis;x86_64'
+          # The image of the runner has the licenses that its owner accepted.
+          "$tools/sdkmanager" emulator platform-tools "$image" < /dev/null
+          # The manager and the emulator look for devices in different places.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n app -k "$image"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd app -no-window \
+            -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+            > "$RUNNER_TEMP/emulator.txt" 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 300 adb wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' ||
+            { cat "$RUNNER_TEMP/emulator.txt"; exit 1; }
+          adb shell 'getprop ro.build.fingerprint; getprop ro.product.cpu.abi'
+          echo 'DARTC_ANDROID=emulator-5554' >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Call each kind of output of the archived compiler
+        env:
+          DARTC: ${{ runner.temp }}/release/dartc${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          dart test --timeout 4x test/library_test.dart \
+            --name 'a command|the end of an export'
+          test "$RUNNER_OS" = Windows || dart test --timeout 4x test/mobile_test.dart
+      # Whoever compiles makes the same bytes, but the official dart compresses
+      # the libraries in them, and not alike on each architecture. A runner for
+      # macOS may have too little memory.
+      - name: Rebuild the compiler with the archived one
+        if: runner.os != 'macOS'
+        run: |
+          mv pub/dartc/native/${{ matrix.target }} "$RUNNER_TEMP/first"
+          extension=${{ runner.os == 'Windows' && '.exe' || '' }}
+          dart tool/build.dart --checkout=. --release=${{ matrix.target }} \
+            --with="$RUNNER_TEMP/release/dartc$extension"
+          rebuilt="build/standalone/${{ matrix.target }}/dartc$extension"
+          "$rebuilt" "$RUNNER_TEMP/release/hello.dart" -o hello.exe
+          test "$(./hello.exe | tr -d '\r')" = hello
+          test "$RUNNER_ARCH" = X64 || exit 0
+          cmp "$rebuilt" \
+            "$RUNNER_TEMP/release/dartc$extension"
+          for library in "$RUNNER_TEMP"/first/*dartc.*; do
+            cmp "$library" "pub/dartc/native/${{ matrix.target }}/$(basename "$library")"
+          done

@@ -9,7 +9,7 @@ void main() {
   test('a function without a loop stays within its caller\'s', _leaf);
 
   test('binary64 reads go directly into SSE registers', () {
-    const id = (library: 'test', name: 'difference');
+    const id = Declaration(library: 'test', name: 'difference');
     final f = WordBuilder(id), b = f.block(1);
     final x = b.add(LoadWord(b.parameters.single, .word, 16));
     final y = b.add(LoadWord(b.parameters.single, .word, 24));
@@ -32,7 +32,7 @@ void main() {
   });
 
   test('an indexed halfword load zero extends without a separate LEA', () {
-    const id = (library: 'test', name: 'unit');
+    const id = Declaration(library: 'test', name: 'unit');
     final f = WordBuilder(id), b = f.block(2);
     final [base, index] = b.parameters;
     final at = b.add(SubProductI64(base, index, b.number(-2)));
@@ -47,7 +47,7 @@ void main() {
 
 void _updates() {
   test('a bitmap update can discard only a dead old word', () {
-    const id = (library: 'test', name: 'toggle');
+    const id = Declaration(library: 'test', name: 'toggle');
     List<int> code(bool readBack) {
       final f = WordBuilder(id), b = f.block(2);
       final [base, argument] = b.parameters;
@@ -66,7 +66,7 @@ void _updates() {
   });
 
   test('an in-place update can consume the source word in the add', () {
-    const id = (library: 'test', name: 'advance');
+    const id = Declaration(library: 'test', name: 'advance');
     final builder = WordBuilder(id), block = builder.block(2);
     final [base, delta] = block.parameters;
     final word = block.add(LoadWord(base, .word));
@@ -79,7 +79,7 @@ void _updates() {
   });
 
   test('a zero store outside initialization stays separate', () {
-    const id = (library: 'test', name: 'publish');
+    const id = Declaration(library: 'test', name: 'publish');
     final f = WordBuilder(id), b = f.block(1);
     final p = b.parameters.single, zero = b.number(0);
     b.add(InitializeWord(p, zero));
@@ -109,7 +109,7 @@ void _updates() {
 }
 
 void _sum() {
-  const id = (library: 'test', name: 'sum');
+  const id = Declaration(library: 'test', name: 'sum');
   final f = WordBuilder(id), entry = f.block(2);
   final [base, count] = entry.parameters;
   final head = f.block(2), body = f.block(), done = f.block();
@@ -132,7 +132,7 @@ void _sum() {
 }
 
 void _leaf() {
-  const id = (library: 'test', name: 'leaf');
+  const id = Declaration(library: 'test', name: 'leaf');
   final f = WordBuilder(id), b = f.block(2);
   b.end = Return(b.add(AddI64(b.parameters.first, b.parameters.last)));
   final leaf = compileFunction(f.finish(), id.name, (d) => d.name);

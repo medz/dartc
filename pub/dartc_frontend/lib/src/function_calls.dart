@@ -142,7 +142,17 @@ extension on _Builder {
   _Typed _passedAs(DartType type, _Typed value) {
     final formal = _declared(type);
     if (formal == null) throw const _OutsideSlice();
-    return sources._specializes(formal) ? value : _as(value, formal);
+    return switch ((value.kind, formal)) {
+      // Shared code can have known less of it than the parameter promises.
+      (
+        _Functions(type: final own?, :final nullable),
+        final _Functions promised && _Functions(:final type?),
+      )
+          when !library.typeSystem.isSubtypeOf(own, type) =>
+        value.as(promised._or(nullable: nullable)),
+      _ when sources._specializes(formal) => value,
+      _ => _as(value, formal),
+    };
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting
@@ -189,52 +199,24 @@ extension on _Builder {
       );
       return dynamicCall ? value : _refined(value, result);
     }
-    final given = _declared(result);
-    if (given == null) throw const _OutsideSlice();
-    final how = dynamicCall ? ' dynamic' : (checks ? ' checked' : '');
-    Declaration name(List<DartType> types) => (
-      library: 'dartc:functions',
-      name:
-          '${kind.key}.${_messageKey(_message(.method, 'call', types), args)}'
-          '$how ${given.key}',
-    );
-    _Typed among(
-      _Builder f,
-      List<_Target> targets,
-      List<_Typed> words,
-      List<DartType> types,
-    ) => f._callTargets(
-      targets,
-      words.first.word,
-      _passed(args, words),
+    final own = _declared(result);
+    if (own == null) throw const _OutsideSlice();
+    final held = _sharedResult(own, switch (kind.type) {
+      FunctionType(:final returnType) => returnType,
+      _ => null,
+    });
+    if (kind.type case final FunctionType type when !dynamicCall) {
+      args = _asTaken(type, function.type, args);
+    }
+    final value = _callOpen(
+      function,
+      args,
       types,
+      held,
       dynamicCall: dynamicCall,
       checks: checks,
-      isOpen: true,
     );
-    // One function then serves all calls with a function of this type.
-    if (kind.type case final FunctionType type when !dynamicCall) {
-      final parameters = _parametersFor(args, type.formalParameters);
-      args = [
-        for (final (i, (:name, :value)) in args.indexed)
-          (name: name, value: _asKnown(parameters[i].type, value)),
-      ];
-    }
-    final values = [function, for (final a in args) a.value];
-    return _deferFor(types, name, values, given, (f, words, types) {
-      final targets = f._targetsOf(kind);
-      final byTag = [for (final t in targets) (t.tag, t)];
-      return _needsTable(byTag)
-          ? f._callSelected(
-              byTag,
-              types,
-              name,
-              words,
-              given,
-              (f, target, words, types) => among(f, [target], words, types),
-            )
-          : among(f, targets, words, types);
-    });
+    return _as(value, own);
   }
 
   /// Whether a function of the static type [type] takes [args]. The receiver
@@ -295,11 +277,10 @@ extension on _Builder {
     required bool checks,
     required bool isOpen,
   }) {
-    if (targets.isEmpty) _unreachable();
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) => _viewing(t, function, () {
+      (t, _, _) => _entering(t, function, () {
         final own = _routineOf(t);
         final code = dynamicCall
             ? _dynamicTarget(own, types)
@@ -317,7 +298,7 @@ extension on _Builder {
   }
 
   /// The function of [t] with the types that its objects hold.
-  _Routine _routineOf(_Target t) => t.routine.of(sources._argumentsOf(t));
+  _Routine _routineOf(_Target t) => t.routine.of(sources._enteredArguments(t));
 
   /// The first argument that [function], an object of [target], gives.
   _Typed? _boundIn(ValueId function, _Target target) => switch (target.bound) {
@@ -406,6 +387,7 @@ extension on _Builder {
     if (_isPrimitive(target)) {
       final args = [for (final a in _arguments(list)) a.value];
       return switch (target.name!) {
+        'known' => _knownAs(given.single, args.single),
         'entryOf' => _callOwn('_entryOf', given, args),
         'codeForThreads' => _wordFunction(
           given.single as FunctionType,
@@ -456,9 +438,11 @@ extension on _Builder {
   }
 
   _Typed _calling(Declaration id, List<_Typed> args, _Kind result) => _resultOf(
-    StaticCall(id, [
-      for (final a in args) ...a.lanes,
-    ], signature: _callSignature([for (final a in args) a.kind], result)),
+    StaticCall(
+      id,
+      [for (final a in args) ...a.lanes],
+      signature: sources._callSignature([for (final a in args) a.kind], result),
+    ),
     result,
   );
 

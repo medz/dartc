@@ -35,64 +35,156 @@ final class _Leaf(final MirFunction body) {
 
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails. Such a body takes about the time of the call.
-  late final guarded =
+  late final guarded = _guards && _usual.isEmpty;
+
+  /// The only call of a body that is like a guarded one but for it.
+  late final (ValueId, Declaration)? onward = switch (_usual) {
+    [(final id, StaticCall(:final target))] when _guards => (id, target),
+    _ => null,
+  };
+
+  /// Whether the body only chooses the function that runs in its place.
+  late final chooses = switch ((body.blocks, _usual)) {
+    ([BasicBlock(end: Return(:final value))], [(final id, Invoke())]) =>
+      id == value,
+    _ => false,
+  };
+
+  late final _guards =
       !loops &&
-      body.blocks.every((b) {
-        if (b.cold) return b.definitions.length <= 4;
-        final ways = b.end.edges.where((e) => !_cold.contains(e.block));
-        return ways.length <= 1 &&
-            b.definitions.every(
-              (d) => !d.$2.effects.calls && !d.$2.effects.collects,
-            );
-      });
+      body.blocks.every(
+        (b) => b.cold
+            ? b.definitions.length <= 4
+            : b.end is! Catch && _continuesOnce(b.end),
+      );
+
+  /// Whether [end] leads to at most one block that does more than to choose a
+  /// value, or only chooses which one is read.
+  bool _continuesOnce(Transfer end) {
+    final next = {
+      for (final e in end.edges)
+        if (!_cold.contains(e.block)) _computing(e.block),
+    };
+    return next.length <= 1 || next.every((id) => id != null && _reads(id));
+  }
+
+  /// Whether the block [id] only computes an address and reads there.
+  bool _reads(BlockId id) {
+    final BasicBlock(:definitions, :end) = body.blockTable[id]!;
+    return end is! Branch &&
+        definitions.isNotEmpty &&
+        _readPlace(definitions.last.$2) != null &&
+        definitions.where((d) => d.$2 is! IntLiteral).length <= 2;
+  }
+
+  /// The first block from [id] on that does more than to choose a value, or
+  /// null if the body ends before.
+  BlockId? _computing(BlockId id) {
+    final block = body.blockTable[id]!;
+    return switch (block.end) {
+      _ when block.definitions.isNotEmpty => id,
+      Return() => null,
+      Jump(:final edge) => _computing(edge.block),
+      Branch() || Catch() || Stop() => id,
+    };
+  }
+
+  /// The calls that do not lead to a failure.
+  late final _usual = [
+    for (final b in body.blocks)
+      if (!b.cold)
+        for (final (id, op) in b.definitions)
+          if (op.effects.calls || op.effects.collects) (id, op),
+  ];
 
   late final _cold = {
     for (final b in body.blocks)
       if (b.cold) b.id,
   };
 
-  /// Whether what a call usually runs takes no more room than the call. Most
-  /// literals are part of what reads them.
-  late final brief =
-      body.blocks.length > 1 &&
-      body.blocks
-              .where((b) => !b.cold)
-              .fold(
-                0,
-                (sum, b) =>
-                    sum +
-                    b.definitions
-                        .where(
-                          (d) => d.$2 is! IntLiteral && d.$2 is! NullLiteral,
-                        )
-                        .length +
-                    (b.end is Branch ? 1 : 0),
-              ) <=
-          2 + body.parameters.length;
+  /// Whether what a call usually runs takes no more room than the call.
+  late final brief = body.blocks.length > 1 && _room <= _callRoom;
+
+  /// Whether it calls nothing and takes no more room than the only [call] of
+  /// [caller] and the frame for that. The frame keeps the link, and what lasts
+  /// beyond the call with a move and an access at both ends for every two. A
+  /// call that ends the caller needs no frame.
+  bool replacesFrame(MirFunction caller, ValueId call) {
+    if (loops || _usual.isNotEmpty) return false;
+    final first = caller.blocks.first, known = {...first.parameters};
+    final before = first.definitions.takeWhile((d) => d.$1 != call);
+    if (before.length == first.definitions.length ||
+        first.end is Return && first.end.inputs.contains(call)) {
+      return false;
+    }
+    known.addAll(before.map((d) => d.$1));
+    final kept = {
+      for (final (_, op) in first.definitions.skip(before.length + 1))
+        ...op.inputs,
+      ...first.end.inputs,
+      for (final b in caller.blocks.skip(1)) ...[
+        ...b.definitions.expand((d) => d.$2.inputs),
+        ...b.end.inputs,
+      ],
+    }.intersection(known);
+    return _room <= _callRoom + 3 + 2 * kept.length;
+  }
+
+  /// The only call that usually runs beside those of [others].
+  (ValueId, MirOp)? callBeside(Map<ValueId, MirFunction> others) =>
+      _usual.where((d) => !others.containsKey(d.$1)).singleOrNull;
+
+  late final _callRoom = 2 + body.parameters.length;
+
+  /// What usually runs. Most literals are part of what reads them.
+  late final _room = body.blocks
+      .where((b) => !b.cold)
+      .fold(
+        0,
+        (sum, b) =>
+            sum +
+            b.definitions
+                .where((d) => d.$2 is! IntLiteral && d.$2 is! NullLiteral)
+                .length +
+            (b.end is Branch ? 1 : 0),
+      );
 
   /// Whether every call gives a new object that nothing else names.
-  late final makes = switch (body.blocks) {
-    [BasicBlock(:final definitions, end: Return(:final value))] =>
-      definitions.any((d) => d.$1 == value && d.$2 is NewInstance) &&
-          definitions.every((d) => _onlyFields(d.$2, value)),
+  late final makes = switch ([
+    for (final b in body.blocks)
+      if (b.end case Return(:final value) when failureIn(b) == null) value,
+  ]) {
+    [final object] when body.blocks.length == 1 || _short =>
+      body.operations[object] is NewInstance &&
+          body.blocks.every(
+            (b) =>
+                (b.end is Return || !b.end.inputs.contains(object)) &&
+                b.definitions.every((d) => _onlyFields(d.$2, object)),
+          ),
     _ => false,
   };
 
+  /// Whether the body can stand where an object is made: it has no loop and
+  /// calls only what rarely runs.
+  late final _short =
+      !loops &&
+      body.blocks.every(
+        (b) => b.cold
+            ? b.definitions.length <= 4
+            : b.definitions.every((d) => !d.$2.effects.calls),
+      );
+
   final _users = <int, bool>{};
 
-  /// Whether the body only reads and writes the fields of parameter [index],
-  /// and is short enough to stand where an object is made: it has no loop and
-  /// calls only what rarely runs.
+  /// Whether the body is short and only reads and writes the fields of parameter
+  /// [index].
   bool uses(int index) => _users.putIfAbsent(index, () {
     final object = body.parameters[index];
-    return !loops &&
+    return _short &&
         body.blocks.every(
           (b) =>
               !b.end.inputs.contains(object) &&
-              b.definitions.every((d) => _onlyFields(d.$2, object)) &&
-              (b.cold
-                  ? b.definitions.length <= 4
-                  : b.definitions.every((d) => !d.$2.effects.calls)),
+              b.definitions.every((d) => _onlyFields(d.$2, object)),
         );
   });
 
@@ -113,31 +205,29 @@ final class _Leaf(final MirFunction body) {
   final _resumed = <int, ({int field, ValueId call})?>{};
 
   /// The only call that usually runs, if that resumes the activation in a
-  /// [field] of parameter [index].
-  ({int field, ValueId call})? resumed(int index) => _resumed.putIfAbsent(
-    index,
-    () {
-      final object = body.parameters[index];
-      final ops = body.operations;
-      final warm = [
-        for (final b in body.blocks)
-          if (!b.cold)
-            for (final (id, op) in b.definitions)
-              if (op.effects.calls) (id, op),
-      ];
-      if (warm case [(final call, Invoke(:final function, :final arguments))]) {
-        if ((ops[function], ops[arguments.first])
-            case (
-              ReadField(field: 0, :final receiver),
-              ReadField(receiver: final holder, :final field),
-            )
-            when receiver == arguments.first && holder == object) {
-          return (field: field, call: call);
+  /// `field` of parameter [index].
+  ({int field, ValueId call})? resumed(int index) =>
+      _resumed.putIfAbsent(index, () {
+        final object = body.parameters[index];
+        final ops = body.operations;
+        final calls = [
+          for (final d in _usual)
+            if (d.$2.effects.calls) d,
+        ];
+        if (calls case [
+          (final call, Invoke(:final function, :final arguments)),
+        ]) {
+          if ((ops[function], ops[arguments.first])
+              case (
+                ReadField(field: 0, :final receiver),
+                ReadField(receiver: final holder, :final field),
+              )
+              when receiver == arguments.first && holder == object) {
+            return (field: field, call: call);
+          }
         }
-      }
-      return null;
-    },
-  );
+        return null;
+      });
 
   /// The body with that of [target] in place of [call], which resumes it. It
   /// calls nothing, so it throws nothing either.
@@ -178,9 +268,11 @@ final class _Leaf(final MirFunction body) {
     _ => !op.inputs.contains(object),
   };
 
-  // Each definition and each control transfer contributes one unit of MIR.
-  late final cost = body.blocks.fold(
-    0,
-    (sum, b) => sum + b.definitions.length + 1,
-  );
+  /// About how many instructions the body has, one for each control transfer.
+  late final cost =
+      body.blocks.length +
+      LeafInliner._size(
+        [for (final b in body.blocks) ...b.definitions],
+        passed: [for (final b in body.blocks) ...b.end.inputs],
+      );
 }

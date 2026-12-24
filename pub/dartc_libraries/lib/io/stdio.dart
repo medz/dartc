@@ -25,7 +25,7 @@ final class const StdioType._(final String name) {
 }
 
 /// The kind of a standard stream. Sockets count as pipes.
-StdioType stdioType(object) => switch (object) {
+StdioType stdioType(dynamic object) => switch (object) {
   final Stdin input => _kindOf(input._file),
   final Stdout output => _kindOf(output._file),
   Socket() => .pipe,

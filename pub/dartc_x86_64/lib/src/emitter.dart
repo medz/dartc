@@ -5,16 +5,18 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-/// Compiles one LIR function that calls others by the convention [abi].
+/// Compiles one LIR function that calls others by the convention [abi]. Only
+/// [fused] code takes the instructions that [fusedProbe] asks for.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool frameRoots = false,
+  bool fused = false,
   X64Abi abi = .systemV,
 }) => emitSplit(
-  separateProducts(function),
+  fused ? function : separateProducts(function),
   _files[(abi, false)]!,
   symbol,
   symbolOf,
@@ -51,39 +53,7 @@ final class _Emitter(
   );
   late final _nonzeroScans = _guardedScans(function);
 
-  /// The words whose high half is zero.
-  late final _narrow = () {
-    final narrow = <ValueId>{};
-    bool isNarrow(ValueId v) => switch (alloc.constants[v]) {
-      final n? => n.toUnsigned(32) == n,
-      null => narrow.contains(v),
-    };
-    for (final b in function.blocks) {
-      for (final (id, op) in b.definitions) {
-        if (switch (op) {
-          LoadWord(:final width) => width != .word,
-          ZeroExtendI32() ||
-          LoadAcquire32() ||
-          Comparison() ||
-          PopulationI64() ||
-          CountZerosI64() => true,
-          ShiftRightI64(:final value, :final bits, signed: false) =>
-            bits >= 32 || isNarrow(value),
-          AndI64(:final left, :final right) =>
-            isNarrow(left) || isNarrow(right),
-          OrI64(:final left, :final right) ||
-          XorI64(
-            :final left,
-            :final right,
-          ) => isNarrow(left) && isNarrow(right),
-          _ => false,
-        }) {
-          narrow.add(id);
-        }
-      }
-    }
-    return narrow;
-  }();
+  late final _narrow = _narrowWords(function, alloc.constants);
   late final relative = _relativeBases();
   late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
@@ -100,22 +70,27 @@ final class _Emitter(
   /// Whether the function has its frame from the start to the end, as the
   /// tables of Windows describe it.
   late final framed =
-      alloc.needsFrame && (abi == .windows || alloc.framedCall == null);
+      alloc.needsFrame && (abi == .windows || alloc.framedCalls.isEmpty);
+
+  /// Whether the frame stands only around [call]. The return address is on the
+  /// stack without one.
+  bool _hasOwnFrame(ValueId call) =>
+      !framed && alloc.framedCalls.contains(call) && !alloc.returnsOnly(call);
 
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
 
-  /// The return address of each caught call with its handler, the handlers
-  /// that start with moves, and the last return address.
-  final _handlers = <(int, CodeLabel)>[];
+  /// The runs of calls with one handler or none, and the handlers that have
+  /// code of their own.
+  final _handlers = HandlerRuns<CodeLabel>();
   final _landings = <(CodeLabel, Edge)>[];
-  var _returned = 0;
 
   Fragment emit(String symbol) {
     if (framed) _enter();
     _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
+      if (alloc.caught.contains(block.id)) _regainStack();
       _zero = null;
       final ops = block.definitions;
       X64Condition? comparison;
@@ -181,7 +156,7 @@ final class _Emitter(
         final dst = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
         double
             ? a.load(dst - _xmm, source, float: true)
-            : a.loadWidth(_width(op.width), dst, source);
+            : a.loadWidth(op.width, dst, source);
         if (!at.isRegister) _store(dst, at);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
@@ -208,7 +183,7 @@ final class _Emitter(
     final r => r,
   };
 
-  void _copy(int d, int s) {
+  void _copy(int d, int s, {bool narrow = false}) {
     if (d == s) return;
     if (d >= _xmm) {
       if (s >= _xmm) {
@@ -219,21 +194,42 @@ final class _Emitter(
     } else if (s >= _xmm) {
       a.floatToBits(d, s - _xmm);
     } else {
-      a.mov(d, s);
+      a.mov(d, s, narrow: narrow);
     }
   }
 
-  void _store(int r, Location at) =>
-      a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
+  void _store(int r, Location at) => r < _xmm && at.slot != null
+      ? a.spill(r, _slot(at))
+      : a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
-  void _load(int r, Location at) =>
-      a.load(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
+  void _load(int r, Location at, {bool narrow = false}) => r >= _xmm
+      ? a.load(r - _xmm, _slot(at), float: true)
+      : at.slot != null
+      ? a.fill(r, _slot(at), narrow: narrow)
+      : a.loadWidth(narrow ? .word32 : .word, r, _slot(at));
 
   void _constant(int d, int bits) {
-    final word = d < _xmm ? d : _tmp;
-    a.constant(word, bits);
-    _copy(d, word);
+    if (d < _xmm) {
+      a.constant(d, bits);
+    } else if (bits == 0) {
+      a.sse(.pxor, d - _xmm, d - _xmm);
+    } else {
+      a.load(d - _xmm, _double(bits), float: true);
+    }
   }
+
+  /// Where the program has the double with [bits].
+  Memory _double(int bits) {
+    String digits(int half) => half.toRadixString(16).padLeft(8, '0');
+    final high = digits(bits >>> 32), low = digits(bits & 0xffffffff);
+    return .relative('$_doubles$high$low');
+  }
+
+  /// The place of a constant that arithmetic can read itself.
+  Memory? _doubleAt(ValueId value) => switch (alloc.constants[value]) {
+    null || 0 => null,
+    final bits => _double(bits),
+  };
 
   void _moveAll(List<Move> plan) {
     for (final move in sequenceMoves(plan)) {
@@ -244,7 +240,8 @@ final class _Emitter(
   // On a transfer the preceding condition has already been consumed.
   // Select operands still use MOV to preserve flags for CMOV.
   void _move(Move move) {
-    final (:from, :bits, :to) = move;
+    final (:from, :bits, :to, :wide) = move;
+    if (wide) return _moveLanes(from!, to);
     if (!to.isRegister) {
       _store(_register(from!), to);
       return;
@@ -272,13 +269,14 @@ final class _Emitter(
         if ((at.register < _xmm) == (scratch < _xmm)) return at.register;
         _copy(scratch, at.register);
       } else {
-        _load(scratch, at);
+        _load(scratch, at, narrow: _narrow.contains(value));
       }
     }
     return scratch;
   }
 
-  void _into(int d, ValueId value) => _copy(d, _read(value, d));
+  void _into(int d, ValueId value) =>
+      _copy(d, _read(value, d), narrow: _narrow.contains(value));
 
   void _write(ValueId id, int r) {
     final at = alloc.locations[id];
@@ -298,12 +296,21 @@ final class _Emitter(
     } else if (alloc.doubles.contains(value) && width == .word) {
       a.store(_read(value, _floatTemp) - _xmm, at, float: true);
     } else {
-      a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+      a.storeWidth(width, _read(value, _other), at);
     }
   }
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
+      // A discarded result still takes or releases the word.
+      case ReleaseLock32(:final address) when alloc.locations[id] == null:
+        a.decrement32(_access(address, 0));
+        _zero = null;
+        return;
+      case TryLock32() when alloc.locations[id] == null:
+        _compute(_ax, id, op);
+        _zero = null;
+        return;
       case ReleaseWord(:final address, :final value):
         // An aligned store is a release on x86-64.
         _storeAt(value, .word, Memory(_read(address, _tmp)));
@@ -314,7 +321,7 @@ final class _Emitter(
         // Aligned loads have acquire ordering under x86 TSO.
         final at = alloc.locations[id];
         final result = at != null && at.isRegister ? at.register : _tmp;
-        a.loadWidth(.u32, result, _access(address, 0));
+        a.loadWidth(.word32, result, _access(address, 0));
         _write(id, result);
         return;
       case SwapIsolate(:final value):
@@ -327,22 +334,8 @@ final class _Emitter(
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
-      // A discarded result still takes or releases the word.
-      case ReleaseLock32(:final address) when alloc.locations[id] == null:
-        a.decrement32(_access(address, 0));
-        _zero = null;
-        return;
-      case TryLock32() when alloc.locations[id] == null:
-        _compute(_ax, id, op);
-        _zero = null;
-        return;
-      case CallDirect(
-        :final target,
-        :final arguments,
-        :final signature,
-        :final variadic,
-      ):
-        if (!framed && id == alloc.framedCall) _enter();
+      case CallDirect(:final target, :final arguments, :final signature):
+        if (_hasOwnFrame(id)) _enter();
         _moveAll(alloc.shelve(id));
         _moveAll(alloc.argumentMoves(arguments, signature));
         if (target == compareExchange) {
@@ -355,20 +348,23 @@ final class _Emitter(
           }
           return;
         }
-        if (variadic) _nameFloats(signature);
-        if (alloc.tailCalls.contains(id)) {
+        final stops = alloc.stops.contains(id);
+        if (alloc.tailCalls.contains(id) || stops && !framed) {
           if (framed) _leave();
           a.tailCall(symbolOf(target));
           return;
         }
-        a.call(symbolOf(target));
+        final outward = alloc.throwsOutward(id, op) && alloc.saved.length < 2;
+        if (outward && alloc.saved.isNotEmpty) _loadSaved();
+        a.call(symbolOf(outward ? throwOutward : target));
         _called(id, signature);
         return;
       case CallAddress():
         _indirectCall(id, op);
         return;
-      case StoreLanes(:final address) || LoadLanes(:final address):
-        return _lanesAt(id, op, _access(address, 0));
+      case StoreLanes(:final address, :final offset) ||
+          LoadLanes(:final address, :final offset):
+        return _lanesAt(id, op, _access(address, offset));
       case LaneOp():
         return _makeLanes(id, op);
       default:
@@ -385,13 +381,14 @@ final class _Emitter(
     _zero = flags ? (id, a.offset) : null;
   }
 
-  late final _frame = a.managedFrame({
+  late final _frame = ManagedFrame(a.safepoints, abi.preserved, {
     for (final (i, reg) in _saved.indexed)
       reg: -_place(2 * _vectors.length + i).offset,
   }, (slot) => -_slot(.inSlot(slot)).offset);
 
   /// Whether ZF now tells whether the result is zero.
   bool _compute(int d, ValueId id, WordOp op) {
+    final narrow = _narrow.contains(id);
     switch (op) {
       case CopyI64(:final value):
         _into(d, value);
@@ -400,48 +397,56 @@ final class _Emitter(
           SqrtF64() ||
           RoundF64() ||
           F64ToSignedI64() ||
+          ProductF64() ||
           BinaryF64():
         _onDoubles(d, op);
+      case LaneWord(:final value, :final index):
+        _takeLane(d, value, index);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
       case ShiftRightI64(:final value, :final bits, :final signed):
         _into(d, value);
-        a.shiftImmediate(signed ? .sar : .shr, d, bits);
+        // A word with a high half of zeros is not negative.
+        final zeros = _narrow.contains(value);
+        final shift = signed && !zeros ? Shift.sar : Shift.shr;
+        a.shiftImmediate(shift, d, bits, narrow: zeros && bits < 32);
         return bits != 0;
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
         final fallback = _nonzeroScans.contains(id) ? null : _other;
         a._countZeros(d, _read(value, _tmp), fallback, trailing: trailing);
+      case SwapBytesI64():
+        _swapBytes(d, op);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
-        return _add(d, left, right);
+        return _add(d, left, right, narrow: narrow);
       case XorI64(:final left, :final right):
-        return _logic(d, left, right, .xor);
+        return _logic(d, left, right, .xor, narrow: narrow);
       case OrI64(:final left, :final right):
-        return _logic(d, left, right, .or);
+        return _logic(d, left, right, .or, narrow: narrow);
       case AndI64(:final left, :final right):
-        return _logic(d, left, right, .and);
+        return _logic(d, left, right, .and, narrow: narrow);
       case ShiftLeftI64(:final left, :final right):
-        _shiftLeft(d, left, right);
+        _shiftLeft(d, left, right, narrow: narrow);
       case ShiftRightByI64(:final left, :final right, :final signed):
         _shiftByRegister(signed ? .sar : .shr, d, left, right);
       case SubI64(:final left, :final right):
         return _subtract(d, left, right);
       case MulI64(:final left, :final right):
-        _multiply(d, left, right);
+        _multiply(d, left, right, narrow: narrow);
       case MultiplyHighI64(:final left, :final right):
         _multiplyHigh(d, left, right);
-      case UnsignedDivideI64(:final left, :final right):
-        _divide(d, left, right);
+      case DivideI64():
+        _divide(d, op);
       case SubProductI64():
         _subProduct(d, id, op);
       case Comparison():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        _choose(d, condition, ifTrue, ifFalse);
+        _choose(d, condition, ifTrue, ifFalse, narrow: narrow);
       case StackArguments(:final outgoing):
         a.lea(d, outgoing == 0 ? _incoming : const Memory(_sp));
       case StackSpace():
@@ -480,18 +485,32 @@ final class _Emitter(
     return false;
   }
 
-  void _divide(int d, ValueId left, ValueId right) {
-    if (_shift(alloc.constants[right]) case final shift?) {
+  void _divide(int d, DivideI64 op) {
+    final DivideI64(:left, :right) = op;
+    if (op is SignedDivideI64) {
+      _into(_ax, left);
+      a.divideSigned(_read(right, _other));
+      _copy(d, _ax);
+    } else if (_shift(alloc.constants[right]) case final shift?) {
       _into(d, left);
-      a.shiftImmediate(.shr, d, shift);
+      final narrow = _narrow.contains(left) && shift < 32;
+      a.shiftImmediate(.shr, d, shift, narrow: narrow);
     } else {
       _into(_ax, left);
       a
         .._reg(0x31, _dx, _dx, wide: false)
-        ..divideUnsigned(_read(right, _other));
+        ..divideUnsigned(
+          _read(right, _other),
+          narrow: _narrow.contains(left) && _isNarrow(right),
+        );
       _copy(d, _ax);
     }
   }
+
+  bool _isNarrow(ValueId id) => switch (alloc.constants[id]) {
+    final n? => n.toUnsigned(32) == n,
+    null => _narrow.contains(id),
+  };
 
   int? _immediate(ValueId id) => switch (alloc.constants[id]) {
     final n? when X64Assembler.isImmediate(n) => n,
@@ -506,47 +525,29 @@ final class _Emitter(
 
   X64Condition _compare(Comparison op) => switch (op) {
     CompareI64() => _compareWords(op),
+    EqualF64() => _equalDoubles(op),
     LessF64() => _compareDoubles(op),
+    JoinedTest() => throw StateError('No comparison depends on another: $op'),
   };
 
-  X64Condition _compareDoubles(LessF64 op) {
-    final n = _read(op.left, _floatTemp), m = _read(op.right, _floatRight);
-    // An unordered comparison sets the carry.
-    a.sse(.ucomisd, m - _xmm, n - _xmm);
-    return op.orEqual ? .aboveOrEqual : .above;
+  /// Equal doubles leave all bits set, which is a NaN, and others leave zero.
+  /// So one condition tells them apart, where UCOMISD needs two.
+  X64Condition _equalDoubles(EqualF64 op) {
+    final right = _read(op.right, _floatRight) - _xmm;
+    _into(_floatTemp, op.left);
+    a
+      ..sse(.cmpeqsd, _floatTemp - _xmm, right)
+      ..sse(.ucomisd, _floatTemp - _xmm, _floatTemp - _xmm);
+    return .parity;
   }
 
-  X64Condition _compareWords(CompareI64 op) {
-    final l = op.left, r = op.right;
-    // An immediate is compared as the right operand, in reversed order.
-    if (_immediate(l) != null && _immediate(r) == null) {
-      return switch (_compareWords(switch (op) {
-        EqualI64() => EqualI64(r, l),
-        SignedLessI64() => SignedLessI64(r, l),
-        UnsignedLessI64() => UnsignedLessI64(r, l),
-      })) {
-        .less => .greater,
-        .below => .above,
-        final equal => equal,
-      };
-    }
-    final flagged = op is EqualI64 && _zero == (l, a.offset);
-    final n = _read(l, _tmp), bits = _immediate(r);
-    final narrow =
-        _narrow.contains(l) && (bits == null ? _narrow.contains(r) : bits >= 0);
-    if (bits == null) {
-      a.binary(.cmp, n, _read(r, _other), narrow: narrow);
-    } else if (bits != 0) {
-      a.binaryImmediate(.cmp, n, bits, narrow: narrow);
-    } else if (!flagged) {
-      a.test(n, n, narrow: narrow);
-    }
-    return switch (op) {
-      EqualI64() => .equal,
-      // Neither is negative as a whole word.
-      SignedLessI64() => narrow ? .below : .less,
-      UnsignedLessI64() => .below,
-    };
+  X64Condition _compareDoubles(LessF64 op) {
+    final at = _doubleAt(op.left);
+    final n = at == null ? _read(op.left, _floatTemp) : null;
+    final m = _read(op.right, _floatRight) - _xmm;
+    // An unordered comparison sets the carry.
+    n == null ? a.sseAt(.ucomisd, m, at!) : a.sse(.ucomisd, m, n - _xmm);
+    return op.orEqual ? .aboveOrEqual : .above;
   }
 
   CodeLabel? _epilogue;
@@ -593,8 +594,10 @@ final class _Emitter(
         _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
       case Catch(next: final edge, :final handler):
-        _handlers.add((_returned, _landing(handler)));
+        _handlers.caught(_landing(handler));
         _transfer(Jump(edge), next, null);
+      case Stop():
+        break;
     }
   }
 }

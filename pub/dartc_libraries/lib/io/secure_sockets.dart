@@ -18,11 +18,11 @@ abstract interface class SecureSocket._() implements Socket {
   /// Throws a [TlsException] before it connects if the system has no TLS for
   /// what this asks. That of macOS tells nobody the keys.
   static Future<SecureSocket> connect(
-    host,
+    dynamic host,
     int port, {
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
     Duration? timeout,
   }) => RawSecureSocket.connect(
@@ -37,11 +37,11 @@ abstract interface class SecureSocket._() implements Socket {
 
   /// Like [connect], for those who may give up.
   static Future<ConnectionTask<SecureSocket>> startConnect(
-    host,
+    dynamic host,
     int port, {
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
   }) async {
     final task = await RawSecureSocket.startConnect(
@@ -59,10 +59,10 @@ abstract interface class SecureSocket._() implements Socket {
   /// then on only the result can be used.
   static Future<SecureSocket> secure(
     Socket socket, {
-    host,
+    dynamic host,
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
   }) async {
     final (raw, subscription) = (socket as _Socket)._detach();
@@ -122,11 +122,11 @@ abstract interface class SecureSocket._() implements Socket {
 abstract interface class RawSecureSocket() implements RawSocket {
   /// Connects to [host] and checks its certificate with [context].
   static Future<RawSecureSocket> connect(
-    host,
+    dynamic host,
     int port, {
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
     Duration? timeout,
   }) async {
@@ -145,11 +145,11 @@ abstract interface class RawSecureSocket() implements RawSocket {
 
   /// Like [connect], for those who may give up.
   static Future<ConnectionTask<RawSecureSocket>> startConnect(
-    host,
+    dynamic host,
     int port, {
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
   }) async {
     final request = _clientRequest(
@@ -183,10 +183,10 @@ abstract interface class RawSecureSocket() implements RawSocket {
   static Future<RawSecureSocket> secure(
     RawSocket socket, {
     StreamSubscription<RawSocketEvent>? subscription,
-    host,
+    dynamic host,
     SecurityContext? context,
-    bool onBadCertificate(X509Certificate certificate)?,
-    void keyLog(String line)?,
+    bool Function(X509Certificate certificate)? onBadCertificate,
+    void Function(String line)? keyLog,
     List<String>? supportedProtocols,
   }) async => _RawSecureSocket(
     socket,
@@ -291,8 +291,9 @@ List<String> _checkProtocols(List<String> protocols) {
     }
     size += 1 + length;
   }
-  if (size > most)
+  if (size > most) {
     throw ArgumentError.value(protocols, 'protocols', 'Too many');
+  }
   return [...protocols];
 }
 

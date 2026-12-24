@@ -39,16 +39,31 @@ Future<void> main(List<String> arguments) async {
 
 /// Makes a certificate for this system, by itself or an authority.
 void certify(String home, String name, String more, {String? by}) {
-  final result = Process.runSync(
-    'openssl',
-    'req -x509 -newkey rsa:2048 -nodes -keyout $name.key -out $name.pem '
-            '-days 9 -subj /CN=${by == null ? 'localhost' : name} '
-            '-addext subjectAltName=DNS:localhost -addext $more'
-            '${by == null ? '' : ' -CA $by.pem -CAkey $by.key'}'
-        .split(' '),
-    workingDirectory: home,
+  void run(String arguments) {
+    final result = Process.runSync(
+      'openssl',
+      arguments.split(' '),
+      workingDirectory: home,
+    );
+    assert(result.exitCode == 0, '$arguments: ${result.stderr}');
+  }
+
+  final key = '-newkey rsa:2048 -nodes -keyout $name.key';
+  if (by == null) {
+    return run(
+      'req -x509 $key -out $name.pem -days 9 -subj /CN=localhost '
+      '-addext subjectAltName=DNS:localhost -addext $more',
+    );
+  }
+  File('$home/$name.ext').writeAsStringSync(
+    'basicConstraints=CA:${more.contains('keyCertSign')}\n'
+    'subjectAltName=DNS:localhost\n$more\n',
   );
-  assert(result.exitCode == 0, '${result.stderr}');
+  run('req -new $key -out $name.csr -subj /CN=$name');
+  run(
+    'x509 -req -in $name.csr -CA $by.pem -CAkey $by.key -CAcreateserial '
+    '-days 9 -extfile $name.ext -out $name.pem',
+  );
 }
 
 void digests() {

@@ -65,4 +65,13 @@ void main() {
   print(n.v);
   A<Object> o = a;
   print(o.v);
+  // A closure that reads a late variable captures none of what only the
+  // initializer declares.
+  final numbers = [1, 2, 3];
+  late final sums = [
+    for (final x in numbers)
+      if (x case final y when y > 1) () => x + y,
+  ];
+  final read = () => sums;
+  print([for (final sum in read()) sum()]);
 }

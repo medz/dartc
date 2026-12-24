@@ -14,6 +14,10 @@ const _errorWaits = 3;
 const _hasValue = 4;
 const _hasError = 5;
 
+/// Nothing is known about the result, and the body that has it as its own stops
+/// only until its next turn. Whoever made the body go on sees this at once.
+const _resting = -1;
+
 /// The state of a future and those who wait for it.
 ///
 /// As a task it tells its listeners the result.
@@ -24,7 +28,6 @@ final class _Future<T> extends Task implements Future<T> {
 
   final Zone _zone = Zone._current;
   var _state = _pending;
-  T? _value;
   AsyncError? _error;
 
   /// The listeners that wait, last first.
@@ -32,6 +35,9 @@ final class _Future<T> extends Task implements Future<T> {
 
   /// Whether the error of this future is no surprise to anybody.
   var _isHandled = false;
+
+  /// The last field, so that the others have one place whatever [T] is.
+  T? _value;
 
   /// Whether the result, or where it will come from, is decided.
   bool get _isSettled => _state != _pending;
@@ -125,8 +131,7 @@ final class _Future<T> extends Task implements Future<T> {
       listener.next = _listeners;
       _listeners = listener;
     } else {
-      listener._source = this;
-      _enqueue(_zone, listener);
+      listener._follow(this);
     }
   }
 

@@ -58,10 +58,8 @@ final class const Effects({
   /// Whoever knows the callee can say less. Nothing else throws.
   final bool calls = false,
 }) {
-  const new allocation(
-    List<HeapShape> shapes, {
-    List<MemoryKind> reads = const [],
-  }) : this(reads: reads, allocates: shapes, collects: true);
+  const new allocation(List<HeapShape> shapes)
+    : this(allocates: shapes, collects: true);
 
   const new call({bool collects = true, Result result = .value})
     : this(

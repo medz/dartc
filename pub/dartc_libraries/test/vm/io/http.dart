@@ -18,6 +18,8 @@ Future<void> main() async {
   await otherClient();
   await otherServer();
   await reuse();
+  await sessions();
+  await overrides();
   await answers();
   await redirects();
   await digest();
@@ -45,6 +47,12 @@ Future<String> exchange(HttpServer server, String sent) async {
 }
 
 void dates() {
+  // The three forms of RFC 9110, section 5.6.7.
+  final date = DateTime.utc(1994, 11, 6, 8, 49, 37);
+  assert(HttpDate.format(date) == 'Sun, 06 Nov 1994 08:49:37 GMT');
+  assert(HttpDate.parse('Sun, 06 Nov 1994 08:49:37 GMT') == date);
+  assert(HttpDate.parse('Sunday, 06-Nov-94 08:49:37 GMT') == date);
+  assert(HttpDate.parse('Sun Nov  6 08:49:37 1994') == date);
   final cookie = Cookie.fromSetCookieValue(
     'a=b; Expires=Wednesday, 09-Nov-94 08:49:37 GMT; Path=x; Domain=.y.z; '
     'Max-Age=1x; SameSite=lax; Other',
@@ -251,6 +259,58 @@ Future<void> reuse() async {
 }
 
 /// Answers that only a socket gives.
+/// A cookie tells the server which session a request belongs to. The client
+/// connects as [HttpClient.connectionFactory] says.
+Future<void> sessions() async {
+  final server = await serve((request) {
+    final session = request.session;
+    request.response.write('${session.isNew} ${session['key']}');
+    session['key'] = 1;
+    return request.response.close();
+  });
+  final asked = <Uri>[];
+  final client = HttpClient()
+    ..connectionFactory = (url, proxyHost, proxyPort) {
+      asked.add(url);
+      return Socket.startConnect(local, server.port);
+    };
+  final url = Uri.parse('http://nowhere.invalid/');
+  final first = await (await client.getUrl(url)).close();
+  assert(await textOf(first) == 'true null');
+  final second = await client.getUrl(url);
+  second.cookies.add(first.cookies.single);
+  assert(await textOf(await second.close()) == 'false 1');
+  assert(asked.single == url);
+  client.close();
+  await server.close();
+}
+
+Future<void> overrides() async {
+  final asked = _Asked();
+  HttpOverrides.runWithHttpOverrides(() {
+    HttpClient().close();
+    final url = Uri.parse('http://a/b');
+    assert(HttpClient.findProxyFromEnvironment(url) == 'DIRECT');
+  }, asked);
+  assert(asked.all.join(' ') == 'client http://a/b');
+}
+
+final class _Asked() extends HttpOverrides {
+  final all = <String>[];
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    all.add('client');
+    return super.createHttpClient(context);
+  }
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) {
+    all.add('$url');
+    return super.findProxyFromEnvironment(url, const {});
+  }
+}
+
 Future<void> answers() async {
   final texts = [
     // Without a length the connection ends the body.

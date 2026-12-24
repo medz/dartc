@@ -33,7 +33,7 @@ void main() {
           options: CompileOptions(
             target: target,
             checksAssertions: true,
-            optimizations: const {},
+            simplifies: false,
           ),
         ),
       ]) {

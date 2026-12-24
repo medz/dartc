@@ -1,3 +1,7 @@
+/// Gives the values of a function in LIR their registers and places in the
+/// frame.
+library;
+
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -6,24 +10,27 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart'
     show Fragment, FrameExit, Safepoint;
 
-import 'moves.dart' show Move;
+import 'moves.dart';
 
-part 'cold_calls.dart';
-part 'frame_bounds.dart';
-part 'frame_split.dart';
-part 'held.dart';
-part 'loop_order.dart';
-part 'products.dart';
-part 'recolor.dart';
-part 'updates.dart';
-part 'uses.dart';
-part 'registers.dart';
-part 'storage.dart';
+part 'src/cold_calls.dart';
+part 'src/frame_bounds.dart';
+part 'src/frame_split.dart';
+part 'src/handlers.dart';
+part 'src/held.dart';
+part 'src/loop_order.dart';
+part 'src/products.dart';
+part 'src/recolor.dart';
+part 'src/updates.dart';
+part 'src/uses.dart';
+part 'src/registers.dart';
+part 'src/storage.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
 /// there, so neither has a place. With `frameRoots`, every live root at a
-/// collecting call stays in its own frame, even across a native stack.
+/// collecting call stays in its own frame, even across a native stack. With
+/// [storesMakeFrames], a store can take the space of a frame. Where
+/// [flagsStay], choices in a row on one condition test it once.
 base class RegisterAllocation(
   final LirFunction function,
   final RegisterFile _file, {
@@ -31,7 +38,10 @@ base class RegisterAllocation(
   int? isolate,
   bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
+  bool floatingWords = false,
   bool frameRoots = false,
+  final bool storesMakeFrames = false,
+  final bool flagsStay = false,
 }) {
   late final registers = switch (function.signature.changes) {
     final count? => _file.first(count),
@@ -50,6 +60,9 @@ base class RegisterAllocation(
   };
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, Comparison>{};
+
+  /// Words that the test at the end of a block compares where they are.
+  final _comparedInMemory = <ValueId>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
@@ -61,25 +74,26 @@ base class RegisterAllocation(
   };
 
   /// The values of sixteen bytes, whose place without a register is two slots.
-  late final wide = {
-    for (final block in function.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is LaneOp) id,
-  };
+  late final wide = lanesOf(function);
 
   /// What a throw through this frame restores: the saved registers, which
-  /// lie [distance] bytes below the frame record, and [frame], the distance
-  /// from there to the stack pointer.
-  FrameExit frameExit({required int distance, required int frame}) {
+  /// lie [distance] bytes below the frame record.
+  FrameExit frameExit({required int distance}) {
     var bits = 0;
     for (final (i, r) in registers.bank.indexed) {
       if (saved.contains(r)) bits |= 1 << i;
     }
-    return (saved: bits, distance: distance, frame: frame);
+    return (saved: bits, distance: distance);
   }
+
+  /// The blocks that only a throw enters.
+  late final caught = _onlyCaught(function);
 
   /// Calls that can return directly where the caller returns.
   final tailCalls = <ValueId>{};
+
+  /// Calls that never return. They need no frame, but leave one there is.
+  final stops = <ValueId>{};
 
   /// Where the parameters arrive.
   late final List<Location> incoming = [
@@ -113,7 +127,8 @@ base class RegisterAllocation(
   var bufferBytes = 0, outgoingBytes = 0;
   bool get calls => _calls.isNotEmpty;
   bool _addressesFrame = false;
-  late final ValueId? framedCall = _callWithFrame();
+  late final Set<ValueId> framedCalls = _callsWithFrames();
+  late final ValueId? entering = _storedAtEntry();
   bool get needsFrame =>
       calls ||
       _addressesFrame ||
@@ -141,7 +156,10 @@ base class RegisterAllocation(
       <ValueId, ({CallSignature signature, List<ValueId> live})>{};
   final _interruptions = <ValueId, List<CallSignature>>{};
   final _shelves = <ValueId, int>{};
-  late final _reads = _countReads();
+
+  /// How often each value comes in a register or is passed in it.
+  final _passings = <(ValueId, int), int>{};
+  late final _accesses = _countAccesses();
   late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
@@ -159,7 +177,8 @@ base class RegisterAllocation(
 
   this {
     _references();
-    _count(immediateCopies);
+    _count(immediateCopies, floatingWords);
+    if (registers.memoryArithmetic) _compareInMemory();
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
         ? const {}
@@ -285,7 +304,9 @@ base class RegisterAllocation(
 
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
-    if (constants.containsKey(value)) return const [];
+    if (constants.containsKey(value) || _comparedInMemory.contains(value)) {
+      return const [];
+    }
     if (comparisons[value] case Comparison(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
@@ -301,24 +322,6 @@ base class RegisterAllocation(
     final i = value.index, start = _first[i];
     if (start < 0 || position < start) _first[i] = position;
     if (position > _last[i]) _last[i] = position;
-  }
-
-  void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
-    final bank = registers.division;
-    if (bank == null) return;
-    final (id, op) = defs[i];
-    if (op is MultiplyHighI64) {
-      _divides.add(position);
-      _hints[id] = bank.remainder;
-      return;
-    }
-    final divisor = constants[(op as UnsignedDivideI64).right];
-    if (divisor != null && divisor > 0 && divisor & (divisor - 1) == 0) return;
-    _divides.add(position);
-    _hints[id] = bank.quotient;
-    if (remainder(defs, i) case final result?) {
-      _hints[result] = bank.remainder;
-    }
   }
 
   /// A compare-exchange compares with and returns through the register of
@@ -338,6 +341,7 @@ base class RegisterAllocation(
       final number = block.id.index;
       _start[number] = position++;
       var returned = 0;
+      ValueId? tested;
       for (final parameter in block.parameters) {
         _origin[parameter.index] = number;
         if (uses(parameter) > 0) _extend(parameter, _start[number]);
@@ -346,7 +350,9 @@ base class RegisterAllocation(
         _origin[id.index] = number;
         if (operation is CallOp) returned = position + 1;
         if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
-        if (operation is CallOp && !tailCalls.contains(id)) {
+        if (stops.contains(id)) {
+          if (operation.effects.collects) safepoints[id] = const [];
+        } else if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
           if (operation case CallDirect(collects: true, :final capture)) {
             final bank = registers.preserved;
@@ -357,16 +363,27 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          if (operation is UnsignedDivideI64 || operation is MultiplyHighI64) {
+          if (operation is DivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           } else if (operation is TryLock32) {
             _exchangeThroughResult(id, position);
           }
-          for (final value in operation.inputs.expand(_read)) {
+          final inputs = switch (operation) {
+            SelectI64(:final condition, :final ifTrue, :final ifFalse)
+                when condition == tested =>
+              [ifTrue, ifFalse],
+            _ => operation.inputs,
+          };
+          tested = operation is SelectI64 && flagsStay
+              ? operation.condition
+              : null;
+          for (final value in inputs.expand(_read)) {
             reads[value] = position;
             _extend(value, position);
           }
-          if (uses(id) != 0) _extend(id, position + 1);
+          if (uses(id) != 0 && !_comparedInMemory.contains(id)) {
+            _extend(id, position + 1);
+          }
         }
         position += 2;
       }
@@ -383,7 +400,7 @@ base class RegisterAllocation(
     ...switch (end) {
       Return(:final inputs) => inputs.expand(_read),
       Branch(:final condition) => _read(condition),
-      Jump() || Catch() => const <ValueId>[],
+      Jump() || Catch() || Stop() => const <ValueId>[],
     },
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];
@@ -392,7 +409,10 @@ base class RegisterAllocation(
   /// also give a loop parameter its register, saving a move per iteration.
   void _hint() {
     for (final (i, at) in incoming.indexed) {
-      if (at.isRegister) _hints[function.parameters[i]] = at.register;
+      if (at.isRegister) {
+        _hints[function.parameters[i]] = at.register;
+        _notePassing(function.parameters[i], at.register);
+      }
     }
     for (final block in function.blocks) {
       if (registers.memoryArithmetic) _memoryOperands(block.definitions);
@@ -412,6 +432,7 @@ base class RegisterAllocation(
               in registers.arguments(arguments.length, signature).indexed) {
             if (at.isRegister) {
               _hints.putIfAbsent(arguments[i], () => at.register);
+              _notePassing(arguments[i], at.register);
             }
           }
         }
@@ -450,8 +471,8 @@ base class RegisterAllocation(
     }
   }
 
-  /// Takes a register in [pool] from the value among [holders] that is read
-  /// least often, if that is less often than [value], and moves it to a slot.
+  /// Takes a register in [pool] from the value among [holders] that a slot
+  /// costs least, if that is less than for [value], and moves it to one.
   /// Of several, the one that ends last gives way.
   int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
     final held = <int, List<ValueId>>{};
@@ -461,14 +482,14 @@ base class RegisterAllocation(
         (held[at.register] ??= []).add(other);
       }
     }
-    int reads(ValueId v) => _reads[v] ?? 0;
+    int accesses(ValueId v) => _accesses[v] ?? 0;
     int? taken;
     ValueId? last;
     for (final MapEntry(key: register, value: values) in held.entries) {
       if (values case [final other]
-          when reads(other) < reads(last ?? value) ||
+          when accesses(other) < accesses(last ?? value) ||
               last != null &&
-                  reads(other) == reads(last) &&
+                  accesses(other) == accesses(last) &&
                   _last[other.index] > _last[last.index]) {
         (taken, last) = (register, other);
       }

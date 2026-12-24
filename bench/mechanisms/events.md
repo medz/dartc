@@ -1,11 +1,11 @@
 # Microtasks, timers and errors of a zone
 
 [Microtasks run in the order in which they were
-scheduled](../../src/sdk/std/lib/async/schedule_microtask.dart#L120-L124), before any
+scheduled](../../std/lib/async/schedule_microtask.dart#L120-L124), before any
 timer. One program schedules a thousand and then a timer for the next turn
 (`microtask`). Another has a thousand timers without delay in each turn
 (`timer`), and one creates as many for the next hour and [cancels
-them](../../src/sdk/std/lib/async/timer.dart#L110-L123) (`cancel`). The last throws
+them](../../std/lib/async/timer.dart#L110-L123) (`cancel`). The last throws
 in each of a thousand microtasks of a zone, whose handler gets the errors
 (`error`).
 
@@ -16,6 +16,58 @@ The C has the microtasks in [a queue](tasks.h) and the timers in a heap by
 their time, which it reads from the clock, and then by their number. Both take
 structures from `malloc`. Nothing sleeps, since a timer is due when all else is
 done.
+
+## Native measurements
+
+At [3eb6816bf](https://github.com/medz/dartc/commit/3eb6816bf) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `microtask 5000` | 114 M | 254 M | 0.45 | 47 ms | 47 ms | 1.00 |
+| `timer 2000` | 260 M | 550 M | 0.47 | 81 ms | 113 ms | 0.72 |
+| `cancel 5000` | 653 M | 1005 M | 0.65 | 206 ms | 196 ms | 1.05 |
+| `error 2000` | 366 M | 247 M | 1.48 | 105 ms | 35 ms | 3.00 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.8 / 1.3 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 34,440 / 2,548 | 33,456 / 2,604 | 35,376 / 2,539 |
+| File | 82,537 / 34,624 | 52,384 / 71,816 | 53,360 / 17,032 |
+
+dartc keeps the timers in a [pairing heap](../../pub/dartc_libraries/lib/event_loop.dart),
+a tree that they form by themselves: one comparison sets a timer, and none
+cancels one with no other below it. The same tree in C needs 364 M cycles for
+`timer` and 701 M for `cancel`, 1.4 and 1.0 times those of dartc. On
+Linux an object made beside each read of the clock adds 4.4 ns, on macOS 1.2,
+which is part of what `cancel` needs more there. Neither side enters the kernel for a timer that is due.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `microtask 5000` | 258 M | 259 M | 1.00 | 47.8 ms | 47.6 ms | 1.00 |
+| `timer 2000` | 545 M | 445 M | 0.82 | 116 ms | 109 ms | 0.94 |
+| `cancel 5000` | 1019 M | 748 M | 0.73 | 201 ms | 179 ms | 0.89 |
+| `error 2000` | 251 M | 248 M | 0.99 | 34.5 ms | 34.9 ms | 1.01 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 2,548 / 2,496 | 2,604 / 2,520 | 2,539 / 2,490 |
+| File | 34,616 / 34,632 | 71,824 / 71,856 | 17,040 / 17,040 |
+
+The assembly replaces the search for a place in the heap of timers, the only
+loop of the C with more than a call in it. It compares time and number as one of
+128 bits, so equal times cost no branch. `microtask` and `error` do not use it:
+they are the queue and the allocator.
+
+The C of this table keeps the functions apart that the assembly replaces.
 
 ## Program and expected output
 
@@ -120,17 +172,19 @@ static void rise(Timer *timer, int64_t place) {
   }
   put(timer, place);
 }
-static void sink(Timer *timer, int64_t place) {
+/* Moves `timer` down from `place` until no timer below runs before it. */
+HOT void sink(Timer **timers, int64_t count, Timer *timer, int64_t place) {
   for (;;) {
     int64_t child = 2 * place + 1;
-    if (child >= timer_count) break;
-    if (child + 1 < timer_count && before(timers[child + 1], timers[child]))
-      child++;
+    if (child >= count) break;
+    if (child + 1 < count && before(timers[child + 1], timers[child])) child++;
     if (!before(timers[child], timer)) break;
-    put(timers[child], place);
+    timers[place] = timers[child];
+    timers[place]->place = place;
     place = child;
   }
-  put(timer, place);
+  timers[place] = timer;
+  timer->place = place;
 }
 static int64_t now(void) {
   struct timespec time;
@@ -151,7 +205,7 @@ static Timer *start(int64_t delay, void (*run)(Timer *), int64_t value) {
 static void cancel(Timer *timer) {
   Timer *last = timers[--timer_count];
   if (last != timer) {
-    sink(last, timer->place);
+    sink(timers, timer_count, last, timer->place);
     rise(last, last->place);
   }
   timer->place = -1;
@@ -228,4 +282,113 @@ int64_t run(int64_t turns, char which) {
   }
   return total;
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+/* x0 and x1 are the timers and their count, x2 is one with x4 and x5 as its
+   time and number, and x3 is its place. The two are compared as one number of
+   128 bits. x9, x11 and x12 are the child that runs first, x6 is its place. */
+.globl NAME(sink)
+NAME(sink):
+  ldp x4, x5, [x2]
+1:
+  lsl x6, x3, #1
+  add x7, x6, #2
+  add x6, x6, #1
+  cmp x7, x1
+  b.ge 3f
+  add x8, x0, x6, lsl #3
+  ldp x9, x10, [x8]
+  ldp x11, x12, [x9]
+  ldp x13, x14, [x10]
+  cmp x14, x12
+  sbcs xzr, x13, x11
+  b.ge 2f
+  mov x9, x10
+  mov x11, x13
+  mov x12, x14
+  add x6, x6, #1
+2:
+  cmp x12, x5
+  sbcs xzr, x11, x4
+  b.ge 4f
+  str x9, [x0, x3, lsl #3]
+  str x3, [x9, #16]
+  mov x3, x6
+  b 1b
+3:
+  cmp x6, x1
+  b.ge 4f
+  ldr x9, [x0, x6, lsl #3]
+  ldp x11, x12, [x9]
+  b 2b
+4:
+  str x2, [x0, x3, lsl #3]
+  str x3, [x2, #16]
+  ret
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+/* rdi and rsi are the timers and their count, rdx is one with rbx and rbp as
+   its time and number, and rcx is its place. The two are compared as one number
+   of 128 bits. r8, r10 and r11 are the child that runs first, rax is its
+   place. */
+.globl NAME(sink)
+NAME(sink):
+  push %rbx
+  push %rbp
+  push %r12
+  push %r13
+  mov (%rdx), %rbx
+  mov 8(%rdx), %rbp
+.p2align 4
+1:
+  lea 2(%rcx,%rcx), %r9
+  lea -1(%r9), %rax
+  cmp %rsi, %r9
+  jge 3f
+  mov (%rdi,%rax,8), %r8
+  mov (%rdi,%r9,8), %r12
+  mov (%r8), %r10
+  mov 8(%r8), %r11
+  mov 8(%r12), %r13
+  cmp %r11, %r13
+  mov (%r12), %r13
+  sbb %r10, %r13
+  jge 2f
+  mov %r9, %rax
+  mov %r12, %r8
+  mov (%r12), %r10
+  mov 8(%r12), %r11
+2:
+  cmp %rbp, %r11
+  sbb %rbx, %r10
+  jge 4f
+  mov %r8, (%rdi,%rcx,8)
+  mov %rcx, 16(%r8)
+  mov %rax, %rcx
+  jmp 1b
+3:
+  cmp %rsi, %rax
+  jge 4f
+  mov (%rdi,%rax,8), %r8
+  mov (%r8), %r10
+  mov 8(%r8), %r11
+  jmp 2b
+4:
+  mov %rdx, (%rdi,%rcx,8)
+  mov %rcx, 16(%rdx)
+  pop %r13
+  pop %r12
+  pop %rbp
+  pop %rbx
+  ret
 ```

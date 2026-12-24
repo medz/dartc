@@ -1,10 +1,10 @@
 part of '../dartc_runtime.dart';
 
-const runRanges = (library: 'dartc:runtime', name: 'runRanges');
-const _serial = (library: 'dartc:runtime', name: 'serialBatch');
-const _submit = (library: 'dartc:runtime', name: 'submit');
-const _stackClaim = (library: 'dartc:runtime', name: 'claimStack');
-const _drain = (library: 'dartc:runtime', name: 'drain');
+const runRanges = Declaration(library: 'dartc:runtime', name: 'runRanges');
+const _serial = Declaration(library: 'dartc:runtime', name: 'serialBatch');
+const _submit = Declaration(library: 'dartc:runtime', name: 'submit');
+const _stackClaim = Declaration(library: 'dartc:runtime', name: 'claimStack');
+const _drain = Declaration(library: 'dartc:runtime', name: 'drain');
 
 /// Whose services a program uses.
 enum Host() {
@@ -22,14 +22,14 @@ enum Host() {
   bool get hasOwnServices => this != darwin;
 }
 
-const _synchronization = {
+final _synchronization = {
   abortProcess: 0,
   _mutexLock: 1,
   _mutexUnlock: 1,
   _wait: 2,
 };
 
-const _teamImports = {
+final _teamImports = {
   ..._synchronization,
   _wake: 1,
   _signal: 1,
@@ -76,6 +76,15 @@ Map<Declaration, int> threadImports({
 /// scalar arguments. The caller lends it to a batch until completion.
 const _action = 0, _result = 8, _upper = 16, _pieces = 24, _args = 32;
 const _context = 0, _first = 8, _past = 16, _recordSize = 24;
+
+/// Where those that write a record or read a range find each word.
+const jobRecord = (
+  action: _action,
+  result: _result,
+  count: _upper,
+  arguments: _args,
+);
+const rangeRecord = (job: _context, first: _first, past: _past);
 
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
 /// pressure sampling nor clock queries. A caller whose exhausted stack ends only

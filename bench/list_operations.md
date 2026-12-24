@@ -1,7 +1,6 @@
 # List operations
 
-This is a complete program for the operations of
-[#252](https://github.com/medz/dartc/issues/252). It updates every element
+This is a complete program for the operations of a list. It updates every element
 of a list, appends to long and to short lists, and makes stores that fail.
 An argument from 1 to 4 selects one of these parts, so each can be timed
 by itself. Without one the program runs all four.
@@ -17,8 +16,7 @@ error that the caller catches. In the controls it returns zero.
 
 Run `dart run bench/compare.dart --references HEAD^ bench/list_operations.md`
 with the current `build/dartc`. See
-[native references](README.md#native-references) for the protocol and
-[#252](https://github.com/medz/dartc/issues/252) for results.
+[native references](README.md#native-references) for the protocol.
 
 ## Program and expected output
 

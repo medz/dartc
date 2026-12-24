@@ -5,7 +5,7 @@ import '../bytes.dart';
 
 const _magic = '!<arch>\n', _headerBytes = 60, _longestName = 15;
 
-/// An object file in a library, with the [symbols] that it defines.
+/// An object file in a library, with the `symbols` that it defines.
 typedef ArchiveMember = ({
   String name,
   Uint8List bytes,

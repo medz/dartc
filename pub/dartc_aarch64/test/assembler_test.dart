@@ -5,37 +5,6 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('another entry or an aliased result keeps SDIV', () {
-    final a = Arm64Assembler()
-      ..constant(14, 3)
-      ..bind(CodeLabel())
-      ..sdiv(7, 19, 14)
-      ..constant(14, 3)
-      ..sdiv(19, 19, 14);
-    final code = ByteData.sublistView(a.finish().text.bytes);
-    expect(code.getUint32(4, .little), 0x9ace0e67);
-    expect(code.getUint32(12, .little), 0x9ace0e73);
-  });
-
-  test('a shift stays visible at a label or when its result survives', () {
-    final a = Arm64Assembler()
-      ..constant(14, 40)
-      ..asrImmediate(1, 0, 63)
-      ..bind(CodeLabel())
-      ..and(1, 1, 14)
-      ..constant(14, 40)
-      ..asrImmediate(1, 0, 63)
-      ..and(0, 1, 14);
-    final code = ByteData.sublistView(a.finish().text.bytes);
-    expect(code.getUint32(4, .little), 0x937ffc01);
-    expect(code.getUint32(16, .little), 0x937ffc01);
-    expect(code.getUint32(20, .little), 0x8a0e0020);
-  });
-
-  _encodingTests();
-}
-
-void _encodingTests() {
   test('every canonical logical immediate round-trips', () {
     var count = 0;
     for (var size = 2; size <= 64; size *= 2) {
@@ -45,7 +14,8 @@ void _encodingTests() {
           mask |= ((1 << length) - 1) << i;
         }
         for (var r = 0; r < size; r++) {
-          final bits = Arm64Assembler.maskOf(mask)!;
+          final bits =
+              _wordOf((a) => a.andImmediate(0, 0, mask)) >> 10 & 0x1fff;
           expect(bits >> 12, size == 64 ? 1 : 0);
           expect(bits >> 6 & 63, r);
           expect(bits & 63, (64 - 2 * size) % 64 + length - 1);
@@ -56,23 +26,25 @@ void _encodingTests() {
     }
     expect(count, 5334);
     for (final invalid in [0, -1, 5, 0x1111111111111113, 0x8080808080808081]) {
-      expect(Arm64Assembler.maskOf(invalid), isNull);
+      expect(
+        () => _wordOf((a) => a.andImmediate(0, 0, invalid)),
+        throwsA(isA<TypeError>()),
+      );
     }
   });
 
-  test('signed, scaled and floating accesses use the selected registers', () {
+  test('accesses scale their offsets to the width', () {
     final a = Arm64Assembler()
-      ..loadWidth(.i8, 4, 5, 4095)
-      ..loadWidthAt(.u16, 5, 6, 7, isScaled: true)
-      ..loadWidth(.f32, 8, 9, 12)
-      ..store(11, 31, 32760, float: true)
-      ..storeWidth(.f32, 11, 31, 4, scratch: 22)
-      ..pair(12, 13, 31, -512, load: true, float: true)
+      ..loadWidth(.byte, 4, 5, 4095)
+      ..loadWidthAt(.half, 5, 6, 7)
+      ..storeWidth(.word32, 11, 31, 4)
+      ..store(11, 31, 32760)
+      ..loadPair(12, 13, 31, -512)
       ..vectorPair(2, 3, 1, 32, load: true)
       ..vectorPair(4, 5, 3, 0, load: false)
-      ..neon(.dup16b, 0, 1)
-      ..storeWidthAt(.u8, 1, 0, 2)
-      ..storeWidthAt(.u32, 1, 0, 2)
+      ..repeatByte(0, 1)
+      ..storeWidthAt(.byte, 1, 0, 2)
+      ..storeWidthAt(.word32, 1, 0, 2)
       ..addSigned(7, 4, 0x123456);
     final bytes = ByteData.sublistView(a.finish().text.bytes);
     expect(
@@ -81,14 +53,11 @@ void _encodingTests() {
           bytes.getUint32(i, .little),
       ],
       [
-        0x39bffca4,
-        0x786778c5,
-        0xbd400d28,
-        0x1e22c108,
-        0xfd3fffeb,
-        0x1e624176,
-        0xbd0007f6,
-        0x6d6037ec,
+        0x397ffca4,
+        0x786768c5,
+        0xb90007eb,
+        0xf93fffeb,
+        0xa96037ec,
         0xad410c22,
         0xad001464,
         0x4e010c20,
@@ -116,4 +85,10 @@ void _branchLimit() {
   }
   a.bind(end);
   expect(a.finish, throwsRangeError);
+}
+
+int _wordOf(void Function(Arm64Assembler a) emit) {
+  final a = Arm64Assembler();
+  emit(a);
+  return ByteData.sublistView(a.finish().text.bytes).getUint32(0, .little);
 }

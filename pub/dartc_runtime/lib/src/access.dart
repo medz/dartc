@@ -1,24 +1,17 @@
 part of '../dartc_runtime.dart';
 
-const hashAddress = (library: 'dartc:runtime', name: 'hashAddress');
-const deferredOffset = (library: 'dartc:runtime', name: 'deferred');
-const selfContained = (library: 'dartc:runtime', name: 'selfContained');
-const hasAttachment = (library: 'dartc:runtime', name: 'hasAttachment');
-const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
-const _unmap = (library: 'libc', name: 'munmap');
+const disposeHeap = Declaration(library: 'dartc:runtime', name: 'dispose');
+
+/// Unmaps the heap of an isolate, which may come from an earlier one and not be
+/// in use yet.
+const dropHeap = Declaration(library: 'dartc:runtime', name: 'dropHeap');
+const _unmap = Declaration(library: 'libc', name: 'munmap');
 
 /// A non-moving address gives stable identity without writing the header,
 /// including for constants in a read-only mapping.
 WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
   final product = add(MulI64(object, add(ConstI64(0x9e3779b97f4a7c15))));
   return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
-}
-
-LirFunction _identity() {
-  final f = WordBuilder(hashAddress);
-  final b = f.block(1);
-  b.end = Return(b.add(identityHash(b.parameters.single, b.add)));
-  return f.finish();
 }
 
 /// The code only separates what a reference is from what a number is.
@@ -104,182 +97,28 @@ LirFunction _contains(HeapPlan plan) {
   return f.finish();
 }
 
-/// Inspect an object's trace plan, including the variable tail. Isolate
-/// messages use the same offsets for enumerating and restoring edges.
-LirFunction _query(Declaration service, _Features features) {
-  final f = WordBuilder(service);
-  final entry = f.block(
-    service == numberOfPointers ||
-            service == pointerOffset ||
-            service == deferredOffset
-        ? 2
-        : 1,
-  );
-  final object = entry.parameters.first;
-  final layout = entry.plan(object);
-  final count = entry.add(LoadWord(layout, .word32, 4));
-  final extra = entry.details(layout, count);
+LirFunction _sizeOf(_Features features) {
+  final f = WordBuilder(sizeOfInstance), b = f.block(1);
+  final object = b.parameters.single, layout = b.plan(object);
+  final count = b.add(LoadWord(layout, .word32, 4));
   final stride = features.inline
-      ? entry.add(LoadWord(extra, .word32))
-      : entry.number(0);
-  late final observers = features.weak
-      ? entry.add(LoadWord(extra, .word32, 4))
-      : entry.number(0);
-  late final strong = entry.add(
-    SelectI64(
-      entry.add(EqualI64(stride, entry.number(8))),
-      entry.add(AddI64(count, entry.elements(object, stride))),
-      count,
-    ),
-  );
-  if (service == deferredOffset) {
-    if (features.weak) {
-      final index = entry.parameters.last;
-      final hit = f.block(), miss = f.block();
-      entry.end = Branch(
-        entry.add(SignedLessI64(index, observers)),
-        hit.edge(),
-        miss.edge(),
-      );
-      hit.end = Return(hit.word32(hit.offset(extra, 8), index));
-      miss.end = Return(miss.number(0));
-    } else {
-      entry.end = Return(entry.number(0));
-    }
-  } else if (service == sizeOfInstance) {
-    entry.end = Return(entry.extent(layout, object, stride));
-  } else if (service == hasAttachment) {
-    entry.end = Return(entry.add(EqualI64(observers, entry.number(3))));
-  } else if (service == selfContained) {
-    final fields = entry.add(AddI64(count, observers));
-    final total = entry.add(AddI64(fields, stride));
-    entry.end = Return(entry.add(EqualI64(total, entry.number(0))));
-  } else if (service == numberOfPointers) {
-    final all = entry.add(AddI64(strong, observers));
-    entry.end = Return(
-      entry.add(SelectI64(entry.parameters.last, all, strong)),
-    );
-  } else {
-    _pointerAt(f, entry, layout, count, extra, features.weak ? strong : null);
-  }
+      ? b.add(LoadWord(b.details(layout, count), .word32))
+      : b.number(0);
+  b.end = Return(b.extent(layout, object, stride));
   return f.finish();
 }
 
-/// Strong fields and inline references come first. Message decoding
-/// visits the deferred entries as well, after allocating every object.
-void _pointerAt(
-  WordBuilder f,
-  WordBlock entry,
-  ValueId layout,
-  ValueId count,
-  ValueId extra,
-  ValueId? strong,
-) {
-  final index = entry.parameters.last;
-  final field = f.block(), more = f.block();
-  entry.end = Branch(
-    entry.add(SignedLessI64(index, count)),
-    field.edge(),
-    more.edge(),
-  );
-  field.end = Return(field.word32(field.offset(layout, 8), index));
-  var tail = more;
-  if (strong != null) {
-    final weak = f.block();
-    tail = f.block();
-    more.end = Branch(
-      more.add(SignedLessI64(index, strong)),
-      tail.edge(),
-      weak.edge(),
-    );
-    final i = weak.add(SubI64(index, strong));
-    weak.end = Return(weak.word32(weak.offset(extra, 8), i));
-  }
-  tail.end = Return(
-    tail.offset(
-      tail.scaled(tail.add(SubI64(index, count)), 8),
-      heapFormat.payload,
-    ),
-  );
+LirFunction _tableOfLayouts() {
+  final f = WordBuilder(layoutTable), b = f.block();
+  b.end = Return(b.add(DataAddress(heapLayouts)));
+  return f.finish();
 }
 
-/// Copy only the scalar payload from a message. An encoded edge is not a
-/// root. Clear such words before allowing another allocation.
-LirFunction _clonePayload(_Features features) {
-  final f = WordBuilder(copyPayload);
-  final entry = f.block(2), copy = f.block(1), word = f.block();
-  final fields = f.block(), slots = f.block(1), clear = f.block();
-  final done = f.block();
-  final [from, bytes] = entry.parameters;
-  final tag = entry.add(LoadWord(from, heapFormat.tagWidth));
-  final object = entry.add(
-    CallDirect(
-      allocateInitialized,
-      [tag, bytes],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
-  final plan = entry.plan(from);
-  final count = entry.add(LoadWord(plan, .word32, 4));
-  final details = entry.details(plan, count);
-  final stride = features.inline
-      ? entry.add(LoadWord(details, .word32))
-      : entry.number(0);
-  final array = entry.add(EqualI64(stride, entry.number(8)));
-  final limit = entry.add(
-    SelectI64(array, entry.number(heapFormat.payload), bytes),
-  );
-  entry.end = Jump(copy.edge([entry.number(8)]));
-  final i = copy.parameters.single;
-  copy.end = Branch(
-    copy.add(SignedLessI64(i, limit)),
-    word.edge(),
-    fields.edge(),
-  );
-  final value = word.add(LoadWord(word.add(AddI64(from, i)), .word));
-  word.add(StoreWord(word.add(AddI64(object, i)), value, .word));
-  word.end = Jump(copy.edge([word.offset(i, 8)]));
-  final start = fields.offset(plan, 8);
-  fields.end = Jump(slots.edge([start]));
-  final slot = slots.parameters.single;
-  slots.end = Branch(
-    slots.add(SignedLessI64(slot, details)),
-    clear.edge(),
-    done.edge(),
-  );
-  final offset = clear.add(LoadWord(slot, .word32));
-  clear.add(
-    StoreWord(clear.add(AddI64(object, offset)), clear.number(0), .word),
-  );
-  clear.end = Jump(slots.edge([clear.offset(slot, 4)]));
-  if (features.weak) {
-    final test = f.block(1), weak = f.block(), finish = f.block();
-    final length = done.add(LoadWord(details, .word32, 4));
-    done.end = Jump(test.edge([done.number(0)]));
-    final n = test.parameters.single;
-    test.end = Branch(
-      test.add(SignedLessI64(n, length)),
-      weak.edge(),
-      finish.edge(),
-    );
-    final offset = weak.word32(weak.offset(details, 8), n);
-    weak.add(
-      StoreWord(weak.add(AddI64(object, offset)), weak.number(0), .word),
-    );
-    weak.end = Jump(test.edge([weak.offset(n, 1)]));
-    finish.end = Return(object);
-  } else {
-    done.end = Return(object);
-  }
-  return f.finish(signature: _returnsReference);
-}
-
-LirFunction _dispose(int bytes) {
-  final f = WordBuilder(disposeHeap);
+LirFunction _dispose(Declaration id, int bytes) {
+  final f = WordBuilder(id);
   final b = f.block(), release = f.block(), done = f.block();
   final heap = b.add(DataAddress(heapState));
-  final start = b.add(LoadWord(heap, .word, _start));
+  final start = b.read(heap, id == dropHeap ? _held : _start);
   b.end = Branch(start, release.edge(), done.edge());
   release.add(CallDirect(_unmap, [start, release.number(bytes)]));
   release.end = Jump(done.edge());

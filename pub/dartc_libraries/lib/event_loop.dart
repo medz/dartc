@@ -19,6 +19,9 @@ abstract class Task() {
 Task? _first;
 Task? _last;
 
+/// Whether a task waits.
+bool get hasTasks => _first != null;
+
 /// Runs [task] after the tasks that wait already.
 void schedule(Task task) {
   final last = _last;
@@ -46,76 +49,102 @@ void runTasks() {
 }
 
 /// Something to do at a time of [monotonicNanoseconds].
+///
+/// Those that are set form a tree in which none goes off before the one above
+/// it: a pairing heap. To set one takes one comparison, and to cancel one with
+/// none below it takes none. The next one costs the logarithm of their number
+/// over a run of many.
 abstract class Alarm() {
+  // The three links come first, where a message between isolates drops them.
+
+  /// The first alarm below this one.
+  Alarm? _below;
+
+  /// The next alarm below the same one.
+  Alarm? _next;
+
+  /// The alarm whose [_next] or [_below] this is.
+  Alarm? _previous;
+
   var _due = 0;
 
   /// Tells apart alarms for the same time, which go off in the order of their
   /// setting.
   var _order = 0;
 
-  /// The place in [_alarms], or -1.
-  var _index = -1;
-
-  bool get isSet => _index >= 0;
+  bool get isSet => _previous != null || identical(this, _nextAlarm);
 
   void ring();
 
   void set(int due) {
     _due = due;
     _order = _set++;
-    _index = _alarms.length;
-    _alarms.add(this);
-    _rise(this);
+    final next = _nextAlarm;
+    _nextAlarm = next == null ? this : _join(next, this);
   }
 
   void cancel() {
-    final index = _index;
-    if (index < 0) return;
-    _index = -1;
-    final last = _alarms.removeLast();
-    if (identical(last, this)) return;
-    last._index = index;
-    _alarms[index] = last;
-    _rise(last);
-    _sink(last);
+    if (!isSet) return;
+    final below = _joinAll(_below);
+    _below = null;
+    final previous = _previous;
+    if (previous == null) {
+      _nextAlarm = below;
+      return;
+    }
+    final next = _next;
+    identical(previous._below, this)
+        ? previous._below = next
+        : previous._next = next;
+    next?._previous = previous;
+    _next = _previous = null;
+    if (below != null) _nextAlarm!._putBelow(below);
   }
 
   bool _isBefore(Alarm other) =>
       _due < other._due || _due == other._due && _order < other._order;
+
+  /// Puts [alarm] below this one, which it gives.
+  Alarm _putBelow(Alarm alarm) {
+    final next = _below;
+    next?._previous = alarm;
+    _below = alarm
+      .._next = next
+      .._previous = this;
+    return this;
+  }
 }
 
 var _set = 0;
 
-/// A heap with the next alarm first.
-final _alarms = <Alarm>[];
+/// The alarm that goes off first, with all others below it.
+Alarm? _nextAlarm;
 
-void _rise(Alarm alarm) {
-  var index = alarm._index;
-  while (index > 0) {
-    final parent = _alarms[(index - 1) >> 1];
-    if (!alarm._isBefore(parent)) break;
-    final above = parent._index;
-    _alarms[index] = parent.._index = index;
-    index = above;
-  }
-  _alarms[index] = alarm.._index = index;
-}
+/// Puts the later of two alarms below the other, which it gives.
+Alarm _join(Alarm a, Alarm b) =>
+    b._isBefore(a) ? b._putBelow(a) : a._putBelow(b);
 
-void _sink(Alarm alarm) {
-  var index = alarm._index;
-  while (true) {
-    var below = 2 * index + 1;
-    if (below >= _alarms.length) break;
-    if (below + 1 < _alarms.length &&
-        _alarms[below + 1]._isBefore(_alarms[below])) {
-      below++;
-    }
-    final child = _alarms[below];
-    if (!child._isBefore(alarm)) break;
-    _alarms[index] = child.._index = index;
-    index = below;
+/// Joins [first] and those next to it: by twos, and then the last pair with
+/// each before it. That halves the alarms next to each other for later calls.
+Alarm? _joinAll(Alarm? first) {
+  Alarm? pairs;
+  for (var alarm = first; alarm != null;) {
+    final other = alarm._next;
+    final rest = other?._next;
+    final pair = other == null ? alarm : _join(alarm, other);
+    pairs = pair.._next = pairs;
+    alarm = rest;
   }
-  _alarms[index] = alarm.._index = index;
+  if (pairs == null) return null;
+  var joined = pairs;
+  for (var pair = pairs._next; pair != null;) {
+    final rest = pair._next;
+    joined = _join(joined, pair);
+    pair = rest;
+  }
+  return joined
+    .._next = null
+    .._previous = null;
 }
 
 /// Waits for descriptors, processes, signals or other isolates.
@@ -169,7 +198,7 @@ int runEventLoop() {
     _ring();
     _noticeCollections();
     final source = eventSource;
-    final wait = switch (_alarms.firstOrNull) {
+    final wait = switch (_nextAlarm) {
       final alarm? => max(0, alarm._due - monotonicNanoseconds()),
       null when source != null && source.isActive => -1,
       null => null,
@@ -189,9 +218,11 @@ int runEventLoop() {
 void _ring() {
   final now = monotonicNanoseconds();
   final set = _set;
-  while (_alarms.isNotEmpty) {
-    final alarm = _alarms.first;
-    if (alarm._due > now || alarm._order >= set) return;
+  for (
+    var alarm = _nextAlarm;
+    alarm != null && alarm._due <= now && alarm._order < set;
+    alarm = _nextAlarm
+  ) {
     alarm
       ..cancel()
       ..ring();

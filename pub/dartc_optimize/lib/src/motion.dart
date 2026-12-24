@@ -254,6 +254,7 @@ final class _Motion(final _Entered _loops) {
       DoubleSqrt() ||
       DoubleProduct() ||
       IntToDouble() => !calls || replaces(),
+      JoinedHalves() || LanesArithmetic() || LanesOp() || PayloadOf() => !calls,
       IntQuotient(:final right) || IntModulo(:final right) =>
         // A divisor is only known to be positive behind its check.
         _loops.graph.ops[right] is IntLiteral,

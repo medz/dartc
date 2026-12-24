@@ -1,4 +1,5 @@
 name: dartc_isa
+description: What backends share, such as the allocation of registers.
 publish_to: none
 resolution: workspace
 
@@ -12,4 +13,4 @@ dependencies:
     path: ../dartc_object
 
 dev_dependencies:
-  test: 1.33.0
+  test: ^1.33.0

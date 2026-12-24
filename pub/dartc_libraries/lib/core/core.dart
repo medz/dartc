@@ -9,6 +9,7 @@ import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:math' show Random, min;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/decimal.dart';
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/iterables/iterables.dart';
 import 'package:dartc_libraries/primitives.dart';
@@ -16,6 +17,7 @@ import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
 import 'package:dartc_libraries/printing.dart';
 import 'package:dartc_libraries/system/calendar.dart';
 import 'package:dartc_libraries/system/system.dart';
+import 'package:dartc_libraries/utf8.dart';
 
 export 'dart:async'
     show

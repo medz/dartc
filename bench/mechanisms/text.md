@@ -14,6 +14,41 @@ buffer. A number may be negative. Its digits come from the last to the first
 by a multiplication for each, which remains in the C. Clang copies that code
 for each of the three numbers. The assembly calls it.
 
+## Native measurements
+
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1000 5000` | 184 M | 170 M | 1.08 | 51.1 ms | 87.6 ms | 0.58 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.5 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 17,488 / 1,036 | 18,848 / 1,512 | 20,096 / 1,445 |
+| File | 49,641 / 33,952 | 30,864 / 71,008 | 31,512 / 16,392 |
+
+The controls for Linux call `memcpy` for each short part, which dartc copies in
+place.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1000 5000` | 170 M | 160 M | 0.94 | 87.6 ms | 87.1 ms | 0.99 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 1,036 / 796 | 1,512 / 1,128 | 1,445 / 1,033 |
+| File | 33,952 / 33,952 | 71,008 / 71,176 | 16,392 / 16,304 |
+
 ## Program and expected output
 
 ```dart program.dart

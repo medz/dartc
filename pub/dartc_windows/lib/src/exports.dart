@@ -1,7 +1,7 @@
 part of '../dartc_windows.dart';
 
-/// The table in which programs find the functions of [library], called
-/// [exports], by their names.
+/// The table in which programs find the functions of [library], by their
+/// names.
 final class _Exports(final String? library, Iterable<String> exports) {
   static const _headerBytes = 40;
   final List<String> names = exports.toList()..sort();

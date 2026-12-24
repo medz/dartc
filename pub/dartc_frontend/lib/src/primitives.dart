@@ -123,7 +123,12 @@ extension on _Builder {
       return .of(_Memory(type), _define(text));
     }
     final owner = _define(
-      NewByteList(sources._byteList, length, storage: .unlessEscaping),
+      NewByteList(
+        sources._byteList,
+        length,
+        storage: .unlessEscaping,
+        cleared: constructor != 'unset',
+      ),
     );
     return _Typed(_Memory(type), [_define(PayloadOf(owner)), length, owner]);
   }
@@ -150,6 +155,10 @@ extension on _Builder {
         _copyUnits(span, word(0), args[1].word, word(2), word(3));
       case 'fill':
         _fill(span, word(0), word(1), word(2));
+      case 'getLanes':
+        return _halvesOf(_readSpan(span, word(0), laneBytes));
+      case 'setLanes':
+        _writeSpan(span, word(0), _lanesOf(args[1]), laneBytes);
       default:
         throw const _OutsideSlice();
     }
@@ -228,6 +237,16 @@ extension on _Builder {
     switch (name) {
       case 'finish':
         return .of(_Value.string, _define(FinishText(self.word)));
+      case 'grow':
+        final grown = GrowArray(
+          self.word,
+          _define(IntMultiply(word(0), _literal(size))),
+          _define(IntMultiply(word(1), _literal(size))),
+          _as(args[2], _Value.boolean).word,
+          classTag: wide ? _tags.wide : _tags.narrow,
+          bytes: 1,
+        );
+        return .of(self.kind, _define(grown));
       case 'setWord':
         _writeSpan(span, word(0), word(1), 8);
       case 'copy':
@@ -300,6 +319,10 @@ extension on _Builder {
     );
   }
 
+  /// An object that its reader knows to have the class type [type].
+  _Typed _knownAs(DartType type, _Typed object) =>
+      _Typed.of(_declared(type)!, object.word).typed(type);
+
   /// A function of `primitives.dart`, or a member of a number that the
   /// machine computes.
   _Typed _primitive(String name, List<_Typed> args) {
@@ -318,6 +341,9 @@ extension on _Builder {
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
       'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
+      'swapped16' => _integer(_define(SwapBytes(2, word()))),
+      'swapped32' => _integer(_define(SwapBytes(4, word()))),
+      'swapped64' => _integer(_define(SwapBytes(8, word()))),
       'leadingZeros' => _integer(_define(BitCount(.leadingZeros, word()))),
       'trailingZeros' => _integer(_define(BitCount(.trailingZeros, word()))),
       'oneBits' => _integer(_define(BitCount(.ones, word()))),
@@ -374,6 +400,11 @@ extension on _Builder {
     return _integer(bytes.lanes.first);
   }
 
+  /// The address of [part], or zero in a program that is one whole.
+  _Typed _ofFeatures(Declaration part) => _integer(
+    sources.features == null ? _literal(0) : _define(FunctionReference(part)),
+  );
+
   _Typed _systemPrimitive(String name, List<_Typed> args) {
     ValueId word([int i = 0]) => _as(args[i], _Value.integer).word;
     _Typed service(Declaration id, List<ValueId> words) =>
@@ -409,11 +440,16 @@ extension on _Builder {
         _define(_not(_isZero(_define(StaticCall(runningFinalizer, const []))))),
       ),
       'returnFromC' => _command(StaticCall(returnFromC, const [])),
+      'loadShared' => _integer(_define(ReadShared(word()))),
       'compareExchange' => service(compareExchange, [
         for (var i = 0; i < 3; i++) word(i),
       ]),
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
+      'featureSpace' => _ofFeatures(featureSpace),
+      'featureTable' => _ofFeatures(featureTable),
+      'featureLock' => _ofFeatures(featureLock),
+      'programId' => _ofFeatures(programId),
       'collections' => service(countCollections, []),
       'addRelease' => _command(
         StaticCall(registerResource, [
@@ -427,6 +463,9 @@ extension on _Builder {
         service(enterKernel, [
           for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
         ]),
+      'startSteps'
+          when !sources.machine.isDarwin && !sources.machine.isWindows =>
+        service(startSteps, [word()]),
       'openLibrary' => service(openLibrary, [
         word(),
         _literal(sources.foreign!.localBinding),
@@ -460,7 +499,7 @@ extension on _Builder {
       'doubleFromBits' => .of(_Value.floating, word()),
       'singleBits' => _integer(_define(DoubleToSingle(number()))),
       'singleFromBits' => floating(SingleToDouble(word())),
-      _ => throw const _OutsideSlice(),
+      _ => _lanesPrimitive(name, args),
     };
   }
 

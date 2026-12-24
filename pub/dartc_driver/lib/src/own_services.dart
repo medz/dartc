@@ -2,7 +2,11 @@ part of '../dartc_driver.dart';
 
 /// Follow calls from the actual object. A C export needing only a mutex
 /// has no worker pool, stack or condition-variable code.
-NativeObject _closedObject(NativeObject object, Target target) {
+NativeObject _closedObject(
+  NativeObject object,
+  Target target, {
+  required bool isCommand,
+}) {
   if (!hostOf(target).hasOwnServices) return object;
   final imports = object.externals.toSet();
   bool defines(Declaration id) =>
@@ -12,28 +16,20 @@ NativeObject _closedObject(NativeObject object, Target target) {
     imports,
     workers: defines(threadMain),
     resources: defines(closeResourcesAtExit),
+    isCommand: isCommand,
   );
+  final defined = transferStorage(object.text.relocations);
   return object.including(
     functions,
     imports: imports,
-    zeroFill: {
-      if (transferStorage(object.text.relocations).isEmpty)
-        for (final f in functions) ...transferStorage(f.relocations),
-    },
+    zeroFill: {for (final f in functions) ...transferStorage(f.relocations)}
+      ..removeWhere((name, _) => defined.containsKey(name)),
   );
 }
-
-String _localService(String name) => 'linux.local.$name';
 
 const _serviceLibraries = {'libc', 'linux', 'system', windowsLibrary};
 
 bool _isService(Declaration id) => _serviceLibraries.contains(id.library);
-
-String _privateService(Declaration id, Set<String> local) {
-  final name = _serviceSymbol(id);
-  local.add(name);
-  return _localService(name);
-}
 
 typedef _OwnServices = ({
   Map<Declaration, LirFunction Function()> bodies,
@@ -41,7 +37,9 @@ typedef _OwnServices = ({
 });
 
 _OwnServices _servicesOf(
-  Target target, {
+  Target target,
+  String Function(Declaration) symbol, {
+  required bool isCommand,
   required bool foreign,
   required bool workers,
   required bool resources,
@@ -52,6 +50,8 @@ _OwnServices _servicesOf(
       )
     : (
         bodies: linuxServices(
+          symbol: symbol,
+          clock: isCommand ? clockNameFor(target) : null,
           foreign: foreign,
           workers: workers,
           resources: resources,
@@ -59,18 +59,26 @@ _OwnServices _servicesOf(
         calls: linuxServiceCalls,
       );
 
-/// Give services local names in a program of the compiler in src/. Its
-/// code keeps its own ABI, including any references to host pthread objects,
-/// the process allocator, or the C library's errno.
+/// The services among [imports], which then holds only what no service gives.
 List<Fragment> _ownFunctions(
   Target target,
   Set<String> imports, {
-  bool isolated = false,
   bool workers = false,
   bool resources = false,
+  bool isCommand = false,
 }) {
+  final pending = imports.toList();
+  String symbol(Declaration id) {
+    final name = _serviceSymbol(id);
+    if (!_isService(id)) return name;
+    if (imports.add(name)) pending.add(name);
+    return name;
+  }
+
   final (:bodies, :calls) = _servicesOf(
     target,
+    symbol,
+    isCommand: isCommand,
     foreign: imports.contains(openLibrary.name),
     workers: workers,
     resources: resources,
@@ -78,26 +86,13 @@ List<Fragment> _ownFunctions(
   final services = {
     for (final entry in bodies.entries) _serviceSymbol(entry.key): entry.value,
   };
-  final pending = imports.toList();
   final functions = <Fragment>[];
-  String label(String name) => isolated ? _localService(name) : name;
-  String symbol(Declaration id) {
-    final name = _serviceSymbol(id);
-    if (!_isService(id)) return name;
-    if (imports.add(name)) pending.add(name);
-    return label(name);
-  }
-
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     final build = services[name];
     if (build == null) {
-      final leaf = serviceLeafFor(target, name, label(name));
-      if (leaf != null) {
-        functions.add(leaf);
-      } else if (isolated) {
-        throw StateError('Unbound Linux service $name');
-      }
+      final leaf = serviceLeafFor(target, name, name);
+      if (leaf != null) functions.add(leaf);
       continue;
     }
     final body = build();
@@ -105,7 +100,7 @@ List<Fragment> _ownFunctions(
       verifyLir(body, calls);
       return true;
     }());
-    functions.add(emitNativeFunction(target, body, label(name), symbol));
+    functions.add(emitNativeFunction(target, body, name, symbol));
   }
   return functions;
 }

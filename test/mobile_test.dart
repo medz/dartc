@@ -10,27 +10,36 @@ import 'support/compile.dart';
 /// Apps call the libraries that dartc makes for mobile systems. The tools of
 /// the system link them on every host that has the tools. The app also runs with
 /// the command in `DARTC_IOS_SIMULATOR`, such as `xcrun simctl spawn booted`,
-/// and on the ARM64 device or emulator whose serial number `DARTC_ANDROID` has.
+/// and on the device or emulator whose serial number `DARTC_ANDROID` has.
 void main() {
   late final Directory work;
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-mobile-'));
   tearDownAll(() => work.deleteSync(recursive: true));
 
-  Future<String> tool(String name, List<String> arguments) async {
-    final run = await Process.run(name, arguments);
+  Future<String> tool(
+    String name,
+    List<String> arguments, [
+    Map<String, String>? environment,
+  ]) async {
+    final run = await Process.run(name, arguments, environment: environment);
     expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     return run.stdout as String;
   }
 
-  Future<String> library(Target to, LibraryKind kind, String extension) async {
-    final path = '${work.path}/${to.label}.$extension';
+  Future<String> library(
+    Target to,
+    LibraryKind kind,
+    String extension, {
+    String? name,
+  }) async {
+    final path = '${work.path}/${name ?? to.label}.$extension';
     final label = to.label.replaceAll('_', '-');
     final built = await command([
       'test/mobile/app.dart',
       ...['--kind', kind.name, '--target', label, '--parallel'],
-      ...['--header', '${work.path}/app.h', '--report-backend', '-o', path],
+      ...['--header', '${work.path}/app.h', '-o', path],
     ]);
-    expect(built, (code: 0, output: 'backend=ssa target=$label\n', errors: ''));
+    expect(built, (code: 0, output: '', errors: ''));
     return path;
   }
 
@@ -57,8 +66,22 @@ void main() {
           ]);
           final run = Platform.environment['DARTC_IOS_SIMULATOR'];
           if (to != .iosSimulatorArm64 || run == null) return;
+          // The work of the host must not decide whether a thread starts.
+          final observer = '${work.path}/observe.dylib';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
+            ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
+          ]);
+          final [name, ...arguments] = run.split(' ');
           expect(
-            await tool(run.split(' ').first, [...run.split(' ').skip(1), app]),
+            await tool(
+              name,
+              [...arguments, app],
+              {
+                'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
+                'SIMCTL_CHILD_TEST_CPUS': '2',
+              },
+            ),
             _output('ios ios_arm64 8 true false'),
           );
         });
@@ -67,14 +90,25 @@ void main() {
   }, testOn: 'mac-os');
 
   final ndk = Platform.environment['ANDROID_NDK_ROOT'];
+  final sdk = Platform.environment['ANDROID_HOME'];
+  final device = Platform.environment['DARTC_ANDROID'];
   group('Android', () {
+    Future<String> adb(List<String> arguments) =>
+        tool('adb', ['-s', device!, ...arguments]);
+    late final processorOfDevice = adb([
+      'shell',
+      'getprop',
+      'ro.product.cpu.abi',
+    ]);
+    Future<bool> runs(String abi) async =>
+        device != null && (await processorOfDevice).trim() == abi;
     late final tools = Directory('$ndk/toolchains/llvm/prebuilt')
         .listSync()
         .single
         .path;
-    for (final (to, processor) in [
-      (Target.androidArm64, 'aarch64'),
-      (Target.androidX64, 'x86_64'),
+    for (final (to, processor, abi) in [
+      (Target.androidArm64, 'aarch64', 'arm64-v8a'),
+      (Target.androidX64, 'x86_64', 'x86_64'),
     ]) {
       final compiler = '$processor-linux-android30-clang';
       for (final (kind, extension) in [
@@ -100,15 +134,12 @@ void main() {
               {'libc.so', 'libdl.so'},
             );
           }
-          final device = Platform.environment['DARTC_ANDROID'];
-          if (to != .androidArm64 || device == null) return;
+          if (!await runs(abi)) return;
           final watcher = '${work.path}/watcher';
           await tool('$tools/bin/$compiler', [
             ...['test/parallel/linux.c', '-o', watcher],
           ]);
           const place = '/data/local/tmp';
-          Future<String> adb(List<String> arguments) =>
-              tool('adb', ['-s', device, ...arguments]);
           await adb(['push', watcher, app, code, place]);
           String name(String path) => path.split('/').last;
           final told = await adb([
@@ -120,10 +151,72 @@ void main() {
           expect(joined.allMatches(told), hasLength(1));
           expect(
             told.replaceAll(joined, ''),
-            _output('android android_arm64 8 false true', counted: 0),
+            _output('android ${to.label} 8 false true', counted: 0),
           );
         });
       }
+
+      test('Java calls the library that an app holds for $abi', () async {
+        const sources = 'test/mobile/android';
+        final parts = '${work.path}/$abi';
+        final libraries = '$parts/lib/$abi';
+        final code = await library(
+          to,
+          .shared,
+          'so',
+          name: '$abi/lib/$abi/libapp',
+        );
+        await tool('$tools/bin/$compiler', [
+          ...['-Wall', '-Werror', '-shared', '-fPIC', '-iquote', work.path],
+          '-Wl,-z,max-page-size=16384',
+          ...['$sources/bridge.c', code],
+          ...['-o', '$libraries/libbridge.so'],
+        ]);
+        String newest(String place) => (Directory(
+          '$sdk/$place',
+        ).listSync().map((e) => e.path).toList()..sort()).last;
+        final built = newest('build-tools');
+        final android = '${newest('platforms')}/android.jar';
+        await tool('javac', [
+          ...['--release', '11', '-cp', android, '-d', parts],
+          '$sources/Main.java',
+        ]);
+        await tool('$built/d8', [
+          ...['--lib', android, '--min-api', '30', '--output', parts],
+          '$parts/dev/dartc/app/Main.class',
+        ]);
+        await tool('$built/aapt2', [
+          ...['link', '-I', android, '-o', '$parts/raw.apk'],
+          ...['--manifest', '$sources/AndroidManifest.xml'],
+        ]);
+        final package = await Process.run('zip', [
+          ...['-q', '-0', '-r', 'raw.apk', 'classes.dex', 'lib'],
+        ], workingDirectory: parts);
+        expect(package.exitCode, 0, reason: '${package.stderr}');
+        final app = '$parts/app.apk';
+        // The libraries are read in place, so each starts at a page.
+        await tool('$built/zipalign', [
+          ...['-P', '16', '4', '$parts/raw.apk', app],
+        ]);
+        const secret = 'android';
+        await tool('keytool', [
+          ...['-genkeypair', '-keystore', '$parts/key', '-storepass', secret],
+          ...['-alias', 'app', '-dname', 'CN=app', '-keyalg', 'EC'],
+        ]);
+        await tool('$built/apksigner', [
+          ...['sign', '--ks', '$parts/key', '--ks-pass', 'pass:$secret', app],
+        ]);
+        if (!await runs(abi)) return;
+        await adb(['install', '-r', app]);
+        expect(
+          await adb([
+            ...['shell', 'am', 'instrument', '-w', '-r'],
+            'dev.dartc.app/.Main',
+          ]),
+          contains('told=android ${to.label} 8 false true false false 903\n'),
+        );
+        await adb(['uninstall', 'dev.dartc.app']);
+      }, skip: sdk == null ? 'ANDROID_HOME is not set' : false);
     }
   }, skip: ndk == null ? 'ANDROID_NDK_ROOT is not set' : false);
 
@@ -146,4 +239,4 @@ void main() {
 /// The calls that depend on each other start no thread, and the others do. The
 /// app has [counted] whether it saw one.
 String _output(String system, {int counted = 1}) =>
-    '$system false false\n903\n1000\n3 0 13 $counted\n';
+    '$system false false\n903\n1000\n1 1\n3 0 13 $counted\n';

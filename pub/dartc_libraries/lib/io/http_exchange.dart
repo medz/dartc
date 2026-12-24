@@ -135,7 +135,7 @@ final class _HttpResponse(final _HttpRequest _request)
 
   @override
   _Framing _frame({required bool isEmpty}) {
-    if (_fields.date == null) _fields.date = DateTime.now();
+    _fields.date ??= DateTime.now();
     if (_request._session case final session? when session._isNew) {
       cookies.add(Cookie(_Sessions._cookie, session.id)..path = '/');
     }

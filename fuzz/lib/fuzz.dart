@@ -4,8 +4,9 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure, hostTarget;
-import 'package:dartc_compiler/driver.dart';
+import 'package:dartc/compiler_api.dart';
+import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 
 export 'generate.dart';
 
@@ -26,10 +27,18 @@ final class Invalid(final String errors) extends Verdict;
 
 /// Judges programs in [work], with the official `dart` that runs this.
 final class Judge(final Directory work) {
-  /// The host, which runs what dartc builds; `pub/` refuses hosts it does
-  /// not build for yet.
+  /// The host, which runs what dartc builds.
   static final _target = hostTarget!;
-  final _sdk = packagedSdk(_target);
+  final _libraries = StandardLibraries.read(
+    Directory.current.uri.resolve('../'),
+  );
+  late final _sources = Sources(
+    work.resolveSymbolicLinksSync(),
+    _libraries,
+    packages: Directory.current.uri
+        .resolve('../.dart_tool/package_config.json')
+        .toFilePath(),
+  );
   var _count = 0;
 
   Future<Verdict> judge(String source) async {
@@ -55,9 +64,9 @@ final class Judge(final Directory work) {
     try {
       final built = await buildExecutable(
         path,
-        await _sdk,
+        _libraries,
         CompileOptions(target: _target, collectsAlways: collectsAlways),
-        onlySsa: true,
+        program: await _sources.load(File(path).resolveSymbolicLinksSync()),
       );
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {
@@ -66,7 +75,7 @@ final class Judge(final Directory work) {
       );
       final first = failure.problems.first.message;
       return unsupported
-          ? Refused(first.substring(0, first.indexOf(' (')))
+          ? Refused(first)
           : Disagreed('dartc reported:\n$failure');
     } on Object catch (error, stack) {
       return Disagreed('dartc crashed: $error\n$stack');
@@ -95,18 +104,20 @@ final class Judge(final Directory work) {
     return ProcessResult(process.pid, code, await output, await errors);
   }
 
-  /// [source] without each line that the disagreement remains without.
+  /// [source] without the lines that the disagreement remains without, at
+  /// first many at a time.
   Future<String> reduce(String source) async {
     var lines = source.split('\n');
-    for (var changed = true; changed;) {
-      changed = false;
-      for (var i = lines.length - 1; i >= 0; i--) {
-        final candidate = [...lines]..removeAt(i);
+    for (var size = lines.length ~/ 2; size > 0;) {
+      var changed = false;
+      for (var i = lines.length - size; i >= 0; i -= size) {
+        final candidate = [...lines]..removeRange(i, i + size);
         if (await judge(candidate.join('\n')) is Disagreed) {
           lines = candidate;
           changed = true;
         }
       }
+      if (size > 1 || !changed) size ~/= 2;
     }
     return lines.join('\n');
   }

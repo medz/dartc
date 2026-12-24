@@ -19,6 +19,14 @@
    its memory back with the copy. */
 typedef struct Heap { char *next, *limit; } Heap;
 
+/* A hot function of a kernel. With an assembly control it is the one that the
+   assembly replaces, and the two share the rest of the C. */
+#ifdef ASSEMBLY
+#define HOT __attribute__((weak, visibility("hidden")))
+#else
+#define HOT static __attribute__((noinline))
+#endif
+
 /* What a failed check calls: no memory left, or an index out of range. */
 _Noreturn void exhausted(void);
 _Noreturn void outside(void);

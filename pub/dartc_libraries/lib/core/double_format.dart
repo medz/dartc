@@ -24,7 +24,7 @@ String _doubleExponentialText(double value, int? fractionDigits) {
     return _pointAndExponent(value, digits, exponent);
   }
   if (value == 0) return value.isNegative ? '-0e+0' : '0e+0';
-  final (digits, exponent) = _shortestDigits(doubleBits(value));
+  final (digits, exponent) = _shortestDigits(value.abs());
   final length = _decimalLength(-digits);
   return _exponentialText(value < 0, digits, length, exponent + length - 1);
 }

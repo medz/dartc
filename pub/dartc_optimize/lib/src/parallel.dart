@@ -33,8 +33,9 @@ final class ParallelCalls({
       }
     }
     for (final id in bodies.keys) {
-      if (!work.containsKey(id))
+      if (!work.containsKey(id)) {
         scheduled[id] = _schedule(bodies[id]!, ready, scheduled);
+      }
     }
     return scheduled;
   }

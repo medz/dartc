@@ -1,0 +1,465 @@
+part of '../allocation.dart';
+
+extension LeafLayout on RegisterAllocation {
+  /// Whether a branch that falls through to neither block should jump on [no].
+  /// The path that rarely runs then takes the second jump.
+  bool prefersOther(Edge yes, Edge no, BlockId? next) =>
+      no.block != next &&
+      _coldBlocks.contains(yes.block) &&
+      !_coldBlocks.contains(no.block);
+
+  /// Let a reference walk fall through to its test. A jump back to the
+  /// test followed by a taken branch otherwise costs two transfers per link.
+  /// Keep the entry in place, and [last] behind all others.
+  List<BasicBlock<WordOp>> layout({BlockId? last}) {
+    final blocks = _withoutWaypoints();
+    final walks = <BlockId, BasicBlock<WordOp>>{};
+    final defaults = <BlockId>{};
+    if (references.isNotEmpty) {
+      // Let a non-null reference continue to its field read. A constant
+      // default has no other work to do before its jump to the join.
+      for (var i = 0; i + 2 < blocks.length; i++) {
+        final next = blocks[i + 1], other = blocks[i + 2];
+        if ((blocks[i].end, next.end, other.end)
+            case (
+              Branch(:final condition, :final yes, :final no),
+              Jump(edge: final a),
+              Jump(edge: final b),
+            )
+            when yes.block == next.id &&
+                no.block == other.id &&
+                a.block == b.block &&
+                a.block != other.id &&
+                !other.cold &&
+                next.definitions.every((d) => d.$2 is ConstI64)) {
+          if (comparisons[condition] case EqualI64(:final left, :final right)
+              when references.contains(left) && constants[right] == 0) {
+            defaults.add(next.id);
+          }
+        }
+      }
+      for (final b in blocks.skip(1)) {
+        if (b.end case Jump(:final edge) || Branch(yes: final edge)
+            when edge.block != b.id &&
+                !b.cold &&
+                b.id != last &&
+                b.definitions.any((d) => d.$2 is LoadReference)) {
+          walks[edge.block] = b;
+        }
+      }
+    }
+    final before = <BlockId, BasicBlock<WordOp>>{};
+    final moved = <BasicBlock<WordOp>>{};
+    for (final header in blocks.skip(1)) {
+      final step = walks[header.id];
+      if (step != null &&
+          !before.containsKey(step.id) &&
+          !moved.contains(header) &&
+          !header.cold &&
+          header.id != last &&
+          header.end is Branch &&
+          header.end.edges.any((e) => e.block == step.id)) {
+        before[header.id] = step;
+        moved.add(step);
+      }
+    }
+    bool after(BasicBlock<WordOp> b) =>
+        b.id != blocks.first.id && (b.cold || defaults.contains(b.id));
+    final ordered = _loopOrder(
+      _stepsFirst([
+        for (final b in blocks)
+          if (!after(b) && b.id != last && !moved.contains(b)) ...[
+            ?before[b.id],
+            b,
+          ],
+        for (final b in blocks)
+          if (after(b) && b.id != last) b,
+        if (last != null) blocks.firstWhere((b) => b.id == last),
+      ]),
+    );
+    return _movesOnce(
+      _testsLast(_fallThrough(ordered, fixed: last), fixed: last),
+    );
+  }
+
+  /// The blocks that do more than jump on. What leads to another goes straight
+  /// to where that leads. A rare one keeps its moves out of the way if the
+  /// branch before it otherwise goes to the same block, and one whose
+  /// parameters are read further on stays to receive them.
+  List<BasicBlock<WordOp>> _withoutWaypoints() {
+    final onward = <BlockId, Edge>{};
+    Edge follow(Edge edge) {
+      final next = onward[edge.block];
+      if (next == null) return edge;
+      final parameters = blockParameters[edge.block]!;
+      final values = Map.fromIterables(parameters, edge.arguments);
+      return follow(
+        Edge(next.block, next.arguments.map((v) => values[v] ?? v)),
+      );
+    }
+
+    final handlers = <BlockId>{};
+    final arms = <BlockId, Set<BlockId>>{};
+    for (final BasicBlock(:end) in function.blocks) {
+      if (end is Catch) handlers.addAll(end.edges.map((e) => e.block));
+      if (end case Branch(:final yes, :final no)) {
+        (arms[yes.block] ??= {}).add(no.block);
+        (arms[no.block] ??= {}).add(yes.block);
+      }
+    }
+    for (final b in function.blocks.skip(1)) {
+      if (b.end case Jump(:final edge)
+          when !handlers.contains(b.id) &&
+              !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
+              follow(edge).block != b.id &&
+              !b.definitions.any((d) => needed(d.$1, d.$2)) &&
+              !_moves(edge) &&
+              b.parameters.every(
+                (p) => uses(p) == edge.arguments.where((v) => v == p).length,
+              )) {
+        onward[b.id] = edge;
+      }
+    }
+    if (onward.isEmpty) return function.blocks;
+    return [
+      for (final b in function.blocks)
+        if (!onward.containsKey(b.id)) b.changed(end: b.end.mapEdges(follow)),
+    ];
+  }
+
+  /// The moves of conditional back edges as blocks of their own. Each stands
+  /// before the header of its loop and falls into it, so that a trip takes
+  /// one branch.
+  List<BasicBlock<WordOp>> _stepsFirst(List<BasicBlock<WordOp>> blocks) {
+    final steps = <BlockId, BasicBlock<WordOp>>{};
+    BasicBlock<WordOp> returning(BasicBlock<WordOp> block) {
+      final end = block.end;
+      if (end is! Branch || block.cold) return block;
+      bool returns(Edge e) => _start[e.block.index] <= _start[block.id.index];
+      final Branch(:yes, :no) = end;
+      final back = returns(yes) ? yes : no;
+      if (returns(yes) == returns(no) ||
+          back.block == blocks.first.id ||
+          steps.containsKey(back.block) ||
+          !_moves(back)) {
+        return block;
+      }
+      final step = BlockId(_nextBlock++);
+      blockParameters[step] = const [];
+      steps[back.block] = BasicBlock(step, const [], const [], Jump(back));
+      return BasicBlock(
+        block.id,
+        block.parameters,
+        block.definitions,
+        end.mapEdges((e) => e == back ? Edge(step) : e),
+      );
+    }
+
+    final returned = blocks.map(returning).toList();
+    return [
+      for (final b in returned) ...[?steps[b.id], b],
+    ];
+  }
+
+  /// The moves of an edge that falls through as a block of their own where
+  /// other edges into the same block need the same ones, so that these lead
+  /// there and the function holds the moves once.
+  List<BasicBlock<WordOp>> _movesOnce(List<BasicBlock<WordOp>> blocks) {
+    final into = <BlockId, List<List<Move>>>{};
+    for (final b in blocks) {
+      for (final e in b.end.edges) {
+        (into[e.block] ??= []).add(edgeMoves(e));
+      }
+    }
+    bool same(List<Move> a, List<Move> b) =>
+        a.length == b.length && a.indexed.every((m) => m.$2 == b[m.$1]);
+    final shared = <BlockId, (List<Move>, BasicBlock<WordOp>)>{};
+    for (final (i, b) in blocks.skip(1).indexed) {
+      final way = blocks[i];
+      final edge = way.end.edges.where((e) => e.block == b.id).firstOrNull;
+      if (edge == null) continue;
+      final moves = edgeMoves(edge);
+      if (moves.isEmpty) continue;
+      if (into[b.id]!.where((m) => same(m, moves)).length < 2) continue;
+      final id = BlockId(_nextBlock++);
+      blockParameters[id] = const [];
+      final once = BasicBlock<WordOp>(
+        id,
+        const [],
+        const [],
+        Jump(edge),
+        cold: way.cold,
+      );
+      shared[b.id] = (moves, once);
+    }
+    if (shared.isEmpty) return blocks;
+    Edge led(Edge edge) => switch (shared[edge.block]) {
+      (final moves, final once) when same(edgeMoves(edge), moves) => Edge(
+        once.id,
+      ),
+      _ => edge,
+    };
+    return [
+      for (final b in blocks) ...[
+        ?shared[b.id]?.$2,
+        b.changed(end: b.end.mapEdges(led)),
+      ],
+    ];
+  }
+
+  bool _moves(Edge edge) {
+    final parameters = blockParameters[edge.block]!;
+    return edge.arguments.indexed.any(
+      (a) =>
+          uses(parameters[a.$1]) != 0 &&
+          locations[a.$2] != locations[parameters[a.$1]],
+    );
+  }
+
+  /// Brings the test of a loop behind the block that jumps back to it, so that
+  /// a trip takes one branch. What the test falls through to on its way out goes
+  /// along. The way in then needs a jump. A loop within another one is worth
+  /// that if every trip takes the jump back. Any other loop only comes in this
+  /// order where the function has no more jumps for it.
+  List<BasicBlock<WordOp>> _testsLast(
+    List<BasicBlock<WordOp>> blocks, {
+    BlockId? fixed,
+  }) {
+    final tree = Dominators(blocks);
+    if (tree.loops.isEmpty) return blocks;
+    final byId = {for (final b in blocks) b.id: b};
+    final before = <BlockId, BasicBlock<WordOp>>{};
+    final after = <BlockId, BasicBlock<WordOp>>{};
+    void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+      if (next == null) {
+        after.remove(b.id);
+      } else {
+        after[b.id] = next;
+        before[next.id] = b;
+      }
+    }
+
+    for (final (i, b) in blocks.skip(1).indexed) {
+      link(blocks[i], b);
+    }
+    bool falls(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
+        b.end.edges.any((e) => e.block == next?.id);
+    bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
+        b.end.edges.isNotEmpty && !falls(b, next);
+    // From the inside, so that an outer test can follow an inner one.
+    for (final MapEntry(key: header, value: loop)
+        in tree.loops.entries.toList().reversed) {
+      final test = byId[header]!, way = before[header];
+      final returns = loop.where((id) => falls(byId[id]!, test)).length;
+      final more = returns == 1 && tree.around(header).length > 1 ? 1 : 0;
+      if (way == null || test.cold || header == fixed) continue;
+      for (final id in loop) {
+        final step = byId[id]!, rest = after[id];
+        if (step.cold || rest == test || !falls(step, test)) continue;
+        var last = test;
+        for (
+          var next = after[last.id];
+          next != null && next.id != fixed && falls(last, next);
+          next = after[last.id]
+        ) {
+          last = loop.contains(next.id) ? test : next;
+          if (last == test) break;
+        }
+        if (last == step) continue;
+        final next = after[last.id];
+        final old = [
+          if (jumps(way, test)) way,
+          if (jumps(last, next)) last,
+          if (jumps(step, rest)) step,
+        ];
+        final now = [
+          if (jumps(way, next)) way,
+          if (jumps(last, rest)) last,
+          if (jumps(step, test)) step,
+        ];
+        int inside(List<BasicBlock<WordOp>> jumping) => jumping
+            .where((b) => loop.contains(b.id) && loop.contains(_jump(b.end)))
+            .length;
+        if (now.length > old.length + more || inside(now) >= inside(old)) {
+          continue;
+        }
+        link(way, next);
+        link(step, test);
+        link(last, rest);
+        break;
+      }
+    }
+    return [
+      for (BasicBlock<WordOp>? b = blocks.first; b != null; b = after[b.id]) b,
+    ];
+  }
+
+  /// Where the jump goes that ends a block which falls through to nothing.
+  BlockId _jump(Transfer end) => switch (end) {
+    Branch(:final yes, :final no) when !prefersOther(yes, no, null) => no.block,
+    _ => end.edges.first.block,
+  };
+}
+
+// Keep a back edge and the following test together. Each selected group
+// replaces its members at a single position. Groups never overlap.
+List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
+  if (blocks.length < 4) return blocks;
+  final at = {for (final (i, b) in blocks.indexed) b.id: i};
+  // What a branch reaches from anywhere but the block before it.
+  final resumes = {
+    for (final (i, b) in blocks.indexed)
+      if (b.end is Branch)
+        for (final e in b.end.edges)
+          if (at[e.block] != i + 1) e.block,
+  };
+  final groups = <BlockId, List<BasicBlock<WordOp>>>{};
+  final placed = <BlockId>{};
+  for (var i = 2; i + 1 < blocks.length; i++) {
+    final step = blocks[i], exit = blocks[i + 1].id;
+    final back = switch (step.end) {
+      Jump(:final edge) => edge,
+      Branch(:final yes, :final no) when no.block == exit => yes,
+      _ => null,
+    };
+    if (back == null || step.cold || placed.contains(step.id)) continue;
+    final j = at[back.block]!;
+    if (j == 0 || j >= i || placed.contains(back.block)) continue;
+    final test = blocks[j], end = test.end;
+    if (end is! Branch || test.cold || test.parameters.isEmpty) continue;
+    final next = blocks[j + 1];
+    if (step.end is Branch) {
+      // Keep both arms of an optional operation contiguous. A single
+      // taken branch can now start either path through the next iteration.
+      final join = at[end.yes.block]!;
+      if (end.no.block != next.id ||
+          join <= j + 1 ||
+          join > i ||
+          next.cold ||
+          placed.contains(next.id) ||
+          !next.end.edges.any((e) => e.block == end.yes.block)) {
+        continue;
+      }
+      groups[step.id] = [step, test, next];
+      placed.add(next.id);
+    } else {
+      if (!(end.yes.block == next.id && end.no.block == exit ||
+          end.no.block == next.id && end.yes.block == exit)) {
+        continue;
+      }
+      // A branch selecting the load for this iteration can also serve as
+      // the back edge. Fall through from the load to the step and test.
+      final arm = blocks[i - 1];
+      if (arm.end case Jump(:final edge)
+          when edge.block == step.id &&
+              i - 1 > j + 1 &&
+              !arm.cold &&
+              !placed.contains(arm.id) &&
+              resumes.contains(arm.id) &&
+              arm.definitions.lastOrNull?.$2 is LoadWord) {
+        groups[test.id] = [arm, step, test];
+        placed.add(arm.id);
+      } else {
+        // Prefer the header position if an inner branch can resume the loop.
+        groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+      }
+    }
+    placed.add(step.id);
+    placed.add(test.id);
+  }
+  if (groups.isEmpty) return blocks;
+  return [
+    for (final b in blocks)
+      if (placed.contains(b.id)) ...?groups[b.id] else b,
+  ];
+}
+
+/// Brings what a block leads to right behind it where nothing else falls into
+/// it, together with all that falls through from there. Every move saves one
+/// jump. A loop takes in no block from outside, and a path that runs none
+/// that rarely does.
+List<BasicBlock<WordOp>> _fallThrough(
+  List<BasicBlock<WordOp>> blocks, {
+  BlockId? fixed,
+}) {
+  final tree = Dominators(blocks);
+  int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
+  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) =>
+      from.end.edges.any((e) => e.block == to.id);
+  final byId = {for (final b in blocks) b.id: b};
+  final before = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  final after = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+    if (next == null) {
+      after.remove(b);
+    } else {
+      after[b] = next;
+      before[next] = b;
+    }
+  }
+
+  for (final (i, b) in blocks.skip(1).indexed) {
+    link(blocks[i], b);
+  }
+  final order = <BasicBlock<WordOp>>{};
+  for (BasicBlock<WordOp>? b = blocks.first, next; b != null; b = next) {
+    order.add(b);
+    next = after[b];
+    if (next == null || leads(b, next)) continue;
+    final last = b;
+    final runs = {
+      for (final edge in b.end.edges)
+        if (byId[edge.block]! case final to
+            when !order.contains(to) &&
+                to.id != fixed &&
+                to.cold == last.cold &&
+                (last.end is Jump || depth(to) >= depth(last)) &&
+                !leads(before[to]!, to))
+          to,
+    };
+    if (runs.isEmpty) continue;
+    final deepest = runs.map(depth).reduce(max);
+    runs.removeWhere((to) => depth(to) < deepest);
+    var first = next;
+    if (runs.length == 1) {
+      first = runs.single;
+    } else {
+      while (!runs.contains(first)) {
+        first = after[first]!;
+      }
+    }
+    var end = first;
+    for (
+      var to = after[end];
+      to != null && to.id != fixed && leads(end, to);
+      to = after[end]
+    ) {
+      end = to;
+    }
+    link(before[first]!, after[end]);
+    link(end, next);
+    link(b, first);
+    next = first;
+  }
+  return order.toList();
+}
+
+/// The first and last position in [blocks] of each loop around no other.
+/// Blocks that rarely run are not part of it.
+Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
+  final at = {for (final (i, b) in blocks.indexed) b.id: i};
+  if (!blocks.indexed.any(
+    (b) => b.$2.end.edges.any((e) => at[e.block]! <= b.$1),
+  )) {
+    return;
+  }
+  final loops = Dominators(blocks).loops;
+  for (final MapEntry(key: header, value: body) in loops.entries) {
+    if (body.any((id) => id != header && loops.containsKey(id))) continue;
+    final places = [
+      for (final id in body)
+        if (!blocks[at[id]!].cold) at[id]!,
+    ]..sort();
+    if (places.isNotEmpty) yield (places.first, places.last);
+  }
+}

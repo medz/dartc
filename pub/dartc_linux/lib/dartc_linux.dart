@@ -1,10 +1,14 @@
+/// Links ELF images, and provides what a program asks of the Linux kernel.
+library;
+
 import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler, Condition;
 import 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
-import 'package:dartc_isa/dartc_isa.dart' show Access, CodeLabel;
+import 'package:dartc_ir/lir.dart' show AccessWidth;
+import 'package:dartc_isa/dartc_isa.dart' show CodeLabel;
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
@@ -83,12 +87,12 @@ final class _ElfImage(
         (writable: section == data, offset: offset, target: target),
   ];
 
-  late final ({ElfLayout layout, ElfBaseFixups? packed}) _image = () {
+  late final ({_ElfLayout layout, _ElfBaseFixups? packed}) _image = () {
     final fallback = _layout(null);
     final packed =
         !_interpreted || fallback.data.address + data.memoryBytes >= 1 << 32
         ? null
-        : ElfBaseFixups.pack(
+        : _ElfBaseFixups.pack(
             _fixups,
             imports: code.importNumbers,
             backedBytes: backedBytes,
@@ -111,8 +115,8 @@ final class _ElfImage(
     return (layout: proposed, packed: packed);
   }();
 
-  ElfLayout get layout => _image.layout;
-  ElfBaseFixups? get _packed => _image.packed;
+  _ElfLayout get layout => _image.layout;
+  _ElfBaseFixups? get _packed => _image.packed;
 
   /// Register loaded sections before encoding symbols that refer to them.
   late final file = ElfFile(
@@ -184,9 +188,9 @@ final class _ElfImage(
             ..bytes(code.buildId))
           .finish();
 
-  ElfLayout _layout(ElfBaseFixups? packed, {ElfLayout? pageResidues}) {
+  _ElfLayout _layout(_ElfBaseFixups? packed, {_ElfLayout? pageResidues}) {
     final packedCount = packed?.sites.length ?? 0;
-    return ElfLayout(
+    return _ElfLayout(
       pageBytes: max(
         libraries.pageBytes(machine),
         max(constants.alignment, max(constObjects.alignment, data.alignment)),
@@ -275,7 +279,7 @@ final class _ElfImage(
   }
 
   /// What tells the loader about the tables, where [layout] says.
-  List<(int, int)> _dynamicEntries(ElfLayout? layout) {
+  List<(int, int)> _dynamicEntries(_ElfLayout? layout) {
     const needed = 1, hash = 4, strings = 5, symbols = 6, relocations = 7;
     const relocationsSize = 8, relocationSize = 9, stringsSize = 10;
     const symbolSize = 11, fini = 13, soname = 14, debug = 21, flags = 30;
@@ -347,10 +351,10 @@ final class _ElfImage(
     return out.finish();
   }
 
-  int _fixupAddress(ElfObjectRelocation fixup) =>
+  int _fixupAddress(_ElfObjectRelocation fixup) =>
       layout[fixup.writable ? 'data' : 'constObjects'].address + fixup.offset;
 
-  int _fixupValue(ElfObjectRelocation fixup) =>
+  int _fixupValue(_ElfObjectRelocation fixup) =>
       symbolAddress(addresses, fixup.target);
 
   Uint8List _fixupCode() {

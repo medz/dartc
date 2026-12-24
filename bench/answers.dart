@@ -8,7 +8,6 @@ final class ExpectedOutput(final String value, {final bool digest = false}) {
   static String _hash(String text) =>
       sha256.convert(utf8.encode(text)).toString();
 
-  String get hash => digest ? value : _hash(value);
   bool accepts(String actual) => (digest ? _hash(actual) : actual) == value;
 }
 

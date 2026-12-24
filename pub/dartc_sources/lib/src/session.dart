@@ -58,6 +58,11 @@ final class Program._(
     ).load(entry);
   }
 
+  /// Ends the analysis that [load] began. Nothing may read from this program
+  /// any more. The analyzer waits for timers, which would keep all of it for
+  /// as long as the rest of a compilation leaves them no time.
+  Future<void> close() => _sources._driver.dispose2();
+
   LibraryElement get library => libraries.first.element;
 
   /// The files of the libraries, each parsed and resolved.
@@ -66,6 +71,19 @@ final class Program._(
 
   Iterable<String> get paths =>
       libraries.expand((library) => library.units.map((unit) => unit.path));
+
+  /// The files that each library which the entry imports reaches outside the
+  /// SDK, by its own.
+  Map<String, List<String>> get imported {
+    final own = {for (final result in libraries) result.element: result};
+    return {
+      for (final root in _reachedBy(library).where(own.containsKey))
+        root.firstFragment.source.fullName: [
+          for (final reached in _closure([root], own.containsKey))
+            for (final unit in own[reached]!.units) unit.path,
+        ],
+    };
+  }
 
   /// The libraries below [libraries] that `pub/` compiles too, and how to
   /// resolve the files of one. Another `dart:` library has declarations only.
@@ -76,23 +94,30 @@ final class Program._(
     ],
   );
 
-  Set<LibraryElement> _standard() {
-    final seen = {for (final result in libraries) result.element};
-    final pending = [...seen];
-    final found = <LibraryElement>{};
-    while (pending.isNotEmpty) {
-      for (final next in _reachedBy(pending.removeLast())) {
-        if (!seen.add(next)) continue;
-        pending.add(next);
-        if (next.firstFragment.source.fullName.startsWith(
-          StandardLibraries.own,
-        )) {
-          found.add(next);
-        }
-      }
-    }
-    return found;
+  Set<LibraryElement> _standard() => {
+    for (final library in _closure([
+      for (final result in libraries) result.element,
+    ], (_) => true))
+      if (library.firstFragment.source.fullName.startsWith(
+        StandardLibraries.sources,
+      ))
+        library,
+  };
+}
+
+/// [roots] and every library that they reach through those that [follows].
+Set<LibraryElement> _closure(
+  Iterable<LibraryElement> roots,
+  bool Function(LibraryElement) follows,
+) {
+  final seen = {...roots};
+  final pending = [...seen];
+  while (pending.isNotEmpty) {
+    pending.addAll(
+      _reachedBy(pending.removeLast()).where(follows).where(seen.add),
+    );
   }
+  return seen;
 }
 
 Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
@@ -142,7 +167,7 @@ final class Sources(
         ),
         PackageMapUriResolver(files, {
           for (final package in known.packages) package.name: package.libFolder,
-          'dartc_libraries': files.getFolder(StandardLibraries.own),
+          'dartc_libraries': files.getFolder(StandardLibraries.sources),
         }),
         ResourceUriResolver(files),
       ]),

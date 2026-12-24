@@ -3,7 +3,7 @@ part of 'io.dart';
 /// A connection on which every operation waits.
 abstract interface class RawSynchronousSocket() {
   /// Connects to [host], a name or an [InternetAddress].
-  static RawSynchronousSocket connectSync(host, int port) {
+  static RawSynchronousSocket connectSync(dynamic host, int port) {
     _checkPort(port);
     final addresses = switch (host) {
       final InternetAddress address => [address],

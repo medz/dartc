@@ -68,7 +68,7 @@ abstract interface class HttpClient {
   set badCertificateCallback(
     bool Function(X509Certificate cert, String host, int port)? callback,
   );
-  set keyLog(Function(String line)? callback);
+  set keyLog(dynamic Function(String line)? callback);
   void close({bool force = false});
 }
 
@@ -82,7 +82,9 @@ abstract interface class HttpClientRequest() implements IOSink {
   abstract bool bufferOutput;
   HttpHeaders get headers;
   List<Cookie> get cookies;
+  @override
   Future<HttpClientResponse> get done;
+  @override
   Future<HttpClientResponse> close();
   HttpConnectionInfo? get connectionInfo;
   void abort([Object? exception, StackTrace? stackTrace]);

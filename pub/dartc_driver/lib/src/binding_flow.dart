@@ -92,57 +92,64 @@ Map<Declaration, Set<Declaration>> _callers(
 }
 
 /// The bodies that can lead back to themselves.
-Set<Declaration> _recursive(Map<Declaration, MirFunction> bodies) {
-  final calls = {
-    for (final MapEntry(:key, :value) in bodies.entries)
-      key: value.callees.where(bodies.containsKey).toSet(),
-  };
-  return {
-    for (final group in _calleeFirst(calls, _callers(calls)))
-      if (group.length > 1 || calls[group.single]!.contains(group.single))
-        ...group,
-  };
-}
+Set<Declaration> _recursive(Map<Declaration, MirFunction> bodies) => {
+  for (final group in _calleeFirst(
+    bodies.keys,
+    (id) => bodies[id]!.callees.where(bodies.containsKey),
+  ))
+    if (group.length > 1 ||
+        bodies[group.single]!.callees.contains(group.single))
+      ...group,
+};
 
-/// Find mutually recursive groups with two graph walks. Only calls within a
-/// group can change a summary after its first pass.
-Iterable<Set<Declaration>> _calleeFirst(
-  Map<Declaration, Set<Declaration>> calls,
-  Map<Declaration, Set<Declaration>> users,
+/// Finds mutually recursive groups in one walk. Only calls within a group can
+/// change a summary after its first pass.
+///
+/// What is on the way from a root and has no group yet is open. A call back to
+/// one of these joins all that were opened after it, so `starts` keeps only
+/// where the groups can still begin.
+List<Set<Declaration>> _calleeFirst(
+  Iterable<Declaration> ids,
+  Iterable<Declaration> Function(Declaration) calls,
 ) {
-  final visited = <Declaration>{}, order = <Declaration>[];
-  final frames = <(Declaration, Iterator<Declaration>)>[];
-  for (final root in calls.keys) {
-    if (!visited.add(root)) continue;
-    frames.add((root, calls[root]!.iterator));
-    while (frames.isNotEmpty) {
-      final (id, next) = frames.last;
-      if (!next.moveNext()) {
-        order.add(id);
-        frames.removeLast();
-      } else if (visited.add(next.current)) {
-        frames.add((next.current, calls[next.current]!.iterator));
-      }
-    }
+  const closed = 1 << 62;
+  final groups = <Set<Declaration>>[], places = <Declaration, int>{};
+  final open = <Declaration>[], starts = <int>[];
+  final path = <(int, Iterator<Declaration>)>[];
+  void enter(Declaration id) {
+    final place = places[id] = open.length;
+    open.add(id);
+    starts.add(place);
+    path.add((place, calls(id).iterator));
   }
 
-  final groups = <Set<Declaration>>[], pending = <Declaration>[];
-  visited.clear();
-  for (final root in order.reversed) {
-    if (!visited.add(root)) continue;
-    final group = {root};
-    pending.add(root);
-    while (pending.isNotEmpty) {
-      for (final user in users[pending.removeLast()] ?? const <Declaration>{}) {
-        if (visited.add(user)) {
-          group.add(user);
-          pending.add(user);
+  for (final root in ids) {
+    if (!places.containsKey(root)) enter(root);
+    while (path.isNotEmpty) {
+      final (place, next) = path.last;
+      if (next.moveNext()) {
+        final target = next.current;
+        if (places[target] case final earlier?) {
+          while (starts.last > earlier) {
+            starts.removeLast();
+          }
+        } else {
+          enter(target);
         }
+        continue;
       }
+      path.removeLast();
+      if (starts.last != place) continue;
+      starts.removeLast();
+      final group = open.sublist(place).toSet();
+      open.length = place;
+      for (final id in group) {
+        places[id] = closed;
+      }
+      groups.add(group);
     }
-    groups.add(group);
   }
-  return groups.reversed;
+  return groups;
 }
 
 /// A loop header can receive a different value after the first iteration.
@@ -273,7 +280,7 @@ final class _BindingFlow(
 
   void findReturns(Map<Declaration, Set<Declaration>> calls) {
     final users = _callers(calls);
-    for (final component in _calleeFirst(calls, users)) {
+    for (final component in _calleeFirst(calls.keys, (id) => calls[id]!)) {
       final pending = _Pending(component);
       while (pending.isNotEmpty) {
         final id = pending.next();

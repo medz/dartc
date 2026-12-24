@@ -42,9 +42,13 @@ String _windowsVersion() {
   return 'Windows $major.$minor (Build $build)';
 }
 
+/// Where the program lies. It may have been started through links.
 String _windowsProgram() {
   final (path, length) = _askText((place, size) => _moduleName(0, place, size));
-  return _wideText(path, 0, length);
+  final (place, end) = _resolveWindowsPath(
+    toCString(_wideText(path, 0, length)),
+  );
+  return textOf(place, 0, end);
 }
 
 /// The first argument, which ends at a space unless it is in quotes.

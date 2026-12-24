@@ -103,6 +103,30 @@ extension on _Builder {
     });
   }
 
+  /// References beyond the [used] slots are null at once, as the collector
+  /// reads them.
+  ValueId _growStorage(
+    _Storage kind,
+    ValueId storage,
+    ValueId slots,
+    ValueId used,
+    ValueId releases,
+  ) {
+    final length = _wordsOf(kind, slots), kept = _wordsOf(kind, used);
+    final (tag, bytes) = switch (kind.elements) {
+      .references => (sources._references, null),
+      .words => (sources._words, 8),
+      .bytes => (sources._byteList, 1),
+    };
+    final grown = _define(
+      GrowArray(storage, length, kept, releases, classTag: tag, bytes: bytes),
+    );
+    if (kind.cleared && !kind.traced) {
+      _clearSlots(kind, grown, used, _define(IntSubtract(slots, used)));
+    }
+    return grown;
+  }
+
   ValueId _readWord(_Elements elements, ValueId storage, ValueId index) =>
       _define(
         elements == .bytes
@@ -129,9 +153,7 @@ extension on _Builder {
 
   _Typed _createStorage(_Storage kind, String? name, List<_Typed> args) {
     if (name == 'empty') {
-      // A header without a tag, since nothing asks for it, and no elements.
-      final symbol = sources._constants.add(0, [_bits(0), _bits(0)]);
-      return .of(kind, _define(ConstantReference(symbol)));
+      return .of(kind, _define(ConstantReference(sources._emptyStorage)));
     }
     final length = _as(args.single, _Value.integer).word;
     return .of(kind, _newStorage(kind, length));
@@ -181,9 +203,17 @@ extension on _Builder {
   ) {
     ValueId word(int i) => _as(args[i], _Value.integer).word;
     switch (name) {
-      case 'isUnset':
-        final first = _readWord(kind.elements, self, _wordsOf(kind, word(0)));
-        return _boolean(_define(IsNull(first)));
+      case 'grow':
+        return .of(
+          kind,
+          _growStorage(
+            kind,
+            self,
+            word(0),
+            word(1),
+            _as(args[2], _Value.boolean).word,
+          ),
+        );
       case 'copy':
         final from = _as(args[1], kind).word;
         _copySlots(kind, self, word(0), from, word(2), word(3));
@@ -243,15 +273,26 @@ extension on _Builder {
       (owner: storage, address: _define(PayloadOf(storage)));
 
   /// The values of [value] as [to] keeps them. Storage for a subtype can keep
-  /// them in another way, and then this is a copy.
+  /// them in another way, and then this is a copy. A reference is the same word
+  /// for every type, but the fields of a record can be in one object.
   _Typed _asStorage(_Typed value, _Storage from, _Storage to) {
-    if (from.held == to.held || from.traced && to.traced) return value.as(to);
-    final count = _slotCount(from, value.word);
-    final copy = _newStorage(to, count);
-    _eachIndex(
-      count,
-      (i) => _writeSlot(to, copy, i, _readSlot(from, value.word, i)),
+    bool references(_Storage kind) => kind.traced && kind.held is! _Record;
+    if (from.held == to.held || references(from) && references(to)) {
+      return value.as(to);
+    }
+    return _defer(
+      Declaration(library: 'dartc:types', name: '${from.key} as ${to.key}'),
+      [value],
+      to,
+      (f, words) {
+        final own = words.single.word, count = f._slotCount(from, own);
+        final copy = f._newStorage(to, count);
+        f._eachIndex(
+          count,
+          (i) => f._writeSlot(to, copy, i, f._readSlot(from, own, i)),
+        );
+        return .of(to, copy);
+      },
     );
-    return .of(to, copy);
   }
 }

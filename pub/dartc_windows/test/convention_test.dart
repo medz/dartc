@@ -41,11 +41,11 @@ LirFunction _vary() {
   final [p, q, r, s] = b.parameters;
   b.end = Return(
     b.add(
-      CallDirect(
-        named('gather'),
+      CallAddress(
+        b.add(DataAddress('gather')),
         [b.number(5), q, p, s, r, q],
         // On ARM64 no variable argument takes a register for doubles.
-        signature: thisMachine == .x64
+        abi: thisMachine == .x64
             ? const CallSignature(doubles: {1, 3, 5})
             : const CallSignature(),
         variadic: true,

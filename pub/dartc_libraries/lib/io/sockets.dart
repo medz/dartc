@@ -83,18 +83,18 @@ abstract interface class RawSocket() implements Stream<RawSocketEvent> {
 
   /// Connects to [host], a name or an [InternetAddress].
   static Future<RawSocket> connect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
     Duration? timeout,
   }) => _Connecting(host, port, sourceAddress, sourcePort, timeout).result;
 
   /// Like [connect], for those who may give up.
   static Future<ConnectionTask<RawSocket>> startConnect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
   }) async {
     final attempt = _Connecting(host, port, sourceAddress, sourcePort, null);
@@ -141,9 +141,9 @@ abstract interface class RawSocket() implements Stream<RawSocketEvent> {
 abstract interface class Socket() implements Stream<Uint8List>, IOSink {
   /// Connects to [host], a name or an [InternetAddress].
   static Future<Socket> connect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
     Duration? timeout,
   }) => switch (IOOverrides.current) {
@@ -159,9 +159,9 @@ abstract interface class Socket() implements Stream<Uint8List>, IOSink {
 
   /// Like [connect], for those who may give up.
   static Future<ConnectionTask<Socket>> startConnect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
   }) => switch (IOOverrides.current) {
     null => _startConnect(host, port, sourceAddress, sourcePort),
@@ -174,9 +174,9 @@ abstract interface class Socket() implements Stream<Uint8List>, IOSink {
   };
 
   static Future<Socket> _connect(
-    host,
+    dynamic host,
     int port,
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort,
     Duration? timeout,
   ) => RawSocket.connect(
@@ -188,9 +188,9 @@ abstract interface class Socket() implements Stream<Uint8List>, IOSink {
   ).then(_Socket.new);
 
   static Future<ConnectionTask<Socket>> _startConnect(
-    host,
+    dynamic host,
     int port,
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort,
   ) async {
     final task = await RawSocket.startConnect(

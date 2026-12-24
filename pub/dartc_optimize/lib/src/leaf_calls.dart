@@ -14,8 +14,12 @@ final class LeafInliner(
   /// Whether the terms of a recursive sum stay calls. The thread planner
   /// reads a term as one block.
   final bool plansThreads = false,
+
+  /// What a function is loaded with, if it is not there from the start. Only
+  /// functions with the same one stand for each other.
+  final Object? Function(Declaration)? _home,
 }) {
-  final _leaves = <Declaration, _Leaf?>{};
+  final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
   /// The first function of each form, and what others of that form became.
   final _forms = <_Form, Declaration>{};
@@ -56,6 +60,9 @@ final class LeafInliner(
   /// What a call to each function can write.
   final _writes = {..._runtimeWrites};
 
+  /// Functions that this was asked of before.
+  final _settled = <Declaration>{};
+
   /// The class of every object that each function returns.
   final _classes = <Declaration, int>{};
 
@@ -66,24 +73,34 @@ final class LeafInliner(
   /// what each call can write and gives.
   MirFunction _named(MirFunction body) {
     MirOp named(MirOp op) => switch (op) {
-      StaticCall(:final target, :final arguments, :final signature) =>
+      StaticCall(
+        :final target,
+        :final arguments,
+        :final signature,
+        :final fails,
+      ) =>
         StaticCall(
           _equals[target] ?? target,
           arguments,
           signature: signature,
           writes: _writes[target],
           classTag: _classes[target],
-          fails: _failing.contains(target),
+          fails: fails || _failing.contains(target),
         ),
       FunctionReference(:final target) => FunctionReference(
         _equals[target] ?? target,
       ),
-      SelectedFunction(:final index, :final targets) => SelectedFunction(
+      SelectedFunction(:final index, :final table) => SelectedFunction(
         index,
+        _equals[table] ?? table,
+      ),
+      FunctionTable(:final places, :final targets) => FunctionTable(
+        places,
         targets.map((id) => _equals[id] ?? id),
       ),
       _ => op,
     };
+    _called(body).forEach(_settle);
     if (!body.callees.any(
       (id) =>
           _equals.containsKey(id) ||
@@ -128,18 +145,33 @@ final class LeafInliner(
     if (_writesOf(body) case final writes?) _writes[id] = writes;
     if (_classOf(body) case final tag?) _classes[id] = tag;
     if (_wordResult(body.signature) &&
-        body.blocks.every((b) => b.end is! Return || _failureIn(b) != null)) {
+        body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
       _failing.add(id);
     }
     if (roots.contains(id) || _activated.contains(id)) return;
-    final form = _Form(body.blocks, signature: body.signature, self: id);
-    final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
+    final form = _Form(
+      body.blocks,
+      signature: (body.signature, _home?.call(id)),
+      self: id,
+    );
+    final next = _passedOn(body);
+    final first = next ?? _forms.putIfAbsent(form, () => id);
     if (first == id) return;
+    if (next == null) _share(first, body);
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
     for (final target in _calls(body)) {
       uses[target] = uses[target]! - 1;
     }
+  }
+
+  /// Lets [first] run in place of its equal [body] too.
+  void _share(Declaration first, MirFunction body) {
+    final kept = _bodies[first]!;
+    _bodies[first] = kept.withBlocks([
+      for (final (i, b) in kept.blocks.indexed) _knownToBoth(b, body.blocks[i]),
+    ]).atRest;
+    _leaves.remove(first);
   }
 
   /// Makes [body] what the callers that come later see.
@@ -153,8 +185,9 @@ final class LeafInliner(
   void _replace(MirFunction body) {
     // The counts include the calls of the old body, so they come first.
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
-    _bodies[id] = body;
+    _bodies[id] = body.atRest;
     _leaves.remove(id);
+    _opens.remove(id);
     for (final target in _calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }
@@ -290,7 +323,8 @@ final class LeafInliner(
       );
 
   /// Puts guarded bodies into the loops that call them, and into any place
-  /// where they take no more room than the call but for what rarely runs. None
+  /// where they take no more room than the call but for what rarely runs, or
+  /// than the call and the frame that only it needs. None
   /// calls anything that a loop repeats, so one pass finds all.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
@@ -299,9 +333,8 @@ final class LeafInliner(
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.catches(id)) continue;
-        final callee = _leaf(op.target);
+        final callee = _guarded(op.target);
         if (callee == null ||
-            !callee.guarded ||
             values + callee.body.valueLimit > maxValues ||
             block.cold ||
             !callee.brief && !repeated.contains(block.id)) {
@@ -311,7 +344,31 @@ final class LeafInliner(
         values += callee.body.valueLimit;
       }
     }
+    if (_Leaf(function).callBeside(calls)
+        case (final id, StaticCall(:final target))
+        when !function.blocks.any((b) => b.catches(id))) {
+      if (_leaf(target) case final callee?
+          when callee.replacesFrame(function, id) &&
+              values + callee.body.valueLimit <= maxValues) {
+        calls[id] = callee.body;
+      }
+    }
     return calls.isEmpty ? function : _moveBodies(function, calls);
+  }
+
+  /// The body of [target] if it is guarded or only chooses a function, with that of the only function
+  /// that it calls if both are.
+  _Leaf? _guarded(Declaration target) {
+    final leaf = _leaf(target);
+    if (leaf == null || leaf.guarded) return leaf;
+    // Two copies take no more room than a function and two calls.
+    if (leaf.chooses && _uses[target] == 2) return leaf;
+    if (leaf.onward case (final call, final next)?) {
+      if (_leaf(next) case final inner? when inner.guarded) {
+        return _Leaf(_moveBodies(leaf.body, {call: inner.body}));
+      }
+    }
+    return null;
   }
 
   /// Whether callers take [function] in place of a call, so that it has to
@@ -401,12 +458,16 @@ final class LeafInliner(
   }
 
   /// What [definitions] cost, one for each. A small number to add, to compare
-  /// with or to shift by is part of the instruction that reads it.
-  static int _size(List<(ValueId, MirOp)> definitions) {
+  /// with or to shift by is part of the instruction that reads it, unless it is
+  /// also [passed] on.
+  static int _size(
+    List<(ValueId, MirOp)> definitions, {
+    Iterable<ValueId> passed = const [],
+  }) {
     final small = {
       for (final (id, op) in definitions)
         if (op case IntLiteral(:final value) when value.bitLength <= 12) id,
-    };
+    }..removeAll(passed);
     for (final (_, op) in definitions) {
       small.removeAll(switch (op) {
         IntAdd(:final left) ||

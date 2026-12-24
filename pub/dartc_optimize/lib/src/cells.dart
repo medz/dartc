@@ -232,7 +232,7 @@ MirFunction _forwardCells(
 /// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
 /// worklist at most once, including loops.
 MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
-  for (var f = body; ;) {
+  for (var f = _passFields(body); ;) {
     final locals = _dissolvable(f);
     if (locals.isEmpty) return f;
     final next = _CaptureFlow(
@@ -242,7 +242,7 @@ MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
     ).promote(maxValues);
     if (identical(next, f)) return f;
     // An object that only another one named can follow it.
-    f = next;
+    f = _passFields(next);
   }
 }
 

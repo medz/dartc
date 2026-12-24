@@ -1,3 +1,4 @@
+// ignore_for_file: null_argument_to_non_null_type
 import 'dart:async';
 
 import 'package:test/test.dart';
@@ -99,7 +100,7 @@ void _futures() {
     expect(result(() => Future.delayed(Duration.zero, () => 3)), 3);
     expect(() => Future<int>.delayed(Duration.zero), throwsArgumentError);
     expect(result(() => Future.pause()), null);
-    expect(() => Future<int>.value(null as dynamic), throwsA(isA<TypeError>()));
+    expect(() => Future<int>.value(null), throwsA(isA<TypeError>()));
   });
 
   test('then takes over the future that its callback returns', () {
@@ -190,10 +191,7 @@ void _completers() {
       }),
       [1, 'body'],
     );
-    expect(
-      () => Completer<int>().complete(null as dynamic),
-      throwsA(isA<TypeError>()),
-    );
+    expect(() => Completer<int>().complete(null), throwsA(isA<TypeError>()));
   });
 
   test('timeout gives up on a slow future only', () {
@@ -229,7 +227,7 @@ void _several() {
           after(1, () => throw 'x'),
           after(3, () => 2),
           Future.value(1),
-        ], cleanUp: log).catchError((e) {
+        ], cleanUp: log).catchError((Object e) {
           log(e);
           return <int>[];
         });
@@ -242,7 +240,7 @@ void _several() {
           [after(1, () => throw 'x'), after(3, () => 2)],
           eagerError: true,
           cleanUp: log,
-        ).catchError((e) {
+        ).catchError((Object e) {
           log(e);
           return <int>[];
         });

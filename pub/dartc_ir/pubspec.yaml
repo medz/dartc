@@ -1,4 +1,5 @@
 name: dartc_ir
+description: The two representations of a function, MIR and LIR, and their verifier.
 publish_to: none
 resolution: workspace
 

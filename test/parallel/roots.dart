@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dartc/interop.dart';
 
@@ -49,4 +50,23 @@ int alongside(int n, int cells) {
   final a = walk(n, 0);
   final b = walk(n + 1, 1);
   return a + b + chain(cells);
+}
+
+void _flip(Uint32List list) {
+  for (var i = 0; i < list.length; i++) {
+    list[i] ^= 5;
+  }
+}
+
+/// What C lends stays with the thread that C called, as another one can have
+/// other rights to it. A list of this library can go to a worker.
+@Export<Int64 Function(Pointer<Uint32>, Int64)>()
+int flipped(Pointer<Uint32> memory, int n) {
+  final lent = memory.asTypedList(n), own = Uint32List(n);
+  for (var i = 0; i < n; i++) {
+    own[i] = i ^ 5;
+  }
+  _flip(lent);
+  _flip(own);
+  return lent[1] * 10000000 + own[n - 1];
 }

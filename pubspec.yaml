@@ -8,7 +8,6 @@ workspace:
   - bench
   - fuzz
   - pub/*
-  - src
 
 dev_dependencies:
   analyzer: 14.7.0
@@ -16,37 +15,16 @@ dev_dependencies:
   crypto: ^3.0.8
   dartc:
     path: pub/dartc
-  dartc_aarch64:
-    path: pub/dartc_aarch64
   dartc_command:
     path: pub/dartc_command
-  dartc_compiler:
-    path: src
   dartc_driver:
     path: pub/dartc_driver
-  dartc_frontend:
-    path: pub/dartc_frontend
-  dartc_ir:
-    path: pub/dartc_ir
-  dartc_isa:
-    path: pub/dartc_isa
-  dartc_linker:
-    path: pub/dartc_linker
-  dartc_lowering:
-    path: pub/dartc_lowering
-  dartc_object:
-    path: pub/dartc_object
-  dartc_optimize:
-    path: pub/dartc_optimize
-  dartc_runtime:
-    path: pub/dartc_runtime
   dartc_sources:
     path: pub/dartc_sources
-  dartc_x86_64:
-    path: pub/dartc_x86_64
   hooks: ^2.2.0
   html: 0.15.7
   lints: ^6.1.0
+  matcher: ^0.12.19
   native_toolchain_c: ^0.19.6
   patchwork: 0.7.0
   test: ^1.33.0

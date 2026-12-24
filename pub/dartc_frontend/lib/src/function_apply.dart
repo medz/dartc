@@ -27,7 +27,7 @@ extension on _Builder {
     }
 
     return _defer(
-      (library: 'dartc:functions', name: 'apply'),
+      Declaration(library: 'dartc:functions', name: 'apply'),
       [
         _toGeneral(_checked(parameters.first.type, function)),
         argument(1, positional),
@@ -87,7 +87,7 @@ extension on _Builder {
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) => _viewing(t, function, () {
+      (t, _, _) => _entering(t, function, () {
         final code = _dynamicTarget(_routineOf(t), const []);
         final args = _collected(
           code.element.formalParameters,

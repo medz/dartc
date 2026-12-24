@@ -24,6 +24,34 @@ void _expectPieces<T, R>(
   }
 }
 
+/// A buffer that takes text alone.
+final class _Texts() extends StringBuffer {
+  @override
+  void write(Object? object) => super.write(object as String);
+}
+
+/// Checks [text] for every cut of [bytes] into three, wherever it goes.
+void _expectText(Utf8Decoder decoder, List<int> bytes, String text) {
+  _expectPieces(decoder, bytes, (results) => expect(results.join(), text));
+  // What is no byte is as wrong as 0xff.
+  final list = Uint8List.fromList([
+    for (final byte in bytes) byte & ~0xff == 0 ? byte : 0xff,
+  ]);
+  for (var i = 0; i <= list.length; i++) {
+    for (var j = i; j <= list.length; j++) {
+      for (final buffer in [StringBuffer(), _Texts()]) {
+        decoder.startChunkedConversion(
+            StringConversionSink.fromStringSink(buffer),
+          )
+          ..add(Uint8List.sublistView(list, 0, i))
+          ..addSlice(list, i, j, false)
+          ..addSlice(list, j, list.length, true);
+        expect(buffer.toString(), text);
+      }
+    }
+  }
+}
+
 /// Characters of each length in UTF-8, at the bounds of the lengths.
 final _characters = {
   '\x7f': [0x7f],
@@ -50,7 +78,8 @@ void _checkUtf8() {
       expect(utf8.decoder.convert(Uint8List.sublistView(encoded, 0)), text);
     }
   }
-  _expectPieces(utf8.decoder, bytes, (results) => expect(results.join(), text));
+  _expectText(utf8.decoder, bytes, text);
+  _expectText(utf8.decoder, utf8.encode('aé\xff'), 'aé\xff');
   for (var i = 0; i <= text.length; i++) {
     final results = <int>[];
     utf8.encoder.startChunkedConversion(
@@ -79,7 +108,7 @@ void _checkMalformed() {
   const lenient = Utf8Decoder(allowMalformed: true);
   cases.forEach((bytes, text) {
     expect(lenient.convert(bytes), text);
-    _expectPieces(lenient, bytes, (results) => expect(results.join(), text));
+    _expectText(lenient, bytes, text);
     expect(() => utf8.decode(bytes), throwsFormatException);
     expect(
       () =>
@@ -102,11 +131,7 @@ void _checkMalformed() {
 void _checkMark() {
   const marked = [0xef, 0xbb, 0xbf, 0x61, 0xef, 0xbb, 0xbf];
   expect(utf8.decode(marked), 'a\ufeff');
-  _expectPieces(
-    utf8.decoder,
-    marked,
-    (results) => expect(results.join(), 'a\ufeff'),
-  );
+  _expectText(utf8.decoder, marked, 'a\ufeff');
 }
 
 void _checkBase64() {
@@ -199,6 +224,36 @@ void _checkJsonText() {
   );
 }
 
+/// Maps that follow each other in a list may have their names in common, but
+/// none sees what another gains or loses.
+void _checkJsonMaps() {
+  List<Map<String, Object?>> decode() => (json.decode(
+    '[${List.filled(3, '{"a":1,"b":2,"c":3}').join(',')}]',
+  ) as List).cast();
+  void check(void Function(Map<String, Object?> map) change, String changed) {
+    for (var i = 0; i < 3; i++) {
+      final maps = decode();
+      change(maps[i]);
+      for (var j = 0; j < 3; j++) {
+        final text = i == j ? changed : '{"a":1,"b":2,"c":3}';
+        expect(json.encode(maps[j]), text);
+        expect(maps[j]['b'], (json.decode(text) as Map)['b']);
+      }
+    }
+  }
+
+  check((map) => map['d'] = 4, '{"a":1,"b":2,"c":3,"d":4}');
+  check((map) => map['b'] = 4, '{"a":1,"b":4,"c":3}');
+  check((map) => map.remove('b'), '{"a":1,"c":3}');
+  check((map) => map.removeWhere((name, _) => name != 'b'), '{"b":2}');
+  check((map) => map.clear(), '{}');
+  expect(json.decode('[{"a":1,"b":2},{"a":3,"a":4},{"b":5}]'), [
+    {'a': 1, 'b': 2},
+    {'a': 4},
+    {'b': 5},
+  ]);
+}
+
 void _checkJsonErrors() {
   for (final wrong in [
     ...['', ' ', '[', ']', '[1', '[1,', '[1,]', '[,1]', '{', '{"a"', '{"a":'],
@@ -237,6 +292,8 @@ void _checkJsonNumbers() {
     '9223372036854775807': 9223372036854775807,
     '-9223372036854775808': -9223372036854775808,
     '9223372036854775808': 9223372036854775808.0,
+    '18446744073709551616': 18446744073709551616.0,
+    '-18446744073709551615': -18446744073709551616.0,
     '1.5': 1.5,
     '0.1': 0.1,
     '12345678901234567890.5e-3': 12345678901234567.8905,
@@ -376,6 +433,7 @@ void main() {
   test('a byte order mark is left out only at the start', _checkMark);
   test('base64', _checkBase64);
   test('JSON text', _checkJsonText);
+  test('JSON maps', _checkJsonMaps);
   test('JSON that is refused', _checkJsonErrors);
   test('JSON numbers', _checkJsonNumbers);
   test('the order of the JSON callbacks', _checkJsonCallbacks);

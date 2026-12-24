@@ -4,6 +4,21 @@ part of '../dartc_frontend.dart';
 /// built last tells the kinds apart and does for each what a receiver of that
 /// kind alone would. The classes of objects are one kind.
 extension on _Builder {
+  List<_Target> get _anyFunctions =>
+      _targetsOf(_Functions(const [], type: library.typeProvider.functionType));
+
+  /// The tags of all kinds that the program makes general. A test which of
+  /// them a value is can go over any other tag, so it takes few comparisons.
+  Set<int> get _presentTags {
+    final (:none, :integer, :boolean, :floating, :narrow, :wide) = _tags;
+    return {
+      ...[none, integer, boolean, floating, narrow, wide],
+      for (final c in _covered()) c.tag,
+      for (final r in sources._shapes) r.tag,
+      for (final t in _anyFunctions) t.tag,
+    };
+  }
+
   /// Runs [each] with [value] as each of the kinds that the program makes
   /// general, unless [admits] excludes that. It gives a result unless it
   /// returned on each path.
@@ -14,10 +29,18 @@ extension on _Builder {
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = library.typeProvider;
-    final tag = _define(ValueTag(value, tags));
+    final isObject =
+        admits != null &&
+        ![
+          types.nullType,
+          types.intType,
+          types.boolType,
+        ].any((t) => admits(objects.core(t)));
+    final tag = _define(isObject ? ClassTag(value) : ValueTag(value, tags));
+    final present = _presentTags;
     void on(Iterable<int> own, _Class type, _Typed Function() single) {
-      if (!(admits?.call(type) ?? true)) return;
-      _onTag(tag, own, () {
+      if (own.isEmpty || !(admits?.call(type) ?? true)) return;
+      _onTrue(_matchTags(present, () => tag, own.toSet()).word, () {
         try {
           if (each(single()) case final result?) _exit(result);
         } on _Abrupt {
@@ -47,9 +70,7 @@ extension on _Builder {
     for (final r in sources._shapes) {
       on([r.tag], objects.core(types.recordType), () => _unbox(value, r.kind));
     }
-    final functions = _targetsOf(
-      _Functions(const [], type: types.functionType),
-    );
+    final functions = _anyFunctions;
     on(
       [for (final t in functions) t.tag],
       objects.core(types.functionType),
@@ -100,7 +121,7 @@ extension on _Builder {
     final way = admits == null ? 'dynamic' : result.key;
     return _deferFor(
       message.types,
-      (types) => (
+      (types) => Declaration(
         library: 'dartc:members',
         name: 'any.$way ${_messageKey(_with(message, types), args)}',
       ),
@@ -150,11 +171,11 @@ extension on _Builder {
   /// never let a hidden value out, so a member that takes or gives one is not
   /// there.
   _Member? _openMember(_Class c, _Message message) {
-    final member = c.member(message, own: sources._argumentsOf(c)),
+    final member = c.member(message, own: sources._enteredArguments(c)),
         element = member?.routine.element;
     final types = [
       ?element?.returnType,
-      for (final p in element?.formalParameters ?? const []) p.type,
+      ...?element?.formalParameters.map((p) => p.type),
     ];
     return types.any((t) => _isPrimitive(t.element)) ? null : member;
   }

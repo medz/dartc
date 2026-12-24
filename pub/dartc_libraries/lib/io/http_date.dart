@@ -25,7 +25,8 @@ class HttpDate() {
   }
 
   /// Reads what [format] writes, and the older forms
-  /// `Thursday, 1-Jan-1970 00:00:00 GMT` and `Thu Jan  1 00:00:00 1970`.
+  /// `Thursday, 01-Jan-70 00:00:00 GMT`, also with a whole year, and
+  /// `Thu Jan  1 00:00:00 1970`.
   static DateTime parse(String date) =>
       _tryParse(date) ?? (throw HttpException('Invalid HTTP date $date'));
 
@@ -40,10 +41,31 @@ class HttpDate() {
     if (parts case ['', ...final middle, final time, 'GMT']) {
       final numbers = middle.join(' ').split(separator);
       if (numbers case [final day, final month, final year]) {
-        return _dateOf(year, month, day, time);
+        return !isShort && year.length == 2
+            ? _dateOfShortYear(year, month, day, time)
+            : _dateOf(year, month, day, time);
       }
     }
     return null;
+  }
+
+  /// A year of [two digits][1] that seems more than 50 years ahead is the last
+  /// one that ended so.
+  ///
+  /// [1]: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7-7
+  static DateTime? _dateOfShortYear(
+    String year,
+    String month,
+    String day,
+    String time,
+  ) {
+    final now = DateTime.timestamp(), century = now.year ~/ 100;
+    DateTime? inCentury(int century) =>
+        _dateOf('$century$year', month, day, time);
+    final date = inCentury(century);
+    return date == null || date.isAfter(now.copyWith(year: now.year + 50))
+        ? inCentury(century - 1)
+        : date;
   }
 
   /// The form of `asctime` in C, which fills the day with a space.

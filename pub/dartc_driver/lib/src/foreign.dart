@@ -1,6 +1,6 @@
 part of '../dartc_driver.dart';
 
-extension on ObjectPlan {
+extension on _Codegen {
   /// A native call can re-enter through a pointer C already holds. Publish a
   /// stack map before each such call and restore the link on return. The
   /// foreign operation keeps its own ABI, including any stack arguments.
@@ -13,8 +13,8 @@ extension on ObjectPlan {
       // Successive exits from one activation never overlap. A nested entry
       // gets its own frame and record.
       final record = ValueId(next++);
-      final leaves = _mir.servesHandles;
-      final words = leaves ? noted + _preservedBank(_code.target).words + 3 : 3;
+      final leaves = servesHandles;
+      final words = leaves ? noted + _bankWords(target) + 3 : 3;
       BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
         final first = b == body.blocks.first;
         if (!first && !calls(b)) return b;
@@ -38,7 +38,7 @@ extension on ObjectPlan {
             } else {
               defs.add(d);
             }
-            defs..add((ValueId(next++), StaticCall(resumeNative, [previous])));
+            defs.add((ValueId(next++), StaticCall(resumeNative, [previous])));
           } else {
             defs.add(d);
           }
@@ -47,7 +47,7 @@ extension on ObjectPlan {
       }
 
       final wrapped = body.withBlocks(body.blocks.map(wrap));
-      _code._verifyMir(wrapped, .libraryOptimization, closed: true);
+      _verifyMir(wrapped, .libraryOptimization, closed: true);
       return wrapped;
     });
   }
@@ -101,7 +101,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
     if (types.target.kernel != .windows) return null;
     final note = nativeAnnotation(target);
     if (note == null || !note.asset.startsWith('dart:')) return null;
-    final function = (library: windowsLibrary, name: note.symbol);
+    final function = Declaration(library: windowsLibrary, name: note.symbol);
     assets.signatures?[function] =
         (target as ExecutableElement).formalParameters.length;
     return function;
@@ -136,12 +136,20 @@ final class _ForeignTypes(Target target, final _Assets assets)
 
   ForeignField? _field(NativeField? field) => switch (field) {
     null => null,
-    (:final offset, :final type, :final dimensions, element: _) => (
-      offset: offset,
-      bytes: type.size,
-      storage: _storage(type),
-      dimensions: dimensions,
-    ),
+    (
+      :final offset,
+      :final type,
+      :final dimensions,
+      :final isVariable,
+      element: _,
+    ) =>
+      (
+        offset: offset,
+        bytes: type.size,
+        storage: _storage(type),
+        dimensions: dimensions,
+        isVariable: isVariable,
+      ),
   };
 
   @override

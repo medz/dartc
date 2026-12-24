@@ -159,6 +159,7 @@ abstract interface class HeaderValue {
 
   String get value;
   Map<String, String?> get parameters;
+  @override
   String toString();
 }
 
@@ -208,5 +209,6 @@ abstract interface class Cookie {
   abstract SameSite? sameSite;
   factory(String name, String value) = _Cookie;
   factory fromSetCookieValue(String value) = _Cookie.read;
+  @override
   String toString();
 }

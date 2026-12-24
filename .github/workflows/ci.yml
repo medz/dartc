@@ -34,7 +34,7 @@ jobs:
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
       # How fast a runner is says nothing about the compiler.
-      - run: dart test --tags native --timeout 4x
+      - run: dart test --tags native --timeout 4x test pub/dartc_command
 
   windows:
     strategy:
@@ -55,14 +55,17 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - run: dart test pub/dartc_windows
+      - run: >-
+          dart test --timeout 4x pub/dartc_windows
+          pub/dartc_command/test/split_test.dart
       # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-
-          dart test --timeout 4x test/collection_test.dart
-          test/hooks_test.dart test/isolate_test.dart
-          test/iteration_test.dart
+          dart test --timeout 4x test/assets_test.dart
+          test/command_test.dart test/hooks_test.dart test/images_test.dart
+          test/isolate_test.dart test/iteration_test.dart
           test/language_test.dart test/libraries_test.dart
-          test/lists_test.dart test/native_callbacks_test.dart
-          test/objects_test.dart test/programs_test.dart
-          test/values_test.dart test/windows_test.dart
+          test/library_test.dart test/native_abi_test.dart
+          test/native_callbacks_test.dart test/objects_test.dart
+          test/parallel_libraries_test.dart test/parallel_test.dart
+          test/programs_test.dart test/windows_test.dart

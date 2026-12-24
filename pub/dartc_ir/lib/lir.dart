@@ -1,4 +1,11 @@
+/// Operations on machine words, which each backend can select instructions for.
+library;
+
 import 'ssa.dart';
+
+export 'ssa.dart' show AccessWidth, LaneArithmetic, LaneShift;
+
+part 'src/lane_words.dart';
 
 /// Every value is a 64-bit machine word, except that a [LaneOp] makes sixteen
 /// bytes. A comparison gives one or zero.
@@ -20,6 +27,12 @@ sealed class WordOp() implements Operation {
     RetainReference(:final value) ||
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
+    LaneWord(:final value) ||
+    RootLanes(:final value) ||
+    WidenLanes(:final value) ||
+    NarrowLanes(:final value) ||
+    HighLanes(:final value) ||
+    SumHalves(:final value) ||
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
     SqrtF64(:final value) ||
@@ -29,12 +42,17 @@ sealed class WordOp() implements Operation {
     ShiftRightI64(:final value) ||
     PopulationI64(:final value) ||
     CountZerosI64(:final value) ||
+    SwapBytesI64(:final value) ||
+    SwapLanes(:final value) ||
     SwapIsolate(:final value) ||
     ZeroExtendI32(:final value) ||
     SignExtendI32(:final value) => [value],
     ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
     BinaryLanes(:final left, :final right) ||
+    JoinWords(:final left, :final right) ||
+    ShuffleLanes(:final left, :final right) ||
+    ShiftLanes(value: final left, count: final right) ||
     ShiftRightByI64(:final left, :final right) ||
     MultiplyHighI64(:final left, :final right) ||
     AddI64(:final left, :final right) ||
@@ -44,7 +62,7 @@ sealed class WordOp() implements Operation {
     AndI64(:final left, :final right) ||
     SubI64(:final left, :final right) ||
     MulI64(:final left, :final right) ||
-    UnsignedDivideI64(:final left, :final right) ||
+    DivideI64(:final left, :final right) ||
     Comparison(:final left, :final right) => [left, right],
     ProductF64(:final left, :final right, :final term) => [left, right, term],
     SubProductI64(:final from, :final left, :final right) => [
@@ -63,11 +81,12 @@ sealed class WordOp() implements Operation {
     StoreLanes(:final address, :final value) ||
     StoreWord(:final address, :final value) => [address, value],
     CallAddress(:final address, :final arguments) => [address, ...arguments],
-    SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
-      condition,
-      ifTrue,
-      ifFalse,
-    ],
+    SelectI64(:final condition, :final ifTrue, :final ifFalse) ||
+    SelectLanes(
+      :final condition,
+      :final ifTrue,
+      :final ifFalse,
+    ) => [condition, ifTrue, ifFalse],
     CallDirect(:final arguments) => arguments,
   };
 
@@ -121,10 +140,15 @@ final class RoundF64(final Rounding direction, final ValueId value)
 /// Which word a NaN gives depends on the target.
 final class F64ToSignedI64(final ValueId value) extends ComputeOp;
 
+/// Zero if either is a NaN.
+sealed class CompareF64(super.left, super.right) extends Comparison;
+
+final class EqualF64(super.left, super.right) extends CompareF64;
+
 /// One when [left] is less than [right], or also when they are equal if
-/// [orEqual]. Zero if either is a NaN.
+/// [orEqual].
 final class LessF64(super.left, super.right, {final bool orEqual = false})
-    extends Comparison;
+    extends CompareF64;
 
 final class BinaryF64(
   final FloatArithmetic operation,
@@ -157,6 +181,11 @@ final class ShiftRightI64(
 
 /// The number of set bits in the word.
 final class PopulationI64(final ValueId value) extends ComputeOp;
+
+/// The low bytes of [value], as many as [width] has, in the other order below
+/// zero bits.
+final class SwapBytesI64(final ValueId value, final AccessWidth width)
+    extends ComputeOp;
 
 /// Count consecutive zeros from either end of the word, 64 for zero.
 final class CountZerosI64(final ValueId value, {final bool trailing = false})
@@ -200,8 +229,13 @@ final class MulI64(final ValueId left, final ValueId right) extends ComputeOp;
 final class MultiplyHighI64(final ValueId left, final ValueId right)
     extends ComputeOp;
 
-final class UnsignedDivideI64(final ValueId left, final ValueId right)
+sealed class DivideI64(final ValueId left, final ValueId right)
     extends ComputeOp;
+
+final class UnsignedDivideI64(super.left, super.right) extends DivideI64;
+
+/// The quotient is rounded toward zero. No divisor is zero or minus one.
+final class SignedDivideI64(super.left, super.right) extends DivideI64;
 
 /// [from] minus the product of [left] and [right].
 final class SubProductI64(
@@ -222,11 +256,30 @@ final class SignedLessI64(super.left, super.right) extends CompareI64;
 
 final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
+/// Whether both words are not zero, or where [any] at least one. [negated]
+/// asks whether [left] is zero instead.
+final class JoinedTest(
+  super.left,
+  super.right, {
+  required final bool any,
+  required final bool negated,
+}) extends Comparison;
+
 /// The address of [bytes] bytes in this invocation's frame. The collector
 /// follows the references at the offsets [traced] at the calls that come after
 /// this on every path.
 final class StackSpace(final int bytes, {final List<int> traced = const []})
     extends ComputeOp;
+
+/// Replace the aligned 32-bit word at [address] with one only if it is
+/// zero, as one atomic access with acquire ordering. Its value is the word
+/// found there, zero extended: zero when this access took the lock.
+final class TryLock32(final ValueId address) extends WordOp;
+
+/// Subtract one from the aligned 32-bit word at [address] as one atomic
+/// access with release ordering. Its value is the word left there, zero
+/// extended: zero when the lock it released had no contender.
+final class ReleaseLock32(final ValueId address) extends WordOp;
 
 /// The first stack argument in the caller's or this frame's outgoing area.
 final class StackArguments({final int outgoing = 0}) extends ComputeOp;
@@ -252,23 +305,6 @@ final class AcquireWord(final ValueId address) extends WordOp;
 final class ReleaseWord(final ValueId address, final ValueId value)
     extends WordOp;
 
-/// Replace the aligned 32-bit word at [address] with one only if it is
-/// zero, as one atomic access with acquire ordering. Its value is the word
-/// found there, zero extended: zero when this access took the lock.
-final class TryLock32(final ValueId address) extends WordOp;
-
-/// Subtract one from the aligned 32-bit word at [address] as one atomic
-/// access with release ordering. Its value is the word left there, zero
-/// extended: zero when the lock it released had no contender.
-final class ReleaseLock32(final ValueId address) extends WordOp;
-
-enum AccessWidth(final int bytes) {
-  byte(1),
-  half(2),
-  word32(4),
-  word(8),
-}
-
 final class LoadWord(
   final ValueId address,
   final AccessWidth width, [
@@ -278,43 +314,6 @@ final class LoadWord(
 /// An aligned atomic 32-bit read, zero extended. Even a read whose value
 /// is discarded orders subsequent memory operations after the acquire.
 final class LoadAcquire32(final ValueId address) extends WordOp;
-
-/// Sixteen bytes in as many lanes of one width as they hold. Only another
-/// operation on lanes in the same loop or before it reads them: they cross no
-/// edge as an argument and no call.
-sealed class LaneOp() implements WordOp;
-
-final class LoadLanes(final ValueId address) extends WordOp implements LaneOp;
-
-final class StoreLanes(final ValueId address, final ValueId value)
-    extends WordOp;
-
-/// The low part of [value] in every lane. A [floating] one is a double.
-final class RepeatLane(
-  final ValueId value,
-  final AccessWidth width, {
-  final bool floating = false,
-}) extends ComputeOp implements LaneOp;
-
-enum LaneArithmetic() {
-  add,
-  subtract,
-  and,
-  or,
-  xor,
-  addDouble,
-  subtractDouble,
-  multiplyDouble,
-  divideDouble,
-}
-
-/// Computes each lane from the same lane of [left] and [right].
-final class BinaryLanes(
-  final LaneArithmetic operation,
-  final AccessWidth width,
-  final ValueId left,
-  final ValueId right,
-) extends ComputeOp implements LaneOp;
 
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])
@@ -348,12 +347,12 @@ sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
 /// caller reads follow the call at once.
 final class ResultLane(final ValueId call, final int index) extends ComputeOp;
 
-/// Calls the function at [address], a Dart one or by [abi] one of C. A call that [collects] can run the
-/// collector before it returns.
+/// Calls the function at [address], a Dart one or by [abi] one of C.
 final class CallAddress(
   final ValueId address,
   super.arguments, {
   final CallSignature? abi,
+  // Such a function of C is also told which registers have doubles.
   final bool variadic = false,
   super.collects,
 }) extends CallOp;
@@ -372,8 +371,6 @@ final class CallDirect(
   super.arguments, {
   final CallSignature signature = const CallSignature(),
   super.collects,
-  // A System V variadic call also passes the number of vector registers.
-  final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
   // index. Null requests the complete bank.
   final Set<int>? capture = const {},

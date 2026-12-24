@@ -23,7 +23,7 @@ final class _Collector(
   HeapRoots get roots => features.plan.roots;
   final FrameUses frames = features.plan.frames ?? FrameUses.all();
 
-  final f = WordBuilder(collectGarbage);
+  final f = WordBuilder(_collectGarbage);
   late final ValueId heap, start, end, bottom;
   late final ValueId lines, layouts, low;
   late final ValueId color, markedHeader;
@@ -33,7 +33,13 @@ final class _Collector(
 
   LirFunction build() {
     final entry = f.block();
-    final arena = _Arena(f, entry, pages, features.mapped);
+    final arena = _Arena(
+      f,
+      entry,
+      pages,
+      features.mapped,
+      handsOn: features.plan.handsOn,
+    );
     if (features.plan._rootless) {
       final (ready, _) = arena.reissue(entry.number(0));
       ready.end = Return(ready.number(0));
@@ -119,7 +125,6 @@ final class _Collector(
     mapped.add(StoreWord(heap, last, .word, _end));
     mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     if (reuse) {
-      mapped.add(StoreWord(heap, last, .word, _scan));
       mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _spent));
     }
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
@@ -216,9 +221,7 @@ final class _Collector(
       finish.add(StoreWord(heap, finish.number(0), .word, _top));
       finish.add(StoreWord(heap, finish.number(0), .word, _spent));
       finish.add(StoreWord(heap, start, .word, _scan));
-      // Let the pending allocation choose a run of the required width.
-      finish.add(StoreWord(heap, stop, .word, _cursor));
-      finish.add(StoreWord(heap, stop, .word, _limit));
+      finish.call(_gatherSpans, []);
     } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {
@@ -248,10 +251,11 @@ final class _Collector(
   void _clear(WordBlock at, ValueId from, ValueId to, WordBlock next) {
     if (reuse) {
       at.add(
-        CallDirect(
-          (library: 'libc', name: 'memset'),
-          [from, at.number(0), at.distance(from, to)],
-        ),
+        CallDirect(Declaration(library: 'libc', name: 'memset'), [
+          from,
+          at.number(0),
+          at.distance(from, to),
+        ]),
       );
       at.end = Jump(next.edge());
       return;
@@ -522,74 +526,4 @@ final class _Collector(
     _push(push.add, heap, reference);
     push.end = Jump(next);
   }
-}
-
-/// Both the first collection and later ones operate on one reservation.
-/// A program without live roots can take its entire grant on the miss
-/// edge itself. No call or frame walk is needed to reclaim the old grant.
-final class _Arena(
-  final WordBuilder f,
-  WordBlock entry,
-  PageServices pages,
-  int mapped,
-) {
-  final first = f.block(),
-      failed = f.block(),
-      opened = f.block(),
-      prior = f.block();
-  late final ValueId heap, start, address;
-
-  this {
-    heap = entry.add(DataAddress(heapState));
-    start = entry.add(LoadWord(heap, .word, _start));
-    entry.end = Branch(start, prior.edge(), first.edge());
-    address = _openArena(first, pages, first.number(mapped), failed, opened);
-    opened.add(StoreWord(heap, address, .word, _start));
-    if (pages.release case final release?) {
-      opened.add(
-        CallDirect(releaseAtUnload, [opened.add(DataAddress(release))]),
-      );
-    }
-  }
-
-  (WordBlock, ValueId) base() {
-    final ready = f.block(1);
-    opened.end = Jump(ready.edge([address]));
-    prior.end = Jump(ready.edge([start]));
-    return (ready, ready.parameters.single);
-  }
-
-  /// Only the bounds and grant number can outlive this operation.
-  (WordBlock, ValueId) reissue(ValueId bytes) {
-    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
-    final (ready, base) = this.base();
-    final claim = f.block();
-    ready.end = Branch(
-      ready.add(SignedLessI64(ready.number(_reserve), bytes)),
-      failed.edge(),
-      claim.edge(),
-    );
-    final after = claim.add(AddI64(base, bytes));
-    final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
-    claim.add(StoreWord(heap, high, .word, _limit));
-    claim.grant(heap, after);
-    return (claim, base);
-  }
-}
-
-ValueId _openArena(
-  WordBlock first,
-  PageServices pages,
-  ValueId bytes,
-  WordBlock failed,
-  WordBlock opened,
-) {
-  final address = _mapPages(first, pages, bytes);
-  first.end = Branch(
-    first.add(EqualI64(address, first.number(-1))),
-    failed.edge(),
-    opened.edge(),
-  );
-  _abort(failed, pages);
-  return address;
 }

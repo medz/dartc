@@ -12,7 +12,10 @@ final class _Assets(final Map<Declaration, int>? signatures) {
 
   Declaration request(String? id, {String? symbol}) =>
       _resolvers.putIfAbsent((id: id, symbol: symbol), () {
-        final d = (library: 'dartc:asset', name: '${_resolvers.length}');
+        final d = Declaration(
+          library: 'dartc:asset',
+          name: '${_resolvers.length}',
+        );
         signatures?[d] = id == null ? 2 : 1;
         return d;
       });
@@ -21,7 +24,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
       id.library == 'dartc:asset' && _resolvers.containsValue(id);
 
   _AssetImage emit(
-    CompiledCode code,
+    _CompiledCode code,
     AssetDemands? demands,
     Target target,
     String Function(StringData) literal,
@@ -90,14 +93,14 @@ final class _Assets(final Map<Declaration, int>? signatures) {
   }
 }
 
-const _bundleDirectory = (library: 'dartc:asset', name: 'directory');
-const _imageInfo = (library: 'libc', name: 'dladdr');
-const _readLink = (library: 'libc', name: 'readlink');
-const _lastSlash = (library: 'libc', name: 'strrchr');
-const _compareId = (library: 'libc', name: 'strcmp');
-const _textLength = (library: 'libc', name: 'strlen');
-const _loadError = (library: 'libc', name: 'dlerror');
-const _writeError = (library: 'libc', name: 'write');
+const _bundleDirectory = Declaration(library: 'dartc:asset', name: 'directory');
+const _imageInfo = Declaration(library: 'libc', name: 'dladdr');
+const _readLink = Declaration(library: 'libc', name: 'readlink');
+const _lastSlash = Declaration(library: 'libc', name: 'strrchr');
+const _compareId = Declaration(library: 'libc', name: 'strcmp');
+const _textLength = Declaration(library: 'libc', name: 'strlen');
+const _loadError = Declaration(library: 'libc', name: 'dlerror');
+const _writeError = Declaration(library: 'libc', name: 'write');
 
 typedef _Description = void Function(WordBlock, String);
 

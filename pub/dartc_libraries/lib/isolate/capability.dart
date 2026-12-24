@@ -3,16 +3,14 @@ part of 'internal.dart';
 /// An object that only those have who got it from its maker. It stays equal to
 /// itself in every isolate.
 abstract interface class Capability {
-  factory Capability() = _Capability;
+  factory() = _Capability;
 }
 
-/// The [_number]th of the isolate whose mailbox is at [_mailbox], which no
-/// later isolate gets.
+/// Has a number that nothing else gets in the mailbox at [_mailbox], also in a
+/// later isolate.
 final class _Capability._(final int _mailbox, final int _number)
     implements Capability {
-  static var _made = 0;
-
-  factory _Capability() => _Capability._(mailbox, _made++);
+  factory() => _Capability._(mailbox, takeNumber());
 
   @override
   bool operator ==(Object other) =>

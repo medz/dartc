@@ -1,3 +1,6 @@
+[true, true, true, true, true, true, true, true, true]
+[true, null, 0, 1]
+[true, true]
 [1, 2]
 [2, 2]
 range [2, 2]

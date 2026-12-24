@@ -3,8 +3,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _name = (library: 'test', name: 'sum');
-const _call = (library: 'test', name: 'other');
+const _name = Declaration(library: 'test', name: 'sum');
+const _call = Declaration(library: 'test', name: 'other');
 
 void main() {
   test('a loop reads what it cannot change once and checks no index', () {
@@ -22,6 +22,10 @@ void main() {
     final called = _sum([(v(20), StaticCall(_call, const []))]);
     expect(called.blocks.skip(1).expand(_fields), [2, 1]);
   });
+
+  test('a loop reads ahead unless a test tells what the object is', _ahead);
+
+  test('a flag from the trip before tells what set it', _carriedFlag);
 
   test('only an object made later is known to be another one', _laterObject);
 
@@ -50,6 +54,8 @@ void main() {
     ], signature: const CallSignature(references: {0})).optimize();
     expect(f.blocks.expand(_fields), [1, 1]);
   });
+
+  test('bytes are read again only where another write can reach them', _spans);
 
   test('a field stored on every iteration travels in a parameter', () {
     for (final (calls, reads) in [(false, 0), (true, 1)]) {
@@ -80,6 +86,84 @@ void main() {
 }
 
 const v = ValueId.new, b = BlockId.new;
+
+void _ahead() {
+  // The object that v(4) names is a field of v(0). Each trip tests one thing
+  // of these before it reads a field of the object.
+  final tests = <(MirOp, MirOp Function(ValueId)), bool>{
+    (IntAdd(v(6), v(6)), (n) => IntBelow(n, v(3))): true,
+    (ReadField(v(4), 1), (n) => IntBelow(v(6), n)): true,
+    (ClassTag(v(1)), (n) => IntBelow(n, v(3))): true,
+    (ClassTag(v(4)), (n) => IntBelow(n, v(3))): false,
+    (ClassTag(v(0)), (n) => IntBelow(n, v(3))): false,
+    (ReadField(v(4), 1), (n) => WordEquals(n, v(5))): true,
+    (ReadField(v(4), 0), (n) => WordEquals(n, v(5))): false,
+    (IntAdd(v(6), v(6)), (n) => IsNull(v(2))): false,
+  };
+  tests.forEach((test, isAhead) {
+    final (first, decides) = test;
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2), v(3)],
+        [(v(4), ReadField(v(0), 0, reference: true)), (v(5), IntLiteral(0))],
+        Jump(Edge(b(1), [v(5)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(6)],
+        [(v(7), IntLess(v(6), v(3)))],
+        Branch(v(7), Edge(b(2)), Edge(b(4))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(8), first),
+        (v(9), decides(v(8))),
+      ], Branch(v(9), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(10), ReadField(v(4), 2)),
+        (v(11), IntAdd(v(6), v(10))),
+      ], Jump(Edge(b(1), [v(11)]))),
+      BasicBlock(b(4), [], [], Return(v(6))),
+    ], signature: const CallSignature(references: {0, 1})).optimize();
+    final inside = f.blocks.skip(1).expand(_fields);
+    expect(inside.contains(2), !isAhead, reason: '$first');
+  });
+}
+
+/// A flag that comes from the trip before tells what set it, but not what led
+/// there.
+void _carriedFlag() {
+  MirFunction f(MirOp tested, {bool joins = false}) => MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLess(v(1), v(2)))],
+      Jump(Edge(b(1), [v(3), v(1)])),
+    ),
+    BasicBlock(b(1), [v(4), v(5)], [], Branch(v(4), Edge(b(2)), Edge(b(6)))),
+    BasicBlock(
+      b(2),
+      [],
+      [
+        (v(6), ReadField(v(0), 2)),
+        (v(7), IntAdd(v(5), v(6))),
+        (v(8), tested),
+        (v(9), IntBelow(v(8), v(2))),
+        if (joins) ...[(v(10), IntLiteral(0)), (v(11), IntLiteral(1))],
+      ],
+      joins
+          ? Branch(v(9), Edge(b(3), [v(10)]), Edge(b(3), [v(11)]))
+          : Jump(Edge(b(3), [v(9)])),
+    ),
+    BasicBlock(b(3), [v(12)], [], Jump(Edge(b(1), [v(12), v(7)]))),
+    BasicBlock(b(6), [], [], Return(v(5))),
+  ], signature: const CallSignature(references: {0})).optimize();
+
+  bool isAhead(MirFunction f) => !f.blocks.skip(1).expand(_fields).contains(2);
+  expect(isAhead(f(IntAdd(v(5), v(5)))), isTrue);
+  expect(isAhead(f(ClassTag(v(0)))), isFalse);
+  expect(isAhead(f(ClassTag(v(0)), joins: true)), isFalse);
+}
 
 void _joinedRead() {
   // The path with [effect] has to read the field again, the other has not.
@@ -261,3 +345,28 @@ MirFunction _sum(List<(ValueId, MirOp)> effect) => MirFunction(_name, [
   BasicBlock(b(4), [], [], Return(v(4))),
   BasicBlock(b(5), [], [(v(14), IntLiteral(-1))], Return(v(14))),
 ], signature: const CallSignature(references: {0, 1})).optimize();
+
+void _spans() {
+  // Any address can be the same place, and each width gives other words.
+  for (final (between, width, reads) in [
+    (const <(ValueId, MirOp)>[], 4, 1),
+    (const <(ValueId, MirOp)>[], 2, 2),
+    ([(v(5), WriteSpan(v(0), v(2), v(3), v(3), bytes: 1))], 4, 2),
+    ([(v(5), StaticCall(_call, const []))], 4, 2),
+  ]) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2), v(3)],
+        [(v(4), ReadSpan(v(0), v(1), v(3), bytes: 4)), ...between],
+        Branch(v(4), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [
+        (v(6), ReadSpan(v(0), v(1), v(3), bytes: width)),
+      ], Return(v(6))),
+      BasicBlock(b(2), [], [], Return(v(3))),
+    ], signature: const CallSignature(references: {0})).optimize();
+    final spans = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(spans.whereType<ReadSpan>(), hasLength(reads));
+  }
+}

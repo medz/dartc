@@ -33,9 +33,10 @@ final class _NetworkFramework._() extends _SecurityLibrary {
   ) => _NetworkSession(identity, native as _SecurityIdentity, request);
 }
 
-/// A connection of Network.framework. TLS stands there on a framer, a protocol
-/// of this program, which sends the output here and takes the input from here.
-/// So nothing reaches the network below it.
+/// A connection of Network.framework. TLS stands there between two framers,
+/// protocols of this program. The lower sends the output here and takes the
+/// input from here, so nothing reaches the network below it. The upper does so
+/// with what is not encrypted. Both and TLS run in one call of the library.
 final class _NetworkSession(super._identity, super._objects, super._request)
     extends _SecuritySession {
   this {
@@ -54,31 +55,44 @@ final class _NetworkSession(super._identity, super._objects, super._request)
   static final _startCode = codeForThreads<IntPtr Function(IntPtr, IntPtr)>(
     _onStart,
   );
-  static final _outputCode =
-      codeForThreads<IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
-        _onOutput,
-      );
+  static final _bytesCode = codeForThreads<IntPtr Function(IntPtr, IntPtr)>(
+    _onBytes,
+  );
   static final _pieceCode =
       codeForThreads<IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr)>(_onPiece);
   static final _questionCode =
       codeForThreads<IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr)>(
         _onQuestion,
       );
-  static final _contentCode =
-      codeForThreads<IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
-        _onContent,
-      );
-  static final _writtenCode = codeForThreads<IntPtr Function(IntPtr, IntPtr)>(
-    _onWritten,
+  static final _writeCode = codeForThreads<IntPtr Function(IntPtr)>(
+    _deliverOutput,
   );
   static final _inputCode = codeForThreads<IntPtr Function(IntPtr)>(
     _deliverInput,
   );
+  static final _endCode =
+      codeForThreads<IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
+        _onEnd,
+      );
   static final _passCode = codeForThreads<IntPtr Function(IntPtr)>(_passOn);
   static final _quietCode = codeForThreads<IntPtr Function(IntPtr)>(_onQuiet);
 
   static final _errorCode = _addressIn(_network, 'nw_error_get_error_code');
-  static final _dispatchRetain = _addressIn(_process, 'dispatch_retain');
+  static final _dispatchAsync = _addressIn(_process, 'dispatch_async_f');
+
+  /// What [_deliverInput] calls.
+  static final _inputFunctions = [
+    _addressIn(_network, 'nw_framer_message_create'),
+    _addressIn(_network, 'nw_framer_deliver_input'),
+    _addressIn(_network, 'nw_release'),
+    _addressIn(_process, 'free'),
+  ];
+
+  /// What [_deliverOutput] calls.
+  static final _outputFunctions = [
+    _addressIn(_network, 'nw_framer_write_output_data'),
+    _addressIn(_process, 'dispatch_release'),
+  ];
 
   late final int _place = placeForC(mailbox, addReceiver(_receiver));
   late final _receiver = _NetworkReceiver(this);
@@ -100,27 +114,32 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     );
     _parametersSetInterface(parameters, loopback);
     final stack = _parametersStack(parameters);
-    final transport = _transport(), options = _options();
-    _stackPrepend(stack, transport);
-    _stackPrepend(stack, options);
+    final protocols = [
+      _framerFor(_Event.below, _Event.output, 'output'),
+      _options(),
+      _framerFor(_Event.above, _Event.content, 'input'),
+    ];
+    for (final protocol in protocols) {
+      _stackPrepend(stack, protocol);
+    }
     final connection = _connectionCreate(endpoint, parameters);
-    [endpoint, parameters, stack, transport, options].forEach(_networkRelease);
+    [endpoint, parameters, stack, ...protocols].forEach(_networkRelease);
     return connection;
   }
 
-  int _transport() {
+  /// A protocol that tells [started] with its place, and each part of its
+  /// [bytes], which are its input or output, as an event of [kind].
+  int _framerFor(int started, int kind, String bytes) {
     final name = toCString('dartc');
-    final onPiece = _block(_pieceCode, [_place]);
-    final onOutput = _block(_outputCode, [
-      _place,
-      _addressIn(_network, 'nw_framer_parse_output'),
-      ...onPiece,
-    ]);
     final onStart = _block(_startCode, [
       _place,
+      started,
       _addressIn(_network, 'nw_retain'),
-      _addressIn(_network, 'nw_framer_set_output_handler'),
-      ...onOutput,
+      _addressIn(_network, 'nw_framer_set_${bytes}_handler'),
+      ..._block(_bytesCode, [
+        _addressIn(_network, 'nw_framer_parse_$bytes'),
+        ..._block(_pieceCode, [_place, kind]),
+      ]),
     ]);
     final definition = _pass(
       onStart,
@@ -192,13 +211,14 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     return result;
   }
 
-  /// The place of the transport, or 0 until the connection reaches it.
+  /// The places below and above TLS, or 0 until the connection reaches them.
   int _framer = 0;
+  int _upper = 0;
 
   /// What came before.
   final _early = <(Uint8List, bool)>[];
 
-  final _output = BytesBuilder();
+  final _output = BytesBuilder(copy: false);
 
   @override
   void receive(Uint8List data) => _give(data, isEnd: false);
@@ -225,10 +245,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
         address,
         length,
         isEnd ? 1 : 0,
-        _addressIn(_network, 'nw_framer_message_create'),
-        _addressIn(_network, 'nw_framer_deliver_input'),
-        _addressIn(_network, 'nw_release'),
-        _addressIn(_process, 'free'),
+        ..._inputFunctions,
       ]),
       (block) => _framerRun(_framer, block),
     );
@@ -243,12 +260,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     if (!_isInputOver || _framer == 0 || _isCancelled) return;
     _questions++;
     _pass(
-      _block(_passCode, [
-        _place,
-        _addressIn(_process, 'dispatch_async_f'),
-        _queue,
-        _quietCode,
-      ]),
+      _block(_passCode, [_place, _dispatchAsync, _queue, _quietCode]),
       (block) => _framerRun(_framer, block),
     );
   }
@@ -260,13 +272,15 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     final first = loadInt64(message + _eventFirst);
     final second = loadInt64(message + _eventSecond);
     switch (loadInt64(message + _eventKind)) {
-      case _Event.started:
+      case _Event.below:
         _framer = first;
         for (final (data, isEnd) in _early) {
           _give(data, isEnd: isEnd);
         }
         _early.clear();
         _askForQuiet();
+      case _Event.above:
+        _upper = first;
       case _Event.output:
         _output.add(bytesAt(message + _eventBytes, first));
       case _Event.state:
@@ -274,7 +288,9 @@ final class _NetworkSession(super._identity, super._objects, super._request)
       case _Event.question:
         _question = (first, second);
       case _Event.content:
-        _takeContent(first, isEnd: second != 0);
+        _content.add(bytesAt(message + _eventBytes, first));
+      case _Event.end:
+        _isOver = true;
       case _Event.written:
         _writes--;
         _cancelIfDone();
@@ -293,7 +309,12 @@ final class _NetworkSession(super._identity, super._objects, super._request)
       case ready:
         _isConnected = true;
         protocol = _chosenProtocol();
-        _receiveNext();
+        // The library decrypts as long as somebody waits. The upper framer keeps
+        // all bytes, so that this gets the end alone.
+        _pass(
+          _block(_endCode, [_place]),
+          (block) => _connectionReceive(_connection, 1, 1, block),
+        );
       // It waits for another chance, which nobody wants.
       case waiting || failed:
         _failure ??=
@@ -354,36 +375,14 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     return chosen;
   }
 
-  /// What was decrypted and not read yet. While it is empty the library is
-  /// asked for more.
-  Uint8List _content = Uint8List(0);
+  /// What was decrypted and not read yet.
+  final _content = <Uint8List>[];
   var _isOver = false;
-
-  void _receiveNext() {
-    const most = 1 << 14;
-    if (_isCancelled || _isOver) return;
-    _pass(
-      _block(_contentCode, [_place, _errorCode, _dispatchRetain]),
-      (block) => _connectionReceive(_connection, 1, most, block),
-    );
-    _askForQuiet();
-  }
-
-  void _takeContent(int data, {required bool isEnd}) {
-    if (data != 0) {
-      final result = Bytes(16);
-      final whole = _dataMap(data, addressOf(result), addressOf(result) + 8);
-      _content = bytesAt(result.getInt64(0), result.getInt64(8));
-      _dispatchRelease(whole);
-      _dispatchRelease(data);
-    }
-    if (isEnd) _isOver = true;
-  }
 
   /// The other side went away without a word, as most libraries let it.
   void _endInput() {
     if (_isConnected) {
-      if (_content.isEmpty) _isOver = true;
+      _isOver = true;
     } else if (_question == null) {
       _failure ??=
           _rejection ??
@@ -396,16 +395,12 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     if (_content.isEmpty) {
       if (_isOver) return null;
       if (_failure case final failure?) throw failure;
-      return _content;
+      return Uint8List(0);
     }
-    final all = _content;
-    if (all.length > most) {
-      _content = Uint8List.sublistView(all, most);
-      return Uint8List.sublistView(all, 0, most);
-    }
-    _content = Uint8List(0);
-    _receiveNext();
-    return all;
+    final first = _content.first;
+    if (first.length <= most) return _content.removeAt(0);
+    _content[0] = Uint8List.sublistView(first, most);
+    return Uint8List.sublistView(first, 0, most);
   }
 
   /// How many writes the library works on.
@@ -418,16 +413,9 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     final content = _dataCreate(startOf(data), data.length, 0, 0);
     _writes++;
     _pass(
-      _block(_writtenCode, [_place]),
-      (block) => _connectionSend(
-        _connection,
-        content,
-        loadInt64(_addressIn(_network, '_nw_content_context_default_message')),
-        0,
-        block,
-      ),
+      _block(_writeCode, [_place, _upper, content, ..._outputFunctions]),
+      (block) => _framerRun(_upper, block),
     );
-    _dispatchRelease(content);
   }
 
   /// The library tells the end only when it closes. If the other side may still
@@ -465,6 +453,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
       _blockRelease(answer);
     }
     if (_framer != 0) _networkRelease(_framer);
+    if (_upper != 0) _networkRelease(_upper);
     _networkRelease(_connection);
     _dispatchRelease(_queue);
     removeReceiver(_receiver);

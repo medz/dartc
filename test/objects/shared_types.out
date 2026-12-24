@@ -8,5 +8,14 @@ true
 [true, false]
 [true, false]
 [true, false]
+[true, true]
+[[true, false], [true, true], [true, false]]
 List<List<List<int>>>
 21
+[[false, false, true, false, false, true], [false, false, false, false, false, false], [false, false, false, false, false, false]]
+[false, true, true]
+[false, true, false, true]
+[[a], [4, 5], [(1, b), (2, null)], [null, (3, c)], a, (2, null), (3, c), 4, 5, (2, null), 3, [(1, b), (2, null), (1, b), (2, null)]]
+[[d], [1.5], [(6, 7), (8, 9)], [null], d, (8, 9), null, 1.5, 1.5, (8, 9), 14, [(6, 7), (8, 9), (6, 7), (8, 9)]]
+[[e], [true], [(2, null)], [(3, 4)], e, (2, null), (3, 4), true, true, (2, null), 2, [(2, null), (2, null)]]
+[[f], [(0, 1)], [(5, g)], [(1, 1)], f, (5, g), (1, 1), (0, 1), (0, 1), (5, g), 5, [(5, g), (5, g)]]

@@ -11,13 +11,16 @@ extension on FunctionEmitter {
       ? _read(value, scratch == _right ? _doubleScratch : d0 + 30)
       : _wordRegister(value, scratch);
 
-  void _shift(int d, ValueId left, ValueId right) {
+  void _shift(ValueId id, int d, ValueId left, ValueId right) {
     final n = _read(left, _left), bits = _allocation.constants[right];
     _words.add(
       bits == null
           ? shiftLeftRegister(d, n, _read(right, _right))
           : shiftLeft(d, n, bits & 63),
     );
+    if (bits != null) {
+      _shiftSource = (id, _words.length - 1, n, leftBy(bits & 63));
+    }
   }
 
   /// Whether the last word subtracts, so that it can set the flags.
@@ -25,6 +28,13 @@ extension on FunctionEmitter {
     if (_allocation.constants[left] == -1) {
       _words.add(complement(d, _read(right, _right)));
       return false;
+    }
+    if (_takeShift(right, left, halves: _allocation.constants[left] != 0) case (
+      final m,
+      final form,
+    )) {
+      _words.add(subRegisters(d, _wordRegister(left, _left), m) | form);
+      return true;
     }
     _words.add(switch (_immediate(right, negated: true)) {
       final immediate? => addConstant(d, _read(left, _left), immediate),
@@ -65,8 +75,12 @@ extension on FunctionEmitter {
       }
       if (j == defs.length) return 0;
     }
-    if (_scaledSum(defs, i, j)) return j - i + 1;
     final (out, next) = defs[j];
+    if (_allocation.doubles.contains(out) &&
+        (next is SelectI64 || next is AddI64 || next is AndI64)) {
+      return 0;
+    }
+    if (_scaledSum(defs, i, j)) return j - i + 1;
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
       if (_tested(id, first, defs[j])) return j - i + 1;
       if (first is SubI64 &&
@@ -93,7 +107,7 @@ extension on FunctionEmitter {
       }
       if (next is SelectI64 && _alters(id, first, out, next)) return 2;
     }
-    if (first is UnsignedDivideI64 &&
+    if (first is DivideI64 &&
         _allocation.remainder(defs, i) != null &&
         _allocation.uses(out) != 0 &&
         _allocation.locations[id]!.isRegister) {
@@ -104,7 +118,9 @@ extension on FunctionEmitter {
         final n = _read(first.left, _left), m = _read(first.right, _right);
         final q = _target(id), d = _target(out);
         _words
-          ..add(divideUnsigned(q, n, m))
+          ..add(
+            (first is SignedDivideI64 ? divideSigned : divideUnsigned)(q, n, m),
+          )
           ..add(subtractProduct(d, q, m, n));
         _write(out, d);
         return 2;
@@ -164,8 +180,8 @@ extension on FunctionEmitter {
     return false;
   }
 
-  /// The bit field that two operations select: a value, the lowest bit
-  /// and the width.
+  /// The bit field that two operations select: a value, the lowest bit, which
+  /// is below zero for a shift left, and the width with its zeroes.
   (ValueId, int, int)? _extract(ValueId id, WordOp first, WordOp next) {
     final constants = _allocation.constants;
     switch ((first, next)) {
@@ -182,7 +198,7 @@ extension on FunctionEmitter {
           )
           when value == id:
         final count = constants[right];
-        if (count == null || count & 63 > bits) return null;
+        if (count == null) return null;
         return (left, bits - (count & 63), 64 - bits);
       default:
         return null;
@@ -202,10 +218,11 @@ extension on FunctionEmitter {
     final constants = _allocation.constants;
     if (_lowSource case (final value, final word)
         when word == _words.length - 1 &&
+            addsLow(_words[word]) &&
             _allocation.uses(value) == 1 &&
             (value == left && constants[right] == 0xffffffff ||
                 value == right && constants[left] == 0xffffffff)) {
-      _words[word] = narrowed(_words[word], d);
+      _words.add(narrowed(_dropLast(), d));
       return true;
     }
     return false;
@@ -247,7 +264,7 @@ extension on FunctionEmitter {
       if (exponentOf(n - 1) case final shift?) {
         final x = _read(value, _left);
         _words.add(addRegisters(d, x, x, shift));
-        return shift < 32;
+        return true;
       }
     }
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
@@ -295,7 +312,11 @@ extension on FunctionEmitter {
   /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
   bool _scaledSum(List<(ValueId, WordOp)> defs, int i, int j) {
     final (id, scale) = defs[i];
-    if (scale is! MulI64 && scale is! UnsignedDivideI64) return false;
+    if (scale is! MulI64 &&
+        scale is! ShiftLeftI64 &&
+        scale is! UnsignedDivideI64) {
+      return false;
+    }
     final (out, op) = defs[j];
     final other = switch (op) {
       AddI64(:final left, :final right) ||
@@ -310,6 +331,10 @@ extension on FunctionEmitter {
     }
     final factor = switch (scale) {
       MulI64() => _factor(scale),
+      ShiftLeftI64(:final left, :final right) => (
+        left,
+        1 << ((_allocation.constants[right] ?? 0) & 63),
+      ),
       UnsignedDivideI64(:final left, :final right) => (
         left,
         _allocation.constants[right] ?? 0,
@@ -338,10 +363,10 @@ extension on FunctionEmitter {
       _words
         ..add(subRegisters(_right, b, a))
         ..add(addRegisters(d, _right, a, bits));
-      if (bits < 32) _lowSource = (out, _words.length - 1);
+      _lowSource = (out, _words.length - 1);
     } else {
       // LSL and ADD immediate use no extra register for the addend.
-      if (scale is MulI64 &&
+      if (scale is! UnsignedDivideI64 &&
           op is AddI64 &&
           _immediate(other) != null &&
           _allocation.constants[other] != 0) {
@@ -352,7 +377,7 @@ extension on FunctionEmitter {
       final word = combine(d, a, b, shift);
       final divided = scale is UnsignedDivideI64;
       _words.add(divided ? logicalRight(word) : word);
-      if (!divided && shift < 32) _lowSource = (out, _words.length - 1);
+      _lowSource = (out, _words.length - 1);
     }
     _write(out, d);
     return true;
@@ -413,15 +438,25 @@ extension on FunctionEmitter {
   /// An access at a scaled index. A spilled index and a spilled value would
   /// need the same scratch register.
   bool _atIndex(ValueId at, SubProductI64 sum, ValueId id, WordOp op) {
-    final (address, width) = switch (op) {
+    final (address, bytes) = switch (op) {
       LoadWord(:final address, :final width, offset: 0) ||
-      StoreWord(:final address, :final width, offset: 0) => (address, width),
-      LoadReference(:final address, offset: 0) => (address, AccessWidth.word),
-      _ => (null, AccessWidth.word),
+      StoreWord(
+        :final address,
+        :final width,
+        offset: 0,
+      ) => (address, width.bytes),
+      LoadReference(:final address, offset: 0) => (address, 8),
+      LoadLanes(:final address, offset: 0) ||
+      StoreLanes(:final address, offset: 0) => (address, 16),
+      _ => (null, 0),
     };
-    final bytes = width.bytes;
     if (address != at || _allocation.constants[sum.right] != -bytes) {
       return false;
+    }
+    if (bytes == 16) {
+      final base = _read(sum.from, _left), index = _read(sum.left, _right);
+      _lanesAtIndex(id, op, base, index, scaled: true);
+      return true;
     }
     if (op case StoreWord(:final value)) {
       final spilled = [

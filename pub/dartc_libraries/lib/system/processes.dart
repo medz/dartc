@@ -44,20 +44,22 @@ String? findProgram(String name) {
 
 /// Starts [program] and gives the number of its process, or an error code. It
 /// gets [files] as 0, 1 and 2, or those of this program if that is null, and a
-/// session of its own if it [isDetached].
+/// session of its own if it [isDetached]. Without [variables] it gets those of
+/// this program.
 int startProcess({
   required String program,
   required List<String> arguments,
-  required Map<String, String> environment,
+  required Map<String, String>? variables,
   required String? directory,
   required (int, int, int)? files,
   required bool isDetached,
   required bool runsInShell,
 }) {
+  final entries = variables == null ? _ownVariables : _entriesOf(variables);
   final given = [
     program,
     ...arguments,
-    for (final MapEntry(:key, :value) in environment.entries) '$key=$value',
+    if (variables != null) ...entries,
     ?directory,
   ];
   if (given.where((text) => text.contains('\x00')).firstOrNull
@@ -68,7 +70,7 @@ int startProcess({
     return _startWindowsProcess(
       program: program,
       arguments: arguments,
-      environment: environment,
+      environment: variables ?? environment,
       directory: directory,
       files: files,
       isDetached: isDetached,
@@ -86,12 +88,19 @@ int startProcess({
   return _ProcessStart(
     program: program,
     arguments: arguments,
-    environment: environment,
+    variables: entries,
     directory: directory,
     files: files,
     isDetached: isDetached,
   )._start();
 }
+
+/// The variables that this program started with, as a process gets them.
+final _ownVariables = _entriesOf(environment);
+
+List<String> _entriesOf(Map<String, String> variables) => [
+  for (final MapEntry(:key, :value) in variables.entries) '$key=$value',
+];
 
 /// What a new process starts with. One block holds it all, since addresses of
 /// blocks may change.
@@ -114,41 +123,40 @@ final class _ProcessStart._(
   factory({
     required String program,
     required List<String> arguments,
-    required Map<String, String> environment,
+    required List<String> variables,
     required String? directory,
     required (int, int, int)? files,
     required bool isDetached,
   }) {
-    final texts = [
-      program,
-      ...arguments,
-      for (final MapEntry(:key, :value) in environment.entries) '$key=$value',
-      ?directory,
-    ];
-    final encoded = utf8.encode(texts.map((text) => '$text\x00').join());
     // The first argument is the name of the program itself.
-    final tables = (texts.length + 3) * 8;
-    final bytes = Bytes(tables + encoded.length)
-      ..copy(tables, bytesOf(encoded), 0, encoded.length);
-    // Where each text starts, and the end.
-    final places = [
-      tables,
-      for (final (i, byte) in encoded.indexed)
-        if (byte == 0) tables + i + 1,
-    ];
+    final environmentAt = (arguments.length + 2) * 8;
+    final tables = environmentAt + (variables.length + 1) * 8;
+    var end = tables;
+    for (final text in [program, ...arguments, ...variables, ?directory]) {
+      end += utf8Length(text, 0, text.length) + 1;
+    }
+    final bytes = Bytes(end);
+    end = tables;
+    int add(String text) {
+      final at = end, length = utf8Length(text, 0, text.length);
+      writeUtf8(bytes, at, length, text, 0, text.length);
+      end += length + 1;
+      return at;
+    }
+
     // Offsets until [_relocate] knows the address of the block.
-    final start = arguments.length + 1;
-    final environmentAt = (start + 1) * 8;
-    for (var i = 0; i < start; i++) {
-      bytes.set64(i * 8, places[i]);
+    bytes.set64(0, add(program));
+    for (var i = 0; i < arguments.length; i++) {
+      bytes.set64((i + 1) * 8, add(arguments[i]));
     }
-    for (var i = 0; i < environment.length; i++) {
-      bytes.set64(environmentAt + i * 8, places[start + i]);
+    for (var i = 0; i < variables.length; i++) {
+      bytes.set64(environmentAt + i * 8, add(variables[i]));
     }
+    final directoryAt = directory == null ? -1 : add(directory);
     return ._(
       bytes,
-      places.first,
-      directory == null ? -1 : places[texts.length - 1],
+      tables,
+      directoryAt,
       0,
       environmentAt,
       files: files,
@@ -169,7 +177,7 @@ final class _ProcessStart._(
   }
 
   /// Starts the process and gives its number, or an error code.
-  int _start() => isDarwin ? _spawn() : _fork();
+  int _start() => isDarwin ? _spawn() : _startOnLinux();
 
   int _spawn() {
     const defaultSignals = 0x4;
@@ -214,56 +222,77 @@ final class _ProcessStart._(
     return error != 0 ? -error : settings.getInt32(16);
   }
 
-  int _fork() {
-    const childSignal = 17;
+  /// The process shares the memory of this one until it runs the program, and
+  /// this thread waits for that. So it only takes the steps, and no handler for
+  /// a signal of this program may run in it.
+  int _startOnLinux() {
+    const lastSignal = 31;
+    const setsMask = 2;
     final (from, to) = makePipe();
     if (from < 0) return from;
+    final steps = _Steps(to, lastSignal + 7);
     final failure = Bytes(8);
-    final files = _files;
-    final noSignals = Bytes(8);
-    // The kernel's sigaction with the default handler.
-    final standard = Bytes(32);
+    final zeros = Bytes(32);
+    final everySignal = Bytes(8)..set64(0, -1);
+    final ourSignals = Bytes(8);
     final base = _relocate();
-    final process = systemCall(_Call.clone, childSignal);
-    if (process == 0) {
-      // Only this thread exists here, so that nothing may allocate.
-      var result = 0;
-      for (var signal = 1; signal < 32; signal++) {
-        systemCall(_Call.setAction, signal, addressOf(standard), 0, 8);
-      }
-      systemCall(_Call.setMask, 2, addressOf(noSignals), 0, 8);
-      if (_isDetached) systemCall(_Call.makeSession);
-      if (files != null) {
-        result = systemCall(_Call.duplicate, files.$1, 0);
-        if (result >= 0) result = systemCall(_Call.duplicate, files.$2, 1);
-        if (result >= 0) result = systemCall(_Call.duplicate, files.$3, 2);
-      }
-      if (result >= 0 && _directory >= 0) {
-        result = systemCall(_Call.changeDirectory, base + _directory);
-      }
-      if (result >= 0) {
-        result = systemCall(
-          _Call.execute,
-          base + _program,
-          base + _arguments,
-          base + _environment,
-        );
-      }
-      failure.set64(0, result);
-      systemCall(_Call.write, to, addressOf(failure), 8);
-      systemCall(_Call.exitAll, 127);
+    for (var signal = 1; signal <= lastSignal; signal++) {
+      // Nothing changes what these two do.
+      if (signal == 9 || signal == 19) continue;
+      steps.add(_Call.setAction, signal, addressOf(zeros), 0, 8);
     }
+    steps.add(_Call.setMask, setsMask, addressOf(zeros), 0, 8);
+    if (_isDetached) steps.add(_Call.makeSession);
+    if (_files case (final input, final output, final error)) {
+      steps
+        ..add(_Call.duplicate, input, 0)
+        ..add(_Call.duplicate, output, 1)
+        ..add(_Call.duplicate, error, 2);
+    }
+    if (_directory >= 0) steps.add(_Call.changeDirectory, base + _directory);
+    steps.add(
+      _Call.execute,
+      base + _program,
+      base + _arguments,
+      base + _environment,
+    );
+    systemCall(
+      _Call.setMask,
+      setsMask,
+      addressOf(everySignal),
+      addressOf(ourSignals),
+      8,
+    );
+    final process = startSteps(addressOf(steps._bytes));
+    systemCall(_Call.setMask, setsMask, addressOf(ourSignals), 0, 8);
     closeFile(to);
-    if (process < 0) {
-      closeFile(from);
-      return process;
-    }
     // The pipe closes without a word once the program runs.
     final count = readFile(from, failure, 0, 8);
     closeFile(from);
     if (count < 8) return process;
     waitForProcess(process);
     return failure.getInt64(0);
+  }
+}
+
+/// System calls that a new process of Linux makes. Adding one allocates
+/// nothing, so that addresses of blocks stay what they are.
+final class _Steps._(final Bytes _bytes) {
+  /// The step that fails writes its error to [file].
+  factory(int file, int most) => ._(Bytes(8 + most * _size)..set64(0, file));
+
+  static const _size = 40;
+
+  var _end = 8;
+
+  void add(int number, [int a = 0, int b = 0, int c = 0, int d = 0]) {
+    _bytes
+      ..set64(_end, number)
+      ..set64(_end + 8, a)
+      ..set64(_end + 16, b)
+      ..set64(_end + 24, c)
+      ..set64(_end + 32, d);
+    _end += _size;
   }
 }
 
@@ -295,9 +324,10 @@ int openProcess(int process) {
 /// A kqueue for one event. A queue can itself be waited for.
 int _openFilter(int id, int filter, [int filterFlags = 0]) {
   final queue = _checked(_kqueue());
-  if (queue < 0 || _changeFilter(queue, id, filter, 0, true, filterFlags)) {
-    return queue;
-  }
+  if (queue < 0) return queue;
+  final change = Bytes(_filterSize);
+  _setFilter(change, 0, id, filter, isAdded: true, filterFlags: filterFlags);
+  if (_kevent(queue, addressOf(change), 1, 0, 0, 0, 0) >= 0) return queue;
   final error = _checked(-1);
   closeFile(queue);
   return error;

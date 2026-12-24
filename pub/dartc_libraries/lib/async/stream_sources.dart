@@ -40,7 +40,7 @@ final class _IterableStream<T>(final Iterable<T> _elements) extends Stream<T> {
 
 /// Takes the next element when it is time to deliver it.
 final class _IterableSubscription<T>(
-  final Iterable<T> _elements,
+  var Iterable<T> _elements,
   super.onData,
   super.onError,
   super.onDone,
@@ -53,26 +53,33 @@ final class _IterableSubscription<T>(
 
   @override
   void _next() {
-    final Iterator<T> iterator;
+    final bool hasMore;
     try {
-      iterator = _iterator ??= _elements.iterator;
-      if (!iterator.moveNext()) return _deliver(_Event(.done, null, null));
+      hasMore = (_iterator ??= _elements.iterator).moveNext();
     } catch (error, stackTrace) {
-      _elementsEnd(AsyncError(error, stackTrace));
-      return;
+      return _elementsEnd(AsyncError(error, stackTrace));
     }
+    if (!hasMore) return _deliver(_Event(.done, null, null));
     final T value;
     try {
-      value = iterator.current;
+      value = _iterator!.current;
     } catch (error, stackTrace) {
       return _deliver(_Event(.error, null, AsyncError(error, stackTrace)));
     }
-    _deliver(_Event(.data, value, null));
+    _deliverData(value);
   }
 
   void _elementsEnd(AsyncError error) {
     _iterator = const Iterable<Never>.empty().iterator;
     _deliver(_Event(.error, null, error));
+  }
+
+  /// Lets go of the elements, whose end can lead to much more work.
+  @override
+  Future<void>? _cancelSource() {
+    _elements = const Iterable<Never>.empty();
+    _iterator = null;
+    return null;
   }
 }
 

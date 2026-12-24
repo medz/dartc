@@ -67,14 +67,16 @@ final class _Numbers(final MirFunction _body) {
   void _unite() {
     final groups = {
       for (final b in _body.blocks.skip(1))
-        for (final p in b.parameters)
-          if (_graph.arguments.containsKey(p)) p: b.id.index,
+        if (b.parameters.length > 1)
+          for (final p in b.parameters)
+            if (_graph.arguments.containsKey(p)) p: b.id.index,
     };
+    if (groups.isEmpty) return;
     Object operand(ValueId v) =>
         groups[v] ??
         switch (_graph.ops[v]) {
           IntLiteral(:final form) || NullLiteral(:final form) => form,
-          _ => v,
+          _ => (v,),
         };
     Object given(ValueId v) => switch (_graph.ops[v]) {
       BinaryWord(:final form, :final left, :final right) => (
@@ -202,6 +204,7 @@ final class _Numbers(final MirFunction _body) {
 
   int? _literal(ValueId v) => switch (_ops[v]) {
     IntLiteral(:final value) => value,
+    NullLiteral() => 0,
     _ => null,
   };
 
@@ -233,9 +236,19 @@ final class _Numbers(final MirFunction _body) {
           null => null,
         },
       },
+      StringLength(:final value) => switch (_ops[value]) {
+        ConstantReference(text: final s?) => _Number(s.length),
+        _ => null,
+      },
       ClassTag(:final receiver) => switch (_ops[receiver]) {
         NewInstance(:final classTag?) ||
         StaticCall(:final classTag?) => _Number(classTag),
+        _ => null,
+      },
+      HalfOf(:final lanes, :final index) => switch (_ops[lanes]) {
+        JoinedHalves(:final left, :final right) => _Same(
+          index == 0 ? left : right,
+        ),
         _ => null,
       },
       _ => null,
@@ -287,8 +300,13 @@ final class _Numbers(final MirFunction _body) {
       IsNull(:final value) ||
       IntToDouble(:final value) ||
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
-      ValueTag(:final value) => (ValueTag, value, null),
-      ClassTag(:final receiver) => (ClassTag, receiver, null),
+      HalfOf(lanes: final value) ||
+      LanesRoot(lanes: final value) ||
+      DoublesOf(singles: final value) ||
+      SinglesOf(doubles: final value) => (op.form, value, null),
+      ValueTag(:final value) ||
+      ClassTag(receiver: final value) => (ClassTag, value, null),
+      PayloadOf(:final object) => (PayloadOf, object, null),
       StringLength(:final value) => (StringLength, value, null),
       ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),
@@ -345,11 +363,24 @@ final class _Numbers(final MirFunction _body) {
         _bitsOf(a.toDouble()),
         DoubleEquals.new,
       ),
+      DoubleArithmetic(operation: .divide)
+          when b != null && _inverse(b) != null =>
+        _WithNumber(
+          left,
+          _inverse(b)!,
+          (x, y) => DoubleArithmetic(.multiply, x, y),
+        ),
       WordEquals() when left == right => _Number(1),
       WordEquals() when b == 0 => switch (_ops[left]) {
         WordEquals(left: final x, right: final y)
             when _literal(y) == 0 && _isBit(_ops[x]) =>
           _Same(x),
+        _ => null,
+      },
+      JoinedHalves() => switch ((_ops[left], _ops[right])) {
+        (HalfOf(:final lanes, index: 0), final HalfOf upper)
+            when upper.lanes == lanes && upper.index == 1 =>
+          _Same(lanes),
         _ => null,
       },
       _ => null,
@@ -371,6 +402,15 @@ final class _Numbers(final MirFunction _body) {
     },
     _ => (v, 0),
   };
+
+  /// The bits of the double whose product with any other is its quotient by the
+  /// one of [bits]: both are powers of two.
+  static int? _inverse(int bits) {
+    final exponent = bits >>> 52 & 0x7ff;
+    return bits & 0xfffffffffffff == 0 && exponent > 0 && exponent < 0x7fe
+        ? bits & 1 << 63 | 0x7fe - exponent << 52
+        : null;
+  }
 
   static bool _isBit(MirOp? op) =>
       op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;

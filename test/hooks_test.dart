@@ -46,43 +46,30 @@ void main() => print($body);
   Future<List<String>> buildApp(
     String main,
     String output,
-    Target target,
-    List<String> flags,
-  ) async {
-    final built = await command(
-      [
-        main,
-        ...['--target', target.label],
-        ...flags,
-        '--report-assets',
-        '--report-backend',
-        ...['-o', output],
-      ],
-      checkOptions: (options) => expect(
-        '${options.parallel}',
-        flags.contains('--parallel') ? 'auto' : '0',
-      ),
-    );
+    Target target, [
+    List<String> flags = const [],
+  ]) async {
+    final built = await command([
+      main,
+      ...['--target', target.label],
+      ...flags,
+      '--report-assets',
+      ...['-o', output],
+    ]);
     expect(built.code, 0, reason: built.errors);
     return const LineSplitter().convert(built.output);
   }
-
-  String backend(Target target) =>
-      'backend=ssa target=${target.label.replaceAll('_', '-')}';
 
   test('a hook that runs the C compiler of the system is kept', () async {
     final path = Directory('test/hooks/c_add').absolute.path;
     final main = await app('c_add', path, 'add(2, 3)');
     final program = '${work.path}/out/program';
-    for (final (flags, hook) in [
-      (['--parallel'], 'ran'),
-      (['--parallel', '--only-ssa'], 'reused its last output'),
-    ]) {
-      final report = await buildApp(main, program, target, flags);
-      expect(report.first, 'build hook of c_add: $hook, backend=ssa');
+    for (final hook in ['ran', 'reused its last output']) {
+      final report = await buildApp(main, program, target, ['--parallel']);
+      expect(report.first, 'build hook of c_add: $hook');
       final name = Platform.isWindows ? 'add.dll' : 'libadd.';
       expect(report[1], startsWith('package:c_add/c_add.dart: lib/$name'));
-      expect(report.skip(2), [backend(target)]);
+      expect(report, hasLength(2));
       await expectRuns(program, output: '5\n');
     }
   });
@@ -115,13 +102,9 @@ void main() => print($body);
     final main = await app('prebuilt', package.path, 'abs(-42) + abs(-42)');
     for (final to in targets) {
       final out = '${work.path}/${to.label}';
-      for (final (flags, hook) in [
-        (<String>[], 'ran'),
-        (['--only-ssa'], 'reused its last output'),
-      ]) {
-        final report = await buildApp(main, '$out/program', to, flags);
-        expect(report.first, 'build hook of prebuilt: $hook, backend=ssa');
-        expect(report.last, backend(to));
+      for (final hook in ['ran', 'reused its last output']) {
+        final report = await buildApp(main, '$out/program', to);
+        expect(report.first, 'build hook of prebuilt: $hook');
       }
       expect(File('$out/lib/add.bin').readAsBytesSync(), libraries[to]);
     }

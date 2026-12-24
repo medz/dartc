@@ -15,51 +15,21 @@ void main() {
     ]);
   });
 
-  test('IDIV needs both original operands and a signed high half', () {
-    for (final overwritten in [11, 12, 2]) {
-      final a = X64Assembler()
-        ..constant(11, 3)
-        ..mov(0, 12)
-        ..mov(overwritten, 10);
-      if (overwritten != 2) a.cqo();
-      final start = a.offset;
-      a.idiv(11);
-      expect(a.finish().text.bytes.skip(start), [0x49, 0xf7, 0xfb]);
-    }
-  });
-
-  test('a second entry at CQO invalidates the dividend and divisor', () {
-    final overflow = CodeLabel(), entry = CodeLabel();
-    final a = X64Assembler()
-      ..jumpIf(.equal, entry)
-      ..constant(11, 50)
-      ..mov(0, 12)
-      ..binaryImmediate(.cmp, 11, -1)
-      ..jumpIf(.equal, overflow)
-      ..bind(entry)
-      ..cqo()
-      ..idiv(11)
-      ..bind(overflow);
-    final bytes = a.finish().text.bytes;
-    expect(bytes.skip(bytes.length - 5), [0x48, 0x99, 0x49, 0xf7, 0xfb]);
-  });
-
-  _encodingTests();
-}
-
-void _encodingTests() {
   test('mandatory prefixes precede REX and extended register fields', () {
     final a = X64Assembler()
-      ..storeWidth(.u8, 6, const Memory(0), scratch: 0)
-      ..storeWidth(.u16, 8, const Memory(13), scratch: 0)
-      ..loadWidth(.f32, 10, const Memory(12, index: 9, shift: 2, offset: -129))
-      ..sse(.cmpleps, 14, 15);
+      ..storeWidth(.byte, 6, const Memory(0))
+      ..storeWidth(.half, 8, const Memory(13))
+      ..load(
+        10,
+        const Memory(12, index: 9, shift: 2, offset: -129),
+        float: true,
+      )
+      ..sse(.cvtss2sd, 10, 10);
     expect(a.finish().text.bytes, [
       0x40, 0x88, 0x30, // MOV [rax], sil
       0x66, 0x45, 0x89, 0x45, 0, // MOV [r13], r8w
-      0xf3, 0x47, 0x0f, 0x10, 0x94, 0x8c, 0x7f, 0xff, 0xff, 0xff,
+      0xf2, 0x47, 0x0f, 0x10, 0x94, 0x8c, 0x7f, 0xff, 0xff, 0xff,
       0xf3, 0x45, 0x0f, 0x5a, 0xd2,
-      0x45, 0x0f, 0xc2, 0xf7, 2,
     ]);
   });
 
@@ -81,7 +51,7 @@ void _encodingTests() {
       ..bind(start)
       ..jump(end);
     while (a.offset < 126) {
-      a.nop();
+      a.ret();
     }
     a
       ..jumpIf(.equal, start)

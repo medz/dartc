@@ -1,0 +1,23 @@
+(1, name: zero) int 1 named zero
+(1, 2.5) int 1 double 2.5
+() empty
+text other text
+(x: 1, y: 3)
+1
+true false true false true (1, n1)
+true false true true true (Eq0, 1)
+true false 0.5
+true
+true false true true true 0.5
+(0, (1, in), null) nested 1 null
+null true true
+(9, nine)
+(55, 89)
+c (0, b) 3
+null null null
+(6, s: six)
+1 0 2
+none
+(1, name: (c, 2.5)) c true
+[true, false, true, false]
+true (0, up)

@@ -30,13 +30,20 @@ import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
     show ExtensionsExtensions;
 import 'package:analyzer/src/generated/utilities_dart.dart' show ParameterKind;
 
+/// Gives a type with each of [parameters] replaced by the one of [arguments] at
+/// the same place.
+DartType Function(DartType) substitution(
+  List<TypeParameterElement> parameters,
+  List<DartType> arguments,
+) => Substitution.fromPairs2(parameters, arguments).substituteType;
+
 /// [type] with each of [parameters] replaced by the one of [arguments] at the
 /// same place.
 DartType substitute(
   DartType type,
   List<TypeParameterElement> parameters,
   List<DartType> arguments,
-) => Substitution.fromPairs2(parameters, arguments).substituteType(type);
+) => substitution(parameters, arguments)(type);
 
 /// A type parameter that no source declares.
 TypeParameterElement freshVariable(String name) =>
@@ -53,9 +60,30 @@ final DartType someType = TypeParameterTypeImpl(
   nullabilitySuffix: .none,
 );
 
-/// The type parameters that [type] names, in the order of their first use.
-Set<TypeParameterElement> variablesOf(DartType type, TypeSystem system) => {
-  ...?(system as TypeSystemImpl).getFreeParameters(type as TypeImpl),
+/// The type parameters that [type] names and no function type in it binds, in
+/// the order of their first use.
+Set<TypeParameterElement> variablesOf(DartType type) => switch (type) {
+  TypeParameterType(:final element) => {element},
+  InterfaceType(:final typeArguments) => _variablesOf(typeArguments),
+  RecordType(:final positionalFields, :final namedFields) => _variablesOf([
+    for (final f in positionalFields) f.type,
+    for (final f in namedFields) f.type,
+  ]),
+  FunctionType(
+    :final typeParameters,
+    :final formalParameters,
+    :final returnType,
+  ) =>
+    _variablesOf([
+      for (final p in typeParameters) ?p.bound,
+      returnType,
+      for (final p in formalParameters) p.type,
+    ])..removeAll(typeParameters),
+  _ => {},
+};
+
+Set<TypeParameterElement> _variablesOf(List<DartType> types) => {
+  for (final t in types) ...variablesOf(t),
 };
 
 /// The least type without [variables] that every instance of [type] has.
@@ -197,11 +225,16 @@ bool isCovariant(ExecutableElement method, int index) {
   if (parameter.isCovariant) return true;
   if (method.isStatic || owner is! InterfaceElement) return false;
   if (owner is ExtensionTypeElement) return false;
+  // A narrower argument leaves a parameter with less, unless its type only
+  // names what a function takes.
   bool byClass(InterfaceElement owner, DartType type) =>
-      owner.typeParameters.any((x) {
-        final v = (x as TypeParameterElementImpl).computeVarianceInType(type);
-        return v.isCovariant || v.isInvariant;
-      });
+      !owner.library.typeSystem.isSubtypeOf(
+        type,
+        substitute(type, owner.typeParameters, [
+          for (final _ in owner.typeParameters)
+            owner.library.typeProvider.neverType,
+        ]),
+      );
   if (byClass(owner, parameter.type)) return true;
   for (final t in owner.allSupertypes) {
     final overridden = method is SetterElement

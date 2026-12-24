@@ -25,7 +25,7 @@ Future<void> writeRelease(File executable, File library, File output) async {
   );
 }
 
-/// Writes one USTAR entry, `dartc`, compressed by xz.
+/// Writes one USTAR entry, the [executable], compressed by xz.
 Future<void> _archive(File executable, File output) async {
   final bytes = executable.readAsBytesSync();
   final header = Uint8List(512);
@@ -33,7 +33,7 @@ Future<void> _archive(File executable, File output) async {
       header.setAll(at, ascii.encode(text));
   String octal(int value, int width) =>
       '${value.toRadixString(8).padLeft(width - 1, '0')}\x00';
-  field(0, 100, 'dartc');
+  field(0, 100, executable.uri.pathSegments.last);
   field(100, 8, octal(0x1ed, 8));
   field(108, 8, octal(0, 8));
   field(116, 8, octal(0, 8));
@@ -65,7 +65,7 @@ Future<void> _archive(File executable, File output) async {
 String _sha256(File file) => '${sha256.convert(file.readAsBytesSync())}';
 
 /// The target and platform build ID of [image], from its load command or its
-/// named ELF note.
+/// named ELF note. Symbol stores know a PE image by its stamp and its size.
 (String, String) _identity(Uint8List image) {
   final data = ByteData.sublistView(image);
   int u16(int at) => data.getUint16(at, Endian.little);
@@ -98,6 +98,11 @@ String _sha256(File file) => '${sha256.convert(file.readAsBytesSync())}';
         return (u16(18) == 62 ? 'linux_x64' : 'linux_arm64', hex(note + 16));
       }
     }
+  } else if (u16(0) == 0x5a4d) {
+    final header = u32(60);
+    final cpu = u16(header + 4) == 0x8664 ? 'x64' : 'arm64';
+    final stamp = u32(header + 8).toRadixString(16).padLeft(8, '0');
+    return ('windows_$cpu', '$stamp${u32(header + 80).toRadixString(16)}');
   }
   throw StateError('missing dartc image build ID');
 }

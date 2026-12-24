@@ -1,3 +1,6 @@
+/// ELF objects, and what images share with them.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max;
 import 'dart:typed_data';

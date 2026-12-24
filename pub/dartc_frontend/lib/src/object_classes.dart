@@ -1,0 +1,233 @@
+part of '../dartc_frontend.dart';
+
+final class _Objects(final LibraryMir sources) {
+  late final _finalizable = <InterfaceElement, bool>{};
+
+  // Finalizable includes nullable types and FutureOr recursively.
+  bool includesFinalizable(DartType type) => switch (type) {
+    TypeParameterType(:final bound) => includesFinalizable(bound),
+    InterfaceType() when type.isDartAsyncFutureOr => includesFinalizable(
+      type.typeArguments.single,
+    ),
+    InterfaceType() => finalizable(type.element),
+    _ => false,
+  };
+
+  bool finalizable(InterfaceElement type) {
+    bool marker(InterfaceElement e) => e.name == 'Finalizable' && _isForeign(e);
+    return _finalizable[type] ??=
+        marker(type) || type.allSupertypes.any((t) => marker(t.element));
+  }
+
+  /// The declarations that have objects, in the order of the tags. The
+  /// classes of the program come first, so their tags do not depend on the
+  /// libraries it uses. Subclasses follow their superclass, so that a type
+  /// test compares few ranges of tags.
+  late final Set<InterfaceElement> elements = _elements();
+
+  Set<InterfaceElement> _elements() {
+    final own = {
+      for (final unit in sources.units) unit.declaredFragment!.element,
+    };
+    final standard = sources._declarations.standard;
+    return {
+      ..._inherited([
+        for (final library in own) ...[...library.classes, ...library.enums],
+      ]),
+      ..._inherited([
+        for (final library in standard) ...[
+          ...library.classes.where((c) => !_hasOwnKind(c)),
+          ...library.enums,
+        ],
+      ]),
+      for (final library in [...own, ...standard]) ...library.mixins,
+    };
+  }
+
+  /// [classes] with each before its subclasses, and those before any other.
+  static Iterable<InterfaceElement> _inherited(List<InterfaceElement> classes) {
+    final under = <InterfaceElement?, List<InterfaceElement>>{};
+    final all = classes.toSet();
+    for (final c in classes) {
+      final parent = c.supertype?.element;
+      (under[all.contains(parent) ? parent : null] ??= []).add(c);
+    }
+    Iterable<InterfaceElement> below(InterfaceElement? parent) => [
+      for (final c in under[parent] ?? const <InterfaceElement>[]) ...[
+        c,
+        ...below(c),
+      ],
+    ];
+    return below(null);
+  }
+
+  /// The tags of [elements] that no object has. Each class of a generic
+  /// declaration has a tag of its own.
+  late final unused = {
+    for (final (tag, e) in elements.indexed)
+      if (e.typeParameters.isNotEmpty ||
+          e is MixinElement ||
+          e is ClassElement && e.isAbstract)
+        tag,
+  };
+
+  /// The classes without type parameters.
+  late final Map<InterfaceElement, _Class> classes = {
+    for (final (tag, e) in elements.indexed)
+      if (e.typeParameters.isEmpty) e: _Class(e.thisType, tag, this),
+  };
+
+  /// The constructors known to be small, or not to be.
+  final plain = <ConstructorElement, bool>{};
+
+  /// The concrete classes under each type that they implement.
+  late final _implementations = _index();
+
+  Map<InterfaceElement, List<InterfaceElement>> _index() {
+    final byType = <InterfaceElement, List<InterfaceElement>>{};
+    for (final c in elements) {
+      if (c is MixinElement || c is ClassElement && c.isAbstract) continue;
+      for (final e in {c, for (final type in c.allSupertypes) type.element}) {
+        (byType[e] ??= []).add(c);
+      }
+    }
+    return byType;
+  }
+
+  /// Whether instances of [type] can be of generic classes, which are only
+  /// known at the end.
+  bool isGeneric(InterfaceElement type) =>
+      _implementations[type]?.any((e) => e.typeParameters.isNotEmpty) ?? false;
+
+  /// Whether only the end tells which classes instances of [type] can have,
+  /// since the libraries declare more of them than most programs use.
+  bool isOpen(InterfaceElement type) =>
+      isGeneric(type) ||
+      (_implementations[type]?.any(
+            (e) => sources._declarations.standard.contains(e.library),
+          ) ??
+          false);
+
+  /// The classes of the objects that the program makes so far.
+  final created = <_Class>{};
+
+  void create(_Class c) {
+    if (created.add(c)) sources._arguments.declare(c.type);
+  }
+
+  /// The classes that an instance of [type] can have, once the whole program
+  /// is built.
+  List<_Class> within(InterfaceType type) =>
+      sources._ask(() => _within.of(type));
+
+  late final _within = _Within(
+    created,
+    (type) =>
+        (_Class c) => _hasShape(c.shape, type as InterfaceType),
+    (c) => c.tag,
+  );
+
+  /// Where the objects of [kind], which share an implementation, have [f].
+  _Field place(_Instances kind, _FieldOf f) =>
+      (kind.classes.firstOrNull ?? at(kind.types.single)).fields[f] ??
+      (throw const _OutsideSlice());
+
+  /// The classes that a value of [kind] can have.
+  List<_Class> all(_Instances kind) => kind.types.isEmpty
+      ? kind.classes
+      : ({...kind.classes, for (final t in kind.types) ...within(t)}.toList()
+          ..sort((a, b) => a.tag.compareTo(b.tag)));
+
+  /// [kind] with its classes, once all are known.
+  _Instances whole(_Instances kind) =>
+      _Instances(all(kind), nullable: kind.nullable);
+
+  /// What a reference of [type] can denote, if the program declares it.
+  _Instances? declared(DartType type) {
+    if (type is! InterfaceType || !elements.contains(type.element)) return null;
+    return _shaped(_staticShape(type));
+  }
+
+  /// What can run the code that a class or mixin has for [type].
+  _Instances? receivers(InterfaceType type) =>
+      elements.contains(type.element) ? _shaped(_objectShape(type)) : null;
+
+  _Instances _shaped(InterfaceType shape) =>
+      _declared[shape] ??= _declare(shape);
+
+  final _declared = <InterfaceType, _Instances>{};
+
+  _Instances _declare(InterfaceType type) {
+    final nullable = type.nullabilitySuffix != .none;
+    final plain = type.element.instantiate(
+      typeArguments: type.typeArguments,
+      nullabilitySuffix: .none,
+    );
+    // A lone class is known at once.
+    return isGeneric(type.element) ||
+            isOpen(type.element) && _implementations[type.element]!.length > 1
+        ? _Instances(const [], types: [plain], nullable: nullable)
+        : _Instances([
+            for (final e in _implementations[type.element] ?? const [])
+              if (_hasShape(classes[e]!.shape, plain)) classes[e]!,
+          ], nullable: nullable);
+  }
+
+  // The public Object() constructor creates a stateless object whose
+  // only property is identity. Its exact class is distinct from the
+  // declared Object domain, which includes all non-null values.
+  _Class? _root;
+  final _generic = <InterfaceType, _Class>{};
+
+  /// What the libraries declare for the values of [type], which have no
+  /// class of their own here.
+  _Class core(InterfaceType type) => _generic[type] ??= _Class(type, -1, this);
+
+  final _own = <String, ClassElement>{};
+
+  final _ownFunctions = <String, TopLevelFunctionElement>{};
+
+  /// The function [name], which the libraries keep to themselves.
+  _Routine ownFunction(String name, List<DartType> arguments) => _Routine(
+    _ownFunctions[name] ??=
+        sources._declarations.standard
+            .map((library) => library.getTopLevelFunction(name))
+            .nonNulls
+            .firstOrNull ??
+        (throw const _OutsideSlice()),
+    arguments,
+  );
+
+  /// The class [name], which the libraries keep to themselves.
+  _Class own(String name, List<DartType> arguments) =>
+      at(ownType(name, arguments));
+
+  InterfaceType ownType(String name, List<DartType> arguments) =>
+      ownClass(name)
+          .instantiate(typeArguments: arguments, nullabilitySuffix: .none);
+
+  ClassElement ownClass(String name) => _own[name] ??=
+      sources._declarations.standard
+          .map((library) => library.getClass(name))
+          .nonNulls
+          .firstOrNull ??
+      (throw const _OutsideSlice());
+
+  _Class at(InterfaceType type) {
+    if (type.isDartCoreObject) {
+      return _root ??= _Class(type, sources._tag(), this);
+    }
+    if (type.typeArguments.isEmpty) {
+      return classes[type.element] ?? (throw const _OutsideSlice());
+    }
+    if (!elements.contains(type.element)) throw const _OutsideSlice();
+    return _generic[_objectShape(type)] ??= _Class(
+      _withArguments(
+        type,
+        _ownTypes(type.element.typeParameters, type.typeArguments),
+      ),
+      sources._tag(),
+      this,
+    );
+  }
+}

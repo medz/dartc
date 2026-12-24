@@ -31,7 +31,7 @@ Some unsupported features are rejected at compile time; some library operations 
 
 Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
 
-1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc`.
+1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc` or `dartc.exe`.
 2. Move `dartc` to a directory on your `PATH`.
 3. Check the installation:
 
@@ -59,7 +59,7 @@ To compile from an application running on the Dart SDK:
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram('hello.dart', CompileOptions(target: hostTarget!));
+  final bytes = await compileProgram('hello.dart');
   writeProgram(bytes, 'hello');
 }
 ```
@@ -205,6 +205,8 @@ An executable is ready to run. Libraries let you bring compiled Dart functions i
 
 Use `.so` for shared-library filenames on Linux. Add `--header math.h` to generate C/C++ declarations for the exported functions.
 
+On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `secur32`, `crypt32` and `ncrypt` for secure connections, `bcrypt` for these and random numbers, and `ntdll` for the version of the system.
+
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
 ## Supported platforms
@@ -230,44 +232,74 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-For `macos-x64`, Windows, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet.
-
-An app links the libraries for iOS and Android with its usual build, which also signs them. A library cannot yet give C a callback of its own, so dartc refuses one for iOS that looks up the name of a host, and one for either system that opens a secure connection with `dart:io`. Calls of the app through function pointers work, and may call exports back.
+Secure connections with `dart:io` use the libraries of iOS. On Android they need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have, and fail without it.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
-In the Dart API, pass `CompileOptions(target: hostTarget!)` to
-`compileProgram` or `compileLibrary` for the current host. Omitting options
-or the `target` argument currently selects `Target.macosArm64`, including
-on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
+`compileProgram` and `compileLibrary` in the Dart API target the host too unless
+`CompileOptions` names another, such as `CompileOptions(target: .linuxX64)`.
+[Target options](pub/dartc/lib/src/api/options.dart)
 
-dartc uses SSA by default for each executable, object, static library or
-shared library that it supports completely. The existing compiler builds
-every other one, also completely, on the targets that it supports. Use `--report-backend` to
-see which compiler built the output. To refuse a program that SSA cannot
-build, combine it with `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
+dartc refuses a program that it does not support completely, with the position
+of what is missing. [Native checks](ARCHITECTURE.md#native-acceptance)
 
-On Linux, an SSA executable with no remaining imports starts directly
+On Linux, an executable with no remaining imports starts directly
 from the kernel. It can print, allocate and run native workers without a
 user-space loader or shared libraries. The same services can live inside
 a C-callable object, archive or shared library. Its host supplies the
 environment for loading and calling it.
 
-Programs that the existing compiler builds, such as the Linux compiler
-itself, and arbitrary dynamic symbol lookups still use a hosted environment. To check a particular executable,
+The Linux compiler itself is such an executable. Arbitrary dynamic symbol
+lookups still use a hosted environment. To check a particular executable,
 run `readelf -Wld program`. An independent image has no `INTERP` program
 header or `NEEDED` library. [Linux startup and services](ARCHITECTURE.md#linux-programs-without-imports)
+
+### Libraries in mobile apps
+
+The usual build of an app takes the library and signs it. For Xcode, put one
+static library for devices and one for the simulator in a framework:
+
+```sh
+dartc math.dart --kind static --target ios-arm64 \
+  --header build/include/math_dart.h -o build/device/libmath.a
+dartc math.dart --kind static --target ios-simulator-arm64 \
+  -o build/simulator/libmath.a
+xcodebuild -create-xcframework \
+  -library build/device/libmath.a -headers build/include \
+  -library build/simulator/libmath.a -headers build/include \
+  -output build/Math.xcframework
+```
+
+Add `Math.xcframework` to the target of the app and include `math_dart.h` in its
+bridging header. Swift then calls the exported functions by their names.
+
+For Android, put a shared library for each processor where Gradle looks for
+them, and let CMake link the C that Java calls:
+
+```sh
+dartc math.dart --kind shared --target android-arm64 \
+  --header app/src/main/cpp/math_dart.h \
+  -o app/src/main/jniLibs/arm64-v8a/libmath.so
+dartc math.dart --kind shared --target android-x64 \
+  -o app/src/main/jniLibs/x86_64/libmath.so
+```
+
+```cmake
+add_library(math SHARED IMPORTED)
+set_target_properties(math PROPERTIES IMPORTED_LOCATION
+  ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libmath.so)
+add_library(bridge SHARED bridge.c)
+target_link_libraries(bridge math)
+```
+
+`minSdk` has to be 30 or more. The libraries work with memory pages of 4 and of
+16 KiB. [A small app](test/mobile/android) has the C and the Java for calls in
+both directions, and [its test](test/mobile_test.dart) builds and signs it with
+the tools of the Android SDK alone.
 
 ## Know what to expect
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Tests take their expected results from those rules and from the official co19 conformance suite, not from what another implementation prints. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
-
-These checks used the [published 0.6.0 compiler](https://github.com/medz/dartc/releases/tag/v0.6.0), not a build from the current checkout.
-
-- **Isolates and Unicode.** On macOS ARM64, a C caller linked a Dart static library that used `Isolate.run` and `RegExp(r'\p{Script=Greek}', unicode: true)`. The host read the count from an output parameter as soon as its call returned: `2` for `αβ`, `0` for `AB`. Unicode-mode `\P{…}` matches a property's complement; an unknown property name raises `FormatException`. `Isolate.spawnUri` is unsupported. Even using the running program’s own URI with default options completed with `IsolateSpawnException`. [C caller and reproduction](https://github.com/medz/dartc/issues/222#issuecomment-7519936781) · [Unicode cases](https://github.com/medz/dartc/blob/v0.6.0/test/programs/library/regular_expressions_know_properties.dart)
-- **Weak references and finalizers.** On macOS ARM64 and Linux x64, a Dart executable cleared unreachable `WeakReference` targets and released `Expando` values whose keys were unreachable. The `Finalizer` callback ran on a later event turn. Neither clearing a weak reference nor calling a Dart finalizer is guaranteed. The `NativeFinalizer` fixture observed C callbacks during collection and for a remaining attachment at normal isolate-group shutdown, but none for the detached token. [Release fixture](https://github.com/medz/dartc/blob/v0.6.0/test/driver/finalizers.dart) · [Weak-reference contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/core/weak.dart#L71-L76) · [Dart callback contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/core/weak.dart#L193-L215) · [Native callback contract](https://github.com/medz/dartc/blob/v0.6.0/src/sdk/std/lib/ffi/native_finalizer.dart#L239-L254)
-- **Language and libraries.** Executables on macOS ARM64 and Linux x64 used `Never` variables and SIMD operations. An `external` variable declaration compiled; reading a getter with no implementation threw `NoSuchMethodError`. Deferred code shipped in the same image: access through an unloaded prefix failed even after calling `loadLibrary()`, then succeeded after awaiting its future. [External variables](https://github.com/medz/dartc/blob/v0.6.0/test/programs/syntax/external_variables.dart) · [Deferred prefix before and after `await`](https://github.com/medz/dartc/blob/v0.6.0/test/programs/program/deferred_imports/main.dart#L79-L89)
-- **I/O and traces.** Executables on macOS ARM64 and Linux x64 launched a subprocess, received a signal, round-tripped gzip and zlib data, and reported file changes. Stack traces can show Dart function names and source lines; standard-library frames refer to dartc's library sources. [I/O cases](https://github.com/medz/dartc/blob/v0.6.0/test/driver/io_test.dart) · [0.6.0 limits](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md)
 
 JavaScript interop and `dart:mirrors` are out of scope.
 
@@ -286,12 +318,11 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--only-ssa` | Refuse a program that SSA cannot build completely. Report unsupported code at its source position and write nothing. |
-| `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
-| `--report-backend` | Report the output's target, backend (`ssa` or `legacy`) and the reason for a fallback. |
+| `--parallel` | Experimental. Let generated code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
+| `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
-| `--report-assets` | Report the build hooks that ran or were reused with the backend that built each, and each code asset ID the executable references and where it is found. |
+| `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
 
 ### Packages at run time
@@ -334,43 +365,20 @@ program compares every placed library with what `DYLD_LIBRARY_PATH` and
 `DYLD_IMAGE_SUFFIX` would select, and reports a different file before any
 library code runs.
 
-[`@Native`](src/sdk/std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
+[`@Native`](std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
 `assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
 the symbol is looked up in the process. A symbol absent from a successfully
-loaded library can also [resolve there](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691).
-[`DynamicLibrary.codeAsset(id)`](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
+loaded library can also [resolve there](std/lib/ffi/ffi.dart#L2683-L2691).
+[`DynamicLibrary.codeAsset(id)`](std/lib/ffi/dynamic_library.dart#L37-L51)
 requires a supplied ID. Each open has its own lifetime. Closing one handle
 leaves other handles to the same library usable.
 
-In an SSA executable a constant ID selects just its supply. A command
+A constant ID selects just its supply. A command
 argument can name any supply, so all of them are placed. A native function
 resolves its symbol at the first call and reuses the address. Use
-`--report-assets --report-backend` to see placement and backend. If
+`--report-assets` to see placement. If
 neither API is reachable, unused supplies leave the executable bytes
-unchanged. [Legacy builds](https://github.com/medz/dartc/issues/369)
-still keep all supplies for a reachable `codeAsset` call.
-
-If you embed the compiler through `package:dartc_compiler/driver.dart`,
-migrate `buildProgram` calls that use `sdk.withAssets` to
-`buildExecutable`. Pass the same supplies in the SDK and `assets`. You can
-still take just the executable bytes.
-
-```dart
-final assets = AssetDemands(parseAssets(['package:app/ops.dart=process']));
-final build = await buildExecutable(
-  path,
-  sdk.withAssets(assets.placementsFor(options.target.label)),
-  options,
-  assets: assets,
-);
-final bytes = build.bytes;
-```
-
-For file supplies, call `assets.assemble(target.label)` and await
-`placeBeside(outputPath, publish)` on the result. `publish` writes the
-executable. It runs once every library is ready and before any replaces an
-older one. A placement without matching supplies raises
-`AssetFailure`.
+unchanged.
 
 ### Native parallelism
 
@@ -388,9 +396,8 @@ program and its build hooks.
 | `--parallel=2,none` | Use up to two helpers, with no adaptive expansion. |
 | `--parallel=2,6` | Keep up to two helpers once needed and expand up to six. |
 
-For a program on this host, use
-`CompileOptions(target: hostTarget!, parallel: .auto)` or, for the last row,
-`CompileOptions(target: hostTarget!, parallel: Parallelism(2, maximum: 6))`.
+In the Dart API, use `CompileOptions(parallel: .auto)` or, for the last row,
+`CompileOptions(parallel: Parallelism(2, maximum: 6))`.
 A ceiling must be at least the resident count. For a process with a budget of four CPU
 threads, `--parallel=0,3` lets the caller share work with up to three
 helpers. On a single CPU, `--parallel=1,none` allows one helper to
@@ -398,9 +405,8 @@ time-share it. A positive resident count can keep helpers available under
 load. Only proven independent work in a large enough batch can run on
 a helper.
 
-The compiler no longer takes `--workers`. A native dartc built by
-[`tool/build.dart`](tool/build.dart) schedules its own eligible work.
-The policy on the command line applies to the programs it builds.
+The policy on the command line applies to the programs that dartc builds, not to
+its own work.
 Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
@@ -438,7 +444,7 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
-- [SDK sources](https://github.com/medz/dartc/blob/main/src/sdk/README.md).
+- [Interfaces of the `dart:` libraries](https://github.com/medz/dartc/tree/main/std).
 
 ## Contributing
 
@@ -464,49 +470,51 @@ dart test
 `dart test -P conformance` runs co19, which `git submodule update --init
 third_party/co19` fetches.
 
-### Build with a published dartc
+### Build dartc from a checkout
 
-Use a standalone dartc for the build machine as the seed. Check the seed
-archive's SHA-256 against the release manifest. The release workflow pins
-both a published version and its archive digest. The prepared checkout must
-still have the resolved packages and patched analyzer at the locations in
-`.dart_tool/package_config.json`; the native build does not resolve packages.
+The official `dart` can run the compiler of the checkout, which then builds
+itself. No earlier dartc is needed.
+
+```sh
+dart tool/build.dart --checkout="$PWD"
+build/dartc --help
+```
+
+A standalone dartc builds it without the Dart SDK. The checkout must still have
+the resolved packages and patched analyzer at the locations in
+`.dart_tool/package_config.json`, since the build resolves no packages.
+Releases up to 0.7.0 cannot be that seed.
 
 ```sh
 seed=/absolute/path/to/dartc
 mkdir -p build
 "$seed" tool/build.dart -o build/dartc-build
 build/dartc-build --checkout="$PWD" --with="$seed"
-build/dartc --help
 ```
 
-The seed builds the tool and the first new compiler. The tool embeds the
-standard libraries from the named checkout. It builds dartc with
-`--parallel`. With an older seed, the first new compiler rebuilds itself
-once to enable this option. Both stages report their time and size.
-The build runs without the Dart SDK. A relative seed path is resolved from
-the caller's directory and a relative output path is inside the checkout.
+A relative seed path starts at the directory of the caller, a relative output
+path at the checkout.
 
 Pass `--release` to have the new compiler build the standalone releases and
-shared compiler libraries for all three targets. The build writes the shared
-libraries to `pub/dartc/native/` and the executables under `build/standalone/`.
-It uses `xz` to write the archives with fixed tar metadata. The accompanying
-JSON records the archive SHA-256 and the build ID and SHA-256 of each binary.
-Pub packaging, testing and publishing remain separate from the native build.
+shared compiler libraries for every system that runs dartc, or
+`--release=windows-x64` for one of them. The build writes the shared libraries
+to `pub/dartc/native/` and the executables under `build/standalone/`. It uses
+`xz` to write the archives with fixed tar metadata. The accompanying JSON
+records the archive SHA-256 and the build ID and SHA-256 of each binary. Pub
+packaging, testing and publishing remain separate from the native build.
 
 ```sh
-build/dartc-build --checkout="$PWD" --with="$seed" --release
+dart tool/build.dart --checkout="$PWD" --release
 (cd pub/dartc && dart test)
 dart pub -C pub/dartc publish --dry-run
 ```
 
-To check the bootstrap, use the new compiler to rebuild the same checkout
-twice in succession. Compare the second and third generations:
+To check the compiler, have it rebuild the same checkout. The bytes are the
+same whether the official `dart` or dartc runs it:
 
 ```sh
-build/dartc-build --checkout="$PWD" --with="$PWD/build/dartc" build/dartc-2
-build/dartc-build --checkout="$PWD" --with="$PWD/build/dartc-2" build/dartc-3
-cmp build/dartc-2 build/dartc-3
+dart tool/build.dart --checkout="$PWD" --with=build/dartc build/dartc-2
+cmp build/dartc build/dartc-2
 ```
 
 ---

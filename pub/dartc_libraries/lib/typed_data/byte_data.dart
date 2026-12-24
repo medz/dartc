@@ -7,6 +7,10 @@ final class const Endian._(final bool _littleEndian) {
 
   /// Every target of dartc is little endian.
   static final Endian host = little;
+
+  /// [value], or [swapped] with its bytes in the other order. To choose takes
+  /// less than to go two ways, and a loop takes that in place of a call.
+  int _choose(int value, int swapped) => _littleEndian ? value : swapped;
 }
 
 /// Bytes read and written as numbers of any size, order and alignment.
@@ -64,102 +68,65 @@ final class ByteData._(
 
   int getInt16(int byteOffset, [Endian endian = Endian.big]) {
     final value = _bytes.getInt16(_read(byteOffset, 2));
-    return endian._littleEndian ? value : _swap16(value).toSigned(16);
+    return endian._choose(value, swapped16(value).toSigned(16));
   }
 
-  void setInt16(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set16(
-        _write(byteOffset, 2),
-        endian._littleEndian ? value : _swap16(value),
-      );
+  void setInt16(int byteOffset, int value, [Endian endian = Endian.big]) {
+    final at = _write(byteOffset, 2);
+    _bytes.set16(at, endian._choose(value, swapped16(value)));
+  }
 
   int getUint16(int byteOffset, [Endian endian = Endian.big]) {
     final value = _bytes.getUint16(_read(byteOffset, 2));
-    return endian._littleEndian ? value : _swap16(value);
+    return endian._choose(value, swapped16(value));
   }
 
   void setUint16(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set16(
-        _write(byteOffset, 2),
-        endian._littleEndian ? value : _swap16(value),
-      );
+      setInt16(byteOffset, value, endian);
 
   int getInt32(int byteOffset, [Endian endian = Endian.big]) {
     final value = _bytes.getInt32(_read(byteOffset, 4));
-    return endian._littleEndian ? value : _swap32(value).toSigned(32);
+    return endian._choose(value, swapped32(value).toSigned(32));
   }
 
-  void setInt32(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set32(
-        _write(byteOffset, 4),
-        endian._littleEndian ? value : _swap32(value),
-      );
+  void setInt32(int byteOffset, int value, [Endian endian = Endian.big]) {
+    final at = _write(byteOffset, 4);
+    _bytes.set32(at, endian._choose(value, swapped32(value)));
+  }
 
   int getUint32(int byteOffset, [Endian endian = Endian.big]) {
     final value = _bytes.getUint32(_read(byteOffset, 4));
-    return endian._littleEndian ? value : _swap32(value);
+    return endian._choose(value, swapped32(value));
   }
 
   void setUint32(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set32(
-        _write(byteOffset, 4),
-        endian._littleEndian ? value : _swap32(value),
-      );
+      setInt32(byteOffset, value, endian);
 
   int getInt64(int byteOffset, [Endian endian = Endian.big]) {
     final value = _bytes.getInt64(_read(byteOffset, 8));
-    return endian._littleEndian ? value : _swap64(value);
+    return endian._choose(value, swapped64(value));
   }
 
-  void setInt64(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set64(
-        _write(byteOffset, 8),
-        endian._littleEndian ? value : _swap64(value),
-      );
-
-  int getUint64(int byteOffset, [Endian endian = Endian.big]) {
-    final value = _bytes.getInt64(_read(byteOffset, 8));
-    return endian._littleEndian ? value : _swap64(value);
+  void setInt64(int byteOffset, int value, [Endian endian = Endian.big]) {
+    final at = _write(byteOffset, 8);
+    _bytes.set64(at, endian._choose(value, swapped64(value)));
   }
+
+  int getUint64(int byteOffset, [Endian endian = Endian.big]) =>
+      getInt64(byteOffset, endian);
 
   void setUint64(int byteOffset, int value, [Endian endian = Endian.big]) =>
-      _bytes.set64(
-        _write(byteOffset, 8),
-        endian._littleEndian ? value : _swap64(value),
-      );
+      setInt64(byteOffset, value, endian);
 
-  double getFloat32(int byteOffset, [Endian endian = Endian.big]) {
-    final at = _read(byteOffset, 4);
-    return endian._littleEndian
-        ? _bytes.getFloat32(at)
-        : singleFromBits(_swap32(_bytes.getInt32(at)));
-  }
+  double getFloat32(int byteOffset, [Endian endian = Endian.big]) =>
+      singleFromBits(getUint32(byteOffset, endian));
 
-  void setFloat32(int byteOffset, double value, [Endian endian = Endian.big]) {
-    final at = _write(byteOffset, 4);
-    endian._littleEndian
-        ? _bytes.setFloat32(at, value)
-        : _bytes.set32(at, _swap32(singleBits(value)));
-  }
+  void setFloat32(int byteOffset, double value, [Endian endian = Endian.big]) =>
+      setInt32(byteOffset, singleBits(value), endian);
 
-  double getFloat64(int byteOffset, [Endian endian = Endian.big]) {
-    final at = _read(byteOffset, 8);
-    return endian._littleEndian
-        ? _bytes.getFloat64(at)
-        : doubleFromBits(_swap64(_bytes.getInt64(at)));
-  }
+  double getFloat64(int byteOffset, [Endian endian = Endian.big]) =>
+      doubleFromBits(getInt64(byteOffset, endian));
 
-  void setFloat64(int byteOffset, double value, [Endian endian = Endian.big]) {
-    final at = _write(byteOffset, 8);
-    endian._littleEndian
-        ? _bytes.setFloat64(at, value)
-        : _bytes.set64(at, _swap64(doubleBits(value)));
-  }
+  void setFloat64(int byteOffset, double value, [Endian endian = Endian.big]) =>
+      setInt64(byteOffset, doubleBits(value), endian);
 }
-
-/// The low two bytes of [value] in the other order.
-int _swap16(int value) => (value & 0xff) << 8 | (value >> 8) & 0xff;
-
-int _swap32(int value) => _swap16(value) << 16 | _swap16(value >> 16);
-
-int _swap64(int value) => _swap32(value) << 32 | _swap32(value >> 32);

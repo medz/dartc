@@ -15,8 +15,7 @@ final class _DirectoryNotifier(
   void stop() {
     if (_isStopped) return;
     _isStopped = true;
-    unwatch();
-    closeFile(file);
+    close();
   }
 
   /// When the content of each file last changed, as far as the listener knows,

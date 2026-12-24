@@ -8,7 +8,7 @@ part of '../dartc_optimize.dart';
 /// first object, which the function returns. No object is reachable before
 /// the function returns, so the order they are made in cannot be observed,
 /// and the loop takes no stack.
-MirFunction constructInLoops(MirFunction body) {
+MirFunction _constructInLoops(MirFunction body) {
   final counted = _countedConstruction(body);
   if (counted != null) return counted;
   final found = _constructedCalls(body);
@@ -211,55 +211,23 @@ NewChain? _chainStep(
   ValueId zero,
   ValueId made,
 ) {
-  final constants = {zero: 0};
+  final node = _ChainNode(made, n)..constants[zero] = 0;
   ValueId? smaller, tail;
-  int? link, tag;
-  late final List<int?> words;
   for (final (id, op) in step.definitions) {
     switch (op) {
-      case IntLiteral(:final value):
-        constants[id] = value;
-      case NullLiteral():
-        constants[id] = 0;
       case IntSubtract(:final left, :final right)
-          when left == n && constants[right] == 1:
+          when left == n && node.constants[right] == 1:
         smaller = id;
       case StaticCall(:final target, arguments: [final argument])
           when tail == null &&
               target == body.declaration &&
               argument == smaller:
         tail = id;
-      case NewInstance(
-            :final classTag?,
-            :final fields,
-            storage: != InstanceStorage.frame,
-          )
-          when id == made:
-        tag = classTag;
-        words = List.filled(fields, 0);
-      case WriteField(
-            :final receiver,
-            :final field,
-            :final value,
-            :final reference,
-          )
-          when receiver == made && tag != null && field != link:
-        if (value == tail && reference && link == null) {
-          link = field;
-        } else if (value == n && !reference) {
-          words[field] = null;
-        } else if (constants[value] case final word?
-            when !reference || word == 0) {
-          words[field] = word;
-        } else {
-          return null;
-        }
       default:
-        return null;
+        if (!node.takes(id, op, rest: tail)) return null;
     }
   }
-  if (tag == null || link == null) return null;
-  return NewChain(n, tag, link, words);
+  return node.chain(n);
 }
 
 /// Repeated calls with the same descending argument reach the base case

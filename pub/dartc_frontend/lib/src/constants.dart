@@ -200,7 +200,7 @@ extension on LibraryMir {
 
   _Word _instanceData(_Class c, DartObject value) {
     final types = (_constantType(value) as InterfaceType).typeArguments;
-    _objects.created.add(c);
+    _objects.create(c);
     if (value.toListValue() case final elements?) {
       return _listData(
         c,
@@ -238,7 +238,7 @@ extension on LibraryMir {
   /// The constant list of [objects], which have the type [element].
   _Word _constantList(DartType element, List<_Word> objects) {
     final c = _objects.own('_UnmodifiableList', [element]);
-    _objects.created.add(c);
+    _objects.create(c);
     return _listData(c, [element], objects.length, (_) => objects);
   }
 
@@ -249,7 +249,7 @@ extension on LibraryMir {
   /// [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
   _Word _symbolObject(String name, [LibraryElement? library]) {
     final c = _symbolClass;
-    _objects.created.add(c);
+    _objects.create(c);
     final from = library != null && name.startsWith('_') ? library.uri : '';
     return _address(
       _constants.add(c.tag, [
@@ -285,7 +285,7 @@ const _ofSuperclass = '(super)';
 
 /// The function that gives the constant with this [number] among those made.
 Declaration _madeName(int number) =>
-    (library: 'dartc:constants', name: '$number');
+    Declaration(library: 'dartc:constants', name: '$number');
 
 /// The variable that has what `_kept` gives.
 BindingWord _keptWord(Declaration id) => (getter: id, lane: 0, traced: true);

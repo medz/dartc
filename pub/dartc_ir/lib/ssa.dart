@@ -6,18 +6,11 @@ import 'dart:typed_data';
 part 'src/c_values.dart';
 part 'src/dominators.dart';
 part 'src/heap_services.dart';
+part 'src/names.dart';
 part 'src/operation.dart';
 part 'src/tables.dart';
 part 'src/throws.dart';
-
-/// A top-level function, by its library and name.
-typedef Declaration = ({String library, String name});
-
-/// Identifies a definition or parameter within a function.
-extension type const ValueId(int index) implements Object {}
-
-/// Identifies a control-flow destination within a function.
-extension type const BlockId(int index) implements Object {}
+part 'src/widths.dart';
 
 /// How a product that the libraries add to a term is rounded. The operators of
 /// double round each step.
@@ -149,14 +142,20 @@ final class FunctionBody<O extends Operation>(
     return this;
   }
 
+  /// This function without the answers below, which take more room than it
+  /// does. One that waits for the next phase needs none.
+  FunctionBody<O> get atRest =>
+      FunctionBody(declaration, blocks, signature: signature);
+
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
   /// The declarations this function calls or references.
-  late final Set<Declaration> callees = {
+  /// Each is here once.
+  late final List<Declaration> callees = List.unmodifiable({
     for (final block in blocks)
       for (final (_, operation) in block.definitions) ...operation.callees,
-  };
+  });
 
   late final Dominators<O> dominators = Dominators(blocks);
 
@@ -320,13 +319,14 @@ sealed class Transfer() {
       ...next.arguments,
       ...handler.arguments,
     ],
+    Stop() => const [],
   };
 
   /// The edges that leave the block.
   List<Edge> get edges => const [];
 
   Transfer mapEdges(Edge Function(Edge) map) => switch (this) {
-    Return() => this,
+    Return() || Stop() => this,
     Jump(:final edge) => Jump(map(edge)),
     Branch(:final condition, :final yes, :final no) => Branch(
       condition,
@@ -365,6 +365,10 @@ final class Catch(final ValueId call, final Edge next, final Edge handler)
   late final List<Edge> edges = [next, handler];
 }
 
+/// Ends a block at [call], its last definition, which never returns.
+final class Stop(final ValueId call, {final StopFrame frame = .any})
+    extends Transfer;
+
 /// Rewrites the values and block destinations of a control transfer. What
 /// stays the same is not copied.
 Transfer mapTransfer(
@@ -399,11 +403,14 @@ Transfer mapTransfer(
       return source == call && identical(a, next) && identical(b, handler)
           ? end
           : Catch(source, a, b);
+    case Stop(:final call, :final frame):
+      final source = value(call);
+      return source == call ? end : Stop(source, frame: frame);
   }
 }
 
 /// Whether two lists of one length hold the same values.
-bool sameValues(List<ValueId> a, List<ValueId> b) {
+bool sameValues<T>(List<T> a, List<T> b) {
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
   }
@@ -440,13 +447,13 @@ typedef GeneralTags = ({
 });
 
 /// Each String service is a runtime function. Allocating ones can collect.
-const copyString = (library: 'dartc:runtime', name: 'copyString');
-const joinStrings = (library: 'dartc:runtime', name: 'joinStrings');
-const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
+const copyString = Declaration(library: 'dartc:runtime', name: 'copyString');
+const joinStrings = Declaration(library: 'dartc:runtime', name: 'joinStrings');
+const stringUtf8 = Declaration(library: 'dartc:runtime', name: 'stringUtf8');
 
 /// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
 /// the same layout, so either has a UTF-8 view after its count word.
-const stringSignatures = {
+final stringSignatures = {
   copyString: CallSignature(references: {0, 2}),
   joinStrings: CallSignature(returnsReference: true),
   stringUtf8: CallSignature(references: {0}, returnsReference: true),
@@ -454,8 +461,8 @@ const stringSignatures = {
 
 /// The functions of `dart:core` that make the text of numbers. Every unit of
 /// it is narrow, and what only looks at it can have it in another form.
-const integerString = (library: 'dart:core', name: '_intText');
-const floatingString = (library: 'dart:core', name: '_doubleText');
+const integerString = Declaration(library: 'dart:core', name: '_intText');
+const floatingString = Declaration(library: 'dart:core', name: '_doubleText');
 
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
@@ -505,9 +512,7 @@ final class WeakFields {
     required int callback,
     required int token,
     required int charge,
-    int? detach,
-    int? owner,
-  }) : slots = [target, ?detach, ?owner],
+  }) : slots = [target],
        native = (callback: callback, token: token, charge: charge);
 
   final List<int> slots;
@@ -517,47 +522,64 @@ final class WeakFields {
 }
 
 /// Write one UTF-8 string followed by a line feed in the root zone.
-const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
-const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
-const wallTime = (library: 'dartc:runtime', name: 'wallTime');
+const consoleLine = Declaration(library: 'dartc:runtime', name: 'consoleLine');
+const monotonicTime = Declaration(
+  library: 'dartc:runtime',
+  name: 'monotonicTime',
+);
+const wallTime = Declaration(library: 'dartc:runtime', name: 'wallTime');
 
 /// Enters the kernel of Linux with a number and six arguments.
-const enterKernel = (library: 'linux', name: 'enter');
+const enterKernel = Declaration(library: 'linux', name: 'enter');
+
+/// Starts a process of Linux that makes the system calls at an address.
+const startSteps = Declaration(library: 'linux', name: 'startSteps');
 const ticksPerSecond = 1000000000;
 
-const commandError = (library: 'dartc:runtime', name: 'commandError');
+const nativeAllocate = Declaration(library: 'libc', name: 'malloc');
+const nativeFree = Declaration(library: 'libc', name: 'free');
+const makeThreadKey = Declaration(library: 'libc', name: 'pthread_key_create');
+const setThreadValue = Declaration(
+  library: 'libc',
+  name: 'pthread_setspecific',
+);
+const threadValue = Declaration(library: 'libc', name: 'pthread_getspecific');
 
-const nativeAllocate = (library: 'libc', name: 'malloc');
-const nativeFree = (library: 'libc', name: 'free');
-const makeThreadKey = (library: 'libc', name: 'pthread_key_create');
-const setThreadValue = (library: 'libc', name: 'pthread_setspecific');
-const threadValue = (library: 'libc', name: 'pthread_getspecific');
-
-const openLibrary = (library: 'libc', name: 'dlopen');
-const findSymbol = (library: 'libc', name: 'dlsym');
-const closeLibrary = (library: 'libc', name: 'dlclose');
+const openLibrary = Declaration(library: 'libc', name: 'dlopen');
+const findSymbol = Declaration(library: 'libc', name: 'dlsym');
+const closeLibrary = Declaration(library: 'libc', name: 'dlclose');
 
 /// Lets C call back on the current thread from now on, and on no other.
-const claimCallbacks = (library: 'dartc:runtime', name: 'claimCallbacks');
+const claimCallbacks = Declaration(
+  library: 'dartc:runtime',
+  name: 'claimCallbacks',
+);
 
 /// Ends the process on any other thread.
-const checkCallbackThread = (
+const checkCallbackThread = Declaration(
   library: 'dartc:runtime',
   name: 'checkCallbackThread',
 );
 
 /// The address of what the isolate has for itself, in a program that starts any.
 /// The register that holds it is only right while the program runs.
-const currentIsolate = (library: 'dartc', name: 'isolate');
+const currentIsolate = Declaration(library: 'dartc', name: 'isolate');
 
 /// The address of a word that all isolates share. It starts with zero.
-const sharedWord = (library: 'dartc', name: 'shared');
+const sharedWord = Declaration(library: 'dartc', name: 'shared');
+
+/// Where the modules of a split program go, what tells them for each feature,
+/// a word that who loads one holds, and the bytes that all of one build have.
+const featureSpace = Declaration(library: 'dartc', name: 'featureSpace');
+const featureTable = Declaration(library: 'dartc', name: 'featureTable');
+const featureLock = Declaration(library: 'dartc', name: 'featureLock');
+const programId = Declaration(library: 'dartc', name: 'programId');
 
 /// The code of [trampolineCount] functions that C can call. Each has an
 /// address of its own for the arguments of C to go on with, whose place is
 /// [trampolineDistance] bytes after the first function. There are
 /// [trampolineDataBytes] for each, which start with the address to go to.
-const trampolines = (library: 'dartc:runtime', name: 'trampolines');
+const trampolines = Declaration(library: 'dartc:runtime', name: 'trampolines');
 const trampolineCount = 64;
 const trampolineBytes = 12;
 const trampolineDataBytes = 32;
@@ -569,4 +591,7 @@ const trampolineDistance = 1 << 16;
 /// Replaces a naturally aligned word, whose address is the first argument, by
 /// the third if it is the second, and returns the old value. The one step
 /// both acquires and releases.
-const compareExchange = (library: 'dartc:atomic', name: 'compareExchange');
+const compareExchange = Declaration(
+  library: 'dartc:atomic',
+  name: 'compareExchange',
+);

@@ -25,17 +25,21 @@ extension on FunctionEmitter {
 
   /// A small frame takes its space as it saves the first registers, then
   /// stores the frame record above them; a larger one touches its pages in
-  /// order so that it meets the guard page.
+  /// order so that it meets the guard page. Without registers to save, a
+  /// parameter can take the space.
   void _enter() {
     _steps = [];
     _enteredAt = _words.length;
+    final arriving = _arriving;
     if (_smallFrame) {
       final frameBytes = _extra + 16;
       if (_folded) {
         _save(_savedGroups.first, moved: frameBytes);
       } else {
         _step(
-          subImmediate(sp, sp, frameBytes),
+          arriving != null && frameBytes <= 256
+              ? indexed(arriving, sp, -frameBytes, load: false, before: true)
+              : subImmediate(sp, sp, frameBytes),
           (end) => AllocateStep(end, frameBytes),
         );
       }
@@ -51,8 +55,26 @@ extension on FunctionEmitter {
       _reserve(_extra);
       _savedGroups.forEach(_save);
     }
+    if (arriving != null && _extra + 16 > 256) {
+      _step(store(arriving, sp, 0), TouchStep.new);
+    }
     _reserve(_outgoing);
   }
+
+  /// Builds the frame of [call] alone.
+  void _enterFor(ValueId call) => _allocation.returnsOnly(call)
+      ? _words.add(indexed(link, sp, -16, load: false, before: true))
+      : _enter();
+
+  void _leaveAfter(ValueId call) => _allocation.returnsOnly(call)
+      ? _words.add(indexed(link, sp, 16, load: true, before: false))
+      : _restoreFrame();
+
+  /// The register of the parameter that the entry stores in the first slot.
+  int? get _arriving => switch (_allocation.entering) {
+    final value? => _allocation.locations[value]!.register,
+    null => null,
+  };
 
   /// Emits [word] for an instruction that belongs to a frame.
   void _step(int word, FrameStep Function(int end) step) {
@@ -114,6 +136,23 @@ extension on FunctionEmitter {
       _words.add(popFrame);
     }
     if (!_framed) _describeFrame();
+  }
+
+  /// Whether at most one instruction loads the saved registers.
+  bool get _restoresAtOnce =>
+      _savedGroups.isEmpty || _savedGroups.length == 1 && _outgoing == 0;
+
+  /// A throw gives its handler the frame record alone.
+  void _regainStack() {
+    var from = frame;
+    for (final (bits, shifted) in [
+      (recordOffset >> 12, true),
+      (recordOffset & 4095, false),
+    ]) {
+      if (bits == 0 && (shifted || from == sp)) continue;
+      _words.add(subImmediate(sp, from, bits, shifted: shifted));
+      from = sp;
+    }
   }
 
   /// Tells Windows where the code has the frame that [_enter] built.

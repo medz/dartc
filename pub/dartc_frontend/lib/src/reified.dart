@@ -18,8 +18,14 @@ abstract class _Reified() {
   List<DartType> get arguments;
   List<TypeParameterElement> get parameters;
 
-  /// How many words the instances have for anything else.
+  /// What tells its instances from others at run time.
+  int get tag;
+
+  /// How many words the instances have for anything else, and which of these
+  /// hold objects or borrow addresses.
   int get size;
+  InstanceEdges get edges;
+  int get borrowed;
 
   /// The one closed type that each argument has in all instances so far, or
   /// null for another one.
@@ -33,7 +39,7 @@ abstract class _Reified() {
   final _readers = <_Unit>{};
   final _users = <_Unit>{};
 
-  bool get isShared => arguments.any(_isOpen);
+  late final isShared = arguments.any(_isOpen);
 }
 
 extension on LibraryMir {
@@ -48,14 +54,24 @@ extension on LibraryMir {
     }
   }
 
+  /// The arguments of the instances of [r] as a test names them.
+  List<DartType> _argumentsOf(_Reified r) => _argumentsAs(r, (p) => p.held);
+
+  /// The arguments of the instances of [r] as a call that enters one does.
+  List<DartType> _enteredArguments(_Reified r) =>
+      _argumentsAs(r, (p) => p.entered);
+
   /// The arguments of the instances of [r]. One that is not known goes by the
-  /// name of the parameter that an instance holds.
-  List<DartType> _argumentsOf(_Reified r) {
+  /// [name] of the parameter that an instance holds.
+  List<DartType> _argumentsAs(
+    _Reified r,
+    TypeParameterElement Function(TypeParameterElement) name,
+  ) {
     if (!r.isShared) return r.arguments;
     if (_building case final body?) r._readers.add(body);
     return [
       for (final (i, t) in r.arguments.indexed)
-        if (_isOpen(t)) (r._known?[i]) ?? r.parameters[i].held.type else t,
+        if (_isOpen(t)) (r._known?[i]) ?? name(r.parameters[i]).type else t,
     ];
   }
 
@@ -74,6 +90,7 @@ extension on LibraryMir {
   /// Takes note of an instance of [r] with the arguments [types].
   void _note(_Reified r, List<DartType> types) {
     if (!r.isShared) return;
+    _arguments.share(types);
     final given = _knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;
@@ -102,23 +119,18 @@ extension on LibraryMir {
 
   /// Tells the collector which words of an instance of [r] hold objects.
   void _layOut(_Reified r) {
-    final (tag, edges, borrowed) = switch (r) {
-      final _Class c => (c.tag, c.edges, c.borrowed),
-      final _Target t => (t.tag, t.edges, t.borrowed),
-      _ => throw StateError('$r'),
-    };
-    layouts[tag] = (
+    layouts[r.tag] = (
       strong: [
-        ...edges.strong,
+        ...r.edges.strong,
         for (final (i, _) in r._held.indexed) r.size + i,
       ],
-      weak: edges.weak,
+      weak: r.edges.weak,
     );
-    _borrowed[tag] = borrowed;
+    _borrowed[r.tag] = r.borrowed;
   }
 
-  /// The words that a constant instance of [r] with the arguments [types]
-  /// holds after its fields, once all are known.
+  /// The type arguments that constant instances hold after their fields, once
+  /// all are known.
   void _finishConstants() {
     // A type can be one more.
     for (var i = 0; i < _constantInstances.length; i++) {
@@ -262,6 +274,7 @@ extension on _Builder {
   /// The words that the function [callee] takes for [types].
   List<_Typed> _hiddenFor(_Unit callee, List<DartType> types) {
     callee.demand.users.add(_unit);
+    sources._arguments.share(types);
     final words = <_Typed>[];
     // To name a type can lead to a new demand.
     while (words.length < callee.demand.places.length) {
@@ -294,7 +307,7 @@ extension on _Builder {
       return _argumentAmong(kind.classes, object.word, owner, place);
     }
     return _defer(
-      (
+      Declaration(
         library: 'dartc:types',
         name: '${kind.key} as ${owner.library.uri} ${owner.name} $place',
       ),
@@ -312,7 +325,6 @@ extension on _Builder {
     InterfaceElement owner,
     int place,
   ) {
-    if (classes.isEmpty) _unreachable();
     DartType argument(_Class c) =>
         sources._typeOf(c).asInstanceOf(owner)!.typeArguments[place];
     return _selectByTag(
@@ -337,24 +349,42 @@ extension on _Builder {
   /// the parameters of that while [run] names them.
   T _viewing<T>(_Reified r, ValueId object, T Function() run) => _naming([
     for (final (i, p) in r.parameters.take(r.arguments.length).indexed)
-      (p, () => _heldType(object, r, i)),
+      (p.held, () => _heldType(object, r, i)),
   ], run);
 
-  /// As [_viewing] for the arguments that [object] has as an [owner].
-  T _viewingAs<T>(InterfaceElement owner, _Typed object, T Function() run) =>
-      _naming([
-        for (final (i, p) in owner.typeParameters.indexed)
-          (p, () => _argumentWord(object, owner, i)),
+  /// As [_viewing] while [run] calls into [object].
+  _Typed _entering(_Reified r, ValueId object, _Typed Function() run) =>
+      _enteringWith([
+        for (final (i, p) in r.parameters.take(r.arguments.length).indexed)
+          (p.entered, () => _heldType(object, r, i)),
       ], run);
+
+  /// As [_entering] for the arguments that [object] has as an [owner].
+  _Typed _enteringAs(
+    InterfaceElement owner,
+    _Typed object,
+    _Typed Function() run,
+  ) => _enteringWith([
+    for (final (i, p) in owner.typeParameters.indexed)
+      (p.entered, () => _argumentWord(object, owner, i)),
+  ], run);
+
+  /// What [run] gives, known by no type of the object that it enters. The
+  /// next one can have others under the same names.
+  _Typed _enteringWith(
+    List<(TypeParameterElement, ValueId Function())> words,
+    _Typed Function() run,
+  ) => _naming(
+    words,
+    run,
+  ).outside({for (final (p, _) in words) p}, library.typeSystem);
 
   T _naming<T>(
     List<(TypeParameterElement, ValueId Function())> words,
     T Function() run,
   ) {
-    final before = {for (final (p, _) in words) p.held: _viewed[p.held]};
-    for (final (p, read) in words) {
-      _viewed[p.held] = read;
-    }
+    final before = {for (final (p, _) in words) p: _viewed[p]};
+    _viewed.addEntries([for (final (p, read) in words) MapEntry(p, read)]);
     try {
       return run();
     } finally {

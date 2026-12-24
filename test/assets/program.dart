@@ -17,8 +17,8 @@ external int fromExplicit(int x);
 external int fromProcess(int x);
 
 /// Not in that library, so found in the process, as `Native` documents.
-@Native<Int32 Function()>()
-external int getpid();
+@Native<Long Function(Long)>()
+external int labs(int x);
 
 /// Never called, so its asset is not placed.
 @Native<Void Function()>(assetId: 'package:example/unused')
@@ -31,5 +31,5 @@ void main() {
   print(fromExplicit(-42));
   print(fromProcess(-42));
   print(add(2, 3));
-  print(getpid() > 0);
+  print(labs(-7));
 }

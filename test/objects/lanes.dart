@@ -31,6 +31,68 @@ void words(List<int> to, List<int> from) {
   }
 }
 
+int total(List<int> from, int sum) {
+  for (var i = 0; i < from.length; i++) {
+    sum += from[i];
+  }
+  return sum;
+}
+
+/// Neither list tells how long the other one is.
+(int, int, int) bits(List<int> a, List<int> b) {
+  var (all, any, odd) = (-1, 0, 5);
+  for (var i = 0; i < a.length; i++) {
+    all &= a[i] | 1;
+    any |= b[i];
+    odd ^= a[i];
+  }
+  return (all, any, odd);
+}
+
+/// Adds up what each trip replaces.
+int replace(List<int> to, List<int> from) {
+  var sum = 0;
+  for (var i = 0; i < to.length; i++) {
+    sum += to[i];
+    to[i] = from[i];
+  }
+  return sum;
+}
+
+int bytesOf(Uint8List from, int total) {
+  for (var i = 0; i < from.length; i++) {
+    total += from[i];
+  }
+  return total;
+}
+
+int signedBytesOf(Int8List from) {
+  var total = 0;
+  for (var i = 0; i < from.length; i++) {
+    total += from[i];
+  }
+  return total;
+}
+
+/// Two sums in one loop.
+(int, int) halvesOf(Int16List from, Uint16List other) {
+  var signed = 0, unsigned = 1;
+  for (var i = 0; i < from.length; i++) {
+    signed += from[i];
+    unsigned += other[i];
+  }
+  return (unsigned, signed);
+}
+
+(int, int) unitsOf(Int32List from, Uint32List other) {
+  var signed = 0, unsigned = 1;
+  for (var i = 0; i < from.length; i++) {
+    signed += from[i];
+    unsigned += other[i];
+  }
+  return (unsigned, signed);
+}
+
 /// More words than there are registers for lanes.
 void mix(Uint32List to, Uint32List s, List<int> m) {
   final m0 = m[0];
@@ -102,6 +164,25 @@ int mixed(int word, List<int> m) {
   return word & 0xffffffff;
 }
 
+/// Numbers whose bytes come in the other order. The last trip of the first can
+/// fail.
+int joined(ByteData from) {
+  var total = 0;
+  for (var at = 0; at < from.lengthInBytes; at += 4) {
+    total += from.getUint32(at);
+  }
+  return total;
+}
+
+void turned(ByteData to, ByteData from) {
+  for (var at = 0; at + 2 <= to.lengthInBytes; at += 2) {
+    to.setUint16(at, from.getUint16(at));
+  }
+  for (var at = 0; at <= to.lengthInBytes - 8; at += 8) {
+    to.setUint64(at, from.getUint64(at) + 1);
+  }
+}
+
 String attempt(void Function() run) {
   try {
     run();
@@ -149,6 +230,41 @@ void main() {
   print(sums);
   words(sums, sums);
   print(sums);
+
+  // The sums of all lengths up to two trips and more, which wrap around.
+  final large = [for (var i = 1; i < 21; i++) i << 59];
+  print([for (var n = 0; n < 21; n++) total(large.sublist(0, n), n) >> 59]);
+  print([for (var n = 0; n < 21; n++) total(large.sublist(0, n), n) & 63]);
+  final some = [for (var i = 0; i < 7; i++) 6 << i];
+  print(bits(some, some));
+  print(attempt(() => bits(large, some)));
+  print('${replace(sums, large)} $sums');
+
+  // Every length up to two trips and one more, with the least and most of each.
+  for (final length in [0, 1, 15, 16, 17, 33, 40]) {
+    final some = Uint8List.fromList([
+      for (var i = 0; i < length; i++) i.isEven ? 255 : 128 + i,
+    ]);
+    final long = [for (var i = 0; i < length; i++) 0x8000000080008000 + i];
+    final halves = Uint16List.fromList(long), units = Uint32List.fromList(long);
+    print([
+      length,
+      bytesOf(some, -5),
+      signedBytesOf(Int8List.sublistView(some)),
+      halvesOf(Int16List.sublistView(halves), halves),
+      unitsOf(Int32List.sublistView(units), units),
+    ]);
+  }
+
+  // The bytes 1 to n, from an odd address on.
+  final row = Uint8List.fromList([for (var i = 0; i < 62; i++) i]);
+  for (final length in [0, 4, 16, 20, 36, 60]) {
+    print(joined(ByteData.sublistView(row, 1, 1 + length)));
+  }
+  print(attempt(() => joined(ByteData.sublistView(row, 1, 55))));
+  final turns = Uint8List(43);
+  turned(ByteData.sublistView(turns), ByteData.sublistView(row, 1));
+  print(turns);
 
   final masks = [
     for (var i = 0; i < 34; i++) 0x9e3779b9 * (i + 1) & 0xffffffff,

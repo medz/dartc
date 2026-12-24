@@ -1,5 +1,5 @@
 /// Lists that outgrow their storage once it is old, at every place in a line,
-/// and one that grows while it is being sorted.
+/// one that grows while it is being sorted, and what grows where it is.
 final class Item(final int list, final int index);
 
 void main() {
@@ -36,4 +36,37 @@ void main() {
     if (sorted[i].list == 1 && sorted[i].index == i) added++;
   }
   print('${sorted.length} $added');
+  print(growing(200));
+}
+
+/// What was allocated last grows over memory that others have used. The slots
+/// that it gains are null, and those that it had stay. Counts what differs.
+int growing(int rounds) {
+  var wrong = 0;
+  for (var round = 1; round <= rounds; round++) {
+    final waste = List<int>.filled(4000, -1);
+    if (waste.last != -1) wrong++;
+    final item = Item(round, 0), items = <Item?>[item];
+    for (var length = 2; length < 3000; length += length ~/ 2 + round) {
+      items.length = length;
+    }
+    wrong += items.where((item) => item != null).length - 1;
+    final numbers = <int?>[round];
+    for (var length = 2; length < 3000; length += length ~/ 2 + round) {
+      numbers.length = length;
+    }
+    wrong += numbers.where((n) => n != null).length - 1;
+    final pairs = <(int, Item)>[], text = StringBuffer(), wide = StringBuffer();
+    for (var i = 0; i < 300; i++) {
+      pairs.add((i, item));
+      text.write(i % 10);
+      wide.write(i.isEven ? 'a' : '水');
+    }
+    for (var i = 0; i < 300; i++) {
+      if (pairs[i].$1 != i || pairs[i].$2.list != round) wrong++;
+      if ('$text'.codeUnitAt(i) != 0x30 + i % 10) wrong++;
+      if ('$wide'.codeUnitAt(i) != (i.isEven ? 0x61 : 0x6c34)) wrong++;
+    }
+  }
+  return wrong;
 }

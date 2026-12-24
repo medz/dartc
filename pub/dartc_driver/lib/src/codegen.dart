@@ -12,7 +12,6 @@ final class _Codegen(
   /// them to itself.
   var ({int resident, int? maximum}) parallel, {
   required final bool simplifies,
-  required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{
     uncaughtObject: _serviceSymbol(uncaughtObject),
@@ -21,21 +20,29 @@ final class _Codegen(
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
 
+  /// The references in the objects of each class, by tag.
+  Map<int, InstanceEdges> edges = const {};
+
+  /// The words that variables hold before the program starts.
+  Map<Declaration, List<({int bits, String? reference})>> initial = const {};
+
+  /// Whether C calls functions through handles.
+  bool servesHandles = false;
+
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
 
-  /// The number of each function that a table names.
-  final _targets = <String, int>{};
+  /// The function at each place of the tables that code reads, by symbol.
+  final _tables = <String, Map<int, String>>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
-    var asserts = false;
-    assert(asserts = true);
-    final verifies = verifiesSsa ?? asserts;
+    var verifies = false;
+    assert(verifies = true);
     _signatures = verifies
         ? {
             ...libraryServices,
@@ -54,11 +61,22 @@ final class _Codegen(
             decimalLine: 1,
             decimalText: 2,
             moveBytes: 3,
+            runRanges: 4,
+            divideTrips: 3,
             fillBytes: 3,
-            for (final e in HeapEntry.values) e.declaration: e.words,
             ...isolateCalls,
           }
         : null;
+  }
+
+  /// Takes over what emission needs of the [front] end besides the bodies.
+  void _take(_Front front) {
+    general = front.generalTags;
+    constants = .of(front.constants);
+    labels = front.labels;
+    edges = front.layouts;
+    servesHandles = front.servesHandles;
+    initial = front.initial;
   }
 
   void _verifyMir(
@@ -87,22 +105,19 @@ final class _Codegen(
   String _literal(StringData data) =>
       _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
-  /// The object whose fields are the addresses of [targets].
-  String Function(List<Declaration>) _tables(
+  /// Takes the tables out of [bodies], whose code only names them.
+  void _placeTables(
+    Map<Declaration, MirFunction> bodies,
     String Function(Declaration) symbol,
-  ) => (targets) {
-    final names = [for (final t in targets) symbol(t)];
-    final key = names
-        .map((n) => _targets.putIfAbsent(n, () => _targets.length))
-        .join(' ');
-    final name = 'dartc.functions.$key';
-    constants[name] ??= (
-      tag: 0,
-      text: null,
-      fields: [for (final n in names) (bits: 0, reference: n)],
-    );
-    return name;
-  };
+  ) => bodies.removeWhere((id, body) {
+    final table = FunctionTable.of(body);
+    if (table == null) return false;
+    _tables[symbol(id)] = {
+      for (final (i, place) in table.places.indexed)
+        place: symbol(table.targets[i]),
+    };
+    return true;
+  });
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
@@ -129,7 +144,7 @@ final class _Codegen(
     return symbols[id] ?? _serviceSymbol(id);
   };
 
-  Fragment Function(LirFunction) _emitter(
+  List<Fragment> Function(LirFunction) _emitter(
     Map<Declaration, int>? legal,
     InitialGrant? grant,
     String Function(Declaration) symbol,
@@ -139,7 +154,7 @@ final class _Codegen(
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
-    final fragment = emitNativeFunction(
+    final fragments = emitProgramFunction(
       target,
       lir,
       symbol(lir.declaration),
@@ -149,18 +164,68 @@ final class _Codegen(
       frameRoots: frameRoots,
     );
     assert(
-      !frameRoots || fragment.safepoints.every((p) => p.registers.isEmpty),
+      !frameRoots ||
+          fragments.every(
+            (f) => f.safepoints.every((p) => p.registers.isEmpty),
+          ),
     );
-    return fragment;
+    return fragments;
   };
 
-  Future<(CompiledCode, _Arguments, bool)> _compile(
+  /// SSE2 has only the order of narrow numbers with a sign.
+  LaneOrders get _laneOrders => target.architecture == .arm64
+      ? (words: true, unsigned: true)
+      : (words: false, unsigned: false);
+
+  void _settleLoops(Map<Declaration, MirFunction> bodies) {
+    bodies.updateAll((_, body) => body.settleLoops());
+    _verifyPrepared(bodies.values);
+  }
+
+  /// How each body becomes words. [division] shares its loops unless one of
+  /// the threads can run it.
+  LirFunction Function(MirFunction) _lowering({
+    required String Function(Declaration) symbol,
+    required HeapCalls heapCalls,
+    required LoweringPlan? inputs,
+    required CallbackThread thread,
+    required Map<BindingWord, int> bindings,
+    required bool needsClassTags,
+    required bool everyAllocation,
+    required Map<Declaration, CEntry> entered,
+    required _ExportPlan? exports,
+    required LoopDivision? division,
+    required Set<Declaration> onThreads,
+    required bool returnsErrors,
+  }) => (body) {
+    final lir = body.lower(
+      literal: _literal,
+      symbol: symbol,
+      callbackThread: thread,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      everyAllocation: everyAllocation,
+      heapCalls: heapCalls,
+      inputs: inputs,
+      entry: entered[body.declaration],
+      returnsErrors: returnsErrors,
+    );
+    final wide = simplifies
+        ? widenLoops(
+            lir,
+            orders: _laneOrders,
+            division: onThreads.contains(body.declaration) ? null : division,
+          )
+        : lir;
+    return exports?.order(wide) ?? wide;
+  };
+
+  Future<(_CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
     Map<BindingWord, int> bindings = const {},
     bool usesHeap = false,
     InitialGrant? grant,
-    SsaCodeContract? contract,
     bool persistent = false,
     _Arguments mode = .unused,
     bool everyAllocation = false,
@@ -174,18 +239,15 @@ final class _Codegen(
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
-    final (scheduled, helpers) = _parallelize(
+    final (scheduled, helpers, onThreads) = _parallelize(
       prepared,
-      roots.followedBy(contract?.requiredBodies ?? const []),
+      roots,
       transfers: transfers,
       persistent: persistent,
       hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
-    if (simplifies) {
-      scheduled.updateAll((_, body) => body.settleLoops());
-      _verifyPrepared(scheduled.values);
-    }
+    if (simplifies) _settleLoops(scheduled);
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -206,27 +268,31 @@ final class _Codegen(
     // the same slot convention throughout a reentrant image.
     final suspends = heapCalls.collecting.contains(suspendNative);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
-
-    LirFunction lower(MirFunction body) {
-      final lir = body.lower(
-        literal: _literal,
-        symbol: symbol,
-        functions: _tables(symbol),
-        callbackThread: thread,
-        bindings: bindings,
-        needsClassTags: needsClassTags,
-        everyAllocation: everyAllocation,
-        heapCalls: heapCalls,
-        inputs: inputs,
-        entry: entered[body.declaration],
-      );
-      final wide = simplifies ? widenLoops(lir) : lir;
-      return exports?.order(wide) ?? wide;
+    _placeTables(functions, symbol);
+    final division = usesHeap && inputs?.frameOnly != true ? _division : null;
+    final lower = _lowering(
+      symbol: symbol,
+      heapCalls: heapCalls,
+      inputs: inputs,
+      thread: thread,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      everyAllocation: everyAllocation,
+      entered: entered,
+      exports: exports,
+      division: division,
+      onThreads: onThreads,
+      returnsErrors: entry != null,
+    );
+    final fragments = <Fragment>[if (entry != null) ...emit(entry)];
+    await _drain(functions).map(lower).map(emit).forEach(fragments.addAll);
+    if (division?.parts case final parts? when parts.isNotEmpty) {
+      fragments.addAll([...parts, tripService()].expand(emit));
+      if (helpers.isEmpty) {
+        fragments.addAll(_loopThreads(libraries, persistent, isolates != null));
+      }
     }
-
-    final fragments = <Fragment>[if (entry != null) emit(entry)];
-    await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    if (suspends) fragments.add(emit(nativeExit()));
+    if (suspends) fragments.addAll(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,
@@ -255,7 +321,7 @@ final class _Codegen(
       if (analyze) {
         forwardVoidExits(
           bodies,
-          returnsNull: const {consoleLine, decimalLine},
+          returnsNull: {consoleLine, decimalLine, ...endings},
           terminates: commandError,
           exitsProcess: !batch && mode != .direct,
         );
@@ -271,7 +337,7 @@ final class _Codegen(
           )
         : null;
     final run = command && inputs != null && batch
-        ? lineCommand(inputs, host: _host, mode: mode, watches: watches)
+        ? _lineCommand(inputs, host: _host, mode: mode, watches: watches)
         : null;
     final plan = inputs?.finish();
     final base = plan?.arities(_signatures) ?? _signatures;
@@ -285,16 +351,14 @@ final class _Codegen(
   /// Optimizes each function after those it calls, so that an inlined body
   /// is the one that would run. A body that suspends is split as soon as
   /// nothing changes it any more, so its callers see what a call of it keeps.
-  /// Keep declaration order when inlining removes unreachable callees. A
-  /// [named] body stays a function of its own.
+  /// Keep declaration order when inlining removes unreachable callees.
   void _prepare(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies,
-    Map<int, InstanceEdges> layouts, {
-    Set<Declaration> named = const {},
+    Map<Declaration, MirFunction> bodies, {
     Set<Declaration> returningEntries = const {},
+    Features? features,
   }) {
-    final suspensions = Suspensions(bodies.values, layouts);
+    final suspensions = Suspensions(bodies.values, edges);
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;
@@ -305,8 +369,20 @@ final class _Codegen(
       final inliner = LeafInliner(
         bodies,
         returningEntries: returningEntries,
-        roots: {...roots, ...named},
+        roots: {
+          ...roots,
+          // The writer of a line can write a number without its text.
+          integerString,
+          // Code that moved to another part would be loaded with that.
+          if (features != null)
+            for (final MapEntry(key: id, value: body) in bodies.entries)
+              for (final callee in body.callees)
+                if (features[callee] case final home?
+                    when !identical(home, features[id]))
+                  callee,
+        },
         plansThreads: parallel.maximum != 0,
+        home: features == null ? null : (id) => features[id],
       );
       for (final id in _calleesFirst(bodies, roots)) {
         final body = suspensions.expand(bodies[id]!);

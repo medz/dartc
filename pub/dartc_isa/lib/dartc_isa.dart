@@ -1,8 +1,9 @@
+/// What the assemblers of all instruction sets have in common.
+library;
+
 import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
-
-import 'allocation.dart' show ManagedFrame;
 
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
@@ -21,42 +22,9 @@ final class Assembly(
 /// Targets expose their own arithmetic, conditions and addressing modes.
 abstract base class Assembler() {
   int get offset;
-  List<int> get preserved;
   final safepoints = <Safepoint>[];
 
-  /// Saved word registers and spills use positive distances from FP.
-  ManagedFrame managedFrame(Map<int, int> saved, int Function(int) distance) =>
-      ManagedFrame(safepoints, preserved, saved, distance);
-
-  int _at = -1, _register = -1, _literal = 0;
-
-  /// An immediate stays known through fallthrough instructions that leave
-  /// its register alone. Every incoming edge starts at a bound label.
-  void noteLiteral(int register, int value) {
-    _at = offset;
-    _register = register;
-    _literal = value;
-  }
-
-  bool keepLiteral(int before, [int? written]) {
-    if (_at != before || _register == written) return false;
-    _at = offset;
-    return true;
-  }
-
-  int? literalOf(int register) =>
-      _at == offset && _register == register ? _literal : null;
-
-  int? registerForLiteral(int value) =>
-      _at == offset && _literal == value ? _register : null;
-
-  /// A branch target for clients assembling code through a target package.
-  CodeLabel label() => CodeLabel();
-
-  void bind(CodeLabel label) {
-    _at = -1;
-    label._offset = offset;
-  }
+  void bind(CodeLabel label) => label._offset = offset;
 
   void jump(CodeLabel label);
   void breakpoint();
@@ -67,18 +35,48 @@ abstract base class Assembler() {
   Assembly finish([Map<String, int> symbols = const {}]);
 }
 
-/// The representation in memory of a 64-bit integer or double register.
-/// Narrow loads extend to the full register, stores narrow to this format.
-enum Access(final int bytes) {
-  i8(1),
-  u8(1),
-  i16(2),
-  u16(2),
-  i32(4),
-  u32(4),
-  i64(8),
-  f32(4),
-  f64(8),
+/// Which places hold the same word in straight code, so that nothing copies it
+/// again. A place is the number of a register or, below zero, a word of the
+/// frame that no address names. All is forgotten after an instruction that
+/// nothing here is told of, which positions in the code show.
+final class Copies() {
+  final _pairs = <(int, int)>[];
+  int _end = -1;
+
+  void forget() => _end = -1;
+
+  bool areSame(int now, int a, int b) =>
+      _end == now && (_pairs.contains((a, b)) || _pairs.contains((b, a)));
+
+  /// A register that has the word at [place].
+  int? registerWith(int now, int place) {
+    if (_end != now) return null;
+    for (final (a, b) in _pairs) {
+      if (a == place && b >= 0) return b;
+      if (b == place && a >= 0) return a;
+    }
+    return null;
+  }
+
+  /// The instruction from [before] to [now] copied the word at [from] to [to].
+  void copied(int before, int now, int to, int from) {
+    if (_end != before) _pairs.clear();
+    wrote(_end = before, now, to);
+    _pairs.addAll([
+      for (final (a, b) in _pairs)
+        if (a == from || b == from) (to, a == from ? b : a),
+      (to, from),
+    ]);
+  }
+
+  /// The instruction from [before] to [now] wrote only [place], if any.
+  void wrote(int before, int now, [int? place]) {
+    if (_end != before) return;
+    if (place != null) {
+      _pairs.removeWhere((p) => p.$1 == place || p.$2 == place);
+    }
+    _end = now;
+  }
 }
 
 /// Mutable text during emission and branch relaxation. Bytes and A64
@@ -115,7 +113,6 @@ final class CodePages() {
     _next += 4;
   }
 
-  void setByte(int i, int v) => _chunks[i >>> _shift].$1[i & _mask] = v;
   int readWord(int i) => _chunks[i >>> _shift].$2.getUint32(i & _mask, .little);
   void setWord(int i, int v) =>
       _chunks[i >>> _shift].$2.setUint32(i & _mask, v, .little);
@@ -136,25 +133,4 @@ final class CodePages() {
     copy(result, 0, length, 0);
     return result;
   }
-}
-
-/// Multiplier and shift for signed division by a positive immediate.
-/// In units of 2^(64+k), round up only once the error on a 63-bit
-/// magnitude is at most 1/d. Each step doubles the scale, so at most
-/// floor(log2 d) steps suffice. Only the low word of q is needed.
-(int, int)? reciprocal(int? d) {
-  if (d == null || d <= 1 || d > 0x7fffffff || (d & (d - 1)) == 0) return null;
-  const unit = 1 << 32;
-  final tail = (unit % d) << 32;
-  var q = ((unit ~/ d) << 32) + tail ~/ d, r = tail % d, k = 0;
-  while (d - r > 2 << k) {
-    q <<= 1;
-    r <<= 1;
-    if (r >= d) {
-      r -= d;
-      q++;
-    }
-    k++;
-  }
-  return (q + 1, k);
 }

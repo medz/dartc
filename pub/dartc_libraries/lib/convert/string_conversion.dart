@@ -37,7 +37,26 @@ abstract interface class ClosableStringSink implements StringSink {
 typedef StringConversionSinkBase = StringConversionSink;
 typedef StringConversionSinkMixin = StringConversionSink;
 
-final class _WritingSink(final StringSink _sink) extends StringConversionSink {
+base class _WritingSink(final StringSink _sink) extends StringConversionSink {
+  final _piece = Utf8Piece();
+
+  /// Whether [_addPiece] can write. A class that extends StringBuffer may
+  /// expect text.
+  bool get _takesPieces => _sink.runtimeType == StringBuffer;
+
+  /// Gives where the text ends, as [writeWideUtf8] does.
+  int _addPiece(Bytes bytes, int start, int end, bool allowMalformed) {
+    final piece = _piece
+      ..bytes = bytes
+      ..start = start
+      ..end = end
+      ..allowMalformed = allowMalformed;
+    _sink.write(piece);
+    return piece.end;
+  }
+
+  void _addReplacement() => _sink.writeCharCode(0xfffd);
+
   @override
   void addSlice(String chunk, int start, int end, bool isLast) {
     _sink.write(chunk.substring(start, end));
@@ -52,24 +71,15 @@ final class _WritingSink(final StringSink _sink) extends StringConversionSink {
 }
 
 final class _TextSink(var void Function(String accumulated)? _callback)
-    extends StringConversionSink {
-  final _text = StringBuffer();
-
-  @override
-  void addSlice(String chunk, int start, int end, bool isLast) {
-    _text.write(chunk.substring(start, end));
-    if (isLast) close();
-  }
+    extends _WritingSink {
+  this : super(StringBuffer());
 
   @override
   void close() {
     final callback = _callback;
     _callback = null;
-    callback?.call(_text.toString());
+    callback?.call(_sink.toString());
   }
-
-  @override
-  ClosableStringSink asStringSink() => _ClosableStringSink(_text, close);
 }
 
 final class _StringAdapterSink(final Sink<String> _sink)

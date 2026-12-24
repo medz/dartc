@@ -134,6 +134,10 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
     return _slots[index];
   }
 
+  /// The element at an [index] that is in range, as only the list itself knows
+  /// how it holds one.
+  E _at(int index) => _slots[index];
+
   void operator []=(int index, E value) {
     if (!isIndex(index, _length)) throw _outOfRange(index);
     _slots[index] = value;
@@ -196,10 +200,11 @@ final class _GrowableList<E> extends _List<E> {
   void _reserve(int capacity) {
     if (capacity <= _slots.length) return;
     final doubled = 2 * _slots.length + 2;
-    final old = _slots;
-    _slots = Storage<E>(capacity > doubled ? capacity : doubled)
-      ..copy(0, old, 0, _length);
-    if (unfinishedSorts == 0) old.release();
+    _slots = _slots.grow(
+      capacity > doubled ? capacity : doubled,
+      _length,
+      unfinishedSorts == 0,
+    );
   }
 
   void add(E value) {
@@ -301,6 +306,36 @@ final class _FixedList<E> extends _List<E> with FixedLength<E> {
 final class _UnmodifiableList<E> extends _List<E>
     with FixedLength<E>, UnmodifiableElements<E> {
   _UnmodifiableList(super._slots, super._length);
+}
+
+/// How much room a list literal makes for [elements] before it adds them.
+int _countOf(Iterable<Object?> elements) =>
+    elements is _List<Object?> ? elements._length : 0;
+
+/// Makes room in [list] for one more element for each of [elements].
+void _makeRoom<E>(_GrowableList<E> list, Iterable<Object?> elements) =>
+    list._reserve(list._length + _countOf(elements));
+
+/// What a loop over [elements] goes through: an iterator and -1, or a list in
+/// its place and the length.
+(Iterator<E>, int) _startWalk<E>(Iterable<E> elements) => elements is _List<E>
+    ? (known<Iterator<E>>(elements), elements._length)
+    : (elements.iterator, -1);
+
+/// The index after [index] in a loop over [list], which had [length] elements at
+/// its start, or zero at the end.
+int _indexAfter(_List<Object?> list, int length, int index) {
+  if (list._length != length) throwChanged(list);
+  return index < length ? index + 1 : 0;
+}
+
+/// The next element of a loop after the first [index] ones, and how many there
+/// are with it, or zero at the end. An iterator does not count them.
+(int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {
+  if (length < 0) return walked.moveNext() ? (1, walked.current) : (0, null);
+  final list = known<_List<E>>(walked);
+  if (list._length != length) throwChanged(list);
+  return index < length ? (index + 1, list._at(index)) : (0, null);
 }
 
 /// Goes through a list and fails if its length changes.

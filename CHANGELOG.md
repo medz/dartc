@@ -2,13 +2,16 @@
 
 ### Compiler
 
-- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. SSA alone builds for them, so what it does not support is refused. ([#220](https://github.com/medz/dartc/issues/220))
-- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link, also with SSA alone. ([#403](https://github.com/medz/dartc/issues/403))
+- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. ([#220](https://github.com/medz/dartc/issues/220))
+- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link. ([#403](https://github.com/medz/dartc/issues/403))
 - `--target android-arm64` and `android-x64` build shared libraries for an app to load through JNI, and objects and static libraries for the NDK to link. ([#403](https://github.com/medz/dartc/issues/403))
-- **Breaking change.** Use `--only-ssa` in place of `--require-ssa` for executables. Remove `--no-ssa`, `--experimental-ssa` and the `ssa` argument to `CompileOptions`. The compiler selects SSA for supported code on macOS ARM64, Linux ARM64 and Linux x64. Use `--report-backend` to see which backend built an executable.
-- SSA builds supported shared libraries on macOS ARM64, Linux ARM64 and Linux x64, as it does object files and static libraries. `--only-ssa` and `--report-backend` now apply to every kind of output. ([#404](https://github.com/medz/dartc/issues/404))
-- SSA builds `while` and `do` statements, `break`, labeled `continue`, labeled statements and `for` statements without a condition. Functions using them no longer fall back to the existing compiler. ([#238](https://github.com/medz/dartc/issues/238))
-- One compiler builds each output. A program or library that SSA does not support completely is now built by the existing compiler alone, where earlier versions could combine both. `--report-backend` reports `ssa` or `legacy`, no longer `mixed`.
+- `--split` writes the libraries that a program imports deferred to files that it loads when they are needed, for executables. ([#288](https://github.com/medz/dartc/issues/288))
+- **Breaking change.** One compiler builds every executable, object, static library and shared library on every target. What it does not support is refused with its position. Remove `--only-ssa`, `--require-ssa`, `--report-backend`, `--no-ssa` and `--experimental-ssa`, and the `ssa` argument to `CompileOptions`. ([#274](https://github.com/medz/dartc/issues/274))
+- **Breaking change.** `CompileOptions.simplifies` replaces `optimizations` and the `Optimization` values, most of which did nothing.
+- **Breaking change.** `package:dartc_compiler` is gone. Embed the compiler through `package:dartc`. ([#274](https://github.com/medz/dartc/issues/274))
+- Releases and `package:dartc` hold dartc itself for Intel Macs and for Windows on ARM64 and x64 too. ([#275](https://github.com/medz/dartc/issues/275))
+- **Breaking change.** `compileProgram` and `compileLibrary` build for the machine that they run on if `CompileOptions` names no target, as the command does. They built for macOS ARM64 before. ([#275](https://github.com/medz/dartc/issues/275))
+- The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
 
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 
@@ -16,7 +19,7 @@
 
 - Mixed builds are the default on macOS ARM64. The SSA compiler builds the functions it supports in executables, object files and static libraries, and the existing compiler builds the rest. When SSA refuses a program, the existing compiler builds all of it. `--no-ssa` and `CompileOptions(ssa: false)` use the existing compiler alone. `CompileOptions.experimentalSsa` is now `CompileOptions.ssa`; `--experimental-ssa` is still accepted.
 - `--asset <id>=<path>|system:<name>|process` supplies the code assets that `@Native` functions and `DynamicLibrary.codeAsset` name. Library files the executable references are copied to `lib/` beside it and loaded from there wherever the executable is moved. `--report-assets` lists each ID and where it is found. `@DefaultAsset` now gives the asset ID of a library's `@Native` functions, as `dart:ffi` documents. ([#367](https://github.com/medz/dartc/issues/367))
-- Executables run the build hooks of the packages they depend on. dartc compiles each `hook/build.dart` itself, so no Dart SDK is needed, runs it for the target, and places the code assets it supplies like `--asset` ones, which win for the same ID. Hook executables and outputs are kept in `.dart_tool/dartc/hooks/` while their sources, inputs and dependencies stay the same. `--no-hooks` skips them. Link hooks are not run, as with `dart run`. ([#368](https://github.com/medz/dartc/issues/368))
+- Executables run the build hooks of the packages they depend on. dartc compiles each `hook/build.dart` itself, so no Dart SDK is needed, runs it for the target, and places the code assets it supplies like `--asset` ones, which win for the same ID. Hook executables and outputs are kept in `.dart_tool/dartc/` while their sources, inputs and dependencies stay the same. `--no-hooks` skips them. Link hooks are not run, as with `dart run`. ([#368](https://github.com/medz/dartc/issues/368))
 
 ### Runtime and output
 

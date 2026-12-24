@@ -1,34 +1,57 @@
 part of '../dartc_x86_64.dart';
 
 /// Throws the value in the first argument register. [search] receives it with
-/// the preserved registers and this frame's record. It returns the address of
-/// the handler and leaves what the handler's frame holds in their place.
+/// the address after the call and the frame record there. It gives it back with
+/// the address and the frame record of the handler. Or it gives the place of
+/// the registers that a frame on the way saved, that frame and which they are.
+/// They are loaded, and the search goes on from the next frame. The program
+/// saves those of the bank that are in [saved].
 Fragment x64Throw(
   String symbol, {
   required String search,
+  required int saved,
   X64Abi abi = .systemV,
 }) {
   final a = X64Assembler(abi: abi);
-  final home = 8 * (abi._homeWords ?? 0), pointers = home + 8 * abi.bank.words;
-  final bytes = (pointers + 16 + 15) & -16;
+  final home = 8 * (abi._homeWords ?? 0);
+  final [object, returned, caller, ...] = abi.words;
+  final [value, at, record, bits, ...] = abi.registers.wordResults;
+  final again = CodeLabel(), leave = CodeLabel();
+  a.mov(caller, _fp);
   final steps = [a._pushed(_fp)];
   a.mov(_fp, _sp);
-  steps.add(a._reserved(bytes));
-  a._bank(_sp, home, load: false);
-  if (home == 0) {
-    a.mov(abi.words[1], _sp);
-  } else {
-    a.lea(abi.words[1], Memory(_sp, offset: home));
+  if (home != 0) steps.add(a._reserved(home));
+  a
+    ..load(returned, const Memory(_fp, offset: 8))
+    ..bind(again)
+    ..call(search);
+  if (saved != 0) {
+    a
+      ..test(bits, bits)
+      ..jumpIf(.notEqual, leave);
   }
   a
-    ..mov(abi.words[2], _fp)
-    ..call(search)
-    .._bank(_sp, home, load: true)
-    ..load(_fp, Memory(_sp, offset: pointers))
-    ..load(_sp, Memory(_sp, offset: pointers + 8))
-    ..jumpRegister(_ax);
+    ..mov(_fp, record)
+    ..jumpRegister(at);
+  if (saved != 0) {
+    a
+      ..bind(leave)
+      .._restore(bits, at, saved)
+      ..load(returned, Memory(record, offset: 8))
+      ..load(caller, Memory(record))
+      ..mov(object, value)
+      ..jump(again);
+  }
   final text = a.finish().text;
   return Fragment.assembled(symbol, text, frames: abi._framesOf(text, steps));
+}
+
+/// [throwOutward], which goes on as [thrower] would in the caller.
+Fragment x64ThrowOutward(String symbol, {required String thrower}) {
+  final a = X64Assembler()
+    ..leave()
+    ..tailCall(thrower);
+  return Fragment.assembled(symbol, a.finish().text);
 }
 
 // The link of the suspended frames leads to the second word of a record.
@@ -41,7 +64,7 @@ Fragment x64EnterC(
   required int? suspended,
   X64Abi abi = .systemV,
 }) {
-  final words = abi.bank.words;
+  final words = abi.bankWords;
   final a = X64Assembler(abi: abi)
     .._loadLink(suspended)
     .._bank(_link, 8 * _notedAt, load: false)
@@ -60,7 +83,7 @@ Fragment x64ReturnFromC(
   required int? suspended,
   X64Abi abi = .systemV,
 }) {
-  final words = abi.bank.words;
+  final words = abi.bankWords;
   final a = X64Assembler(abi: abi)
     .._loadLink(suspended)
     .._bank(_link, 8 * _notedAt, load: true)
@@ -106,16 +129,47 @@ extension on X64Assembler {
         : Memory(_isolate, offset: suspended),
   );
 
+  /// Loads the registers of the bank in [bits] from [at] downwards. No frame
+  /// has others than those in [saved].
+  void _restore(int bits, int at, int saved) {
+    final done = CodeLabel(), vectors = 2 * abi._preservedDoubles.length;
+    final first = Memory(at);
+    for (final (:index, :mayEnd) in restoreOrder(saved)) {
+      // The words of a vector are saved together.
+      if (index < vectors && index.isOdd) continue;
+      final skip = CodeLabel(), isVector = index < vectors;
+      if (mayEnd) {
+        binaryImmediate(.cmp, bits, 1 << index, narrow: true);
+        jumpIf(.below, done);
+      }
+      _reg(0x0fba, 4, bits, wide: false);
+      _byte(index);
+      jumpIf(.aboveOrEqual, skip);
+      if (isVector) {
+        _halves(abi._bank[index], first, Memory(at, offset: -8), load: true);
+      } else {
+        load(abi._bank[index], first);
+      }
+      binaryImmediate(.sub, at, isVector ? 16 : 8);
+      bind(skip);
+    }
+    bind(done);
+  }
+
+  void _halves(int r, Memory high, Memory low, {required bool load}) {
+    // Loading the low half clears the high one.
+    final x = r - _xmm;
+    load ? this.load(x, low, float: true) : store(x, low, float: true);
+    _memory(load ? 0x660f16 : 0x660f17, x, high, wide: false);
+  }
+
   /// Moves what a function has to keep to or from the bank at [offset] from
   /// [base].
   void _bank(int base, int offset, {required bool load}) {
     Memory word(int i) => Memory(base, offset: offset + 8 * i);
     final vectors = abi._preservedDoubles;
     for (final (i, r) in vectors.indexed) {
-      // Loading the low half clears the high one.
-      final x = r - _xmm, low = word(2 * i + 1);
-      load ? this.load(x, low, float: true) : store(x, low, float: true);
-      _memory(load ? 0x660f16 : 0x660f17, x, word(2 * i), wide: false);
+      _halves(r, word(2 * i), word(2 * i + 1), load: load);
     }
     for (final (i, r) in abi.preserved.indexed) {
       final at = word(2 * vectors.length + i);
@@ -136,21 +190,26 @@ extension on X64Assembler {
 extension on _Emitter {
   /// Where the handler of [edge] starts. Its moves follow the function.
   CodeLabel _landing(Edge edge) {
-    if (alloc.edgeMoves(edge).isEmpty) return labels[edge.block]!;
+    if (alloc.caught.contains(edge.block) && alloc.edgeMoves(edge).isEmpty) {
+      return labels[edge.block]!;
+    }
     final label = CodeLabel();
     _landings.add((label, edge));
     return label;
   }
 
+  /// A throw gives its handler the frame record alone.
+  void _regainStack() => a.lea(_sp, Memory(_fp, offset: -bytes));
+
   void _called(ValueId id, CallSignature signature) {
-    _returned = a.offset;
+    _handlers.returned(a.offset);
     if (alloc.safepoints[id] case final live?) {
       final traced = alloc.traced[id] ?? const <int>{};
       _frame.safepoint(a.offset, live, [for (final at in traced) bytes - at]);
     }
     _moveAll(alloc.resultMoves(id, signature));
     _moveAll(alloc.unshelve(id));
-    if (!framed && id == alloc.framedCall) _leave();
+    if (_hasOwnFrame(id)) _leave();
   }
 
   /// Tells a variadic function which registers have doubles: their number in
@@ -168,7 +227,7 @@ extension on _Emitter {
   void _indirectCall(ValueId id, CallAddress site) {
     final signature = site.abi ?? const CallSignature();
     final (:target, :moves) = alloc.indirectMoves(site, _ax);
-    if (!framed && id == alloc.framedCall) _enter();
+    if (_hasOwnFrame(id)) _enter();
     _moveAll(alloc.shelve(id));
     _moveAll(moves);
     var callee = target;
