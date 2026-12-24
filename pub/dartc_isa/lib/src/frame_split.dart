@@ -126,7 +126,7 @@ final class _FrameSplit(
         for (final (id, op) in _blocks[b]!.definitions)
           if (op is ConstI64) id: op,
     };
-    final header = _blocks[start]!;
+    final header = _whole.blockTable[start]!;
     final needed = _needs(after.map((b) => _whole.blockTable[b]!));
     if (needed.any(kinds.comparisons.containsKey)) return null;
     final passed = _arrange([

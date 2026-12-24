@@ -133,4 +133,21 @@ void main() {
     ];
     expect(values.toSet(), hasLength(values.length));
   });
+
+  test('the part with a frame has no block that nothing leads to', () {
+    // The call at its start is the last thing in the other form of the
+    // function, and the block that returns is not in that.
+    final parts = _partsOf([
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [], Return(v(0))),
+      BasicBlock(b(2), [], [
+        (v(1), FrameAddress()),
+        (v(2), CallDirect(_other, [v(1)])),
+      ], Jump(Edge(b(3), [v(2)]))),
+      BasicBlock(b(3), [v(3)], [], Return(v(3))),
+    ]);
+    final rest = parts['f.rest']!;
+    expect(rest.blocks.map((b) => b.id), [b(2), b(3)]);
+    expect(rest.blocks.every((b) => rest.dominators.reaches(b.id)), isTrue);
+  });
 }
