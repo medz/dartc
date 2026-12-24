@@ -1,14 +1,5 @@
 part of '../dartc_linux.dart';
 
-/// glibc's PTHREAD_MUTEX_INITIALIZER is all zero.
-Uint8List linuxMutex(ElfMachine machine) =>
-    Uint8List(machine == .arm64 ? 48 : 40);
-
-/// glibc's PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP. Both ABIs put the
-/// mutex kind at byte 16.
-Uint8List linuxRecursiveMutex(ElfMachine machine) =>
-    Uint8List(machine == .arm64 ? 48 : 40)..[16] = 1;
-
 /// Builds a Linux executable.
 ///
 /// The entry passes the kernel's argc and argv to [main]. Only a command with

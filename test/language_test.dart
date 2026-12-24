@@ -63,8 +63,8 @@ void main() {
         }
       });
 
-      // [~/ truncates](../std/lib/core/num.dart#L161-L172) and
-      // [% is never negative](../std/lib/core/num.dart#L132-L152), whatever a
+      // [~/ truncates](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L161-L172) and
+      // [% is never negative](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L132-L152), whatever a
       // test before them shows about the sign.
       test('division follows the sign', () async {
         final exe = await _compile('signs', optimize);

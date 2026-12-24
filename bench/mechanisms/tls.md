@@ -1,7 +1,7 @@
 # TLS of one process
 
 A server and its clients are in one program and use the loopback address.
-[A client](../../std/lib/io/secure_socket.dart) connects, checks the certificate
+[A client](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/io/secure_socket.dart) connects, checks the certificate
 and both ends close in order (`connect`). One pair sends 16 bytes to and fro
 (`message`), or 64 KiB at a time in one direction until the server has all of them
 (`stream`). Both ends offer one protocol.

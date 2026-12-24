@@ -1,4 +1,4 @@
-// Hash collections find a key by its [==](../../std/lib/core/object.dart)
+// Hash collections find a key by its [==](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/object.dart)
 // and hashCode, which agree, and identity collections by the object itself.
 import 'dart:collection';
 
@@ -28,7 +28,7 @@ void found(Map<Point, int> map, bool linked) {
     ..[Point(1, 2)] = 4;
   print('${map.length} ${map[Point(1, 2)]} ${map[Point(8, 2)]}');
   print('${map[Point(15, 2)]} ${map.containsKey(Point(2, 1))}');
-  // A replaced value [keeps the key](../../std/lib/collection/linked_hash_map.dart#L18-L24)
+  // A replaced value [keeps the key](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L18-L24)
   // that was there and its place.
   if (linked) {
     print('${map.keys.toList()} ${identical(map.keys.first, first)}');

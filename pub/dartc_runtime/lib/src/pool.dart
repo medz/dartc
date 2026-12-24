@@ -5,20 +5,23 @@ const _mutexDestroy = Declaration(
   library: 'libc',
   name: 'pthread_mutex_destroy',
 );
-const _mutexLock = Declaration(library: 'libc', name: 'pthread_mutex_lock');
-const _mutexUnlock = Declaration(library: 'libc', name: 'pthread_mutex_unlock');
+const lockMutex = Declaration(library: 'libc', name: 'pthread_mutex_lock');
+const unlockMutex = Declaration(library: 'libc', name: 'pthread_mutex_unlock');
 const _condInit = Declaration(library: 'libc', name: 'pthread_cond_init');
 const _condDestroy = Declaration(library: 'libc', name: 'pthread_cond_destroy');
-const _wait = Declaration(library: 'libc', name: 'pthread_cond_wait');
-const _wake = Declaration(library: 'libc', name: 'pthread_cond_broadcast');
-const _signal = Declaration(library: 'libc', name: 'pthread_cond_signal');
-const _create = Declaration(library: 'libc', name: 'pthread_create');
-const _join = Declaration(library: 'libc', name: 'pthread_join');
+const waitCondition = Declaration(library: 'libc', name: 'pthread_cond_wait');
+const wakeAllWaiters = Declaration(
+  library: 'libc',
+  name: 'pthread_cond_broadcast',
+);
+const wakeWaiter = Declaration(library: 'libc', name: 'pthread_cond_signal');
+const createThread = Declaration(library: 'libc', name: 'pthread_create');
+const joinThread = Declaration(library: 'libc', name: 'pthread_join');
 const abortProcess = Declaration(library: 'libc', name: 'abort');
 const onProcessExit = Declaration(library: 'libc', name: '__cxa_atexit');
 
 const _open = Declaration(library: 'dartc:runtime', name: 'openPool');
-const _close = Declaration(library: 'dartc:runtime', name: 'closePool');
+const closePool = Declaration(library: 'dartc:runtime', name: 'closePool');
 const _grow = Declaration(library: 'dartc:runtime', name: 'growPool');
 const _trim = Declaration(library: 'dartc:runtime', name: 'trimPool');
 const _serve = Declaration(library: 'dartc:runtime', name: 'worker');
@@ -38,9 +41,13 @@ const _permits = 232, _nextSample = 240, _available = 248;
 const threadPoolBytes = 256;
 
 // Joinable workers in reverse creation order.
-const _owner = 0, _link = 8, _handle = 16, _retire = 24, _nodeBytes = 32;
+const _owner = 0,
+    _link = 8,
+    workerHandle = 16,
+    _retire = 24,
+    workerNodeBytes = 32;
 
-extension _PoolCode on WordBlock {
+extension WordCode on WordBlock {
   ValueId read(ValueId base, int at) => add(LoadWord(base, .word, at));
 
   void write(ValueId base, int at, ValueId value) =>
@@ -52,12 +59,14 @@ extension _PoolCode on WordBlock {
   ValueId status(Declaration target, List<ValueId> args) =>
       add(ZeroExtendI32(call(target, args)));
 
-  void lock(ValueId pool) => call(_mutexLock, [pool]);
-  void unlock(ValueId pool) => call(_mutexUnlock, [pool]);
+  void lock(ValueId pool) => call(lockMutex, [pool]);
+  void unlock(ValueId pool) => call(unlockMutex, [pool]);
   void wait(ValueId pool, int condition) =>
-      call(_wait, [offset(pool, condition), pool]);
-  void wake(ValueId pool, int condition, {ValueId? limit}) =>
-      call(limit == null ? _wake : _notify, [offset(pool, condition), ?limit]);
+      call(waitCondition, [offset(pool, condition), pool]);
+  void wake(ValueId pool, int condition, {ValueId? limit}) => call(
+    limit == null ? wakeAllWaiters : notifyWaiters,
+    [offset(pool, condition), ?limit],
+  );
 }
 
 /// A command that ends through a service of its own closes the pool there or
@@ -72,12 +81,12 @@ LirFunction threadEntry(
   if (host.hasOwnServices) {
     start.call(_open, [pool]);
     final status = start.call(threadBody, start.parameters);
-    start.call(_close, [pool]);
+    start.call(closePool, [pool]);
     start.end = Return(status);
     return f.finish();
   }
   final open = f.block(), main = f.block();
-  final close = start.add(DataAddress(symbol(_close)));
+  final close = start.add(DataAddress(symbol(closePool)));
   final status = start.status(onProcessExit, [close, pool, start.number(0)]);
   start.end = Branch(status, main.edge(), open.edge());
   open.call(_open, [pool]);
@@ -144,7 +153,7 @@ LirFunction _openPool(Host host) {
 /// Join idle workers. Process termination must not wait for a computation
 /// still running in another isolate. A returning C call always owns its pool.
 LirFunction _closePool(bool persistent, Host host) {
-  final f = WordBuilder(_close), start = f.block(1);
+  final f = WordBuilder(closePool), start = f.block(1);
   final stop = f.block(),
       shutdown = f.block(),
       unlock = f.block(),
@@ -186,20 +195,20 @@ LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
   );
   final kernel = host == .linux;
   final node = kernel
-      ? allocate.call(_mapWorker, [])
-      : allocate.call(nativeAllocate, [allocate.number(_nodeBytes)]);
+      ? allocate.call(mapWorker, [])
+      : allocate.call(nativeAllocate, [allocate.number(workerNodeBytes)]);
   allocate.end = Branch(node, spawn.edge(), done.edge());
   spawn.write(node, _owner, pool);
   spawn.write(node, _link, spawn.read(pool, _head));
   spawn.write(node, _retire, zero);
   final before = launchNanos == null ? null : _now(spawn, host);
-  final status = spawn.status(kernel ? _startWorker : _create, [
-    if (!kernel) ...[spawn.offset(node, _handle), zero],
+  final status = spawn.status(kernel ? startWorker : createThread, [
+    if (!kernel) ...[spawn.offset(node, workerHandle), zero],
     spawn.add(DataAddress(entry)),
     node,
   ]);
   spawn.end = Branch(status, release.edge(), add.edge());
-  release.call(kernel ? _unmapWorker : nativeFree, [node]);
+  release.call(kernel ? unmapWorker : nativeFree, [node]);
   release.end = Jump(done.edge());
   add.write(pool, _head, node);
   final count = add.offset(live, 1);
@@ -209,7 +218,9 @@ LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
       SignedLessI64(add.offset(before, launchNanos!), _now(add, host)),
     );
     // A slow start lowers the limit for the rest of this expansion.
-    final floor = resident == 0 ? zero : _min(add, limit, add.number(resident));
+    final floor = resident == 0
+        ? zero
+        : minimum(add, limit, add.number(resident));
     add.end = Jump(check.edge([add.add(SelectI64(slow, floor, limit))]));
   } else {
     add.end = Jump(check.edge([limit]));
@@ -249,12 +260,12 @@ LirFunction _trimPool(Host host) {
   final worker = join.parameters.single;
   final kernel = host == .linux;
   final error = kernel
-      ? join.status(_joinWorker, [worker])
-      : join.status(_join, [join.read(worker, _handle), zero]);
+      ? join.status(joinWorker, [worker])
+      : join.status(joinThread, [join.read(worker, workerHandle), zero]);
   join.end = Branch(error, failed.edge(), release.edge());
   failed.end = Return(failed.call(abortProcess, []));
   final next = release.read(worker, _link);
-  release.call(kernel ? _unmapWorker : nativeFree, [worker]);
+  release.call(kernel ? unmapWorker : nativeFree, [worker]);
   release.end = Branch(
     release.add(EqualI64(next, node)),
     lock.edge(),

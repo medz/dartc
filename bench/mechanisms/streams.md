@@ -6,8 +6,8 @@ function once it is canceled](https://github.com/dart-lang/language/blob/6a254a6
 
 One loop adds up the numbers below n of a single stream (`steady`). Another
 takes the first number of each of n streams (`first`), which cancels them and
-[waits for the `finally`](../../std/lib/async/stream.dart#L2146-L2173).
-A listener [pauses](../../std/lib/async/stream.dart#L2211-L2241) in
+[waits for the `finally`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/stream.dart#L2146-L2173).
+A listener [pauses](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/stream.dart#L2211-L2241) in
 each event and goes on in a later microtask (`pause`). The sums are n(n - 1)/2
 with one more for each stream that was left.
 

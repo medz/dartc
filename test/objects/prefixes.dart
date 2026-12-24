@@ -1,6 +1,6 @@
-// [startsWith](../../std/lib/core/string.dart#L279-L305) looks for a
+// [startsWith](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/string.dart#L279-L305) looks for a
 // match at the index, which must be from 0 to the length. It asks a pattern
-// that is no string to [match there](../../std/lib/core/pattern.dart#L39-L55).
+// that is no string to [match there](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/pattern.dart#L39-L55).
 
 final class Asked(final String text) implements Pattern {
   final asked = <String>[];

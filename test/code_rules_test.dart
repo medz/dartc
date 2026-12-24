@@ -9,8 +9,7 @@ import 'package:test/test.dart';
 import 'support/citations.dart';
 import 'support/dependencies.dart';
 
-/// The files of this repository matching [patterns], without the official
-/// sources.
+/// The files of this repository matching [patterns].
 List<String> _sources([List<String> patterns = const ['*.dart']]) {
   final listed = Process.runSync('git', [
     'ls-files',
@@ -21,10 +20,7 @@ List<String> _sources([List<String> patterns = const ['*.dart']]) {
   ]).stdout;
   return [
     for (final path in (listed as String).split('\n'))
-      if (path.isNotEmpty &&
-          !path.startsWith('std/') &&
-          File(path).existsSync())
-        path,
+      if (path.isNotEmpty && File(path).existsSync()) path,
   ];
 }
 

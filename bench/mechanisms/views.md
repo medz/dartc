@@ -1,7 +1,7 @@
 # Views, copies and external bytes
 
 A list of 4,096 bytes is read through [a view from its second byte
-on](../../std/lib/typed_data/typed_data.dart#L925-L941) (`view`), as
+on](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/typed_data/typed_data.dart#L925-L941) (`view`), as
 1,023 big-endian words from there (`words`) and in memory that `malloc` gave
 (`external`). `Uint8List.fromList` makes a new list of 64 bytes out of a list of
 integers (`collect`), whose first and last are read.
