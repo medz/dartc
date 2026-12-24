@@ -1,6 +1,6 @@
 # Changes in a directory
 
-[A watched directory](../../std/lib/io/file_system_entity.dart#L427-L468) gets
+[A watched directory](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/io/file_system_entity.dart#L427-L468) gets
 one new file after the other, each once the event for the last arrived
 (`deliver`), or is only watched and left alone again (`subscribe`). Each event with
 the name of the awaited file adds one, and so does each subscription.

@@ -48,9 +48,6 @@ directory. In short:
 
 - `pub/` is the compiler. Each package there has one responsibility and is
   used through its documented entry points.
-- `std/` holds the public interfaces of the `dart:` libraries, without
-  bodies. Only `tool/std.dart` changes it. `pub/dartc_libraries` implements
-  them.
 - `third_party/language` pins the language specification and the adopted
   feature specifications. `third_party/co19` pins the conformance suite.
 - `test/` tests what users see. `bench/` measures it.
@@ -63,7 +60,7 @@ does not make a result correct, and a difference does not make it wrong.
 | Question | Authority |
 | --- | --- |
 | The language | A normative clause of `specification/dartLangSpec.tex`, or an adopted feature in `accepted/`, in the pinned checkout. Keep its conditions, including any freedom it leaves to implementations. |
-| A library | Its declaration and documentation comment in `std/`. |
+| A library | Its declaration and documentation comment in [`dart-lang/sdk`](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib) at the pinned revision. |
 | C callers and FFI | The C ABI of the target and `dart_api_dl.h`. |
 
 The documentation site, SDK examples and the output of the official `dart`

@@ -62,7 +62,8 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final checkout = Directory(checkouts.single);
-  if (!File.fromUri(checkout.uri.resolve('std/version')).existsSync()) {
+  if (!File.fromUri(checkout.uri.resolve('pub/dartc_libraries/version'))
+      .existsSync()) {
     stderr.writeln('Not a dartc checkout: ${checkout.path}');
     exit(64);
   }
