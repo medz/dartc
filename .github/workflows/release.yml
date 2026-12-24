@@ -15,6 +15,10 @@ on:
   workflow_dispatch:
   # The nightly build packages a commit that no run here has packaged.
   workflow_call:
+    inputs:
+      ref:
+        description: The commit to package.
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +41,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
@@ -81,6 +86,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v8
         with:
           name: release-${{ matrix.target }}
@@ -207,6 +213,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
