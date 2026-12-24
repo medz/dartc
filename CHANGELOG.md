@@ -3,6 +3,8 @@
 ### Compiler
 
 - **Breaking change.** Programs share independent work among native threads by themselves. This was `--parallel`, experimental and off by default. Only programs that have such work hold code for it, about 4 KB. `--threads=<number>` and `CompileOptions.threads` replace `--parallel` and `CompileOptions.parallel`: they set the most threads, the calling one among them, and 1 turns it off. A pair of long sums takes 45% less time on two or more processors. ([#392](https://github.com/medz/dartc/issues/392))
+- Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself.
+- A program that finds no memory for its heap says so. On Linux and macOS it then ends with exit code 1, as when its stack is exhausted, where it was aborted before.
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
 - Such tables are one if they have the same members for all classes that both are for. dart_style takes 1.3% fewer bytes and dartc 2.5%.
@@ -12,6 +14,7 @@
 - A package that a program depends on is checked for errors once, and dartc then only looks at the functions that the program needs. Building `dart_style` takes 16% less time at first and 9% less afterwards, when it also takes a quarter less memory.
 - Programs copy values between registers less often. On x64 the n-body benchmark runs 14% fewer instructions and SHA-256 of `package:crypto` 7% fewer, and dartc itself takes 0.7% fewer bytes.
 - A record keeps its int and double fields as they are when it becomes an element, a key or an `Object`. They were objects of their own there, or numbers with a tag. A loop over a map with keys like `(String, int)` runs up to 35% fewer instructions, and one over a list of them 18% fewer.
+- Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

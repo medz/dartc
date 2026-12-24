@@ -76,7 +76,7 @@ void _openArena(
     failed.edge(),
     opened.edge([address]),
   );
-  _abort(failed, pages);
+  _abort(failed);
 }
 
 ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
@@ -93,6 +93,32 @@ ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
     );
 
 /// The language leaves running out of memory to the implementation.
-void _abort(WordBlock block, PageServices pages) {
-  block.end = Stop(block.add(CallDirect(pages.abort, [])));
+void _abort(WordBlock block) {
+  block.end = Stop(block.add(CallDirect(_exhaustHeap, [])));
 }
+
+const _exhaustHeap = Declaration(library: 'dartc:runtime', name: 'exhaustHeap');
+
+/// Tells why the process ends. The heap has no memory for a message then, so
+/// the stack holds it, in words that the code writes.
+LirFunction _reportExhausted(PageServices pages) {
+  final f = WordBuilder(_exhaustHeap), b = f.block();
+  final text = b.add(StackSpace(_heapExhausted.length));
+  for (var i = 0; i < _heapExhausted.length; i += 8) {
+    var word = 0;
+    for (var j = i + 7; j >= i; j--) {
+      word = word << 8 | _heapExhausted.codeUnitAt(j);
+    }
+    b.write(text, i, b.number(word));
+  }
+  b.call(const Declaration(library: 'libc', name: 'write'), [
+    b.number(errorOutput),
+    text,
+    b.number(_heapExhausted.length),
+  ]);
+  final status = pages.status;
+  b.end = Stop(b.call(pages.end, [if (status != null) b.number(status)]));
+  return f.finish();
+}
+
+const _heapExhausted = 'No memory for the heap.\n';

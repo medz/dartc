@@ -567,10 +567,18 @@ _lineCommand(
   );
 }
 
-PageServices _pages(Host host, {String? release}) => (
+PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
   map: Declaration(library: 'libc', name: 'mmap'),
-  abort: Declaration(library: 'libc', name: 'abort'),
-  anonymous: host == .linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  end: switch (host) {
+    .linux when isCommand => exitGroup,
+    .darwin when isCommand => Declaration(library: 'libc', name: '_exit'),
+    _ => Declaration(library: 'libc', name: 'abort'),
+  },
+  status: isCommand && host != .windows ? 1 : null,
+  // MAP_ANONYMOUS, and MAP_NORESERVE on Linux, which else refuses what is
+  // larger than its memory. macOS never does, and Windows counts what is
+  // committed.
+  anonymous: host == .linux ? 0x4020 : 0x1000,
   commit: host == .windows ? protectPages : null,
   release: release,
 );

@@ -1622,6 +1622,16 @@ updates an alias or calls C. The caller and callee use the same
 services that reachable code needs. A program with no managed storage
 requires no collector, heap state or root map.
 
+A heap never moves, so its first allocation reserves the 13 GB of addresses that
+it and its tables can grow into. Linux by default refuses a mapping larger than
+its memory and swap space, so the reservation there is without a promise of
+memory (`MAP_NORESERVE`). Windows commits pages as the heap grows. Where Linux
+limits addresses (`ulimit -v`) or counts every mapping
+(`vm.overcommit_memory=2`), the reservation can still fail. The program then
+says that there is no memory for the heap and ends with status 1, as it does
+when the heap is full. A library says so too and aborts, since the process is
+not its own.
+
 A collecting call publishes live references at their final frame offsets.
 The [frame table](pub/dartc_runtime/lib/src/frames.dart) indexes those
 locations by the return address after branch relaxation. The collector

@@ -18,6 +18,14 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
+  test('a heap without room says so and ends the process', () async {
+    final program = await buildByCommand('test/isolates/exhausted.dart');
+    final result = await runTestProgram(program);
+    if (result == null) return;
+    expect((result.stdout, result.stderr), ('', 'No memory for the heap.\n'));
+    expect(result.exitCode, target.kernel == .windows ? 3 : 1);
+  });
+
   test('packages are where the configuration says', () async {
     final program = await buildByCommand('test/isolates/packages.dart');
     final work = Directory(

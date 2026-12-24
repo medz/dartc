@@ -106,6 +106,22 @@ void main() {
     });
   }
 
+  // Linux refuses a mapping larger than its memory and swap space, unless the
+  // program does without the promise that all of it can be used.
+  test('a heap asks for no more memory than a small machine has', () async {
+    final program = await build('test/isolates/reserved.dart');
+    await expectRuns(program, output: 'true\ntrue\n');
+    final limited = await Process.run('sh', [
+      '-c',
+      r'ulimit -v 4000000 && exec "$0"',
+      program,
+    ]);
+    expect(
+      (limited.exitCode, limited.stdout, limited.stderr),
+      (1, '', 'No memory for the heap.\n'),
+    );
+  });
+
   test(
     'a failed command reaps the worker before leaving the process',
     () async {
