@@ -90,7 +90,7 @@ final class _SignalInput(final ProcessSignal _signal) {
     if (watcher == null) return;
     _watcher = null;
     watcher.unwatch();
-    closeSignal(watcher.file, _signal._systemNumber);
+    closeSignal(watcher.file);
   }
 }
 

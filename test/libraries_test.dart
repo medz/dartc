@@ -32,6 +32,7 @@ const _programs = {
   'io/http': {'processes', 'sockets', 'compression'},
   'io/overrides': {'changes', 'sockets'},
   'io/processes': {'processes'},
+  'io/signals': {'processes'},
   'io/sockets': {'processes', 'sockets'},
   'io/tls': {'processes', 'sockets'},
   'io/tls_versions': {'processes', 'sockets'},
@@ -42,7 +43,7 @@ const _programs = {
 
 /// Those whose files and commands Windows does not have.
 /// `test/windows` says what is true there.
-const _ofPosix = {'io/directories', 'io/files', 'io/processes'};
+const _ofPosix = {'io/directories', 'io/files', 'io/processes', 'io/signals'};
 
 void main() {
   // Below the package, whose configuration names what the programs import.

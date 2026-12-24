@@ -444,6 +444,9 @@ extension on _Builder {
       'compareExchange' => service(compareExchange, [
         for (var i = 0; i < 3; i++) word(i),
       ]),
+      'signalReturn'
+          when !sources.machine.isDarwin && !sources.machine.isWindows =>
+        _integer(_define(FunctionReference(signalReturn))),
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
       'featureSpace' => _ofFeatures(featureSpace),

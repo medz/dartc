@@ -4,9 +4,18 @@ import 'package:test/test.dart';
 
 import 'support/vm.dart';
 
-/// Runs each file in test/vm against our libraries on the Dart VM. TLS calls
-/// functions on threads that no isolate knows, which only the compiler can
-/// build, so `test/libraries_test.dart` alone runs that.
+/// Runs each file in test/vm against our libraries on the Dart VM.
+/// `test/libraries_test.dart` alone runs those that need code which only the
+/// compiler can build: TLS calls functions on threads that no isolate knows, as
+/// Linux does for a signal, and a new process of Linux shares the stack of the
+/// thread that starts it until it runs its program.
+final _unbuilt = RegExp(
+  '/io/(${[
+    'http', 'signals', 'tls', //
+    if (Platform.isLinux) ...['processes', 'sockets', 'zlib'],
+  ].join('|')})',
+);
+
 Future<void> main() async {
   final alone = await openOnVm();
   final onEvents = await openOnVm(withEvents: true);
@@ -20,7 +29,7 @@ Future<void> main() async {
       Directory('test/vm')
           .listSync(recursive: true)
           .whereType<File>()
-          .where((file) => !file.path.contains(RegExp('/io/(http|tls)')))
+          .where((file) => !file.path.contains(_unbuilt))
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
   for (final program in programs) {

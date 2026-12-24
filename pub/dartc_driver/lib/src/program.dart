@@ -156,6 +156,7 @@ Set<String> _calledIn(_CompiledCode code) {
     nativeFree.name,
     _serviceSymbol(enterKernel),
     _serviceSymbol(startSteps),
+    _serviceSymbol(signalReturn),
   ]) {
     if (called.contains(symbol)) code.imports.add(symbol);
   }

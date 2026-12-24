@@ -64,6 +64,7 @@ void _disown(int file) {
 /// Closes what this isolate has open when it ends. That makes no object and
 /// uses none, so it also serves one whose stack is exhausted.
 void closeOpenFiles() {
+  closeSignals();
   if (_openCount == 0) return;
   final table = _openTable, end = table + 8 * _openPlaces;
   for (var at = table; at < end; at += 8) {

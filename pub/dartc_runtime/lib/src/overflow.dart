@@ -8,7 +8,6 @@ const stackExhausted = Declaration(
   library: 'dartc:runtime',
   name: 'stackExhausted',
 );
-const signalReturn = Declaration(library: 'linux', name: 'signalReturn');
 const signalStack = 'dartc.signalStack';
 const stackExhaustedText = 'dartc.stackExhausted';
 
