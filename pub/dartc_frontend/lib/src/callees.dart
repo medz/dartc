@@ -11,7 +11,6 @@ extension on LibraryMir {
     final owner = base.enclosingElement;
     // A function that only its type names is not known here either.
     if (owner is! ExecutableElement) return false;
-    if (!_isRead(owner.library)) return true;
     // A cycle that only passes it around does not call it.
     _called[base] = false;
     return _called[base] = _mayCall(owner, base);

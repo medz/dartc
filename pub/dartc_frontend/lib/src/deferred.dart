@@ -92,10 +92,6 @@ extension on LibraryMir {
 
   bool get _recordsThrows => _ask(() => [readsTraces]).single;
 
-  /// Whether the files of [library] are read.
-  bool _isRead(LibraryElement library) =>
-      _ask(() => [_declarations.complete(library)]).single;
-
   /// Builds the deferred functions among [reached] again whose code is out of
   /// date. Tells whether there were any.
   bool _renew(Set<Declaration> reached) {

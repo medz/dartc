@@ -137,16 +137,6 @@ final class _Routine(
 
   DartType typeOf(FormalParameterElement parameter) => resolve(parameter.type);
 
-  /// The libraries whose source the code of this function reads. An object
-  /// gets its fields from every class that it extends.
-  Set<LibraryElement> get sources => {
-    library,
-    if (element is ConstructorElement)
-      for (final t
-          in (element.enclosingElement as InterfaceElement).allSupertypes)
-        t.element.library,
-  };
-
   _Routine get body => _Routine(element, types, isBody: true);
 
   Declaration get declaration {

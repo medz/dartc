@@ -225,7 +225,9 @@ in all of a package first, and records in the cache that there were none.
 - The package that the program belongs to is always checked, and so is every
   package if there is no cache.
 - What the compiler builds must not depend on when a library is read. The
-  classes have their order from the import graph alone.
+  classes have their order from the import graph alone, and nothing in the
+  frontend can ask whether a library was read: to look at a declaration reads
+  it.
 
 ## Native acceptance
 

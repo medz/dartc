@@ -342,9 +342,6 @@ final class LibraryMir(
           continue;
         }
         instance.waits = false;
-        for (final library in instance.routine.sources) {
-          _declarations.read(library);
-        }
         refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
         instance.body = _build(instance, isExported);
