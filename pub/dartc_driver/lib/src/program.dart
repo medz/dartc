@@ -243,21 +243,26 @@ Fragment _compileService(
 (Map<String, Uint8List>, Map<String, DataFragment>) _constantData(
   Target target,
   Set<String> called,
-  Map<String, ConstantData> pool,
-  Map<StringData, String> literals,
+  _Pool pool,
   Map<String, Uint8List> services, {
   Uint8List? index,
   bool Function(String)? has,
 }) {
   final isa = isaOf(target);
+  final (:literals, :constants, :tables) = pool;
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
-  final here = has == null ? called : called.where(has).toSet();
-  final pending = here.where(pool.containsKey).toList();
+  final all = {
+    ...called,
+    for (final table in tables.values)
+      ...table.values.where(constants.containsKey),
+  };
+  final here = has == null ? all : all.where(has).toSet();
+  final pending = here.where(constants.containsKey).toList();
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     if (data.containsKey(name) || plain.containsKey(name)) continue;
-    final (:tag, :fields, :text) = pool[name]!;
+    final (:tag, :fields, :text) = constants[name]!;
     final pointers = <int, String>{};
     final Uint8List bytes;
     if (text != null) {
@@ -269,7 +274,7 @@ Fragment _compileService(
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {
           pointers[at] = symbol;
-          if (pool.containsKey(symbol) && (has?.call(symbol) ?? true)) {
+          if (constants.containsKey(symbol) && (has?.call(symbol) ?? true)) {
             pending.add(symbol);
           }
         } else {
@@ -308,7 +313,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     : null;
 
 /// What the code of a program names besides functions: its texts, its constant
-/// objects, and the functions at the places of its tables.
+/// objects, and what its tables have at their places.
 typedef _Pool = ({
   Map<StringData, String> literals,
   Map<String, ConstantData> constants,
@@ -410,8 +415,7 @@ NativeObject _linkable(
   final (plain, pointers) = _constantData(
     target,
     called,
-    pool.constants,
-    pool.literals,
+    pool,
     {
       ...image.constants,
       ...?labels?.data(called, image.text),

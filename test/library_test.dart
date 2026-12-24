@@ -48,6 +48,8 @@ void main() {
       CompileOptions(target: target, collectsAlways: true),
     ])
       ('throws', LibraryKind.shared, options, 'throws'),
+    // A table names the constants for the types.
+    for (final kind in LibraryKind.values) ('types', kind, plain, 'types'),
     // The process ends as the host decides, at the end of its own stack.
     for (final kind in LibraryKind.values) ('depth', kind, plain, 'depth'),
     // The native entry resumes a generic callback and catches its throw.

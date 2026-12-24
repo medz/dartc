@@ -327,8 +327,17 @@ extension on _Builder {
     }
     ValueId matches() {
       final answer = _instanceAnswers(type);
+      final answers = [for (final c in kind.classes) (c.tag, answer(c))];
+      final asked = answers.map((a) => a.$2).whereType<_Class>().toList();
+      // Then what tells the arguments of a class serves all tests.
+      if (asked.length > _few && !type.isDartAsyncFutureOr) {
+        return _isOneWithArguments(value, type as InterfaceType, asked, {
+          for (final (tag, a) in answers)
+            if (a is bool) tag: a,
+        });
+      }
       return _matching(
-        [for (final c in kind.classes) (c.tag, answer(c))],
+        answers,
         () => _define(ClassTag(value.word)),
         (c) => _hasArguments(c as _Class, value.word, type as InterfaceType),
       );
@@ -340,6 +349,40 @@ extension on _Builder {
       _define(IsNull(value.word)),
       () => _flag(none),
       () => _boolean(matches()),
+    ).word;
+  }
+
+  /// Whether [value] has [type], which its arguments tell for the classes
+  /// [asked] and [known] for the tags of the others.
+  ValueId _isOneWithArguments(
+    _Typed value,
+    InterfaceType type,
+    List<_Class> asked,
+    Map<int, bool> known,
+  ) {
+    final tag = _define(ClassTag(value.word));
+    final system = library.typeSystem;
+    final top = library.typeProvider.objectQuestionType;
+    return _choose(
+      _anyOf(tag, {
+        ...known.map((tag, _) => MapEntry(tag, false)),
+        for (final c in asked) c.tag: true,
+      }),
+      () => _boolean(
+        [
+          for (final (i, wanted) in type.typeArguments.indexed)
+            if (!system.isSubtypeOf(top, wanted))
+              _isSubtypeWord(
+                _argumentWord(
+                  .of(_Instances(asked), value.word),
+                  type.element,
+                  i,
+                ),
+                wanted,
+              ),
+        ].fold(_literal(1), (a, b) => _define(IntAnd(a, b))),
+      ),
+      () => _boolean(_anyOf(tag, known)),
     ).word;
   }
 
