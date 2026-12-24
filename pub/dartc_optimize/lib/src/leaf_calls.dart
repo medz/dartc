@@ -67,6 +67,9 @@ final class LeafInliner(
   /// Functions that no call returns from.
   final _failing = <Declaration>{};
 
+  /// Functions that nothing enters.
+  final _never = <Declaration>{};
+
   /// Names in [body] the function that each one it names became, and tells
   /// what each call can write and gives.
   MirFunction _named(MirFunction body) {
@@ -112,6 +115,7 @@ final class LeafInliner(
         body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
       _failing.add(id);
     }
+    if (_isNeverEntered(body)) _never.add(id);
     if (roots.contains(id) || _activatedOnes.contains(id)) return;
     final form = _Form(
       body.blocks,
@@ -273,7 +277,9 @@ final class LeafInliner(
       _inlineRepeated(
         inlineLocals(
           _inline(
-            _endFailures(_named(function)),
+            _endFailures(
+              _withoutUnreachable(_named(function), _never.contains),
+            ),
             maxValues,
             (call) => _fit(function, call),
           ),

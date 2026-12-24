@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -40,7 +41,7 @@ void main() {
     final checkout = Directory('pub').existsSync()
         ? Directory.current.uri
         : Directory.current.uri.resolve('../../');
-    _packed = await packLibraries(StandardLibraries.read(checkout));
+    _packed = await packLibraries(checkout);
   });
   setUp(() {
     final made = Directory.systemTemp.createTempSync('dartc-cache-');
@@ -49,11 +50,12 @@ void main() {
   });
   group('the cache', _contents);
   group('the cache', _directory);
+  group('a package', _packages);
 }
 
 /// The place of everything with a body in the libraries that [program] reaches.
 List<String> _places(Program program) => [
-  for (final library in program.standard.libraries)
+  for (final library in program.sources.standard)
     for (final member in [
       ...library.topLevelFunctions,
       ...library.getters,
@@ -208,5 +210,96 @@ void _directory() {
     used.setLastModifiedSync(longAgo);
     await _said(_kept(directory));
     expect(used.lastModifiedSync().isAfter(longAgo), isTrue);
+  });
+}
+
+/// Writes a program and the package `used` that it imports, with [unused] in
+/// a function that nothing calls. Gives the path of the program.
+String _withPackage(String unused) {
+  _write('used/lib/part.dart', "part of 'used.dart';\n$unused\n");
+  _write('used/lib/used.dart', "part 'part.dart';\nint used() => 1;\n");
+  _write(
+    'app/.dart_tool/package_config.json',
+    jsonEncode({
+      'configVersion': 2,
+      'packages': [
+        for (final (name, root) in [('app', '../'), ('used', '../../used')])
+          {
+            'name': name,
+            'rootUri': root,
+            'packageUri': 'lib/',
+            'languageVersion': '3.14',
+          },
+      ],
+    }),
+  );
+  _write('app/lib/app.dart', "export 'package:used/used.dart';\n");
+  return _write(
+    'app/bin/main.dart',
+    "import 'package:app/app.dart';\nvoid main() => print(used());\n",
+  );
+}
+
+void _packages() {
+  const right = 'int unused() => 2;', wrong = "int unused() => '';";
+
+  /// What the cache in [directory] says about packages.
+  Set<String> records(String directory) => {
+    for (final file in Directory(directory).listSync().cast<File>())
+      if (utf8.decode(file.readAsBytesSync(), allowMalformed: true)
+          case final text when text.contains('\npackage:'))
+        text,
+  };
+
+  test('is checked whenever its files change', () async {
+    for (final directory in ['${_work.path}/cache', '']) {
+      Future<void> loads(String unused) async {
+        final path = _withPackage(unused);
+        final program = await Program.load(path, _kept(directory));
+        final MapEntry(key: library, value: units) = {
+          for (final library in program.sources.own)
+            library: program.sources.read(library),
+        }.entries.last;
+        expect('${library.uri}', 'package:used/used.dart');
+        expect(units.map((unit) => '$unit').join(), contains('int used()'));
+        await program.close();
+      }
+
+      final refuses = throwsA(
+        isA<CompileFailure>().having(
+          (failure) => [
+            for (final problem in failure.problems)
+              (problem.path, problem.line, problem.column),
+          ],
+          'places',
+          [(_write('used/lib/part.dart', ''), 2, 17)],
+        ),
+      );
+      for (final _ in ['first', 'again']) {
+        await expectLater(() => loads(wrong), refuses);
+      }
+      for (final _ in ['first', 'again']) {
+        await loads(right);
+      }
+      await expectLater(() => loads(wrong), refuses);
+    }
+  });
+
+  test('is recorded without errors, but not that of the program', () async {
+    final directory = '${_work.path}/cache';
+    Future<void> load(String unused) async =>
+        (await Program.load(_withPackage(unused), _kept(directory))).close();
+
+    await load(right);
+    final record = records(directory).single;
+    expect(record, contains('package:used/used.dart '));
+    expect(record, isNot(contains('package:app/')));
+    // The first one linked the libraries, which must not make a difference.
+    await load(right);
+    expect(records(directory), {record});
+    await expectLater(() => load(wrong), throwsA(isA<CompileFailure>()));
+    expect(records(directory), {record});
+    await load('$right\n');
+    expect(records(directory), hasLength(2));
   });
 }

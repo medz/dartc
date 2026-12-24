@@ -29,10 +29,7 @@ final class _Objects(final LibraryMir sources) {
   int get firstTag => 6;
 
   Set<InterfaceElement> _elements() {
-    final own = {
-      for (final unit in sources.units) unit.declaredFragment!.element,
-    };
-    final standard = sources._declarations.standard;
+    final _Declarations(:own, :standard) = sources._declarations;
     return {
       ..._inherited([
         for (final library in own) ...[...library.classes, ...library.enums],
@@ -118,7 +115,8 @@ final class _Objects(final LibraryMir sources) {
   final created = <_Class>{};
 
   /// Whatever has the tag of [c] comes with a call of this, since members that
-  /// no object can be the receiver of have no code.
+  /// no object can be the receiver of have no code, and a choice that would lead
+  /// to them is taken out.
   void create(_Class c) {
     if (created.add(c)) sources._arguments.declare(c.type);
   }

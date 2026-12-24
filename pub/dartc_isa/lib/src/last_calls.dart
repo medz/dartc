@@ -1,44 +1,37 @@
-part of '../dartc_lowering.dart';
+part of '../allocation.dart';
 
 /// Returns from each block that ends with a call straight away, where the
-/// callee can return instead, if no other call needs a frame. One that never
-/// returns needs none.
-List<BasicBlock<WordOp>> _lastCalls(List<BasicBlock<WordOp>> blocks) {
+/// callee can return instead. That call then needs no frame.
+LirFunction _lastCalls(LirFunction function) {
   final empty = {
-    for (final b in blocks)
+    for (final b in function.blocks)
       if (b.definitions.isEmpty) b.id: b,
   };
   final ends = <BlockId, Return>{};
-  var found = false;
-  for (final b in blocks) {
+  for (final b in function.blocks) {
     final ops = b.definitions.map((d) => d.$2);
-    if (ops.any((op) => op is StackSpace)) return blocks;
-    final calls = ops.whereType<CallOp>().length;
-    if (calls == 0) continue;
+    if (ops.any((op) => op is StackSpace)) return function;
+    if (b.end is! Jump || ops.whereType<CallOp>().length != 1) continue;
     final last = b.definitions.lastWhere((d) => d.$2 is! ResultLane);
-    if (calls > 1 || last.$2 is! CallDirect) return blocks;
-    if (b.end is Stop) continue;
-    final end = _returnedBy(b.end, empty);
+    if (last.$2 is! CallDirect) continue;
     final results = [
       last.$1,
       for (final (v, op) in b.definitions)
         if (op is ResultLane) v,
     ];
-    final returned = end?.inputs.toList();
-    if (returned == null ||
-        returned.length > results.length ||
-        !sameValues(returned, results)) {
-      return blocks;
+    if (_returnedBy(b.end, empty) case final end?
+        when end.inputs.length <= results.length &&
+            sameValues(end.inputs.toList(), results)) {
+      ends[b.id] = end;
     }
-    found |= !identical(ends[b.id] = end!, b.end);
   }
-  if (!found) return blocks;
-  final next = [for (final b in blocks) b.changed(end: ends[b.id])];
+  if (ends.isEmpty) return function;
+  final next = [for (final b in function.blocks) b.changed(end: ends[b.id])];
   final reached = Dominators(next);
-  return [
+  return function.withBlocks([
     for (final b in next)
       if (reached.reaches(b.id)) b,
-  ];
+  ]);
 }
 
 /// The return that [end] leads to through [empty] blocks alone.

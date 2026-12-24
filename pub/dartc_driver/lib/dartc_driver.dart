@@ -106,19 +106,17 @@ final class ObjectPlan({
   late final _Front _front;
 
   LibraryMir _frontEnd(
-    Iterable<CompilationUnit> units,
-    StandardSources standard,
+    LibrarySources sources,
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
   ]) => LibraryMir(
-    units,
+    sources,
     machine: (
       isDarwin: target.kernel == .darwin,
       isMobile: target.system.isMobile,
       isWindows: target.kernel == .windows,
       isArm64: target.architecture == .arm64,
     ),
-    standard: standard,
     foreign: foreign,
     entry: entry,
     signatures: _code._signatures,
@@ -190,15 +188,13 @@ final class ObjectPlan({
         ),
   };
 
-  /// Reads what the command that starts at [entry] reaches in [units] and
-  /// [standard].
+  /// Reads what the command that starts at [entry] reaches in [sources].
   Future<void> readCommand(
-    Iterable<CompilationUnit> units,
-    TopLevelFunctionElement entry, {
-    required StandardSources standard,
-  }) async {
+    LibrarySources sources,
+    TopLevelFunctionElement entry,
+  ) async {
     final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(units, standard, foreign, entry);
+    final mir = _frontEnd(sources, foreign, entry);
     await _accept(mir, mir.command());
     if (!_functions.containsKey(mir.start!)) throw mir.unbuilt(mir.start!);
   }
@@ -231,14 +227,13 @@ final class ObjectPlan({
     );
   }
 
-  /// Reads what the C [entries] of a library reach in [units] and [standard].
+  /// Reads what the C [entries] of a library reach in [sources].
   Future<void> readLibrary(
-    Iterable<CompilationUnit> units,
-    List<CExport<Object?>> entries, {
-    required StandardSources standard,
-  }) async {
+    LibrarySources sources,
+    List<CExport<Object?>> entries,
+  ) async {
     final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(units, standard, foreign);
+    final mir = _frontEnd(sources, foreign);
     await _accept(mir, mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw Refusal('a library without C entries');
     for (final export in entries) {

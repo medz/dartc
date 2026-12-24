@@ -42,9 +42,8 @@ void main(List<String> args) {
         for (final arm in [false, true]) {
           final plan = ObjectPlan(target: arm ? .linuxArm64 : .linuxX64);
           await plan.readCommand(
-            program.units,
+            program.sources,
             program.library.getTopLevelFunction('main')!,
-            standard: program.standard,
           );
           final emit = plan.command(
             identifier: 'lookup',

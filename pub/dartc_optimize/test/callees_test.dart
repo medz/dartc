@@ -10,6 +10,8 @@ const _other = Declaration(library: 'test', name: 'other');
 const _v = ValueId.new, _b = BlockId.new;
 
 void main() {
+  test('no choice leads to a function that nothing enters', _unentered);
+  test('a loop keeps the call before one that nothing enters', _loopUnentered);
   test('paths that call equal functions are one', () {
     MirFunction callee(Declaration id, int number) => MirFunction(id, [
       BasicBlock(
@@ -387,4 +389,60 @@ MirFunction _optimized(List<MirFunction> bodies) {
     inliner.update(result);
   }
   return result;
+}
+
+void _unentered() {
+  // What the arm does before cannot be seen, but a call can throw.
+  for (final (before, branches) in [
+    (IntAdd(_v(0), _v(0)), 0),
+    (StaticCall(_other, [_v(0)]), 1),
+  ]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(_b(0), [_v(0)], [], Unreachable()),
+      ]),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [],
+          Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+        ),
+        BasicBlock(_b(1), [], [
+          (_v(2), before),
+          (_v(3), StaticCall(_first, [_v(2)])),
+        ], Jump(Edge(_b(3), [_v(3)]))),
+        BasicBlock(_b(2), [], [
+          (_v(4), StaticCall(_other, [_v(0)])),
+        ], Jump(Edge(_b(3), [_v(4)]))),
+        BasicBlock(_b(3), [_v(5)], [], Return(_v(5))),
+      ]),
+    ]);
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
+    expect(f.callees, isNot(contains(_first)));
+  }
+}
+
+void _loopUnentered() {
+  final f = _optimized([
+    MirFunction(_first, [
+      BasicBlock(_b(0), [_v(0)], [], Unreachable()),
+    ]),
+    MirFunction(_caller, [
+      BasicBlock(_b(0), [_v(0), _v(1)], [], Jump(Edge(_b(1), [_v(0)]))),
+      BasicBlock(
+        _b(1),
+        [_v(2)],
+        [(_v(3), IntLess(_v(2), _v(1)))],
+        Branch(_v(3), Edge(_b(2)), Edge(_b(3))),
+      ),
+      BasicBlock(_b(2), [], [
+        (_v(4), StaticCall(_other, [_v(2)])),
+        (_v(5), StaticCall(_first, [_v(4)])),
+      ], Jump(Edge(_b(1), [_v(5)]))),
+      BasicBlock(_b(3), [], [], Return(_v(2))),
+    ]),
+  ]);
+  expect(f.callees, [_other]);
+  expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
 }

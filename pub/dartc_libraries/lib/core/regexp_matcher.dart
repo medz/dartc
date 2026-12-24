@@ -7,11 +7,8 @@ part of 'core.dart';
 /// the text, and for a repeated set the lower limit of the place or how many
 /// more characters it can take, otherwise -1. A negative first word is the
 /// complement of a register, whose value the second word gives back.
-final class _RegExpMatcher(
-  final _RegExpProgram _program,
-  final Map<String, int> names,
-  final bool _isUnicode,
-) {
+final class _RegExpMatcher(final _RegExpProgram _program) {
+  bool get _isUnicode => _program.isUnicode;
   final Storage<int> _code = _program.code;
   final Storage<int> _registers = Storage(_program.registerCount);
   Storage<int> _stack = Storage(3 * 32);

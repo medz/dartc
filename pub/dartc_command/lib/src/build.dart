@@ -46,7 +46,7 @@ Future<CommandImage> buildExecutable(
     final entry = source.library.entryPoint;
     if (entry == null) throw Refusal('no entry point');
     final plan = _plan(options, splits: splits);
-    await plan.readCommand(source.units, entry, standard: source.standard);
+    await plan.readCommand(source.sources, entry);
     if (program == null) await source.close();
     return plan;
   }
@@ -85,7 +85,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   );
   final (:entries, :header) = readCInterface(program, options.target);
   final plan = _plan(options);
-  await plan.readLibrary(program.units, entries, standard: program.standard);
+  await plan.readLibrary(program.sources, entries);
   await program.close();
   final code = await plan.library();
   return (

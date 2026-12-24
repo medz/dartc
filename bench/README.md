@@ -42,6 +42,12 @@ fails only if the build of `second`, another input of its size, rose too: an
 input alone moves such a count by up to 0.5%. Peak memory and time show what
 they cost.
 
+The count of a program leaves out `lookupFrame`, with which a collection finds
+the frame of each return address. It reads its table from the start of a slice of
+the code, so shorter or longer code anywhere before a call moves what it takes.
+The gate shows it as `frame lookups`, which may add 3% of all the instructions of
+the program. All other code of a program may not take one more.
+
 To accept a rise, add a file of your own to `gate/accepted`, named after the
 change, with the reason and what the failed job prints:
 
@@ -57,8 +63,8 @@ change is compared with it.
 Small rises that each pass add up, so CI also compares a pull request with the
 latest release. It fails if a change raises a value that is now more than what
 the files added since the release allow: more bytes than that at all, or a
-count more than 0.5% above it. Each release is measured once and becomes the
-new start.
+count more than 0.5% above it, or frame lookups that add more than 3% to the
+program. Each release is measured once and becomes the new start.
 
 To compare two commits yourself, measure the earlier one from a second
 checkout prepared like this one:

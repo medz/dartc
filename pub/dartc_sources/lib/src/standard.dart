@@ -13,6 +13,10 @@ final class StandardLibraries(
 
   /// Where the outlines are kept, if anywhere.
   final Cache? cache,
+
+  /// Names what decides which errors a compiler finds that was built with
+  /// these libraries.
+  final String? checker,
 }) {
   /// Reads the libraries in the repository [checkout].
   static StandardLibraries read(Uri checkout) {

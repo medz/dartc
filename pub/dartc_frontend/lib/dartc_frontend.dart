@@ -129,12 +129,11 @@ bool _hasReceiver(ExecutableElement e) =>
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
-  final Iterable<CompilationUnit> units, {
+  final LibrarySources sources, {
 
   /// What the program is compiled for.
   required final ({bool isDarwin, bool isMobile, bool isWindows, bool isArm64})
   machine,
-  required final StandardSources standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,
@@ -290,7 +289,9 @@ final class LibraryMir(
       final bodies = Queue.of([
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ]);
-      assert(_objects.knowsAll(bodies));
+      if (!_objects.knowsAll(bodies)) {
+        throw StateError('An object has a class without members.');
+      }
       // Whoever gets them decides how long they last.
       _instances.clear();
       _deferred.clear();
@@ -342,7 +343,7 @@ final class LibraryMir(
         }
         instance.waits = false;
         for (final library in instance.routine.sources) {
-          await _declarations.read(library);
+          _declarations.read(library);
         }
         refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
@@ -421,13 +422,13 @@ final class LibraryMir(
   late final _references = _tags.take();
   late final _words = _tags.take();
 
-  late final _library = units.first.declaredFragment!.element;
+  late final _library = sources.own.first;
   late final _system = _library.typeSystem;
   late final _provider = _library.typeProvider;
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
-  late final _declarations = _Declarations(units, standard);
+  late final _declarations = _Declarations(sources);
   late final _arguments = _Arguments(this);
   late final _failures = _Failures(this);
 
