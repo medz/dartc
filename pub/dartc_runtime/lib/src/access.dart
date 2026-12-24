@@ -5,7 +5,7 @@ const disposeHeap = Declaration(library: 'dartc:runtime', name: 'dispose');
 /// Unmaps the heap of an isolate, which may come from an earlier one and not be
 /// in use yet.
 const dropHeap = Declaration(library: 'dartc:runtime', name: 'dropHeap');
-const _unmap = Declaration(library: 'libc', name: 'munmap');
+const unmapPages = Declaration(library: 'libc', name: 'munmap');
 
 /// A non-moving address gives stable identity without writing the header,
 /// including for constants in a read-only mapping.
@@ -30,7 +30,7 @@ LirFunction _countCollections() {
   return f.finish();
 }
 
-extension _Memory on WordBlock {
+extension WordMemory on WordBlock {
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));
   ValueId shiftedRight(ValueId value, int bits) =>
@@ -120,7 +120,7 @@ LirFunction _dispose(Declaration id, int bytes) {
   final heap = b.add(DataAddress(heapState));
   final start = b.read(heap, id == dropHeap ? _held : _start);
   b.end = Branch(start, release.edge(), done.edge());
-  release.add(CallDirect(_unmap, [start, release.number(bytes)]));
+  release.add(CallDirect(unmapPages, [start, release.number(bytes)]));
   release.end = Jump(done.edge());
   done.end = Return(done.number(0));
   return f.finish();

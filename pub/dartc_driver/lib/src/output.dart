@@ -9,12 +9,14 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_linker/dartc_linker.dart' show Platform;
 import 'package:dartc_linux/dartc_linux.dart';
+import 'package:dartc_linux/services.dart' show LinuxServices;
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_runtime/search_path.dart';
 import 'package:dartc_windows/dartc_windows.dart';
+import 'package:dartc_windows/services.dart' show WindowsServices;
 import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Isa;
 
 /// What tells the instruction set of [target] from the others.
@@ -103,15 +105,20 @@ Platform platformOf(Target target) =>
 
 final _platforms = <Target, Platform>{};
 
-Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
-  final machine? => linuxMutex(machine),
-  null => macosMutex(),
-};
+/// A mutex of Darwin's C library before its first use. Programs for the other
+/// systems link none.
+Uint8List darwinMutex({required bool recursive}) =>
+    recursive ? macosRecursiveMutex() : macosMutex();
 
-Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
-  final machine? => linuxRecursiveMutex(machine),
-  null => macosRecursiveMutex(),
-};
+/// What [target] has in place of a C library, if its programs link none.
+SystemServices? servicesOf(Target target) =>
+    _services[target] ??= switch (target.kernel) {
+      .linux => LinuxServices(linuxClockName(elfMachineFor(target)!)),
+      .windows => const WindowsServices(),
+      .darwin => null,
+    };
+
+final _services = <Target, SystemServices?>{};
 
 /// The code of the service [name], if no function in LIR is it.
 Fragment? serviceLeafFor(Target target, String name, String label) =>
@@ -119,9 +126,6 @@ Fragment? serviceLeafFor(Target target, String name, String label) =>
       final machine? => linuxLeaf(machine, name, label),
       null => null,
     };
-
-/// The function of the Linux kernel that reads clocks.
-String clockNameFor(Target target) => linuxClockName(elfMachineFor(target)!);
 
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),

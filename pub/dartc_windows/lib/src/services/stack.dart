@@ -1,4 +1,4 @@
-part of '../dartc_runtime.dart';
+part of '../../services.dart';
 
 /// Where the key is that leads a thread of Windows to its isolate. The register
 /// that holds that has other values inside functions of C.
@@ -45,15 +45,19 @@ LirFunction _watchWindowsStack(
   final first = isolates ? f.block() : start;
   first.call(_addHandler, [
     first.number(1),
-    first.add(DataAddress(symbol(_stackExhausted))),
+    first.add(DataAddress(symbol(stackExhausted))),
   ]);
   if (!isolates) {
     first.end = Return(first.number(0));
     return f.finish();
   }
   final every = f.block();
-  final block = start.add(DataAddress(_isolateState));
-  start.end = Branch(start.read(block, _mailbox), every.edge(), first.edge());
+  final block = start.add(DataAddress(isolateState));
+  start.end = Branch(
+    start.read(block, isolateMailbox),
+    every.edge(),
+    first.edge(),
+  );
   first
     ..write(first.add(DataAddress(isolateKey)), 0, first.call(_makeKey, []))
     ..end = Jump(every.edge());
@@ -71,7 +75,7 @@ LirFunction _onException(
   _ExceptionContext? context,
 ) {
   const exhausted = 0xc00000fd;
-  final f = WordBuilder(_stackExhausted), b = f.block(1);
+  final f = WordBuilder(stackExhausted), b = f.block(1);
   final report = f.block()..cold = true, other = f.block();
   final pointers = b.parameters.single;
   final code = b.add(LoadWord(b.read(pointers, 0), .word32));
@@ -82,9 +86,9 @@ LirFunction _onException(
   );
   // Let the next handler see it.
   other.end = Return(other.number(0));
-  final text = report.add(DataAddress(_exhaustedText));
+  final text = report.add(DataAddress(stackExhaustedText));
   report.call(_writeFile, [
-    report._standard(report.number(_errors)),
+    report._standard(report.number(errorOutput)),
     report.offset(text, 8),
     report.read(text, 0),
     report.add(StackSpace(8)),
@@ -113,15 +117,22 @@ void _leaveException(
   final key = report.read(report.add(DataAddress(isolateKey)), 0);
   final block = report.call(_readKey, [key]);
   report.end = Branch(block, known.edge(), exit.edge());
-  known.end = Branch(known.read(block, _mailbox), leave.edge(), exit.edge());
+  known.end = Branch(
+    known.read(block, isolateMailbox),
+    leave.edge(),
+    exit.edge(),
+  );
   final registers = leave.read(pointers, 8);
-  final target = leave.add(DataAddress(symbol(_isolateExhausted)));
+  final target = leave.add(DataAddress(symbol(isolateExhausted)));
   leave
     // As after a call, for a stack that is aligned before each.
     ..write(
       registers,
       context.stackPointer,
-      leave.offset(leave.read(block, _base), -64 - context.returnBytes),
+      leave.offset(
+        leave.read(block, isolateStackBase),
+        -64 - context.returnBytes,
+      ),
     )
     ..write(registers, context.isolate, block)
     ..write(registers, context.counter, target)

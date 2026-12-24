@@ -17,6 +17,8 @@ dependencies:
     path: ../dartc_linker
   dartc_object:
     path: ../dartc_object
+  dartc_runtime:
+    path: ../dartc_runtime
   dartc_x86_64:
     path: ../dartc_x86_64
 

@@ -1,55 +1,60 @@
-part of '../dartc_runtime.dart';
+part of '../../services.dart';
 
-/// A function of the Windows API or of the C runtime that Windows has.
-Declaration _windows(String name) =>
-    Declaration(library: windowsLibrary, name: name);
+final _consoleMode = windowsFunction('GetConsoleMode');
+final _standardHandle = windowsFunction('GetStdHandle');
+final _writeFile = windowsFunction('WriteFile');
+final _writeConsole = windowsFunction('WriteConsoleW');
+final _toWide = windowsFunction('MultiByteToWideChar');
+final _fromWide = windowsFunction('WideCharToMultiByte');
+final _virtualAllocate = windowsFunction('VirtualAlloc');
+final _virtualFree = windowsFunction('VirtualFree');
+final _processHeap = windowsFunction('GetProcessHeap');
+final _heapAllocate = windowsFunction('HeapAlloc');
+final _heapFree = windowsFunction('HeapFree');
+final _moveMemory = windowsFunction('RtlMoveMemory');
+final _fillMemory = windowsFunction('RtlFillMemory');
+final _counter = windowsFunction('QueryPerformanceCounter');
+final _frequency = windowsFunction('QueryPerformanceFrequency');
+final _systemTime = windowsFunction('GetSystemTimePreciseAsFileTime');
+final _acquire = windowsFunction('AcquireSRWLockExclusive');
+final _tryAcquire = windowsFunction('TryAcquireSRWLockExclusive');
+final _release = windowsFunction('ReleaseSRWLockExclusive');
+final _sleepOnCondition = windowsFunction('SleepConditionVariableSRW');
+final _wakeAll = windowsFunction('WakeAllConditionVariable');
+final _wakeCondition = windowsFunction('WakeConditionVariable');
+final _waitForObject = windowsFunction('WaitForSingleObject');
+final _threadId = windowsFunction('GetCurrentThreadId');
+final _processAffinity = windowsFunction('GetProcessAffinityMask');
+final _processors = windowsFunction('GetActiveProcessorCount');
+final _exitProcess = windowsFunction('ExitProcess');
+final _terminateProcess = windowsFunction('TerminateProcess');
+final _makeKey = windowsFunction('TlsAlloc');
+final _setKey = windowsFunction('TlsSetValue');
+final _readKey = windowsFunction('TlsGetValue');
+final _addHandler = windowsFunction('AddVectoredExceptionHandler');
+final _guarantee = windowsFunction('SetThreadStackGuarantee');
+final _configureArguments = windowsFunction('_configure_wide_argv');
+final _argumentCount = windowsFunction('__p___argc');
+final _argumentVector = windowsFunction('__p___wargv');
 
-const windowsLibrary = 'windows';
+/// What a program for Windows has in place of a C library.
+final class const WindowsServices() implements SystemServices {
+  @override
+  Map<Declaration, int> get calls => _serviceCalls;
 
-final _lastError = _windows('GetLastError');
-final _consoleMode = _windows('GetConsoleMode');
-final _standardHandle = _windows('GetStdHandle');
-final _writeFile = _windows('WriteFile');
-final _writeConsole = _windows('WriteConsoleW');
-final _toWide = _windows('MultiByteToWideChar');
-final _fromWide = _windows('WideCharToMultiByte');
-final _virtualAllocate = _windows('VirtualAlloc');
-final _virtualFree = _windows('VirtualFree');
-final _processHeap = _windows('GetProcessHeap');
-final _heapAllocate = _windows('HeapAlloc');
-final _heapFree = _windows('HeapFree');
-final _moveMemory = _windows('RtlMoveMemory');
-final _fillMemory = _windows('RtlFillMemory');
-final _counter = _windows('QueryPerformanceCounter');
-final _frequency = _windows('QueryPerformanceFrequency');
-final _systemTime = _windows('GetSystemTimePreciseAsFileTime');
-final _acquire = _windows('AcquireSRWLockExclusive');
-final _tryAcquire = _windows('TryAcquireSRWLockExclusive');
-final _release = _windows('ReleaseSRWLockExclusive');
-final _sleepOnCondition = _windows('SleepConditionVariableSRW');
-final _wakeAll = _windows('WakeAllConditionVariable');
-final _wakeCondition = _windows('WakeConditionVariable');
-final _createThread = _windows('CreateThread');
-final _waitForObject = _windows('WaitForSingleObject');
-final _closeHandle = _windows('CloseHandle');
-final _threadId = _windows('GetCurrentThreadId');
-final _processAffinity = _windows('GetProcessAffinityMask');
-final _processors = _windows('GetActiveProcessorCount');
-final _exitProcess = _windows('ExitProcess');
-final _terminateProcess = _windows('TerminateProcess');
-final _leaveWindows = _windows('ExitThread');
-final _makeKey = _windows('TlsAlloc');
-final _setKey = _windows('TlsSetValue');
-final _readKey = _windows('TlsGetValue');
-final _addHandler = _windows('AddVectoredExceptionHandler');
-final _guarantee = _windows('SetThreadStackGuarantee');
-final _configureArguments = _windows('_configure_wide_argv');
-final _argumentCount = _windows('__p___argc');
-final _argumentVector = _windows('__p___wargv');
+  @override
+  Map<Declaration, LirFunction Function()> bodies({
+    required String Function(Declaration) symbol,
+    required bool isCommand,
+    required bool foreign,
+    required bool workers,
+    required bool resources,
+  }) => _services(workers: workers, resources: resources);
+}
 
-/// What the bodies of [windowsServices] call, with how many arguments.
-final windowsServiceCalls = {
-  _lastError: 0,
+/// What the bodies of [_services] call, with how many arguments.
+final _serviceCalls = {
+  windowsLastError: 0,
   _consoleMode: 2,
   _standardHandle: 1,
   _writeFile: 5,
@@ -72,15 +77,15 @@ final windowsServiceCalls = {
   _sleepOnCondition: 4,
   _wakeAll: 1,
   _wakeCondition: 1,
-  _createThread: 6,
+  windowsCreateThread: 6,
   _waitForObject: 2,
-  _closeHandle: 1,
+  windowsCloseHandle: 1,
   _threadId: 0,
   _processAffinity: 3,
   _processors: 1,
   _exitProcess: 1,
   _terminateProcess: 2,
-  _leaveWindows: 1,
+  windowsExitThread: 1,
   _makeKey: 0,
   _setKey: 2,
   _readKey: 1,
@@ -90,13 +95,13 @@ final windowsServiceCalls = {
   _argumentCount: 0,
   _argumentVector: 0,
   _output: 3,
-  _mutexLock: 1,
-  _mutexUnlock: 1,
-  _tryLock: 1,
+  lockMutex: 1,
+  unlockMutex: 1,
+  tryMutex: 1,
   abortProcess: 0,
   systemThreadId: 0,
   closeResourcesAtExit: 0,
-  _close: 1,
+  closePool: 1,
   ..._windowsLibraryCalls,
 };
 
@@ -110,7 +115,7 @@ const _thisProcess = -1, _forever = 0xffffffff;
 /// Private implementations of what this package's code calls, from functions
 /// of the Windows API. They differ from those of a C library in that a failed
 /// call gives the negated error.
-Map<Declaration, LirFunction Function()> windowsServices({
+Map<Declaration, LirFunction Function()> _services({
   required bool workers,
   required bool resources,
 }) => {
@@ -122,14 +127,14 @@ Map<Declaration, LirFunction Function()> windowsServices({
     final status = b.status(_consoleMode, [b._standard(fd), mode]);
     return b.add(UnsignedLessI64(b.number(0), status));
   }),
-  _map: _mapMemory,
+  mapPages: _mapMemory,
   protectPages: () => _wrap(protectPages, 3, (b, p) {
     final [address, bytes, _] = p;
     final [commit, access] = [b.number(0x1000), b.number(4)];
     final at = b.call(_virtualAllocate, [address, bytes, commit, access]);
     return b.add(EqualI64(at, b.number(0)));
   }),
-  _unmap: () => _wrap(_unmap, 2, (b, p) {
+  unmapPages: () => _wrap(unmapPages, 2, (b, p) {
     final [address, _] = p;
     return b.call(_virtualFree, [address, b.number(0), b.number(0x8000)]);
   }),
@@ -158,8 +163,8 @@ Map<Declaration, LirFunction Function()> windowsServices({
         b.call(_fillMemory, [to, bytes, byte]);
         return to;
       }),
-  _clock: _readClock,
-  _sysconf: _countProcessors,
+  clockTime: _readClock,
+  systemSetting: _countProcessors,
   ..._windowsLocks,
   ..._windowsLibraries,
   systemThreadId: () => _wrap(systemThreadId, 0, (b, _) {
@@ -172,32 +177,32 @@ Map<Declaration, LirFunction Function()> windowsServices({
   }),
   setThreadValue: () => _wrap(setThreadValue, 2, (b, p) => b.call(_setKey, p)),
   threadValue: () => _wrap(threadValue, 1, (b, p) => b.call(_readKey, p)),
-  systemRecursiveLock: () => _enterRecursive(tryOnly: false),
-  systemRecursiveTry: () => _enterRecursive(tryOnly: true),
-  systemRecursiveUnlock: _leaveRecursive,
+  systemRecursiveLock: () => enterRecursive(tryOnly: false),
+  systemRecursiveTry: () => enterRecursive(tryOnly: true),
+  systemRecursiveUnlock: leaveRecursive,
   // As abort of the C runtime does, without its message.
   abortProcess: () => _wrap(abortProcess, 0, (b, _) {
     return b.call(_terminateProcess, [b.number(_thisProcess), b.number(3)]);
   }),
-  terminateCommand: () => _terminate(_exitProcess, workers, resources),
+  terminateCommand: () => terminateBody(_exitProcess, workers, resources),
 };
 
 /// Slim locks and condition variables start as zero and need no release.
 final Map<Declaration, LirFunction Function()> _windowsLocks = {
   for (final (service, function) in [
-    (_mutexLock, _acquire),
-    (_mutexUnlock, _release),
-    (_wake, _wakeAll),
-    (_signal, _wakeCondition),
+    (lockMutex, _acquire),
+    (unlockMutex, _release),
+    (wakeAllWaiters, _wakeAll),
+    (wakeWaiter, _wakeCondition),
   ])
     service: () => _wrap(service, 1, (b, p) => b.call(function, p)),
-  _tryLock: () => _wrap(_tryLock, 1, (b, p) {
+  tryMutex: () => _wrap(tryMutex, 1, (b, p) {
     final [lock] = p;
     // A BOOLEAN is one byte of the result.
     final taken = b.add(AndI64(b.call(_tryAcquire, [lock]), b.number(0xff)));
     return b.add(EqualI64(taken, b.number(0)));
   }),
-  _wait: () => _wrap(_wait, 2, (b, p) {
+  waitCondition: () => _wrap(waitCondition, 2, (b, p) {
     final [condition, lock] = p;
     return b.call(_sleepOnCondition, [
       condition,
@@ -206,11 +211,11 @@ final Map<Declaration, LirFunction Function()> _windowsLocks = {
       b.number(0),
     ]);
   }),
-  _create: _createWorker,
-  _join: () => _wrap(_join, 2, (b, p) {
+  createThread: _createWorker,
+  joinThread: () => _wrap(joinThread, 2, (b, p) {
     final [handle, _] = p;
     final status = b.status(_waitForObject, [handle, b.number(_forever)]);
-    b.call(_closeHandle, [handle]);
+    b.call(windowsCloseHandle, [handle]);
     return status;
   }),
 };
@@ -232,17 +237,14 @@ extension on WordBlock {
 }
 
 /// Pages for use at once, or addresses that [protectPages] makes usable.
-LirFunction _mapMemory() => _wrap(_map, 6, (b, p) {
+LirFunction _mapMemory() => _wrap(mapPages, 6, (b, p) {
   final [address, bytes, access, _, _, _] = p;
   final kind = b.add(SelectI64(access, b.number(0x3000), b.number(0x2000)));
   final at = b.call(_virtualAllocate, [address, bytes, kind, b.number(4)]);
   return b.add(SelectI64(at, at, b.number(-1)));
 });
 
-const _brokenPipe = 109, _closingPipe = 232;
-
-/// How a reader that is gone is told, by every service that writes.
-const windowsBrokenPipe = _brokenPipe;
+const _brokenPipe = windowsBrokenPipe, _closingPipe = 232;
 
 /// Writes to a file or pipe as it is. A console takes UTF-16, so that what it
 /// shows does not depend on its code page.
@@ -258,7 +260,7 @@ LirFunction _writeOutput() {
     console.edge(),
     file.edge(),
   );
-  final size = _min(file, count, file.number(longest));
+  final size = minimum(file, count, file.number(longest));
   final written = file.status(_writeFile, [handle, bytes, size, done, zero]);
   file.end = Jump(finish.edge([written, file.add(LoadWord(done, .word32))]));
 
@@ -302,7 +304,7 @@ void _finishCall(WordBuilder f, WordBlock finish) {
   final [status, result] = finish.parameters;
   finish.end = Branch(status, done.edge(), failed.edge());
   done.end = Return(result);
-  final error = failed.status(_lastError, []);
+  final error = failed.status(windowsLastError, []);
   final closing = failed.add(EqualI64(error, failed.number(_closingPipe)));
   final told = failed.add(
     SelectI64(closing, failed.number(_brokenPipe), error),
@@ -321,7 +323,7 @@ LirFunction _writeFirst() => _wrap(_outputVectors, 3, (b, p) {
 LirFunction _readClock() {
   // Between 1601 and 1970, in units of 100 ns.
   const epoch = 116444736000000000, units = 10000000;
-  final f = WordBuilder(_clock), start = f.block(2);
+  final f = WordBuilder(clockTime), start = f.block(2);
   final wall = f.block(), steady = f.block();
   final [clock, sample] = start.parameters;
   start.end = Branch(clock, steady.edge(), wall.edge());
@@ -348,7 +350,7 @@ LirFunction _readClock() {
 /// The processors that this process may use. Its mask is empty if they belong
 /// to several groups.
 LirFunction _countProcessors() {
-  final f = WordBuilder(_sysconf), start = f.block(1);
+  final f = WordBuilder(systemSetting), start = f.block(1);
   final one = f.block(), several = f.block();
   final masks = start.add(StackSpace(16));
   start.write(masks, 0, start.number(0));
@@ -368,11 +370,11 @@ LirFunction _countProcessors() {
 }
 
 /// Only a task that fits in a small part of its stack goes to a worker.
-LirFunction _createWorker() => _wrap(_create, 4, (b, p) {
+LirFunction _createWorker() => _wrap(createThread, 4, (b, p) {
   final [handle, _, entry, node] = p;
   const stack = 256 * 1024, isReservation = 0x10000;
   final zero = b.number(0);
-  final thread = b.call(_createThread, [
+  final thread = b.call(windowsCreateThread, [
     zero,
     b.number(stack),
     entry,

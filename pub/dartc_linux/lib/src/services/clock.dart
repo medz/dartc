@@ -1,4 +1,4 @@
-part of '../dartc_runtime.dart';
+part of '../../services.dart';
 
 const _askKernel = Declaration(library: 'linux', name: 'clock_gettime');
 const _findClock = Declaration(library: 'linux', name: 'findClock');
@@ -8,7 +8,7 @@ const _initialStack = 'linux.stack', _clockAddress = 'linux.clock';
 /// a system call. The first reading looks for it, and threads that look at
 /// once store the same address.
 LirFunction _readLinuxClock() {
-  final f = WordBuilder(_clock), start = f.block(2);
+  final f = WordBuilder(clockTime), start = f.block(2);
   final find = f.block()..cold = true, ask = f.block(1);
   final known = start.read(start.add(DataAddress(_clockAddress)), 0);
   start.end = Branch(known, ask.edge([known]), find.edge());
