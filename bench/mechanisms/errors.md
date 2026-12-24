@@ -19,7 +19,7 @@ text finds the function of each by a binary search in a table of the names.
 
 ## Native measurements
 
-At [a9c2616d2](https://github.com/medz/dartc/commit/a9c2616d2) on an Apple M3 Max,
+At [3107903f6](https://github.com/medz/dartc/commit/3107903f6) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,11 +27,11 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 20000000` | 1489 M | 1436 M | 1.04 | 418 ms | 185 ms | 2.26 |
-| `text 4000000` | 814 M | 617 M | 1.32 | 227 ms | 82 ms | 2.77 |
-| `rethrow 4000000` | 998 M | 380 M | 2.63 | 275 ms | 65 ms | 4.23 |
-| `trace 4000000` | 568 M | 786 M | 0.72 | 160 ms | 126 ms | 1.27 |
-| `render 400000` | 185 M | 389 M | 0.47 | 48 ms | 80 ms | 0.60 |
+| `value 20000000` | 1504 M | 1420 M | 1.06 | 425 ms | 185 ms | 2.30 |
+| `text 4000000` | 810 M | 609 M | 1.33 | 225 ms | 82 ms | 2.74 |
+| `rethrow 4000000` | 766 M | 382 M | 2.01 | 212 ms | 64 ms | 3.31 |
+| `trace 4000000` | 553 M | 781 M | 0.71 | 152 ms | 126 ms | 1.21 |
+| `render 400000` | 183 M | 389 M | 0.47 | 46 ms | 77 ms | 0.60 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,13 +39,18 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 20,736 / 2,492 | 22,080 / 3,280 | 23,728 / 2,501 |
-| File | 49,641 / 50,912 | 35,216 / 72,304 | 36,424 / 17,304 |
+| Code | 20,916 / 2,492 | 22,272 / 3,280 | 23,952 / 2,501 |
+| File | 49,640 / 50,912 | 34,960 / 72,304 | 36,456 / 17,304 |
 
-A value that is only caught costs the construction and the search for its handler.
-The C returns a code. A round of `rethrow` throws nine times and each of them
-looks up one frame, its caller, in about 28 cycles with the clause that catches
-it. The C tests one more result.
+A value that is only caught costs the construction, the trace and the search for
+its handler. The C returns a code, and this program records no trace there. The
+trace takes 33 of the 75 cycles of `value` on macOS, since another clause of the
+program reads one. dartc takes as long on both systems. The ratios differ
+because the C does: `malloc` and `free` of the GNU library take half the time of
+those of macOS.
+A round of `rethrow` throws nine times. The instruction after each call tells
+where the handler is, so another function with a handler adds about 10 cycles.
+The C tests one more result.
 Text is made only where the program asks for it, by one join of its parts. The C
 knows how long most of them are, writes the digits in place and asks for the kind
 of the round once, where the program compares two strings.
