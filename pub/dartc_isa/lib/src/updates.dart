@@ -16,18 +16,22 @@ typedef IndexedUpdate = ({
 
 /// A data symbol can share a base register only if every use absorbs
 /// its displacement. Passing even one address as a value needs the
-/// actual pointer, including when the store uses it twice.
+/// actual pointer, including when the store uses it twice. With [pays] a
+/// base is shared only if that holds of its displacement and of the offsets
+/// of all its accesses.
 Map<ValueId, int> directBases(
   LirFunction function,
   int? Function(String) resolve,
   bool Function(int, AccessWidth) fits, {
   bool acquireDisplacement = false,
+  bool Function(int, List<int>)? pays,
 }) {
   final bases = {
     for (final block in function.blocks)
       for (final (id, op) in block.definitions)
         if (op is DataAddress) id: ?resolve(op.symbol),
   };
+  final offsets = <ValueId, List<int>>{};
   for (final block in function.blocks) {
     if (bases.isEmpty) break;
     for (final (_, op) in block.definitions) {
@@ -61,12 +65,17 @@ Map<ValueId, int> directBases(
             input != access.$1 ||
             !fits(delta + access.$2, access.$3)) {
           bases.remove(input);
+        } else if (pays != null) {
+          (offsets[input] ??= []).add(access.$2);
         }
       }
     }
     for (final value in block.end.inputs) {
       bases.remove(value);
     }
+  }
+  if (pays != null) {
+    bases.removeWhere((id, delta) => !pays(delta, offsets[id] ?? const []));
   }
   return bases;
 }
