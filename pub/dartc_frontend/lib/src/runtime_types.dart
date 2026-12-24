@@ -127,7 +127,11 @@ extension on _Builder {
         for (var t = first; t <= last; t++) words[t] ?? _bits(0),
       ]);
       final base = _define(ConstantReference(table.reference!));
-      return _readSlot(slots, base, _define(IntSubtract(tag, _literal(first))));
+      return _readSlot(
+        slots,
+        base,
+        _define(IntSubtract(tag, _tagNumber(first))),
+      );
     }
 
     final kind = sources._declared(type)!,
