@@ -281,13 +281,16 @@ jobs:
           test pub/dartc_command
       - if: ${{ !cancelled() }}
         run: &outputs |
-          # The seconds that the tests of each suite took, summed.
-          jq -rs '(map(select(.type == "suite") | {"\(.suite.id)": .suite.path}) | add) as $suites |
-            (map(select(.type == "testStart") | {"\(.test.id)": .}) | add) as $starts |
-            map(select(.type == "testDone") | $starts["\(.testID)"] as $start |
-              {suite: $suites["\($start.test.suiteID)"], took: (.time - $start.time)}) |
-            group_by(.suite) | map([(map(.took) | add / 1000 | round), .[0].suite]) |
-            sort | reverse | .[] | "\(.[0]) s  \(.[1])"' build/times-*.json || true
+          # The seconds that the tests of each suite took, summed. Each report
+          # numbers its suites and tests from the start.
+          for report in build/times-*.json; do
+            jq -rs '(map(select(.type == "suite") | {"\(.suite.id)": .suite.path}) | add) as $suites |
+              (map(select(.type == "testStart") | {"\(.test.id)": .}) | add) as $starts |
+              map(select(.type == "testDone") | $starts["\(.testID)"] as $start |
+                {suite: $suites["\($start.test.suiteID)"], took: (.time - $start.time)}) |
+              group_by(.suite) | .[] |
+              "\(map(.took) | add / 1000 | round) s  \(.[0].suite)"' "$report"
+          done | sort -rn || true
           test ! -f build/outputs/used || {
             cut -d' ' -f1 build/outputs/used | sort | uniq -c
             echo '::group::Compiled here'
