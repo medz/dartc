@@ -28,8 +28,8 @@ final class _TypeForm {
   /// How many type parameters a function has.
   final int _parameters;
 
-  /// The types that a class implements. A type parameter that a subtype test
-  /// made has the bounds of all that were made with it.
+  /// These name the type parameters of a class by their numbers. A type
+  /// parameter that a subtype test made has the bounds of all made with it.
   final _Types _supertypes;
 
   const _TypeForm(
@@ -58,9 +58,8 @@ enum _TypeSort {
   recordShape,
 
   /// A type parameter, whose number is the hash code of the form. Those of
-  /// functions, and of a class in its supertypes, have negative ones, from the
-  /// innermost function outwards. So a function type is the same inside another
-  /// one.
+  /// functions have negative ones, from the innermost function outwards. So a
+  /// function type is the same inside another one.
   parameter,
 }
 
@@ -119,7 +118,7 @@ _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
       case .object:
         return isNullable ? _nullableType(own) : own;
       case .bottom || .nothing:
-        final future = _boundType(form._supertypes[0], arguments, 0);
+        final future = _boundType(form._supertypes[0], arguments);
         return isNullable || own._form._sort == .nothing
             ? _nullableType(future)
             : future;
@@ -141,20 +140,18 @@ _RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)
     ? type._form._supertypes[0]
     : _madeType(type._form, type._arguments, true);
 
-/// [type] with [arguments] for the type parameters that it names. These count
-/// from the last one, after the [inner] ones of the functions around [type].
-_RuntimeType _boundType(_RuntimeType type, _Types arguments, int inner) {
+/// [type] with [arguments] for the type parameters that it names.
+_RuntimeType _boundType(_RuntimeType type, _Types arguments) {
   final form = type._form;
   if (form._sort == .parameter) {
-    if (form._hash >= -inner) return type;
-    final own = arguments[arguments.length + inner + form._hash];
+    if (form._hash < 0) return type;
+    final own = arguments[form._hash];
     return type._isNullable ? _nullableType(own) : own;
   }
   final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
   if (own._length == 0) return type;
-  inner += form._parameters;
   for (var i = 0; i < own._length; i++) {
-    slots[i] = _boundType(own[i], arguments, inner);
+    slots[i] = _boundType(own[i], arguments);
   }
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
@@ -202,7 +199,7 @@ bool _isSubtype(_RuntimeType a, _RuntimeType b) {
     case .nothing:
       return true;
     case .futureOr:
-      final future = _boundType(a._form._supertypes[0], a._arguments, 0);
+      final future = _boundType(a._form._supertypes[0], a._arguments);
       return (!a._isNullable || _acceptsNull(b)) &&
           _isSubtype(a._arguments[0], b) &&
           _isSubtype(future, b);
@@ -215,7 +212,7 @@ bool _isSubtype(_RuntimeType a, _RuntimeType b) {
 bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
   final form = a._form, wide = b._form;
   // A type parameter is a subtype of its bound.
-  if (form._sort == .parameter && hasGenericFunctions()) {
+  if (hasGenericFunctions() && form._sort == .parameter) {
     return identical(form, wide) ||
         _isSubtype(form._supertypes[form._hash], b) ||
         wide._sort == .futureOr && _isPresentSubtype(a, b._arguments[0]);
@@ -225,10 +222,7 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
       return true;
     case .futureOr:
       return _isPresentSubtype(a, b._arguments[0]) ||
-          _isPresentSubtype(
-            a,
-            _boundType(wide._supertypes[0], b._arguments, 0),
-          );
+          _isPresentSubtype(a, _boundType(wide._supertypes[0], b._arguments));
     case .function when form._sort == .functionShape:
       return true;
     case .record when form._sort == .recordShape:
@@ -247,7 +241,7 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
         if (identical(type._form, wide)) {
           final own = type._arguments;
           for (var j = 0; j < own.length; j++) {
-            final argument = _boundType(own[j], a._arguments, 0);
+            final argument = _boundType(own[j], a._arguments);
             if (!_isSubtype(argument, b._arguments[j])) return false;
           }
           return true;
@@ -264,10 +258,10 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
       own._positional < other._positional) {
     return false;
   }
-  if (own._parameters > 0 && hasGenericFunctions()) {
+  if (hasGenericFunctions() && own._parameters > 0) {
     final parameters = _newParameters(own);
-    a = _boundType(a, parameters, -own._parameters);
-    b = _boundType(b, parameters, -own._parameters);
+    a = _openedType(a, parameters, -own._parameters);
+    b = _openedType(b, parameters, -own._parameters);
     if (!_setBounds(parameters, a, b)) return false;
   }
   for (var i = 0; i <= other._positional; i++) {
@@ -317,6 +311,24 @@ _Types _newParameters(_TypeForm form) {
     slots[i] = _RuntimeType(own, _Types(slots, 0), false, i);
   }
   return _Types(slots, count);
+}
+
+/// [type] with [parameters] for those of the function around it, which come
+/// after the [inner] ones of the functions in between.
+_RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
+  final form = type._form;
+  if (form._sort == .parameter) {
+    if (form._hash >= -inner) return type;
+    final own = parameters[parameters.length + inner + form._hash];
+    return type._isNullable ? _nullableType(own) : own;
+  }
+  final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
+  if (own._length == 0) return type;
+  inner += form._parameters;
+  for (var i = 0; i < own._length; i++) {
+    slots[i] = _openedType(own[i], parameters, inner);
+  }
+  return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
 
 /// Gives [parameters] their bounds in the function [a], if they have equal ones
