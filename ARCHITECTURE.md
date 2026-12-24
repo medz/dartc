@@ -191,8 +191,12 @@ packages](pub/dartc/test/distribution_test.dart) do so with and without a target
 Deliver a shared capability together on **macOS ARM64, Linux ARM64 and Linux
 x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
-shared AArch64 code. Run a shared control on the other supported hosts. Add a
-new target to the same checks when introducing it.
+shared AArch64 code. Add a new target to the same checks when introducing it.
+
+CI tests a pull request on Linux, and on macOS or Windows when it changes what
+differs there, as [the workflow](.github/workflows/ci.yml) lists. There it
+leaves the shared suites to Linux. `main` tests every host, one run at a time,
+and so does a run started by hand, which a release needs on its commit.
 
 CI compiles on Linux what most suites run on macOS and Windows, so those hosts
 spend their time running. Their own compiler is still held to `test/programs`,
