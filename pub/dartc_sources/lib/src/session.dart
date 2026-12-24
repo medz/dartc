@@ -6,6 +6,7 @@ import 'dart:io' as io;
 
 import 'package:analyzer/dart/analysis/declared_variables.dart';
 import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/dart/analysis/utilities.dart' show parseString;
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart' show Severity;
@@ -18,8 +19,12 @@ import 'package:analyzer/src/context/packages.dart';
 import 'package:analyzer/src/dart/analysis/analysis_options_map.dart';
 import 'package:analyzer/src/dart/analysis/byte_store.dart';
 import 'package:analyzer/src/dart/analysis/driver.dart';
+import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
+import 'package:analyzer/src/dart/analysis/file_state.dart' show FileState;
 import 'package:analyzer/src/dart/analysis/library_context.dart';
 import 'package:analyzer/src/dart/analysis/performance_logger.dart';
+import 'package:analyzer/src/dart/element/element.dart'
+    show LibraryFragmentImpl;
 import 'package:analyzer/src/dart/sdk/sdk.dart';
 import 'package:analyzer/src/diagnostic/diagnostic_code_values.dart'
     show diagnosticCodeValues;
@@ -28,8 +33,12 @@ import 'package:analyzer/src/file_system/file_system.dart'
 import 'package:analyzer/src/generated/source.dart'
     show DartUriResolver, SourceFactory;
 import 'package:analyzer/src/source/package_map_resolver.dart';
+import 'package:analyzer/src/summary2/informative_data.dart'
+    show InformativeDataApplier;
 import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
+import 'cache.dart';
+import 'outlines.dart';
 import 'standard.dart';
 
 /// A program or C library free of static errors.
@@ -143,8 +152,9 @@ final class Sources(
     String root,
     StandardLibraries standard,
     String? packages,
-    Map<String, String> declared,
-  ) {
+    Map<String, String> declared, {
+    LibraryCycleLoader? loader,
+  }) {
     final files = OverlayResourceProvider(PhysicalResourceProvider.INSTANCE);
     standard.install(
       (path, text) =>
@@ -173,7 +183,8 @@ final class Sources(
       ]),
       packages: known,
       withFineDependencies: false,
-      loadLibraryCycle: LibraryContext.sourceCycles,
+      loadLibraryCycle: loader ?? _loader(standard),
+      fileContentCache: _Contents(standard, FileContentCache.ephemeral(files)),
       analysisOptionsMap: AnalysisOptionsMap.forSharedOptions(_options.build()),
       declaredVariables: DeclaredVariables.fromMap(
         StandardLibraries.environment(declared),
@@ -185,6 +196,12 @@ final class Sources(
     unawaited(driver.exceptions.drain<void>());
     return driver;
   }
+
+  static LibraryCycleLoader _loader(StandardLibraries standard) =>
+      switch (standard.cache) {
+        final cache? => cachedOutlines(standard, cache),
+        null => LibraryContext.sourceCycles,
+      };
 
   /// Only errors refuse a program, and a comment never hides one.
   static AnalysisOptionsBuilder get _options => AnalysisOptionsBuilder()
@@ -244,9 +261,14 @@ final class Sources(
     final result = await _driver.currentSession.getResolvedLibraryByElement(
       library,
     );
-    return result is ResolvedLibraryResult
-        ? result
-        : throw StateError('Unresolved library ${library.uri}.');
+    if (result is! ResolvedLibraryResult) {
+      throw StateError('Unresolved library ${library.uri}.');
+    }
+    // One from the cache has no lines until its text is parsed.
+    for (final ResolvedUnitResult(:unit) in result.units) {
+      (unit.declaredFragment! as LibraryFragmentImpl).lineInfo = unit.lineInfo;
+    }
+    return result;
   }
 
   static SourceProblem _problem(
@@ -257,4 +279,90 @@ final class Sources(
     final at = unit.lineInfo.getLocation(offset);
     return SourceProblem(unit.path, at.lineNumber, at.columnNumber, message);
   }
+}
+
+/// What the cache of a compiler with [standard] inside calls the outline of
+/// each file.
+Future<Map<String, String>> linkOutlines(StandardLibraries standard) async {
+  final outlines = <String, String>{};
+  await linkStandard(standard, (
+    load: (context, cycle, performance) {
+      LibraryContext.sourceCycles.load(context, cycle, performance);
+      final name = cacheName(outlineOf(context, cycle));
+      for (final library in cycle.libraries) {
+        for (final file in library.files) {
+          outlines[StandardLibraries.nameOf(file.path)!] = name;
+        }
+      }
+    },
+    loadUnit: FileState.sourceUnit,
+    storesBytes: false,
+  ));
+  return outlines;
+}
+
+/// Links every library of [standard] with [loader].
+Future<void> linkStandard(
+  StandardLibraries standard,
+  LibraryCycleLoader loader,
+) async {
+  final driver = Sources._start(
+    StandardLibraries.sources,
+    standard,
+    null,
+    const {},
+    loader: loader,
+  );
+  for (final name in standard.names) {
+    final result = await driver.currentSession.getLibraryByUri('dart:$name');
+    if (result is! LibraryElementResult) throw StateError('No dart:$name.');
+  }
+  await driver.dispose2();
+}
+
+/// Where the name of [element] is.
+({String path, int line, int column}) placeOf(ExecutableElement element) {
+  final fragment = element.firstFragment;
+  final unit = fragment.libraryFragment as LibraryFragmentImpl;
+  final path = unit.source.fullName;
+  // One from the cache has no offsets until somebody asks.
+  if (unit.codeOffset == null) {
+    InformativeDataApplier().applyFromUnit(
+      unit,
+      parseString(content: unit.source.contents.data).unit,
+    );
+  }
+  final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
+  return (path: path, line: at.lineNumber, column: at.columnNumber);
+}
+
+/// The contents of files. Those of [_standard] never change, so they need no
+/// digest.
+final class _Contents(
+  final StandardLibraries _standard,
+  final FileContentCache _files,
+) implements FileContentCache {
+  @override
+  FileContent get(String path) =>
+      switch (_standard.files[StandardLibraries.nameOf(path)]) {
+        final text? => _StandardContent(path, text),
+        null => _files.get(path),
+      };
+
+  @override
+  void invalidate(String path) => _files.invalidate(path);
+
+  @override
+  void invalidateAll() => _files.invalidateAll();
+}
+
+final class _StandardContent(
+  @override final String path,
+  @override final String content,
+) implements FileContent {
+  @override
+  String get contentHash => path;
+
+  @override
+  bool get exists => true;
 }

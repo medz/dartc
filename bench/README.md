@@ -25,7 +25,9 @@ On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
 changes: the bytes of the compiler, of [hello](gate/hello.dart), of a [medium
 program](gate/medium.dart), of every program here and of `dart_style`, and the
 instructions that callgrind counts while each small program runs and while the
-first two are built. It needs valgrind, gdb, GNU `time`, `nm` and `objdump`. How long the compiler
+first two are built, once with an empty [cache](../README.md#the-cache) and
+once `again` with what the first build left there. It needs valgrind, gdb, GNU
+`time`, `nm` and `objdump`. How long the compiler
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
