@@ -3,6 +3,7 @@
 ### Compiler
 
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
+- The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

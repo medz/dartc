@@ -45,7 +45,7 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
@@ -557,6 +557,10 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+Other tables lie in the places that one leaves free. So that these are few,
+[each family of classes](pub/dartc_frontend/lib/src/tags.dart) has tags in a row:
+those that hold the same elements and functions of one type. How many a family
+has is only known at the end, when the gaps between the rows are closed.
 A test for the kind of a general value knows the tags of all that the program
 converts. Its ranges go over every other tag, so they stay few. General values
 have the first tags and null has the first of these. So one range has all objects,
