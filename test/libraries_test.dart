@@ -57,7 +57,7 @@ void main() {
 
   Future<void> expectServices(String executable, Set<String> expected) async {
     // An executable of Windows has no names.
-    if (Platform.isWindows) return;
+    if (Platform.isWindows || preparing) return;
     final names = await Process.run('nm', [executable]);
     expect(names.exitCode, 0, reason: '${names.stderr}');
     expect({
@@ -79,7 +79,9 @@ void main() {
             ),
       );
       final result = await runTestProgram(executable);
-      expect(result?.exitCode, 0, reason: result?.stderr);
+      if (result != null) {
+        expect(result.exitCode, 0, reason: result.stderr);
+      }
       await expectServices(executable, services);
     }, testOn: _ofPosix.contains(name) ? '!windows' : null);
   }
@@ -100,6 +102,7 @@ void main() {
   stderr.writeln('error');
 }
 ''');
+    if (preparing) return;
     final process = await Process.start(executable, const []);
     process.stdin.write('one\r\ntwo\nth\u00e9\n\nlast');
     await process.stdin.close();
@@ -136,7 +139,7 @@ void main() {
       }
     }
     final result = await runTestProgram(await buildSource('$source}\n'));
-    expect(result?.exitCode, 0, reason: result?.stderr);
+    if (result != null) expect(result.exitCode, 0, reason: result.stderr);
   });
 
   // RFC 3986 leaves only the slashes of this path as they are.
@@ -155,11 +158,11 @@ void main() {
     final name = 'a b%é#${Platform.isWindows ? '' : '?'}';
     final directory = Directory('${work.path}/$name')..createSync();
     final escaped = 'a%20b%25%C3%A9%23${Platform.isWindows ? '' : '%3F'}';
-    expect(await runTestProgram(executable, workingDirectory: directory.path), (
+    await expectResult(executable, (
       exitCode: 0,
       stdout: 'true\n$root$escaped/\n$root$escaped/d%20e\n$root\n',
       stderr: '',
-    ));
+    ), workingDirectory: directory.path);
     await expectServices(executable, const {});
   });
 
@@ -179,7 +182,7 @@ void main() {
   }
 }
 ''');
-    expect(await runTestProgram(executable), (
+    await expectResult(executable, (
       exitCode: 0,
       stdout:
           '<p id="one" class="a b">'

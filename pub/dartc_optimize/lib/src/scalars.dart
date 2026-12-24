@@ -499,7 +499,7 @@ _Path? _step(
       return repeats && (continues?.call(end, yes == .repeats) ?? false)
           ? .tested
           : null;
-    case Catch() || Stop():
+    case Catch() || Stop() || Unreachable():
       return null;
   }
 }

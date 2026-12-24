@@ -38,11 +38,11 @@ void main() {
           (<String>[], alone),
           if (more.existsSync()) (['x'], more.readAsStringSync()),
         ]) {
-          expect(await runTestProgram(program, arguments: arguments), (
+          await expectResult(program, (
             exitCode: 0,
             stdout: expected,
             stderr: '',
-          ));
+          ), arguments: arguments);
         }
       }
 

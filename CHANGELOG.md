@@ -12,6 +12,8 @@
 - Releases and `package:dartc` hold dartc itself for Intel Macs and for Windows on ARM64 and x64 too. ([#275](https://github.com/medz/dartc/issues/275))
 - **Breaking change.** `compileProgram` and `compileLibrary` build for the machine that they run on if `CompileOptions` names no target, as the command does. They built for macOS ARM64 before. ([#275](https://github.com/medz/dartc/issues/275))
 - The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
+- Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
+- The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
 
 ### Libraries
 

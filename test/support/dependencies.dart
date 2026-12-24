@@ -22,12 +22,13 @@ const _imports = <String, Set<String>>{
     'dartc_driver/dartc_driver.dart',
     'dartc_sources/dartc_sources.dart',
   },
+  'dartc_digest': {},
   'dartc_driver': {
     'analyzer/dart/',
-    'crypto/crypto.dart',
     'dartc/compiler_api.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_assets/dartc_assets.dart',
+    'dartc_digest/dartc_digest.dart',
     'dartc_ffi/dartc_ffi.dart',
     'dartc_frontend/dartc_frontend.dart',
     'dartc_hooks/dartc_hooks.dart',
@@ -63,8 +64,8 @@ const _imports = <String, Set<String>>{
   },
   'dartc_hooks': {
     'code_assets/code_assets.dart',
-    'crypto/crypto.dart',
     'dartc_assets/dartc_assets.dart',
+    'dartc_digest/dartc_digest.dart',
     'hooks/hooks.dart',
     'logging/logging.dart',
     'yaml/yaml.dart',
@@ -98,8 +99,8 @@ const _imports = <String, Set<String>>{
     'dartc_runtime/dartc_runtime.dart',
   },
   'dartc_macos': {
-    'crypto/crypto.dart',
     'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_digest/dartc_digest.dart',
     'dartc_linker/dartc_linker.dart',
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
@@ -107,7 +108,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/macho_symbols.dart',
     'dartc_x86_64/dartc_x86_64.dart',
   },
-  'dartc_object': {'crypto/crypto.dart'},
+  'dartc_object': {'dartc_digest/dartc_digest.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
   'dartc_runtime': {
     'dartc_ir/lir.dart',

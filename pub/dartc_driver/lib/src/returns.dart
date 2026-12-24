@@ -23,6 +23,7 @@ bool _observesStorage(MirFunction body) => body.blocks.any(
     final calls = {...body.callees}, id = body.declaration;
     if (body.blocks.any(
       (b) =>
+          b.end is Unreachable ||
           b.end.edges.any((e) => e.block.index <= b.id.index) ||
           b.definitions.any((d) => !allows(d.$2)),
     )) {

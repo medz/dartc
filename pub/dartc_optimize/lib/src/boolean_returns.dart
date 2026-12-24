@@ -37,7 +37,7 @@ int? _constantReturn(
         final test = read(condition);
         if (test == null) return null;
         edge = test == 0 ? no : yes;
-      case Catch() || Stop():
+      case Catch() || Stop() || Unreachable():
         return null;
     }
   }

@@ -402,7 +402,7 @@ base class RegisterAllocation(
     ...switch (end) {
       Return(:final inputs) => inputs.expand(_read),
       Branch(:final condition) => _read(condition),
-      Jump() || Catch() || Stop() => const <ValueId>[],
+      Jump() || Catch() || Stop() || Unreachable() => const <ValueId>[],
     },
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];

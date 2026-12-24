@@ -1,10 +1,10 @@
 {
   "bytes": {
-    "dartc": 16335456
+    "medium": 92712
   },
   "instructions": {
     "run hello": 103,
-    "run medium": 106913,
+    "run medium": 106006,
     "run kept": 397808169,
     "run lists": 22081192,
     "run record_sum": 1122,
@@ -12,6 +12,6 @@
     "run sum": 1122,
     "run trees": 270969383,
     "build hello": 1760000000,
-    "build medium": 7470000000
+    "build medium": 6910000000
   }
 }

@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
+import 'package:dartc_digest/dartc_digest.dart';
 
 /// Writes [executable] as the release archive [output] with fixed metadata,
 /// and beside it the catalog of its build IDs with those of [library].
@@ -62,7 +62,7 @@ Future<void> _archive(File executable, File output) async {
   output.writeAsBytesSync((await compressed).takeBytes());
 }
 
-String _sha256(File file) => '${sha256.convert(file.readAsBytesSync())}';
+String _sha256(File file) => hexOf(sha256(file.readAsBytesSync()));
 
 /// The target and platform build ID of [image], from its load command or its
 /// named ELF note. Symbol stores know a PE image by its stamp and its size.

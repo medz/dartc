@@ -57,7 +57,7 @@ extension on _Lowering {
           return Jump(Edge(edge.block, carried));
         }
         return end;
-      case Return() || Catch() || Stop():
+      case Return() || Catch() || Stop() || Unreachable():
         return end;
     }
   }

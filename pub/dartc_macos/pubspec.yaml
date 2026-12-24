@@ -7,9 +7,10 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  crypto: ^3.0.8
   dartc_aarch64:
     path: ../dartc_aarch64
+  dartc_digest:
+    path: ../dartc_digest
   dartc_linker:
     path: ../dartc_linker
   dartc_object:

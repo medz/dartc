@@ -22,6 +22,23 @@ List<int> _bytes(void Function(X64Assembler) body) {
 }
 
 void main() {
+  test('a small number joins a word without a register of its own', () {
+    for (final (alu, op) in [
+      (Alu.or, (ValueId x, ValueId n) => OrI64(x, n)),
+      (Alu.xor, (ValueId x, ValueId n) => XorI64(x, n)),
+    ]) {
+      final code = _code((b, x) => b.add(op(x, b.number(4))));
+      expect(
+        code,
+        _bytes((a) {
+          a
+            ..mov(_rax, _rdi)
+            ..binaryImmediate(alu, _rax, 4);
+        }),
+      );
+    }
+  });
+
   test('a sum of half words takes 32 bits and one of words does not', () {
     List<int> twice(AccessWidth width) => _code((b, x) {
       final half = b.add(LoadWord(x, width));
