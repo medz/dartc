@@ -67,11 +67,10 @@ int _propagate(int handle) {
 
 int _fromPersistent(int handle) => _newLocal(_read(handle));
 
-int _newPersistent(int handle) =>
-    _handle((_persistents ??= Table()).add(_read(handle)), _persistent);
+int _newPersistent(int handle) => _handle(_keep(_read(handle)), _persistent);
 
 int _setPersistent(int persistent, int handle) {
-  _persistents?[_place(persistent)] = _read(handle);
+  _kept[_place(persistent)] = _read(handle);
   return 0;
 }
 
@@ -105,16 +104,14 @@ void _removeDeleted() {
 
 void _removeHandle(int handle) {
   final place = _place(handle);
-  if (handle & _tag == _persistent) {
-    _persistents?.remove(place);
-    return;
+  if (handle & _tag != _persistent) {
+    final release = (_kept[place] as _WeaklyHeld)._release;
+    if (release.isDue) {
+      freeMemory(release.token);
+      release.cancel();
+    }
   }
-  final release = _weaklyHeld[place]!._release;
-  if (release.isDue) {
-    freeMemory(release.token);
-    release.cancel();
-  }
-  _weaklyHeld.remove(place);
+  _giveBack(place);
 }
 
 int _newWeak(int handle, int peer, int size, int callback) =>
@@ -149,10 +146,7 @@ int _holdWeakly(
     record,
     size,
   );
-  final result = _handle(
-    _weaklyHeld.add(_WeaklyHeld(WeakSlot(object), release)),
-    _weak,
-  );
+  final result = _handle(_keep(_WeaklyHeld(WeakSlot(object), release)), _weak);
   store64(record, callback);
   store64(record + 8, peer);
   store64(record + 16, keepsHandle ? 0 : result);
@@ -167,7 +161,10 @@ int _finalize(int record) {
   return handle == 0 ? 0 : _deleteHandle(handle);
 }
 
-int _fromWeak(int handle) => _newLocal(_weaklyHeld[_place(handle)]?.object);
+int _fromWeak(int handle) => _newLocal(switch (_kept[_place(handle)]) {
+  final _WeaklyHeld held => held.object,
+  _ => null,
+});
 
 int _currentIsolate() {
   final isolate = currentIsolate();
