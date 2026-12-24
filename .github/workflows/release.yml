@@ -226,15 +226,17 @@ jobs:
         run: |
           test "$GITHUB_REF_NAME" = "v${{ steps.package.outputs.version }}"
           git merge-base --is-ancestor HEAD origin/main
-      # A run that failed after this step can be run again.
-      - name: Publish the release
+      # The release stays a draft until pub.dev has the package, which nobody
+      # can take back from there. A run that failed can be run again: it keeps
+      # the draft and what pub.dev already has.
+      - name: Draft the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ steps.package.outputs.version }}"
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag \
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "dartc $version" --notes-file "$RUNNER_TEMP/notes.md" \
               ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
           gh release upload "$GITHUB_REF_NAME" --clobber \
@@ -243,4 +245,17 @@ jobs:
             "$RUNNER_TEMP/release/SHA256SUMS"
       - name: Publish the package
         if: github.ref_type == 'tag'
-        run: cd pub/dartc && dart pub publish --force
+        run: |
+          version="${{ steps.package.outputs.version }}"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' \
+            "https://pub.dev/api/packages/dartc/versions/$version")"
+          case "$status" in
+            200) echo "pub.dev has dartc $version." ;;
+            404) cd pub/dartc && dart pub publish --force ;;
+            *) echo "pub.dev answered $status."; exit 1 ;;
+          esac
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
