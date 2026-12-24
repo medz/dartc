@@ -28,8 +28,23 @@ extension _FittedCalls on LeafInliner {
         },
     ];
     if (literals.every((l) => l == null)) return leaf;
-    final body = _given(leaf.body, literals);
-    return _takesNoMore(body, call) ? _Leaf(body) : leaf;
+    // Calls of one function mostly pass the same few literals.
+    final given = literals
+        .map(
+          (l) => l is IntLiteral
+              ? '${l.value}'
+              : l == null
+              ? ''
+              : 'null',
+        )
+        .join(',');
+    return (_fitted[leaf] ??= {})[given] ??= switch (_given(
+      leaf.body,
+      literals,
+    )) {
+      final body when _takesNoMore(body, call) => _Leaf(body),
+      _ => leaf,
+    };
   }
 
   /// Whether [body] is straight code that takes no more room than [call].
