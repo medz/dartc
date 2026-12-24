@@ -53,7 +53,10 @@ final class _Codegen(
             threadValue: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.kernel == .linux) systemThreadId: 0,
+            if (target.kernel == .linux) ...{
+              systemThreadId: 0,
+              ...linuxEntryCalls,
+            },
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,

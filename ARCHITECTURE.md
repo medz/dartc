@@ -695,6 +695,16 @@ their bodies with it, and those of the calls to which they hand it, so that its
 fields become values. If a field holds a call
 that has stopped, the body that goes on comes too. An iterator over a generator
 is then no object, and the generator's variables are those of the loop. A call of a
+
+A Linux library that never calls C owns a plain futex word: zero is free,
+one held and two held with a contender waiting. On x64 each entry takes
+the word itself with `LOCK CMPXCHG` and releases it with `LOCK DEC`, so an
+uncontended call makes no call for the lock. A held word sends the entry to
+wait, and a release that leaves one finishes freeing the word and wakes a
+contender. This is the third mutex of [Drepper, *Futexes Are
+Tricky*](https://www.akkadia.org/drepper/futex.pdf). A host C library may skip
+its own atomic operations while its process has one thread. A library
+image cannot know that, so its entries always make both accesses.
 function that [only reads](pub/dartc_optimize/lib/src/repeats.dart) is made once
 until something is written, so `map[key] = map[key]! + 1` looks for the key
 once. A loop
@@ -1160,8 +1170,9 @@ function without a loop or a frame counts as one, since it runs within its
 caller's. With a branch across two lines such a function made its caller's
 loop 18% slower on EPYC 9V74.
 [Assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
-a position keeps its loops whole. Padding is the last resort. Text with such a
-loop starts on a line.
+a position keeps its loops whole. It also works out an order that holds back
+functions without loops or call maps to fill such a gap, and keeps the order
+that pads less. Padding is the last resort. Text with such a loop starts on a line.
 
 For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
 selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)

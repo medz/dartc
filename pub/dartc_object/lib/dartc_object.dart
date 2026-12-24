@@ -342,7 +342,13 @@ final class TextSection.take(
     if (aligned) {
       final anchor = frames?.anchor ?? unwinding?.anchor;
       final placed = definitions.containsKey(anchor);
-      _placeLoops(bodies, text, place, anchor: placed ? null : anchor);
+      _placeLoops(
+        bodies,
+        text,
+        place,
+        anchor: placed ? null : anchor,
+        shares: (f) => shared[f.symbol],
+      );
     } else {
       bodies.forEach(place);
     }

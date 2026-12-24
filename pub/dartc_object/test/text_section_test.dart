@@ -191,6 +191,14 @@ void _loops() {
   );
   expect(heads.symbols, {'loop': 0, 'next': 40, 'other': 64, 'end': 104});
 
+  // A function without loops waits to fill a gap instead of opening one.
+  final held = TextSection.assemble([
+    _body('first', 10),
+    _body('filler', 30),
+    _body('loop', 40, _loop),
+  ]);
+  expect(held.symbols, {'first': 0, 'loop': 10, 'filler': 50});
+
   // With nothing left to fill the gap, padding does.
   final padded = TextSection.assemble([
     _body('first', 30),

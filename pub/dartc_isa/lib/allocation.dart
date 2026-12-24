@@ -325,6 +325,15 @@ base class RegisterAllocation(
     if (position > _last[i]) _last[i] = position;
   }
 
+  /// A compare-exchange compares with and returns through the register of
+  /// a division's quotient, so nothing else may occupy that pair there.
+  void _exchangeThroughResult(ValueId id, int position) {
+    final bank = registers.division;
+    if (bank == null) return;
+    _divides.add(position);
+    _hints[id] = bank.quotient;
+  }
+
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
@@ -357,6 +366,8 @@ base class RegisterAllocation(
         if (needed(id, operation)) {
           if (operation is DivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
+          } else if (operation is TryLock32) {
+            _exchangeThroughResult(id, position);
           }
           final inputs = switch (operation) {
             SelectI64(:final condition, :final ifTrue, :final ifFalse)

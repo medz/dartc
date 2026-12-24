@@ -42,6 +42,8 @@ Map<Declaration, LirFunction Function()> linuxServices({
   systemRecursiveLock: () => _enterRecursive(tryOnly: false),
   systemRecursiveTry: () => _enterRecursive(tryOnly: true),
   systemRecursiveUnlock: _leaveRecursive,
+  linuxContend: _contend,
+  linuxWakeContender: _wakeContender,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
@@ -330,6 +332,47 @@ LirFunction _unlockWord() {
   start.end = Branch(start.offset(previous, -2), done.edge(), wake.edge());
   _wakeOne(f, wake, lock, done.edge());
   done.end = Return(zero);
+  return f.finish();
+}
+
+/// Waits as a contender for a word that an entry found held. It marks the
+/// word with two and sleeps until a release hands it over. Its retries wait
+/// on the kernel, so their code needs no line of its own.
+LirFunction _contend() {
+  final f = WordBuilder(linuxContend), start = f.block(1);
+  final slow = f.block()..cold = true, wait = f.block()..cold = true;
+  final done = f.block();
+  final lock = start.parameters.single;
+  start.end = Jump(slow.edge());
+  final two = slow.number(2);
+  slow.end = Branch(
+    slow.call(_exchange, [lock, two]),
+    wait.edge(),
+    done.edge(),
+  );
+  _sleepOn(f, wait, lock, two, slow.edge());
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+/// An entry that found its word lock held waits here as a contender.
+const linuxContend = Declaration(library: 'linux', name: 'contend');
+
+/// An entry that released its word lock in line and found that a contender
+/// had marked it with two. The decrement left one, so no other entry can
+/// take the word until this frees it.
+const linuxWakeContender = Declaration(library: 'linux', name: 'wakeContender');
+
+/// The calls of a C entry that takes its word lock in line.
+final linuxEntryCalls = {linuxContend: 1, linuxWakeContender: 1};
+
+LirFunction _wakeContender() {
+  final f = WordBuilder(linuxWakeContender), start = f.block(1);
+  final done = f.block();
+  final lock = start.parameters.single;
+  start.call(_exchange, [lock, start.number(0)]);
+  _wakeOne(f, start, lock, done.edge());
+  done.end = Return(done.number(0));
   return f.finish();
 }
 

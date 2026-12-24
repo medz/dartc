@@ -293,6 +293,7 @@ final class ObjectPlan({
       bindings: layout.length > 0,
       allReturn: allReturn,
       host: hostOf(_code.target),
+      inlineLocks: _code.target == .linuxX64,
       pure: pure,
     );
     final (code, _, _) = await _code._compile(

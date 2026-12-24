@@ -23,6 +23,7 @@ void _lowResult() {
       entry: (
         prototype: ForeignPrototype(inputs, word(.signed, bytes), 0),
         mutex: null,
+        wordLock: false,
         rewinds: false,
         isolate: .current,
         reentrantHeap: false,
@@ -51,9 +52,10 @@ void main() {
           BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
         ]).lower(entry: entry);
 
-    CEntry entry(bool rewinds) => (
+    CEntry entry(bool rewinds, {bool wordLock = false}) => (
       prototype: null,
       mutex: 'mutex',
+      wordLock: wordLock,
       rewinds: rewinds,
       isolate: .current,
       reentrantHeap: false,
@@ -96,5 +98,33 @@ void main() {
       locked.blocks.expand((block) => block.definitions).map((d) => d.$2),
       everyElement(isNot(isA<LoadWord>())),
     );
+
+    // A word lock is taken and released in line at every return. Only
+    // waiting for a holder and waking a contender call out, each on the
+    // branch taken when the atomic access finds the word busy or contended.
+    final word = lowered(entry(true, wordLock: true));
+    final ops = [
+      for (final block in word.blocks) ...block.definitions.map((d) => d.$2),
+    ];
+    expect(ops.whereType<TryLock32>(), hasLength(1));
+    expect(ops.whereType<ReleaseLock32>(), hasLength(2));
+    final atomic = {
+      for (final block in word.blocks)
+        for (final (id, op) in block.definitions)
+          if (op is TryLock32 || op is ReleaseLock32) id,
+    };
+    final calls = [
+      for (final block in word.blocks)
+        if (block.end case Branch(:final condition, :final yes)
+            when atomic.contains(condition))
+          for (final (_, op)
+              in word.blocks.firstWhere((b) => b.id == yes.block).definitions)
+            (op as CallDirect).target,
+    ];
+    expect(calls, [linuxContend, linuxWakeContender, linuxWakeContender]);
+    expect(ops.whereType<CallDirect>(), hasLength(3));
+    // Heap state is read only after the lock is held.
+    final take = ops.indexWhere((op) => op is TryLock32);
+    expect(ops.indexWhere((op) => op is LoadWord), greaterThan(take));
   });
 }

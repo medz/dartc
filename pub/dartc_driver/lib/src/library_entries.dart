@@ -7,6 +7,7 @@ CEntry _unordered(
 ]) => (
   prototype: prototype,
   mutex: null,
+  wordLock: false,
   reentrantHeap: false,
   rewinds: false,
   isolate: isolate,

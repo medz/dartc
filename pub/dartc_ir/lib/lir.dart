@@ -71,6 +71,8 @@ sealed class WordOp() implements Operation {
       right,
     ],
     LoadAcquire32(:final address) ||
+    TryLock32(:final address) ||
+    ReleaseLock32(:final address) ||
     AcquireWord(:final address) ||
     LoadWord(:final address) ||
     LoadLanes(:final address) ||
@@ -100,7 +102,11 @@ sealed class WordOp() implements Operation {
     ReleaseWord() => const Effects(writes: MemoryKind.values, result: .none),
     // Another processor may have written since the last access, or the words
     // are others.
-    AcquireWord() || LoadAcquire32() || SwapIsolate() => const Effects(
+    AcquireWord() ||
+    LoadAcquire32() ||
+    TryLock32() ||
+    ReleaseLock32() ||
+    SwapIsolate() => const Effects(
       reads: MemoryKind.values,
       writes: MemoryKind.values,
     ),
@@ -264,6 +270,16 @@ final class JoinedTest(
 /// this on every path.
 final class StackSpace(final int bytes, {final List<int> traced = const []})
     extends ComputeOp;
+
+/// Replace the aligned 32-bit word at [address] with one only if it is
+/// zero, as one atomic access with acquire ordering. Its value is the word
+/// found there, zero extended: zero when this access took the lock.
+final class TryLock32(final ValueId address) extends WordOp;
+
+/// Subtract one from the aligned 32-bit word at [address] as one atomic
+/// access with release ordering. Its value is the word left there, zero
+/// extended: zero when the lock it released had no contender.
+final class ReleaseLock32(final ValueId address) extends WordOp;
 
 /// The first stack argument in the caller's or this frame's outgoing area.
 final class StackArguments({final int outgoing = 0}) extends ComputeOp;
