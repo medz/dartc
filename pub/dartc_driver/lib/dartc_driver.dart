@@ -34,7 +34,7 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
-import 'package:dartc_sources/dartc_sources.dart' show Program;
+import 'package:dartc_sources/dartc_sources.dart' show Program, placeOf;
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,
@@ -252,7 +252,7 @@ final class ObjectPlan({
       );
       final abi = foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
-        throw Refusal('exporting this signature', _declared(export.element));
+        throw Refusal('exporting this signature', placeOf(export.element));
       }
       _exports[id] = (name: export.name, abi: abi);
     }
