@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
+import 'package:dartc_digest/dartc_digest.dart';
 
 import 'bytes.dart';
 import 'macho_symbols.dart';

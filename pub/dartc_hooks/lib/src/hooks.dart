@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
-import 'package:crypto/crypto.dart';
 import 'package:dartc_assets/dartc_assets.dart';
+import 'package:dartc_digest/dartc_digest.dart';
 import 'package:hooks/hooks.dart';
 import 'package:logging/logging.dart';
 import 'package:yaml/yaml.dart';
@@ -367,7 +367,7 @@ final class _Hooks(
 /// contents of a file, the names in a directory, or nothing.
 String _fingerprint(Uri uri) =>
     switch (FileSystemEntity.typeSync(uri.toFilePath())) {
-      .file => sha256.convert(File.fromUri(uri).readAsBytesSync()).toString(),
+      .file => hexOf(sha256(File.fromUri(uri).readAsBytesSync())),
       .directory => _digest({
         for (final entry in Directory.fromUri(uri).listSync()) entry.path: '',
       }),
@@ -379,15 +379,15 @@ String _versionOf(String path) {
   return '$size $modified';
 }
 
-String _digest(Map<String, String> entries) => sha256
-    .convert(
-      utf8.encode(
-        jsonEncode({
-          for (final key in entries.keys.toList()..sort()) key: entries[key],
-        }),
-      ),
-    )
-    .toString();
+String _digest(Map<String, String> entries) => hexOf(
+  sha256(
+    utf8.encode(
+      jsonEncode({
+        for (final key in entries.keys.toList()..sort()) key: entries[key],
+      }),
+    ),
+  ),
+);
 
 /// Whether hooks see the environment variable [name], as the official
 /// runner passes it: those that locate tools, temporary directories and

@@ -6,7 +6,6 @@ import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
@@ -20,6 +19,7 @@ import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_assets/dartc_assets.dart';
+import 'package:dartc_digest/dartc_digest.dart' show hexOf, sha256;
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';

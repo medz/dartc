@@ -265,17 +265,14 @@ final class NativeObject._(
 
   /// The 16-byte identity is independent of optional profiling symbols.
   Uint8List _identify() {
-    late Digest id;
-    final out = sha256.startChunkedConversion(
-      ChunkedConversionSink.withCallback((values) => id = values.single),
-    );
+    final out = Sha256();
     final word = ByteData(8), encoded = word.buffer.asUint8List();
     void number(int value) {
       word.setUint64(0, value);
       out.add(encoded);
     }
 
-    void bytes(List<int> value) {
+    void bytes(Uint8List value) {
       number(value.length);
       out.add(value);
     }
@@ -331,7 +328,6 @@ final class NativeObject._(
       number(at);
       bytes(code.buildId);
     }
-    out.close();
-    return Uint8List.fromList(id.bytes.sublist(0, 16));
+    return out.close().sublist(0, 16);
   }
 }

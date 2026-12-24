@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
-
+import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart' show MachoMachine;
 
@@ -71,9 +70,7 @@ Iterable<Uint8List> signedSections(
       final left = section.length - start;
       if (used == 0 && left >= pageBytes) {
         final next = start + pageBytes;
-        out.bytes(
-          sha256.convert(Uint8List.sublistView(section, start, next)).bytes,
-        );
+        out.bytes(sha256(Uint8List.sublistView(section, start, next)));
         start = next;
         continue;
       }
@@ -82,14 +79,14 @@ Iterable<Uint8List> signedSections(
       used += count;
       start += count;
       if (used == pageBytes) {
-        out.bytes(sha256.convert(page).bytes);
+        out.bytes(sha256(page));
         used = 0;
       }
     }
     yield section;
   }
   if (used != 0) {
-    out.bytes(sha256.convert(Uint8List.sublistView(page, 0, used)).bytes);
+    out.bytes(sha256(Uint8List.sublistView(page, 0, used)));
   }
   yield out.finish();
 }
