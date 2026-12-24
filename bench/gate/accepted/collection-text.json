@@ -2,7 +2,7 @@
   "why": "The text of a list or a set no longer takes a join for each kind of element, so programs that can print one are up to 14% smaller. The compiler has 1.3 kB more for the two functions and their source. dart_style has 1.1 kB less, but its tables leave 1.4 kB more places empty. Two programs print a list once with 20 more instructions.",
   "bytes": {
     "dartc": 1272,
-    "dart_style": 288
+    "dart_style": 352
   },
   "instructions": {
     "run record_list": 20,
