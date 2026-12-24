@@ -1,9 +1,13 @@
 /// Tests what tool/gate.dart lets pass.
 library;
 
+import 'dart:io';
+
+import 'package:dartc_digest/dartc_digest.dart';
 import 'package:test/test.dart';
 
 import '../tool/gate.dart' as gate;
+import '../tool/patches.dart';
 
 /// What the gate measures of a program that runs [code] instructions besides
 /// the [frames] that find its frames.
@@ -90,5 +94,39 @@ void main() {
       before,
     );
     expect(failures.single, contains('more than the release, at $frames'));
+  });
+
+  test('the empty places of the compiler may grow by 64 KiB', () {
+    Map<String, Object?> compiler(int empty) => {
+      'bytes': {'dartc': 12000000},
+      'empty table places': {'dartc': empty},
+      'accepted': <String, Object?>{},
+    };
+    final before = compiler(400000);
+    expect(gate.judge(before, compiler(465536), null).failures, isEmpty);
+    final (:failures, :moves) = gate.judge(before, compiler(465537), null);
+    expect(
+      failures.single,
+      startsWith('- empty table places of dartc: 465537, 65537 more '),
+    );
+    expect(moves, {
+      'empty table places': {'dartc': 65537},
+    });
+  });
+
+  test('a checkout whose patch changed since it was applied is refused', () {
+    final checkout = Directory.systemTemp.createTempSync('dartc-patches-');
+    addTearDown(() => checkout.deleteSync(recursive: true));
+    File file(String path) =>
+        File('${checkout.path}/$path')..parent.createSync(recursive: true);
+    final patch = file('patches/a@1.0.0.patch')..writeAsStringSync('one');
+    expect(stalePatches(checkout), contains('a@1.0.0.patch is not applied'));
+    file('.dart_tool/patchwork/a@1.0.0/.patchwork/applied.json')
+        .writeAsStringSync(
+          '{"patchSha256": "${hexOf(sha256(patch.readAsBytesSync()))}"}',
+        );
+    expect(stalePatches(checkout), isNull);
+    patch.writeAsStringSync('two');
+    expect(stalePatches(checkout), contains('patchwork undo a,'));
   });
 }

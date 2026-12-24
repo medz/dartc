@@ -1,9 +1,9 @@
 int
 E
 ({int a, int b}) => void
-<T extends num>(T) => T
+<T0 extends num>(T0) => T0
 A<String?>
 List<({int a, int b}) => void>
 Map<String, List<(int, {String a})>>
-({int? b, int? a}) => void
+({int? a, int? b}) => void
 A<int?> ({int a, int b}) => void
