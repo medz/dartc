@@ -453,6 +453,10 @@ final class LibraryMir(
   /// The object for each type that a program has as a value, by its key.
   final _runtimeTypes = <String, ({_Word word, int hash, DartType type})>{};
 
+  /// The sets of classes that the program asks for the types of their
+  /// instances, with whether it asks for the types that they show.
+  final _typeQuestions = <String>{};
+
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
   final _formHashes = <String, int>{};

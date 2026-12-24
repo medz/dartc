@@ -51,12 +51,10 @@ extension on _Builder {
       _Functions(nullable: false, :final targets) => _typeOfOne(value.word, {
         for (final t in targets) t: _typeOfTarget(t),
       }),
-      _Instances(:final classes, types: [], nullable: false) => _typeOfOne(
+      _Instances(nullable: false, types: []) => _typeOfClasses(
         value.word,
-        {
-          for (final c in classes)
-            c: isShown ? _shownOf(c) : sources._typeOf(c),
-        },
+        kind,
+        isShown,
       ),
       final _Record record => _recordType(value, record, isShown: isShown),
       _ => _defer(
@@ -74,9 +72,54 @@ extension on _Builder {
     };
   }
 
+  /// The type of [object], an instance of one of the classes of [kind], which
+  /// is the one that its class shows if [isShown].
+  _Typed _typeOfClasses(ValueId object, _Instances kind, bool isShown) {
+    // The first of the two ways to be built has its own table until it is
+    // built again, as it is when the program creates more classes. Asking
+    // through _ask instead costs the compiler 18 KB for the closure.
+    sources._typeQuestions.add('$isShown ${kind.key}');
+    final isAsked = sources._typeQuestions.contains('${!isShown} ${kind.key}');
+    return _typeOfOne(object, {
+      for (final c in kind.classes)
+        c: isShown ? _shownOf(c) : sources._typeOf(c),
+    }, isAsked ? _fewApart(kind.classes) : const {});
+  }
+
+  /// The tags that the tables of the types which [classes] show and have do
+  /// not hold, so that one table serves as both. These are the classes which
+  /// show another type than they have, where a long table has few of them: a
+  /// comparison costs a few words, and a second table all of its own.
+  Set<int> _fewApart(List<_Class> classes) {
+    final closed = <int>[], others = <int>{};
+    for (final c in classes) {
+      final shown = _shownOf(c), has = sources._typeOf(c);
+      if (_isOpen(shown) || _isOpen(has)) continue;
+      closed.add(c.tag);
+      if (shown != has &&
+          sources._typeObject(shown, library).reference !=
+              sources._typeObject(has, library).reference) {
+        others.add(c.tag);
+      }
+    }
+    final apart = <int>{};
+    for (final run in _denseRuns(closed)) {
+      final few = [
+        for (final tag in run)
+          if (others.contains(tag)) tag,
+      ];
+      if (run.length >= 64 * few.length) apart.addAll(few);
+    }
+    return apart;
+  }
+
   /// The type of [object], which each class or function that it can be of
-  /// tells.
-  _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
+  /// tells. No table holds the tags that are [apart].
+  _Typed _typeOfOne(
+    ValueId object,
+    Map<_Reified, DartType> types, [
+    Set<int> apart = const {},
+  ]) {
     final tag = _define(ClassTag(object));
     ExecutableElement? functionOf(_Reified c) =>
         c is _Target ? c.element : null;
@@ -85,7 +128,7 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: _isOpen(type)
+          c.tag: _isOpen(type) || apart.contains(c.tag)
               ? null
               : sources._typeObject(type, library, function: functionOf(c)),
       },
