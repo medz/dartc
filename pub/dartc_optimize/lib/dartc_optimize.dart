@@ -44,6 +44,7 @@ part 'src/scalars.dart';
 part 'src/separate.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
+part 'src/united.dart';
 part 'src/values.dart';
 part 'src/write_backs.dart';
 part 'src/writes.dart';

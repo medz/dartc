@@ -54,11 +54,32 @@ extension _BindingPlan on ObjectPlan {
     return locals;
   }
 
+  /// What [roots] reach, without the functions that others can stand for.
+  Map<Declaration, MirFunction> _united(Iterable<Declaration> roots) {
+    if (!_code.simplifies) return _reachable(_functions, roots);
+    final features = _front.features;
+    return uniteEqual(
+      _functions,
+      _calleesFirst(_functions, roots.where(_functions.containsKey)),
+      roots: roots,
+      known: {
+        for (final id in _functions.keys)
+          if (id.library == 'dartc:runtime') id,
+        integerString,
+        floatingString,
+        ..._front.lazy.keys,
+        ..._front.failures.keys,
+        ..._front.entries.keys,
+      },
+      home: (id) => features?[id],
+    );
+  }
+
   Map<Declaration, MirFunction> _select(
     Iterable<Declaration> roots, {
     bool scope = false,
   }) {
-    final throws = Throws(_reachable(_functions, roots));
+    final throws = Throws(_united(roots));
     _functions.clear();
     var candidates = _reachable(
       throws.settle(_front.failures, readsTraces: _front.readsTraces),

@@ -26,12 +26,7 @@ final class LeafInliner(
   final _equals = <Declaration, Declaration>{};
 
   /// Functions that the word of an activation names.
-  late final _activated = {
-    for (final body in _bodies.values)
-      for (final b in body.blocks)
-        for (final (_, op) in b.definitions)
-          if (op is Activate) op.target,
-  };
+  late final _activatedOnes = _activated(_bodies.values);
 
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
@@ -87,18 +82,7 @@ final class LeafInliner(
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
         ),
-      FunctionReference(:final target) => FunctionReference(
-        _equals[target] ?? target,
-      ),
-      SelectedFunction(:final index, :final table) => SelectedFunction(
-        index,
-        _equals[table] ?? table,
-      ),
-      FunctionTable(:final places, :final targets) => FunctionTable(
-        places,
-        targets.map((id) => _equals[id] ?? id),
-      ),
-      _ => op,
+      _ => _naming(op, (id) => _equals[id] ?? id),
     };
     _called(body).forEach(_settle);
     if (!body.callees.any(
@@ -115,29 +99,6 @@ final class LeafInliner(
     ]);
   }
 
-  /// The function that [body] only calls with its own parameters.
-  static Declaration? _passedOn(MirFunction body) => switch (body.blocks) {
-    [
-      BasicBlock(
-        :final parameters,
-        definitions: [
-          (
-            final id,
-            StaticCall(:final target, :final arguments, :final signature),
-          ),
-        ],
-        end: Return(:final value),
-      ),
-    ]
-        when value == id &&
-            target != body.declaration &&
-            signature == body.signature &&
-            arguments.length == parameters.length &&
-            arguments.indexed.every((a) => a.$2 == parameters[a.$1]) =>
-      target,
-    _ => null,
-  };
-
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
   void _unite(MirFunction body) {
@@ -148,7 +109,7 @@ final class LeafInliner(
         body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
       _failing.add(id);
     }
-    if (roots.contains(id) || _activated.contains(id)) return;
+    if (roots.contains(id) || _activatedOnes.contains(id)) return;
     final form = _Form(
       body.blocks,
       signature: (body.signature, _home?.call(id)),
@@ -167,10 +128,7 @@ final class LeafInliner(
 
   /// Lets [first] run in place of its equal [body] too.
   void _share(Declaration first, MirFunction body) {
-    final kept = _bodies[first]!;
-    _bodies[first] = kept.withBlocks([
-      for (final (i, b) in kept.blocks.indexed) _knownToBoth(b, body.blocks[i]),
-    ]).atRest;
+    _bodies[first] = _knownToAll(_bodies[first]!, body);
     _leaves.remove(first);
   }
 
