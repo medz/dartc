@@ -1,4 +1,4 @@
-@Tags(['native'])
+@Tags(['native', 'shared'])
 library;
 
 import 'package:test/test.dart';
