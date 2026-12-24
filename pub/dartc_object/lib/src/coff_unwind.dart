@@ -1,5 +1,9 @@
 part of '../coff.dart';
 
+/// Where the code of a function starts and where the description of how it was
+/// entered does. The end is there if the description does not tell it.
+final class CodeEntry(final int start, final int? end, final int entry);
+
 /// What the system needs to find the caller of each function with a frame.
 /// Every entry refers to addresses relative to the image: the start of the code,
 /// its end if the description does not tell that, and how it was entered.
@@ -8,7 +12,7 @@ final class CoffUnwinding(List<CodeFrame> frames, CoffMachine machine) {
   late final Uint8List entries;
 
   /// The code of each function, with where its description starts.
-  final functions = <({int start, int? end, int entry})>[];
+  final functions = <CodeEntry>[];
 
   this {
     final out = ByteWriter(.little), shared = <String, int>{};
@@ -22,11 +26,7 @@ final class CoffUnwinding(List<CodeFrame> frames, CoffMachine machine) {
         out.bytes(entry);
         return at;
       });
-      functions.add((
-        start: start,
-        end: machine == .x64 ? end : null,
-        entry: at,
-      ));
+      functions.add(CodeEntry(start, machine == .x64 ? end : null, at));
     }
     entries = out.finish();
   }

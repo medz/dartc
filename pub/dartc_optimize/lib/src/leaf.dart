@@ -202,32 +202,29 @@ final class _Leaf(final MirFunction body) {
             (index, field),
   ];
 
-  final _resumed = <int, ({int field, ValueId call})?>{};
+  final _resumed = <int, _Resumed?>{};
 
   /// The only call that usually runs, if that resumes the activation in a
   /// `field` of parameter [index].
-  ({int field, ValueId call})? resumed(int index) =>
-      _resumed.putIfAbsent(index, () {
-        final object = body.parameters[index];
-        final ops = body.operations;
-        final calls = [
-          for (final d in _usual)
-            if (d.$2.effects.calls) d,
-        ];
-        if (calls case [
-          (final call, Invoke(:final function, :final arguments)),
-        ]) {
-          if ((ops[function], ops[arguments.first])
-              case (
-                ReadField(field: 0, :final receiver),
-                ReadField(receiver: final holder, :final field),
-              )
-              when receiver == arguments.first && holder == object) {
-            return (field: field, call: call);
-          }
-        }
-        return null;
-      });
+  _Resumed? resumed(int index) => _resumed.putIfAbsent(index, () {
+    final object = body.parameters[index];
+    final ops = body.operations;
+    final calls = [
+      for (final d in _usual)
+        if (d.$2.effects.calls) d,
+    ];
+    if (calls case [(final call, Invoke(:final function, :final arguments))]) {
+      if ((ops[function], ops[arguments.first])
+          case (
+            ReadField(field: 0, :final receiver),
+            ReadField(receiver: final holder, :final field),
+          )
+          when receiver == arguments.first && holder == object) {
+        return _Resumed(field, call);
+      }
+    }
+    return null;
+  });
 
   /// The body with that of [target] in place of [call], which resumes it. It
   /// calls nothing, so it throws nothing either.
@@ -276,3 +273,7 @@ final class _Leaf(final MirFunction body) {
         passed: [for (final b in body.blocks) ...b.end.inputs],
       );
 }
+
+/// The call that resumes an activation, and the field of a parameter that has
+/// the activation.
+final class _Resumed(final int field, final ValueId call);

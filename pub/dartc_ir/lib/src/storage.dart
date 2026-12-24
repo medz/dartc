@@ -28,7 +28,7 @@ sealed class ByteListOp() extends MirOp {
   Effects get effects => switch (this) {
     NewByteList(storage: .frame) => .local,
     NewByteList(:final classTag) => .allocation([
-      (tag: classTag, fields: 0, stride: 1),
+      HeapShape(classTag, stride: 1),
     ]),
     ReadByte() => const Effects(reads: [.bytes]),
     WriteByte() => const Effects(writes: [.bytes], result: .none),
@@ -116,12 +116,12 @@ sealed class ArrayOp() extends MirOp {
   @override
   Effects get effects => switch (this) {
     NewArray(:final classTag, :final reference) => .allocation([
-      (tag: classTag, fields: 0, stride: reference ? 8 : 1),
+      HeapShape(classTag, stride: reference ? 8 : 1),
     ]),
     GrowArray(:final classTag, :final bytes) => Effects(
       reads: const [.elements],
       writes: const [.elements],
-      allocates: [(tag: classTag, fields: 0, stride: bytes == null ? 8 : 1)],
+      allocates: [HeapShape(classTag, stride: bytes == null ? 8 : 1)],
       collects: true,
     ),
     ReadElement() => const Effects(reads: [.elements]),

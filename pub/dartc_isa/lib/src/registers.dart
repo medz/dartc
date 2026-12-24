@@ -168,7 +168,23 @@ extension type const Location._(int _code) {
 
 /// A move into a place, of a value from a place or of a constant's bits. A
 /// wide value has sixteen bytes, in a register for them or in two slots.
-typedef Move = ({Location? from, int? bits, Location to, bool wide});
+final class const Move(
+  final Location? from,
+  final Location to, {
+  final int? bits,
+  final bool wide = false,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      other is Move &&
+      from == other.from &&
+      bits == other.bits &&
+      to == other.to &&
+      wide == other.wide;
+
+  @override
+  int get hashCode => Object.hash(from, bits, to);
+}
 
 /// Order slots by their final distance from FP, whichever way the
 /// spill area grows. Register indices follow the preserved bank.

@@ -260,7 +260,7 @@ extension on _Lowering {
 
 /// Place adjacent instances in one grant. Field loads and stores cannot
 /// collect. A store to an earlier receiver still uses the ordinary barrier.
-typedef _Share = ({ValueId first, int offset, int bytes});
+final class _Share(final ValueId first, final int offset, final int bytes);
 
 Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
   final groups = <ValueId, _Share>{};
@@ -270,7 +270,7 @@ Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
     if (offsets.length > 1) {
       final first = offsets.keys.first;
       offsets.forEach((id, offset) {
-        groups[id] = (first: first, offset: offset, bytes: bytes);
+        groups[id] = _Share(first, offset, bytes);
       });
     }
     offsets.clear();

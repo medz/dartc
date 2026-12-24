@@ -174,7 +174,8 @@ void main() {
       _countdown(),
     ];
     final work = _work(bodies);
-    expect(work[_caller], (stackBytes: 64, counter: 0, iterations: 0));
+    final ScalarWork(:stackBytes, :counter, :iterations) = work[_caller]!;
+    expect((stackBytes, counter, iterations), (64, 0, 0));
     Map<Declaration, MirFunction> schedule(int bytes) => ParallelCalls(
       run: _run,
       worker: (target) {
