@@ -1,0 +1,6 @@
+{
+  "why": "The compiler holds the code that writes and reads the outlines of the dart: libraries. That builds hello with 78% fewer instructions after the first time, and with 12% fewer the first time.",
+  "bytes": {
+    "dartc": 68048
+  }
+}
