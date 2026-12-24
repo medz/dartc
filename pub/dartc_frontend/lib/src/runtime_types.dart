@@ -57,6 +57,10 @@ extension on _Builder {
           for (final c in classes)
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
+        apart: {
+          for (final c in classes)
+            if (_shownOf(c) != sources._typeOf(c)) c.tag,
+        },
       ),
       final _Record record => _recordType(value, record, isShown: isShown),
       _ => _defer(
@@ -75,8 +79,14 @@ extension on _Builder {
   }
 
   /// The type of [object], which each class or function that it can be of
-  /// tells.
-  _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
+  /// tells. No table has the classes with a tag that is [apart]: they show
+  /// another type than they have, and the table of the types that are shown
+  /// is then the one of the types that objects have.
+  _Typed _typeOfOne(
+    ValueId object,
+    Map<_Reified, DartType> types, {
+    Set<int> apart = const {},
+  }) {
     final tag = _define(ClassTag(object));
     ExecutableElement? functionOf(_Reified c) =>
         c is _Target ? c.element : null;
@@ -85,7 +95,7 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: _isOpen(type)
+          c.tag: _isOpen(type) || apart.contains(c.tag)
               ? null
               : sources._typeObject(type, library, function: functionOf(c)),
       },
