@@ -169,6 +169,7 @@ void main() {
 
   test('a bounded pair borrows its frame once and cannot nest workers', _nest);
   test('calls whose counts are proved to be small stay as they are', _short);
+  test('calls that share a count choose by it once', _shared);
 }
 
 List<MirFunction> _schedule(List<MirFunction> bodies, {int stackBytes = 96}) =>
@@ -222,4 +223,29 @@ void _short() {
   ]);
   expect(masked(63), hasLength(2));
   expect(masked(127), hasLength(3));
+}
+
+void _shared() {
+  final [caller, _, batch] = _schedule([
+    MirFunction(_caller, [
+      BasicBlock(
+        BlockId(0),
+        [_n],
+        [
+          (_one, StaticCall(_loop, [_n])),
+          (_test, StaticCall(_loop, [_n])),
+          (_a, StaticCall(_loop, [_n])),
+          (_b, IntAdd(_one, _test)),
+          (_c, IntAdd(_b, _a)),
+        ],
+        Return(_c),
+      ),
+    ]),
+    _countdown(),
+  ]);
+  expect(caller.callees, {batch.declaration, _loop});
+  final ops = [
+    for (final b in caller.blocks) ...b.definitions.map((d) => d.$2),
+  ];
+  expect(ops.whereType<IntLess>(), hasLength(1));
 }

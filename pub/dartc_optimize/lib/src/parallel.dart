@@ -47,6 +47,7 @@ final class ParallelCalls({
     Map<Declaration, ScalarWork> work,
     Map<Declaration, MirFunction> scheduled,
   ) {
+    if (!body.callees.any(work.containsKey)) return body;
     final plan = _Groups(this, body, work);
     final blocks = body.blocks.map(plan.block).toList();
     if (plan.batches.isEmpty) return body;
@@ -215,7 +216,8 @@ final class _Groups(
   MirFunction? _choice(_Group group, StaticCall batch) {
     final jobs = group.jobs, least = calls.minimumIterations;
     final counts = {for (final job in jobs) ?job.count};
-    if (counts.isEmpty || jobs.length - counts.length > 1) return null;
+    final fixed = jobs.where((job) => job.count == null).length;
+    if (counts.isEmpty || fixed > 1) return null;
     final definitions = <(ValueId, MirOp)>[];
     final values = <ValueId, ValueId>{};
     final parameters = [
