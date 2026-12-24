@@ -46,6 +46,8 @@ void main() {
 
   test('a choice by a word that each way knows is made on the way', _choice);
 
+  test('no way that knows its result makes it to test it', _madeResult);
+
   test('a place that was not found is not asked for again', _found);
 
   test('a loop does not ask for a state that each way to it knows', _states);
@@ -128,6 +130,37 @@ void _sharedArm() {
     (b) => b.end.edges.any((e) => e.block == BlockId(2)),
   );
   expect(decided.end.edges.map((e) => e.block), contains(b(5)));
+}
+
+/// As a call that was inlined in another, which tells whether it gave null.
+void _madeResult() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(4)))),
+    BasicBlock(b(1), [], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+    BasicBlock(b(2), [], [
+      (v(2), ConstantReference('found')),
+    ], Jump(Edge(b(5), [v(2)]))),
+    BasicBlock(b(3), [], [(v(3), NullLiteral())], Jump(Edge(b(5), [v(3)]))),
+    BasicBlock(b(4), [], [
+      (v(4), StaticCall(_step, [v(1)])),
+    ], Jump(Edge(b(6), [v(4)]))),
+    BasicBlock(
+      b(5),
+      [v(5)],
+      [
+        (v(6), IsNull(v(5))),
+        (v(7), IntLiteral(0)),
+        (v(8), WordEquals(v(6), v(7))),
+      ],
+      Jump(Edge(b(6), [v(8)])),
+    ),
+    BasicBlock(b(6), [v(9)], [], Branch(v(9), Edge(b(7)), Edge(b(8)))),
+    BasicBlock(b(7), [], [(v(10), StaticCall(_next, []))], Return(v(10))),
+    BasicBlock(b(8), [], [(v(11), IntLiteral(7))], Return(v(11))),
+  ]).optimize();
+  final made = f.blocks.expand((b) => b.definitions.map((d) => d.$2));
+  expect(made.whereType<IsNull>(), isEmpty);
 }
 
 void _choice() {

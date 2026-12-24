@@ -5,7 +5,7 @@ part of '../dartc_optimize.dart';
 /// block as parameters. The header of a loop stays the only way in.
 MirFunction _passDecided(MirFunction body) {
   for (;;) {
-    final straight = _straightToTests(_testsAtJoins(body));
+    final straight = _straightToTests(_testsBehindJoins(_testsAtJoins(body)));
     final next = _Decided(straight).lead();
     if (identical(next, straight)) return straight;
     body = next;
@@ -41,23 +41,66 @@ MirFunction _testsAtJoins(MirFunction body) {
   ]);
 }
 
+/// Lets a join that computes the word of a test test it itself, where a way
+/// into the join decides it. Others that lead to the test keep it.
+MirFunction _testsBehindJoins(MirFunction body) {
+  late final graph = _LoopGraph(body);
+  final asking = <BlockId, BasicBlock<MirOp>>{};
+  for (final join in body.blocks.skip(1)) {
+    if (join.parameters.isEmpty ||
+        join.definitions.isEmpty ||
+        join.definitions.any((d) => d.$2 is! ScalarOp)) {
+      continue;
+    }
+    if (join.end case Jump(edge: Edge(:final block, :final arguments))) {
+      final test = body.blockTable[block]!;
+      if (test.definitions.isNotEmpty || !_isReadOnlyThere(body, test)) {
+        continue;
+      }
+      if (test.end case Branch(:final condition)) {
+        final words = Map.fromIterables(test.parameters, arguments);
+        final word = words[condition] ?? condition;
+        if (body.incoming[join.id]!.any(
+          (from) => from.end.edges.any(
+            (e) => e.block == join.id && _knownOn(e, graph, join, word) != null,
+          ),
+        )) {
+          asking[join.id] = join.changed(
+            end: mapTransfer(test.end, (v) => words[v] ?? v),
+          );
+        }
+      }
+    }
+  }
+  return asking.isEmpty
+      ? body
+      : body.withBlocks(
+          _reachable([for (final b in body.blocks) asking[b.id] ?? b]),
+        );
+}
+
+bool _isHeader(MirFunction body, BasicBlock<MirOp> block) =>
+    body.incoming[block.id]!.any((b) => b.id.index >= block.id.index);
+
+/// Whether [block] is no loop's header and no other reads its parameters.
+bool _isReadOnlyThere(MirFunction body, BasicBlock<MirOp> block) =>
+    !_isHeader(body, block) &&
+    !block.parameters.any(
+      (v) => body.readers[v]?.any((reader) => reader != block.id) ?? false,
+    );
+
 /// Leads the ways into a block that only passes its parameters on to a test
 /// straight to that, where each can tell what it decides. The header of a loop
 /// keeps the block in front of it.
 MirFunction _straightToTests(MirFunction body) {
-  bool isAhead(BasicBlock<MirOp> b) =>
-      body.incoming[b.id]!.every((from) => from.id.index < b.id.index);
-  bool isRead(ValueId v, BlockId own) =>
-      body.readers[v]?.any((reader) => reader != own) ?? false;
   final passing = <BlockId, BasicBlock<MirOp>>{};
   for (final b in body.blocks.skip(1).toList().reversed) {
     if (b.definitions.isNotEmpty || b.parameters.isEmpty) continue;
     if (b.end case Jump(:final edge)) {
       final next = body.blockTable[edge.block]!;
       if ((next.end is Branch || passing.containsKey(next.id)) &&
-          isAhead(b) &&
-          isAhead(next) &&
-          !b.parameters.any((v) => isRead(v, b.id)) &&
+          _isReadOnlyThere(body, b) &&
+          !_isHeader(body, next) &&
           body.incoming[b.id]!.every((from) => from.end is! Catch)) {
         passing[b.id] = b;
       }
@@ -124,8 +167,8 @@ final class _Decided(final MirFunction _body) {
   }
 
   void _lead(BasicBlock<MirOp> test, ValueId condition, Edge yes, Edge no) {
-    final before = {...?_graph.incoming[test.id]};
-    if (before.any((b) => b.id.index >= test.id.index)) return;
+    if (_isHeader(_body, test)) return;
+    final before = {..._graph.incoming[test.id]!};
     final decided = <(BlockId, Edge), Edge>{
       for (final b in before)
         // Nothing but a caught call may enter its handler.
@@ -267,10 +310,7 @@ final class _Decided(final MirFunction _body) {
         in _taken[comparison] ?? const <(BlockId, bool)>[]) {
       if (_dominators.dominates(arm, before.id)) return holds;
     }
-    final word = _known(_graph, test, condition, {
-      for (final (i, p) in test.parameters.indexed)
-        p: _literalOf(_graph, edge.arguments[i]),
-    });
+    final word = _knownOn(edge, _graph, test, condition);
     return word == null ? null : word != 0;
   }
 
@@ -325,22 +365,36 @@ int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
   _ => null,
 };
 
-/// The word [v] behind the definitions of [test], if [known] and literals
-/// tell. [known] learns what they define.
+/// The word [v] behind the definitions of [test] on the way through [edge].
+int? _knownOn(Edge edge, _LoopGraph graph, BasicBlock<MirOp> test, ValueId v) =>
+    _known(
+      graph,
+      test,
+      v,
+      {},
+      given: Map.fromIterables(test.parameters, edge.arguments),
+    );
+
+/// The word [v] behind the definitions of [test], if [known], literals and
+/// the arguments [given] for parameters tell. [known] learns what they define.
 int? _known(
   _LoopGraph graph,
   BasicBlock<MirOp> test,
   ValueId v,
-  Map<ValueId, int?> known,
-) {
+  Map<ValueId, int?> known, {
+  Map<ValueId, ValueId> given = const {},
+}) {
   int? read(ValueId v) =>
-      known.containsKey(v) ? known[v] : _literalOf(graph, v);
+      known.containsKey(v) ? known[v] : _literalOf(graph, given[v] ?? v);
   for (final (id, op) in test.definitions) {
     known[id] = switch (op) {
       IntLiteral() || NullLiteral() => _literalOf(graph, id),
-      IsNull(:final value) => switch (read(value)) {
-        final n? => n == 0 ? 1 : 0,
-        null => null,
+      IsNull(:final value) => switch (graph.ops[given[value] ?? value]) {
+        ConstantReference() || NewInstance() => 0,
+        _ => switch (read(value)) {
+          final n? => n == 0 ? 1 : 0,
+          null => null,
+        },
       },
       BinaryWord(:final left, :final right) => switch ((
         read(left),
