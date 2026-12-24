@@ -32,14 +32,14 @@ final class _FunctionLabels(
   /// first one's name, and neighbours with one name are told once.
   ///
   /// Words tell where the first function starts, how many bytes follow from
-  /// there, how many bytes the place of a name takes, and where the names and
+  /// there, how many bits the place of a name takes, and where the names and
   /// their parts are. One more for every 64 KiB of text counts the functions
   /// that start before it. Then come the low half of each start, from the
-  /// first, and the place of each name. That is zero if the function is not
-  /// Dart's and one if a trace leaves it out. A name has a number for each of
-  /// its parts, twice the place of that and one more if another part follows.
-  /// These numbers and the lengths before the parts have seven bits to a byte.
-  /// The last part can be read in whole words.
+  /// first, and the places of the names, one right after the other. A place is
+  /// zero if the function is not Dart's and one if a trace leaves it out. A
+  /// name has a number for each of its parts, twice the place of that and one
+  /// more if another part follows. These numbers and the lengths before the
+  /// parts have seven bits to a byte. The last part can be read in whole words.
   Uint8List _encode(Map<String, int> symbols, int length) {
     final byPlace = <int, String?>{};
     for (final MapEntry(key: symbol, value: at) in symbols.entries) {
@@ -64,15 +64,16 @@ final class _FunctionLabels(
       });
     }
     final first = functions.first.$1, count = functions.length;
-    final width = ((2 + told.length).bitLength + 7) ~/ 8;
+    final width = (2 + told.length).bitLength;
     final regions = (length - first >> 16) + 1;
     final starts = Uint16List(count), before = Int32List(regions + 1);
-    final own = Uint8List(width * count);
+    final own = Uint8List(width * count + 7 >> 3);
     for (final (i, (start, name)) in functions.indexed) {
       starts[i] = start - first;
       before[(start - first >> 16) + 1] = i + 1;
-      for (var byte = 0; byte < width; byte++) {
-        own[width * i + byte] = places[name]! >> 8 * byte;
+      final at = width * i, place = places[name]! << (at & 7);
+      for (var byte = 0; place >> 8 * byte != 0; byte++) {
+        own[(at >> 3) + byte] |= place >> 8 * byte;
       }
     }
     for (var i = 1; i <= regions; i++) {
