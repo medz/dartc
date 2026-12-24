@@ -1,12 +1,19 @@
 part of 'core.dart';
 
+/// The texts of one unit below 0x100 that a String was indexed for.
+final _unitTexts = Storage<String?>(0x100);
+
 String _textOfUnit(int unit) => unit > 0xff
+    ? _newText(unit)
+    : _unitTexts[unit] ??= (NarrowText(1)..[0] = unit).finish();
+
+String _newText(int unit) => unit > 0xff
     ? (WideText(1)..[0] = unit).finish()
     : (NarrowText(1)..[0] = unit).finish();
 
 String _textOfCode(int code) {
   RangeError.checkValueInInterval(code, 0, 0x10ffff, 'charCode');
-  if (code <= 0xffff) return _textOfUnit(code);
+  if (code <= 0xffff) return _newText(code);
   return (WideText(2)
         ..[0] = _highSurrogate(code)
         ..[1] = _lowSurrogate(code))
