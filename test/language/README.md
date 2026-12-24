@@ -8,18 +8,18 @@ take what they expect from the rules below.
 The [language scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L488-L509) leaves most library behavior to the public
 interfaces. The rules below use the pinned specification plus the adopted
 Dart 2.12, 2.13, 2.15 and 3.0 features applicable to Dart 3.14. Examples and
-rationale supply no extra requirements. On these native hosts [print](../../std/lib/core/print.dart#L7-L18)
-writes the converted value followed by LF. [Booleans](../../std/lib/core/bool.dart#L209-L210)
-print `true` or `false` and [integers](../../std/lib/core/num.dart#L500-L511)
+rationale supply no extra requirements. On these native hosts [print](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart#L7-L18)
+writes the converted value followed by LF. [Booleans](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/bool.dart#L209-L210)
+print `true` or `false` and [integers](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L500-L511)
 use decimal notation.
 
 ### Integers and the C boundary
 
 [steps.dart](../library/steps.dart) binds the [arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12705-L12728)
 and [local](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18249-L18264), then [selects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16293-L16303) `y`
-when the sum is negative. [Addition](../../std/lib/core/num.dart#L105-L110)
-on these [native integers](../../std/lib/core/int.dart#L7-L10)
-wraps to signed 64 bits **before** the [comparison](../../std/lib/core/num.dart#L212-L217).
+when the sum is negative. [Addition](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L105-L110)
+on these [native integers](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L7-L10)
+wraps to signed 64 bits **before** the [comparison](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L212-L217).
 The ordinary call must return the same result even when inlined.
 
 | x | y | direct_sum and record_sum | step and call_step |
@@ -31,7 +31,7 @@ The ordinary call must return the same result even when inlined.
 | INT64_MIN | −1 | INT64_MAX | INT64_MAX |
 
 [Export](../../pub/dartc/lib/src/interop/annotation.dart) and
-[Int64](../../std/lib/ffi/native_type.dart#L61-L65) give all four entries
+[Int64](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/native_type.dart#L61-L65) give all four entries
 the same C ABI, `int64_t (int64_t, int64_t)`. The [host](../library/caller.c)
 uses the generated header, calls each entry from an object, static archive
 and loaded shared library, and checks the table without signed C overflow.
@@ -70,21 +70,21 @@ For a longer executable input use [sum](../../bench/programs/sum.dart) and
 ### Public collection contracts
 
 [collections.dart](collections.dart) calls `duplicates`, which passes the
-[low bit](../../std/lib/core/int.dart#L86-L98) of 3 to `distinct`.
+[low bit](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L86-L98) of 3 to `distinct`.
 That function uses the same `hash` as a callback. Keys 1 and 3 collide.
 Of the four inputs `3,1,2,1`, one is a duplicate.
-[Set](../../std/lib/core/set.dart#L155-L205) contains 1, 2 and 3 once
-each and excludes 4. Two [joins](../../std/lib/core/iterable.dart#L451-L464)
-of the same unchanged [HashSet](../../std/lib/collection/hash_set.dart#L7-L34)
+[Set](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/set.dart#L155-L205) contains 1, 2 and 3 once
+each and excludes 4. Two [joins](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/iterable.dart#L451-L464)
+of the same unchanged [HashSet](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/hash_set.dart#L7-L34)
 must give the same permutation. All six are valid. No order is compared
 across executions, mutations or hosts.
 
-[LinkedHashSet](../../std/lib/collection/linked_hash_set.dart#L11-L25)
-and [LinkedHashMap](../../std/lib/collection/linked_hash_map.dart#L7-L24)
+[LinkedHashSet](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_set.dart#L11-L25)
+and [LinkedHashMap](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L7-L24)
 retain `3,1,2` after adding 1 again or changing its value, with values
 `30,11,20`. Removing 3 and reinserting it gives `1,2,3` and `11,20,31`.
 Reordering named fields preserves [record equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L717-L727).
-Equal records must have [equal hashes](../../std/lib/core/record.dart#L97-L107).
+Equal records must have [equal hashes](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/record.dart#L97-L107).
 No particular hash, width or evaluation order is required.
 
 ### Uncaught errors
@@ -93,6 +93,6 @@ No particular hash, width or evaluation order is required.
 The [language](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1344-L1346) suspends the isolate. Exit 1, empty
 stdout and the marker text on stderr are dartc process behavior. The
 [parallel output case](../parallel_test.dart) reports the first failure,
-[StateError](../../std/lib/core/iterable.dart#L688-L692) from
-`single` with no arguments or [FormatException](../../std/lib/core/int.dart#L443-L461)
+[StateError](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/iterable.dart#L688-L692) from
+`single` with no arguments or [FormatException](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L443-L461)
 from parsing `x`. Punctuation, trace frames and diagnostic prose are free.

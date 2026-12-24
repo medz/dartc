@@ -1,10 +1,10 @@
 part of '../dartc_runtime.dart';
 
-const _sysconf = Declaration(library: 'libc', name: 'sysconf');
+const systemSetting = Declaration(library: 'libc', name: 'sysconf');
 const _affinity = Declaration(library: 'libc', name: 'sched_getaffinity');
 const _sysinfo = Declaration(library: 'libc', name: 'sysinfo');
 const _sysctl = Declaration(library: 'libc', name: 'sysctl');
-const _clock = Declaration(library: 'libc', name: 'clock_gettime');
+const clockTime = Declaration(library: 'libc', name: 'clock_gettime');
 const _capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 
 /// Work changes every batch. The load average changes over seconds, and
@@ -35,7 +35,7 @@ const _capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 LirFunction _capacityOf(Host host) {
   final f = WordBuilder(_capacity);
   final begin = f.block();
-  ValueId online() => begin.call(_sysconf, [begin.number(58)]);
+  ValueId online() => begin.call(systemSetting, [begin.number(58)]);
   if (host == .windows) {
     begin.end = Return(online());
     return f.finish();
@@ -293,7 +293,7 @@ ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);
   block.add(StoreWord(sample, zero, .word));
   block.add(StoreWord(sample, zero, .word, 8));
-  block.add(CallDirect(_clock, [block.number(clock), sample]));
+  block.add(CallDirect(clockTime, [block.number(clock), sample]));
   final seconds = block.add(LoadWord(sample, .word));
   final nanos = block.add(LoadWord(sample, .word, 8));
   return block.add(

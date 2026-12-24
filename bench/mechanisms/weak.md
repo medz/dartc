@@ -1,10 +1,10 @@
 # Weak references and attached data
 
 Objects stay reachable, so [a weak
-reference](../../std/lib/core/weak.dart#L66-L126) gives its target
-(`target`) and [an `Expando`](../../std/lib/core/weak.dart#L14-L33) the
+reference](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/weak.dart#L66-L126) gives its target
+(`target`) and [an `Expando`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/weak.dart#L14-L33) the
 number attached to it (`expando`). A new object is attached to [a
-finalizer](../../std/lib/core/weak.dart#L141-L223) and detached again
+finalizer](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/weak.dart#L141-L223) and detached again
 (`detach`), and no callback runs. When a collector finds an object dead is
 free, so no program waits for that.
 

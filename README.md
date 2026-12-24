@@ -370,11 +370,11 @@ program compares every placed library with what `DYLD_LIBRARY_PATH` and
 `DYLD_IMAGE_SUFFIX` would select, and reports a different file before any
 library code runs.
 
-[`@Native`](std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
+[`@Native`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
 `assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
 the symbol is looked up in the process. A symbol absent from a successfully
-loaded library can also [resolve there](std/lib/ffi/ffi.dart#L2683-L2691).
-[`DynamicLibrary.codeAsset(id)`](std/lib/ffi/dynamic_library.dart#L37-L51)
+loaded library can also [resolve there](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2683-L2691).
+[`DynamicLibrary.codeAsset(id)`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/dynamic_library.dart#L37-L51)
 requires a supplied ID. Each open has its own lifetime. Closing one handle
 leaves other handles to the same library usable.
 
@@ -449,7 +449,7 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
-- [Interfaces of the `dart:` libraries](https://github.com/medz/dartc/tree/main/std).
+- [Interfaces of the `dart:` libraries](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib).
 - [Benchmarks](https://github.com/medz/dartc/tree/main/bench).
 
 ## Contributing

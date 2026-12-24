@@ -1,8 +1,8 @@
 # Lanes and memory of C
 
-A list of 1,024 [vectors of four numbers](../../std/lib/typed_data/typed_data.dart)
+A list of 1,024 [vectors of four numbers](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/typed_data/typed_data.dart)
 is halved and gets another one added in each round (`lanes`). 4,096 bytes from
-`malloc`, which a list [names](../../std/lib/ffi/ffi.dart), are copied to a list
+`malloc`, which a list [names](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart), are copied to a list
 of the program (`external`), and back to memory of C (`returned`). [Copies of
 other sizes](ranges.md) stay within the program.
 

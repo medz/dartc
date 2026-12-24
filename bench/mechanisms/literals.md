@@ -6,7 +6,7 @@ was there. [The elements are evaluated in order](https://github.com/dart-lang/la
 A list of three numbers (`fixed`) holds i, i + 1 and i + 2, and the second is
 read. A list with [a spread](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10020) of eight numbers between
 two others (`spread`) is read at its end, where i is. A map in which
-[a key occurs twice](../../std/lib/collection/linked_hash_map.dart#L18-L20)
+[a key occurs twice](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L18-L20)
 (`keys`) has the length two and the later value two. All but the last 16 of n
 literals are read, so the sums are those of i + 1 and of i below n - 16, and
 four for each of them.

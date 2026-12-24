@@ -1,11 +1,11 @@
 # Messages between isolates
 
 A second isolate answers [each
-message](../../std/lib/isolate/isolate.dart#L847-L905). It gets a copy of a list
+message](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/isolate/isolate.dart#L847-L905). It gets a copy of a list
 of 1,000 objects, changes and adds up the copy (`copy`), or a mebibyte that [moves
-without one](../../std/lib/isolate/isolate.dart#L1052-L1062) and back
+without one](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/isolate/isolate.dart#L1052-L1062) and back
 (`transfer`), for which each side makes a message of its bytes. [An isolate for one
-computation](../../std/lib/isolate/isolate.dart#L152-L253) starts and ends in
+computation](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/isolate/isolate.dart#L152-L253) starts and ends in
 each round of the last program (`run`).
 
 The numbers 0 to 999 are one more in the copy and add up to 500,500. The
@@ -15,7 +15,7 @@ and each computation gives one more than its round, which adds up to n(n + 1)/2.
 The C has a thread for an isolate and a mailbox with a lock and a condition for
 each direction. It copies each object with `malloc`, and the receiver gives them
 back. A message takes a copy of the mebibyte, as [its
-constructor](../../std/lib/isolate/isolate.dart#L1063-L1068) says, and moves as a
+constructor](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/isolate/isolate.dart#L1063-L1068) says, and moves as a
 pointer. dartc also keeps shared objects shared, for
 which the C puts the copy of an object in a table by its address.
 
