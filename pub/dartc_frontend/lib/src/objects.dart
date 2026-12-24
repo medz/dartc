@@ -452,7 +452,7 @@ extension on _Builder {
       if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);
       final mid = (lo + hi) ~/ 2;
       final test = _define(
-        IntLess(tag ??= readTag(), _literal(cases[starts[mid]].$1)),
+        IntLess(tag ??= readTag(), _tagNumber(cases[starts[mid]].$1)),
       );
       return _choose(test, () => select(lo, mid), () => select(mid, hi));
     }

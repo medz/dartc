@@ -225,7 +225,7 @@ extension on _Builder {
   );
 
   ValueId _hasTag(ValueId value, int tag) =>
-      _define(WordEquals(_define(ValueTag(value, _tags)), _literal(tag)));
+      _define(WordEquals(_define(ValueTag(value, _tags)), _tagNumber(tag)));
 
   ValueId _isBoxed(ValueId value, RecordType type) {
     final kind = _Record(

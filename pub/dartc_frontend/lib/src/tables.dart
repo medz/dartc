@@ -84,13 +84,13 @@ extension on _Builder {
     final first = targets.first.$1;
     final table = sources._tableOf(
       .new(
-        [for (final (tag, _) in targets) tag - first],
+        [for (final (tag, _) in targets) tag],
         [for (final (_, target) in targets) functions[target]!],
       ),
     );
     final tag = _define(ClassTag(given.first.word));
     final function = _define(
-      SelectedFunction(_define(IntSubtract(tag, _literal(first))), table),
+      SelectedFunction(_define(IntSubtract(tag, _tagNumber(first))), table),
     );
     return _resultOf(
       Invoke(
