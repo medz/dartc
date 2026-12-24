@@ -9,6 +9,7 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_windows/dartc_windows.dart';
+import 'package:dartc_windows/services.dart';
 import 'package:test/test.dart';
 
 import 'support/machines.dart';
@@ -121,6 +122,39 @@ void _callFromC(File Function(String, List<int>) write) {
   }
 }
 
+/// Exits with 0 if the process has `free`, which nothing that it imports has.
+NativeObject _lookup(CoffMachine machine) {
+  final services = const WindowsServices().bodies(
+    symbol: (d) => d.name,
+    isCommand: true,
+    foreign: true,
+    workers: false,
+    resources: false,
+  );
+  final f = WordBuilder(named('main')), b = f.block();
+  final found = b.add(
+    CallDirect(findSymbol, [b.number(0), b.add(DataAddress('wanted'))]),
+  );
+  b.end = Return(b.call('ExitProcess', [b.add(EqualI64(found, b.number(0)))]));
+  return NativeObject(
+    compile(machine, [
+      f.finish(),
+      for (final d in [findSymbol, nativeAllocate, nativeFree]) services[d]!(),
+    ]),
+    externals: const [
+      'ExitProcess',
+      'GetModuleHandleExW',
+      'GetProcAddress',
+      'GetProcessHeap',
+      'HeapAlloc',
+      'HeapFree',
+      'K32EnumProcessModules',
+      'LoadLibraryExW',
+    ],
+    constants: {'wanted': utf8.encode('free\x00')},
+  );
+}
+
 /// The bytes follow the reference page of ARM64 exception handling.
 void _describe() {
   List<int> entry(int length, List<FrameStep> steps) =>
@@ -219,6 +253,14 @@ void main() {
           );
       expect([add(7), add(8)], [42, 50]);
       library.close();
+    });
+
+    test('a program finds a function of the C runtime by its name', () {
+      final file = write(
+        'lookup.exe',
+        linkPe(_lookup(thisMachine), thisMachine, entry: 'main').bytes,
+      );
+      expect(Process.runSync(file.path, const []).exitCode, 0);
     });
 
     test(
