@@ -184,10 +184,9 @@ Map<String, Values> _measure(Directory checkout) {
     r'^Compiler entry (.+)$',
     multiLine: true,
   ).firstMatch(built)![1]!;
-  final size = File(dartc).lengthSync();
   // A release from before the map has no size to hold this one to.
-  final empty = _emptyPlaces(checkout, entry, size);
-  if (empty != null) bytes['dartc'] = size - empty;
+  final mapped = _map(checkout, entry);
+  if (mapped != null) bytes['dartc'] = mapped.size - mapped.empty;
 
   const named = '$_directory/dartc-symbols';
   _buildNamed(checkout, entry, dartc, named);
@@ -228,8 +227,8 @@ Map<String, Values> _measure(Directory checkout) {
   bytes['dart_style'] = File(large).lengthSync();
   return {
     'bytes': bytes,
-    'file bytes': {'dartc': size},
-    emptyPlaces: {'dartc': ?empty},
+    'file bytes': {'dartc': File(dartc).lengthSync()},
+    emptyPlaces: {'dartc': ?mapped?.empty},
     'instructions': instructions,
     'frame lookups': frames,
     'allocated': allocated,
@@ -239,9 +238,11 @@ Map<String, Values> _measure(Directory checkout) {
   };
 }
 
-/// The empty places between the tables of the compiler, of [size] bytes, that
-/// [checkout] builds from [entry], or null when it has no tool to map it.
-int? _emptyPlaces(Directory checkout, String entry, int size) {
+/// The size of the compiler that the map of [checkout] builds from [entry],
+/// and the empty places between its tables, or null when it has no such tool.
+/// Both are of one file, so where its tables came to lie drops out of them,
+/// even if another build of the same compiler lays them out otherwise.
+({int size, int empty})? _map(Directory checkout, String entry) {
   if (!File('${checkout.path}/tool/map.dart').existsSync()) return null;
   final mapped = File('$_directory/dartc-mapped').absolute;
   final totals =
@@ -254,14 +255,11 @@ int? _emptyPlaces(Directory checkout, String entry, int size) {
             mapped.path,
           ], directory: checkout.path).stdout
           as String;
-  if (mapped.lengthSync() != size) {
-    stderr.writeln(
-      'The mapped compiler has ${mapped.lengthSync()} bytes, not $size.',
-    );
-    exit(1);
-  }
   final line = RegExp('^(\\d+)\t$emptyPlaces\$', multiLine: true);
-  return int.parse(line.firstMatch(totals)?[1] ?? '0');
+  return (
+    size: mapped.lengthSync(),
+    empty: int.parse(line.firstMatch(totals)?[1] ?? '0'),
+  );
 }
 
 /// Builds the programs with [dartc] and runs them. Puts the size of each into
