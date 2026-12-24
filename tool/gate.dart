@@ -13,17 +13,19 @@ what it builds and the instructions that callgrind counts. The programs are
 always those of this checkout. With --base, the file that --out wrote for an
 earlier commit, it fails if this one is larger or slower than
 bench/README.md allows. With --release, the file of the latest release, it also
-fails if the rises since that release add up to more. Needs Linux, valgrind, GNU time and nm.''';
+fails if the rises since that release add up to more. Needs Linux, valgrind,
+gdb, GNU time, nm and objdump.''';
 
-/// How much the count of a build may rise in one change, and that of a build or
-/// a program over the changes since a release. In one change the count of a
-/// program may not rise.
+/// How much the instructions and the allocation of a build may rise in one
+/// change, and how much any count may over the changes since a release. In one
+/// change the count of a program may not rise.
 const _tolerance = 0.005;
 
 /// The functions of the runtime that collect and refill the heap. When they run
 /// follows from the sizes of what was allocated before, so a small change of a
 /// program or of its input moves their count by several percent. The count of
-/// a build leaves them out.
+/// a build leaves them out and shows theirs apart. What the build allocates,
+/// which they follow from, is held instead.
 const _ofHeap = {
   'collect',
   'countCollections',
@@ -36,6 +38,39 @@ const _ofHeap = {
 /// Where the gate builds. The path is an argument of what it measures, so it
 /// is the same for every commit.
 const _directory = 'build/gate';
+
+/// Where the state of the heap holds the bytes that were handed out since the
+/// last collection, `_spent` in `pub/dartc_runtime/lib/src/heap.dart`.
+const _spent = 152;
+
+/// Run by gdb on a program of dartc with names, this prints what it allocated.
+const _allocations = '''
+import gdb, os
+
+collect, spent = (int(os.environ[n]) for n in ('COLLECT', 'SPENT'))
+gdb.execute('set startup-with-shell off')
+gdb.execute('unset environment')
+gdb.execute('starti')
+with open('/proc/%d/maps' % gdb.selected_inferior().pid) as maps:
+    base = int(maps.readline().split('-')[0], 16)
+total = 0
+
+def add():
+    global total
+    word = gdb.selected_inferior().read_memory(base + spent, 8)
+    total += int.from_bytes(bytes(word), 'little')
+
+class Collect(gdb.Breakpoint):
+    def stop(self):
+        add()
+        return False
+
+Collect('*%d' % (base + collect), internal=True)
+gdb.execute('catch syscall exit_group')
+gdb.execute('continue')
+add()
+print('allocated', total)
+''';
 
 /// What commits accept, each in a file of its own, so that none conflicts with
 /// another: the reason in `why`, and by how much each value may grow.
@@ -116,6 +151,7 @@ void _report(String text) {
 Map<String, _Values> _measure(Directory checkout) {
   Directory(_directory).createSync(recursive: true);
   final bytes = <String, int>{}, instructions = <String, int>{};
+  final allocated = <String, int>{}, collecting = <String, int>{};
   final time = <String, int>{}, memory = <String, int>{};
 
   const dartc = '$_directory/dartc';
@@ -151,18 +187,15 @@ Map<String, _Values> _measure(Directory checkout) {
     final output = '$_directory/${program.name}';
     _run([dartc, program.uri.toFilePath(), '-o', output]);
     bytes[program.name] = File(output).lengthSync();
-    instructions['run ${program.name}'] = _count([
-      output,
-      ...program.arguments,
-    ]);
+    instructions['run ${program.name}'] = _count([output, ...program.arguments])
+        .own;
   }
   for (final name in ['hello', 'medium']) {
-    instructions['build $name'] = _count([
-      named,
-      'bench/gate/$name.dart',
-      '-o',
-      '$_directory/$name',
-    ], without: heap);
+    final command = [named, 'bench/gate/$name.dart', '-o', '$_directory/$name'];
+    final (:own, :heaps) = _count(command, without: heap);
+    instructions['build $name'] = own;
+    collecting['build $name'] = heaps;
+    allocated['build $name'] = _allocated(command, named);
   }
 
   // A large program, whose build is timed. It has the packages of this
@@ -178,6 +211,8 @@ Map<String, _Values> _measure(Directory checkout) {
   return {
     'bytes': bytes,
     'instructions': instructions,
+    'allocated': allocated,
+    'collector instructions': collecting,
     'milliseconds': time,
     'peak KiB': memory,
   };
@@ -227,9 +262,12 @@ ProcessResult _run(
   return result;
 }
 
-/// The instructions that [command] executes, in an empty environment, leaving
-/// out those of the functions in the ranges [without].
-int _count(List<String> command, {List<(int, int)> without = const []}) {
+/// The instructions that [command] executes in an empty environment: those of
+/// the functions in the ranges [without] apart from the rest.
+({int own, int heaps}) _count(
+  List<String> command, {
+  List<(int, int)> without = const [],
+}) {
   const profile = '$_directory/callgrind.out';
   _run([
     '/usr/bin/valgrind',
@@ -240,8 +278,8 @@ int _count(List<String> command, {List<(int, int)> without = const []}) {
   final summary = File(profile)
       .readAsLinesSync()
       .lastWhere((line) => line.startsWith('summary:'));
-  var count = int.parse(summary.substring('summary:'.length).trim());
-  if (without.isEmpty) return count;
+  final count = int.parse(summary.substring('summary:'.length).trim());
+  if (without.isEmpty) return (own: count, heaps: 0);
   // One line for each function, which callgrind knows by its address.
   final annotated = _run(['callgrind_annotate', '--threshold=100', profile]);
   final line = RegExp(r'^ *([\d,]+) .*\?\?\?:0x([0-9a-f]+) ', multiLine: true);
@@ -256,23 +294,65 @@ int _count(List<String> command, {List<(int, int)> without = const []}) {
     stderr.writeln('No instructions of the heap were found in $command.');
     exit(1);
   }
-  return count - left;
+  return (own: count - left, heaps: left);
 }
+
+/// The bytes that [command] allocates, which [executable] with names runs.
+/// How often it collects does not move them by more than the unused ends of
+/// what is handed out at once.
+int _allocated(List<String> command, String executable) {
+  final symbols = _symbols(executable);
+  final i = symbols.indexWhere((s) => s.name == 'dartc:runtime.collect');
+  final collect = symbols[i].address;
+  // The first address it takes relative to the instruction is that of the state.
+  final code =
+      _run([
+            'objdump',
+            '-d',
+            '--no-show-raw-insn',
+            '--start-address=$collect',
+            '--stop-address=${symbols[i + 1].address}',
+            executable,
+          ]).stdout
+          as String;
+  final state = RegExp(r'\blea\b.*\(%rip\).*# ([0-9a-f]+)').firstMatch(code)!;
+  const script = '$_directory/allocations.py';
+  File(script).writeAsStringSync(_allocations);
+  final result = Process.runSync(
+    'gdb',
+    ['-q', '-batch', '-nx', '-x', script, '--args', ...command],
+    environment: {
+      'COLLECT': '$collect',
+      'SPENT': '${int.parse(state[1]!, radix: 16) + _spent}',
+    },
+  );
+  final total = RegExp(
+    r'^allocated (\d+)$',
+    multiLine: true,
+  ).firstMatch(result.stdout as String);
+  if (total == null) {
+    stderr.writeln('gdb failed on $command:\n${result.stdout}${result.stderr}');
+    exit(1);
+  }
+  return int.parse(total[1]!);
+}
+
+/// The functions of [executable] in the order of their addresses.
+List<({int address, String name})> _symbols(String executable) => [
+  for (final line in (_run(['nm', '-n', executable]).stdout as String).split(
+    '\n',
+  ))
+    if (line.split(' ') case [final address, 't' || 'T', ...final name])
+      (address: int.parse(address, radix: 16), name: name.join(' ')),
+];
 
 /// Where the functions of [_ofHeap] are in [executable].
 List<(int, int)> _heapFunctions(String executable) {
-  final symbols = (_run(['nm', '-n', executable]).stdout as String)
-      .split('\n')
-      .map((line) => line.split(' '))
-      .where((fields) => fields.length > 2 && 'tT'.contains(fields[1]))
-      .toList();
+  final symbols = _symbols(executable);
   return [
     for (var i = 0; i + 1 < symbols.length; i++)
-      if (_ofHeap.any((n) => symbols[i][2] == 'dartc:runtime.$n'))
-        (
-          int.parse(symbols[i][0], radix: 16),
-          int.parse(symbols[i + 1][0], radix: 16),
-        ),
+      if (_ofHeap.any((n) => symbols[i].name == 'dartc:runtime.$n'))
+        (symbols[i].address, symbols[i + 1].address),
   ];
 }
 
@@ -309,7 +389,14 @@ String _table(Map<String, Object?>? before, Map<String, Object?> after) {
     '| Measure | Of | Before | After | Change |',
     '| --- | --- | ---: | ---: | ---: |',
   ];
-  for (final kind in ['bytes', 'instructions', 'milliseconds', 'peak KiB']) {
+  for (final kind in [
+    'bytes',
+    'instructions',
+    'allocated',
+    'collector instructions',
+    'milliseconds',
+    'peak KiB',
+  ]) {
     final old = _values(before, kind);
     for (final MapEntry(:key, :value) in _values(after, kind).entries) {
       final was = old[key];
@@ -352,7 +439,7 @@ int _allowed(
 ) {
   final failures = <String>[];
   final moves = <String, Map<String, int>>{};
-  for (final kind in ['bytes', 'instructions']) {
+  for (final kind in ['bytes', 'instructions', 'allocated']) {
     final now = _values(after, kind), old = _values(before, kind);
     final released = _values(release, kind);
     for (final name in old.keys.where((name) => !now.containsKey(name))) {
@@ -370,7 +457,7 @@ int _allowed(
         );
       }
 
-      var rise = kind == 'instructions' && name.startsWith('build ')
+      var rise = kind != 'bytes' && name.startsWith('build ')
           ? (was * _tolerance).floor()
           : 0;
       // The count of a build that was accepted is as free to move as any.

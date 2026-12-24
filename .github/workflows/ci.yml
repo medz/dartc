@@ -82,7 +82,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - run: sudo apt-get update && sudo apt-get install -y valgrind time
+      - run: sudo apt-get update && sudo apt-get install -y valgrind gdb time
       - run: dart pub get && dart run patchwork apply
       - id: commits
         run: |

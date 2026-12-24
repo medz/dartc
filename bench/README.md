@@ -25,16 +25,17 @@ On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
 changes: the bytes of the compiler, of [hello](gate/hello.dart), of a [medium
 program](gate/medium.dart), of every program here and of `dart_style`, and the
 instructions that callgrind counts while each small program runs and while the
-first two are built. It needs valgrind, GNU `time` and `nm`. How long the compiler
+first two are built. It needs valgrind, gdb, GNU `time`, `nm` and `objdump`. How long the compiler
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
 CI measures a pull request and the commit it joins. It fails if any file is
-larger, if a program executes more instructions, or if a build executes more
-than 0.5% more. The count of a build leaves out the functions of the runtime
-that collect and refill the heap: when they run moves with the sizes of what
-was allocated before, by several percent for a change of a few lines. Peak
-memory and time show what they cost.
+larger, if a program executes more instructions, or if a build executes or
+allocates more than 0.5% more. The count of a build leaves out the functions of
+the runtime that collect and refill the heap: when they run moves with the
+sizes of what was allocated before, by several percent for a change of a few
+lines. Their count is only shown, and the bytes allocated, which they follow
+from, are held instead. Peak memory and time show what they cost.
 
 To accept a rise, add a file of your own to `gate/accepted`, named after the
 change, with the reason and what the failed job prints:
