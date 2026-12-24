@@ -257,6 +257,12 @@ final class ObjectPlan({
   /// The name and the C signature of each function of a library that C enters.
   final _exports = <Declaration, ({String name, ForeignPrototype abi})>{};
 
+  /// The library and name of each symbol that the program declares.
+  Map<String, (String, String)> get declarations => {
+    for (final MapEntry(key: id, value: symbol) in _code.symbols.entries)
+      symbol: (id.library, id.name),
+  };
+
   /// Builds a native object from all that the entries of a library reach, or
   /// throws [Refusal] at the first declaration it does not support.
   ///
