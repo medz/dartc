@@ -154,6 +154,81 @@ extension on _Emitter {
 }
 
 extension on _Emitter {
+  /// The condition of the branch at [end] after instructions that each do the
+  /// work of several operations, which are all that [ops] has from [i] on.
+  X64Condition? _endWith(Transfer end, List<(ValueId, WordOp)> ops, int i) {
+    if (alloc.taggedInteger(ops, i, end) case (:final word, :final tagged)?) {
+      final at = alloc.locations[tagged]!;
+      final d = at.isRegister ? at.register : _tmp;
+      _into(d, word);
+      // ADC adds the carry that STC sets.
+      a
+        ..setCarry()
+        ..binary(.adc, d, d);
+      if (!at.isRegister) _store(d, at);
+      return .noOverflow;
+    }
+    return end is Branch ? _testBit(end, ops, i) : null;
+  }
+
+  /// A branch on the lowest bit of a shifted word. BT takes that bit into the
+  /// carry and reads the same low bits of the count.
+  X64Condition? _testBit(Branch end, List<(ValueId, WordOp)> ops, int i) {
+    final (shifted, op) = ops[i];
+    if (op is! ShiftRightByI64 || alloc.uses(shifted) != 1) return null;
+    if (alloc.neededAfter(ops, i)
+        case [(final bit, AndI64(:final left, :final right))]
+        when left == shifted &&
+            alloc.constants[right] == 1 &&
+            alloc.uses(bit) == 1) {
+      final X64Condition? holds = switch (alloc.comparisons[end.condition]) {
+        null when end.condition == bit => .below,
+        EqualI64(:final left, :final right)
+            when left == bit && _immediate(right) == 0 =>
+          .aboveOrEqual,
+        _ => null,
+      };
+      if (holds != null) {
+        a.testBit(_read(op.left, _tmp), _read(op.right, _other));
+      }
+      return holds;
+    }
+    return null;
+  }
+
+  // The zero test of a difference can branch directly on CMP.
+  X64Condition? _branchOnArithmetic(WordOp op) {
+    if (op is ReleaseLock32) return _dropLock(op.address);
+    if (op is LoadAcquire32) {
+      a._compareToZero(_access(op.address, 0), byte: false);
+      return .notEqual;
+    }
+    if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
+    if (op case AndI64(:final left, :final right)) {
+      final input = _read(left, _tmp);
+      if (_immediate(right) case final mask?) {
+        _testMask(input, mask);
+      } else if (_shift(alloc.constants[right]) case final bit?) {
+        // BT puts the bit in the carry.
+        a
+          .._reg(0x0fba, 4, input)
+          .._byte(bit);
+        return .below;
+      } else {
+        a.test(input, _read(right, _other));
+      }
+      return .notEqual;
+    }
+    if (op is AddI64) {
+      final offset = _immediate(op.right);
+      if (offset != null && X64Assembler.isImmediate(-offset)) {
+        a.binaryImmediate(.cmp, _read(op.left, _tmp), -offset);
+        return .notEqual;
+      }
+    }
+    return null;
+  }
+
   /// Whether this compared a zero extended word in memory, such as a class
   /// tag, with a constant for the branch.
   bool _tagTest(

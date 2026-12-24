@@ -87,6 +87,8 @@ enum Condition(final int bits) {
   lo(3),
   mi(4),
   pl(5),
+  vs(6),
+  vc(7),
   hi(8),
   ls(9),
   ge(10),
@@ -102,7 +104,8 @@ enum Condition(final int bits) {
     eq || le => 4,
     hs || hi => 2,
     mi || lt => 8,
-    ne || lo || pl || ls || ge || gt => 0,
+    vs => 1,
+    ne || lo || pl || vc || ls || ge || gt => 0,
   };
 }
 

@@ -93,6 +93,53 @@ extension WordUpdates on RegisterAllocation {
         _last[input.index] < _first[result.index];
   }
 
+  /// Whether no other value than its inputs is in [register] when [result] is
+  /// made, and none that is needed after that.
+  bool isFreeAt(int register, ValueId result) =>
+      !(_holders[register] ?? const <ValueId>[]).any(
+        (v) => v != result && _meet(v, result),
+      );
+
+  /// The operations of [defs] after [i] that need an instruction.
+  List<(ValueId, WordOp)> neededAfter(List<(ValueId, WordOp)> defs, int i) => [
+    for (final (id, op) in defs.skip(i + 1))
+      if (needed(id, op)) (id, op),
+  ];
+
+  /// The operations from [i] on that make 2n+1 and end their block with a test
+  /// that half of it is still n. An addition that sets the flags tells that
+  /// too, as the sum loses its sign otherwise. Gives n and the sum.
+  ({ValueId word, ValueId tagged})? taggedInteger(
+    List<(ValueId, WordOp)> defs,
+    int i,
+    Transfer end,
+  ) {
+    final (twice, first) = defs[i];
+    if (end is! Branch ||
+        first is! AddI64 ||
+        first.left != first.right ||
+        uses(twice) != 1 ||
+        constants.containsKey(first.left)) {
+      return null;
+    }
+    final word = first.left;
+    if (neededAfter(defs, i)
+        case [
+          (final tagged, AddI64(:final left, :final right)),
+          (final half, ShiftRightI64(:final value, bits: 1, signed: true)),
+        ]
+        when left == twice &&
+            constants[right] == 1 &&
+            value == tagged &&
+            uses(half) == 1) {
+      if (comparisons[end.condition] case EqualI64(:final left, :final right)
+          when left == half && right == word || left == word && right == half) {
+        return (word: word, tagged: tagged);
+      }
+    }
+    return null;
+  }
+
   /// Comparing a canonical boolean with zero negates it. With a single
   /// consumer the emitter can invert the condition before producing the bit.
   bool negates(ValueId bit, WordOp op) =>

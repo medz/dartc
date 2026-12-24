@@ -1,25 +1,6 @@
 part of '../allocation.dart';
 
 extension on RegisterAllocation {
-  /// A single-use word load can disappear if the following operation
-  /// reuses the other input's register. The scan still checks interference.
-  void _memoryOperands(List<(ValueId, WordOp)> ops) {
-    for (var i = 1; i < ops.length; i++) {
-      if (ops[i - 1] case (final field, LoadWord(width: .word))
-          when uses(field) == 1) {
-        if (ops[i]
-            case (
-              final out,
-              AddI64(:final left, :final right) ||
-                  MulI64(:final left, :final right),
-            )
-            when left == field || right == field) {
-          (_partners[out] ??= []).add(left == field ? right : left);
-        }
-      }
-    }
-  }
-
   /// Finds the words that blocks load last and only to compare them with
   /// another word. The comparison takes no address that the operation before
   /// adds up.
@@ -108,6 +89,56 @@ extension on RegisterAllocation {
       if (locations[other]! case final at when at.isRegister) at.register,
   };
 
+  /// Takes a register in [pool] from the value among [holders] that a slot
+  /// costs least, if that is less than for [value], and moves it to one.
+  /// Of several, the one that ends last gives way.
+  int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
+    final held = <int, List<ValueId>>{};
+    for (final other in holders) {
+      if (locations[other]! case final at
+          when at.isRegister && pool.contains(at.register)) {
+        (held[at.register] ??= []).add(other);
+      }
+    }
+    int accesses(ValueId v) => _accesses[v] ?? 0;
+    int? taken;
+    ValueId? last;
+    for (final MapEntry(key: register, value: values) in held.entries) {
+      if (values case [final other]
+          when accesses(other) < accesses(last ?? value) ||
+              last != null &&
+                  accesses(other) == accesses(last) &&
+                  _last[other.index] > _last[last.index]) {
+        (taken, last) = (register, other);
+      }
+    }
+    if (last == null) return null;
+    _move(last, taken!);
+    return taken;
+  }
+
+  /// Moves [value] out of [register]. One that no call takes it from can use
+  /// any other that is free.
+  void _move(ValueId value, int register) {
+    final others = [
+      for (final other in locations.keys)
+        if (other != value && _first[other.index] >= 0 && _meet(other, value))
+          other,
+    ];
+    final slot = _shelves.remove(value);
+    final free = _registerFor(value, _poolOf(value), {
+      register,
+      ..._busy(value, others),
+    });
+    if (free != null) {
+      _take(value, free, others);
+    } else {
+      locations[value] = slot == null
+          ? _memoryFor(value, others)
+          : .inSlot(slot);
+    }
+  }
+
   /// Prefer an ABI argument or result, then an assigned neighbour on an
   /// edge. Either choice saves a move only if the register is available.
   int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
@@ -140,7 +171,16 @@ extension on RegisterAllocation {
         return kept;
       }
     }
-    return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
+    if (saved != null) return saved;
+    final free = pool.where((r) => !busy.contains(r));
+    if (locations[_avoided[value]] case final at? when at.isRegister) {
+      final other = free.where((r) => r != at.register).firstOrNull;
+      if (other != null &&
+          (!registers.preserves(other) || this.saved.contains(other))) {
+        return other;
+      }
+    }
+    return free.firstOrNull;
   }
 }
 
@@ -297,6 +337,10 @@ final class RegisterFile({
   List<ValueId> overwritten(WordOp op) => switch (op) {
     CopyI64(:final value) => [value],
     _ when !overwrites => const [],
+    BinaryF64(operation: .add || .multiply, :final left, :final right) => [
+      left,
+      right,
+    ],
     BinaryF64(:final left) ||
     BinaryLanes(:final left) ||
     JoinWords(:final left) ||
@@ -316,6 +360,15 @@ final class RegisterFile({
     SwapLanes(:final value) ||
     ShiftLanes(:final value) => [value],
     _ => const [],
+  };
+
+  /// The operand of [op] that has to leave the register of the result first, if
+  /// it is there.
+  ValueId? readLate(WordOp op) => switch (op) {
+    BinaryF64(operation: .subtract || .divide, :final left, :final right)
+        when overwrites && left != right =>
+      right,
+    _ => null,
   };
 
   ValueId? _partner(WordOp op) => switch (op) {
