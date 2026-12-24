@@ -12,6 +12,10 @@ Future<void> main(List<String> arguments) async {
       return cancelled();
     case ['ended']:
       return ended();
+    case ['ignored']:
+      await cancelled();
+      exitCode = 0;
+      return;
   }
   assert(
     await fails<SignalException>(() async => ProcessSignal.sigkill.watch()),
@@ -26,6 +30,13 @@ Future<void> main(List<String> arguments) async {
     final ending = await Process.run(Platform.resolvedExecutable, [part]);
     assert(ending.exitCode == byUser1);
   }
+  // A signal that was ignored before anyone listened is ignored again after.
+  final ignoring = await Process.run('sh', [
+    '-c',
+    r'trap "" USR1; exec "$0" ignored',
+    Platform.resolvedExecutable,
+  ]);
+  assert(ignoring.exitCode == 0);
   exitCode = 0;
 }
 
@@ -119,7 +130,8 @@ void listening(SendPort port) {
   port.send(stop.sendPort);
 }
 
-/// Ends by SIGUSR1: it has its usual effect again once nobody listens.
+/// Ends by SIGUSR1, unless that was ignored: it does again what it did before
+/// once nobody listens.
 Future<void> cancelled() async {
   final arrivals = StreamIterator(ProcessSignal.sigusr1.watch());
   final arrival = arrivals.moveNext();

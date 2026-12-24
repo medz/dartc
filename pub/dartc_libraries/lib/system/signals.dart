@@ -8,7 +8,6 @@ void ignoreBrokenPipes() {
   _setSignalHandler(brokenPipe, _ignore);
 }
 
-const _default = 0;
 const _ignore = 1;
 
 void _setSignalHandler(int signal, int handler) {
@@ -57,11 +56,12 @@ void closeSignals() {
 // What a signal does is one for the process, so all isolates share the list of
 // who waits: where it starts are its first entry, the lock of those who change
 // what a signal does, the code that ends the waits of an isolate, and on Linux
-// how many handlers run and the zeros that give a signal its usual effect.
+// how many handlers run.
 //
 // An entry has its signal, one more than the isolate that waits or zero, the
-// descriptor, a one, and the next entry. It stays, and the next to wait for its
-// signal takes it.
+// descriptor, a one, the next entry, and what the signal did before anyone
+// waited for it, which it does again after the last of them. It stays, and
+// the next to wait for its signal takes it.
 //
 // macOS tells every queue that asks of a signal which the process ignores.
 // Linux has a handler for that, which runs on whichever thread the kernel
@@ -73,14 +73,14 @@ int get _signalList => sharedWord() + 16;
 const _signalLock = 8;
 const _signalEnd = 16;
 const _signalHandlers = 24;
-const _usualAction = 32;
-const _signalListBytes = 64;
+const _signalListBytes = 32;
 
 const _signalWaiter = 8;
 const _signalFile = 16;
 const _signalOne = 24;
 const _nextSignal = 32;
-const _signalBytes = 40;
+const _signalBefore = 40;
+const _signalBytes = 72;
 
 /// Where the list starts, with the lock taken for [waiter]. An isolate whose
 /// stack ends while it has the lock still has it when it ends its waits, and
@@ -111,12 +111,14 @@ int _openPosixSignal(int signal) {
   final waiter = currentIsolate() + 1;
   final queue = isDarwin ? _openFilter(signal, _signalFilter) : 0;
   if (queue < 0) return queue;
-  final action = Bytes(32);
+  final action = Bytes(32), mask = Bytes(8)..set64(0, 1 << signal - 1);
   if (!isDarwin) {
     action
       ..set64(0, codeForThreads<Void Function(Int32)>(_onLinuxSignal))
       ..set64(8, restarts | onSignalStack | hasReturn)
       ..set64(16, signalReturn());
+    // Who started the program may have blocked the signal in every thread.
+    systemCall(_Call.setMask, 1, addressOf(mask), 0, 8);
   }
   final list = _lockSignals(waiter);
   var entry = loadInt64(list);
@@ -146,12 +148,32 @@ int _openPosixSignal(int signal) {
   if (file >= 0) {
     store64(entry + _signalFile, file);
     compareExchange(entry + _signalWaiter, 0, waiter);
-    isDarwin
-        ? _signal(signal, _ignore)
-        : systemCall(_Call.setAction, signal, addressOf(action), 0, 8);
+    _takeSignal(list, entry, isDarwin ? 0 : addressOf(action));
   }
   compareExchange(list + _signalLock, waiter, 0);
   return file;
+}
+
+/// Has the signal of [entry] tell those who wait, by the [action] of Linux,
+/// and keeps what it did before, which another who waits for it knows.
+void _takeSignal(int list, int entry, int action) {
+  final signal = loadInt64(entry), before = entry + _signalBefore;
+  var other = loadInt64(list);
+  while (other != 0 &&
+      (other == entry ||
+          loadInt64(other) != signal ||
+          loadInt64(other + _signalWaiter) == 0)) {
+    other = loadInt64(other + _nextSignal);
+  }
+  if (other != 0) {
+    for (var at = _signalBefore; at < _signalBytes; at += 8) {
+      store64(entry + at, loadInt64(other + at));
+    }
+  } else if (isDarwin) {
+    store64(before, _signal(signal, _ignore));
+  } else {
+    systemCall(_Call.setAction, signal, action, before, 8);
+  }
 }
 
 /// Runs in place of the usual effect of [signal].
@@ -186,8 +208,8 @@ void _countHandlers(int list, int change) {
 }
 
 /// Ends the wait of [waiter] on [file], or all its waits if that is negative. A
-/// signal that nobody else waits for has its usual effect first, so that none
-/// is lost. That makes no object and uses none.
+/// signal that nobody else waits for first does again what it did before, so
+/// that none is lost. That makes no object and uses none.
 void _closePosixSignals(int waiter, int file) {
   final list = _lockSignals(waiter);
   for (
@@ -211,9 +233,10 @@ void _closePosixSignals(int waiter, int file) {
       }
     }
     if (!isAwaited) {
+      final before = entry + _signalBefore;
       isDarwin
-          ? _signal(signal, _default)
-          : systemCall(_Call.setAction, signal, list + _usualAction, 0, 8);
+          ? _signal(signal, loadInt64(before))
+          : systemCall(_Call.setAction, signal, before, 0, 8);
     }
     compareExchange(entry + _signalWaiter, waiter, 0);
     // A handler that counts from here on finds nobody waiting.
