@@ -155,6 +155,28 @@ _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
 
+/// [type], where a parameter stands for the type that [object] holds in the
+/// field of that number. The compiler gives a type that names any a negative
+/// [_RuntimeType._first].
+///
+/// This reads the fields as elements, since only a run tells their numbers. The
+/// optimizer takes no element for a field, so it holds only for these: the
+/// fields for types get their words where the object is made and never others.
+_RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
+  if (type._first >= 0) return type;
+  final form = type._form;
+  if (form._sort == .parameter) {
+    // Elements start two words later than fields.
+    final own = object[form._hash - 2];
+    return type._isNullable ? _nullableType(own) : own;
+  }
+  final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
+  for (var i = 0; i < own._length; i++) {
+    slots[i] = _typeWithin(own[i], object);
+  }
+  return _madeType(form, _Types(slots, own._length), type._isNullable);
+}
+
 bool _acceptsNull(_RuntimeType type) =>
     type._isNullable ||
     switch (type._form._sort) {

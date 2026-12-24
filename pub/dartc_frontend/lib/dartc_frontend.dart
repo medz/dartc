@@ -239,7 +239,7 @@ final class LibraryMir(
   final _signatures = <CallSignature, CallSignature>{};
 
   /// The body that has each table.
-  final _tables = <FunctionTable, Declaration>{};
+  final _tables = <TableOp<Object>, Declaration>{};
   final _tableBodies = <Declaration, MirFunction>{};
 
   /// What the functions of each table take.

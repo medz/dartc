@@ -76,6 +76,18 @@ final class _Tags(var int _free) {
     return result;
   }
 
+  /// How many tags there are so far from [first] to [last].
+  int count(int first, int last) {
+    final from = first >> _row, to = last >> _row;
+    if (from == to) return last - first + 1;
+    int before(int tag) => tag - (tag >> _row << _row);
+    var between = from == 0 ? _free : _counts[from]!;
+    _counts.forEach((row, count) {
+      if (row > from && row < to) between += count;
+    });
+    return between - before(first) + before(last) + 1;
+  }
+
   /// Gives all tags their numbers, now that no more come.
   void settle() {
     var first = _free;
@@ -128,9 +140,14 @@ extension on LibraryMir {
               storage: op.storage,
               traced: op.traced,
             ),
-          FunctionTable(:final places, :final targets) => FunctionTable([
-            for (final tag in places) _tags[tag],
-          ], targets),
+          FunctionTable(:final places, :final targets) => FunctionTable(
+            places.map((tag) => _tags[tag]),
+            targets,
+          ),
+          ConstantTable(:final places, :final targets) => ConstantTable(
+            places.map((tag) => _tags[tag]),
+            targets,
+          ),
           _ => op,
         },
       ),
