@@ -17,7 +17,7 @@ abstract interface class List<E> implements Iterable<E> {
   factory List.from(Iterable<Object?> elements, {bool growable = true}) =>
       elements is Iterable<E>
       ? List<E>.of(elements, growable: growable)
-      : List<E>.of(CastIterable<Object?, E>(elements), growable: growable);
+      : List<E>.of(CastIterable<E>(elements), growable: growable);
 
   factory List.of(Iterable<E> elements, {bool growable = true}) {
     if (elements is _List<E>) {
@@ -49,7 +49,8 @@ abstract interface class List<E> implements Iterable<E> {
     return _UnmodifiableList<E>(list._slots, list._length);
   }
 
-  static List<T> castFrom<S, T>(List<S> source) => CastList<S, T>(source);
+  static List<T> castFrom<S, T>(List<S> source) =>
+      CastList<T>(source, (value) => value as S);
 
   static void copyRange<T>(
     List<T> target,

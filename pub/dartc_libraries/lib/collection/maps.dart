@@ -53,12 +53,18 @@ abstract mixin class const MapBase<K, V>() implements Map<K, V> {
   }
 
   @override
-  V putIfAbsent(K key, V Function() ifAbsent) =>
-      containsKey(key) ? this[key] as V : this[key] = ifAbsent();
+  V putIfAbsent(K key, V Function() ifAbsent) {
+    final value = this[key];
+    if (value != null || containsKey(key)) return value as V;
+    return this[key] = ifAbsent();
+  }
 
   @override
   V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
-    if (containsKey(key)) return this[key] = update(this[key] as V);
+    final value = this[key];
+    if (value != null || containsKey(key)) {
+      return this[key] = update(value as V);
+    }
     if (ifAbsent == null) throw absentKey(key);
     return this[key] = ifAbsent();
   }
@@ -90,7 +96,7 @@ abstract mixin class const MapBase<K, V>() implements Map<K, V> {
   }
 
   @override
-  Map<RK, RV> cast<RK, RV>() => CastMap<K, V, RK, RV>(this);
+  Map<RK, RV> cast<RK, RV>() => Map.castFrom<K, V, RK, RV>(this);
   @override
   String toString() => mapToString(this);
 }

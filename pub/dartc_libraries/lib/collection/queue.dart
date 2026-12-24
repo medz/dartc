@@ -4,7 +4,8 @@ abstract interface class Queue<E> implements Iterable<E> {
   factory() = ListQueue<E>;
   factory from(Iterable elements) = ListQueue<E>.from;
   factory of(Iterable<E> elements) = ListQueue<E>.of;
-  static Queue<T> castFrom<S, T>(Queue<S> source) => _CastQueue<S, T>(source);
+  static Queue<T> castFrom<S, T>(Queue<S> source) =>
+      _CastQueue<T>(source, (value) => value as S);
   @override
   Queue<R> cast<R>();
   E removeFirst();
@@ -19,11 +20,12 @@ abstract interface class Queue<E> implements Iterable<E> {
   void clear();
 }
 
-final class _CastQueue<S, T>(final Queue<S> _source)
-    extends Iterable<T>
-    implements Queue<T> {
+final class _CastQueue<T>(
+  final Queue<Object?> _source,
+  final Object? Function(Object? value) _checked,
+) extends Iterable<T> implements Queue<T> {
   @override
-  Iterator<T> get iterator => CastIterator(_source.iterator);
+  Iterator<T> get iterator => CastIterator<T>(_source.iterator);
   @override
   int get length => _source.length;
   @override
@@ -33,13 +35,13 @@ final class _CastQueue<S, T>(final Queue<S> _source)
   @override
   T get last => _source.last as T;
   @override
-  void add(T value) => _source.add(value as S);
+  void add(T value) => _source.add(_checked(value));
   @override
-  void addFirst(T value) => _source.addFirst(value as S);
+  void addFirst(T value) => _source.addFirst(_checked(value));
   @override
-  void addLast(T value) => _source.addLast(value as S);
+  void addLast(T value) => _source.addLast(_checked(value));
   @override
-  void addAll(Iterable<T> iterable) => _source.addAll(CastIterable(iterable));
+  void addAll(Iterable<T> iterable) => iterable.forEach(add);
   @override
   T removeFirst() => _source.removeFirst() as T;
   @override
@@ -55,7 +57,7 @@ final class _CastQueue<S, T>(final Queue<S> _source)
   @override
   void clear() => _source.clear();
   @override
-  Queue<R> cast<R>() => _CastQueue(_source);
+  Queue<R> cast<R>() => _CastQueue<R>(_source, _checked);
 }
 
 /// A ring of slots whose number is a power of two.

@@ -7,7 +7,7 @@ abstract interface class Set<E> implements Iterable<E> {
   factory Set.of(Iterable<E> elements) = LinkedHashSet<E>.of;
   factory Set.unmodifiable(Iterable<E> elements) => ConstantSet<E>.of(elements);
   static Set<T> castFrom<S, T>(Set<S> source, {Set<R> Function<R>()? newSet}) =>
-      CastSet<S, T>(source, newSet);
+      CastSet<T>(source, (value) => value as S, newSet);
   Set<R> cast<R>();
   Iterator<E> get iterator;
   bool contains(Object? value);

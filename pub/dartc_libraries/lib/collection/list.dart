@@ -154,7 +154,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
   }
 
   @override
-  List<R> cast<R>() => CastList<E, R>(this);
+  List<R> cast<R>() => List.castFrom<E, R>(this);
   @override
   Map<int, E> asMap() => ListAsMap<E>(this);
   @override

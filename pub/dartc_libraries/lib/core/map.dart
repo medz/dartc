@@ -16,7 +16,7 @@ abstract interface class Map<K, V> {
   factory Map.fromIterables(Iterable<K> keys, Iterable<V> values) =
       LinkedHashMap<K, V>.fromIterables;
   static Map<K2, V2> castFrom<K, V, K2, V2>(Map<K, V> source) =>
-      CastMap<K, V, K2, V2>(source);
+      CastMap<K2, V2>(source, (key, value) => source[key as K] = value as V);
   factory Map.fromEntries(Iterable<MapEntry<K, V>> entries) =
       LinkedHashMap<K, V>.fromEntries;
   Map<RK, RV> cast<RK, RV>();

@@ -206,6 +206,42 @@ void _casts() {
   assert(ints[2] == 3 && _throws<TypeError>(() => ints[3]));
   final wide = <int>[1].cast<Object>();
   assert(_throws<TypeError>(() => wide.add('a')) && wide.length == 1);
+  wide.addAll([2, 3, 4]);
+  for (final change in [
+    () => wide[0] = 'a',
+    () => wide.insert(0, 'a'),
+    () => wide.insertAll(1, [5, 'a']),
+    () => wide.replaceRange(0, 2, [5, 'a']),
+    () => wide.setAll(0, ['a']),
+    () => wide.cast<String>().add('a'),
+  ]) {
+    assert(_throws<TypeError>(change) && _isList(wide, [1, 2, 3, 4]));
+  }
+  wide
+    ..insertAll(1, [5, 6])
+    ..setRange(0, 2, wide, 1)
+    ..replaceRange(4, 6, [7])
+    ..sort((a, b) => (b as int) - (a as int));
+  assert(_isList(wide, [7, 6, 6, 5, 2]));
+  final pairs = [(1, 2)].cast<Object>()..add((3, 4));
+  assert(pairs.last == (3, 4) && _throws<TypeError>(() => pairs.add((1, 'a'))));
+  // The list takes any value, but its elements are integers.
+  final open = _Open().cast<Object>();
+  assert(_throws<TypeError>(() => open.add('a')) && open.isEmpty);
+}
+
+class _Open() extends ListBase<int> {
+  final List<Object?> _all = [];
+  @override
+  int get length => _all.length;
+  @override
+  set length(int value) => _all.length = value;
+  @override
+  int operator [](int index) => _all[index] as int;
+  @override
+  void operator []=(int index, Object? value) => _all[index] = value;
+  @override
+  void add(Object? element) => _all.add(element);
 }
 
 void _text() {

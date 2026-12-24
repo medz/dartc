@@ -9,6 +9,9 @@ void main() {
     _ends(create());
     _changes(create());
   }
+  final objects = Queue.of([1]).cast<Object>()..addAll([2, 3]);
+  assert(_throws<TypeError>(() => objects.addFirst('a')));
+  assert(_isList(objects, [1, 2, 3]));
   _entries();
   _links();
 }
