@@ -46,7 +46,7 @@ One new compiler builds everything, with standard libraries written for it. dart
 
 ### Known issues
 
-- A large program does not build faster than with 0.7.0 yet. On a shared Linux x64 machine, four builds of `dart_style` took 40 to 63 s, against 38 to 49 s with 0.7.0. ([#428](https://github.com/medz/dartc/issues/428))
+- A large program does not build in less time than with 0.7.0 yet, though with less work. Building `dart_style` on Linux x64 executes 142 billion instructions, against 179 billion with 0.7.0, and needs 1,178 MiB at its peak, against 1,355 MiB. On a shared machine six builds took 40 to 72 s, against 38 to 49 s with 0.7.0. ([#428](https://github.com/medz/dartc/issues/428))
 - On Android, secure connections need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have.
 - `Isolate.spawnUri` cannot run a script, since a compiled program does not hold it.
 
