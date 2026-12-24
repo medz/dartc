@@ -27,20 +27,35 @@ Future<String> packLibraries(StandardLibraries libraries) async {
 }
 
 /// The digest of all that decides which errors a compiler with the libraries
-/// [files] finds: those, the analyzer, and how it is used here.
+/// [files] finds: those, and the sources of every package that this program
+/// could have. The analyzer uses some of them, and dartc, which compiles
+/// itself, may be what gets one wrong.
 String _checkerOf(Map<String, String> files) {
-  final all = StringBuffer(jsonEncode(files));
-  for (final name in ['_fe_analyzer_shared', 'analyzer', 'dartc_sources']) {
-    final lib = Isolate.resolvePackageUriSync(Uri.parse('package:$name/'));
+  final config = File.fromUri(Isolate.packageConfigSync!);
+  final {'packages': packages as List<Object?>} =
+      jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
+  final names = [
+    for (final {'name': name as String}
+        in packages.cast<Map<String, Object?>>())
+      name,
+  ]..sort();
+  final digests = StringBuffer(jsonEncode(files));
+  for (final name in names) {
+    final lib = Directory.fromUri(
+      Isolate.resolvePackageUriSync(Uri.parse('package:$name/'))!,
+    );
+    if (!lib.existsSync()) continue;
     final sources = {
-      for (final file in Directory.fromUri(lib!).listSync(recursive: true))
-        if (file is File) file.uri.path: file,
+      for (final file in lib.listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          file.uri.path.substring(lib.uri.path.length): file,
     };
     for (final path in sources.keys.toList()..sort()) {
-      all.write(sources[path]!.readAsStringSync());
+      final digest = hexOf(sha256(sources[path]!.readAsBytesSync()));
+      digests.writeln('$name/$path $digest');
     }
   }
-  return hexOf(sha256(utf8.encode('$all')));
+  return hexOf(sha256(utf8.encode('$digests')));
 }
 
 /// The libraries that [packLibraries] made [text] of. What the analyzer links

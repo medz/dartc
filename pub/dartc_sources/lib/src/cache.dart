@@ -38,6 +38,11 @@ final class Cache(final String _directory) {
   /// has a number after its name. The user may keep others beside them.
   static final _own = RegExp(r'^[0-9a-f]{64}-[0-9]+(\.[0-9]+)?$');
 
+  /// Whether this cache has dropped what was not read for long. A compilation
+  /// can write one file for each package, and to list thousands of files for
+  /// each of those takes longer than to compile.
+  var _dropped = false;
+
   static bool _names(String name, int length) => name.endsWith('-$length');
 
   String _path(String name) => '$_directory${Platform.pathSeparator}$name';
@@ -62,8 +67,8 @@ final class Cache(final String _directory) {
     return bytes;
   }
 
-  /// Keeps [bytes], which are called [name], and drops what was not read for
-  /// long. A reader finds all of them or none.
+  /// Keeps [bytes], which are called [name]. A reader finds all of them or
+  /// none. The first time, it also drops what was not read for long.
   ///
   /// Only their number is checked: a digest would take most of the time that
   /// writing does, and [read] refuses other bytes.
@@ -80,6 +85,8 @@ final class Cache(final String _directory) {
       staged.deleteSync();
       return;
     }
+    if (_dropped) return;
+    _dropped = true;
     final oldest = DateTime.now().subtract(_kept);
     for (final entry in directory.listSync(followLinks: false)) {
       if (entry is File &&

@@ -215,9 +215,10 @@ An error in a function that nothing calls must still refuse the program. So
 [`Sources.load`](pub/dartc_sources/lib/src/session.dart) looks for the errors
 in all of a package first, and records in the cache that there were none.
 
-- The record names the compiler and each library that the program reaches in
-  the package, with a digest of its text and of all that it imports. Any change
-  below it makes another name, and the package is checked again.
+- The record names the compiler, by a digest of the sources of every package it
+  is built from, and each library that the program reaches in the package, with
+  a digest of its text and of all that it imports. Any change below it makes
+  another name, and the package is checked again.
 - The package that the program belongs to is always checked, and so is every
   package if there is no cache.
 - What the compiler builds must not depend on when a library is read. The
