@@ -136,9 +136,9 @@ final class CallInputs(
     return incoming;
   }
 
-  /// The largest of the nonnegative lengths reaching this value, and
-  /// whether all agree. Visit each source list at most once.
-  ({int maximum, bool fixed})? _length(int value) {
+  /// What is known of the lengths that reach this value. Visit each source list
+  /// at most once.
+  _Lengths? _length(int value) {
     final sources = _incoming;
     final pending = [value], seen = <int>{};
     int? maximum;
@@ -155,13 +155,16 @@ final class CallInputs(
         return null;
       }
     }
-    return maximum == null ? null : (maximum: maximum, fixed: fixed);
+    return maximum == null ? null : _Lengths(maximum, fixed: fixed);
   }
 }
 
+/// The largest of some nonnegative lengths, and whether all agree.
+final class _Lengths(final int maximum, {required final bool fixed});
+
 final class LoweringPlan._(
   final Map<Declaration, int>? _destinations,
-  final Map<(Declaration, ValueId), ({int maximum, bool fixed})> _lengths,
+  final Map<(Declaration, ValueId), _Lengths> _lengths,
 ) {
   /// All storage for this closed command dies with its owning calls.
   bool get frameOnly => _destinations != null;

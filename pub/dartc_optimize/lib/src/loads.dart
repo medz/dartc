@@ -4,37 +4,39 @@ part of '../dartc_optimize.dart';
 /// can leave a read of one class in a path of another, whose field in the same
 /// slot is not a reference. Only a reference read is a root. In a span the
 /// owner is the address and an element has a width.
-typedef _Place = ({
-  ValueId owner,
-  int? field,
-  ValueId? index,
-  bool reference,
-  ({int bytes, int scale, bool signed})? span,
-});
+final class const _Place(
+  final ValueId owner, {
+  final int? field,
+  final ValueId? index,
+  final bool reference = false,
+  final ({int bytes, int scale, bool signed})? span,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      other is _Place &&
+      owner == other.owner &&
+      field == other.field &&
+      index == other.index &&
+      reference == other.reference &&
+      span == other.span;
+
+  @override
+  int get hashCode => Object.hash(owner, field, index);
+}
 
 _Place? _readPlace(MirOp op) => switch (op) {
   ReadField(weak: true) => null,
-  ReadField(:final receiver, :final field, :final reference) => (
-    owner: receiver,
+  ReadField(:final receiver, :final field, :final reference) => _Place(
+    receiver,
     field: field,
-    index: null,
     reference: reference,
-    span: null,
   ),
-  ReadElement(:final array, :final index, :final reference) => (
-    owner: array,
-    field: null,
+  ReadElement(:final array, :final index, :final reference) => _Place(
+    array,
     index: index,
     reference: reference,
-    span: null,
   ),
-  ClassTag(:final receiver) => (
-    owner: receiver,
-    field: null,
-    index: null,
-    reference: false,
-    span: null,
-  ),
+  ClassTag(:final receiver) => _Place(receiver),
   ReadSpan(
     :final address,
     :final index,
@@ -42,11 +44,9 @@ _Place? _readPlace(MirOp op) => switch (op) {
     :final scale,
     :final signed,
   ) =>
-    (
-      owner: address,
-      field: null,
+    _Place(
+      address,
       index: index,
-      reference: false,
       span: (bytes: bytes, scale: scale, signed: signed),
     ),
   _ => null,
@@ -251,8 +251,8 @@ final class _KnownReads(final MirFunction _source) {
 
   ValueId _use(ValueId v) => aliases[v] ?? v;
 
-  _Place _named(_Place p) => (
-    owner: _use(p.owner),
+  _Place _named(_Place p) => _Place(
+    _use(p.owner),
     field: p.field,
     index: switch (p.index) {
       final index? => _use(index),
@@ -408,32 +408,14 @@ final class _KnownReads(final MirFunction _source) {
         :final value,
         :final reference,
       ) =>
-        (
-          (
-            owner: receiver,
-            field: field,
-            index: null,
-            reference: reference,
-            span: null,
-          ),
-          value,
-        ),
+        (_Place(receiver, field: field, reference: reference), value),
       WriteElement(
         :final array,
         :final index,
         :final value,
         :final reference,
       ) =>
-        (
-          (
-            owner: array,
-            field: null,
-            index: index,
-            reference: reference,
-            span: null,
-          ),
-          value,
-        ),
+        (_Place(array, index: index, reference: reference), value),
       _ => (null, null),
     };
     if (place != null) known.set(_named(place), _use(value!), _time++);
