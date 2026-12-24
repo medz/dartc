@@ -18,7 +18,7 @@ buffer that doubles.
 
 ## Native measurements
 
-At [262dea245](https://github.com/medz/dartc/commit/262dea245) on an Apple M3 Max,
+At [8e4a5d6ec](https://github.com/medz/dartc/commit/8e4a5d6ec) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -26,12 +26,12 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `ascii 200000` | 123 M | 195 M | 0.63 | 36.0 ms | 42.6 ms | 0.85 |
-| `plain 200000` | 121 M | 186 M | 0.65 | 35.3 ms | 42.6 ms | 0.83 |
-| `mixed 50000` | 742 M | 2293 M | 0.32 | 204 ms | 690 ms | 0.30 |
-| `malformed 50000` | 401 M | 1397 M | 0.29 | 111 ms | 814 ms | 0.14 |
-| `chunked 20000` | 1034 M | 785 M | 1.32 | 284 ms | 233 ms | 1.22 |
-| `encode 50000` | 752 M | 1044 M | 0.72 | 205 ms | 382 ms | 0.54 |
+| `ascii 200000` | 125 M | 188 M | 0.66 | 36.1 ms | 42.7 ms | 0.85 |
+| `plain 200000` | 122 M | 193 M | 0.63 | 35.6 ms | 42.5 ms | 0.84 |
+| `mixed 50000` | 730 M | 2286 M | 0.32 | 204 ms | 687 ms | 0.30 |
+| `malformed 50000` | 400 M | 1381 M | 0.29 | 112 ms | 807 ms | 0.14 |
+| `chunked 20000` | 1019 M | 786 M | 1.30 | 286 ms | 236 ms | 1.21 |
+| `encode 50000` | 756 M | 1053 M | 0.72 | 207 ms | 371 ms | 0.56 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,14 +39,14 @@ useful times, so none are here. The peak of memory on macOS is 2.0 / 1.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 30,048 / 3,496 | 31,392 / 5,276 | 33,312 / 5,166 |
-| File | 66,051 / 34,352 | 46,224 / 71,704 | 47,344 / 20,896 |
+| Code | 28,588 / 3,496 | 29,936 / 5,276 | 31,728 / 5,166 |
+| File | 66,054 / 34,352 | 44,432 / 71,704 | 45,504 / 20,896 |
 
 Whole texts are ahead of the C. dartc counts the units by words and looks at each
 character only when it writes it, which the C does twice.
 
 A chunked conversion to a `StringBuffer` decodes each piece in the block of the
-buffer. For a piece of seven bytes, 79 cycles against 60 remain. The C puts the
+buffer. For a piece of seven bytes, 78 cycles against 60 remain. The C puts the
 state, the character and the buffer in one function. In dartc the piece goes
 through `add`, `write` and the decoder, and a split character is a piece of its
 own. Any other sink gets a String for each piece.
