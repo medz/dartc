@@ -583,6 +583,8 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+The tag is the index, so [tables](pub/dartc_object/lib/src/pack.dart) that have
+the same functions wherever both have one can be one.
 Other tables lie in the places that one leaves free. So that these are few,
 [each family of classes](pub/dartc_frontend/lib/src/tags.dart) has tags in a row:
 those that hold the same elements and functions of one type. How many a family

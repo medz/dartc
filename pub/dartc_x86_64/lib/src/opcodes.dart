@@ -1,6 +1,8 @@
 part of '../dartc_x86_64.dart';
 
 enum X64Condition(final int bits) {
+  overflow(0),
+  noOverflow(1),
   below(2),
   aboveOrEqual(3),
   equal(4),
@@ -46,7 +48,7 @@ enum Sse(final int opcode, [final int? predicate]) {
   mulsd(0xf20f59),
   subsd(0xf20f5c),
   divsd(0xf20f5e),
-  movapd(0x660f28),
+  movaps(0x0f28),
   ucomisd(0x660f2e),
   cvtss2sd(0xf30f5a),
   cvtsd2ss(0xf20f5a),
@@ -97,4 +99,13 @@ enum Sse(final int opcode, [final int? predicate]) {
   pcmpgtb(0x660f64),
   pcmpgtw(0x660f65),
   pcmpgtd(0x660f66),
+}
+
+extension on FloatArithmetic {
+  Sse get opcode => switch (this) {
+    .add => .addsd,
+    .subtract => .subsd,
+    .multiply => .mulsd,
+    .divide => .divsd,
+  };
 }

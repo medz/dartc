@@ -57,7 +57,23 @@ extension on FunctionEmitter {
       ..add(word(load: false));
   }
 
-  int _combine(List<(ValueId, WordOp)> defs, int i) {
+  /// Makes 2n+1 in two sums where the first tells the branch at [end] whether
+  /// it fits. The other leaves the flags as they are.
+  bool _tagInteger(List<(ValueId, WordOp)> defs, int i, Transfer end) {
+    final made = _allocation.taggedInteger(defs, i, end);
+    if (made == null) return false;
+    final d = _target(made.tagged), n = _read(made.word, _left);
+    _words
+      ..add(settingAddFlags(addRegisters(d, n, n)))
+      ..add(addImmediate(d, d, 1));
+    _write(made.tagged, d);
+    final test = _allocation.comparisons[(end as Branch).condition]!;
+    _flags = {(_kindOf(test), test.left, test.right): .vc};
+    return true;
+  }
+
+  int _combine(List<(ValueId, WordOp)> defs, int i, Transfer end) {
+    if (_tagInteger(defs, i, end)) return defs.length - i;
     if (_allocation.indexedUpdate(defs, i) case final update?) {
       _update(update);
       return 4;

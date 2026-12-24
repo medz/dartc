@@ -89,7 +89,13 @@ extension on _Emitter {
     return true;
   }
 
-  void _shiftLeft(int d, ValueId left, ValueId right, {required bool narrow}) {
+  void _shiftLeft(
+    int d,
+    ValueId id,
+    ValueId left,
+    ValueId right, {
+    required bool narrow,
+  }) {
     final bits = alloc.constants[left];
     if (alloc.constants[right] case final count?) {
       final n = count & 63;
@@ -112,13 +118,22 @@ extension on _Emitter {
       _copy(d, target);
       return;
     }
-    _shiftByRegister(.shl, d, left, right);
+    _shiftByRegister(.shl, d, id, left, right);
   }
 
-  void _shiftByRegister(Shift op, int d, ValueId left, ValueId right) {
+  void _shiftByRegister(
+    Shift op,
+    int d,
+    ValueId id,
+    ValueId left,
+    ValueId right,
+  ) {
     const cx = X64Assembler.rcx;
     final count = alloc.locations[right];
-    final save = d != cx && count != const Location.inRegister(cx);
+    final save =
+        d != cx &&
+        count != const Location.inRegister(cx) &&
+        !alloc.isFreeAt(cx, id);
     // A dying count can share the result. Read it before writing the
     // destination, unless moving it to RCX would overwrite the input.
     final aliases = count == Location.inRegister(d);
@@ -158,13 +173,12 @@ extension on _Emitter {
 
   void _floating(int d, BinaryF64 op) {
     var BinaryF64(:operation, :left, :right) = op;
-    final (code, swaps) = switch (operation) {
-      .add => (Sse.addsd, true),
-      .subtract => (Sse.subsd, false),
-      .multiply => (Sse.mulsd, true),
-      .divide => (Sse.divsd, false),
-    };
-    if (swaps && _doubleAt(left) != null) (left, right) = (right, left);
+    final code = operation.opcode;
+    if ((operation == .add || operation == .multiply) &&
+        (_doubleAt(left) != null ||
+            alloc.locations[right] == Location.inRegister(d))) {
+      (left, right) = (right, left);
+    }
     if (_doubleAt(right) case final at?) {
       _into(d, left);
       return a.sseAt(code, d - _xmm, at);
