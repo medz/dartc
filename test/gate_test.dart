@@ -91,4 +91,22 @@ void main() {
     );
     expect(failures.single, contains('more than the release, at $frames'));
   });
+
+  test('the empty places of the compiler may grow by 64 KiB', () {
+    Map<String, Object?> compiler(int empty) => {
+      'bytes': {'dartc': 12000000},
+      'empty table places': {'dartc': empty},
+      'accepted': <String, Object?>{},
+    };
+    final before = compiler(400000);
+    expect(gate.judge(before, compiler(465536), null).failures, isEmpty);
+    final (:failures, :moves) = gate.judge(before, compiler(465537), null);
+    expect(
+      failures.single,
+      startsWith('- empty table places of dartc: 465537, 65537 more '),
+    );
+    expect(moves, {
+      'empty table places': {'dartc': 65537},
+    });
+  });
 }

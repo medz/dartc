@@ -3,6 +3,10 @@ import 'dart:io';
 import 'dart:isolate';
 
 import '../bench/programs.dart';
+import 'gate_rules.dart';
+import 'patches.dart';
+
+export 'gate_rules.dart' show judge;
 
 const _usage = '''
 Usage: dart tool/gate.dart [--compiler=<checkout>] [--out=<file>]
@@ -15,11 +19,6 @@ earlier commit, it fails if this one is larger or slower than
 bench/README.md allows. With --release, the file of the latest release, it also
 fails if the rises since that release add up to more. Needs Linux, valgrind,
 gdb, GNU time, nm and objdump.''';
-
-/// How much the instructions and the allocation of a build may rise in one
-/// change, and how much any count may over the changes since a release. In one
-/// change the count of a program may not rise.
-const _tolerance = 0.005;
 
 /// The functions of the runtime that collect and refill the heap. When they run
 /// follows from the sizes of what was allocated before, so a small change of a
@@ -40,10 +39,6 @@ const _ofHeap = {
 /// moves with where the code around a call lies, whatever that code does. The
 /// count of a program leaves it out, and holds it apart.
 const _ofFrames = {'lookupFrame'};
-
-/// How much finding frames may add to a program, of all its instructions
-/// before.
-const _frameTolerance = 0.03;
 
 /// Where valgrind puts a program that it does not know as a file, which is one
 /// without data. The addresses that it tells then start there.
@@ -90,8 +85,6 @@ print('allocated', total)
 /// another: the reason in `why`, and by how much each value may grow.
 const _accepted = 'bench/gate/accepted';
 
-typedef _Values = Map<String, int>;
-
 Future<void> main(List<String> arguments) async {
   String? option(String name) => arguments
       .where((a) => a.startsWith('--$name='))
@@ -104,6 +97,10 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final checkout = Directory(option('compiler') ?? '.').absolute;
+  if (stalePatches(checkout) case final stale?) {
+    stderr.writeln(stale);
+    exit(1);
+  }
   final out = option('out');
   final base = option('base');
   final result = <String, Object?>{
@@ -117,7 +114,7 @@ Future<void> main(List<String> arguments) async {
       ? null
       : jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
   final before = read(base), release = read(option('release'));
-  _report(_table(before, result));
+  _report(tableOf(before, result));
   if (before == null) return;
   final (:failures, :moves) = judge(before, result, release);
   if (failures.isEmpty) return;
@@ -162,7 +159,7 @@ void _report(String text) {
   }
 }
 
-Map<String, _Values> _measure(Directory checkout) {
+Map<String, Values> _measure(Directory checkout) {
   Directory(_directory).createSync(recursive: true);
   final bytes = <String, int>{}, instructions = <String, int>{};
   final allocated = <String, int>{}, collecting = <String, int>{};
@@ -183,10 +180,17 @@ Map<String, _Values> _measure(Directory checkout) {
     '--checkout=.',
     File(dartc).absolute.path,
   ], directory: checkout.path);
-  bytes['dartc'] = File(dartc).lengthSync();
+  final entry = RegExp(
+    r'^Compiler entry (.+)$',
+    multiLine: true,
+  ).firstMatch(built)![1]!;
+  final size = File(dartc).lengthSync();
+  // A release from before the map has no size to hold this one to.
+  final empty = _emptyPlaces(checkout, entry, size);
+  if (empty != null) bytes['dartc'] = size - empty;
 
   const named = '$_directory/dartc-symbols';
-  _buildNamed(checkout, built, dartc, named);
+  _buildNamed(checkout, entry, dartc, named);
   final heap = _functions(named, _ofHeap);
 
   _measurePrograms(dartc, bytes, instructions, frames);
@@ -224,6 +228,8 @@ Map<String, _Values> _measure(Directory checkout) {
   bytes['dart_style'] = File(large).lengthSync();
   return {
     'bytes': bytes,
+    'file bytes': {'dartc': size},
+    emptyPlaces: {'dartc': ?empty},
     'instructions': instructions,
     'frame lookups': frames,
     'allocated': allocated,
@@ -233,14 +239,39 @@ Map<String, _Values> _measure(Directory checkout) {
   };
 }
 
+/// The empty places between the tables of the compiler, of [size] bytes, that
+/// [checkout] builds from [entry], or null when it has no tool to map it.
+int? _emptyPlaces(Directory checkout, String entry, int size) {
+  if (!File('${checkout.path}/tool/map.dart').existsSync()) return null;
+  final mapped = File('$_directory/dartc-mapped').absolute;
+  final totals =
+      _run([
+            Platform.resolvedExecutable,
+            '--enable-asserts',
+            'tool/map.dart',
+            entry,
+            '-o',
+            mapped.path,
+          ], directory: checkout.path).stdout
+          as String;
+  if (mapped.lengthSync() != size) {
+    stderr.writeln(
+      'The mapped compiler has ${mapped.lengthSync()} bytes, not $size.',
+    );
+    exit(1);
+  }
+  final line = RegExp('^(\\d+)\t$emptyPlaces\$', multiLine: true);
+  return int.parse(line.firstMatch(totals)?[1] ?? '0');
+}
+
 /// Builds the programs with [dartc] and runs them. Puts the size of each into
 /// [bytes], what it executes to find frames into [frames] and all else that it
 /// executes into [instructions].
 void _measurePrograms(
   String dartc,
-  _Values bytes,
-  _Values instructions,
-  _Values frames,
+  Values bytes,
+  Values instructions,
+  Values frames,
 ) {
   final programs = [
     for (final name in ['hello', 'medium'])
@@ -266,19 +297,15 @@ void _measurePrograms(
   }
 }
 
-/// Builds to [named] the compiler at [compiler] again, with the names of its
-/// functions, which tell where a build spends its instructions. Its build
-/// [said] which entry it compiled.
+/// Builds to [named] the compiler at [compiler] again from its [entry], with
+/// the names of its functions, which tell where a build spends its
+/// instructions.
 void _buildNamed(
   Directory checkout,
-  String said,
+  String entry,
   String compiler,
   String named,
 ) {
-  final entry = RegExp(
-    r'^Compiler entry (.+)$',
-    multiLine: true,
-  ).firstMatch(said)![1]!;
   _run([
     File(compiler).absolute.path,
     entry,
@@ -434,161 +461,4 @@ List<(int, int)> _functions(String executable, Set<String> names) {
     int.parse(kibibytes),
     result.stdout as String,
   );
-}
-
-_Values _values(Object? results, String kind) => {
-  if (results case final Map<String, Object?> results)
-    if (results[kind] case final Map<String, Object?> values)
-      for (final MapEntry(:key, :value) in values.entries) key: value as int,
-};
-
-String _table(Map<String, Object?>? before, Map<String, Object?> after) {
-  final rows = [
-    '| Measure | Of | Before | After | Change |',
-    '| --- | --- | ---: | ---: | ---: |',
-  ];
-  for (final kind in [
-    'bytes',
-    'instructions',
-    'frame lookups',
-    'allocated',
-    'collector instructions',
-    'milliseconds',
-    'peak KiB',
-  ]) {
-    final old = _values(before, kind);
-    for (final MapEntry(:key, :value) in _values(after, kind).entries) {
-      final was = old[key];
-      final change = was == null
-          ? ''
-          : '${value > was ? '+' : ''}'
-                '${((value - was) * 100 / was).toStringAsFixed(3)}%';
-      rows.add('| $kind | $key | ${was ?? ''} | $value | $change |');
-    }
-  }
-  return rows.join('\n');
-}
-
-/// What the files of [after] that [since] does not have, or has otherwise,
-/// allow [name] of [kind] to grow.
-int _allowed(
-  Map<String, Object?> since,
-  Map<String, Object?> after,
-  String kind,
-  String name,
-) {
-  final former = since['accepted'] as Map<String, Object?>? ?? const {};
-  var sum = 0;
-  for (final MapEntry(:key, :value)
-      in (after['accepted'] as Map<String, Object?>).entries) {
-    if (jsonEncode(value) != jsonEncode(former[key])) {
-      sum += _values(value, kind)[name] ?? 0;
-    }
-  }
-  return sum;
-}
-
-/// By how much [name] of [kind] may rise over [than] without a reason: over the
-/// commit before, or in all [since] a release.
-int _free(
-  Map<String, Object?> than,
-  String kind,
-  String name, {
-  bool since = false,
-}) {
-  final was = _values(than, kind)[name]!;
-  return switch (kind) {
-    'bytes' => 0,
-    'frame lookups' =>
-      ((was + (_values(than, 'instructions')[name] ?? 0)) * _frameTolerance)
-          .floor(),
-    _ when since || name.startsWith('build ') => (was * _tolerance).floor(),
-    _ => 0,
-  };
-}
-
-/// What the other part of the count of the program [name] did, next to [kind].
-String _otherPart(
-  Map<String, Object?> than,
-  Map<String, Object?> after,
-  String kind,
-  String name,
-) {
-  final other = switch (kind) {
-    'instructions' => 'frame lookups',
-    'frame lookups' => 'instructions',
-    _ => null,
-  };
-  final now = _values(after, other ?? '')[name];
-  final was = _values(than, other ?? '')[name];
-  if (now == null || was == null) return '';
-  return ' Its $other, counted apart: $now, '
-      '${now < was ? '${was - now} less' : '${now - was} more'}.';
-}
-
-/// Why [after] may not follow [before], and what a file of [_accepted] would
-/// have to say. Only a file that the commit adds or changes allows anything to
-/// it. Since [release], every file added or changed counts.
-({List<String> failures, Map<String, Map<String, int>> moves}) judge(
-  Map<String, Object?> before,
-  Map<String, Object?> after,
-  Map<String, Object?>? release,
-) {
-  final failures = <String>[];
-  final moves = <String, Map<String, int>>{};
-  for (final kind in ['bytes', 'instructions', 'frame lookups', 'allocated']) {
-    final now = _values(after, kind), old = _values(before, kind);
-    final released = _values(release, kind);
-    for (final name in old.keys.where((name) => !now.containsKey(name))) {
-      failures.add('- $kind of $name: no longer measured.');
-    }
-    for (final MapEntry(key: name, value: value) in now.entries) {
-      final was = old[name];
-      if (was == null) continue;
-      final own = _allowed(before, after, kind, name);
-      // The count of a build moves by up to the tolerance with its input
-      // alone, so a second input has to see the rise in that of medium too.
-      bool confirmed(_Values than) {
-        if (kind != 'instructions') return true;
-        if (name == 'build second') return false;
-        final first = than['build second'];
-        return name != 'build medium' ||
-            first == null ||
-            now['build second']! > first * (1 + _tolerance);
-      }
-
-      var needed = 0;
-      void refuse(Map<String, Object?> from, int allowed, String what) {
-        final than = _values(from, kind)[name]!;
-        failures.add(
-          '- $kind of $name: $value, ${value - than} more than $what $than'
-          '${allowed > 0 ? ', of which $allowed is accepted' : ''}.'
-          '${_otherPart(from, after, kind, name)}',
-        );
-      }
-
-      final rise = _free(before, kind, name);
-      // The count of a build that was accepted is as free to move as any.
-      if (value > was + rise &&
-          !(own > 0 && value <= was + own + rise) &&
-          confirmed(old)) {
-        refuse(before, own, 'the commit it joins, at');
-        needed = value - was;
-      }
-      // Rises that each pass add up. A value that this commit did not raise is
-      // not its to answer for.
-      final since = released[name];
-      if (since != null && value > was) {
-        final all = _allowed(release!, after, kind, name);
-        final margin = _free(release, kind, name, since: true);
-        if (value > since + all + margin && confirmed(released)) {
-          refuse(release, all, 'the release, at');
-          final short = value - since - (all - own);
-          if (short > needed) needed = short;
-        }
-      }
-      if (needed > 0) (moves[kind] ??= {})[name] = needed;
-    }
-  }
-  return (failures: failures, moves: moves);
 }
