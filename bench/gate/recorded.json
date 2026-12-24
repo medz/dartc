@@ -1,6 +1,7 @@
 {
   "bytes": {
-    "medium": 92712
+    "medium": 92712,
+    "dartc": 16046640
   },
   "instructions": {
     "run hello": 103,
