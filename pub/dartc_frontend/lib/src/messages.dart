@@ -132,7 +132,7 @@ extension on _Builder {
   /// and 0 for the others.
   _Typed _shapeOf(ValueId tag) {
     final byShape = <int, List<int>>{};
-    for (final (:tag, :shape) in sources._messageShapes) {
+    for (final (tag, shape) in sources._messageShapes) {
       (byShape[shape] ??= []).add(tag);
     }
     for (final MapEntry(key: shape, value: tags) in byShape.entries) {
@@ -164,18 +164,18 @@ extension on _Builder {
 extension on LibraryMir {
   List<DartObject> get _madeConstants => _ask(_constants.made.keys.toList);
 
-  List<({int tag, int shape})> get _messageShapes => _ask(() {
+  List<(int tag, int shape)> get _messageShapes => _ask(() {
     final made = {
       for (final value in _constants.made.keys)
         _constantOwner(value, _constantType(value) as InterfaceType).tag,
     };
     return [
-      for (final tag in _activationTags.values) (tag: tag, shape: -1),
+      for (final tag in _activationTags.values) (tag, -1),
       for (final c in _objects.created)
-        if (_isUnsendable(c.element)) (tag: c.tag, shape: -1),
+        if (_isUnsendable(c.element)) (c.tag, -1),
       for (final MapEntry(key: tag, value: slots) in _borrowed.entries)
-        if (slots != 0 && !made.contains(tag)) (tag: tag, shape: slots << 1),
-      for (final tag in made) (tag: tag, shape: (_borrowed[tag] ?? 0) << 1 | 1),
+        if (slots != 0 && !made.contains(tag)) (tag, slots << 1),
+      for (final tag in made) (tag, (_borrowed[tag] ?? 0) << 1 | 1),
     ];
   });
 

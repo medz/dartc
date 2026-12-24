@@ -385,10 +385,10 @@ extension on _Builder {
     }
     final word = readTag();
     bool free(int tag) => !tags.contains(tag);
-    final yes = _ranges(accepted, free);
+    final yes = sources._tags.ranges(accepted, free);
     // The other tags take at least one range.
     if (yes.length > 1) {
-      final no = _ranges(tags.difference(accepted), free);
+      final no = sources._tags.ranges(tags.difference(accepted), free);
       if (no.length < yes.length) {
         return _boolean(_define(_isZero(_isWithin(word, no))));
       }
@@ -416,7 +416,7 @@ extension on _Builder {
       final self = _Typed.of(_Value.managed, word);
       return [
         // Its null can be its own.
-        _isOneOf(value, type, const []),
+        if (library.typeSystem.isNullable(type)) _define(IsNull(word)),
         for (final t in _waysOf(type)) _hasType(self, t),
       ].reduce((a, b) => _define(IntOr(a, b)));
     }

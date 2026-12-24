@@ -243,9 +243,18 @@ final class _Objects(final LibraryMir sources) {
           .firstOrNull ??
       (throw const _OutsideSlice());
 
+  /// Which classes [type] is to lie next to. All that hold the same elements
+  /// do, whatever class they have, so one range is enough for most type tests.
+  Object _familyOf(InterfaceType type) =>
+      type
+          .asInstanceOf(sources._provider.iterableElement)
+          ?.typeArguments
+          .single ??
+      type.typeArguments.join(', ');
+
   _Class at(InterfaceType type) {
     if (type.isDartCoreObject) {
-      return _root ??= _Class(type, sources._tag(), this);
+      return _root ??= _Class(type, sources._tags.take(), this);
     }
     if (type.typeArguments.isEmpty) {
       return classes[type.element] ?? (throw const _OutsideSlice());
@@ -256,7 +265,7 @@ final class _Objects(final LibraryMir sources) {
         type,
         _ownTypes(type.element.typeParameters, type.typeArguments),
       ),
-      sources._tag(),
+      sources._tags.take(_familyOf(type)),
       this,
     );
   }

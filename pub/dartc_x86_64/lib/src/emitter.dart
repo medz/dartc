@@ -257,7 +257,7 @@ final class _Emitter(
   // On a transfer the preceding condition has already been consumed.
   // Select operands still use MOV to preserve flags for CMOV.
   void _move(Move move) {
-    final (:from, :bits, :to, :wide) = move;
+    final Move(:from, :bits, :to, :wide) = move;
     if (wide) return _moveLanes(from!, to);
     if (!to.isRegister) {
       _store(_register(from!), to);

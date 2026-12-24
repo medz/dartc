@@ -2,7 +2,11 @@ part of 'widen.dart';
 
 /// Which lanes meet a condition, all of whose bits are then set, or if it does
 /// not hold the others. It can be about doubles.
-typedef _Mask = ({ValueId lanes, bool holds, bool floating});
+final class _Mask(
+  final ValueId lanes, {
+  required final bool holds,
+  required final bool floating,
+});
 
 /// Choices between lanes, and what trips add up or pick in them.
 extension on _Widening {
@@ -10,7 +14,7 @@ extension on _Widening {
     final Comparison(:left, :right) = op;
     if (_masks[left] case final mask?) {
       return op is EqualI64 && _isZero(right)
-          ? (lanes: mask.lanes, holds: !mask.holds, floating: mask.floating)
+          ? _Mask(mask.lanes, holds: !mask.holds, floating: mask.floating)
           : null;
     }
     if (!_lanes.containsKey(left) && !_lanes.containsKey(right)) return null;
@@ -33,7 +37,7 @@ extension on _Widening {
           ? _add(_trip, BinaryLanes(.equal, _width, l.id, r.id))
           : _above(r, l, unsigned: op is UnsignedLessI64 || !signed);
     }
-    return (lanes: lanes, holds: true, floating: floating);
+    return _Mask(lanes, holds: true, floating: floating);
   }
 
   bool _isZero(ValueId v) => switch (_loop[v]) {
@@ -49,7 +53,7 @@ extension on _Widening {
     for (final asks in [false, true]) {
       for (final signed in [true, false]) {
         if (!_fits(left, signed, asks) || !_fits(right, signed, asks)) continue;
-        for (final (:range, :fixed, id: _, isAhead: _) in [left, right]) {
+        for (final _Lanes(:range, :fixed) in [left, right]) {
           if (range == null) _within.add((fixed!, signed));
         }
         return signed;
@@ -132,11 +136,13 @@ extension on _Widening {
       _signs[sum] = signed;
     }
     final part = _names.value();
-    (_sums[sum] ??= []).add((
-      first: _number(sum.fold.none).id,
-      part: part,
-      next: _add(_trip, BinaryLanes(sum.fold.lanes, _width, part, added.id)),
-    ));
+    (_sums[sum] ??= []).add(
+      _Part(
+        part,
+        first: _number(sum.fold.none).id,
+        next: _add(_trip, BinaryLanes(sum.fold.lanes, _width, part, added.id)),
+      ),
+    );
     return true;
   }
 
@@ -204,11 +210,13 @@ extension on _Widening {
     final turns = unsigned && !_orders.unsigned;
     final part = _names.value();
     final next = turns ? _turn(read) : read.id;
-    (_sums[sum] ??= []).add((
-      first: turns ? _turn(first) : first.id,
-      part: part,
-      next: _fold(sum, _trip, part, next),
-    ));
+    (_sums[sum] ??= []).add(
+      _Part(
+        part,
+        first: turns ? _turn(first) : first.id,
+        next: _fold(sum, _trip, part, next),
+      ),
+    );
     return true;
   }
 
@@ -265,9 +273,9 @@ extension on _Widening {
     _sums[sum] = [
       for (final added in words)
         if (_names.value() case final part)
-          (
+          _Part(
+            part,
             first: _number(0).id,
-            part: part,
             next: _add(_trip, BinaryLanes(.add, .word, part, added)),
           ),
     ];

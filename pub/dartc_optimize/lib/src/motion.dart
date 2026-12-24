@@ -265,11 +265,11 @@ final class _Motion(final _Entered _loops) {
 }
 
 /// A value that a header's parameter takes over from a definition.
-typedef _Carried = ({
-  ValueId value,
-  ValueId parameter,
-  ValueId first,
-  ValueId next,
+final class _Carried(
+  final ValueId value,
+  final ValueId parameter, {
+  required final ValueId first,
+  required final ValueId next,
 });
 
 /// The products in one loop that grow by the same number on each iteration.
@@ -366,7 +366,7 @@ final class _Steps._(
     final first = _at(v, _before, start: true);
     final step = _at(v, _before, start: false);
     final next = _loops.define(advances, IntAdd(parameter, step));
-    carried.add((value: v, parameter: parameter, first: first, next: next));
+    carried.add(_Carried(v, parameter, first: first, next: next));
     // Later sums can use it like a counter of its own.
     _counters[v] = step;
   }

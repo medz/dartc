@@ -5,7 +5,7 @@ part of '../dartc_object.dart';
 const codeLine = 64;
 
 /// Byte offsets of the first instruction and of the end.
-typedef CodeSpan = ({int start, int end});
+typedef CodeSpan = (int start, int end);
 
 /// Functions in the order they must run on, each continuing into the next.
 typedef _Chain = List<Fragment>;
@@ -15,15 +15,15 @@ typedef _Chain = List<Fragment>;
 int _skip(_Chain chain, int at) {
   final loops = <CodeSpan>[];
   for (final f in chain) {
-    for (final (:start, :end) in f.loops) {
-      loops.add((start: at + start, end: at + end - 1));
+    for (final (start, end) in f.loops) {
+      loops.add((at + start, at + end - 1));
     }
     at += f.code.length;
   }
   if (loops.isEmpty) return 0;
   for (var skip = 0; skip < codeLine; skip++) {
     if (loops.every(
-      (l) => (skip + l.start) ~/ codeLine == (skip + l.end) ~/ codeLine,
+      (l) => (skip + l.$1) ~/ codeLine == (skip + l.$2) ~/ codeLine,
     )) {
       return skip;
     }
@@ -37,16 +37,14 @@ int _fitting(_Chain chain) {
   final loops = <CodeSpan>[];
   var offset = 0;
   for (final f in chain) {
-    for (final (:start, :end) in f.loops) {
-      loops.add((start: offset + start, end: offset + end - 1));
+    for (final (start, end) in f.loops) {
+      loops.add((offset + start, offset + end - 1));
     }
     offset += f.code.length;
   }
   var mask = 0;
   for (var o = 0; o < codeLine; o++) {
-    if (loops.every(
-      (l) => (o + l.start) ~/ codeLine == (o + l.end) ~/ codeLine,
-    )) {
+    if (loops.every((l) => (o + l.$1) ~/ codeLine == (o + l.$2) ~/ codeLine)) {
       mask |= 1 << o;
     }
   }

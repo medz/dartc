@@ -209,7 +209,7 @@ jobs:
           test/libraries_test.dart test/library_test.dart
           test/mobile_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
-          test/parallel_test.dart
+          test/parallel_test.dart test/programs_test.dart
         env:
           DARTC_PREPARE: ${{ matrix.target }}
           DARTC_OUTPUTS: build/outputs

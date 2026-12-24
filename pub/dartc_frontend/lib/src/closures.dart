@@ -206,34 +206,38 @@ final class _Closures(final LibraryMir sources) {
     return _Routine(f, outer.types.sublist(0, count), nth: nth);
   }
 
-  _Target target(
-    _Routine routine, [
-    _Kind? bound,
-  ]) => _targets[(routine, bound?.key)] ??= () {
-    final held = bound != null
-        ? [(kind: bound, slot: 0)]
-        : [
-            if (routine.element is LocalFunctionElement)
-              for (final c in captures(routine)) (kind: c.kind, slot: c.slot),
-          ];
-    final InstanceEdges edges = (
-      strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
-      weak: null,
-    );
-    final borrowed = held.fold(
-      0,
-      (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
-    );
-    return _Target(
-      routine.canonical,
-      bound,
-      sources._traced(edges, borrowed: borrowed, family: sources._functionTags),
-      held.fold(0, (n, c) => n + c.kind.lanes.length),
-      edges,
-      borrowed,
-      type: _typeOf(routine.canonical),
-    );
-  }();
+  _Target target(_Routine routine, [_Kind? bound]) =>
+      _targets[(routine, bound?.key)] ??= () {
+        final held = bound != null
+            ? [(kind: bound, slot: 0)]
+            : [
+                if (routine.element is LocalFunctionElement)
+                  for (final c in captures(routine))
+                    (kind: c.kind, slot: c.slot),
+              ];
+        final InstanceEdges edges = (
+          strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
+          weak: null,
+        );
+        final borrowed = held.fold(
+          0,
+          (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
+        );
+        final type = _typeOf(routine.canonical);
+        return _Target(
+          routine.canonical,
+          bound,
+          sources._traced(
+            edges,
+            borrowed: borrowed,
+            tag: sources._tags.take(type, true),
+          ),
+          held.fold(0, (n, c) => n + c.kind.lanes.length),
+          edges,
+          borrowed,
+          type: type,
+        );
+      }();
 
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {
@@ -321,8 +325,8 @@ final class _CapturePlan(final Element root, final _Closures closures)
   /// in [writes]. Nothing is added once the plan is finished.
   late final _places = [
     for (final (i, places) in writes.values.indexed)
-      for (final at in places) (at: at, variable: i),
-  ]..sort((a, b) => a.at - b.at);
+      for (final at in places) (at, i),
+  ]..sort((a, b) => a.$1 - b.$1);
   late final _written = writes.keys.toList();
 
   /// The variables that [node] writes, in the order of [writes].
@@ -330,15 +334,15 @@ final class _CapturePlan(final Element root, final _Closures closures)
     var low = 0, high = _places.length;
     while (low < high) {
       final middle = (low + high) >> 1;
-      if (_places[middle].at < node.offset) {
+      if (_places[middle].$1 < node.offset) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
     final found = <int>{};
-    for (var i = low; i < _places.length && _places[i].at < node.end; i++) {
-      found.add(_places[i].variable);
+    for (var i = low; i < _places.length && _places[i].$1 < node.end; i++) {
+      found.add(_places[i].$2);
     }
     return (found.toList()..sort()).map((i) => _written[i]);
   }

@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'support/citations.dart';
 import 'support/dependencies.dart';
+import 'support/number_records.dart';
 
 /// The files of this repository matching [patterns].
 List<String> _sources([List<String> patterns = const ['*.dart']]) {
@@ -40,6 +41,15 @@ bool _isOwnCore(String path) => const [
 void main() {
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
+  });
+
+  test('the compiler collects numbers with names as objects of a class', () {
+    final sources = _sources(['pub/*.dart']).where(
+      (path) =>
+          path.split('/')[2] == 'lib' &&
+          !path.startsWith('pub/dartc_libraries'),
+    );
+    expect(collectedNumberRecords(sources), isEmpty);
   });
 
   test('the analyzer covers every Dart source in pub/', () {
