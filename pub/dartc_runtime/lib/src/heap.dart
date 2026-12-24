@@ -121,7 +121,13 @@ const _armed = 4, _color = 5;
 /// handler when its process exits or the image that holds it is unloaded.
 typedef PageServices = ({
   Declaration map,
-  Declaration abort,
+  Declaration end,
+
+  /// What [end] tells the caller of a command, as when the stack is exhausted.
+  /// Null if it takes nothing, as for a library, whose process gets a signal.
+  int? status,
+
+  /// The flags for memory of no file, of which the program uses only a part.
   int anonymous,
 
   /// Makes pages usable, on a system that counts all that could be used.
@@ -198,6 +204,7 @@ final class HeapPlan(
             entries.length == 1 &&
             entries.contains(allocateObject),
       ),
+      _reportExhausted(pages),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
@@ -208,7 +215,7 @@ final class HeapPlan(
         _hole(),
       _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Collector(pages, anchor, features).build(),
-      if (pages.commit case final commit?) _extend(features, commit, pages),
+      if (pages.commit case final commit?) _extend(features, commit),
       ..._lifetimeServices(features),
       if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(wordOfReference))
@@ -301,7 +308,7 @@ LirFunction _array(
   final f = WordBuilder(id);
   final entry = f.block(2);
   final [tag, length] = entry.parameters;
-  final (fits, bytes) = _arrayBytes(f, entry, length, stride, pages);
+  final (fits, bytes) = _arrayBytes(f, entry, length, stride);
   final WordBlock b;
   final ValueId result;
   ValueId? heap;
@@ -357,7 +364,6 @@ LirFunction _array(
   WordBlock entry,
   ValueId length,
   int stride,
-  PageServices pages,
 ) {
   final fits = f.block(), exhausted = f.block();
   // The first page has the header. A row of ones is one instruction.
@@ -367,7 +373,7 @@ LirFunction _array(
     exhausted.edge(),
     fits.edge(),
   );
-  _abort(exhausted, pages);
+  _abort(exhausted);
   // A whole-word array already ends on a word boundary.
   return (
     fits,
@@ -559,7 +565,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       stop.edge(),
       again.edge(),
     );
-    _abort(stop, pages);
+    _abort(stop);
 
     final rounded = grown.add(
       AddI64(start, grown.chunks(grown.distance(start, after))),

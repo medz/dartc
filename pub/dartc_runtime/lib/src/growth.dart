@@ -4,11 +4,7 @@ const _extendHeap = Declaration(library: 'dartc:runtime', name: 'extendHeap');
 
 /// Makes the heap at the first parameter usable from the second one up to the
 /// third, with the parts of its tables that such objects can need.
-LirFunction _extend(
-  _Features features,
-  Declaration commit,
-  PageServices pages,
-) {
+LirFunction _extend(_Features features, Declaration commit) {
   final f = WordBuilder(_extendHeap), start = f.block(3);
   final failed = f.block()..cold = true, done = f.block();
   final [base, from, to] = start.parameters;
@@ -49,7 +45,7 @@ LirFunction _extend(
     );
   }
   b.end = Jump(done.edge());
-  _abort(failed, pages);
+  _abort(failed);
   done.end = Return(done.number(0));
   return f.finish();
 }
