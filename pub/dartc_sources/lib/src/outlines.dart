@@ -11,7 +11,6 @@ import 'package:analyzer/src/dart/analysis/library_graph.dart';
 import 'package:analyzer/src/dart/analysis/unlinked_data.dart';
 import 'package:analyzer/src/summary2/bundle_reader.dart';
 import 'package:analyzer/src/summary2/bundle_writer.dart';
-import 'package:analyzer/src/util/performance/operation_performance.dart';
 
 import 'cache.dart';
 import 'standard.dart';
@@ -25,7 +24,7 @@ import 'standard.dart';
 /// depend on who links.
 LibraryCycleLoader cachedOutlines(StandardLibraries standard, Cache cache) {
   final outlines = <String, _Outline?>{};
-  _Outline? outlineOf(String? file) => switch (standard.outlines[file]) {
+  _Outline? kept(String? file) => switch (standard.outlines[file]) {
     final name? => outlines.putIfAbsent(
       name,
       () => switch (cache.read(name)) {
@@ -38,12 +37,14 @@ LibraryCycleLoader cachedOutlines(StandardLibraries standard, Cache cache) {
   return (
     load: (context, cycle, performance) {
       final file = StandardLibraries.nameOf(cycle.libraries.first.file.path);
-      if (outlineOf(file) case final outline?) return outline.addTo(context);
+      if (kept(file) case final outline?) return outline.addTo(context);
       final name = standard.outlines[file];
       if (name == null) {
         return LibraryContext.sourceCycles.load(context, cycle, performance);
       }
-      final bytes = linkOutline(context, cycle, performance);
+      LibraryContext.sourceCycles.load(context, cycle, performance);
+      // Only now, when nothing holds the syntax trees any more.
+      final bytes = outlineOf(context, cycle);
       assert(
         cacheName(bytes) == name,
         'The outline of $file depends on who links it.',
@@ -52,21 +53,15 @@ LibraryCycleLoader cachedOutlines(StandardLibraries standard, Cache cache) {
     },
     loadUnit: (file, previous, performance) {
       final path = StandardLibraries.nameOf(file.path);
-      return outlineOf(path)?.units[path] ??
+      return kept(path)?.units[path] ??
           FileState.sourceUnit(file, previous, performance);
     },
     storesBytes: false,
   );
 }
 
-/// Links [cycle] into [context] from source and gives its outline.
-Uint8List linkOutline(
-  LibraryContext context,
-  LibraryCycle cycle,
-  OperationPerformanceImpl performance,
-) {
-  LibraryContext.sourceCycles.load(context, cycle, performance);
-  // Only now, when nothing holds the syntax trees any more.
+/// The outline of [cycle], which is linked into [context].
+Uint8List outlineOf(LibraryContext context, LibraryCycle cycle) {
   final elements = BundleWriter();
   for (final library in cycle.libraries) {
     elements.writeLibraryElement(

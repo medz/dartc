@@ -285,30 +285,39 @@ final class Sources(
 /// each file.
 Future<Map<String, String>> linkOutlines(StandardLibraries standard) async {
   final outlines = <String, String>{};
+  await linkStandard(standard, (
+    load: (context, cycle, performance) {
+      LibraryContext.sourceCycles.load(context, cycle, performance);
+      final name = cacheName(outlineOf(context, cycle));
+      for (final library in cycle.libraries) {
+        for (final file in library.files) {
+          outlines[StandardLibraries.nameOf(file.path)!] = name;
+        }
+      }
+    },
+    loadUnit: FileState.sourceUnit,
+    storesBytes: false,
+  ));
+  return outlines;
+}
+
+/// Links every library of [standard] with [loader].
+Future<void> linkStandard(
+  StandardLibraries standard,
+  LibraryCycleLoader loader,
+) async {
   final driver = Sources._start(
     StandardLibraries.sources,
     standard,
     null,
     const {},
-    loader: (
-      load: (context, cycle, performance) {
-        final name = cacheName(linkOutline(context, cycle, performance));
-        for (final library in cycle.libraries) {
-          for (final file in library.files) {
-            outlines[StandardLibraries.nameOf(file.path)!] = name;
-          }
-        }
-      },
-      loadUnit: FileState.sourceUnit,
-      storesBytes: false,
-    ),
+    loader: loader,
   );
   for (final name in standard.names) {
     final result = await driver.currentSession.getLibraryByUri('dart:$name');
     if (result is! LibraryElementResult) throw StateError('No dart:$name.');
   }
   await driver.dispose2();
-  return outlines;
 }
 
 /// Where the name of [element] is.

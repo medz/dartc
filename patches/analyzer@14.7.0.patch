@@ -249,7 +249,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
 +    OperationPerformanceImpl performance,
 +  ) {
 +    // Statements could still have errors that change what follows them, but not
-+    // those of the SDK.
++    // those of the SDK, which dartc's tests also parse in full.
 +    var unit = file.parse(
 +      performance: performance,
 +      outlineOnly: file.uri.isScheme('dart'),

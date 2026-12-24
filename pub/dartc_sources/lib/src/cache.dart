@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_digest/dartc_digest.dart';
@@ -33,8 +34,9 @@ final class Cache(final String _directory) {
   /// How long a file is kept that no compilation reads.
   static const _kept = Duration(days: 30);
 
-  /// Files of this cache, and directories where one is written.
-  static final _own = RegExp(r'^([0-9a-f]{64}-[0-9]+|new-.*)$');
+  /// The files of this cache, also one that is not completely written, which
+  /// has a number after its name. The user may keep others beside them.
+  static final _own = RegExp(r'^[0-9a-f]{64}-[0-9]+(\.[0-9]+)?$');
 
   static bool _names(String name, int length) => name.endsWith('-$length');
 
@@ -68,19 +70,22 @@ final class Cache(final String _directory) {
   void write(String name, Uint8List bytes) => _attempt(() {
     if (!_names(name, bytes.length)) return;
     final directory = _created();
-    final staged = directory.createTempSync('new-');
+    final staged = File(_path('$name.${Random().nextInt(1 << 32)}'))
+      ..createSync(exclusive: true);
     try {
-      File('${staged.path}/$name')
+      staged
         ..writeAsBytesSync(bytes)
         ..renameSync(_path(name));
-    } finally {
-      staged.deleteSync(recursive: true);
+    } on FileSystemException {
+      staged.deleteSync();
+      return;
     }
     final oldest = DateTime.now().subtract(_kept);
     for (final entry in directory.listSync(followLinks: false)) {
-      final own = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-      if (_own.hasMatch(own) && entry.statSync().modified.isBefore(oldest)) {
-        entry.deleteSync(recursive: true);
+      if (entry is File &&
+          _own.hasMatch(entry.uri.pathSegments.last) &&
+          entry.lastModifiedSync().isBefore(oldest)) {
+        entry.deleteSync();
       }
     }
   });

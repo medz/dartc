@@ -183,19 +183,28 @@ void _directory() {
   test('drops only its own files, a month after their last use', () async {
     final directory = '${_work.path}/cache';
     final longAgo = DateTime.now().subtract(const Duration(days: 31));
-    final unused = _write('cache/${'0' * 64}-0', '');
-    final other = _write('cache/other', '');
-    for (final file in [unused, other]) {
+    final name = '${'0' * 64}-0';
+    final unused = [_write('cache/$name', ''), _write('cache/$name.7', '')];
+    final others = [
+      _write('cache/other', ''),
+      _write('cache/$name.dart', ''),
+      _write('cache/new-project/$name', ''),
+    ];
+    for (final file in [...unused, ...others]) {
       File(file).setLastModifiedSync(longAgo);
     }
     await _said(_kept(directory));
-    expect(File(unused).existsSync(), isFalse);
-    expect(File(other).existsSync(), isTrue);
+    for (final file in unused) {
+      expect(File(file).existsSync(), isFalse, reason: file);
+    }
+    for (final file in others) {
+      expect(File(file).existsSync(), isTrue, reason: file);
+    }
 
     final used = Directory(directory)
         .listSync()
-        .cast<File>()
-        .singleWhere((file) => file.path != File(other).path);
+        .whereType<File>()
+        .singleWhere((file) => file.lastModifiedSync().isAfter(longAgo));
     used.setLastModifiedSync(longAgo);
     await _said(_kept(directory));
     expect(used.lastModifiedSync().isAfter(longAgo), isTrue);
