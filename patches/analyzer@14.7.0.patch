@@ -92,7 +92,7 @@ index 483b99ab4c1d8df7ed080f8066d6edc8eeae6c06..d82f08372a8517a8710df23956738a38
        externalSummaries: summaryData,
        retainDataForTesting: retainDataForTesting,
 diff --git a/lib/src/dart/analysis/driver.dart b/lib/src/dart/analysis/driver.dart
-index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad43389057 100644
+index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..5ae0c94f127d0ff02c623246fec2c0a8a1d353e5 100644
 --- a/lib/src/dart/analysis/driver.dart
 +++ b/lib/src/dart/analysis/driver.dart
 @@ -135,6 +135,7 @@ class AnalysisDriver {
@@ -103,7 +103,16 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
  
    /// The logger to write performed operations and performance to.
    final PerformanceLog _logger;
-@@ -316,6 +317,7 @@ class AnalysisDriver {
+@@ -169,7 +170,7 @@ class AnalysisDriver {
+   final Version? _languageVersionOverride;
+ 
+   /// Whether fine-grained dependencies experiment is enabled.
+-  final bool withFineDependencies;
++  bool get withFineDependencies => false;
+ 
+   /// The [SourceFactory] is used to resolve URIs to paths and restore URIs
+   /// from file paths.
+@@ -316,12 +317,13 @@ class AnalysisDriver {
    /// reference to an [AnalysisContext] in which it could have been used.
    new({
      required this._scheduler,
@@ -111,6 +120,13 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
      required this._logger,
      required ResourceProvider resourceProvider,
      required this._byteStore,
+     required this._sourceFactory,
+     required this._packages,
+-    required this.withFineDependencies,
++    required bool withFineDependencies,
+     this.ownedFiles,
+     this.analysisContext,
+     required this.analysisOptionsMap,
 @@ -411,6 +413,7 @@ class AnalysisDriver {
    /// Return the context in which libraries should be analyzed.
    LibraryContext get libraryContext {
@@ -119,7 +135,18 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
        testData: testView?.libraryContext,
        analysisSession: AnalysisSessionImpl(this),
        logger: _logger,
-@@ -1716,6 +1719,7 @@ class AnalysisDriver {
+@@ -1433,9 +1436,7 @@ class AnalysisDriver {
+         for (var unitResult in results) {
+           var unitFile = unitResult.file;
+ 
+-          var index = enableIndex
+-              ? indexUnit(unitResult.unit)
+-              : AnalysisDriverUnitIndexBuilder();
++          var index = AnalysisDriverUnitIndexBuilder();
+ 
+           var resolvedUnit = _createResolvedUnitImpl(
+             file: unitFile,
+@@ -1716,6 +1717,7 @@ class AnalysisDriver {
        languageVersionOverride: _languageVersionOverride,
        fileContentStrategy: _fileContentStrategy,
        unlinkedUnitStore: _unlinkedUnitStore,
@@ -127,7 +154,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
        prefetchFiles: null,
        isGenerated: (_) => false,
        onNewFile: _onNewFile,
-@@ -2521,6 +2525,7 @@ class AnalysisDriver {
+@@ -2521,6 +2523,7 @@ class AnalysisDriver {
      ApiSignature buffer,
      DeclaredVariables declaredVariables,
    ) {
@@ -136,7 +163,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
  
      for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/analysis/file_state.dart b/lib/src/dart/analysis/file_state.dart
-index edcad4f0732c8f87e54cfbedcfc1033e749645df..df3658cca40c9849ef9cd3cf6d17e04ff9b32c15 100644
+index edcad4f0732c8f87e54cfbedcfc1033e749645df..0b6d1572fc3e6d070ddb492d08dfe972afbdad73 100644
 --- a/lib/src/dart/analysis/file_state.dart
 +++ b/lib/src/dart/analysis/file_state.dart
 @@ -464,6 +464,13 @@ abstract class FileKind {
@@ -336,6 +363,15 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..df3658cca40c9849ef9cd3cf6d17e04f
        isDartCore: isDartCore,
        libraryDirective: libraryDirective,
        lineStarts: Uint32List.fromList(unit.lineInfo.lineStarts),
+@@ -1234,7 +1282,7 @@ class FileSystemState {
+   final SourceFactory _sourceFactory;
+   final Workspace? _workspace;
+   final DeclaredVariables _declaredVariables;
+-  final bool withFineDependencies;
++  bool get withFineDependencies => false;
+   final Uint32List _saltForUnlinked;
+   final Uint32List _saltForElements;
+ 
 @@ -1278,6 +1326,7 @@ class FileSystemState {
  
    final FileContentStrategy fileContentStrategy;
@@ -344,7 +380,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..df3658cca40c9849ef9cd3cf6d17e04f
  
    /// The dartdoc directives in this context.
    final DartdocDirectiveInfo dartdocDirectiveInfo = DartdocDirectiveInfo();
-@@ -1331,6 +1380,7 @@ class FileSystemState {
+@@ -1331,11 +1380,12 @@ class FileSystemState {
      this.languageVersionOverride,
      required this.fileContentStrategy,
      required this.unlinkedUnitStore,
@@ -352,6 +388,12 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..df3658cca40c9849ef9cd3cf6d17e04f
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
+     required this.testData,
+-    required this.withFineDependencies,
++    required bool withFineDependencies,
+   }) : _analysisOptionsMap = analysisOptionsMap {
+     _testView = FileSystemStateTestView(this);
+   }
 diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
 index f2e446fd9660303038722f5a01d4c8d08fccb0f1..6f3fe305a7665bed9043663df33fc910d50b2cef 100644
 --- a/lib/src/dart/analysis/library_analyzer.dart
@@ -417,7 +459,7 @@ index f2e446fd9660303038722f5a01d4c8d08fccb0f1..6f3fe305a7665bed9043663df33fc910
  
    void _computeLints() {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
-index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
+index 54cf4b489cb03ecb265ea8dcef70b76195d52303..cad6cce2c1efafee4decb44b24f9c881bd6a741f 100644
 --- a/lib/src/dart/analysis/library_context.dart
 +++ b/lib/src/dart/analysis/library_context.dart
 @@ -30,6 +30,7 @@ import 'package:analyzer/src/fine/requirements.dart';
@@ -447,18 +489,22 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
  /// Context information necessary to analyze one or more libraries within an
  /// [AnalysisDriver].
  ///
-@@ -49,6 +62,7 @@ class LibraryContext {
+@@ -48,7 +61,8 @@ class LibraryContext {
+   final StreamController<Object>? eventsController;
    final FileSystemState fileSystemState;
    final File? packagesFile;
-   final bool withFineDependencies;
+-  final bool withFineDependencies;
++  bool get withFineDependencies => false;
 +  final LibraryCycleLoader loadLibraryCycle;
  
    late final AnalysisContextImpl analysisContext;
    late final LinkedElementFactory elementFactory;
-@@ -67,6 +81,7 @@ class LibraryContext {
+@@ -66,7 +80,8 @@ class LibraryContext {
+     required DeclaredVariables declaredVariables,
      required SourceFactory sourceFactory,
      required this.packagesFile,
-     required this.withFineDependencies,
+-    required this.withFineDependencies,
++    required bool withFineDependencies,
 +    this.loadLibraryCycle = cachedCycles,
      required SummaryDataStore? externalSummaries,
    }) {
@@ -541,6 +587,45 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
      addToLogRing('[load][cycle: $cycle]');
  
      performance.getDataInt('cycleCount').increment();
+diff --git a/lib/src/dart/analysis/library_graph.dart b/lib/src/dart/analysis/library_graph.dart
+index 1e63630892e513127fd369dd1a4f2617b1fd2080..5c81831da517a88c0ac2ffd73d73cc0676c7eb56 100644
+--- a/lib/src/dart/analysis/library_graph.dart
++++ b/lib/src/dart/analysis/library_graph.dart
+@@ -19,7 +19,7 @@ class LibraryCycle {
+   static int _nextId = 0;
+   final int id = _nextId++;
+ 
+-  final bool withFineDependencies;
++  bool get withFineDependencies => false;
+ 
+   /// The libraries that belong to this cycle.
+   final List<LibraryFileKind> libraries;
+@@ -63,7 +63,7 @@ class LibraryCycle {
+   final String nonTransitiveApiSignature;
+ 
+   new({
+-    required this.withFineDependencies,
++    required bool withFineDependencies,
+     required this.libraries,
+     required this.libraryUris,
+     required this.transitivePackages,
+@@ -113,14 +113,14 @@ class LibraryCycle {
+ /// Holds the state that is the same for all library cycles of the context,
+ /// so that it is computed once, not for each library cycle.
+ class LibraryCycleComputer {
+-  final bool withFineDependencies;
++  bool get withFineDependencies => false;
+   final Uint32List saltForElements;
+   final _UriResolutionEnvironment _uriResolutionEnvironment;
+ 
+   /// The resolution of [sourceFactory] must not change, same as for other
+   /// state of the analysis context.
+   new({
+-    required this.withFineDependencies,
++    required bool withFineDependencies,
+     required this.saltForElements,
+     required SourceFactory sourceFactory,
+   }) : _uriResolutionEnvironment = _UriResolutionEnvironment(sourceFactory);
 diff --git a/lib/src/dart/ast/ast.dart b/lib/src/dart/ast/ast.dart
 index 585b2afbf9dffa6dcb6d94b4f9a57fc504fec77d..f73987113d623006633a3bbda903209550b44668 100644
 --- a/lib/src/dart/ast/ast.dart
@@ -1685,6 +1770,32 @@ index 078bd2e8d224ecc4ca7089fdc543be37d0ec13e4..4c3a65f0c5a1e1c85e3ef2dc46b331ff
      debugEvent("TypeVariables");
  
      var typeParameters = pop() as List<TypeParameterImpl>;
+diff --git a/lib/src/fasta/doc_comment_builder.dart b/lib/src/fasta/doc_comment_builder.dart
+index d04da2931420d06dd8c2e4343617396330858c41..16b1138c60f9f6ec02ee57386acd303849d8cad1 100644
+--- a/lib/src/fasta/doc_comment_builder.dart
++++ b/lib/src/fasta/doc_comment_builder.dart
+@@ -143,7 +143,6 @@ final class DocCommentBuilder {
+   ) : _characterSequence = _CharacterSequence(_startToken);
+ 
+   CommentImpl build() {
+-    _parseDocComment();
+     var tokens = [_startToken];
+     Token? token = _startToken;
+     if (token.lexeme.startsWith('///')) {
+diff --git a/lib/src/fine/requirements.dart b/lib/src/fine/requirements.dart
+index 42d798886a0bac504b63e62e0690e9f6e69946e6..8329d7828e904259c5040c19fe3db5271f6f876c 100644
+--- a/lib/src/fine/requirements.dart
++++ b/lib/src/fine/requirements.dart
+@@ -25,7 +25,8 @@ import 'package:meta/meta.dart';
+ 
+ /// When using fine-grained dependencies, this variable might be set to
+ /// accumulate requirements for the analysis result being computed.
+-RequirementsManifest? globalResultRequirements;
++RequirementsManifest? get globalResultRequirements => null;
++set globalResultRequirements(RequirementsManifest? _) {}
+ 
+ /// Requirements for a single `export`.
+ @visibleForTesting
 diff --git a/lib/src/generated/error_verifier.dart b/lib/src/generated/error_verifier.dart
 index a0597833f6239207fbb851461da24b469ee0651d..a31762ab83829bc5a4100f59b045ff6b2d19c3f7 100644
 --- a/lib/src/generated/error_verifier.dart
@@ -1789,6 +1900,33 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b9cf1a4fa9593889d9e501b39d704177
        default:
      }
      _diagnosticReporter.report(diag.addressReceiver.at(errorNode));
+diff --git a/lib/src/generated/inference_log.dart b/lib/src/generated/inference_log.dart
+index 0f06f5a823a00199eadfdd9e57b62550599b35f9..d8ff3bc029858b548359216de481f6b359187ffc 100644
+--- a/lib/src/generated/inference_log.dart
++++ b/lib/src/generated/inference_log.dart
+@@ -34,7 +34,7 @@ final _recordedExpressions = Expando<bool>();
+ 
+ /// Returns the [InferenceLogWriter] currently being used by the analyzer, if
+ /// inference logging is active, otherwise `null`.
+-InferenceLogWriter? get inferenceLogWriter => _inferenceLogWriter;
++InferenceLogWriter? get inferenceLogWriter => null;
+ 
+ /// Starts up inference logging if appropriate.
+ ///
+@@ -44,13 +44,6 @@ InferenceLogWriter? get inferenceLogWriter => _inferenceLogWriter;
+ ///   start dumping events to standard output)
+ /// - Assertions are enabled.
+ void conditionallyStartInferenceLogging({bool dump = false}) {
+-  assert(_inferenceLogWriter == null);
+-  if (_assertionsEnabled || dump) {
+-    var inferenceLogWriter = _inferenceLogWriter = _InferenceLogWriterImpl();
+-    if (dump) {
+-      inferenceLogWriter.dump();
+-    }
+-  }
+ }
+ 
+ /// Stops inference logging if it's been started.
 diff --git a/lib/src/generated/parser.dart b/lib/src/generated/parser.dart
 index e0d8553e12b6312f67af414d2834434ed7d62419..608477b77d684cff3aa69fdab87d56318428fe88 100644
 --- a/lib/src/generated/parser.dart
