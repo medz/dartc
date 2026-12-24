@@ -264,6 +264,8 @@ extension on FunctionEmitter {
         _transfer(Jump(edge), next);
       case Stop():
         break;
+      case Unreachable():
+        _words.add(breakpoint);
     }
   }
 
