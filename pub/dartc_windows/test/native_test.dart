@@ -9,6 +9,7 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_windows/dartc_windows.dart';
+import 'package:dartc_windows/services.dart';
 import 'package:test/test.dart';
 
 import 'support/machines.dart';
@@ -121,6 +122,50 @@ void _callFromC(File Function(String, List<int>) write) {
   }
 }
 
+/// Exits with 0 if the process has `free`, which nothing that it imports has,
+/// and no function of a name that no library has.
+NativeObject _lookup(CoffMachine machine) {
+  final services = const WindowsServices().bodies(
+    symbol: (d) => d.name,
+    isCommand: true,
+    foreign: true,
+    workers: false,
+    resources: false,
+  );
+  final f = WordBuilder(named('main')), b = f.block();
+  ValueId find(String name) =>
+      b.add(CallDirect(findSymbol, [b.number(0), b.add(DataAddress(name))]));
+  final lacks = b.add(EqualI64(find('wanted'), b.number(0)));
+  final code = b.add(OrI64(lacks, find('unknown')));
+  b.end = Return(b.call('ExitProcess', [code]));
+  return NativeObject(
+    compile(machine, [
+      f.finish(),
+      for (final d in [findSymbol, nativeAllocate, nativeFree]) services[d]!(),
+    ]),
+    externals: const [
+      'ExitProcess',
+      'GetModuleHandleExW',
+      'GetProcAddress',
+      'GetProcessHeap',
+      'HeapAlloc',
+      'HeapFree',
+      'K32EnumProcessModules',
+      'LoadLibraryExW',
+    ],
+    constants: {
+      'wanted': utf8.encode('free\x00'),
+      'unknown': utf8.encode('surely_no_such_function\x00'),
+    },
+  );
+}
+
+void _findFromProcess(File Function(String, List<int>) write) {
+  final image = linkPe(_lookup(thisMachine), thisMachine, entry: 'main');
+  final file = write('lookup.exe', image.bytes);
+  expect(Process.runSync(file.path, const []).exitCode, 0);
+}
+
 /// The bytes follow the reference page of ARM64 exception handling.
 void _describe() {
   List<int> entry(int length, List<FrameStep> steps) =>
@@ -220,6 +265,11 @@ void main() {
       expect([add(7), add(8)], [42, 50]);
       library.close();
     });
+
+    test(
+      'a program finds a function of the C runtime by its name',
+      () => _findFromProcess(write),
+    );
 
     test(
       'C calls an object, a static library and a DLL',

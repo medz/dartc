@@ -158,7 +158,10 @@ that the system sets after the start.
 
 Windows gives programs its public API alone, whose numbers for the kernel are
 nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
-name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
+name the library of each function. None is a C runtime. Only a search of the
+process for a name that no module has loads
+[ucrtbase.dll](pub/dartc_windows/lib/src/services/libraries.dart), as `dart`
+finds `malloc` there. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
 reports to one completion port for each isolate. Another thread can report when
 that is closed and its handle leads to the port of another isolate, so each
 report has a number that no two ports share. Sockets report through
@@ -602,6 +605,8 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+The tag is the index, so [tables](pub/dartc_object/lib/src/pack.dart) that have
+the same functions wherever both have one can be one.
 Other tables lie in the places that one leaves free. So that these are few,
 [each family of classes](pub/dartc_frontend/lib/src/tags.dart) has tags in a row:
 those that hold the same elements and functions of one type. How many a family

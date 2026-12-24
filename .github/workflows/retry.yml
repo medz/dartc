@@ -1,0 +1,43 @@
+# GitHub cancels a job that no hosted runner took in time, as happens to macOS
+# when runners are scarce, and counts the run as failed. It then has run nothing
+# that could fail, so it is started again here.
+name: Retry
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # Only names and numbers of the run are used, and nothing of it runs here.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          # A newer run of the branch replaces this one, and starting this one
+          # again would cancel it.
+          latest="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
+            -f branch="$BRANCH" -F per_page=1 --jq '.workflow_runs[0].id')"
+          test "$latest" = "$RUN" || exit 0
+          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
+          test -n "$jobs" || exit 0
+          for job in $jobs; do
+            gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" \
+              --jq '.[].message' | grep -q 'was not acquired by Runner' || exit 0
+          done
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"
