@@ -235,6 +235,9 @@ final class _Codegen(
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
+    // A native caller can interrupt the register chain at any depth. Use
+    // the same slot convention throughout a reentrant image.
+    final suspends = usesHeap && prepared.values.any(_suspends);
     final (scheduled, helpers, onThreads, transfers) = _parallelize(
       prepared,
       roots,
@@ -259,9 +262,6 @@ final class _Codegen(
         : _workerImports(transfers, persistent);
     final symbol = _resolver(libraries, exports, transfers: transfers);
 
-    // A native caller can interrupt the register chain at any depth. Use
-    // the same slot convention throughout a reentrant image.
-    final suspends = usesHeap && prepared.values.any(_suspends);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
     _placeTables(functions, symbol);
     final division = usesHeap && inputs?.frameOnly != true
