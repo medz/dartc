@@ -47,6 +47,8 @@ List<LirFunction> _helpers(
         consoleLine,
         decimalLine,
         writeDiagnostic,
+        // Its handler on Linux tells of the exhausted stack.
+        if (target.kernel == .linux) watchStack,
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
@@ -469,7 +471,8 @@ LirFunction? _commandEntry(
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
       target.kernel == .linux &&
-      (called.contains(_serviceSymbol(consoleLine)) ||
+      (watches ||
+          called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)) ||
           called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
