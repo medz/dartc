@@ -92,19 +92,23 @@ jobs:
         working-directory: ${{ runner.temp }}/release
         run: |
           tar -xf "dartc-${{ matrix.target }}.tar.xz"
-          echo "void main() => print('hello');" > hello.dart
-          # The second one reads what the first one left in the cache.
+          # Together these reach every library that the cache can hold.
+          echo "import 'dart:developer'; import 'dart:io';" > hello.dart
+          echo "void main() => stdout.writeln('hello');" >> hello.dart
           export DARTC_CACHE="$PWD/cache"
-          for build in first second; do
+          for cache in empty filled damaged; do
+            if test $cache = damaged; then
+              for file in cache/*; do echo damaged > "$file"; done
+            fi
             ./dartc hello.dart -o hello.exe
             # Windows ends a line with two characters.
             test "$(./hello.exe | tr -d '\r')" = hello
-          done
-          # The digest that names each file is of what the system that built the
-          # compiler links. This one must link the same.
-          for file in cache/*; do
-            test "$(openssl dgst -sha256 -r "$file" | cut -c 1-64)" = \
-              "$(basename "$file" | cut -c 1-64)"
+            # The digest that names each file is of what the system that built
+            # the compiler links. This one must link the same.
+            for file in cache/*; do
+              test "$(openssl dgst -sha256 -r "$file" | cut -c 1-64)" = \
+                "$(basename "$file" | cut -c 1-64)"
+            done
           done
       - name: Check that the Linux compiler needs no loader and no library
         if: runner.os == 'Linux'
