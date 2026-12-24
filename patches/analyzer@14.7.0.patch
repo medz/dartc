@@ -350,6 +350,57 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
+diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
+index f2e446fd9660303038722f5a01d4c8d08fccb0f1..7a4c34328a836bb5bb553a5f5c3c4eed14337a85 100644
+--- a/lib/src/dart/analysis/library_analyzer.dart
++++ b/lib/src/dart/analysis/library_analyzer.dart
+@@ -298,46 +298,7 @@ class LibraryAnalyzer {
+ 
+     _libraryVerificationContext.constructorFieldsVerifier.report();
+ 
+-    if (_analysisOptions.warning) {
+-      var usedLocalElements = <UsedLocalElements>[];
+-      for (var fileAnalysis in _libraryFiles.values) {
+-        {
+-          var visitor = GatherUsedLocalElementsVisitor(_libraryElement);
+-          fileAnalysis.unit.accept2(visitor);
+-          usedLocalElements.add(visitor.usedElements);
+-        }
+-      }
+-      var usedElements = UsedLocalElements.merge(usedLocalElements);
+-      for (var fileAnalysis in _libraryFiles.values) {
+-        _computeWarnings(fileAnalysis, usedElements: usedElements);
+-      }
+-    }
+-
+-    if (_analysisOptions.lint) {
+-      _computeLints();
+-    }
+-
+     _checkForInconsistentLanguageVersionOverride();
+-
+-    var validateUnnecessaryIgnores = _analysisOptions.isLintEnabled(
+-      'unnecessary_ignore',
+-    );
+-
+-    // This must happen after all other diagnostics have been computed but
+-    // before the list of diagnostics has been filtered.
+-    for (var fileAnalysis
+-        in _libraryFiles.values
+-        // Only validate non-generated files.
+-        .whereNot((f) => f.file.source.isGenerated)) {
+-      IgnoreValidator(
+-        fileAnalysis.diagnosticReporter,
+-        fileAnalysis.diagnosticListener.diagnostics,
+-        fileAnalysis.ignoreInfo,
+-        fileAnalysis.unit.lineInfo,
+-        _analysisOptions.unignorableDiagnosticCodeNames,
+-        validateUnnecessaryIgnores,
+-      ).reportErrors();
+-    }
+   }
+ 
+   void _computeLints() {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
 index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart
