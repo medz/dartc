@@ -7,7 +7,8 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
 
 /// Whether the accesses at [offsets] from an address that is [delta] from the
 /// isolate take no more bytes with the distance in each than after one LEA,
-/// which has three bytes besides its displacement.
+/// which has three bytes besides its displacement. The isolate is in R15, so
+/// an access that had no prefix gets one. Each is counted as if it had none.
 bool _sharesShorter(int delta, List<int> offsets) {
   int bytes(int displacement) => displacement == 0
       ? 0
@@ -16,7 +17,7 @@ bool _sharesShorter(int delta, List<int> offsets) {
       : 4;
   var growth = -3 - bytes(delta);
   for (final offset in offsets) {
-    growth += bytes(delta + offset) - bytes(offset);
+    growth += 1 + bytes(delta + offset) - bytes(offset);
   }
   return growth <= 0;
 }

@@ -65,20 +65,20 @@ by up to 15% there, so the instructions are the measure: those that Valgrind
 
 | Input | dartc | C | dartc / C | Instructions for one: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `retain 1000000` | 42 ms | 14 ms | 3.0 | 560 | 189 | 3.0 |
-| `integers 1000000` | 76 ms | 24 ms | 3.2 | 894 | 406 | 2.2 |
-| `bytes 200000` | 38 ms | 31 ms | 1.2 | 1,497 | 752 | 2.0 |
+| `retain 1000000` | 42 ms | 14 ms | 3.0 | 563 | 189 | 3.0 |
+| `integers 1000000` | 76 ms | 24 ms | 3.2 | 895 | 406 | 2.2 |
+| `bytes 200000` | 38 ms | 31 ms | 1.2 | 1,498 | 752 | 2.0 |
 
-The file has 228,520 bytes and its code 177,759, the C 17,168 and 4,370.
+The file has 228,792 bytes and its code 178,039, the C 17,168 and 4,370.
 
 The isolate of the thread is two loads there, and the registers are saved in 15
-instructions, so the two take 60 of the 560 of `retain`. The rest is spread over
+instructions, so the two take 60 of the 563 of `retain`. The rest is spread over
 calls that are each short. For an object there are three into C and out of it (45 and 122 with the locals that end), the three functions of the
 table (77) with what they call for a place in a table and for a local (150),
 and the loop, which compares two pointers in a call of 31. None of them has a
 loop. The functions that they call are a few instructions, with a branch, and
 stay calls. In `integers` the stream, its subscription, the zone and the future
-of `moveNext` take about 350 of the 894, the mailbox with the object of C about
+of `moveNext` take about 350 of the 895, the mailbox with the object of C about
 370 and the loop 140.
 
 ### Assembly
