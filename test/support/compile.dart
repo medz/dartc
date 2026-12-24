@@ -47,7 +47,10 @@ Future<void> keptOutputs(
   final root = portable(Directory.current.resolveSymbolicLinksSync());
   final file = File(source).resolveSymbolicLinksSync();
   final path = portable(file);
-  final name = path.startsWith('$root/')
+  // What a suite generates is in a directory of its own, which differs from one
+  // run to the next, so only its name and its text tell it from others.
+  final name =
+      path.startsWith('$root/') && !path.startsWith('$root/.dart_tool/')
       ? path.substring(root.length + 1)
       : path.split('/').last;
   // A generated program can name a library of the checkout by its URI.

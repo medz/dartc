@@ -36,7 +36,8 @@ void main() {
     final label = to.label.replaceAll('_', '-');
     final header = '${work.path}/app.h';
     await keptOutputs(
-      ['mobile', label, kind.name],
+      // A shared library holds the name of its file.
+      ['mobile', label, kind.name, File(path).uri.pathSegments.last],
       'test/mobile/app.dart',
       [path, header],
       () async {
