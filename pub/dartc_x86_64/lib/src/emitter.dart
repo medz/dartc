@@ -38,7 +38,7 @@ Fragment compileFunction(
   symbol,
   symbolOf,
   (function, symbol, symbolOf, last) => _Emitter(
-    holdConstants(function, _needsRegister),
+    sinkOperands(holdConstants(function, _needsRegister)),
     symbolOf,
     isolated,
     abi,
@@ -113,6 +113,8 @@ final class _Emitter(
       X64Condition? comparison;
       for (var j = 0; j < ops.length; j++) {
         var (id, op) = ops[j];
+        comparison = _endWith(block.end, ops, j);
+        if (comparison != null) break;
         final after = _combine(ops, j);
         if (after != j) {
           j = after - 1;
@@ -161,20 +163,7 @@ final class _Emitter(
           comparison = _branchAt(id, op.width, source, condition, ops, j);
           if (comparison != null) break;
         }
-        if (op.width == .word) {
-          final folded = _arithmeticAt(id, source, ops, j);
-          if (folded != j) {
-            j = folded;
-            continue;
-          }
-        }
-        final at = alloc.locations[id]!;
-        final double = alloc.doubles.contains(id);
-        final dst = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
-        double
-            ? a.load(dst - _xmm, source, float: true)
-            : a.loadWidth(op.width, dst, source);
-        if (!at.isRegister) _store(dst, at);
+        j = _loadFrom(source, id, op.width, ops, j);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
@@ -204,7 +193,7 @@ final class _Emitter(
     if (d == s) return;
     if (d >= _xmm) {
       if (s >= _xmm) {
-        a.sse(.movapd, d - _xmm, s - _xmm);
+        a.sse(.movaps, d - _xmm, s - _xmm);
       } else {
         a.bitsToFloat(d - _xmm, s);
       }
@@ -313,7 +302,10 @@ final class _Emitter(
     } else if (alloc.doubles.contains(value) && width == .word) {
       a.store(_read(value, _floatTemp) - _xmm, at, float: true);
     } else {
-      a.storeWidth(width, _read(value, _other), at);
+      // Nothing is read after this, so any register that has the word will do.
+      final place = alloc.locations[value];
+      final kept = place?.slot == null ? null : a.registerWith(_slot(place!));
+      a.storeWidth(width, kept ?? _read(value, _other), at);
     }
   }
 
@@ -437,9 +429,9 @@ final class _Emitter(
       case AndI64(:final left, :final right):
         return _logic(d, left, right, .and, narrow: narrow);
       case ShiftLeftI64(:final left, :final right):
-        _shiftLeft(d, left, right, narrow: narrow);
+        _shiftLeft(d, id, left, right, narrow: narrow);
       case ShiftRightByI64(:final left, :final right, :final signed):
-        _shiftByRegister(signed ? .sar : .shr, d, left, right);
+        _shiftByRegister(signed ? .sar : .shr, d, id, left, right);
       case SubI64(:final left, :final right):
         return _subtract(d, left, right);
       case MulI64(:final left, :final right):
@@ -485,7 +477,7 @@ final class _Emitter(
     } else if (_shift(alloc.constants[right]) case final shift?) {
       _into(d, left);
       final narrow = _narrow.contains(left) && shift < 32;
-      a.shiftImmediate(.shr, d, shift, narrow: narrow);
+      if (shift != 0) a.shiftImmediate(.shr, d, shift, narrow: narrow);
     } else {
       _into(_ax, left);
       a

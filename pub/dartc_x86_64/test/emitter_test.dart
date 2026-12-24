@@ -21,9 +21,8 @@ void _floatingTests() {
       signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
     );
     final code = compileFunction(body, id.name, (d) => d.name).code;
-    // MULSD XMM0,XMM1 and ADDSD XMM0,XMM14 after preserving the product.
-    expect(code.take(4), [0xf2, 0xf, 0x59, 0xc1]);
-    expect(code.skip(code.length - 6), [0xf2, 0x41, 0xf, 0x58, 0xc6, 0xc3]);
+    // MULSD XMM0,XMM1 and ADDSD XMM0,XMM2.
+    expect(code, [0xf2, 0xf, 0x59, 0xc1, 0xf2, 0xf, 0x58, 0xc2, 0xc3]);
   });
 
   test('a double goes to memory and back in its own registers', () {
@@ -125,7 +124,7 @@ void main() {
   );
 
   test('a field used after a product still has its own register', _liveProduct);
-  test('a paired link load can separate a field from its sum', _pairedSum);
+  test('a sum reads its field behind the link load next to it', _pairedSum);
   test('only a low byte mask can test the low argument byte', _byteMask);
   _referenceTests();
 }
@@ -227,8 +226,8 @@ void _relativeState() {
 }
 
 void _pairedSum() {
-  // The walk keeps its node past the link load, which leaves the address
-  // intact; overwriting the node instead would keep a separate field load.
+  // The field is read by the sum, behind the link, so the node lasts until then
+  // whether or not the walk keeps it.
   List<int> walk({required bool keep}) {
     final f = WordBuilder(Declaration(library: 'test', name: 'walk'));
     final entry = f.block(1), test = f.block(3), step = f.block();
@@ -254,11 +253,11 @@ void _pairedSum() {
     for (var i = 0; i + 3 < code.length; i++)
       if (code[i] == 0x48 && code[i + 1] == 0x03 && code[i + 3] == 8) i,
   ].isNotEmpty;
-  // ADD r64, [base+8] reads the field in place only while the base lasts.
+  // ADD r64, [base+8] reads the field in place.
   expect(adds(walk(keep: true)), isTrue);
-  expect(adds(walk(keep: false)), isFalse);
+  expect(adds(walk(keep: false)), isTrue);
 
-  // Constant addresses pass through R10, which the link load reuses.
+  // Constant addresses pass through R10, so none is made before the sum.
   final f = WordBuilder(Declaration(library: 'test', name: 'sums')),
       b = f.block();
   final [c, a, n] = [
@@ -273,7 +272,7 @@ void _pairedSum() {
   expect([
     for (var i = 0; i + 3 < code.length; i++)
       if (code[i] == 0x49 && code[i + 1] == 0x03 && code[i + 3] == 8) i,
-  ], isEmpty);
+  ], hasLength(1));
 }
 
 void _liveProduct() {
@@ -286,9 +285,9 @@ void _liveProduct() {
 
   const result = X64Assembler.rax, base = X64Assembler.rdi;
   final expected = X64Assembler()
-    ..load(result, const Memory(base, offset: 8))
-    ..load(base, const Memory(base, offset: 16))
-    ..imul(result, base)
+    ..load(result, const Memory(base, offset: 16))
+    ..load(base, const Memory(base, offset: 8))
+    ..imul(base, result)
     ..binary(.add, result, base)
     ..ret();
   final code = compileFunction(f.finish(), fn.name, (d) => d.name);

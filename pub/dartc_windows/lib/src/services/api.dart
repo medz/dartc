@@ -33,9 +33,6 @@ final _setKey = windowsFunction('TlsSetValue');
 final _readKey = windowsFunction('TlsGetValue');
 final _addHandler = windowsFunction('AddVectoredExceptionHandler');
 final _guarantee = windowsFunction('SetThreadStackGuarantee');
-final _configureArguments = windowsFunction('_configure_wide_argv');
-final _argumentCount = windowsFunction('__p___argc');
-final _argumentVector = windowsFunction('__p___wargv');
 
 /// What a program for Windows has in place of a C library.
 final class const WindowsServices() implements SystemServices {
@@ -91,9 +88,7 @@ final _serviceCalls = {
   _readKey: 1,
   _addHandler: 2,
   _guarantee: 1,
-  _configureArguments: 1,
-  _argumentCount: 0,
-  _argumentVector: 0,
+  _commandLine: 0,
   _output: 3,
   lockMutex: 1,
   unlockMutex: 1,
@@ -385,62 +380,3 @@ LirFunction _createWorker() => _wrap(createThread, 4, (b, p) {
   b.write(handle, 0, thread);
   return b.add(EqualI64(thread, zero));
 });
-
-const windowsStart = Declaration(library: 'dartc:runtime', name: 'start');
-
-/// Where a program starts. It gives [main] the arguments in UTF-8, if that
-/// [readsArguments], and ends the process with the result.
-LirFunction startWindows(Declaration main, {required bool readsArguments}) {
-  final f = WordBuilder(windowsStart), start = f.block();
-  final zero = start.number(0);
-  if (!readsArguments) {
-    start.end = Return(
-      start.call(_exitProcess, [
-        start.call(main, [zero, zero]),
-      ]),
-    );
-    return f.finish();
-  }
-  // A command line has at most 2^15 units, of up to three bytes each, and
-  // half as many arguments. Pages that are not used take no memory.
-  const pointers = 8 << 14, text = 4 << 15;
-  start.call(_configureArguments, [start.number(1)]);
-  final count = start.add(LoadWord(start.call(_argumentCount, []), .word32));
-  final wide = start.read(start.call(_argumentVector, []), 0);
-  final vector = start.call(_virtualAllocate, [
-    zero,
-    start.number(pointers + text),
-    start.number(0x3000),
-    start.number(4),
-  ]);
-  final next = f.block(2), convert = f.block(), run = f.block();
-  start.end = Jump(next.edge([zero, start.offset(vector, pointers)]));
-  final [at, free] = next.parameters;
-  next.end = Branch(
-    next.add(SignedLessI64(at, count)),
-    convert.edge(),
-    run.edge(),
-  );
-  final offset = convert.scaled(at, 8);
-  final from = convert.read(convert.add(AddI64(wide, offset)), 0);
-  convert.write(convert.add(AddI64(vector, offset)), 0, free);
-  final bytes = convert.status(_fromWide, [
-    convert.number(_utf8),
-    zero,
-    from,
-    convert.number(-1),
-    free,
-    convert.number(text),
-    zero,
-    zero,
-  ]);
-  convert.end = Jump(
-    next.edge([convert.offset(at, 1), convert.add(AddI64(free, bytes))]),
-  );
-  run.end = Return(
-    run.call(_exitProcess, [
-      run.call(main, [count, vector]),
-    ]),
-  );
-  return f.finish();
-}

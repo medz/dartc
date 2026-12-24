@@ -415,9 +415,10 @@ final class LeafInliner(
     return moved.isEmpty ? small : _moveBodies(small, moved);
   }
 
-  /// What [definitions] cost, one for each. A small number to add, to compare
-  /// with or to shift by is part of the instruction that reads it, unless it is
-  /// also [passed] on.
+  /// What [definitions] cost, one for each and three for the choice of a
+  /// function from a table. A small number to add, to compare with or to shift
+  /// by is part of the instruction that reads it, unless it is also [passed]
+  /// on.
   static int _size(
     List<(ValueId, MirOp)> definitions, {
     Iterable<ValueId> passed = const [],
@@ -437,7 +438,8 @@ final class LeafInliner(
         _ => op.inputs,
       });
     }
-    return definitions.length - small.length;
+    final selections = definitions.where((d) => d.$2 is SelectedFunction);
+    return definitions.length - small.length + 2 * selections.length;
   }
 
   /// The blocks that run on every trip of a loop or on some of them, unless

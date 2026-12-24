@@ -46,6 +46,7 @@ part 'src/separate.dart';
 part 'src/shifts.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
+part 'src/unit_texts.dart';
 part 'src/united.dart';
 part 'src/values.dart';
 part 'src/write_backs.dart';
@@ -57,7 +58,8 @@ extension MirOptimization on MirFunction {
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
     final ended = _endFailures(this), numbered = _numberValues(ended);
-    final shared = _foldLocalValues(_shareCalls(_shareReads(numbered)));
+    final units = _compareUnits(numbered);
+    final shared = _foldLocalValues(_shareCalls(_shareReads(units)));
     // Where the passes so far changed nothing, numbering again changes nothing.
     final known = _nonNullPaths(
       identical(shared, ended) ? shared : _numberValues(shared),

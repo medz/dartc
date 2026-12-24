@@ -1,0 +1,128 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: nightly
+
+jobs:
+  # A night has a build when the last commit of main that passed CI is one
+  # that no nightly build holds. The newest commit has often not passed yet.
+  decide:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.decide.outputs.sha }}
+      tag: ${{ steps.decide.outputs.tag }}
+      packaged: ${{ steps.decide.outputs.packaged }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/$BRANCH" ||
+            { echo "A nightly build is of main."; exit 0; }
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows"
+          sha="$(gh api -X GET "$runs/ci.yml/runs" -f branch="$BRANCH" \
+            -f event=push -f status=success -f per_page=1 \
+            --jq '.workflow_runs[0].head_sha // empty')"
+          test -n "$sha" || { echo "No commit of main has passed CI."; exit 0; }
+          short="${sha:0:7}"
+          if gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' |
+              grep -qx "nightly-[0-9]*-$short"; then
+            echo "$short, the last commit that passed CI, has a nightly build."
+            exit 0
+          fi
+          # A run that packaged this commit has what to publish. It keeps the
+          # archives for ninety days.
+          packaged="$(gh api -X GET "$runs/release.yml/runs" -f head_sha="$sha" \
+            -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty')"
+          {
+            echo "sha=$sha"
+            echo "packaged=$packaged"
+            echo "tag=nightly-$(date -u +%Y%m%d)-$short"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  package:
+    needs: decide
+    if: needs.decide.outputs.tag != '' && needs.decide.outputs.packaged == ''
+    # What its last job asks for. That job publishes only for the push of a
+    # version tag, which this run is not.
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      ref: ${{ needs.decide.outputs.sha }}
+
+  publish:
+    needs: [decide, package]
+    # Without always, a skipped package job would skip this one.
+    if: >-
+      always() && needs.decide.outputs.tag != '' &&
+      (needs.package.result == 'success' ||
+       (needs.package.result == 'skipped' && needs.decide.outputs.packaged != ''))
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.decide.outputs.tag }}
+      SHA: ${{ needs.decide.outputs.sha }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+          run-id: ${{ needs.decide.outputs.packaged || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish the nightly build
+        working-directory: release
+        run: |
+          for target in macos_arm64 macos_x64 linux_arm64 linux_x64 windows_arm64 windows_x64; do
+            test -s "dartc-$target.tar.xz"
+            test -s "dartc-$target.json"
+          done
+          sha256sum dartc-*.tar.xz > SHA256SUMS
+          cat > notes.md <<NOTES
+          What \`main\` built at $SHA. It passed the checks of a release, and
+          is not one: it reports the version of the next release and is not on
+          pub.dev.
+
+          Download the archive for your machine, extract it and put \`dartc\` on
+          your \`PATH\`:
+
+          \`\`\`sh
+          curl -LO https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/dartc-linux_x64.tar.xz
+          tar -xf dartc-linux_x64.tar.xz
+          ./dartc --help
+          \`\`\`
+          NOTES
+          # A run that failed while it sent the archives left a draft.
+          gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and (.tagName | endswith("-'"${SHA:0:7}"'"))) | .tagName' |
+            while read -r draft; do
+              gh release delete "$draft" --yes --cleanup-tag
+            done
+          gh release create "$TAG" --prerelease --latest=false \
+            --target "$SHA" --title "dartc nightly ${TAG#nightly-}" \
+            --notes-file notes.md dartc-*.tar.xz dartc-*.json SHA256SUMS
+      - name: Keep the last seven
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("nightly-"))] | sort_by(.createdAt) | reverse | .[7:][].tagName' |
+            while read -r old; do
+              gh release delete "$old" --yes --cleanup-tag
+            done

@@ -71,7 +71,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc` | Provides the CLI, public compiler API and interop declarations. Both hand their requests to the compiler library, which `dartc_command` answers. |
 | `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds what they ask for. `tool/build.dart` makes the standalone compiler and its shared library of it. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
-| `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. |
+| `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
@@ -93,7 +93,7 @@ own instructions and SSA value types.
 | `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with those of the pinned SDK. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
-| `dartc_digest` | Computes the SHA-256 digests that name and identify what dartc writes: build IDs, the pages that a macOS signature covers, and the files of a release. |
+| `dartc_digest` | Computes the SHA-256 digests that name and identify what dartc writes: build IDs, the pages that a macOS signature covers, the files of a release and those of the [cache](#outlines-of-the-dart-libraries). |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
 | `dartc_linker` | Gives the sections of an image the addresses that its platform chooses, resolves the symbols in them and applies the relocations of each ISA. The platform packages write the images. |
 
@@ -158,7 +158,10 @@ that the system sets after the start.
 
 Windows gives programs its public API alone, whose numbers for the kernel are
 nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
-name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
+name the library of each function. None is a C runtime. Only a search of the
+process for a name that no module has loads
+[ucrtbase.dll](pub/dartc_windows/lib/src/services/libraries.dart), as `dart`
+finds `malloc` there. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
 reports to one completion port for each isolate. Another thread can report when
 that is closed and its handle leads to the port of another isolate, so each
 report has a number that no two ports share. Sockets report through
@@ -175,6 +178,32 @@ An image for macOS x64 uses pages of
 4 KiB, for its segments and its signature. Darwin's x64 functions that give
 64-bit inode numbers have names of their own, such as `stat$INODE64`.
 [Mach-O machines](pub/dartc_object/lib/src/macho.dart)
+
+## Outlines of the dart: libraries
+
+Before the analyzer can resolve a program, it links the outlines of all
+libraries that the program reaches: their declarations and the types of these.
+For a small program that is nine tenths of a compilation, and the same work
+each time. So the compiler [keeps the outlines](pub/dartc_sources/lib/src/outlines.dart)
+of the `dart:` libraries in a [cache](pub/dartc_sources/lib/src/cache.dart).
+
+- A file holds one cycle of libraries that import each other. Only the cycles
+  that a program reaches are linked, written or read.
+- `tool/build.dart` links all of them once and puts the SHA-256 digest and the
+  length of each into the compiler. They are the name of the file, and what is
+  read must have both. So a damaged or foreign file is never used, and
+  compilers with other libraries share the directory.
+- The bytes must not depend on the machine or the compiler that links. If they
+  do, each compilation links again, and a compiler built with assertions fails.
+- A file is written beside its place and then renamed. Whatever the system
+  refuses only costs the time to link. Writing also drops the files that
+  nothing has read for a month.
+- An outline has no offsets. Resolving a body parses its file, which gives
+  the places in it, and [`placeOf`](pub/dartc_sources/lib/src/session.dart)
+  parses the file of a declaration that a problem names.
+
+The compiler of a checkout, which the official `dart` runs, always links from
+source.
 
 ## Native acceptance
 
@@ -554,6 +583,8 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+The tag is the index, so [tables](pub/dartc_object/lib/src/pack.dart) that have
+the same functions wherever both have one can be one.
 Other tables lie in the places that one leaves free. So that these are few,
 [each family of classes](pub/dartc_frontend/lib/src/tags.dart) has tags in a row:
 those that hold the same elements and functions of one type. How many a family

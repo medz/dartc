@@ -32,6 +32,8 @@ void main() {
 
   test('choices by one comparison read the flags it left', _choices);
 
+  test('an int becomes 2n+1 in two sums, and the first tells if it fits', _tag);
+
   test('tests that choose together take no branch', _joinedTests);
 
   test('a path without a call returns before the frame is built', () {
@@ -135,4 +137,34 @@ void _joinedTests() {
   // CMP, CCMP of X1 and of X0 with zero, two choices, EOR and RET.
   expect(words, hasLength(7));
   expect(words.where((w) => w & 0xffe00c10 == 0xfa400800), hasLength(2));
+}
+
+void _tag() {
+  const v = ValueId.new, b = BlockId.new;
+  final code = compileFunction(
+    LirFunction(Declaration(library: 'test', name: 'tagged'), [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), AddI64(v(1), v(1))),
+          (v(3), ConstI64(1)),
+          (v(4), AddI64(v(2), v(3))),
+          (v(5), ShiftRightI64(v(4), 1, signed: true)),
+          (v(6), EqualI64(v(5), v(1))),
+        ],
+        Branch(v(6), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [], Return(v(4))),
+      BasicBlock(b(2), [], [], Return(v(1))),
+    ]),
+    'tagged',
+    (d) => d.name,
+  ).code;
+  final data = ByteData.sublistView(code);
+  // ADDS X0, X1, X1 and ADD X0, X0, #1.
+  expect(data.getUint32(0, .little), 0xab010020);
+  expect(data.getUint32(4, .little), 0x91000400);
+  // B.VC or B.VS.
+  expect(data.getUint32(8, .little) & 0xff00001e, 0x54000006);
 }
