@@ -491,10 +491,7 @@ extension on _Emitter {
 
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
-    if (op is ReleaseLock32) {
-      a.decrement32(_access(op.address, 0));
-      return .notEqual;
-    }
+    if (op is ReleaseLock32) return _dropLock(op.address);
     if (op is LoadAcquire32) {
       a._compareToZero(_access(op.address, 0), byte: false);
       return .notEqual;

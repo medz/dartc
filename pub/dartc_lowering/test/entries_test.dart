@@ -40,27 +40,29 @@ void _lowResult() {
   expect(lowered(IntShiftLeft(v(0), v(1)), 4).take(2), extensions);
 }
 
+LirFunction _picked(CEntry entry) {
+  const b = BlockId.new, v = ValueId.new;
+  return MirFunction(Declaration(library: 'test', name: 'pick'), [
+    BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [], Return(v(0))),
+    BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
+  ]).lower(entry: entry);
+}
+
+CEntry _entry(bool rewinds, {bool wordLock = false}) => (
+  prototype: null,
+  mutex: 'mutex',
+  wordLock: wordLock,
+  rewinds: rewinds,
+  isolate: .current,
+  reentrantHeap: false,
+);
+
 void main() {
   test('an integer entry can ignore only unobserved high bits', _lowResult);
 
   test('a C entry locks first and unlocks and rewinds at every return', () {
-    const b = BlockId.new, v = ValueId.new;
-    LirFunction lowered(CEntry entry) =>
-        MirFunction(Declaration(library: 'test', name: 'pick'), [
-          BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
-          BasicBlock(b(1), [], [], Return(v(0))),
-          BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
-        ]).lower(entry: entry);
-
-    CEntry entry(bool rewinds, {bool wordLock = false}) => (
-      prototype: null,
-      mutex: 'mutex',
-      wordLock: wordLock,
-      rewinds: rewinds,
-      isolate: .current,
-      reentrantHeap: false,
-    );
-    final f = lowered(entry(true));
+    final f = _picked(_entry(true));
     final [(_, address), (_, lock), ...] = f.blocks.first.definitions;
     expect(
       address,
@@ -93,16 +95,18 @@ void main() {
     expect(rewinds, hasLength(2));
 
     // An entry that only locks reads no heap state.
-    final locked = lowered(entry(false));
+    final locked = _picked(_entry(false));
     expect(
       locked.blocks.expand((block) => block.definitions).map((d) => d.$2),
       everyElement(isNot(isA<LoadWord>())),
     );
+  });
 
+  test('a word lock calls only for a holder or a contender', () {
     // A word lock is taken and released in line at every return. Only
     // waiting for a holder and waking a contender call out, each on the
     // branch taken when the atomic access finds the word busy or contended.
-    final word = lowered(entry(true, wordLock: true));
+    final word = _picked(_entry(true, wordLock: true));
     final ops = [
       for (final block in word.blocks) ...block.definitions.map((d) => d.$2),
     ];

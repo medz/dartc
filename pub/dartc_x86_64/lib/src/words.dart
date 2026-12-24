@@ -36,6 +36,17 @@ extension on _Emitter {
     if (d == _tmp) _copy(_ax, _floatTemp);
   }
 
+  /// Whether ZF now tells whether the result is zero.
+  bool _shiftRight(int d, ShiftRightI64 op) {
+    final ShiftRightI64(:value, :bits, :signed) = op;
+    _into(d, value);
+    // A word with a high half of zeros is not negative.
+    final zeros = _narrow.contains(value);
+    final shift = signed && !zeros ? Shift.sar : Shift.shr;
+    a.shiftImmediate(shift, d, bits, narrow: zeros && bits < 32);
+    return bits != 0;
+  }
+
   void _swapBytes(int d, SwapBytesI64 op) {
     _into(d, op.value);
     a.swapBytes(d, narrow: op.width != .word);

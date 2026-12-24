@@ -403,13 +403,8 @@ final class _Emitter(
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
-      case ShiftRightI64(:final value, :final bits, :final signed):
-        _into(d, value);
-        // A word with a high half of zeros is not negative.
-        final zeros = _narrow.contains(value);
-        final shift = signed && !zeros ? Shift.sar : Shift.shr;
-        a.shiftImmediate(shift, d, bits, narrow: zeros && bits < 32);
-        return bits != 0;
+      case ShiftRightI64():
+        return _shiftRight(d, op);
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
@@ -457,24 +452,8 @@ final class _Emitter(
         a.threadPointer(d);
       case AcquireWord(:final address):
         a.load(d, Memory(_read(address, _tmp)));
-      case TryLock32(:final address):
-        // CMPXCHG compares with EAX and leaves the word it found there.
-        // The allocator keeps EAX and EDX free as for a division, so EDX
-        // holds the replacement and ZF tells whether the lock was taken.
-        final base = _read(address, _tmp);
-        a
-          .._reg(0x31, _ax, _ax, wide: false)
-          ..lea32(_dx, const Memory(_ax, offset: 1))
-          ..compareExchange32(Memory(base), _dx);
-        _copy(d, _ax);
-        return true;
-      case ReleaseLock32(:final address):
-        // XADD leaves the word it found. A branch alone decrements in place.
-        final base = _read(address, _tmp);
-        a
-          ..constant(_other, 0xffffffff)
-          ..exchangeAdd32(Memory(base), _other)
-          ..lea32(d, const Memory(_other, offset: -1));
+      case TryLock32() || ReleaseLock32():
+        return _onLock(d, op);
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
       default:

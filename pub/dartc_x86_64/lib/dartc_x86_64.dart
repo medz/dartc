@@ -19,6 +19,7 @@ part 'src/branches.dart';
 part 'src/emitter.dart';
 part 'src/frames.dart';
 part 'src/lanes.dart';
+part 'src/locks.dart';
 part 'src/opcodes.dart';
 part 'src/products.dart';
 part 'src/registers.dart';

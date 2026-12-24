@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('a loop stays within one line of code', _loops);
+  test('a gap before a loop takes what fits, or padding', _gaps);
   test('frame maps count from an anchor that keeps its place', _anchored);
 
   test('only adjacent direct tail transfers can fall through', () {
@@ -134,6 +135,24 @@ void _anchored() {
   expect(at, [44, 44]);
 }
 
+void _gaps() {
+  // A function without loops waits to fill a gap instead of opening one.
+  final held = TextSection.assemble([
+    _body('first', 10),
+    _body('filler', 30),
+    _body('loop', 40, _loop),
+  ]);
+  expect(held.symbols, {'first': 0, 'loop': 10, 'filler': 50});
+
+  // With nothing left to fill the gap, padding does.
+  final padded = TextSection.assemble([
+    _body('first', 30),
+    _body('loop', 40, _loop),
+  ]);
+  expect(padded.symbols, {'first': 0, 'loop': 64});
+  expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
+}
+
 void _loops() {
   // The loop fits at 0 to 24 past a line. After 30 bytes it waits for the
   // two functions that reach the next line, at 64.
@@ -190,22 +209,6 @@ void _loops() {
     privateFunctions: const {'loop', 'other'},
   );
   expect(heads.symbols, {'loop': 0, 'next': 40, 'other': 64, 'end': 104});
-
-  // A function without loops waits to fill a gap instead of opening one.
-  final held = TextSection.assemble([
-    _body('first', 10),
-    _body('filler', 30),
-    _body('loop', 40, _loop),
-  ]);
-  expect(held.symbols, {'first': 0, 'loop': 10, 'filler': 50});
-
-  // With nothing left to fill the gap, padding does.
-  final padded = TextSection.assemble([
-    _body('first', 30),
-    _body('loop', 40, _loop),
-  ]);
-  expect(padded.symbols, {'first': 0, 'loop': 64});
-  expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
 
   // No place keeps all three loops whole, so they stay.
   final apart = TextSection.assemble([
