@@ -30,7 +30,7 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/${{ github.event.repository.default_branch }}" ||
             { echo "A nightly build is of main."; exit 0; }
           short="${GITHUB_SHA:0:7}"
-          if gh release list --limit 100 --json tagName --jq '.[].tagName' |
+          if gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' |
               grep -qx "nightly-[0-9]*-$short"; then
             echo "$short has a nightly build."
             exit 0
@@ -101,6 +101,12 @@ jobs:
           ./dartc --help
           \`\`\`
           NOTES
+          # A run that failed while it sent the archives left a draft.
+          gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and (.tagName | endswith("-'"${GITHUB_SHA:0:7}"'"))) | .tagName' |
+            while read -r draft; do
+              gh release delete "$draft" --yes --cleanup-tag
+            done
           gh release create "$TAG" --prerelease --latest=false \
             --target "$GITHUB_SHA" --title "dartc nightly ${TAG#nightly-}" \
             --notes-file notes.md dartc-*.tar.xz dartc-*.json SHA256SUMS
