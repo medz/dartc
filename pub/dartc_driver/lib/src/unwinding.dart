@@ -68,7 +68,7 @@ Fragment _throwEntry(
   String anchor,
   int? caught,
 ) {
-  final saved = code.fold(0, (bits, f) => bits | (f.exit?.saved ?? 0));
+  final saved = code.fold(0, (bits, f) => bits | (f.exit?.$1 ?? 0));
   final symbol = _serviceSymbol(throwObject);
   final search = _serviceSymbol(findHandler);
   return isaOf(target).throwObject(

@@ -4,6 +4,7 @@
 
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
 - Builds after the first one on a machine start from what dartc keeps about the `dart:` libraries in the cache directory of the user, which makes building a small program about ten times as fast. `DARTC_CACHE` names another directory, or none if it is empty. ([#428](https://github.com/medz/dartc/issues/428))
+- dartc itself takes another 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

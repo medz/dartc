@@ -45,7 +45,7 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
@@ -225,8 +225,8 @@ leaves the shared suites to Linux. `main` tests every host, one run at a time,
 and so does a run started by hand, which a release needs on its commit.
 
 CI compiles on Linux what most suites run on macOS and Windows, so those hosts
-spend their time running. Their own compiler is still held to `test/programs`,
-the tests of the command and every build that was not kept. See
+spend their time running. Their own compiler is still held to the tests of the
+command and of assets, and to every build that was not kept. See
 [test/support/compile.dart](test/support/compile.dart).
 
 | Claim | Evidence on each host |

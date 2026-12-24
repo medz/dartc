@@ -53,10 +53,10 @@ sealed class InstanceOp() extends MirOp {
     KeepAlive() => const Effects(result: .none),
     NewInstance(storage: .frame) => .local,
     NewInstance(:final classTag, :final fields) => .allocation([
-      (tag: classTag!, fields: fields, stride: null),
+      HeapShape(classTag!, fields: fields),
     ]),
     NewChain(:final classTag, :final values) => .allocation([
-      (tag: classTag, fields: values.length, stride: null),
+      HeapShape(classTag, fields: values.length),
     ]),
     ReadField() => const Effects(reads: [.fields]),
     WriteField() => const Effects(writes: [.fields], result: .none),

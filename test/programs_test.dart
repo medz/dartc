@@ -17,7 +17,7 @@ void main() {
     for (final directory in [
       'test/programs',
       'pub/dartc_libraries/test/programs',
-      if (Platform.isWindows) 'test/windows',
+      if (target.system == .windows) 'test/windows',
     ])
       for (final file in Directory(directory).listSync())
         if (file.path.endsWith('.dart')) file.path,

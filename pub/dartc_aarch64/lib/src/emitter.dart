@@ -516,7 +516,7 @@ final class FunctionEmitter(
   void _moveAll(List<Move> moves) {
     final writes = sequenceMoves(moves);
     for (var i = 0; i < writes.length;) {
-      final (:from, :bits, :to, :wide) = writes[i];
+      final Move(:from, :bits, :to, :wide) = writes[i];
       if (wide) {
         _moveLanes(from!, to);
       } else if (from == null) {
@@ -534,7 +534,7 @@ final class FunctionEmitter(
             )
             .toList();
         _transferWords([
-          for (final (:from, bits: _, :to, wide: _) in run)
+          for (final Move(:from, :to) in run)
             from!.isRegister ? (from.register, to) : (to.register, from),
         ], load: to.isRegister);
         i += run.length;
