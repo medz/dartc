@@ -2,6 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// Services that a value of any class can need. Each program has its own.
 const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
+const _equalsText = Declaration(library: 'dartc:general', name: '== String');
 const _identicalGeneral = Declaration(
   library: 'dartc:general',
   name: 'identical',
@@ -128,6 +129,7 @@ extension on _Builder {
     final (result, emit) = switch (op) {
       _toStringGeneral => (_Value.string, (_Builder f) => f._toStringBody()),
       _equalsGeneral => (_Value.boolean, (_Builder f) => f._equalsBody()),
+      _equalsText => (_Value.boolean, (_Builder f) => f._equalsTextBody()),
       _ => (_Value.boolean, (_Builder f) => f._identicalBody()),
     };
     return _defer(
@@ -367,6 +369,20 @@ extension on _Builder {
     byShape: true,
   );
 
+  _Typed _sameText(ValueId a, ValueId b) => _callOwn('_textEquals', const [], [
+    .of(_Value.string, a),
+    .of(_Value.string, b),
+  ]);
+
+  /// [_equalsBody] where the right operand is known to be a String.
+  void _equalsTextBody() {
+    final tags = _tags;
+    final [a, b, ...] = _current.parameters;
+    final tag = _define(ValueTag(a, tags));
+    _onTag(tag, [tags.narrow, tags.wide], () => _exit(_sameText(a, b)));
+    _exit(_boolean(_generalCall(_equalsGeneral, [a, b])));
+  }
+
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
   void _equalsBody() {
     final tags = _tags;
@@ -385,6 +401,12 @@ extension on _Builder {
     _current = both;
     final left = _define(ValueTag(a, tags));
     final right = _define(ValueTag(b, tags));
+    // Most of what is compared here are keys, and most of those are texts.
+    final texts = [tags.narrow, tags.wide];
+    _onTag(left, texts, () {
+      _onTag(right, texts, () => _exit(_sameText(a, b)));
+      _exit(_flag(false));
+    });
     for (final (tag, kind) in _generalNumbers) {
       _onTag(left, [tag], () {
         final x = _define(FromGeneral(a, kind));
@@ -404,19 +426,6 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    _onTag(left, [tags.narrow, tags.wide], () {
-      _onTag(
-        right,
-        [tags.narrow, tags.wide],
-        () => _exit(
-          _callOwn('_textEquals', const [], [
-            .of(_Value.string, a),
-            .of(_Value.string, b),
-          ]),
-        ),
-      );
-      _exit(_flag(false));
-    });
     final comparing = [
       for (final c in _covered())
         if (_ownEquals(c) != null) c,

@@ -12,14 +12,14 @@ const _tolerance = 0.005;
 /// before.
 const _frameTolerance = 0.03;
 
-/// The bytes of the compiler that lie empty between its tables. Where the
-/// tables fit moves with the numbers that the classes get, by some twenty
-/// thousand bytes for a change that adds none, so the size of the compiler is
-/// held without them.
+/// The bytes that lie empty between the tables of a mapped file. Where the
+/// tables fit moves with the numbers that the classes get, so the sizes of the
+/// compiler and of dart_style are held without them.
 const emptyPlaces = 'empty table places';
 
-/// How much the empty places may grow, which the size then does not show.
-const _emptyTolerance = 64 * 1024;
+/// How much the empty places of each may grow, which its size then does not
+/// show.
+const _emptyTolerance = {'dartc': 64 * 1024, 'dart_style': 4 * 1024};
 
 /// What one kind of measure says of each name.
 typedef Values = Map<String, int>;
@@ -90,7 +90,7 @@ int _free(
   final was = valuesOf(than, kind)[name]!;
   return switch (kind) {
     'bytes' => 0,
-    emptyPlaces => _emptyTolerance,
+    emptyPlaces => _emptyTolerance[name] ?? 0,
     'frame lookups' =>
       ((was + (valuesOf(than, 'instructions')[name] ?? 0)) * _frameTolerance)
           .floor(),

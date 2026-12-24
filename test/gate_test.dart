@@ -114,6 +114,22 @@ void main() {
     });
   });
 
+  test('the empty places of dart_style may grow by 4 KiB', () {
+    Map<String, Object?> large(int size, int empty) => {
+      'bytes': {'dart_style': size},
+      'empty table places': {'dart_style': empty},
+      'accepted': <String, Object?>{},
+    };
+    final before = large(2300000, 44000);
+    // Less code with more empty places, as tables that moved leave them.
+    expect(gate.judge(before, large(2298860, 45428), null).failures, isEmpty);
+    expect(gate.judge(before, large(2300000, 48096), null).failures, isEmpty);
+    expect(
+      gate.judge(before, large(2300000, 48097), null).failures.single,
+      startsWith('- empty table places of dart_style: 48097, 4097 more '),
+    );
+  });
+
   test('a checkout whose patch changed since it was applied is refused', () {
     final checkout = Directory.systemTemp.createTempSync('dartc-patches-');
     addTearDown(() => checkout.deleteSync(recursive: true));
