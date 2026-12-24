@@ -194,6 +194,26 @@ LirFunction _findSymbol() {
     next.edge([look.offset(at, 8)]),
   );
   done.call(nativeFree, [list]);
-  done.end = Return(done.parameters.single);
+  final found = done.parameters.single;
+  final kept = f.block(), runtime = f.block();
+  done.end = Branch(found, kept.edge(), runtime.edge());
+  kept.end = Return(found);
+  runtime.end = Return(_inRuntime(runtime, name));
   return f.finish();
+}
+
+/// The process of `dart` also has the functions of the C runtime of Windows. A
+/// program imports nothing of it, so it is loaded for a name that no module
+/// has.
+ValueId _inRuntime(WordBlock b, ValueId name) {
+  // `ucrtbase.dll` in UTF-16.
+  const units = [0x0074007200630075, 0x0065007300610062, 0x006c006c0064002e, 0];
+  final file = b.add(StackSpace(8 * units.length));
+  for (final (i, word) in units.indexed) {
+    b.write(file, 8 * i, b.number(word));
+  }
+  const fromSystem = 0x800;
+  final zero = b.number(0);
+  final library = b.call(_load, [file, zero, b.number(fromSystem)]);
+  return b.call(_function, [library, name]);
 }
