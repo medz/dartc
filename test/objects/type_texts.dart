@@ -1,6 +1,7 @@
-// Types show the same text whether the compiler knows them or the program makes
-// them. A function type that the compiler knows keeps the names of its type
-// parameters and shows its named parameters as the function declares them.
+// Equal types show the same text, whether the compiler knows them or the program
+// makes them. So a function type has numbers for the names of its type
+// parameters, and its named parameters in the order of the alphabet.
+// [Type.toString](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/type.dart#L44-L45)
 import 'dart:async';
 
 typedef Generic = T Function<T extends num>(T a, {required int z, String? b});
@@ -19,6 +20,12 @@ T generic<T extends Object>(T a, {T? z, List<T>? b}) => a;
 void nested({void Function<U extends num>(U, num)? z, int? a}) {}
 
 Type of<T>() => T;
+
+/// The type of a function that takes lists in lists, [depth] of them, which only
+/// a run tells.
+Type deep<T>(int depth) => depth == 0
+    ? of<void Function<Q>(Q, void Function<R extends Q>(T, R))>()
+    : deep<List<T>>(depth - 1);
 
 void show<T>() {
   print(T);
@@ -57,6 +64,11 @@ void main() {
     A<String>().generic.runtimeType,
     A<int>().generic<int>.runtimeType,
   ]);
+  final made = deep<int>([1, 2].length);
+  final known =
+      of<void Function<S>(S, void Function<A extends S>(List<List<int>>, A))>();
+  print(made);
+  print((made == known, '$made' == '$known'));
   print([named].runtimeType);
   print([nested].runtimeType);
   print(<void Function<Q>(Q)>[].runtimeType);

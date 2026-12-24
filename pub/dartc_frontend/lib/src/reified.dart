@@ -178,7 +178,7 @@ extension on _Builder {
     List<TypeParameterElement> bound = const [],
   ]) {
     if (!_isOpen(type, bound.toSet())) {
-      final word = sources._typeObject(type, library, bound: bound);
+      final word = sources._typeObject(type, library, bound);
       return _define(ConstantReference(word.reference!));
     }
     if (type case TypeParameterType(:final element)) {

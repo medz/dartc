@@ -166,8 +166,9 @@ final class _Routine(
 }
 
 /// A name that no other type has, whichever library declares its parts. The
-/// type parameters of a function type count from the outermost, as [bound]
-/// lists them, because their own names do not tell types apart.
+/// type parameters of a function type count from the last of [bound], the
+/// innermost, because their own names do not tell types apart. So a type with no
+/// others has one name, whatever is around it.
 /// [Function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2695-L2706)
 String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) {
   final suffix = type.nullabilitySuffix == .none ? '' : '?';
@@ -183,7 +184,7 @@ String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) {
           ')$suffix',
     FunctionType() => '${_functionKey(type, bound)}$suffix',
     TypeParameterType(:final element) when bound.contains(element) =>
-      '${bound.indexOf(element)}$suffix',
+      '${bound.length - 1 - bound.lastIndexOf(element)}$suffix',
     _ => type.getDisplayString(),
   };
 }

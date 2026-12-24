@@ -2,26 +2,27 @@ part of '../dartc_frontend.dart';
 
 /// Types as values.
 extension on _Builder {
-  /// The object for [type], which is that of [function] if given.
-  _Typed _typeValue(DartType type, [ExecutableElement? function]) {
+  /// The object for [type].
+  _Typed _typeValue(DartType type) {
     type = scope.resolve(type);
-    if (_isOpen(type)) return _typeOfWord(_typeWord(type));
-    final known = sources._knownObject(type, library, function);
-    return _object(known.word, known.owner);
+    return _isOpen(type)
+        ? _typeOfWord(_typeWord(type))
+        : _object(sources._typeObject(type, library), sources._typeClass);
   }
 
   /// The text of [type]. A program that makes types can describe any, and
   /// another has the text behind the fields of each.
-  _Typed _describedText(_Typed type) => _defer(
-    _typeTextGeneral,
-    [type],
-    _Value.string,
-    (f, words) {
-      if (f.sources._describesTypes) return f._callOwn('_describe', [], words);
-      final text = ReadField(words.single.word, _textSlot, reference: true);
-      return .of(_Value.string, f._define(text));
-    },
-  );
+  _Typed _describedText(_Typed type) =>
+      _defer(_typeTextGeneral, [type], _Value.string, (f, words) {
+        if (f.sources._describesTypes) {
+          return f._callOwn('_describe', const [], [
+            ...words,
+            f._integer(f._literal(0)),
+          ]);
+        }
+        final text = ReadField(words.single.word, _textSlot, reference: true);
+        return .of(_Value.string, f._define(text));
+      });
 
   /// The class of [value] with its type arguments, as Object.runtimeType
   /// gives it if it [isShown]. Otherwise it can be one that the libraries keep
@@ -88,28 +89,24 @@ extension on _Builder {
   /// tells.
   _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
     final tag = _define(ClassTag(object));
-    ExecutableElement? functionOf(_Reified c) =>
-        c is _Target ? c.element : null;
     return _tellByTag(
       sources._anyType,
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: _isOpen(type)
-              ? null
-              : sources._typeObject(type, library, function: functionOf(c)),
+          c.tag: _isOpen(type) ? null : sources._typeObject(type, library),
       },
       (tabled) => _selectByTag(
         [
           for (final MapEntry(key: c, value: type) in types.entries)
             if (!tabled.contains(c.tag))
-              (c.tag, (_isOpen(type) ? c : null, type, functionOf(c))),
+              (c.tag, (_isOpen(type) ? c : null, type)),
         ],
         () => tag,
         (answer, _, _) {
-          final (c, type, function) = answer;
+          final (c, type) = answer;
           return c == null
-              ? _typeValue(type, function)
+              ? _typeValue(type)
               : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
         },
       ),

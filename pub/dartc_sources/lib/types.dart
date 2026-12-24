@@ -273,62 +273,71 @@ List<DartType> extensionTypes(
       .typeArguments;
 }
 
-/// How `Type.toString` shows [type]. Named parameters come in the order of
-/// [function], if given.
-String typeText(DartType type, [ExecutableElement? function]) {
-  final text = switch (type) {
-    FunctionType() => _functionText(type, function),
+/// How `Type.toString` shows [type]. It is what `_describe` makes at run time:
+/// only the shape of a type decides it, so a function names its type parameters
+/// by number, after the [outer] ones of the functions around it.
+String typeText(DartType type, [List<TypeParameterElement> outer = const []]) {
+  String text(DartType type) => typeText(type, outer);
+  final own = switch (type) {
+    TypeParameterType(:final element) => 'T${outer.lastIndexOf(element)}',
+    FunctionType() => _functionText(type, outer),
     InterfaceType(:final element, typeArguments: []) => element.name!,
     InterfaceType(:final element, :final typeArguments) =>
-      '${element.name}<${typeArguments.map(typeText).join(', ')}>',
+      '${element.name}<${typeArguments.map(text).join(', ')}>',
     RecordType(positionalFields: [final f], namedFields: []) =>
-      '(${typeText(f.type)},)',
+      '(${text(f.type)},)',
     RecordType(:final positionalFields, :final namedFields) => _listed(
-      [for (final f in positionalFields) typeText(f.type)],
+      [for (final f in positionalFields) text(f.type)],
       '{',
-      [for (final f in namedFields) '${typeText(f.type)} ${f.name}'],
+      [for (final f in namedFields) '${text(f.type)} ${f.name}'],
       '}',
     ),
     _ => type.getDisplayString(),
   };
   return switch (type) {
-    FunctionType(nullabilitySuffix: .question) => '($text)?',
+    FunctionType(nullabilitySuffix: .question) => '($own)?',
     InterfaceType(nullabilitySuffix: .question) ||
-    RecordType(nullabilitySuffix: .question) => '$text?',
-    _ => text,
+    TypeParameterType(nullabilitySuffix: .question) ||
+    RecordType(nullabilitySuffix: .question) => '$own?',
+    _ => own,
   };
 }
 
-String _functionText(FunctionType type, ExecutableElement? function) {
+String _functionText(FunctionType type, List<TypeParameterElement> outer) {
+  final all = [...outer, ...type.typeParameters];
+  String text(DartType type) => typeText(type, all);
   final generic = [
-    for (final p in type.typeParameters)
-      p.bound == null ? p.name! : '${p.name} extends ${typeText(p.bound!)}',
+    for (final (i, p) in type.typeParameters.indexed)
+      switch (p.bound) {
+        null ||
+        InterfaceType(
+          isDartCoreObject: true,
+          nullabilitySuffix: .question,
+        ) => 'T${outer.length + i}',
+        final bound => 'T${outer.length + i} extends ${text(bound)}',
+      },
   ];
-  final named = {
+  final named = [
     for (final p in type.formalParameters)
       if (p.isNamed)
-        p.name!:
-            '${p.isRequired ? 'required ' : ''}${typeText(p.type)} ${p.name}',
-  };
-  final order =
-      function?.formalParameters.where((p) => p.isNamed).map((p) => p.name!) ??
-      named.keys;
+        '${p.isRequired ? 'required ' : ''}${text(p.type)} ${p.name}',
+  ];
   final parameters = _listed(
     [
       for (final p in type.formalParameters)
-        if (p.isRequiredPositional) typeText(p.type),
+        if (p.isRequiredPositional) text(p.type),
     ],
     named.isEmpty ? '[' : '{',
     named.isEmpty
         ? [
             for (final p in type.formalParameters)
-              if (p.isOptionalPositional) typeText(p.type),
+              if (p.isOptionalPositional) text(p.type),
           ]
-        : [for (final name in order) named[name]!],
+        : named,
     named.isEmpty ? ']' : '}',
   );
   return '${generic.isEmpty ? '' : '<${generic.join(', ')}>'}$parameters'
-      ' => ${typeText(type.returnType)}';
+      ' => ${text(type.returnType)}';
 }
 
 String _listed(
