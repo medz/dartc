@@ -495,22 +495,62 @@ extension on _Builder {
         if (_isOpen(type) && !fits(own) && _canHave(own, type)) tag,
       for (final (tag, own) in functions)
         if (!fits(own) && (_isOpen(own) || _isOpen(type))) tag,
-      for (final (tag, answer) in answers)
-        if (answer is _Class) tag,
     ];
-    if (accepted.isEmpty && asked.isEmpty) return _literal(0);
+    // An instance tells by the types that it holds, as one of a known class.
+    final holding = [
+      for (final (tag, answer) in answers)
+        if (answer is _Class) (tag, answer),
+    ];
+    if (accepted.isEmpty && asked.isEmpty && holding.isEmpty) {
+      return _literal(0);
+    }
     final tag = _tagOf(value);
     ValueId known() => accepted.isEmpty ? _literal(0) : _isAmong(tag, accepted);
-    if (asked.isEmpty) return known();
+    ValueId others() => asked.isEmpty
+        ? known()
+        : _choose(
+            _isAmong(tag, asked),
+            () => _boolean(
+              _isSubtypeWord(
+                _runtimeType(
+                  .of(_Value.managed, value.word),
+                  isShown: false,
+                ).word,
+                type,
+              ),
+            ),
+            () => _boolean(known()),
+          ).word;
+    if (holding.isEmpty) return others();
     return _choose(
-      _isAmong(tag, asked),
-      () => _boolean(
-        _isSubtypeWord(
-          _runtimeType(.of(_Value.managed, value.word), isShown: false).word,
-          type,
+      _isAmong(tag, [for (final (tag, _) in holding) tag]),
+      () => _deferFor(
+        [type],
+        (types) => Declaration(
+          library: 'dartc:types',
+          name: 'holds ${_typeKey(types.single)}',
         ),
+        [.of(_Value.managed, value.word)],
+        _Value.boolean,
+        (f, words, types) {
+          final object = words.single.word;
+          return f._boolean(
+            f._matching(
+              [
+                for (final c in classes)
+                  if (answer(c) is _Class) (c.tag, c),
+              ],
+              () => f._define(ClassTag(object)),
+              (c) => f._hasArguments(
+                c as _Class,
+                object,
+                types.single as InterfaceType,
+              ),
+            ),
+          );
+        },
       ),
-      () => _boolean(known()),
+      () => _boolean(others()),
     ).word;
   }
 }
