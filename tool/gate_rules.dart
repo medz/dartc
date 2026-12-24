@@ -43,6 +43,7 @@ String tableOf(Map<String, Object?>? before, Map<String, Object?> after) {
     'frame lookups',
     'allocated',
     'collector instructions',
+    'large instructions',
     'milliseconds',
     'peak KiB',
   ]) {

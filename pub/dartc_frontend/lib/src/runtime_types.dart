@@ -88,6 +88,7 @@ extension on _Builder {
   /// The type of [object], which each class or function that it can be of
   /// tells.
   _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
+    if (_typeInTable(object, types) case final type?) return type;
     final tag = _define(ClassTag(object));
     return _tellByTag(
       sources._anyType,
@@ -113,9 +114,74 @@ extension on _Builder {
     );
   }
 
+  /// The type among [types] for the class or function of [object] from a table
+  /// by tag, or null if comparisons of tags take less. A type that names type
+  /// parameters is there with the numbers of the fields that hold them.
+  _Typed? _typeInTable(ValueId object, Map<_Reified, DartType> types) {
+    if (types.length <= _few) return null;
+    final byFields = [
+      for (final MapEntry(key: c, value: type) in types.entries)
+        (c.tag, _byFields(c, type)),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (!_isSmallerTable(byFields)) return null;
+    final table = sources._tableOf(
+      ConstantTable(byFields.map((t) => t.$1), [
+        for (final (_, type) in byFields)
+          sources._typeObject(type, library).reference!,
+      ]),
+    );
+    final type = _typeOfWord(
+      _define(SelectedConstant(_define(ClassTag(object)), table)),
+    );
+    if (!types.values.any(_isOpen)) return type;
+    final fields = _Typed.of(_slotsOf(sources._anyType), object);
+    return _callOwn('_typeWithin', const [], [type, fields]);
+  }
+
+  /// Whether a table of [types] by tag has fewer bytes than what [_typeOfOne]
+  /// makes without it. Other tables use most of the gaps.
+  bool _isSmallerTable(List<(int, DartType)> types) {
+    const place = 4, gap = 1, comparison = 10, constant = 6, made = 120;
+    final distinct = {for (final (_, type) in types) type};
+    final open = distinct.where(_isOpen);
+    var compared = 0;
+    for (final (i, (_, type)) in types.indexed) {
+      if (i == 0 || type != types[i - 1].$2) compared += comparison;
+    }
+    compared += (distinct.length - open.length) * constant;
+    compared += open.where((t) => t is! TypeParameterType).length * made;
+    // The code that takes a type from a table, and that puts types into it.
+    final code = (open.isEmpty ? 100 : 500) + types.length * (place - gap);
+    final first = types.first.$1, last = types.last.$1;
+    return sources
+        ._ask(() => [gap * sources._tags.count(first, last) + code < compared])
+        .single;
+  }
+
+  /// [type] with the numbers of the fields that hold them in the instances of
+  /// [c] for the type parameters of [c].
+  DartType _byFields(_Reified c, DartType type) {
+    if (!_isOpen(type)) return type;
+    final named = variablesOf(type).toSet();
+    final held = [
+      for (final (i, p) in c.parameters.take(c.arguments.length).indexed)
+        if (named.contains(p.held)) (i, p.held),
+    ];
+    return substitute(
+      type,
+      [for (final (_, p) in held) p],
+      [
+        for (final (i, _) in held)
+          sources
+              ._number(sources._slotOf(c, i))
+              .instantiate(nullabilitySuffix: .none),
+      ],
+    );
+  }
+
   /// The object of [type] that [words] has for [tag], one of its keys, which
-  /// ascend. That can be the index of an enum value too. Tables hold most of them. [select] tells the others, which are
-  /// null or alone.
+  /// ascend. That can be the index of an enum value too. Tables hold most of
+  /// them. [select] tells the others, which are null or alone.
   _Typed _tellByTag(
     DartType type,
     ValueId tag,

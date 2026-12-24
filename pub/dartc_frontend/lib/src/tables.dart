@@ -19,7 +19,7 @@ bool _needsTable(List<(int, Object)> targets) {
 
 extension on LibraryMir {
   /// The body that has [table].
-  Declaration _tableOf(FunctionTable table) => _tables[table] ??= () {
+  Declaration _tableOf(TableOp<Object> table) => _tables[table] ??= () {
     final id = Declaration(library: 'dartc:tables', name: '${_tables.length}');
     signatures?[id] = 0;
     _tableBodies[id] = MirFunction(id, [
@@ -82,7 +82,7 @@ extension on _Builder {
     final all = [...given, ...words];
     // Nothing here has a tag without a target.
     final table = sources._tableOf(
-      .new(
+      FunctionTable(
         [for (final (tag, _) in targets) tag],
         [for (final (_, target) in targets) functions[target]!],
       ),

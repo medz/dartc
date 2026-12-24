@@ -368,11 +368,7 @@ extension on _Builder {
     _Typed value,
     _ReadKey key,
   ) {
-    final names = [for (final f in pattern.fields) ?f.effectiveName]..sort();
-    final shape = _Record(pattern.fields.length - names.length, names, [
-      for (final _ in pattern.fields) _Value.managed,
-    ]);
-    final record = _shaped(m, value, shape);
+    final record = _shaped(m, value, _requiredType(pattern));
     var position = 0;
     for (final f in pattern.fields) {
       final name = f.effectiveName ?? '\$${++position}';
@@ -381,11 +377,45 @@ extension on _Builder {
     }
   }
 
-  /// [value] as a record of the shape that a pattern has. Its fields keep
-  /// what is known of them.
-  _Typed _shaped(_Matching m, _Typed value, _Record shape) {
-    final kind = value.kind;
-    if (kind is _Record && kind.shape == shape.shape) {
+  /// The type that a value has if [pattern] matches it. Of the fields it has
+  /// only the types that are tested before the match runs any code of the
+  /// program. So one test can find them all.
+  RecordType _requiredType(RecordPattern pattern) {
+    final positional = <DartType>[], named = <(String, DartType)>[];
+    var isFirst = true;
+    for (final f in pattern.fields) {
+      final own = isFirst ? _testedType(f.pattern) : null;
+      isFirst = own != null;
+      final type = own ?? library.typeProvider.objectQuestionType;
+      switch (f.effectiveName) {
+        case final name?:
+          named.add((name, type));
+        case null:
+          positional.add(type);
+      }
+    }
+    named.sort((a, b) => a.$1.compareTo(b.$1));
+    return recordType(positional, {for (final (name, t) in named) name: t});
+  }
+
+  /// The type of all that [pattern] matches, or null if it asks more.
+  DartType? _testedType(DartPattern pattern) => switch (pattern) {
+    ParenthesizedPattern(:final pattern) => _testedType(pattern),
+    WildcardPattern(:final type) => scope.resolve(
+      type?.type ?? library.typeProvider.objectQuestionType,
+    ),
+    DeclaredVariablePattern(:final declaredFragment?) => scope.resolve(
+      declaredFragment.element.type,
+    ),
+    _ => null,
+  };
+
+  /// [value] as a record of [type]. Where the kind of [value] tells its fields,
+  /// they keep that.
+  _Typed _shaped(_Matching m, _Typed value, RecordType type) {
+    final kind = value.kind, own = _declared(type);
+    if (own is! _Record) throw const _OutsideSlice();
+    if (kind is _Record && kind.shape == own.shape) {
       if (kind.nullable) _pass(m, _define(_isZero(_isNull(value)!)));
       return _as(value, kind.present);
     }
@@ -393,8 +423,8 @@ extension on _Builder {
       _pass(m, _literal(0));
       _unreachable();
     }
-    _pass(m, _hasTag(value.word, sources._recordTag(shape)));
-    return _unbox(value.word, shape);
+    _pass(m, _isBoxed(value.word, type));
+    return _unbox(value.word, own);
   }
 
   void _matchObject(

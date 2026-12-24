@@ -14,7 +14,7 @@ extension on _Builder {
     return {
       ...[none, integer, boolean, floating, narrow, wide],
       for (final c in _covered()) c.tag,
-      for (final r in sources._shapes) r.tag,
+      for (final box in sources._madeBoxes) box.tag,
       for (final t in _anyFunctions) t.tag,
     };
   }
@@ -26,6 +26,7 @@ extension on _Builder {
     ValueId value,
     _Typed? Function(_Typed single) each, {
     bool Function(_Class type)? admits,
+    bool byShape = false,
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = library.typeProvider;
@@ -67,8 +68,22 @@ extension on _Builder {
       final kind = _Instances(classes);
       on([for (final c in classes) c.tag], first, () => .of(kind, value));
     }
-    for (final r in sources._shapes) {
-      on([r.tag], objects.core(types.recordType), () => _unbox(value, r.kind));
+    for (final boxes in sources._boxesByShape) {
+      if (byShape && boxes.length > 1) {
+        on(
+          [for (final box in boxes) box.tag],
+          objects.core(types.recordType),
+          () => _unboxed(value, boxes.first.kind.general),
+        );
+        continue;
+      }
+      for (final box in boxes) {
+        on(
+          [box.tag],
+          objects.core(types.recordType),
+          () => _fieldsIn(value, box),
+        );
+      }
     }
     final functions = _anyFunctions;
     on(

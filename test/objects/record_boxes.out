@@ -1,0 +1,76 @@
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: a and the int 1
+(String, double) (String, num) (Object, Object) (Object?, Object?) Record: a and the double 1.5
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: a and the int 1
+(Object?, Object?) Record: a and null
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: a and the int 1
+(int, int) (Object, Object) (Object?, Object?) Record: 1 and 2
+({int a, String b}) Record: a: 1, b: x
+({int a, String b}) Record: a: 1, b: x
+Record: three fields and 1
+(Object, Object) (Object?, Object?) Record: 1.5 and x
+(int?, String?) (Object, Object) (Object?, Object?) Record: the int 1 and x
+(Object, Object) (Object?, Object?) (Mark, (int, double)) Record: Mark 3 and (4, 5.5)
+(Object, Object) (Object?, Object?) Record: b and true
+(Object?, Object?) Record: null and 4611686018427387904
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: big and the int -9223372036854775808
+(String, double) (String, num) (Object, Object) (Object?, Object?) Record: zero and the double -0.0
+(String, double) (String, num) (Object, Object) (Object?, Object?) Record: zero and the double 0.0
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: zero and the int 0
+Record: none
+Record: one field
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: a and the int 1
+(String, double) (String, num) (Object, Object) (Object?, Object?) Record: a and the double 1.5
+(String, int) (String, int)? (String, num) (Object, Object) (Object?, Object?) Record: a and the int 1
+(Object, Object) (Object?, Object?) Record: the list [1] and 7
+Record: 3 5.5 4
+(String, int)?: null
+: none
+: none
+0 equals [0, 2, 4, 20, 22]
+1 equals [1, 21]
+2 equals [0, 2, 4, 20, 22]
+3 equals [3]
+4 equals [0, 2, 4, 20, 22]
+5 equals [5]
+6 equals [6, 7]
+7 equals [6, 7]
+8 equals [8]
+9 equals [9]
+10 equals [10]
+11 equals [11]
+12 equals [12]
+13 equals [13]
+14 equals [14]
+15 equals [15, 16, 17]
+16 equals [15, 16, 17]
+17 equals [15, 16, 17]
+18 equals [18]
+19 equals [19]
+20 equals [0, 2, 4, 20, 22]
+21 equals [1, 21]
+22 equals [0, 2, 4, 20, 22]
+23 equals [23]
+24 equals [24]
+25 equals [25]
+26 equals [26]
+27 equals [27]
+false
+int: 1, 2
+no String
+num: 1.5, 2
+true
+(String, int)
+a 1 true
+a double fails
+null fails
+4
+2
+false
+4
+null
+43
+2.5
+a missing field fails
+2.5
+true true
+false

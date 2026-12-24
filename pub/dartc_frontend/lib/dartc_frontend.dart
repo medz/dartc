@@ -77,6 +77,7 @@ part 'src/catches.dart';
 part 'src/traces.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
+part 'src/boxes.dart';
 part 'src/patterns.dart';
 part 'src/streams.dart';
 part 'src/suspensions.dart';
@@ -238,14 +239,14 @@ final class LibraryMir(
   final _signatures = <CallSignature, CallSignature>{};
 
   /// The body that has each table.
-  final _tables = <FunctionTable, Declaration>{};
+  final _tables = <TableOp<Object>, Declaration>{};
   final _tableBodies = <Declaration, MirFunction>{};
 
   /// What the functions of each table take.
   final _shared = <Declaration, _Demand>{};
 
-  /// The shapes of the records that can be general words, each with its tag.
-  final _records = <String, ({_Record kind, int tag})>{};
+  /// The objects that hold records, by the kinds of their fields.
+  final _boxes = <String, _RecordBox>{};
 
   /// The answers of [_limitsOf].
   final _limits = <_Routine, List<_Kind?>>{};
