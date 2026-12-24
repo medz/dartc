@@ -5,13 +5,23 @@ extension on _Builder {
   /// The object for [type], which is that of [function] if given.
   _Typed _typeValue(DartType type, [ExecutableElement? function]) {
     type = scope.resolve(type);
-    return _isOpen(type)
-        ? _typeOfWord(_typeWord(type))
-        : _object(
-            sources._typeObject(type, library, function: function),
-            sources._knownType,
-          );
+    if (_isOpen(type)) return _typeOfWord(_typeWord(type));
+    final known = sources._knownObject(type, library, function);
+    return _object(known.word, known.owner);
   }
+
+  /// The text of [type]. A program that makes types can describe any, and
+  /// another has the text behind the fields of each.
+  _Typed _describedText(_Typed type) => _defer(
+    _typeTextGeneral,
+    [type],
+    _Value.string,
+    (f, words) {
+      if (f.sources._describesTypes) return f._callOwn('_describe', [], words);
+      final text = ReadField(words.single.word, _textSlot, reference: true);
+      return .of(_Value.string, f._define(text));
+    },
+  );
 
   /// The class of [value] with its type arguments, as Object.runtimeType
   /// gives it if it [isShown]. Otherwise it can be one that the libraries keep

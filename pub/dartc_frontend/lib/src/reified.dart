@@ -139,7 +139,7 @@ extension on LibraryMir {
         ..length = size
         ..addAll([
           for (final place in owner._held)
-            _typeObject(types[place], _knownType.element.library),
+            _typeObject(types[place], _typeClass.element.library),
         ]);
     }
   }

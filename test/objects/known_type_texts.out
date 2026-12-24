@@ -1,0 +1,9 @@
+int
+E
+({int a, int b}) => void
+<T extends num>(T) => T
+A<String?>
+List<({int a, int b}) => void>
+Map<String, List<(int, {String a})>>
+({int? b, int? a}) => void
+A<int?> ({int a, int b}) => void

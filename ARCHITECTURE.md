@@ -511,7 +511,8 @@ kind what code that knows it does. What a class has no code for goes to its
 `noSuchMethod` with the selector, the argument names and the values. A
 [type as a value](pub/dartc_frontend/lib/src/runtime_types.dart) is a
 constant, one for each normal form, or is made from the words that stand for its
-type variables.
+type variables. A program that makes types describes all of them, and another has
+the texts of its constants instead.
 
 A [function](pub/dartc_frontend/lib/src/function_values.dart) as a value is
 an object. Its tag names the code and its fields hold what the code captures.

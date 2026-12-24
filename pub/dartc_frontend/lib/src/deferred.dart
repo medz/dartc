@@ -92,6 +92,8 @@ extension on LibraryMir {
 
   bool get _recordsThrows => _ask(() => [readsTraces]).single;
 
+  bool get _describesTypes => _ask(() => [_makesTypes]).single;
+
   /// Builds the deferred functions among [reached] again whose code is out of
   /// date. Tells whether there were any.
   bool _renew(Set<Declaration> reached) {
