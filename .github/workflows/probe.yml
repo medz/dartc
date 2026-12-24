@@ -1,0 +1,53 @@
+# Temporary: removed before this pull request is ready.
+name: Probe
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - name: What the official dart finds in its process
+        shell: bash
+        run: |
+          mkdir probe && cd probe
+          cat > probe.dart <<'DART'
+          import 'dart:ffi';
+
+          void main() {
+            final process = DynamicLibrary.process();
+            for (final name in ['malloc', 'free', 'snprintf', 'CoTaskMemAlloc']) {
+              print('$name ${process.providesSymbol(name)}');
+            }
+          }
+          DART
+          echo '== dart run'; dart run probe.dart
+          echo '== dart compile exe'; dart compile exe probe.dart -o probe.exe
+          ./probe.exe
+      - run: dart pub get
+      - run: dart run patchwork apply
+      - name: Shared programs, with the fallback
+        run: dart test --timeout 4x test/objects_test.dart --name collection/
+      - name: Shared programs, without the fallback
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          git checkout a6cec592afe177e5445a163bc867f90168f0e456 -- pub/dartc_windows/lib
+          dart test --timeout 4x test/objects_test.dart --name 'collection/(anchors|leases)'

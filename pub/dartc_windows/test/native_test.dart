@@ -155,6 +155,12 @@ NativeObject _lookup(CoffMachine machine) {
   );
 }
 
+void _findFromProcess(File Function(String, List<int>) write) {
+  final image = linkPe(_lookup(thisMachine), thisMachine, entry: 'main');
+  final file = write('lookup.exe', image.bytes);
+  expect(Process.runSync(file.path, const []).exitCode, 0);
+}
+
 /// The bytes follow the reference page of ARM64 exception handling.
 void _describe() {
   List<int> entry(int length, List<FrameStep> steps) =>
@@ -255,13 +261,10 @@ void main() {
       library.close();
     });
 
-    test('a program finds a function of the C runtime by its name', () {
-      final file = write(
-        'lookup.exe',
-        linkPe(_lookup(thisMachine), thisMachine, entry: 'main').bytes,
-      );
-      expect(Process.runSync(file.path, const []).exitCode, 0);
-    });
+    test(
+      'a program finds a function of the C runtime by its name',
+      () => _findFromProcess(write),
+    );
 
     test(
       'C calls an object, a static library and a DLL',
