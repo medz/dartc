@@ -169,6 +169,34 @@ void main() {
     });
   }
 
+  test('a loader takes an address that no word boundary precedes', () {
+    final object = NativeObject(
+      TextSection.assemble([
+        Fragment.assembled(
+          'main',
+          (X64Assembler()
+                ..call('getpid')
+                ..ret())
+              .finish()
+              .text,
+        ),
+      ]),
+      objects: {
+        'packed': DataFragment(Uint8List(16), const {
+          1: 'main',
+        }, writable: true),
+      },
+      externals: const ['getpid'],
+    );
+    final image = linkLinuxCommand(
+      object,
+      .x64,
+      main: 'main',
+      namesFunctions: false,
+    ).bytes;
+    expect(image, isNotEmpty);
+  });
+
   if (!Platform.isLinux) return;
   final machine = switch (Abi.current()) {
     Abi.linuxArm64 => ElfMachine.arm64,

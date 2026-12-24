@@ -32,8 +32,9 @@ List<int> _addressPlaces(Iterable<int> offsets) {
 // An object can define any of the linker's preferred labels. Pick names
 // independently from disjoint suffix sequences, before adding the entry.
 final class _Entry(final NativeObject code, final String target) {
-  /// How many words tell where the image holds addresses.
-  final int count =
+  /// How many words tell the entry of a command without imports where the
+  /// image holds addresses. A loader takes them wherever they are.
+  late final int count =
       _addressPlaces(code.readOnly.pointers.keys).length +
       _addressPlaces(code.data.pointers.keys).length;
   final bool seal = code.readOnly.bytes.isNotEmpty;
