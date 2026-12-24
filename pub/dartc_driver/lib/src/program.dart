@@ -47,6 +47,8 @@ List<LirFunction> _helpers(
         consoleLine,
         decimalLine,
         writeDiagnostic,
+        // Its handler on Linux tells of the exhausted stack.
+        if (target.kernel == .linux) watchStack,
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(hostOf(target)),
 ];
