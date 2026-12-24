@@ -85,7 +85,10 @@ void verifyMir(
           signatures,
           closed,
         );
-      case FunctionReference() || SelectedFunction() || FunctionTable():
+      case FunctionReference() ||
+          SelectedFunction() ||
+          SelectedConstant() ||
+          TableOp():
         for (final target in operation.callees) {
           if (closed && !signatures.containsKey(target)) {
             verifier.fail('missing signature for ${target.name}', block, value);

@@ -34,7 +34,8 @@ final class _Codegen(
   ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
 
-  /// The function at each place of the tables that code reads, by symbol.
+  /// The function or constant at each place of the tables that code reads, by
+  /// symbol.
   final _tables = <String, Map<int, String>>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
@@ -108,12 +109,13 @@ final class _Codegen(
     Map<Declaration, MirFunction> bodies,
     String Function(Declaration) symbol,
   ) => bodies.removeWhere((id, body) {
-    final table = FunctionTable.of(body);
+    final table = TableOp.of(body);
     if (table == null) return false;
-    _tables[symbol(id)] = {
-      for (final (i, place) in table.places.indexed)
-        place: symbol(table.targets[i]),
+    final names = switch (table) {
+      FunctionTable(:final targets) => targets.map(symbol),
+      ConstantTable(:final targets) => targets,
     };
+    _tables[symbol(id)] = Map.fromIterables(table.places, names);
     return true;
   });
 

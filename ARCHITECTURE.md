@@ -540,6 +540,15 @@ which member checks are required. A function and its
 return the word of the actual target, even through a wider function type.
 When targets disagree, convert each result at the join.
 
+A record that becomes a general word gets an object of its own, a
+[box](pub/dartc_frontend/lib/src/boxes.dart). The tag of the box tells which
+fields are an int or a double as such. The others hold general words. The
+static type of the record where it was made decides that, so records of one
+shape can be in unlike boxes. Code that takes one out compares its tag with
+that of the box for the type that it knows, and falls back to a function that
+tells all boxes apart. The fallback is gone where the program makes only the
+one. Type tests, equality and patterns read the fields of a box in place.
+
 Evaluate the receiver and arguments in
 source order, then check the selected entry, including covariant parameters.
 An assignment evaluates its right operand once and returns that value even

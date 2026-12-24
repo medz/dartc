@@ -324,6 +324,12 @@ extension on _Builder {
       return _functionEquals(left, right);
     }
     if (a is _Instances) return _equalInstances(left, a, right, after);
+    if (a == _Value.managed && b is _Record && !b.nullable) {
+      return _withBoxed(left, right, right, b);
+    }
+    if (a is _Record && !a.nullable && b == _Value.managed) {
+      return _withBoxed(left, right, left, a);
+    }
     return _generalCall(_equalsGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,
