@@ -24,9 +24,8 @@ typedef _ConstructorSource = ({
   List<ConstructorInitializer> initializers,
 });
 
-/// The declarations in the files read so far. Those of a library of the
-/// program are read when one of them is asked for, and those of a `dart:`
-/// library when a body of it is built.
+/// The declarations of all libraries. Those of one are read when the first of
+/// them is asked for, so when that is never shows.
 final class _Declarations(final LibrarySources _sources) {
   late final functions = _Declared<FunctionDeclaration>(this);
   late final methods = _Declared<MethodDeclaration>(this);
@@ -40,10 +39,6 @@ final class _Declarations(final LibrarySources _sources) {
   List<LibraryElement> get own => _sources.own;
 
   Set<LibraryElement> get standard => _sources.standard;
-
-  /// Whether the declarations of [library] are here or are read on demand.
-  bool complete(LibraryElement library) =>
-      !standard.contains(library) || _read.contains(library);
 
   void read(LibraryElement library) {
     if (_read.add(library)) _sources.read(library).forEach(_add);
@@ -121,7 +116,7 @@ final class _Declared<T>(final _Declarations _all) {
 
   T? operator [](Element element) {
     final library = element.library;
-    if (library != null && _all.complete(library)) _all.read(library);
+    if (library != null) _all.read(library);
     return _known[element];
   }
 

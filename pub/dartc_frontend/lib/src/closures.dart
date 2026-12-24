@@ -150,7 +150,6 @@ final class _Closures(final LibraryMir sources) {
 
   _CapturePlan _plan(Element root) {
     final declarations = sources._declarations;
-    if (!declarations.complete(root.library!)) throw const _OutsideSlice();
     final result = _CapturePlan(root, this);
     final nodes = switch (root) {
       ConstructorElement(isGenerative: true) => [
