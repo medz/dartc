@@ -7,7 +7,7 @@
 - Such tables are one if they have the same members for all classes that both are for. dart_style takes 1.3% fewer bytes and dartc 2.5%.
 - Builds after the first one on a machine start from what dartc keeps about the `dart:` libraries in the cache directory of the user, which makes building a small program about ten times as fast. `DARTC_CACHE` names another directory, or none if it is empty. ([#428](https://github.com/medz/dartc/issues/428))
 - dartc itself takes another 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
-- dartc no longer holds the checks of the analyzer that only warn, whose results it never told. That is 4% fewer bytes.
+- dartc no longer holds the checks of the analyzer that only warn, whose results it never told. That is 4% fewer bytes. It also leaves out what only an editor asks for, such as the references in documentation comments, for another 1.7%.
 - A package that a program depends on is checked for errors once, and dartc then only looks at the functions that the program needs. Building `dart_style` takes 16% less time at first and 9% less afterwards, when it also takes a quarter less memory.
 - Programs copy values between registers less often. On x64 the n-body benchmark runs 14% fewer instructions and SHA-256 of `package:crypto` 7% fewer, and dartc itself takes 0.7% fewer bytes.
 

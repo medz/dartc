@@ -35,6 +35,20 @@ const _ofHeap = {
   'remember',
 };
 
+/// The function of the runtime that finds the frame of a return address. It
+/// reads its table from the start of a slice of the code, so how long that takes
+/// moves with where the code around a call lies, whatever that code does. The
+/// count of a program leaves it out, and holds it apart.
+const _ofFrames = {'lookupFrame'};
+
+/// How much finding frames may add to a program, of all its instructions
+/// before.
+const _frameTolerance = 0.03;
+
+/// Where valgrind puts a program that it does not know as a file, which is one
+/// without data. The addresses that it tells then start there.
+const _loaded = 0x108000;
+
 /// Where the gate builds. The path is an argument of what it measures, so it
 /// is the same for every commit.
 const _directory = 'build/gate';
@@ -105,7 +119,7 @@ Future<void> main(List<String> arguments) async {
   final before = read(base), release = read(option('release'));
   _report(_table(before, result));
   if (before == null) return;
-  final (:failures, :moves) = _judge(before, result, release);
+  final (:failures, :moves) = judge(before, result, release);
   if (failures.isEmpty) return;
   _report(
     '\n${failures.join('\n')}\n\n'
@@ -152,6 +166,7 @@ Map<String, _Values> _measure(Directory checkout) {
   Directory(_directory).createSync(recursive: true);
   final bytes = <String, int>{}, instructions = <String, int>{};
   final allocated = <String, int>{}, collecting = <String, int>{};
+  final frames = <String, int>{};
   final time = <String, int>{}, memory = <String, int>{};
 
   const dartc = '$_directory/dartc';
@@ -172,24 +187,9 @@ Map<String, _Values> _measure(Directory checkout) {
 
   const named = '$_directory/dartc-symbols';
   _buildNamed(checkout, built, dartc, named);
-  final heap = _heapFunctions(named);
+  final heap = _functions(named, _ofHeap);
 
-  final programs = [
-    for (final name in ['hello', 'medium'])
-      (
-        name: name,
-        uri: Uri.file('bench/gate/$name.dart'),
-        arguments: <String>[],
-      ),
-    ...benchPrograms(Uri.directory('bench/programs')),
-  ];
-  for (final program in programs) {
-    final output = '$_directory/${program.name}';
-    _run([dartc, program.uri.toFilePath(), '-o', output]);
-    bytes[program.name] = File(output).lengthSync();
-    instructions['run ${program.name}'] = _count([output, ...program.arguments])
-        .own;
-  }
+  _measurePrograms(dartc, bytes, instructions, frames);
   final cache = Directory('$_directory/cache');
   for (final name in ['hello', 'medium', 'second']) {
     final command = [named, 'bench/gate/$name.dart', '-o', '$_directory/$name'];
@@ -199,9 +199,13 @@ Map<String, _Values> _measure(Directory checkout) {
       'build $name',
       if (name != 'second') 'build $name again',
     ]) {
-      final (:own, :heaps) = _count(command, without: heap, cache: cache);
+      final (:own, :apart) = _count(command, apart: heap, cache: cache);
+      if (apart == 0) {
+        stderr.writeln('No instructions of the heap were found in $command.');
+        exit(1);
+      }
       instructions[build] = own;
-      collecting[build] = heaps;
+      collecting[build] = apart;
     }
     if (name != 'second') {
       allocated['build $name'] = _allocated(command, named);
@@ -221,11 +225,45 @@ Map<String, _Values> _measure(Directory checkout) {
   return {
     'bytes': bytes,
     'instructions': instructions,
+    'frame lookups': frames,
     'allocated': allocated,
     'collector instructions': collecting,
     'milliseconds': time,
     'peak KiB': memory,
   };
+}
+
+/// Builds the programs with [dartc] and runs them. Puts the size of each into
+/// [bytes], what it executes to find frames into [frames] and all else that it
+/// executes into [instructions].
+void _measurePrograms(
+  String dartc,
+  _Values bytes,
+  _Values instructions,
+  _Values frames,
+) {
+  final programs = [
+    for (final name in ['hello', 'medium'])
+      (
+        name: name,
+        uri: Uri.file('bench/gate/$name.dart'),
+        arguments: <String>[],
+      ),
+    ...benchPrograms(Uri.directory('bench/programs')),
+  ];
+  for (final program in programs) {
+    final output = '$_directory/${program.name}';
+    _run([dartc, program.uri.toFilePath(), '-o', output]);
+    bytes[program.name] = File(output).lengthSync();
+    final symbols = '$output-symbols';
+    _run([dartc, program.uri.toFilePath(), '--symbols', '-o', symbols]);
+    final (:own, :apart) = _count([
+      symbols,
+      ...program.arguments,
+    ], apart: _functions(symbols, _ofFrames));
+    instructions['run ${program.name}'] = own;
+    frames['run ${program.name}'] = apart;
+  }
 }
 
 /// Builds to [named] the compiler at [compiler] again, with the names of its
@@ -273,11 +311,11 @@ ProcessResult _run(
 }
 
 /// The instructions that [command] executes, in an environment that names only
-/// the [cache] of dartc: those of the functions in the ranges [without] apart
-/// from the rest.
-({int own, int heaps}) _count(
+/// the [cache] of dartc: those of the functions in the ranges [apart] and those
+/// of the rest.
+({int own, int apart}) _count(
   List<String> command, {
-  List<(int, int)> without = const [],
+  required List<(int, int)> apart,
   Directory? cache,
 }) {
   const profile = '$_directory/callgrind.out';
@@ -294,22 +332,27 @@ ProcessResult _run(
       .readAsLinesSync()
       .lastWhere((line) => line.startsWith('summary:'));
   final count = int.parse(summary.substring('summary:'.length).trim());
-  if (without.isEmpty) return (own: count, heaps: 0);
-  // One line for each function, which callgrind knows by its address.
+  if (apart.isEmpty) return (own: count, apart: 0);
+  // One line for each function, which callgrind knows by its address, with the
+  // file that this counts from.
   final annotated = _run(['callgrind_annotate', '--threshold=100', profile]);
-  final line = RegExp(r'^ *([\d,]+) .*\?\?\?:0x([0-9a-f]+) ', multiLine: true);
-  var left = 0;
+  final line = RegExp(
+    r"^ *([\d,]+) .*\?\?\?:0x([0-9a-f]+)(?:'\d+)? \[(.+)\]$",
+    multiLine: true,
+  );
+  var found = 0;
   for (final match in line.allMatches(annotated.stdout as String)) {
-    final address = int.parse(match[2]!, radix: 16);
-    if (without.any((r) => address >= r.$1 && address < r.$2)) {
-      left += int.parse(match[1]!.replaceAll(',', ''));
+    final start = match[3] == '???' ? _loaded : 0;
+    final address = int.parse(match[2]!, radix: 16) - start;
+    if (address < 0) {
+      stderr.writeln('Valgrind does not load $command at $_loaded.');
+      exit(1);
+    }
+    if (apart.any((r) => address >= r.$1 && address < r.$2)) {
+      found += int.parse(match[1]!.replaceAll(',', ''));
     }
   }
-  if (left == 0) {
-    stderr.writeln('No instructions of the heap were found in $command.');
-    exit(1);
-  }
-  return (own: count - left, heaps: left);
+  return (own: count - found, apart: found);
 }
 
 /// The bytes that [command] allocates, which [executable] with names runs.
@@ -361,12 +404,12 @@ List<({int address, String name})> _symbols(String executable) => [
       (address: int.parse(address, radix: 16), name: name.join(' ')),
 ];
 
-/// Where the functions of [_ofHeap] are in [executable].
-List<(int, int)> _heapFunctions(String executable) {
+/// Where the functions of the runtime with [names] are in [executable].
+List<(int, int)> _functions(String executable, Set<String> names) {
   final symbols = _symbols(executable);
   return [
     for (var i = 0; i + 1 < symbols.length; i++)
-      if (_ofHeap.any((n) => symbols[i].name == 'dartc:runtime.$n'))
+      if (names.any((n) => symbols[i].name == 'dartc:runtime.$n'))
         (symbols[i].address, symbols[i + 1].address),
   ];
 }
@@ -407,6 +450,7 @@ String _table(Map<String, Object?>? before, Map<String, Object?> after) {
   for (final kind in [
     'bytes',
     'instructions',
+    'frame lookups',
     'allocated',
     'collector instructions',
     'milliseconds',
@@ -444,17 +488,55 @@ int _allowed(
   return sum;
 }
 
+/// By how much [name] of [kind] may rise over [than] without a reason: over the
+/// commit before, or in all [since] a release.
+int _free(
+  Map<String, Object?> than,
+  String kind,
+  String name, {
+  bool since = false,
+}) {
+  final was = _values(than, kind)[name]!;
+  return switch (kind) {
+    'bytes' => 0,
+    'frame lookups' =>
+      ((was + (_values(than, 'instructions')[name] ?? 0)) * _frameTolerance)
+          .floor(),
+    _ when since || name.startsWith('build ') => (was * _tolerance).floor(),
+    _ => 0,
+  };
+}
+
+/// What the other part of the count of the program [name] did, next to [kind].
+String _otherPart(
+  Map<String, Object?> than,
+  Map<String, Object?> after,
+  String kind,
+  String name,
+) {
+  final other = switch (kind) {
+    'instructions' => 'frame lookups',
+    'frame lookups' => 'instructions',
+    _ => null,
+  };
+  final now = _values(after, other ?? '')[name];
+  final was = _values(than, other ?? '')[name];
+  if (now == null || was == null) return '';
+  return ' Its $other, counted apart: $now, '
+      '${now < was ? '${was - now} less' : '${now - was} more'}.';
+}
+
 /// Why [after] may not follow [before], and what a file of [_accepted] would
 /// have to say. Only a file that the commit adds or changes allows anything to
 /// it. Since [release], every file added or changed counts.
-({List<String> failures, Map<String, Map<String, int>> moves}) _judge(
+({List<String> failures, Map<String, Map<String, int>> moves}) judge(
   Map<String, Object?> before,
   Map<String, Object?> after,
   Map<String, Object?>? release,
 ) {
   final failures = <String>[];
   final moves = <String, Map<String, int>>{};
-  for (final kind in ['bytes', 'instructions', 'allocated']) {
+  for (final kind in ['bytes', 'instructions', 'frame lookups', 'allocated']) {
     final now = _values(after, kind), old = _values(before, kind);
     final released = _values(release, kind);
     for (final name in old.keys.where((name) => !now.containsKey(name))) {
@@ -476,21 +558,21 @@ int _allowed(
       }
 
       var needed = 0;
-      void refuse(int than, int allowed, String what) {
+      void refuse(Map<String, Object?> from, int allowed, String what) {
+        final than = _values(from, kind)[name]!;
         failures.add(
           '- $kind of $name: $value, ${value - than} more than $what $than'
-          '${allowed > 0 ? ', of which $allowed is accepted' : ''}.',
+          '${allowed > 0 ? ', of which $allowed is accepted' : ''}.'
+          '${_otherPart(from, after, kind, name)}',
         );
       }
 
-      var rise = kind != 'bytes' && name.startsWith('build ')
-          ? (was * _tolerance).floor()
-          : 0;
+      final rise = _free(before, kind, name);
       // The count of a build that was accepted is as free to move as any.
       if (value > was + rise &&
           !(own > 0 && value <= was + own + rise) &&
           confirmed(old)) {
-        refuse(was, own, 'the commit it joins, at');
+        refuse(before, own, 'the commit it joins, at');
         needed = value - was;
       }
       // Rises that each pass add up. A value that this commit did not raise is
@@ -498,9 +580,9 @@ int _allowed(
       final since = released[name];
       if (since != null && value > was) {
         final all = _allowed(release!, after, kind, name);
-        final margin = kind == 'bytes' ? 0 : (since * _tolerance).floor();
+        final margin = _free(release, kind, name, since: true);
         if (value > since + all + margin && confirmed(released)) {
-          refuse(since, all, 'the release, at');
+          refuse(release, all, 'the release, at');
           final short = value - since - (all - own);
           if (short > needed) needed = short;
         }

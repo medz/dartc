@@ -58,7 +58,8 @@ abstract final class _Code {
   static const notWord = 27;
 }
 
-/// A compiled pattern and what is known of the start of its matches.
+/// A compiled pattern, what it was made of and what is known of the start of
+/// its matches. No match changes it, so the matchers of equal patterns share it.
 final class _RegExpProgram(
   final Storage<int> code,
   final Storage<_CharSet> sets,
@@ -74,8 +75,13 @@ final class _RegExpProgram(
 
   /// Whether a match is only at the start of the text.
   required final bool isAtStart,
-  required final bool ignoresCase,
   required final _CharSet words,
+  required final String pattern,
+  required final bool isMultiLine,
+  required final bool isCaseSensitive,
+  required final bool isUnicode,
+  required final bool isDotAll,
+  required final Map<String, int> names,
 });
 
 final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
@@ -91,7 +97,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   int _nextUnit = 0;
   int _afterRepeat = -1;
 
-  _RegExpProgram compile(_Term term) {
+  _RegExpProgram compile(_Term term, Map<String, int> names) {
     _emit(term);
     _add(_Code.save, 1);
     _add(_Code.match);
@@ -114,7 +120,12 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
       prefix: prefix.length > 1 ? prefix.toString() : '',
       first: _addStarts(term, start) ? _CharSet(_unionOf(start)) : null,
       isAtStart: _isAtStart(term),
-      ignoresCase: ignoresCase,
+      pattern: _flags.pattern,
+      isMultiLine: _flags.isMultiLine,
+      isCaseSensitive: _flags.isCaseSensitive,
+      isUnicode: _flags.isUnicode,
+      isDotAll: _flags.isDotAll,
+      names: names,
       words: _CharSet(
         ignoresCase && _flags.isUnicode ? _wordBoundsWithoutCase : _wordBounds,
       ),
