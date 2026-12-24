@@ -176,7 +176,8 @@ jobs:
 
   # A version tag publishes what every system above has run: the archives as
   # a release here and the package on pub.dev, which takes it from this
-  # workflow alone and only for a tag. Any other run stops after the check.
+  # workflow alone and only for a tag. Any other run, also one started by hand
+  # for a tag, stops after the check.
   publish:
     needs: run
     runs-on: ubuntu-24.04
@@ -222,7 +223,7 @@ jobs:
           cat SHA256SUMS
       - run: cd pub/dartc && dart pub publish --dry-run
       - name: Check that the tag names this version of main
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           test "$GITHUB_REF_NAME" = "v${{ steps.package.outputs.version }}"
           git merge-base --is-ancestor HEAD origin/main
@@ -230,7 +231,7 @@ jobs:
       # can take back from there. A run that failed can be run again: it keeps
       # the draft and what pub.dev already has.
       - name: Draft the release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -244,7 +245,7 @@ jobs:
             "$RUNNER_TEMP"/release/dartc-*.json \
             "$RUNNER_TEMP/release/SHA256SUMS"
       - name: Publish the package
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           version="${{ steps.package.outputs.version }}"
           status="$(curl -sS -o /dev/null -w '%{http_code}' \
@@ -255,7 +256,7 @@ jobs:
             *) echo "pub.dev answered $status."; exit 1 ;;
           esac
       - name: Publish the release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
