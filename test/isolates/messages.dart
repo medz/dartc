@@ -82,6 +82,32 @@ Future<void> scalars() async {
   check(identical(await sent(print), print), 'a function without a state');
 }
 
+/// Records keep their fields and types, whatever types they had here.
+Future<void> records() async {
+  const name = 'name';
+  final (Object, Object) wide = (name, 2);
+  final node = Node(name);
+  final list = [(name, 1), (name, 2)];
+  final values = await sent<List<Object?>>([
+    (name, 1),
+    (name, 1.5),
+    wide,
+    const (name, 3),
+    (node, node),
+    list,
+    (1, 2, z: (name, null)),
+  ]);
+  check(values[0] == (name, 1) && values[0] is (String, int), 'an int');
+  check(values[1] == (name, 1.5) && values[1] is (String, double), 'a double');
+  check(values[2] == wide && values[2] is (String, int), 'wide types');
+  check(values[3] == (name, 3), 'a constant record');
+  final (Node a, Node b) = values[4] as (Node, Node);
+  check(identical(a, b) && !identical(a, node), 'an object in two fields');
+  final pairs = values[5] as List<(String, int)>..add((name, 4));
+  check(pairs[1].$2 + pairs[2].$2 == 6 && list.length == 2, 'a list');
+  check(values[6] == (1, 2, z: (name, null)), 'a record in a record');
+}
+
 Future<void> graphs() async {
   final first = Node('first'), second = Node('second')..next = first;
   first.next = second;
@@ -292,6 +318,7 @@ Future<void> crowds() async {
 
 Future<void> main() async {
   await scalars();
+  await records();
   await graphs();
   await timers();
   await collections();

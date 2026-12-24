@@ -44,6 +44,14 @@ Future<void> run(String step) async {
       print('${shape.area} ${shape is Circle} $shape');
       print(viewer.describe([shape, Circle(1)]));
       print(identical(viewer.origin, editor.origin));
+      for (var n = 0; n < 2; n++) {
+        print(switch (viewer.corner(n)) {
+          (String name, int at) => '$name at the int $at',
+          (String name, double at) => '$name at the double $at',
+          _ => 'none',
+        });
+      }
+      print(viewer.corner(0) == ('origin', 0));
     case 'throw':
       try {
         viewer.fail(3, () => throw FormatException('from the start'));

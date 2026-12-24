@@ -70,9 +70,6 @@ extension on LibraryMir {
 
   List<Scalar> get _scalars => _ask(_generalScalars.toList);
 
-  /// The shapes of the general records.
-  List<({_Record kind, int tag})> get _shapes => _ask(_records.values.toList);
-
   /// Whether some code uses the library of the event loop.
   bool get _schedules => _ask(() {
     final events = _declarations.standard

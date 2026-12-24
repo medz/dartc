@@ -139,18 +139,20 @@ extension on _Builder {
   /// Leaves with whether [value] has the type [wanted] if it is a record. Each
   /// field has to have its own type if that is one of records with this shape.
   void _exitForRecord(_Typed value, _Typed wanted) {
-    final shapes = sources._shapes, tag = _define(ValueTag(value.word, _tags));
-    _onTag(tag, [for (final s in shapes) s.tag], () {
-      final result = _selectByTag(
-        [for (final s in shapes) (s.tag, s.kind)],
-        () => tag,
-        (kind, _, _) => _choose(
-          _typeCall('_hasForm', [wanted, _recordForm(kind)]),
-          () => _hasFields(_unbox(value.word, kind), wanted, 0),
-          () => _hasOwnType(value, wanted),
+    final boxes = sources._madeBoxes;
+    final tag = _define(ValueTag(value.word, _tags));
+    _onTag(tag, [for (final box in boxes) box.tag], () {
+      _exit(
+        _perBox(
+          value.word,
+          boxes,
+          (record, box) => _choose(
+            _typeCall('_hasForm', [wanted, _recordForm(box.kind)]),
+            () => _hasFields(record, wanted, 0),
+            () => _hasOwnType(value, wanted),
+          ),
         ),
       );
-      _exit(result);
     });
   }
 
@@ -162,8 +164,11 @@ extension on _Builder {
       type,
       _integer(_literal(first)),
     ]);
+    final field = _fieldOf(record, first);
     return _choose(
-      _isOfType(_fieldOf(record, first), own),
+      field.kind == _Value.managed
+          ? _isOfType(field, own)
+          : _typeCall('_isSubtype', [_runtimeType(field), own]),
       () => _hasFields(record, type, first + 1),
       () => _flag(false),
     );
@@ -478,7 +483,8 @@ extension on _Builder {
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
-      if (type.isDartCoreRecord) ...sources._shapes.map((r) => r.tag),
+      if (type.isDartCoreRecord)
+        for (final box in sources._madeBoxes) box.tag,
       for (final (tag, own) in functions)
         if (fits(own)) tag,
       for (final (tag, answer) in answers)

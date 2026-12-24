@@ -107,7 +107,7 @@ extension on LibraryMir {
     if (!_testsTypes) return;
     final values = [
       for (final c in _objects.created) ([c.tag], _boundOf(c)),
-      ([for (final r in _records.values) r.tag], _provider.recordType),
+      ([for (final box in _madeBoxes) box.tag], _provider.recordType),
       ([for (final t in _closures.targets) t.tag], _provider.functionType),
       if (_general case final tags?) ...[
         ([tags.none], _provider.nullType),
