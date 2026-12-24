@@ -173,9 +173,7 @@ void main() {
       }
       expect(built.first, built.last, reason: system);
     }
-    // Six libraries, which no suite can build ahead: each is compared with one
-    // compiled at another place.
-  }, timeout: const Timeout(Duration(minutes: 5)));
+  });
 
   for (final kind in LibraryKind.values) {
     test(
