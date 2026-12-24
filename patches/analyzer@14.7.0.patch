@@ -136,7 +136,7 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
  
      for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/analysis/file_state.dart b/lib/src/dart/analysis/file_state.dart
-index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd069608db063d 100644
+index edcad4f0732c8f87e54cfbedcfc1033e749645df..74cfa583ffd14ca245991a02a1c61a4e222d9ff4 100644
 --- a/lib/src/dart/analysis/file_state.dart
 +++ b/lib/src/dart/analysis/file_state.dart
 @@ -464,6 +464,13 @@ abstract class FileKind {
@@ -153,7 +153,39 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  /// Information about a file being analyzed, explicitly or implicitly.
  ///
  /// It provides a consistent view on its properties.
-@@ -689,10 +696,9 @@ class FileState {
+@@ -604,6 +611,7 @@ class FileState {
+     DiagnosticListener diagnosticListener = DiagnosticListener.nullListener,
+     required OperationPerformanceImpl performance,
+     bool scanComments = true,
++    bool outlineOnly = false,
+   }) {
+     try {
+       return parseCode(
+@@ -611,6 +619,7 @@ class FileState {
+         diagnosticListener: diagnosticListener,
+         performance: performance,
+         scanComments: scanComments,
++        outlineOnly: outlineOnly,
+       );
+     } catch (exception, stackTrace) {
+       throw CaughtExceptionWithFiles(exception, stackTrace, {path: content});
+@@ -623,6 +632,7 @@ class FileState {
+     required DiagnosticListener diagnosticListener,
+     required OperationPerformanceImpl performance,
+     required bool scanComments,
++    bool outlineOnly = false,
+   }) {
+     return performance.run('parseCode', (performance) {
+       performance.getDataInt('length').add(code.length);
+@@ -649,6 +659,7 @@ class FileState {
+         featureSet: scanner.featureSet,
+         lineInfo: lineInfo,
+         languageVersion: languageVersion,
++        outlineOnly: outlineOnly,
+       );
+ 
+       var unit = parser.parseCompilationUnit(token);
+@@ -689,10 +700,9 @@ class FileState {
  
      // Prepare the unlinked unit.
      performance.run('getUnlinkedUnit', (performance) {
@@ -167,7 +199,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      });
      _unlinked2 = _driverUnlinkedUnit!.unit;
      _lineInfo = LineInfo(_unlinked2!.lineStarts);
-@@ -821,19 +827,18 @@ class FileState {
+@@ -821,19 +831,18 @@ class FileState {
      return _fsState.getFileForUri(absoluteUri);
    }
  
@@ -199,7 +231,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  
      var testData = _fsState.testData?.forFile(resource, uri);
      var fromStore = _fsState.unlinkedUnitStore.get(_unlinkedKey!);
-@@ -850,6 +855,24 @@ class FileState {
+@@ -850,6 +859,43 @@ class FileState {
        return result;
      }
  
@@ -215,24 +247,35 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
 +    FileState file,
 +    String? previous,
 +    OperationPerformanceImpl performance,
-+  ) => file._readUnit(performance, contentSignature: file._unlinkedSignature);
++  ) {
++    // Statements could still have errors that change what follows them, but not
++    // those of the SDK, which dartc's tests also parse in full.
++    var unit = file.parse(
++      performance: performance,
++      outlineOnly: file.uri.isScheme('dart'),
++    );
++    file._fsState._unlinkedUnitsForLinking?[file] = unit;
++    // Only searches and the watching of files read the names.
++    return AnalysisDriverUnlinkedUnit(
++      definedTopLevelNames: const {},
++      definedClassMemberNames: const {},
++      referencedNames: const {},
++      subtypedNames: const {},
++      unit: serializeAstUnlinked2(
++        unit,
++        exists: file.exists,
++        isDartCore: file.uriStr == 'dart:core',
++        performance: performance,
++        contentSignature: file._unlinkedSignature,
++      ),
++    );
++  }
 +
-+  AnalysisDriverUnlinkedUnit _readUnit(
-+    OperationPerformanceImpl performance, {
-+    Uint8List? contentSignature,
-+  }) {
++  AnalysisDriverUnlinkedUnit _readUnit(OperationPerformanceImpl performance) {
      var unit = parse(performance: performance);
      _fsState._unlinkedUnitsForLinking?[this] = unit;
  
-@@ -862,6 +885,7 @@ class FileState {
-           exists: exists,
-           isDartCore: uriStr == 'dart:core',
-           performance: performance,
-+          contentSignature: contentSignature,
-         );
-       });
-       var definedNames = computeDefinedNames(unit);
-@@ -871,18 +895,13 @@ class FileState {
+@@ -871,18 +917,13 @@ class FileState {
              canContainAnalyzerDiagnosticExpectations(uriStr),
        );
        var subtypedNames = computeSubtypedNames(unit);
@@ -252,7 +295,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      });
    }
  
-@@ -972,6 +991,7 @@ class FileState {
+@@ -972,6 +1013,7 @@ class FileState {
      required bool exists,
      required bool isDartCore,
      required OperationPerformanceImpl performance,
@@ -260,7 +303,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
    }) {
      List<UnlinkedLibraryImportDirective> buildDocImports(Directive directive) {
        var comment = directive.documentationComment;
-@@ -1075,19 +1095,23 @@ class FileState {
+@@ -1075,19 +1117,23 @@ class FileState {
        return UnlinkedDartdocTemplate(name: entry.key, value: entry.value);
      }).toList();
  
@@ -291,7 +334,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
        isDartCore: isDartCore,
        libraryDirective: libraryDirective,
        lineStarts: Uint32List.fromList(unit.lineInfo.lineStarts),
-@@ -1278,6 +1302,7 @@ class FileSystemState {
+@@ -1278,6 +1324,7 @@ class FileSystemState {
  
    final FileContentStrategy fileContentStrategy;
    final UnlinkedUnitStore unlinkedUnitStore;
@@ -299,7 +342,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  
    /// The dartdoc directives in this context.
    final DartdocDirectiveInfo dartdocDirectiveInfo = DartdocDirectiveInfo();
-@@ -1331,6 +1356,7 @@ class FileSystemState {
+@@ -1331,6 +1378,7 @@ class FileSystemState {
      this.languageVersionOverride,
      required this.fileContentStrategy,
      required this.unlinkedUnitStore,
@@ -307,6 +350,57 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
+diff --git a/lib/src/dart/analysis/library_analyzer.dart b/lib/src/dart/analysis/library_analyzer.dart
+index f2e446fd9660303038722f5a01d4c8d08fccb0f1..7a4c34328a836bb5bb553a5f5c3c4eed14337a85 100644
+--- a/lib/src/dart/analysis/library_analyzer.dart
++++ b/lib/src/dart/analysis/library_analyzer.dart
+@@ -298,46 +298,7 @@ class LibraryAnalyzer {
+ 
+     _libraryVerificationContext.constructorFieldsVerifier.report();
+ 
+-    if (_analysisOptions.warning) {
+-      var usedLocalElements = <UsedLocalElements>[];
+-      for (var fileAnalysis in _libraryFiles.values) {
+-        {
+-          var visitor = GatherUsedLocalElementsVisitor(_libraryElement);
+-          fileAnalysis.unit.accept2(visitor);
+-          usedLocalElements.add(visitor.usedElements);
+-        }
+-      }
+-      var usedElements = UsedLocalElements.merge(usedLocalElements);
+-      for (var fileAnalysis in _libraryFiles.values) {
+-        _computeWarnings(fileAnalysis, usedElements: usedElements);
+-      }
+-    }
+-
+-    if (_analysisOptions.lint) {
+-      _computeLints();
+-    }
+-
+     _checkForInconsistentLanguageVersionOverride();
+-
+-    var validateUnnecessaryIgnores = _analysisOptions.isLintEnabled(
+-      'unnecessary_ignore',
+-    );
+-
+-    // This must happen after all other diagnostics have been computed but
+-    // before the list of diagnostics has been filtered.
+-    for (var fileAnalysis
+-        in _libraryFiles.values
+-        // Only validate non-generated files.
+-        .whereNot((f) => f.file.source.isGenerated)) {
+-      IgnoreValidator(
+-        fileAnalysis.diagnosticReporter,
+-        fileAnalysis.diagnosticListener.diagnostics,
+-        fileAnalysis.ignoreInfo,
+-        fileAnalysis.unit.lineInfo,
+-        _analysisOptions.unignorableDiagnosticCodeNames,
+-        validateUnnecessaryIgnores,
+-      ).reportErrors();
+-    }
+   }
+ 
+   void _computeLints() {
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
 index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart
@@ -512,7 +606,7 @@ index 3950531e6fb6a12192d85542c1745c1eebe305ba..8c78814299b8fff5369db1a39af9d097
    }
  
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
-index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..86c14fb10857df185b6d606069896755f1d6b104 100644
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..155735f824b504fcf2f78491b7474ec2df28ed66 100644
 --- a/lib/src/dart/constant/evaluation.dart
 +++ b/lib/src/dart/constant/evaluation.dart
 @@ -73,11 +73,19 @@ class ConstantEvaluationEngine {
@@ -651,6 +745,20 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..86c14fb10857df185b6d606069896755
            return DartObjectImpl(
              typeSystem,
              typeProvider.boolType,
+@@ -3067,7 +3086,12 @@ class _ConstructorInvocationEvaluator {
+         fieldValue ??= _initializerVisitor.evaluateConstant(initializer);
+ 
+         if (fieldValue is InvalidConstant) {
+-          return fieldValue;
++          if (_constructor.library == _library) return fieldValue;
++          // The offsets of another library say nothing about this one.
++          return InvalidConstant.copyWithEntity(
++            other: fieldValue,
++            entity: _errorNode,
++          );
+         }
+ 
+         if (fieldValue is! DartObjectImpl) {
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
 index 8761b8429b9baf34820dc74add17c10c121c53f2..e9a11d63d7456043625f9fe8a429301e449f255f 100644
 --- a/lib/src/dart/constant/value.dart
@@ -1523,6 +1631,31 @@ index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba
        if (receiverTypeResolved is InterfaceTypeImpl) {
          _lookupInterfaceType(receiverTypeResolved);
          if (_hasGetterOrSetter) {
+diff --git a/lib/src/error/base_or_final_type_verifier.dart b/lib/src/error/base_or_final_type_verifier.dart
+index bfac779253b1b074ee3f9a6cfd7313c1b2719927..cdc9a8985c941150aeea5367d2641bc01b5e0cde 100644
+--- a/lib/src/error/base_or_final_type_verifier.dart
++++ b/lib/src/error/base_or_final_type_verifier.dart
+@@ -212,9 +212,7 @@ class BaseOrFinalTypeVerifier {
+     var superLibraryFragment = superLocation.libraryFragment;
+     var superName = superLocation.name;
+     var superNameOffset = superLocation.nameOffset;
+-    if (superLibraryFragment == null ||
+-        superName == null ||
+-        superNameOffset == null) {
++    if (superLibraryFragment == null || superName == null) {
+       return false;
+     }
+ 
+@@ -229,7 +227,8 @@ class BaseOrFinalTypeVerifier {
+             "The type '${superElement.displayName}' is a subtype of "
+             "'${baseOrFinalSuperElement.displayName}', and "
+             "'${baseOrFinalSuperElement.displayName}' is defined here.",
+-        offset: superNameOffset,
++        // A library that was linked before does not know its offsets.
++        offset: superNameOffset ?? 0,
+         url: null,
+       ),
+     ];
 diff --git a/lib/src/fasta/ast_builder.dart b/lib/src/fasta/ast_builder.dart
 index 078bd2e8d224ecc4ca7089fdc543be37d0ec13e4..4c3a65f0c5a1e1c85e3ef2dc46b331ffa06e70f4 100644
 --- a/lib/src/fasta/ast_builder.dart
@@ -1641,6 +1774,93 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b9cf1a4fa9593889d9e501b39d704177
        default:
      }
      _diagnosticReporter.report(diag.addressReceiver.at(errorNode));
+diff --git a/lib/src/generated/parser.dart b/lib/src/generated/parser.dart
+index e0d8553e12b6312f67af414d2834434ed7d62419..608477b77d684cff3aa69fdab87d56318428fe88 100644
+--- a/lib/src/generated/parser.dart
++++ b/lib/src/generated/parser.dart
+@@ -27,6 +27,7 @@ class Parser {
+     required FeatureSet featureSet,
+     required LibraryLanguageVersion languageVersion,
+     required LineInfo lineInfo,
++    bool outlineOnly = false,
+   }) : astBuilder = AstBuilder(
+          diagnosticReporter,
+          diagnosticReporter.source.uri,
+@@ -35,10 +36,10 @@ class Parser {
+          languageVersion,
+          lineInfo,
+        ) {
+-    fastaParser = fasta.Parser(
+-      astBuilder,
+-      experimentalFeatures: ExperimentalFeaturesStatus(featureSet),
+-    );
++    var experimentalFeatures = ExperimentalFeaturesStatus(featureSet);
++    fastaParser = outlineOnly
++        ? _OutlineParser(astBuilder, experimentalFeatures: experimentalFeatures)
++        : fasta.Parser(astBuilder, experimentalFeatures: experimentalFeatures);
+     astBuilder.parser = fastaParser;
+     astBuilder.allowNativeClause = true;
+   }
+@@ -53,3 +54,59 @@ class Parser {
+     return astBuilder.pop() as CompilationUnitImpl;
+   }
+ }
++
++/// A parser that leaves the statements of functions out of their blocks.
++class _OutlineParser extends fasta.Parser {
++  /// Whether the outline depends on statements: the names that a mixin invokes
++  /// on `super`, and the type of a variable that a function expression gives.
++  bool _needsStatements = false;
++
++  new(super.listener, {required super.experimentalFeatures});
++
++  @override
++  Token parseFunctionBody(
++    Token token,
++    bool ofFunctionExpression,
++    bool allowAbstract,
++  ) {
++    var begin = token.next!;
++    if (!ofFunctionExpression &&
++        !_needsStatements &&
++        begin.type == TokenType.OPEN_CURLY_BRACKET) {
++      var end = begin.endGroup!;
++      // The syntax tree must not hold what it leaves out.
++      begin.setNext(end);
++      listener.beginBlockFunctionBody(begin);
++      listener.endBlockFunctionBody(0, begin, end);
++      return end;
++    }
++    return _withStatements(
++      _needsStatements || ofFunctionExpression,
++      () => super.parseFunctionBody(token, ofFunctionExpression, allowAbstract),
++    );
++  }
++
++  @override
++  Token parseMixin(
++    Token beginToken,
++    Token? augmentToken,
++    Token? baseToken,
++    Token mixinKeyword,
++  ) => _withStatements(
++    true,
++    () => super.parseMixin(
++      beginToken,
++      augmentToken,
++      baseToken,
++      mixinKeyword,
++    ),
++  );
++
++  Token _withStatements(bool needsStatements, Token Function() parse) {
++    var saved = _needsStatements;
++    _needsStatements = needsStatements;
++    var token = parse();
++    _needsStatements = saved;
++    return token;
++  }
++}
 diff --git a/lib/src/summary2/informative_data.dart b/lib/src/summary2/informative_data.dart
 index a1e1a8d61925ba0f2518c7156c4a50bb09760dbc..827d694574fd4eb1c1b8345dbda0c426bbb6a0a3 100644
 --- a/lib/src/summary2/informative_data.dart

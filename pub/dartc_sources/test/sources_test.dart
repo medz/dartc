@@ -135,7 +135,10 @@ void main() => print((one(), nothing));
   });
 
   test('packed libraries keep their code and its places', () async {
-    final packed = unpackLibraries(packLibraries(_standard));
+    final packed = unpackLibraries(
+      await packLibraries(_standard),
+      environment: const {},
+    );
     expect(packed.files.keys, _standard.files.keys);
     final path = _write('main.dart', 'void main() => print(1);');
     Future<List<String>> places(StandardLibraries libraries) async {
