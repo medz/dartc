@@ -40,6 +40,7 @@ applies the analyzer patch in `patches/`.
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
 | `dart run bench/compare.dart --with=<dartc> <before> [after]` | Compares bytes and time of two commits. See [benchmarks](bench/README.md). |
+| `dart --enable-asserts tool/map.dart <source.dart> -o <output>` | Takes the arguments of dartc and also writes `<output>.map`, which tells what every byte of it holds. It prints the bytes of each package. |
 | `dart tool/gate.dart` | Measures the bytes and instructions that CI guards, on Linux x64. See [the gate](bench/README.md#the-gate). |
 
 ## Where things are

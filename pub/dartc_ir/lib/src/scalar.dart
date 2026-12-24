@@ -95,7 +95,7 @@ sealed class ScalarOp() extends MirOp {
   Effects get effects => .none;
 }
 
-final class IntLiteral(final int value) extends ScalarOp;
+base class IntLiteral(final int value) extends ScalarOp;
 
 final class NullLiteral() extends ScalarOp;
 

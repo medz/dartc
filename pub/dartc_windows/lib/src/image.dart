@@ -234,7 +234,8 @@ final class _PeImage(
       for (final Overlay(:space, :at, :code) in code.overlays)
         for (final _ in code.text.frames) _addresses[space]! + at,
     ];
-    for (final (i, (:start, :end, :entry)) in _unwinding.functions.indexed) {
+    for (final (i, CodeEntry(:start, :end, :entry))
+        in _unwinding.functions.indexed) {
       functions.u32(bases[i] + start);
       if (end != null) functions.u32(bases[i] + end);
       functions.u32(_constants['entries'] + entry);

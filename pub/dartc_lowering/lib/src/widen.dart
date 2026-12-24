@@ -53,16 +53,20 @@ typedef _Access = ({_Linear place, bool writes});
 
 /// One part of a sum: what it starts from, the parameter that carries it and
 /// what a trip makes of that.
-typedef _Part = ({ValueId first, ValueId part, ValueId next});
+final class _Part(
+  final ValueId part, {
+  required final ValueId first,
+  required final ValueId next,
+});
 
 /// Lanes with the low parts of words, between which numbers all of these are if
 /// that is known. They can be the same in each trip, so that the loop has them
 /// from before it, and then may repeat the word `fixed`.
-typedef _Lanes = ({
-  ValueId id,
-  (int, int)? range,
-  bool isAhead,
-  ValueId? fixed,
+final class _Lanes(
+  final ValueId id,
+  final (int, int)? range, {
+  final bool isAhead = false,
+  final ValueId? fixed,
 });
 
 /// The loop that takes several trips of [_loop] together.
@@ -235,8 +239,7 @@ final class _Widening(
     return signed ? (-half, half - 1) : (0, (1 << bits) - 1);
   }
 
-  _Lanes _inTrip(ValueId id, [(int, int)? range]) =>
-      (id: id, range: range, isAhead: false, fixed: null);
+  _Lanes _inTrip(ValueId id, [(int, int)? range]) => _Lanes(id, range);
 
   bool _load(ValueId id, ValueId address, int offset, AccessWidth width) {
     final at = _access(address, offset, width, writes: false);
@@ -342,9 +345,9 @@ final class _Widening(
     if (_loop.linear(v)?.steps != 0) return null;
     return _repeated.putIfAbsent((v, floating), () {
       final word = _sum(_loop.linear(v)!, _ahead);
-      return (
-        id: _add(_ahead, RepeatLane(word, _width, floating: floating)),
-        range: switch (_loop[v]) {
+      return _Lanes(
+        _add(_ahead, RepeatLane(word, _width, floating: floating)),
+        switch (_loop[v]) {
           ConstI64(:final bits) => (bits, bits),
           _ => null,
         },
@@ -355,11 +358,10 @@ final class _Widening(
   }
 
   /// A number in all lanes.
-  _Lanes _number(int n) => _numbers[n] ??= (
-    id: _add(_ahead, RepeatLane(_add(_ahead, ConstI64(n)), _width)),
-    range: (n, n),
+  _Lanes _number(int n) => _numbers[n] ??= _Lanes(
+    _add(_ahead, RepeatLane(_add(_ahead, ConstI64(n)), _width)),
+    (n, n),
     isAhead: true,
-    fixed: null,
   );
 
   ValueId _add(List<(ValueId, WordOp)> out, WordOp op) {
