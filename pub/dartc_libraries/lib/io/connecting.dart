@@ -148,7 +148,7 @@ final class _Attempt(
   /// A connection within the machine is often there at once.
   @override
   bool look() {
-    if (remoteAddress(file) == null) return false;
+    if (!isConnectOver(file)) return false;
     _connecting._end(this);
     return true;
   }
