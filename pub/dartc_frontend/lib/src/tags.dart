@@ -18,6 +18,9 @@ final class _Tags(var int _free) {
   /// Whether [tag] is a small number, which stays as it is.
   static bool isNumber(int tag) => tag >> _row == 0;
 
+  /// Whether [tag] is one of a function.
+  static bool isFunction(int tag) => tag >> _row >= _functions;
+
   final _families = <(bool, Object), int>{};
 
   /// How many tags each row has, by its number.

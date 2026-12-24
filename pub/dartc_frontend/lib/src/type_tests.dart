@@ -506,10 +506,23 @@ extension on _Builder {
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
     final tag = _tagOf(value);
-    ValueId known() => accepted.isEmpty ? _literal(0) : _isAmong(tag, accepted);
+    // A function that is never a general word leaves its tag free here.
+    ValueId isAmong(List<int> tags) => _isWithin(
+      tag,
+      sources._ask(() {
+        final general = {for (final t in closures.opened) t.tag};
+        return sources._tags.ranges(
+          tags,
+          (tag) =>
+              objects.unused.contains(tag) ||
+              _Tags.isFunction(tag) && !general.contains(tag),
+        );
+      }),
+    );
+    ValueId known() => accepted.isEmpty ? _literal(0) : isAmong(accepted);
     if (asked.isEmpty) return known();
     return _choose(
-      _isAmong(tag, asked),
+      isAmong(asked),
       () => _boolean(
         _isSubtypeWord(
           _runtimeType(.of(_Value.managed, value.word), isShown: false).word,
