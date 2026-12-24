@@ -15,32 +15,21 @@ const _instanceGeneral = Declaration(
   name: 'instanceText',
 );
 
-/// The fewest ranges that have all of [tags] and none that is not [free].
-List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
-  final result = <(int, int)>[];
-  bool isFree(int first, int end) {
-    for (var tag = first; tag < end; tag++) {
-      if (!free(tag)) return false;
-    }
-    return true;
-  }
-
-  for (final tag in tags.toList()..sort()) {
-    if (result.lastOrNull case (final first, final last)
-        when isFree(last + 1, tag)) {
-      result.last = (first, tag);
-    } else {
-      result.add((tag, tag));
-    }
-  }
-  return result;
-}
-
 /// A name for [tags] that no others have, with the two ends of each range.
-String _tagsKey(Iterable<int> tags) => [
-  for (final (first, last) in _ranges(tags, (_) => false))
-    first == last ? '$first' : '$first-$last',
-].join(',');
+String _tagsKey(Iterable<int> tags) {
+  final ranges = <(int, int)>[];
+  for (final tag in tags.toList()..sort()) {
+    if (ranges.lastOrNull case (final first, final last) when tag <= last + 1) {
+      ranges.last = (first, tag);
+    } else {
+      ranges.add((tag, tag));
+    }
+  }
+  return [
+    for (final (first, last) in ranges)
+      first == last ? '$first' : '$first-$last',
+  ].join(',');
+}
 
 extension on _Builder {
   /// Names the function [id], which [emit] writes at the end. It takes types
@@ -183,9 +172,16 @@ extension on _Builder {
     _current = no;
   }
 
-  /// Whether [tag] is one of [tags].
-  ValueId _isAmong(ValueId tag, Iterable<int> tags) =>
-      _isWithin(tag, _ranges(tags, objects.unused.contains));
+  /// Whether [tag] is one of [tags]. One that comes up later can lie between
+  /// these, which only builds a deferred function again. So in others [tags]
+  /// are small numbers, or all that [tag] can be.
+  ValueId _isAmong(ValueId tag, Iterable<int> tags) {
+    final own = tags.toList();
+    return _isWithin(
+      tag,
+      sources._ask(() => sources._tags.ranges(own, objects.unused.contains)),
+    );
+  }
 
   /// Comparisons that each halve what is left find one of many [ranges].
   ValueId _isWithin(ValueId tag, List<(int, int)> ranges) {
@@ -205,9 +201,9 @@ extension on _Builder {
     return ranges
         .map((range) {
           final (first, last) = range;
-          if (first == last) return _define(WordEquals(tag, _literal(first)));
-          final from = _define(IntSubtract(tag, _literal(first)));
-          return _define(IntBelow(from, _literal(last - first + 1)));
+          if (first == last) return _define(WordEquals(tag, _tagNumber(first)));
+          final from = _define(IntSubtract(tag, _tagNumber(first)));
+          return _define(IntBelow(from, _tagNumber(last + 1, first)));
         })
         .reduce((a, b) => _define(IntOr(a, b)));
   }
@@ -496,7 +492,7 @@ extension on _Builder {
         [for (final s in shapes) (s.tag, s)],
         () => left,
         (shape, _, _) => _choose(
-          _define(WordEquals(right, _literal(shape.tag))),
+          _define(WordEquals(right, _tagNumber(shape.tag))),
           () => _boolean(
             _sameFields(_unbox(a, shape.kind), _unbox(b, shape.kind), same),
           ),
