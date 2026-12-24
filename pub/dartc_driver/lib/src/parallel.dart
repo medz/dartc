@@ -47,8 +47,10 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) =>
-          integerFrameBound(body.settleLoops().lower(), registersFor(target)),
+      frameBytes: (body) => integerFrameBound(
+        body.settleLoops().lower(),
+        isaOf(target).registers,
+      ),
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
@@ -117,7 +119,8 @@ extension _NativeThreads on _Codegen {
           _transferBytes,
           _serviceSymbol,
           (part) =>
-              integerFrameBound(part, registersFor(target)) <= _taskStackBytes,
+              integerFrameBound(part, isaOf(target).registers) <=
+              _taskStackBytes,
         );
 
   /// The threads of a program that has only loops for them, with the

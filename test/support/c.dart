@@ -9,6 +9,8 @@ import 'compile.dart';
 /// other machines of Windows with what uses the libraries of Microsoft, and
 /// else with the compiler of the system.
 Future<void> compileC(List<String> arguments) async {
+  // What C does is up to the host that runs it.
+  if (preparing) return;
   final (compiler, more) = switch (Abi.current()) {
     .windowsX64 => (
       'gcc',
@@ -72,15 +74,28 @@ Future<String> buildForC(
 }) async {
   final name = File(source).uri.pathSegments.last.split('.').first;
   final path = '$directory/$name.${kind.extension}';
-  final (:bytes, :header, :linkedNames) = await buildLibrary(
+  // A shared library of macOS holds the path by which it is loaded, which
+  // must not be that of the host that compiled it.
+  final installName = options.target.system == .macos && kind == .shared
+      ? '@rpath/$name.${kind.extension}'
+      : null;
+  await keptOutputs(
+    ['library', kind.name, ...describe(options)],
     source,
-    kind,
-    libraries,
-    options,
-    name: path,
+    [path, '$directory/$name.h', linkedBy(path)],
+    () async {
+      final (:bytes, :header, :linkedNames) = await buildLibrary(
+        source,
+        kind,
+        libraries,
+        options,
+        name: path,
+        installName: installName,
+      );
+      writeLibrary(bytes, linkedNames, path, kind);
+      File('$directory/$name.h').writeAsStringSync(header);
+    },
   );
-  writeLibrary(bytes, linkedNames, path, kind);
-  File('$directory/$name.h').writeAsStringSync(header);
   return linkedBy(path);
 }
 
@@ -90,13 +105,12 @@ String linkedBy(String path) => path.replaceFirst(RegExp(r'\.dll$'), '.lib');
 extension LibraryNames on LibraryKind {
   /// What ends the names of such files on this host.
   String get extension => switch (this) {
-    .object => Platform.isWindows ? 'obj' : 'o',
-    .static => Platform.isWindows ? 'lib' : 'a',
-    .shared =>
-      Platform.isWindows
-          ? 'dll'
-          : Platform.isMacOS
-          ? 'dylib'
-          : 'so',
+    .object => target.system == .windows ? 'obj' : 'o',
+    .static => target.system == .windows ? 'lib' : 'a',
+    .shared => switch (target.system) {
+      .windows => 'dll',
+      .macos => 'dylib',
+      _ => 'so',
+    },
   };
 }

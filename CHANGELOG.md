@@ -33,6 +33,12 @@ One new compiler builds everything, with standard libraries written for it. dart
 - `--parallel` and `CompileOptions.parallel` let a program run independent work on native threads. Experimental, and off by default. ([#392](https://github.com/medz/dartc/issues/392))
 - Reading a function through a wider type argument no longer throws. Its arguments are checked when it is called. ([#425](https://github.com/medz/dartc/issues/425))
 - The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
+- Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
+- The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
+
+### Libraries
+
+- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too.
 
 ### Size and speed
 

@@ -65,13 +65,13 @@ extension on _Emitter {
       _into(d, left);
       a.complement(d);
       return false;
-    } else if (_immediate(right) case final n? when kind == Alu.and) {
-      if (n == 255) {
+    } else if (_immediate(right) case final n?) {
+      if (n == 255 && kind == .and) {
         a.extendByte(d, _read(left, _tmp));
         return false;
       } else {
         _into(d, left);
-        // A register AND saves at least three bytes per imm32. Two
+        // A register operand saves at least three bytes per imm32. Two
         // such uses pay for loading the six-byte scratch constant.
         if (n > 127 && alloc.uses(right) > 2) {
           if (!a._holds(_other, n)) a.constant(_other, n);

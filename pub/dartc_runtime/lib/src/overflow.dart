@@ -4,24 +4,23 @@ part of '../dartc_runtime.dart';
 /// main thread of a command. A program calls it before Dart starts, and only
 /// if its calls can nest without a limit.
 const watchStack = Declaration(library: 'dartc:runtime', name: 'watchStack');
-const _stackExhausted = Declaration(
+const stackExhausted = Declaration(
   library: 'dartc:runtime',
   name: 'stackExhausted',
 );
-const signalReturn = Declaration(library: 'linux', name: 'signalReturn');
 const signalStack = 'dartc.signalStack';
-const _exhaustedText = 'dartc.stackExhausted';
+const stackExhaustedText = 'dartc.stackExhausted';
 
 /// Enough for a kernel frame with every vector register on all targets.
 const signalStackBytes = 64 * 1024;
 
-/// The text the handler of [_stackExhausted] writes.
+/// The text the handler of [stackExhausted] writes.
 final stackMessage = {
-  _exhaustedText: textConstant('Unhandled exception: stack exhausted\n'),
+  stackExhaustedText: textConstant('Unhandled exception: stack exhausted\n'),
 };
 
 const _alternateStack = Declaration(library: 'libc', name: 'sigaltstack');
-const _errors = 2;
+const errorOutput = 2;
 
 /// The layouts of siginfo_t, ucontext_t, stack_t and struct sigaction.
 typedef SignalHost = ({
@@ -103,7 +102,7 @@ void _setSignalStack(WordBlock b, SignalHost host, ValueId address) {
 LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
   final f = WordBuilder(watchStack), b = f.block();
   _setSignalStack(b, host, b.add(DataAddress(signalStack)));
-  final handler = b.add(DataAddress(symbol(_stackExhausted)));
+  final handler = b.add(DataAddress(symbol(stackExhausted)));
   final restorer = host.linux ? b.add(DataAddress(symbol(signalReturn))) : null;
   for (final signal in host.signals) {
     _setAction(b, host, b.number(signal), handler, restorer: restorer);
@@ -123,7 +122,7 @@ LirFunction _onFault(
   IsolateLayout? isolates,
   String Function(Declaration) symbol,
 ) {
-  final f = WordBuilder(_stackExhausted), b = f.block(3);
+  final f = WordBuilder(stackExhausted), b = f.block(3);
   final report = f.block(), other = f.block();
   final [number, info, context] = b.parameters;
   const reach = 64 * 1024;
@@ -136,13 +135,13 @@ LirFunction _onFault(
     report.edge(),
     other.edge(),
   );
-  final text = report.add(DataAddress(_exhaustedText));
+  final text = report.add(DataAddress(stackExhaustedText));
   final data = report.offset(text, 8), length = report.read(text, 0);
   if (host.linux) {
     report.call(writeDiagnostic, [data, length]);
   } else {
     report.call(const Declaration(library: 'libc', name: 'write'), [
-      report.number(_errors),
+      report.number(errorOutput),
       data,
       length,
     ]);
@@ -155,25 +154,28 @@ LirFunction _onFault(
     final leave = f.block();
     exit = f.block();
     report.end = Branch(
-      report.read(block, _mailbox),
+      report.read(block, isolateMailbox),
       leave.edge(),
       exit.edge(),
     );
     // As after a call, for a stack that is aligned before each.
-    final top = leave.offset(leave.read(block, _base), host.returnBytes - 80);
+    final top = leave.offset(
+      leave.read(block, isolateStackBase),
+      host.returnBytes - 80,
+    );
     leave
       ..write(registers, host.stackPointer, top)
       ..write(registers, host.isolate, block)
       ..write(
         registers,
         host.counter,
-        leave.add(DataAddress(symbol(_isolateExhausted))),
+        leave.add(DataAddress(symbol(isolateExhausted))),
       )
       ..end = Return(block);
   }
   final status = exit.number(1);
   exit.call(
-    host.linux ? _exitGroup : const Declaration(library: 'libc', name: '_exit'),
+    host.linux ? exitGroup : const Declaration(library: 'libc', name: '_exit'),
     [status],
   );
   exit.end = Return(status);

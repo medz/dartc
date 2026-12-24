@@ -100,11 +100,9 @@ final class _ExportPlan(
   );
 
   /// The lock of [service] before its first use.
-  Uint8List lock(Target target) => host.hasOwnServices
+  Uint8List lock() => host.hasOwnServices
       ? Uint8List(reentrant ? systemRecursiveBytes : _lockBytes)
-      : reentrant
-      ? recursiveMutexFor(target)
-      : mutexFor(target);
+      : darwinMutex(recursive: reentrant);
 
   LirFunction order(LirFunction f, {Declaration? adapter}) {
     final id = adapter ?? f.declaration;
@@ -262,7 +260,7 @@ extension on _Codegen {
     code.fragments.addAll(entries.wrappers);
     if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
     final (called, places) = _serveLibrary(code);
-    packFunctions(target, code.fragments);
+    isaOf(target).pack(code.fragments);
     final image = _assembleProgram(
       target,
       code,
@@ -272,10 +270,13 @@ extension on _Codegen {
     );
     final initial = bindings.length > 0 ? bindings.storage() : null;
     called.addAll(initial?.references.values ?? const []);
-    final (plain, pointers) = _constantData(called, constants, _literals, {
-      ...image.constants,
-      ...?_functionLabels?.data(called, image.text),
-    });
+    final (plain, pointers) = _constantData(
+      target,
+      called,
+      constants,
+      _literals,
+      {...image.constants, ...?_functionLabels?.data(called, image.text)},
+    );
     final object = NativeObject(
       image.text,
       exports: {for (final name in names) name: entries.names[name]!},
@@ -290,7 +291,7 @@ extension on _Codegen {
         ...pointers,
         if (entries.plan.serialized)
           _exportMutex: DataFragment(
-            entries.plan.lock(target),
+            entries.plan.lock(),
             const {},
             alignment: 8,
             writable: true,

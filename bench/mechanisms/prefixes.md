@@ -1,8 +1,8 @@
 # Prefixes of strings
 
-[`startsWith`](../../std/lib/core/string.dart#L279-L305) takes a String or
+[`startsWith`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/string.dart#L279-L305) takes a String or
 any other `Pattern`, which it asks for
-[a match at the start](../../std/lib/core/pattern.dart#L39-L55). The
+[a match at the start](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/pattern.dart#L39-L55). The
 pattern is known only as a `Pattern`.
 
 Eight texts of 65 characters differ in the first and in the last one. A

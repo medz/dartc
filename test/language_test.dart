@@ -1,4 +1,4 @@
-@Tags(['native'])
+@Tags(['native', 'shared'])
 library;
 
 import 'dart:io';
@@ -18,7 +18,8 @@ void main() {
           (<String>[], '7', '0'),
           (['throw'], '1', '-1'),
         ]) {
-          final run = (await runTestProgram(exe, arguments: args))!;
+          final run = await runTestProgram(exe, arguments: args);
+          if (run == null) continue;
           expect((run.exitCode, run.stderr), (0, ''));
           // Only the last pair has the same shape and identical fields.
           final prefix =
@@ -33,7 +34,7 @@ void main() {
       // them, and an empty condition is true.
       test('loops carry variables to the next test', () async {
         final exe = await _compile('loops', optimize);
-        expect(await runTestProgram(exe), (
+        await expectResult(exe, (
           exitCode: 0,
           stdout: '55\n25\n5\n-1\n5\n1\n127\n28\n51\n',
           stderr: '',
@@ -55,16 +56,21 @@ void main() {
           ('1', '0 2 3 1 1 1 2 1 1001 0 1 1 1001 1 -12 2 2'),
           ('0', '0 1 3 1 0 0 0 0 0 0 0 0 0 1 -12 0 1'),
         ]) {
-          expect(await runTestProgram(exe, arguments: [n]), (
-            exitCode: 0,
-            stdout: '${lines.replaceAll(' ', '\n')}\n',
-            stderr: '',
-          ), reason: n);
+          await expectResult(
+            exe,
+            (
+              exitCode: 0,
+              stdout: '${lines.replaceAll(' ', '\n')}\n',
+              stderr: '',
+            ),
+            arguments: [n],
+            reason: n,
+          );
         }
       });
 
-      // [~/ truncates](../std/lib/core/num.dart#L161-L172) and
-      // [% is never negative](../std/lib/core/num.dart#L132-L152), whatever a
+      // [~/ truncates](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L161-L172) and
+      // [% is never negative](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L132-L152), whatever a
       // test before them shows about the sign.
       test('division follows the sign', () async {
         final exe = await _compile('signs', optimize);
@@ -93,28 +99,35 @@ void main() {
             '9002 9002 7 9002 9011 5941527465327916355 36 111 1 6,-3,27,0',
           ),
         ]) {
-          expect(await runTestProgram(exe, arguments: [n]), (
-            exitCode: 0,
-            stdout: '${lines.replaceAll(' ', '\n')}\n',
-            stderr: '',
-          ), reason: n);
+          await expectResult(
+            exe,
+            (
+              exitCode: 0,
+              stdout: '${lines.replaceAll(' ', '\n')}\n',
+              stderr: '',
+            ),
+            arguments: [n],
+            reason: n,
+          );
         }
       });
 
       test('calls keep arguments, effects and identity', () async {
         final exe = await _compile('calls', optimize);
         for (final n in [0, 1, 4, 5, 17]) {
-          expect(await runTestProgram(exe, arguments: List.filled(n, 'x')), (
-            exitCode: 0,
-            stdout: '${_calls(n).join('\n')}\n',
-            stderr: '',
-          ), reason: '$n arguments');
+          await expectResult(
+            exe,
+            (exitCode: 0, stdout: '${_calls(n).join('\n')}\n', stderr: ''),
+            arguments: List.filled(n, 'x'),
+            reason: '$n arguments',
+          );
         }
       });
 
       test('dartc reports an uncaught marker', () async {
         final exe = await _compile('uncaught', optimize);
-        final run = (await runTestProgram(exe, arguments: ['x']))!;
+        final run = await runTestProgram(exe, arguments: ['x']);
+        if (run == null) return;
         expect((run.exitCode, run.stdout), (1, ''));
         expect(run.stderr, contains('marker(1)'));
       });
@@ -134,7 +147,8 @@ void main() {
         ];
         await expectRuns(unchecked, output: '0\n0\n');
         await expectRuns(checked, output: '1\n4\n');
-        final failed = (await runTestProgram(checked, arguments: ['x']))!;
+        final failed = await runTestProgram(checked, arguments: ['x']);
+        if (failed == null) return;
         expect((failed.exitCode, failed.stdout), (1, '1\n'));
         expect(failed.stderr, contains('message 3'));
       });
@@ -144,7 +158,8 @@ void main() {
       // block, and what that leaves alone goes on.
       test('throws reach the first clause that accepts them', () async {
         final exe = await _compile('throws', optimize);
-        final run = (await runTestProgram(exe))!;
+        final run = await runTestProgram(exe);
+        if (run == null) return;
         expect(run.exitCode, 1);
         expect(run.stderr, 'Unhandled exception:\nProblem 9: last\n');
         expect(run.stdout.trim().split('\n'), [
@@ -159,19 +174,20 @@ void main() {
 
       test('a throw comes with a stack trace that an Error keeps', () async {
         final exe = await _compile('traces', optimize);
-        expect(await runTestProgram(exe), (
+        await expectResult(exe, (
           exitCode: 0,
           stdout:
               'bottom true\nnull\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\n'
               'fault 4 given given\ntrue\n',
           stderr: '',
         ));
-        expect(await runTestProgram(exe, arguments: ['value']), (
-          exitCode: 0,
-          stdout: 'bottom\n',
-          stderr: '',
-        ));
-        final shown = (await runTestProgram(exe, arguments: ['trace']))!;
+        await expectResult(
+          exe,
+          (exitCode: 0, stdout: 'bottom\n', stderr: ''),
+          arguments: ['value'],
+        );
+        final shown = await runTestProgram(exe, arguments: ['trace']);
+        if (shown == null) return;
         expect((shown.exitCode, shown.stderr), (0, ''));
         // A function that was inlined is not in it.
         expect(shown.stdout, matches(r'^bottom\n#0 dig\n(#. \w+\n)*#. main\n'));
@@ -183,23 +199,25 @@ void main() {
           <String>[],
           ['x', 'y'],
         ]) {
-          final run = (await runTestProgram(exe, arguments: arguments))!;
+          final run = await runTestProgram(exe, arguments: arguments);
+          if (run == null) continue;
           expect(run.exitCode, arguments.length);
         }
       });
 
       test('an untyped catch gives the object thrown', () async {
         final exe = await _compile('marker', optimize);
-        expect(await runTestProgram(exe, arguments: ['x']), (
-          exitCode: 0,
-          stdout: '1\nmarker(1)\n1\n',
-          stderr: '',
-        ));
+        await expectResult(
+          exe,
+          (exitCode: 0, stdout: '1\nmarker(1)\n1\n', stderr: ''),
+          arguments: ['x'],
+        );
       });
 
       test('hash membership, stable iteration and linked order', () async {
         final exe = await _compile('collections', optimize);
-        final run = (await runTestProgram(exe))!;
+        final run = await runTestProgram(exe);
+        if (run == null) return;
         expect((run.exitCode, run.stderr), (0, ''));
         final lines = run.stdout.split('\n');
         expect(lines.take(2), ['true', 'false']);

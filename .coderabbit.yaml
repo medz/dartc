@@ -9,7 +9,7 @@ reviews:
         rewritten as LIR. Check that
         each cited specification link names the commit the submodule pins and
         a line that says what is claimed. A library guarantee rests on its
-        declaration and documentation comment in std, never on the
+        declaration and documentation comment in the pinned Dart SDK, never on the
         documentation site. Check the actual machine code on macOS ARM64,
         Linux ARM64 and Linux x64. Require
         equivalent hand-written C and assembly controls on each applicable

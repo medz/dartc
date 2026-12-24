@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart';
+import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'release.dart' show writeRelease;
@@ -62,7 +62,8 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final checkout = Directory(checkouts.single);
-  if (!File.fromUri(checkout.uri.resolve('std/version')).existsSync()) {
+  if (!File.fromUri(checkout.uri.resolve('pub/dartc_libraries/version'))
+      .existsSync()) {
     stderr.writeln('Not a dartc checkout: ${checkout.path}');
     exit(64);
   }
@@ -168,7 +169,7 @@ String _literal(String text) => jsonEncode(text).replaceAll(r'$', r'\$');
 File _writeEntry(String name, String text) {
   final bytes = utf8.encode(text);
   final entries = Directory('.dart_tool/dartc')..createSync(recursive: true);
-  final entry = Directory('${entries.path}/${sha256.convert(bytes)}');
+  final entry = Directory('${entries.path}/${hexOf(sha256(bytes))}');
   final file = File('${entry.path}/$name.dart');
   if (entry.existsSync()) return file;
   final staged = entries.createTempSync('entry-');

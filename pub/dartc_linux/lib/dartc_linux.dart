@@ -25,9 +25,11 @@ import 'package:dartc_x86_64/dartc_x86_64.dart'
 part 'src/start.dart';
 part 'src/providers.dart';
 part 'src/elf_base_fixups.dart';
+part 'src/elf_headers.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
 part 'src/memory.dart';
+part 'src/platform.dart';
 part 'src/standalone.dart';
 part 'src/syscalls.dart';
 
@@ -65,12 +67,13 @@ final class _ElfImage(
   bool get _interpreted => entry != null && !_standalone;
 
   /// A separate zero-fill section costs its header and name. RELA
-  /// supplies the pointer values, even for slots outside the file.
+  /// supplies the pointer values, even for slots outside the file. Without a
+  /// loader the file has them.
   late final backedBytes = () {
     final bytes = data.bytes.length;
     const overhead = ElfHeaders.sectionBytes + 8;
     if (bytes < 16 + overhead) return bytes;
-    final end = code.initializedBytes(inPlace: false);
+    final end = code.initializedBytes(inPlace: _standalone);
     final extent = end == 0 ? 16 : aligned(end, 16);
     return bytes - extent >= overhead ? extent : bytes;
   }();
@@ -115,6 +118,12 @@ final class _ElfImage(
     }
     return (layout: proposed, packed: packed);
   }();
+
+  /// Where each section of an image without a loader holds addresses.
+  late final _places = [
+    for (final section in [constObjects, data])
+      _addressPlaces(section.pointers.keys),
+  ];
 
   _ElfLayout get layout => _image.layout;
   _ElfBaseFixups? get _packed => _image.packed;
@@ -206,7 +215,7 @@ final class _ElfImage(
         if (_interpreted) 'interp': _interpreter.length,
         'note': _note.length,
         if (_standalone)
-          'relative': _fixups.length * 16
+          'relative': 8 * (_places[0].length + _places[1].length)
         else ...{
           'hash': hash.length,
           'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
@@ -377,13 +386,14 @@ final class _ElfImage(
     if (_interpreted) yield section('interp', _interpreter);
     yield section('note', _note);
     if (_standalone) {
-      final pairs = ByteWriter(.little);
-      for (final fixup in _fixups) {
-        pairs
-          ..u64(_fixupAddress(fixup))
-          ..u64(_fixupValue(fixup));
+      final places = ByteWriter(.little);
+      for (final (i, name) in const ['constObjects', 'data'].indexed) {
+        final address = layout[name].address;
+        for (final word in _places[i]) {
+          places.u64(word.isEven ? address + word : word);
+        }
       }
-      yield section('relative', pairs.finish());
+      yield section('relative', places.finish());
     } else {
       yield section('hash', hash);
       yield section('dynsym', encodeElfSymbols(_symbols, names));
@@ -412,8 +422,23 @@ final class _ElfImage(
       yield section('dynamic', _dynamic());
       yield section('slots', Uint8List(_imported.length * 8));
     }
-    yield section('constObjects', constObjects.bytes);
-    yield section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
+    yield section('constObjects', _resolved(constObjects));
+    yield section(
+      'data',
+      Uint8List.sublistView(_resolved(data), 0, backedBytes),
+    );
+  }
+
+  /// The bytes of [section]. Without a loader, each word that holds an address
+  /// has the offset of its referent from where the image is loaded.
+  Uint8List _resolved(DataSection section) {
+    if (!_standalone || section.pointers.isEmpty) return section.bytes;
+    final bytes = Uint8List.fromList(section.bytes);
+    final words = ByteData.sublistView(bytes);
+    section.pointers.forEach((offset, target) {
+      words.setUint64(offset, symbolAddress(addresses, target), .little);
+    });
+    return bytes;
   }
 
   ByteImage build() {
@@ -431,154 +456,5 @@ final class _ElfImage(
       file.append('.strtab', 3, _toolSymbols.names);
     }
     return file.finish(_segments());
-  }
-
-  void _writeSegments(ByteWriter out) {
-    const load = 1, dynamic = 2, interpreter = 3, note = 4, headers = 6;
-    const thread = 7;
-    const stack = 0x6474e551, constantAfter = 0x6474e552;
-    const execute = 1, write = 2, read = 4;
-    void segment(int type, int flags, ElfPart part, {int? memory, int? align}) {
-      writeElfSegment(
-        out,
-        type: type,
-        flags: flags,
-        offset: part.offset,
-        address: part.address,
-        fileBytes: part.bytes,
-        memoryBytes: memory ?? part.bytes,
-        alignment: align ?? layout.pageBytes,
-      );
-    }
-
-    final constant = _constantSegment;
-    final constantBytes = layout.constantEnd - constant.address;
-    if (entry != null) {
-      const start = ElfHeaders.fileBytes;
-      final bytes = layout.segmentCount * ElfHeaders.segmentBytes;
-      segment(headers, read, ElfPart(start, start, bytes), align: 8);
-      if (_interpreted) segment(interpreter, read, layout['interp'], align: 1);
-    }
-    if (!layout.sharedPage) segment(load, read, layout.headers);
-    segment(note, read, layout['note'], align: 4);
-    segment(
-      load,
-      read | execute,
-      layout.sharedPage ? ElfPart(0, 0, layout.code.end) : layout.code,
-    );
-    if (_hasConstant) {
-      // Uninitialized data can start immediately after the sealed pages.
-      final tail = _dataSegment ? 0 : data.memoryBytes;
-      segment(load, read | write, constant, memory: constantBytes + tail);
-    }
-    if (_dataSegment) {
-      final part = layout.data;
-      segment(
-        load,
-        read | write,
-        part.bytes == 0 ? ElfPart(0, part.address, 0) : part,
-        memory: data.memoryBytes,
-      );
-    }
-    if (!_standalone) {
-      segment(dynamic, read | write, layout['dynamic'], align: 8);
-    }
-    if (threadBytes != 0) {
-      // The words start with zero, so the file has none.
-      segment(thread, read, ElfPart(0, 0, 0), memory: threadBytes, align: 8);
-    }
-    segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
-    if (_hasConstant) {
-      segment(constantAfter, read, constant, memory: constantBytes, align: 1);
-    }
-  }
-
-  void _tables() {
-    const program = 1, strings = 3, relocations = 4, hash = 5;
-    const note = 7, symbols = 11, allocate = 2;
-    if (_interpreted) {
-      file.section(
-        '.interp',
-        program,
-        allocate,
-        layout['interp'],
-        alignment: 1,
-      );
-    }
-    final buildId = layout['note'];
-    file.section('.note.gnu.build-id', note, allocate, buildId, alignment: 4);
-    if (!_standalone) {
-      file.section('.hash', hash, allocate, layout['hash'], link: '.dynsym');
-      file.section(
-        '.dynsym',
-        symbols,
-        allocate,
-        layout['dynsym'],
-        link: '.dynstr',
-        info: 1,
-        entryBytes: elfSymbolBytes,
-      );
-      file.section(
-        '.dynstr',
-        strings,
-        allocate,
-        layout['dynstr'],
-        alignment: 1,
-      );
-      file.section(
-        '.rela.dyn',
-        relocations,
-        allocate,
-        layout['rela'],
-        link: '.dynsym',
-        entryBytes: ElfHeaders.relocationBytes,
-      );
-    } else if (_fixups.isNotEmpty) {
-      file.section('.relative', program, allocate, layout['relative']);
-    }
-  }
-
-  void _loadedSections() {
-    const program = 1, dynamic = 6, noBits = 8;
-    const write = 1, allocate = 2, execute = 4;
-    _tables();
-    void region(String name, ElfPart part, int flags, int alignment) => file
-        .section(name, program, allocate | flags, part, alignment: alignment);
-    if (!_standalone || layout['constants'].bytes != 0) {
-      region('.rodata', layout['constants'], 0, layout.constantAlignment);
-    }
-    region('.text', layout.code, execute, layout.alignment);
-    if (!_standalone) {
-      file.section(
-        '.dynamic',
-        dynamic,
-        allocate | write,
-        layout['dynamic'],
-        link: '.dynstr',
-        entryBytes: 16,
-      );
-      file.section('.got', program, allocate | write, layout['slots']);
-    }
-    if (_hasConstant) {
-      region(
-        '.data.rel.ro',
-        layout['constObjects'],
-        write,
-        layout.objectAlignment,
-      );
-    }
-    if (!_standalone || _hasData) {
-      region('.data', layout.data, write, layout.dataAlignment);
-    }
-    if (backedBytes < data.memoryBytes) {
-      final end = layout.data;
-      file.section(
-        '.bss',
-        noBits,
-        allocate | write,
-        ElfPart(end.end, end.addressEnd, data.memoryBytes - end.bytes),
-        alignment: layout.dataAlignment.gcd(backedBytes),
-      );
-    }
   }
 }

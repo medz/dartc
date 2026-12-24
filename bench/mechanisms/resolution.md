@@ -1,7 +1,7 @@
 # References to a URI and the current directory
 
-[`Uri.base`](../../std/lib/core/uri.dart#L111-L118) reads the current
-directory each time (`base`). [`resolve`](../../std/lib/core/uri.dart#L800-L808)
+[`Uri.base`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/uri.dart#L111-L118) reads the current
+directory each time (`base`). [`resolve`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/uri.dart#L800-L808)
 takes 16 references of [RFC 3986, section
 5.4](https://www.rfc-editor.org/rfc/rfc3986#section-5.4) in turn against
 `http://a/b/c/d;p?q` (`resolve`), and the length of each result is added up. The

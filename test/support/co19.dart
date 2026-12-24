@@ -131,13 +131,13 @@ const _contrary = {
   'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
       'expects a variable without a type, set to a value of type Null, not to '
       'be dynamic',
-  // Type.toString in std/lib/core/type.dart.
+  // Type.toString in dart:core's type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
-  // String.compareTo in std/lib/core/string.dart.
+  // String.compareTo in dart:core's string.dart.
   'LibTest/core/String/compareTo_A01_t01.dart':
       'expects -1 and 1, where only the sign is guaranteed',
-  // The others are declared in std/lib/io and _http. Directory.delete:
+  // The others are declared in dart:io and dart:_http. Directory.delete:
   // a link that resolves to a directory counts as one, and goes.
   'LibTest/io/Directory/delete_A02_t05.dart': _linkedDirectory,
   'LibTest/io/Directory/deleteSync_A02_t06.dart': _linkedDirectory,

@@ -1,13 +1,12 @@
 <!-- Link the issue with Closes or Refs. Remove sections that do not apply. -->
 ## Change
 
-<!-- Name the caller, observable contract and reason for this design. Identify any code it replaces. -->
+<!-- Which program or caller needs this, what it observes, and what code this replaces. -->
 
 ## Verification
 
-<!-- List checks run. -->
+<!-- The checks you ran and the hosts you ran them on. -->
 
-## Native acceptance
+## Measurements
 
-<!-- See ARCHITECTURE.md#native-acceptance. Name the programs and C callers that ran.
-Show overlap and the required serial control on macOS ARM64, Linux ARM64 and Linux x64. -->
+<!-- For changes to speed, size or compile time. See CONTRIBUTING.md. -->

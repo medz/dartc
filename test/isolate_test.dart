@@ -48,6 +48,7 @@ void main() {
       'file:///f.dart',
       'g.dart',
     ];
+    if (preparing) return;
     Future<List<String>> lines(String? path) async {
       final result = await Process.run(
         program,

@@ -3,7 +3,7 @@
 One generic function counts how often each key occurs, first for integers
 and then for strings, and folds the counts. Equal strings are different
 objects. [A map iterates in the order in which its keys were
-added](../../std/lib/collection/linked_hash_map.dart#L18-L20).
+added](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L18-L20).
 
 The keys are i² modulo the prime 1,021 for i below four times that. The
 squares of 0 to 510 differ, and those of i and 1,021 - i are equal. In order

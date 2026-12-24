@@ -1,8 +1,8 @@
 // What one turn schedules runs after it, a
-// [microtask](../../std/lib/async/schedule_microtask.dart) before any
-// [timer](../../std/lib/async/timer.dart). A cancelled timer never runs,
+// [microtask](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/schedule_microtask.dart) before any
+// [timer](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/timer.dart). A cancelled timer never runs,
 // and an error that nobody handles goes to the
-// [zone](../../std/lib/async/zone.dart) it came from.
+// [zone](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/zone.dart) it came from.
 import 'dart:async';
 
 void main() {

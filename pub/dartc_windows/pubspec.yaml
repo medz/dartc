@@ -9,16 +9,18 @@ environment:
 dependencies:
   dartc_aarch64:
     path: ../dartc_aarch64
+  dartc_ir:
+    path: ../dartc_ir
   dartc_isa:
     path: ../dartc_isa
   dartc_linker:
     path: ../dartc_linker
   dartc_object:
     path: ../dartc_object
+  dartc_runtime:
+    path: ../dartc_runtime
   dartc_x86_64:
     path: ../dartc_x86_64
 
 dev_dependencies:
-  dartc_ir:
-    path: ../dartc_ir
   test: ^1.33.0

@@ -5,15 +5,15 @@ part of '../dartc_runtime.dart';
 /// isolate, the memory that the block is in, the frame of the thread's first
 /// function, what the thread runs, what an exhausted stack runs and the stack
 /// that the system does not free. The symbol is that of [currentIsolate].
-const _isolateState = 'dartc.isolate';
-const _mailbox = 0, _mapping = 8, _base = 16, _body = 24;
+const isolateState = 'dartc.isolate';
+const isolateMailbox = 0, _mapping = 8, isolateStackBase = 16, _body = 24;
 const _abandon = 32, _stack = 40;
 
 /// The first values of the variables.
 const bindingTemplate = 'dartc.firstBindings';
 
 /// The words that all isolates share: what the program ends with, one more than
-/// the key of the threads, the first signal of Windows, the block, the mailbox
+/// the key of the threads, who waits for signals, the block, the mailbox
 /// and the stack that the next isolate can have, for which macOS has the words
 /// of [_leftThread], the mailboxes that are empty and that are abandoned, and the
 /// number of the last completion port of Windows.
@@ -33,7 +33,7 @@ const closeIsolate = Declaration(
   name: 'closeIsolate',
 );
 const _isolateMain = Declaration(library: 'dartc:runtime', name: 'isolateMain');
-const _isolateExhausted = Declaration(
+const isolateExhausted = Declaration(
   library: 'dartc:runtime',
   name: 'isolateExhausted',
 );
@@ -74,7 +74,7 @@ final class IsolateLayout(
 }) {
   static const _heapStart = 64;
   late final Map<String, int> offsets = {
-    _isolateState: 0,
+    isolateState: 0,
     caughtObject: 48,
     suspendedFrames: 56,
     heapState: _heapStart,
@@ -94,15 +94,15 @@ final isolateCalls = {
   endIsolate: 0,
   _isolateMain: 1,
   _releaseIsolate: 0,
-  _isolateExhausted: 0,
-  _create: 4,
+  isolateExhausted: 0,
+  createThread: 4,
   _leaveThread: 1,
   _attributes: 1,
   _setStackBytes: 2,
   _setStack: 3,
   _setDetached: 2,
   _protect: 3,
-  _join: 2,
+  joinThread: 2,
   _endThread: 2,
   _exitThread: 1,
 };
@@ -142,7 +142,7 @@ final class _IsolateThreads(
   required final String Function(Declaration) symbol,
 }) {
   /// New memory in the last block, or zero in the block [fail].
-  (WordBlock, ValueId) _map(
+  (WordBlock, ValueId) mapPages(
     WordBuilder f,
     WordBlock b,
     int bytes,
@@ -192,7 +192,7 @@ final class _IsolateThreads(
       ])
       ..write(spare, held, heap)
       ..end = Jump(b.edge([spare, mapping]));
-    final (mapped, memory) = _map(f, map, 2 * layout.bytes, fail);
+    final (mapped, memory) = mapPages(f, map, 2 * layout.bytes, fail);
     mapped.end = Jump(
       b.edge([
         mapped.add(
@@ -206,7 +206,7 @@ final class _IsolateThreads(
     );
     final block = b.parameters.first;
     b
-      ..write(block, _mailbox, entry.parameters.single)
+      ..write(block, isolateMailbox, entry.parameters.single)
       ..write(block, _mapping, b.parameters.last);
     if (layout.hasTemplate) {
       b.call(_memcpy, [
@@ -233,7 +233,7 @@ final class _IsolateThreads(
       ..write(block, _body, run)
       ..write(block, _abandon, abandon);
     release
-      ..call(_unmap, [
+      ..call(unmapPages, [
         release.read(block, _mapping),
         release.number(2 * layout.bytes),
       ])
@@ -277,7 +277,7 @@ final class _IsolateThreads(
     ValueId block,
   ) => b.add(
     ZeroExtendI32(
-      b.call(_create, [
+      b.call(createThread, [
         thread,
         attributes,
         b.add(DataAddress(symbol(_isolateMain))),
@@ -297,7 +297,7 @@ final class _IsolateThreads(
   ) {
     final (b, stack) = _takeStack(f, open, release, _protect, (left, spare) {
       final stack = left.read(spare, _leftStack);
-      left.call(_join, [left.read(spare, _leftThread), left.number(0)]);
+      left.call(joinThread, [left.read(spare, _leftThread), left.number(0)]);
       return (left, stack);
     });
     b.write(block, _stack, stack);
@@ -339,9 +339,13 @@ final class _IsolateThreads(
     );
     final (free, stack) = leave(left, spare);
     free.end = Jump(b.edge([stack]));
-    final (mapped, memory) = _map(f, map, _isolateStackBytes, fail);
+    final (mapped, memory) = mapPages(f, map, _isolateStackBytes, fail);
     mapped
-      ..call(protect, [memory, mapped.number(_guard), mapped.number(0)])
+      ..call(protect, [
+        memory,
+        mapped.number(workerGuardBytes),
+        mapped.number(0),
+      ])
       ..end = Jump(b.edge([memory]));
     return (b, b.parameters.single);
   }
@@ -350,7 +354,7 @@ final class _IsolateThreads(
   WordBlock _freeStack(WordBuilder f, ValueId stack, WordBlock release) {
     final b = f.block();
     b
-      ..call(_unmap, [stack, b.number(_isolateStackBytes)])
+      ..call(unmapPages, [stack, b.number(_isolateStackBytes)])
       ..end = Jump(release.edge());
     return b;
   }
@@ -363,7 +367,7 @@ final class _IsolateThreads(
   ) {
     const isReservation = 0x10000;
     final zero = b.number(0);
-    final thread = b.call(_createThread, [
+    final thread = b.call(windowsCreateThread, [
       zero,
       b.number(_isolateStackBytes),
       b.add(DataAddress(symbol(_isolateMain))),
@@ -372,7 +376,7 @@ final class _IsolateThreads(
       zero,
     ]);
     b
-      ..call(_closeHandle, [thread])
+      ..call(windowsCloseHandle, [thread])
       ..end = Branch(thread, done.edge(), release.edge());
   }
 
@@ -394,13 +398,13 @@ final class _IsolateThreads(
       final word = left.offset(spare, _isolateStackBytes - 8);
       final thread = left.add(LoadWord(word, .word32));
       left.end = Branch(thread, waits.edge(), free.edge());
-      _sleepOn(f, waits, word, thread, left.edge(), shared: true);
+      sleepOnWord(f, waits, word, thread, left.edge(), shared: true);
       return (free, spare);
     });
     b.write(block, _stack, stack);
     final top = b.offset(stack, _isolateStackBytes - 16);
     b.write(top, 0, block);
-    final thread = b.call(_clone, [
+    final thread = b.call(cloneThread, [
       b.add(DataAddress(symbol(_isolateMain))),
       top,
       b.offset(top, 8),
@@ -418,14 +422,14 @@ final class _IsolateThreads(
     final block = layout.host == .linuxKernel ? b.read(given, 0) : given;
     b
       ..add(SwapIsolate(block))
-      ..write(block, _base, b.add(FrameAddress()));
+      ..write(block, isolateStackBase, b.add(FrameAddress()));
     // The first isolate has set the handlers.
     if (watches && layout.host == .windows) b.call(watchStack, []);
     if (watches && layout.host != .windows) {
       _setSignalStack(b, signals, b.add(DataAddress(signalStack)));
     }
     b
-      ..add(CallAddress(b.read(block, _body), [b.read(block, _mailbox)]))
+      ..add(CallAddress(b.read(block, _body), [b.read(block, isolateMailbox)]))
       ..end = Return(b.number(0));
     return f.finish();
   }
@@ -440,7 +444,7 @@ final class _IsolateThreads(
   LirFunction _close() {
     final f = WordBuilder(closeIsolate), b = f.block();
     final leave = f.block(), free = f.block(), done = f.block();
-    final block = b.add(DataAddress(_isolateState));
+    final block = b.add(DataAddress(isolateState));
     final heap = b.add(DataAddress(heapState));
     // A heap without roots has a limit alone.
     final used = b.larger(b.read(heap, _end), b.read(heap, _limit));
@@ -460,7 +464,7 @@ final class _IsolateThreads(
     free
       ..call(dropHeap, [])
       ..end = Return(
-        free.call(_unmap, [memory, free.number(2 * layout.bytes)]),
+        free.call(unmapPages, [memory, free.number(2 * layout.bytes)]),
       );
     return f.finish();
   }
@@ -469,7 +473,7 @@ final class _IsolateThreads(
   /// stack.
   LirFunction _release() {
     final f = WordBuilder(_releaseIsolate), b = f.block();
-    final block = b.add(DataAddress(_isolateState)), zero = b.number(0);
+    final block = b.add(DataAddress(isolateState)), zero = b.number(0);
     if (watches && layout.host != .windows) {
       final stack = b.add(StackSpace(24));
       final disabled = b.number(signals.linux ? 2 : 4);
@@ -490,7 +494,9 @@ final class _IsolateThreads(
       return f.finish();
     }
     b.end = Return(
-      b.call(layout.host == .windows ? _leaveWindows : _leaveThread, [zero]),
+      b.call(layout.host == .windows ? windowsExitThread : _leaveThread, [
+        zero,
+      ]),
     );
     return f.finish();
   }
@@ -522,8 +528,8 @@ final class _IsolateThreads(
     final thread = free.read(other, _leftThread);
     final memory = free.read(other, _leftStack);
     free
-      ..call(_join, [thread, free.number(0)])
-      ..call(_unmap, [memory, free.number(_isolateStackBytes)])
+      ..call(joinThread, [thread, free.number(0)])
+      ..call(unmapPages, [memory, free.number(_isolateStackBytes)])
       ..end = Jump(leave.edge());
     leave
       ..call(_leaveThread, [leave.number(0)])
@@ -550,10 +556,12 @@ final class _IsolateThreads(
   /// What they were about to change can be in any state, so nothing of the heap
   /// is used again.
   LirFunction _exhausted() {
-    final f = WordBuilder(_isolateExhausted), b = f.block();
-    final block = b.add(DataAddress(_isolateState));
+    final f = WordBuilder(isolateExhausted), b = f.block();
+    final block = b.add(DataAddress(isolateState));
     b
-      ..add(CallAddress(b.read(block, _abandon), [b.read(block, _mailbox)]))
+      ..add(
+        CallAddress(b.read(block, _abandon), [b.read(block, isolateMailbox)]),
+      )
       ..end = Return(b.call(_releaseIsolate, []));
     return f.finish();
   }

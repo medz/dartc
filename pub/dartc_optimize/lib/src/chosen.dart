@@ -78,7 +78,7 @@ extension ChosenCalls on LeafInliner {
           way = word != 0 ? yes : no;
         case Jump(:final edge):
           way = edge;
-        case Catch() || Stop():
+        case Catch() || Stop() || Unreachable():
           return null;
       }
       block = body.blockTable[way.block]!;

@@ -1,10 +1,10 @@
 # Messages and handles of C
 
 A program posts messages through [the function that C
-gets](../../std/lib/ffi/ffi.dart#L2585-L2591), each an integer (`integers`) or a
+gets](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2585-L2591), each an integer (`integers`) or a
 kibibyte (`bytes`), a thousand before it receives them. It finds the functions
 for persistent handles in [their
-table](../../std/lib/ffi/ffi.dart#L2617-L2619) and keeps each new object by a
+table](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2617-L2619) and keeps each new object by a
 handle alone, for as long as a thousand others are made (`retain`). All calls go
 through pointers, as those of a library do.
 
@@ -52,6 +52,34 @@ every function of the table, since C finds them by name. A message goes through
 the stream of its port and a future. Its bytes are copied twice, to the mailbox
 and to the heap. The C copies them once, but on Linux two thirds of its time are
 that of the system, while a mailbox uses its memory again.
+
+### Linux x64
+
+With the compiler of the commit that added this section, on an Intel Xeon at
+2.1 GHz, a virtual machine that shares its processor, with the C of clang 18.1.3
+and `-O2` and glibc 2.39. The time is that of the processor, the median of 11
+runs of ten times as much work, divided by ten. A program against itself differs
+by up to 15% there, so the instructions are the measure: those that Valgrind
+3.22 counts with `--tool=callgrind` for a fifth of the work of `retain` and
+`integers` and half of that of `bytes`, divided by the objects or messages.
+
+| Input | dartc | C | dartc / C | Instructions for one: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `retain 1000000` | 42 ms | 14 ms | 3.0 | 563 | 189 | 3.0 |
+| `integers 1000000` | 76 ms | 24 ms | 3.2 | 895 | 406 | 2.2 |
+| `bytes 200000` | 38 ms | 31 ms | 1.2 | 1,498 | 752 | 2.0 |
+
+The file has 228,792 bytes and its code 178,039, the C 17,168 and 4,370.
+
+The isolate of the thread is two loads there, and the registers are saved in 15
+instructions, so the two take 60 of the 563 of `retain`. The rest is spread over
+calls that are each short. For an object there are three into C and out of it (45 and 122 with the locals that end), the three functions of the
+table (77) with what they call for a place in a table and for a local (150),
+and the loop, which compares two pointers in a call of 31. None of them has a
+loop. The functions that they call are a few instructions, with a branch, and
+stay calls. In `integers` the stream, its subscription, the zone and the future
+of `moveNext` take about 350 of the 895, the mailbox with the object of C about
+370 and the loop 140.
 
 ### Assembly
 

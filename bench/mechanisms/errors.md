@@ -1,11 +1,11 @@
 # Errors, their text and their traces
 
 A read of a list with ten elements at the indices 10 to 17 fails. The programs
-catch [the error](../../std/lib/core/errors.dart#L241-L242) and add up
+catch [the error](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/errors.dart#L241-L242) and add up
 its value and its end (`value`), or ask for its text, which is free, and count
 those that are not empty (`text`). Eight functions catch it and [throw it
 again](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19093-L19130) before the last handler takes the value (`rethrow`).
-[Its trace](../../std/lib/core/stacktrace.dart#L7-L13) from under 16
+[Its trace](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/stacktrace.dart#L7-L13) from under 16
 calls is only kept (`trace`), or its text asked for too (`render`). [Classes
 of the program](exceptions.md) are thrown elsewhere.
 

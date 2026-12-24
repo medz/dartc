@@ -1,6 +1,6 @@
 # Elementary functions
 
-The ten functions of [dart:math](../../std/lib/math/math.dart#L136-L255)
+The ten functions of [dart:math](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/math/math.dart#L136-L255)
 are called through a pointer with 65,536 arguments each, spread evenly over a
 range. Equal steps through it would be a pattern that branch predictors learn,
 so shifts and products mix the order. Each round starts at another argument. The output is the sum of a round times a thousand as an integer.

@@ -1,4 +1,4 @@
-// [Random](../../std/lib/math/random.dart) promises the range of each
+// [Random](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/math/random.dart) promises the range of each
 // number and nothing about the sequence of a seed. A generator is a state that
 // each draw changes, and dartc gives equal seeds equal sequences.
 import 'dart:math';

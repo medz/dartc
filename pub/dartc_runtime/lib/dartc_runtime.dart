@@ -25,20 +25,15 @@ part 'src/initial.dart';
 part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
-part 'src/linux.dart';
-part 'src/linux_clock.dart';
-part 'src/linux_workers.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';
 part 'src/release.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';
+part 'src/system.dart';
 part 'src/threads.dart';
 part 'src/transfers.dart';
 part 'src/unwinding.dart';
-part 'src/windows.dart';
-part 'src/windows_libraries.dart';
-part 'src/windows_stack.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';
@@ -82,6 +77,7 @@ final libraryServices = {
   endIsolate: 0,
   enterKernel: 7,
   startSteps: 1,
+  signalReturn: 0,
   nativeAllocate: 1,
   nativeFree: 1,
   makeThreadKey: 2,

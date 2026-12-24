@@ -32,6 +32,8 @@ CallWrites? _writesOf(
   }
 
   for (final b in body.blocks) {
+    // A path that nothing takes is no more to be run early than one that throws.
+    throws |= b.end is Unreachable;
     // A path that does not return gives nothing to repeat.
     repeats &=
         failureIn(b) != null ||

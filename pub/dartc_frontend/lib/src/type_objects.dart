@@ -29,6 +29,8 @@ enum _Sort() {
 extension on LibraryMir {
   _Class get _knownType => _objects.own('_KnownType', const []);
 
+  _Class get _typeForm => _objects.own('_TypeForm', const []);
+
   _Class get _sortClass =>
       _objects.classes[_knownType.element.library.getEnum('_TypeSort')]!;
 
@@ -216,6 +218,7 @@ extension on LibraryMir {
         (hash, unit) => (hash ^ unit) * _hashFactor,
       );
       _forms.add((symbol: symbol, sort: sort, key: key, type: type));
+      _objects.create(_typeForm);
     }
     return _address(symbol);
   }
@@ -225,7 +228,7 @@ extension on LibraryMir {
     for (var i = 0; i < _forms.length; i++) {
       final (:symbol, :sort, :key, :type) = _forms[i];
       _constants.data[symbol] = (
-        tag: _objects.own('_TypeForm', const []).tag,
+        tag: _typeForm.tag,
         text: null,
         fields: _formData(sort, key, type),
       );

@@ -55,4 +55,19 @@ extension on FunctionEmitter {
     _moveAll(_allocation.unshelve(id));
     if (_allocation.framedCalls.contains(id)) _leaveAfter(id);
   }
+
+  /// Makes [value] the isolate and gives the one before it. Nothing reads
+  /// the one that an entry leaves when it returns.
+  void _swapIsolate(ValueId id, ValueId value) {
+    final next = _read(value, _left);
+    if (_allocation.uses(id) == 0) {
+      _words.add(move(28, next));
+      return;
+    }
+    final old = _target(id) == next ? _right : _target(id);
+    _words
+      ..add(move(old, 28))
+      ..add(move(28, next));
+    _write(id, old);
+  }
 }

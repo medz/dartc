@@ -5,9 +5,12 @@ import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_isa/allocation.dart' show emitSplit, holdConstants;
+import 'package:dartc_isa/allocation.dart'
+    show RegisterFile, emitSplit, holdConstants;
+import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_object/dartc_object.dart';
 
+import 'assembler.dart';
 import 'src/allocation.dart' show ordinaryRegisters;
 import 'src/emitter.dart';
 import 'src/joined.dart';
@@ -69,4 +72,118 @@ Uint8List arm64Stubs(List<String> names, int address, int slots) {
       ..setUint32(at + 8, 0xd61f0200, .little);
   }
   return code.buffer.asUint8List();
+}
+
+/// AArch64 under the procedure call standard. With [lse], every processor of
+/// the platform has the atomic instructions of ARMv8.1. Code that dartc places
+/// itself finds [pageStarts] at the start of a page.
+final class Arm64Isa({
+  required final bool lse,
+  required final bool isWindows,
+  required final bool packs,
+  final Set<String> pageStarts = const {},
+}) implements Isa {
+  @override
+  int get instructionBytes => 4;
+
+  @override
+  RegisterFile get registers => ordinaryRegisters;
+
+  @override
+  ({bool words, bool unsigned}) get laneOrders => (words: true, unsigned: true);
+
+  @override
+  int get bankWords => arm64BankWords;
+
+  @override
+  CatchMark get catchMark => arm64CatchMark;
+
+  @override
+  Map<String, int> get storage => const {};
+
+  @override
+  Fragment compile(
+    LirFunction function,
+    String symbol,
+    String Function(Declaration) symbolOf, {
+    Map<String, int> isolated = const {},
+    bool hostLinked = false,
+    bool frameRoots = false,
+  }) => compileFunction(
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    frameRoots: frameRoots,
+    lse: lse,
+    isWindows: isWindows,
+    pageStarts: hostLinked ? const {} : pageStarts,
+  );
+
+  @override
+  List<Fragment> compileChoices(
+    LirFunction function,
+    String symbol,
+    String Function(Declaration) symbolOf, {
+    Map<String, int> isolated = const {},
+    bool hostLinked = false,
+    bool frameRoots = false,
+  }) => [
+    compile(
+      function,
+      symbol,
+      symbolOf,
+      isolated: isolated,
+      hostLinked: hostLinked,
+      frameRoots: frameRoots,
+    ),
+  ];
+
+  @override
+  void pack(List<Fragment> functions) {
+    if (packs) packArm64Functions(functions);
+  }
+
+  @override
+  Fragment throwObject(
+    String symbol, {
+    required String search,
+    required int saved,
+    required String anchor,
+    required int? caught,
+  }) => arm64Throw(
+    symbol,
+    search: search,
+    saved: saved,
+    anchor: anchor,
+    caught: caught,
+  );
+
+  @override
+  Fragment throwOutward(String symbol, {required String thrower}) =>
+      arm64ThrowOutward(symbol, thrower: thrower);
+
+  @override
+  Fragment trampolines(String symbol) => arm64Trampolines(symbol);
+
+  @override
+  Fragment enterC(
+    String symbol, {
+    required int? suspended,
+    required bool leaves,
+  }) => arm64EnterC(symbol, suspended: suspended, leaves: leaves);
+
+  @override
+  Fragment returnFromC(String symbol, {required int? suspended}) =>
+      arm64ReturnFromC(symbol, suspended: suspended);
+
+  @override
+  Fragment? compareExchange(String symbol) =>
+      lse ? null : arm64CompareExchange(symbol);
+
+  @override
+  Map<String, Fragment Function()> get services => const {};
+
+  @override
+  Uint8List? constant(String symbol) => null;
 }

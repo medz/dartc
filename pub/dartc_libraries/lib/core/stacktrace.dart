@@ -89,15 +89,10 @@ final class _CallTrace implements StackTrace {
         high = middle;
       }
     }
-    final width = loadInt32(table + 8);
-    final end = table + loadInt32(table + 12);
-    final count = (end - starts) ~/ (2 + width);
-    final own = starts + 2 * count + width * (low - 1);
-    var place = 0;
-    for (var i = width; i > 0; i--) {
-      place = place << 8 | loadUint8(own + i - 1);
-    }
-    return (table, place);
+    final width = loadInt32(table + 8), bit = width * (low - 1);
+    final places = starts + 2 * loadInt32(starts - 4);
+    final word = loadInt64(places + (bit >> 3)) >> (bit & 7);
+    return (table, word & (1 << width) - 1);
   }
 
   /// The number at [place] and where the next one is.

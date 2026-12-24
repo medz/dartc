@@ -1,6 +1,6 @@
 # Copies between typed lists
 
-[`setRange`](../../std/lib/core/list.dart#L791-L817) copies 1 to 64 bytes
+[`setRange`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/list.dart#L791-L817) copies 1 to 64 bytes
 or a mebibyte from one `Uint8List` to another, each time from and to another
 offset below 64, and the last byte is read back. In one more program both are
 the same list (`overlap`), and the ranges of 64 bytes are eight apart.
