@@ -2,7 +2,11 @@ part of '../dartc_optimize.dart';
 
 /// A closed scalar computation. The stack bound includes its callees.
 /// Cost is at least the larger of the fixed count and the named parameter.
-typedef ScalarWork = ({int stackBytes, int? counter, int iterations});
+final class const ScalarWork(
+  final int stackBytes, {
+  required final int? counter,
+  required final int iterations,
+});
 
 /// Classifies terminating, nonthrowing call trees, in callee-first order.
 /// [scalars] identifies functions whose parameters and result the front end
@@ -33,8 +37,8 @@ Map<Declaration, ScalarWork> scalarWork(
     }
     final counts = _iterations(body, work);
     if (counts == null) continue;
-    work[id] = (
-      stackBytes: frameBytes(body) + peak,
+    work[id] = ScalarWork(
+      frameBytes(body) + peak,
       counter: counts.counter,
       iterations: counts.iterations,
     );
@@ -82,7 +86,7 @@ bool _local(MirFunction body) {
   return true;
 }
 
-typedef _Count = ({int? counter, int iterations});
+final class const _Count(final int? counter, final int iterations);
 
 /// The ways back in loops that end by themselves: a number is positive at the
 /// top, and each iteration makes it smaller.
@@ -175,7 +179,7 @@ _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
       if (n > iterations) iterations = n;
     }
   }
-  return (counter: counter, iterations: iterations);
+  return _Count(counter, iterations);
 }
 
 bool _self(MirOp op, MirFunction body) =>
@@ -210,7 +214,7 @@ _Count? _countedWork(
   if (end is! Branch) return null;
   if (allowIncreasing && loop && body.blocks.length == 6) {
     final parameter = _groupedCounter(body, ops);
-    if (parameter != null) return (counter: parameter, iterations: 0);
+    if (parameter != null) return _Count(parameter, 0);
   }
   if (allowIncreasing && loop) {
     final (test, :holds) = _comparison(end.condition, ops);
@@ -235,7 +239,7 @@ _Count? _countedWork(
     loop ? entry.edge : null,
     ending,
   );
-  return counter == null ? null : (counter: counter, iterations: 0);
+  return counter == null ? null : _Count(counter, 0);
 }
 
 /// The comparison that [condition] makes, and its result where [condition]
@@ -254,12 +258,9 @@ bool _isNext(MirOp? op, ValueId counter, ValueTable<MirOp> ops) =>
 /// The bound is the same in every iteration only outside the loop.
 _Count? _countTo(MirFunction body, ValueId bound, ValueTable<MirOp> ops) {
   final parameter = body.parameters.indexOf(bound);
-  if (parameter >= 0) return (counter: parameter, iterations: 0);
+  if (parameter >= 0) return _Count(parameter, 0);
   return switch (ops[bound]) {
-    IntLiteral(:final value) => (
-      counter: null,
-      iterations: value < 0 ? 0 : value,
-    ),
+    IntLiteral(:final value) => _Count(null, value < 0 ? 0 : value),
     _ => null,
   };
 }

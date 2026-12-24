@@ -78,7 +78,7 @@ Future<void> main(List<String> arguments) async {
   File(output).parent.createSync(recursive: true);
   final libraries =
       'final _libraries = unpackLibraries('
-      '${_literal(packLibraries(StandardLibraries.read(Directory.current.uri)))});';
+      '${_literal(await packLibraries(StandardLibraries.read(Directory.current.uri)))});';
   final command = _writeCommandEntry(libraries);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [command.path, '-o', output]);

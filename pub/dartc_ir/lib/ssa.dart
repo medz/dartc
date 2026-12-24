@@ -354,6 +354,14 @@ final stringSignatures = {
 const integerString = Declaration(library: 'dart:core', name: '_intText');
 const floatingString = Declaration(library: 'dart:core', name: '_doubleText');
 
+/// The functions of `dart:core` that give the text of one unit and compare two
+/// texts. What compares such a text can compare the unit.
+const unitText = Declaration(library: 'dart:core', name: '_textOfUnit');
+const textEquals = Declaration(
+  library: 'dart:core',
+  name: '_textEquals<object,object>',
+);
+
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
 /// cycles keep their dependents out of the order.

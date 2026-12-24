@@ -100,7 +100,35 @@ final class _Bound(final ValueId? base, final int offset);
 
 /// Whether a value is at most (or at least) another value plus a distance.
 /// Without another value the distance is the bound.
-typedef _Claim = (ValueId, ValueId?, {bool above, _Point at});
+final class const _Claim(
+  final ValueId value,
+  final ValueId? base, {
+  required final bool above,
+  required final _Point at,
+}) {
+  /// The same of other values or at another point.
+  _Claim of(ValueId value, ValueId? base, [_Point? at]) =>
+      _Claim(value, base, above: above, at: at ?? this.at);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Claim &&
+      value == other.value &&
+      base == other.base &&
+      above == other.above &&
+      at == other.at;
+
+  @override
+  int get hashCode => Object.hash(value, base, above, at);
+}
+
+/// A claim under proof: the joins crossed before it, and how many others were
+/// under proof then.
+final class _Proof(final int distance, final int joins, final int depth);
+
+/// What a claim held with. If that rests on one under proof, so many joins were
+/// crossed.
+final class _Held(final int distance, final int? joins);
 
 const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
 
@@ -128,11 +156,11 @@ final class _Ranges(final MirFunction _body) {
   final _zeros = <ValueId, _Facts<int>>{};
 
   /// The claims under proof, by the number of joins crossed before each.
-  final _active = <_Claim, ({int distance, int joins, int depth})>{};
+  final _active = <_Claim, _Proof>{};
 
   /// The distance each claim held or failed with. What rests on a claim under
   /// proof holds only while that does, and not before as many joins.
-  final _held = <_Claim, ({int distance, int? joins})>{};
+  final _held = <_Claim, _Held>{};
   final _failed = <_Claim, int>{};
 
   /// The entries of [_held] that rest on a claim under proof, in order, and
@@ -268,10 +296,10 @@ final class _Ranges(final MirFunction _body) {
   bool _natural(ValueId v, _Point at) => _atLeast(v, null, 0, at);
 
   bool _atMost(ValueId v, ValueId? base, int distance, _Point at) =>
-      _holds((v, base, above: false, at: at), distance);
+      _holds(_Claim(v, base, above: false, at: at), distance);
 
   bool _atLeast(ValueId v, ValueId? base, int distance, _Point at) =>
-      _holds((v, base, above: true, at: at), distance);
+      _holds(_Claim(v, base, above: true, at: at), distance);
 
   int? _literal(ValueId? v) => switch (_graph.ops[v]) {
     IntLiteral(:final value) => value,
@@ -282,10 +310,10 @@ final class _Ranges(final MirFunction _body) {
   bool _implies(int a, int b, {required bool above}) => above ? a >= b : a <= b;
 
   bool _holds(_Claim claim, int distance) {
-    final (v, base, :above, :at) = claim;
+    final _Claim(value: v, :base, :above) = claim;
     if (_literal(base) case final n?) {
       return switch (_sum(n, distance)) {
-        final total? => _holds((v, null, above: above, at: at), total),
+        final total? => _holds(claim.of(v, null), total),
         null => false,
       };
     }
@@ -301,7 +329,7 @@ final class _Ranges(final MirFunction _body) {
       return _joins > outer.joins &&
           _implies(outer.distance, distance, above: above);
     }
-    if (_held[claim] case (distance: final known, :final joins)
+    if (_held[claim] case _Held(distance: final known, :final joins)
         when (joins ?? 0) <= _joins &&
             _implies(known, distance, above: above)) {
       if (joins != null) _rests = 0;
@@ -322,22 +350,21 @@ final class _Ranges(final MirFunction _body) {
   bool _prove(_Claim claim, int distance) {
     final outside = _rests, depth = _active.length, first = _resting.length;
     _rests = _nothing;
-    _active[claim] = (distance: distance, joins: _joins, depth: depth);
-    final (v, base, :above, :at) = claim;
+    _active[claim] = _Proof(distance, _joins, depth);
     final holds =
         _follows(claim, distance) ||
-        _defined(v, base, distance, at, above: above) ||
+        _defined(claim, distance) ||
         _measured(claim, distance) ||
         _stopsShort(claim, distance) ||
         _arrives(claim, distance);
     _active.remove(claim);
     final alone = _rests >= depth;
     if (holds) {
-      _held[claim] = (distance: distance, joins: alone ? null : _joins);
+      _held[claim] = _Held(distance, alone ? null : _joins);
       if (alone) {
         for (final c in _resting.skip(first)) {
-          if (_held[c] case (:final distance, joins: _)?) {
-            _held[c] = (distance: distance, joins: null);
+          if (_held[c] case _Held(:final distance)) {
+            _held[c] = _Held(distance, null);
           }
         }
         _resting.length = first;
@@ -356,34 +383,35 @@ final class _Ranges(final MirFunction _body) {
 
   /// Continues at [next], which bounds the value of the claim up to [offset].
   bool _through(ValueId? next, int offset, _Claim claim, int distance) {
-    final (_, base, :above, :at) = claim;
+    final _Claim(:base, :above) = claim;
     final left = _difference(distance, offset);
     if (left == null) {
       // Past the end of the words lies what every word meets or none does.
       return next != null && base == null && offset < 0 != above;
     }
-    if (next != null) return _holds((next, base, above: above, at: at), left);
+    if (next != null) return _holds(claim.of(next, base), left);
     // A number bounds the value. It must bound the base from the other side.
     if (base == null) return _implies(0, left, above: above);
-    return left != _least && _holds((base, null, above: !above, at: at), -left);
+    return left != _least &&
+        _holds(_Claim(base, null, above: !above, at: claim.at), -left);
   }
 
   /// What the tests on the way here say.
   bool _follows(_Claim claim, int distance) {
-    final (v, _, :above, :at) = claim;
+    final _Claim(value: v, :above, :at) = claim;
     final bounds = (above ? _lower : _upper)[v]?.at(at) ?? const <_Bound>[];
     return bounds.any((b) => _through(b.base, b.offset, claim, distance));
   }
 
   /// A base that is itself a sum with a number moves the distance.
   bool _measured(_Claim claim, int distance) {
-    final (v, base, :above, :at) = claim;
+    final _Claim(value: v, :base, :at) = claim;
     if (_graph.ops[base] case IntAdd(:final left, :final right)) {
       final n = _literal(right);
       final total = n == null ? null : _sum(distance, n);
       return total != null &&
           _moves(left, n!, at) &&
-          _holds((v, left, above: above, at: at), total);
+          _holds(claim.of(v, left), total);
     }
     return false;
   }
@@ -391,7 +419,7 @@ final class _Ranges(final MirFunction _body) {
   /// A parameter that reaches a value at most, and differs from it here, is
   /// still on its way.
   bool _stopsShort(_Claim claim, int distance) {
-    final (v, _, :above, :at) = claim;
+    final _Claim(value: v, :above, :at) = claim;
     final start = _Point(_homes[v]!, .start);
     if (at == start || _graph.ops.containsKey(v)) return false;
     final others = _others[v]?.at(at) ?? const <ValueId>[];
@@ -399,19 +427,13 @@ final class _Ranges(final MirFunction _body) {
       (other) =>
           _known(other, start.block) &&
           _through(other, above ? 1 : -1, claim, distance) &&
-          _holds((v, other, above: above, at: start), 0),
+          _holds(claim.of(v, other, start), 0),
     );
   }
 
   /// What the operation says that computes the value.
-  bool _defined(
-    ValueId v,
-    ValueId? base,
-    int distance,
-    _Point at, {
-    required bool above,
-  }) {
-    final claim = (v, base, above: above, at: at);
+  bool _defined(_Claim claim, int distance) {
+    final _Claim(value: v, :base, :above, :at) = claim;
     bool within(int low, int high) =>
         _through(null, above ? low : high, claim, distance);
     switch (_graph.ops[v]) {
@@ -499,13 +521,13 @@ final class _Ranges(final MirFunction _body) {
 
   /// A parameter meets the claim if the argument of every edge does.
   bool _arrives(_Claim claim, int distance) {
-    final (v, base, :above, :at) = claim;
+    final _Claim(value: v, :base, :at) = claim;
     final home = _homes[v]!;
     final start = _Point(home, .start);
     if (at != start) {
       return !_graph.ops.containsKey(v) &&
           _known(base, home) &&
-          _holds((v, base, above: above, at: start), distance);
+          _holds(claim.of(v, base, start), distance);
     }
     final parameters = _graph.blocks[home]!.parameters;
     final index = parameters.indexOf(v), entry = _body.blocks.first.id;
@@ -521,13 +543,12 @@ final class _Ranges(final MirFunction _body) {
           _ => _Stage.end,
         };
         final to = other < 0 ? base : edge.arguments[other];
-        final next = (edge.arguments[index], to);
-        if (!_holds((
-          next.$1,
-          next.$2,
-          above: above,
-          at: _Point(from.id, stage),
-        ), distance)) {
+        final next = claim.of(
+          edge.arguments[index],
+          to,
+          _Point(from.id, stage),
+        );
+        if (!_holds(next, distance)) {
           return false;
         }
       }

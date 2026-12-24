@@ -14,16 +14,33 @@ LirFunction joinTests(LirFunction function) {
 /// one does.
 typedef _Step = ({ValueId condition, bool when, Edge edge});
 
-typedef _Tests = ({ValueId left, ValueId right, bool any, bool negated});
+/// Two tests that make one.
+final class _Tests(
+  final ValueId left,
+  final ValueId right, {
+  required final bool any,
+  required final bool negated,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      other is _Tests &&
+      left == other.left &&
+      right == other.right &&
+      any == other.any &&
+      negated == other.negated;
+
+  @override
+  int get hashCode => Object.hash(left, right, any, negated);
+}
 
 /// A choice between two values by two tests, in place of one that takes another
-/// choice, `taken`.
-typedef _Nested = ({
-  ValueId taken,
-  _Tests tests,
-  ValueId ifTrue,
-  ValueId ifFalse,
-});
+/// choice, [taken].
+final class _Nested(
+  final ValueId taken,
+  final _Tests tests,
+  final ValueId ifTrue,
+  final ValueId ifFalse,
+);
 
 final class _JoinedTests(final LirFunction _function) {
   final _constants = <ValueId, int>{};
@@ -204,7 +221,7 @@ final class _JoinedTests(final LirFunction _function) {
         definitions.add((id, op));
         continue;
       }
-      final (:left, :right, :any, :negated) = nested.tests;
+      final _Tests(:left, :right, :any, :negated) = nested.tests;
       final choice = SelectI64(
         tests[nested.tests] ??= _define(
           definitions,
@@ -246,16 +263,11 @@ final class _JoinedTests(final LirFunction _function) {
           when !alters(ifTrue) && !alters(ifFalse)) {
         final any = _equal(other, ifTrue);
         if (!any && !_equal(other, ifFalse)) continue;
-        return (
-          taken: taken,
-          tests: (
-            left: left,
-            right: condition,
-            any: any,
-            negated: holding == any,
-          ),
-          ifTrue: ifTrue,
-          ifFalse: ifFalse,
+        return _Nested(
+          taken,
+          _Tests(left, condition, any: any, negated: holding == any),
+          ifTrue,
+          ifFalse,
         );
       }
     }

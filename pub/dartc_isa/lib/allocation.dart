@@ -84,7 +84,7 @@ base class RegisterAllocation(
     for (final (i, r) in registers.bank.indexed) {
       if (saved.contains(r)) bits |= 1 << i;
     }
-    return (saved: bits, distance: distance);
+    return (bits, distance);
   }
 
   /// The blocks that only a throw enters.

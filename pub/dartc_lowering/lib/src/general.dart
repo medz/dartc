@@ -112,15 +112,19 @@ extension on _Lowering {
   }
 }
 
+/// What is known of a String before the program runs: whether some of its units
+/// do not fit in a byte, and how many there are.
+final class const _StringPart({required final bool wide, final int? units});
+
 /// Widths known without reading a header. The UTF-16 length of a literal
 /// is known too, including either half of a split surrogate pair.
-Map<ValueId, ({bool wide, int? units})> _stringParts(MirFunction body) => {
+Map<ValueId, _StringPart> _stringParts(MirFunction body) => {
   for (final b in body.blocks)
     for (final (id, op) in b.definitions)
       if (op case ConstantReference(text: final s?))
-        id: (wide: s.codeUnits.any((u) => u > 0xff), units: s.length)
+        id: _StringPart(wide: s.codeUnits.any((u) => u > 0xff), units: s.length)
       else if (op case StaticCall(target: integerString || floatingString))
-        id: (wide: false, units: null),
+        id: const _StringPart(wide: false),
 };
 
 /// The decimal texts that one [JoinStrings] copies and nothing else sees, with

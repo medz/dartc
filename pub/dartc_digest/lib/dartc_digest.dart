@@ -17,7 +17,9 @@ final class Sha256() {
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, //
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
   ]);
-  final _schedule = Uint32List(64);
+
+  /// The 64 words that a block becomes, and what each round adds to its own.
+  final _words = Uint32List(128)..setRange(64, 128, _constants);
 
   /// The start of a block, of which [_length] tells how much is known.
   final _block = Uint8List(_blockBytes);
@@ -61,38 +63,40 @@ final class Sha256() {
 
   /// Takes the blocks of [bytes] from [start] to [end].
   void _digest(Uint8List bytes, int start, int end) {
-    final data = ByteData.sublistView(bytes, start, end);
-    final state = _state, schedule = _schedule, constants = _constants;
-    // Two copies of a word side by side turn with one shift.
-    for (var at = 0; at < data.lengthInBytes; at += _blockBytes) {
+    final data = ByteData.sublistView(bytes);
+    final state = _state, words = _words;
+    // Two copies of a word side by side turn with one shift. Only the low half
+    // of a sum counts.
+    for (var at = start; at < end; at += _blockBytes) {
       for (var i = 0; i < 16; i++) {
-        schedule[i] = data.getUint32(at + 4 * i);
+        words[i] = data.getUint32(at + 4 * i);
       }
       for (var i = 16; i < 64; i++) {
-        final x = schedule[i - 15], y = schedule[i - 2];
+        final x = words[i - 15], y = words[i - 2];
         final xx = x | x << 32, yy = y | y << 32;
-        schedule[i] =
-            schedule[i - 16] +
-            schedule[i - 7] +
-            ((xx >> 7 ^ xx >> 18) & _word ^ x >> 3) +
-            ((yy >> 17 ^ yy >> 19) & _word ^ y >> 10);
+        words[i] =
+            words[i - 16] +
+            words[i - 7] +
+            ((xx >> 11 ^ xx) >> 7 ^ x >> 3) +
+            ((yy >> 2 ^ yy) >> 17 ^ y >> 10);
       }
       var a = state[0], b = state[1], c = state[2], d = state[3];
       var e = state[4], f = state[5], g = state[6], h = state[7];
       for (var i = 0; i < 64; i++) {
-        final aa = a | a << 32, ee = e | e << 32;
+        final ee = e | e << 32;
         final first =
             h +
-            ((ee >> 6 ^ ee >> 11 ^ ee >> 25) & _word) +
+            (((ee >> 14 ^ ee) >> 5 ^ ee) >> 6) +
             (g ^ e & (f ^ g)) +
-            constants[i] +
-            schedule[i];
-        final second =
-            ((aa >> 2 ^ aa >> 13 ^ aa >> 22) & _word) + (a & b | c & (a | b));
+            words[i] +
+            words[i + 64];
         h = g;
         g = f;
         f = e;
         e = d + first & _word;
+        final aa = a | a << 32;
+        final second =
+            (((aa >> 9 ^ aa) >> 11 ^ aa) >> 2) + (a & b | c & (a | b));
         d = c;
         c = b;
         b = a;
@@ -114,7 +118,7 @@ final class Sha256() {
 }
 
 /// The first 32 bits after the point of the cube roots of the first 64 primes.
-final _constants = Uint32List.fromList(const [
+const _constants = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, //
   0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
   0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
@@ -126,4 +130,4 @@ final _constants = Uint32List.fromList(const [
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
   0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-]);
+];

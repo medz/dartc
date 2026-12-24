@@ -145,8 +145,7 @@ final class Fragment._(
       ],
       loops: [
         ...first.loops,
-        for (final (:start, :end) in rest.loops)
-          (start: at + start, end: at + end),
+        for (final (start, end) in rest.loops) (at + start, at + end),
       ],
       exit: rest.exit,
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
@@ -191,7 +190,7 @@ final class const Safepoint(
 /// How a throw leaves a frame. The registers of the preserved bank that are
 /// set in `saved` lie `distance` bytes below the frame record, in order of
 /// the bank.
-typedef FrameExit = ({int saved, int distance});
+typedef FrameExit = (int saved, int distance);
 
 /// Receives, in the order of the text, where each function with a frame
 /// starts, from the start of `anchor`, and how a throw leaves it.

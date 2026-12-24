@@ -39,6 +39,8 @@ Download the compiler for your machine from [Releases](https://github.com/medz/d
 dartc --help
 ```
 
+To try what `main` has since the last release, take a [nightly build](https://github.com/medz/dartc/releases?q=nightly&expanded=true). Each day that `main` has changed and passed its checks, its archives are published as a prerelease named after the day and the commit, such as `nightly-20261225-1a2b3c4`; the last seven are kept. A nightly build reports the version of the next release and is not on pub.dev.
+
 The native compiler is self-contained. Neither it nor the executables it produces require an installed Dart SDK. Project dependencies must already be available locally; dartc does not download packages for you.
 
 ### Run dartc from pub
@@ -208,6 +210,10 @@ Use `.so` for shared-library filenames on Linux. Add `--header math.h` to genera
 On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `secur32`, `crypt32` and `ncrypt` for secure connections, `bcrypt` for these and random numbers, and `ntdll` for the version of the system.
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
+
+### The cache
+
+The first build on a machine keeps what dartc knows about the `dart:` libraries, up to 2 MB, and later builds start from there. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
 
 ## Supported platforms
 
