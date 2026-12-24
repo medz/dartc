@@ -337,6 +337,14 @@ or else those of the parameter's type. A call that passes another class widens
 that and has the body built again. This only happens finitely often, since
 facts only widen, and calls never add a copy of the body for a class.
 
+A member gets a body once the program makes an object that can be its receiver.
+A call can name a member of any class that has the type of its receiver, also
+of one that nothing makes. That one asks for no other function, and all it has
+is [Unreachable](pub/dartc_ir/lib/src/transfers.dart), at which the program
+stops. So whatever makes objects tells
+[create](pub/dartc_frontend/lib/src/object_classes.dart), and a compiler with
+asserts on checks that for each object and constant of the program.
+
 The static type of a value decides its
 [lanes](pub/dartc_frontend/lib/src/representation.dart). An `int`, `bool` or
 `double` is one scalar. A `num` or a nullable number is two, first which of
@@ -1666,7 +1674,7 @@ that cannot throw. A body that no call with a handler leads to reports what it
 throws at once. The error of a failed check is a constant object.
 
 A block that calls what never returns ends there, with
-[Stop](pub/dartc_ir/lib/ssa.dart) for its transfer: no result, no reload of
+[Stop](pub/dartc_ir/lib/src/transfers.dart) for its transfer: no result, no reload of
 what the function saved and no jump follows, and the call needs no frame.
 
 A throw records a stack trace only in a program with code that reads one: a

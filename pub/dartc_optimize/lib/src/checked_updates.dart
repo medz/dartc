@@ -134,7 +134,7 @@ final class _EqualPath(
         }
       }
       final next = switch (b.end) {
-        Return() || Catch() || Stop() => null,
+        Return() || Catch() || Stop() || Unreachable() => null,
         Jump(:final edge) => edge,
         final Branch check => _branch(check),
       };

@@ -588,6 +588,8 @@ final class _Emitter(
         _transfer(Jump(edge), next, null);
       case Stop():
         break;
+      case Unreachable():
+        a.breakpoint();
     }
   }
 }
