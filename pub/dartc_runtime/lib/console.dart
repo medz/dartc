@@ -1,9 +1,10 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
-import 'package:dartc_runtime/dartc_runtime.dart';
 
-part 'console_windows.dart';
+import 'dartc_runtime.dart';
+
+part 'src/console_windows.dart';
 
 const _terminal = Declaration(library: 'libc', name: 'isatty');
 const _write = Declaration(library: 'libc', name: 'write');

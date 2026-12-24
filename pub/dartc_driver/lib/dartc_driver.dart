@@ -41,11 +41,11 @@ import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_sources/dartc_sources.dart' show Program;
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
-import 'src/console.dart';
 import 'src/output.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
