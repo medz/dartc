@@ -118,9 +118,7 @@ extension on _Builder {
 
   LibraryVariable? _startsBound(PropertyAccessorElement accessor) {
     _connect(accessor);
-    if (!_binding(accessor) || !sources._isRead(accessor.library)) {
-      return null;
-    }
+    if (!_binding(accessor)) return null;
     final variable = sources._variable(accessor.variable);
     return variable.initial == null ? null : variable;
   }

@@ -62,13 +62,7 @@ final class _RegExp(
   late final _RegExpMatcher _matcher;
 
   this {
-    final parser = _RegExpParser(pattern, this);
-    final term = parser.parse();
-    _matcher = _RegExpMatcher(
-      _RegExpCompiler(this, parser.groupCount).compile(term),
-      parser.groupNames,
-      isUnicode,
-    );
+    _matcher = _RegExpMatcher(_compile(this));
   }
 
   @override
@@ -113,6 +107,34 @@ final class _RegExp(
     ];
     return 'RegExp/$pattern/${flags.join()}';
   }
+}
+
+/// The patterns compiled last, so that making one of them again only makes a
+/// matcher of its own. Each isolate has its own.
+final _recent = Storage<_RegExpProgram?>(64);
+
+/// Where the next pattern goes, over the oldest one.
+var _oldest = 0;
+
+/// The program of [regExp], which it shares with the last ones like it.
+_RegExpProgram _compile(_RegExp regExp) {
+  for (var i = 0; i < _recent.length; i++) {
+    final program = _recent[i];
+    if (program == null) break;
+    if (program.pattern == regExp.pattern &&
+        program.isMultiLine == regExp.isMultiLine &&
+        program.isCaseSensitive == regExp.isCaseSensitive &&
+        program.isUnicode == regExp.isUnicode &&
+        program.isDotAll == regExp.isDotAll) {
+      return program;
+    }
+  }
+  final parser = _RegExpParser(regExp.pattern, regExp);
+  final term = parser.parse();
+  final compiler = _RegExpCompiler(regExp, parser.groupCount);
+  final program = _recent[_oldest] = compiler.compile(term, parser.groupNames);
+  _oldest = (_oldest + 1) & 63;
+  return program;
 }
 
 final class _RegExpMatches(
@@ -198,11 +220,12 @@ final class _RegExpMatch(
   ];
 
   @override
-  Iterable<String> get groupNames => _pattern._matcher.names.keys;
+  Iterable<String> get groupNames => _pattern._matcher._program.names.keys;
 
   @override
-  String? namedGroup(String name) => switch (_pattern._matcher.names[name]) {
-    final index? => group(index),
-    null => throw ArgumentError.value(name, 'name', 'Not a group name'),
-  };
+  String? namedGroup(String name) =>
+      switch (_pattern._matcher._program.names[name]) {
+        final index? => group(index),
+        null => throw ArgumentError.value(name, 'name', 'Not a group name'),
+      };
 }

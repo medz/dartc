@@ -172,7 +172,7 @@ extension on _RegExpMatcher {
     for (var i = 0; i < length; i++) {
       final a = _unit(start + i), b = _unit(from + i);
       if (a == b) continue;
-      if (!_program.ignoresCase) return -1;
+      if (_program.isCaseSensitive) return -1;
       final isSecond = _isInside(start + i) && _isInside(from + i);
       final isFirst = _isInside(start + i + 1) && _isInside(from + i + 1);
       final same = isSecond
