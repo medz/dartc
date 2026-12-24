@@ -146,8 +146,14 @@ int _openPosixSignal(int signal) {
   if (file >= 0) {
     store64(entry + _signalFile, file);
     compareExchange(entry + _signalWaiter, 0, waiter);
-    _takeSignal(list, entry, isDarwin ? 0 : addressOf(action));
-    if (!isDarwin) {
+    final taken = _takeSignal(list, entry, isDarwin ? 0 : addressOf(action));
+    if (taken < 0) {
+      // The system refused, so nobody waits and the signal does what it did.
+      compareExchange(entry + _signalWaiter, waiter, 0);
+      _release(file);
+      store64(entry + _signalFile, -1);
+      file = taken;
+    } else if (!isDarwin) {
       // Who started the program may have blocked the signal in every thread.
       // One that already waits arrives now, so this comes last.
       systemCall(_Call.setMask, 1, addressOf(mask), 0, 8);
@@ -158,8 +164,9 @@ int _openPosixSignal(int signal) {
 }
 
 /// Has the signal of [entry] tell those who wait, by the [action] of Linux,
-/// and keeps what it did before, which another who waits for it knows.
-void _takeSignal(int list, int entry, int action) {
+/// and keeps what it did before, which another who waits for it knows. An error
+/// of the system is negative.
+int _takeSignal(int list, int entry, int action) {
   final signal = loadInt64(entry), before = entry + _signalBefore;
   var other = loadInt64(list);
   while (other != 0 &&
@@ -175,8 +182,9 @@ void _takeSignal(int list, int entry, int action) {
   } else if (isDarwin) {
     store64(before, _signal(signal, _ignore));
   } else {
-    systemCall(_Call.setAction, signal, action, before, 8);
+    return systemCall(_Call.setAction, signal, action, before, 8);
   }
+  return 0;
 }
 
 /// Runs in place of the usual effect of [signal].
