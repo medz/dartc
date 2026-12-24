@@ -17,9 +17,6 @@ bench/README.md allows. Needs Linux, valgrind and GNU time.''';
 /// recorded one.
 const _tolerance = 0.005;
 
-/// How far a count may move and still count as unmoved.
-const _noise = 0.001;
-
 /// What the counts of a build are rounded to. The analyzer does a little more
 /// or less work as its timers fire, a hundred times less than this.
 const _grain = 10000000;
@@ -263,8 +260,8 @@ String? _larger(int value, int? was, int? accepted) {
 String? _slower(int value, int? was, int? record, {required bool accepted}) {
   if (record == null) return 'no value is recorded for it.';
   // A count that the commit did not move is not its to answer for.
-  final rose = was == null || value > was * (1 + _noise);
-  final fell = was != null && value < was * (1 - _noise);
+  final rose = was == null || value > was;
+  final fell = was != null && value < was;
   if (!accepted && was != null && value > was * (1 + _tolerance)) {
     return '$value, more than ${_tolerance * 100}% above $was.';
   }
