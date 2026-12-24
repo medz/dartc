@@ -33,21 +33,21 @@ One new compiler builds everything, with standard libraries written for it. dart
 - `--parallel` and `CompileOptions.parallel` let a program run independent work on native threads. Experimental, and off by default. ([#392](https://github.com/medz/dartc/issues/392))
 - Reading a function through a wider type argument no longer throws. Its arguments are checked when it is called. ([#425](https://github.com/medz/dartc/issues/425))
 - The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
-- Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
-- The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
-
-### Libraries
-
-- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too.
 
 ### Size and speed
 
+- Members of classes that a program never makes are left out of it. On Linux x64, `dart_style` 3.1.14 has 2,522,792 bytes, against 4,389,552 from 0.7.0. ([#449](https://github.com/medz/dartc/pull/449))
 - Programs that need nothing of the C library start directly from the kernel on Linux, without a loader or shared libraries. A program that prints one line has 1,344 bytes there on x64, against 82,736 from 0.7.0. ([#419](https://github.com/medz/dartc/pull/419))
 - On macOS ARM64 the eight benchmark programs run faster than from 0.7.0 with no more memory: `markdown` in 27 ms against 51 ms, `dart_style` in 121 ms against 133 ms. [Measurements](https://github.com/medz/dartc/blob/main/bench/README.md#results)
 
+### Fixes
+
+- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too. ([#443](https://github.com/medz/dartc/pull/443))
+- On Linux, dartc builds a program that watches its stack and writes nothing else, such as one whose only `catch` clause is empty. It ended with an internal error. ([#431](https://github.com/medz/dartc/issues/431))
+
 ### Known issues
 
-- Large programs take longer to build and are larger than with 0.7.0. When last measured, `dart_style` took about twice the time to build and had 24% more bytes. Small programs are smaller. [Measurements](https://github.com/medz/dartc/blob/main/bench/README.md#results)
+- A large program does not build faster than with 0.7.0 yet. On a shared Linux x64 machine, four builds of `dart_style` took 40 to 63 s, against 38 to 49 s with 0.7.0. ([#428](https://github.com/medz/dartc/issues/428))
 - On Android, secure connections need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have.
 - `Isolate.spawnUri` cannot run a script, since a compiled program does not hold it.
 
