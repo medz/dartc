@@ -37,6 +37,19 @@ jobs:
             --jq '.workflow_runs[0].head_sha // empty')"
           test -n "$sha" || { echo "No commit of main has passed CI."; exit 0; }
           short="${sha:0:7}"
+          # The workflow that packages is the one of main today, and checks
+          # what the compiler of main today does.
+          changed="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" \
+            -f sha="$BRANCH" -f path=.github/workflows/release.yml \
+            -f per_page=1 --jq '.[0].sha')"
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$changed...$sha" --jq .status)"
+          case "$status" in
+            ahead | identical) ;;
+            *)
+              echo "$short passed CI before the release workflow changed at ${changed:0:7}."
+              exit 0
+              ;;
+          esac
           if gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName' |
               grep -qx "nightly-[0-9]*-$short"; then
             echo "$short, the last commit that passed CI, has a nightly build."
