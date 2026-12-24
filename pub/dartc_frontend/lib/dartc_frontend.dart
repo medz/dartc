@@ -284,6 +284,7 @@ final class LibraryMir(
       }
       _finishConstants();
       _describeForms();
+      if (reached.contains(_typeTextGeneral)) _showTypes();
       // Those have objects of their own.
       if (_renew(reached) || reached.any(_nowEntered)) continue;
       final bodies = Queue.of([
@@ -462,7 +463,7 @@ final class LibraryMir(
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
-  final _runtimeTypes = <String, ({_Word word, int hash, DartType type})>{};
+  final _runtimeTypes = <String, _KnownObject>{};
 
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
@@ -473,6 +474,9 @@ final class LibraryMir(
 
   /// Whether some code compares types that only a run tells.
   bool _testsTypes = false;
+
+  /// Whether some code makes types that the compiler does not know.
+  bool _makesTypes = false;
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};

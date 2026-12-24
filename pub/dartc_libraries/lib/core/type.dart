@@ -63,7 +63,7 @@ enum _TypeSort {
 
 /// A type at run time, in its normal form. The arguments of a function are its
 /// result, the types of its parameters and the bounds of its type parameters.
-sealed class _RuntimeType implements Type {
+final class _RuntimeType implements Type {
   final _TypeForm _form;
   final _Types _arguments;
   final bool _isNullable;
@@ -86,13 +86,16 @@ sealed class _RuntimeType implements Type {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is _RuntimeType && _isSameType(this, other);
+
+  String toString() => typeText(this);
 }
 
-/// A type that the compiler knows. There is one of each.
-final class _KnownType extends _RuntimeType {
+/// A type whose text tells more than the type itself: how a function names its
+/// type parameters or orders its named ones. The compiler knows all of these.
+final class _ToldType extends _RuntimeType {
   final String _text;
 
-  const _KnownType(
+  const _ToldType(
     super._form,
     super._arguments,
     super._isNullable,
@@ -103,12 +106,6 @@ final class _KnownType extends _RuntimeType {
   );
 
   String toString() => _text;
-}
-
-final class _MadeType extends _RuntimeType {
-  _MadeType(super._form, super._arguments, super._isNullable, super.hashCode);
-
-  String toString() => _describe(this);
 }
 
 bool _hasForm(_RuntimeType type, _TypeForm form) => identical(type._form, form);
@@ -150,7 +147,7 @@ _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
     hash = (hash ^ arguments[i].hashCode) * 0x9e3779b97f4a7c1;
     hash ^= hash >>> 29;
   }
-  return _MadeType(form, arguments, isNullable, hash);
+  return _RuntimeType(form, arguments, isNullable, hash);
 }
 
 _RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)

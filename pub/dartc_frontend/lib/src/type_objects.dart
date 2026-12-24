@@ -9,6 +9,13 @@ typedef _Shaped = ({
   bool isNullable,
 });
 
+/// The constant for a type, which is an instance of `owner`.
+typedef _KnownObject = ({_Word word, _Class owner, int hash, DartType type});
+
+/// Where a type that the compiler knows has its text, if the program does not
+/// make types. This is behind the fields that the class declares.
+const _textSlot = 6;
+
 /// The kinds of types in the order of `_TypeSort`.
 enum _Sort() {
   top,
@@ -27,20 +34,21 @@ enum _Sort() {
 /// Types as constants of the libraries. A form refers to types that refer to
 /// it in turn, so it gets its data when the program is complete.
 extension on LibraryMir {
-  _Class get _knownType => _objects.own('_KnownType', const []);
+  _Class get _typeClass => _objects.own('_RuntimeType', const []);
+
+  /// The class of the types that keep their text.
+  _Class get _toldType => _objects.own('_ToldType', const []);
 
   _Class get _typeForm => _objects.own('_TypeForm', const []);
 
   _Class get _sortClass =>
-      _objects.classes[_knownType.element.library.getEnum('_TypeSort')]!;
+      _objects.classes[_typeClass.element.library.getEnum('_TypeSort')]!;
 
   /// The fields of a type that tell of classes whose instances have it.
   List<int> get _coverage => const [4, 5];
 
   /// Every type at run time.
-  InterfaceType get _anyType => _objects
-      .ownClass('_RuntimeType')
-      .instantiate(typeArguments: const [], nullabilitySuffix: .none);
+  InterfaceType get _anyType => _typeClass.type;
 
   _Kind get _typeKind => _declared(_anyType)!;
 
@@ -55,7 +63,7 @@ extension on LibraryMir {
     List<TypeParameterElement> bound = const [],
   }) => _knownObject(type, library, function, bound).word;
 
-  ({_Word word, int hash, DartType type}) _knownObject(
+  _KnownObject _knownObject(
     DartType type,
     LibraryElement library, [
     ExecutableElement? function,
@@ -75,7 +83,10 @@ extension on LibraryMir {
       hash = (hash ^ a.hash) * _hashFactor;
       hash ^= hash >>> 29;
     }
-    final c = _knownType;
+    final isTold =
+        arguments.any((a) => a.owner == _toldType) ||
+        _namesMore(normal, function, bound);
+    final c = isTold ? _toldType : _typeClass;
     _objects
       ..create(c)
       ..create(_sortClass);
@@ -85,13 +96,41 @@ extension on LibraryMir {
       _bits(shaped.isNullable ? 1 : 0),
       _bits(hash),
       for (final _ in _coverage) _bits(0),
-      _address(_string(typeText(normal, function)).symbol),
+      if (isTold) _address(_string(typeText(normal, function)).symbol),
     ]);
     return _runtimeTypes[key] = (
       word: _address(symbol),
+      owner: c,
       hash: hash,
       type: normal,
     );
+  }
+
+  /// Whether the text of [type] has names, or an order of them, that its form
+  /// does not have. Those among [bound] and its own go by numbers there.
+  bool _namesMore(
+    DartType type,
+    ExecutableElement? function,
+    List<TypeParameterElement> bound,
+  ) {
+    if (type is TypeParameterType) return bound.contains(type.element);
+    if (type is! FunctionType) return false;
+    if (type.typeParameters.isNotEmpty) return true;
+    Iterable<String> named(List<FormalParameterElement> parameters) =>
+        parameters.where((p) => p.isNamed).map((p) => p.name!);
+    return function != null &&
+        named(function.formalParameters).join(',') !=
+            named(type.formalParameters).join(',');
+  }
+
+  /// Gives the types that do not keep their text what `_describedText` reads.
+  void _showTypes() {
+    for (final (:word, :owner, hash: _, :type) in _runtimeTypes.values) {
+      if (owner != _typeClass) continue;
+      _constants.data[word.reference]!.fields
+        ..length = _textSlot
+        ..addAll([if (!_makesTypes) _address(_string(typeText(type)).symbol)]);
+    }
   }
 
   /// Tells each closed type the longest range of tags whose values all have
@@ -119,7 +158,7 @@ extension on LibraryMir {
         (below[t.element] ??= []).add(value);
       }
     }
-    for (final (:word, hash: _, :type) in _runtimeTypes.values) {
+    for (final (:word, owner: _, hash: _, :type) in _runtimeTypes.values) {
       if (_isOpen(type)) continue;
       final candidates = switch (type) {
         FunctionType() || RecordType() => const <(List<int>, InterfaceType)>[],

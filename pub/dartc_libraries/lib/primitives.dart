@@ -315,6 +315,10 @@ external Never endIsolate();
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
 
+/// What `_describe` tells of a type. A program that makes no types has the texts
+/// of those that it names instead of the code for them.
+external String typeText(Object type);
+
 /// A reference that does not keep [target] alive. The collector clears it.
 final class WeakSlot<T extends Object> {
   external factory(T target);
