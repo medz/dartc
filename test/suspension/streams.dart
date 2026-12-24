@@ -81,7 +81,7 @@ Future<void> main() async {
   }();
   print(r);
   // An [await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899) in the body pauses the loop around it, and a controller
-  // tells when its [listener ends](../../std/lib/async/stream_controller.dart#L103-L107).
+  // tells when its [listener ends](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/stream_controller.dart#L103-L107).
   final c = StreamController<int>(
     onPause: () => print('pause'),
     onResume: () => print('resume'),
@@ -102,7 +102,7 @@ Future<void> main() async {
   final sub = nested(2).listen(print);
   await Future.delayed(Duration(milliseconds: 5));
   await sub.cancel();
-  // [After cancel](../../std/lib/async/stream.dart#L2156-L2173) the
+  // [After cancel](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/stream.dart#L2156-L2173) the
   // listener gets no event, and the future completes after the cleanup. The
   // [yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19656-L19660) that was reached returns.
   late StreamSubscription<int> s2;
@@ -126,7 +126,7 @@ Future<void> main() async {
     print('waits $i');
     if (i == 1) await Future.value();
   }
-  // A [paused](../../std/lib/async/stream.dart#L2211-L2218) subscription
+  // A [paused](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/async/stream.dart#L2211-L2218) subscription
   // fires nothing until it resumes, and loses nothing.
   late StreamSubscription<int> s3;
   s3 = count(5).listen((e) {

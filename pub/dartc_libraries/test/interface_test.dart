@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 import 'support/interface.dart';
@@ -13,12 +14,13 @@ void main() {
   final names = [
     for (final directory in Directory('lib').listSync().whereType<Directory>())
       if (directory.uri.pathSegments.reversed.skip(1).first case final name
-          when Directory('${officialLibraries.path}/$name').existsSync())
+          when StandardLibraries.public.contains(name) ||
+              const ['_http', 'internal'].contains(name))
         name,
   ]..sort();
 
   for (final name in names) {
-    test('dart:$name declares what std declares', () async {
+    test('dart:$name declares what the SDK declares', () async {
       final expected = (await official.getLibraryByUri(
         'dart:$name',
       ) as LibraryElementResult).element;

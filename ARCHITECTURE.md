@@ -44,23 +44,20 @@ members, and each package declares its own dependencies. In this layout,
 | --- | --- |
 | `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
-| `std/` | The public `dart:` interfaces of the pinned Dart SDK, with its license, version and revision. They hold declarations and documentation comments without bodies. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases, refreshing `std/` and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19, programs that record decisions and regressions, and tests of the command and C callers. |
 
-`std/` tells what the libraries promise, and no build reads code from it. Each
-line keeps its upstream number, so a citation finds the same text in both.
-To refresh it, check out a release of `dart-lang/sdk` and run
-
-```sh
-dart run tool/std.dart <checkout> <version> <revision>
-```
-
-Then have `pub/dartc_libraries` follow what its interface test reports.
+The `dart:` libraries promise what the declarations and documentation comments
+of the Dart SDK say, at the release in [`version`](pub/dartc_libraries/version)
+and the `dart-lang/sdk` commit in [`revision`](pub/dartc_libraries/revision).
+Citations link to lines of that commit. `pub/dartc_libraries` carries the SDK's
+[license](pub/dartc_libraries/LICENSE) for what it takes from there. To move to
+another release, change both files, the SDK version in CI and the links, then
+have `pub/dartc_libraries` follow what its interface test reports.
 
 ## Compilation pipeline
 
@@ -93,7 +90,7 @@ own instructions and SSA value types.
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
-| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `std`. |
+| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with those of the pinned SDK. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
@@ -250,7 +247,7 @@ After inlining, a counted loop can have just one scalar update of the
 form `a*x + b*i + c`, with `i` advancing by one. For constant signed bounds
 and a positive representable trip count, compose these updates by squaring.
 A segment of length `n` supplies `i+n` to the next segment. Each composition
-uses the wrapping arithmetic of [int](std/lib/core/int.dart#L9).
+uses the wrapping arithmetic of [int](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L9).
 If the update ends in a low-bit mask, all operations preserve that low
 prefix. Reapply the mask on exit. The test and step may contain no other
 effects. The pass retains the final counter and requires that replacing
@@ -288,14 +285,14 @@ caller with MIR optimization enabled and disabled.
 [Short circuit evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16351-L16399)
 sends only one exit of the left operand to the right operand. A condition
 branches directly. A value use joins the true and false constants. A
-[left shift](std/lib/core/int.dart#L142-L159) takes the error edge
+[left shift](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L142-L159) takes the error edge
 for negative counts and returns zero at or beyond the width of the
-[64-bit word](std/lib/core/int.dart#L9-L11). Neither target can use
+[64-bit word](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L9-L11). Neither target can use
 a masked machine count alone.
 
 [Interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9723-L9776)
 evaluates expressions in source order. When all are unboxed integers,
-their [decimal conversions](std/lib/core/int.dart#L391-L396) have
+their [decimal conversions](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L391-L396) have
 no user effects. A borrowed UTF-8 view in the caller's frame needs room for
 the literal bytes, at most 20 bytes per integer and a single length word.
 Formatting from the end lets each temporary length word be overwritten
@@ -373,8 +370,8 @@ travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The AArch64
 `root` object contains just `fsqrt d0, d0` and `ret`.
 
-The other [elementary functions](std/lib/math/math.dart#L136)
-and floating [remainders](std/lib/core/num.dart#L126) are
+The other [elementary functions](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/math/math.dart#L136)
+and floating [remainders](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L126) are
 [library code](pub/dartc_libraries/lib/math), so a program has no system
 math library dependency. They add a product to a term where either rounding
 will do, and take the exact error of a product where they need it. Large
@@ -553,7 +550,7 @@ parents and address them by relocation. A shared child needs one visit
 even when many paths through the constant graph lead to it. [Record identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
 asks for the same shape and identical fields, so a record needs no object.
 
-[String](std/lib/core/string.dart#L7-L35) contains immutable UTF-16
+[String](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/string.dart#L7-L35) contains immutable UTF-16
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
 holds a byte count and one byte per unit if every unit fits, otherwise two.
 Concatenation widens narrow parts as needed and preserves zero padding.
@@ -594,7 +591,7 @@ and what holds one, is made when it is first evaluated and kept.
 [Measurements and controls](bench/list_operations.md)
 
 A `for`-`in` loop over one of these lists reads it by an index, and each step
-[looks at the length](std/lib/core/list.dart#L107-L113). The loop knows from the
+[looks at the length](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/list.dart#L107-L113). The loop knows from the
 type of the list how it holds its elements, which an iterator for all types does
 not. Where a list of another class may come too, the loop asks once which it is.
 Where the type is just `Iterable`, or no such list can arrive, the loop asks an
@@ -805,7 +802,7 @@ the move aligns its stores, which a wide loop does not.
 
 ### Vectors
 
-Two [vectors of `dart:typed_data`](std/lib/typed_data/typed_data.dart) are
+Two [vectors of `dart:typed_data`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/typed_data/typed_data.dart) are
 identical only if they are one object, since the specification excepts no more
 classes than those of numbers, booleans and null. So a vector is an object, with
 the halves of its sixteen bytes in two fields. [Operations](pub/dartc_ir/lib/src/lanes.dart)
@@ -1120,8 +1117,8 @@ backwards in the writer's frame. The digits and newline need at most
 string. Require forward edges throughout each rewritten function so
 a conversion cannot move into a loop. The same digit loop and the same
 short-write path serve both forms.
-[Public print contract](std/lib/core/print.dart#L7-L18) ·
-[Decimal conversion](std/lib/core/int.dart#L391-L396)
+[Public print contract](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart#L7-L18) ·
+[Decimal conversion](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L391-L396)
 
 At a void exit, a closed command can reuse a call's null result. Check
 every return of the callee. Each must either return a literal null or
@@ -1153,7 +1150,7 @@ Heap use, other tasks or an unknown callee preclude this transformation.
 
 `dartc_linker` resolves local
 calls. The platform writes the ELF image or writes and signs the Mach-O image.
-The unused C exports, allocator and collector are absent. [Public library declaration](std/lib/core/print.dart)
+The unused C exports, allocator and collector are absent. [Public library declaration](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart)
 
 ### Native calls
 
@@ -1162,10 +1159,10 @@ a `Point` by value. [The Dart caller](test/library/abi/imports.dart) looks up
 C functions and passes a pointer back to its owner. Both directions use one
 resolved [native signature](pub/dartc_ffi/lib/src/exports.dart). The generated
 header describes the same fields and parameter types as the entry.
-[`Struct`](std/lib/ffi/struct.dart#L49-L94) and
-[`Union`](std/lib/ffi/union.dart#L7-L51) fields view the enclosing
-storage. A [pointer](std/lib/ffi/ffi.dart#L40-L45) denotes an
-address in C memory. [Indexed Int64 access](std/lib/ffi/ffi.dart#L773-L791)
+[`Struct`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/struct.dart#L49-L94) and
+[`Union`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/union.dart#L7-L51) fields view the enclosing
+storage. A [pointer](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L40-L45) denotes an
+address in C memory. [Indexed Int64 access](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L773-L791)
 requires eight-byte alignment. In these examples the C owner keeps the
 three cells alive across calls. Neither call transfers ownership.
 
@@ -1225,7 +1222,7 @@ keeps all 64 result bits.
 [Argument evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057)
 and [compound assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16223-L16251)
 evaluate the receiver and index once, before the right operand.
-[Library lookup and close](std/lib/ffi/dynamic_library.dart#L50-L130)
+[Library lookup and close](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
 On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
 supplies the loader functions in libc. The ELF writer matches unresolved
@@ -1239,17 +1236,17 @@ Names passed to `dlsym` add no dependency.
 A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 searches the symbols already visible to the process.
 
-[Two opens of one file](std/lib/ffi/dynamic_library.dart#L25-L35)
+[Two opens of one file](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/dynamic_library.dart#L25-L35)
 may share an OS handle. The [library](pub/dartc_libraries/lib/ffi/dynamic_library.dart)
 that a program opened is an object shared by its aliases, and closing it
 clears the handle there before the loader is called. A later lookup through
 that object fails even if another open keeps the image resident. Previously
 returned addresses still depend on the OS. The object reports its use after
-that as a [StateError](std/lib/core/errors.dart#L607-L619) and a missing
-library or symbol as an [ArgumentError](std/lib/core/errors.dart#L146-L163).
+that as a [StateError](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/errors.dart#L607-L619) and a missing
+library or symbol as an [ArgumentError](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/errors.dart#L146-L163).
 These error types are compiler choices. The [first matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19254-L19286)
 handles it. A handler for ArgumentError also covers its subtype
-[RangeError](std/lib/core/errors.dart#L241-L242).
+[RangeError](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/errors.dart#L241-L242).
 
 A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
@@ -1257,9 +1254,9 @@ workers and join before the native call.
 
 ### Code assets
 
-A closed command resolves [native calls](std/lib/ffi/ffi.dart#L2683-L2691)
+A closed command resolves [native calls](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2683-L2691)
 only after evaluating their arguments. A successful binding keeps its library
-alive and publishes its address. [Opening a code asset](std/lib/ffi/dynamic_library.dart#L37-L51)
+alive and publishes its address. [Opening a code asset](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/dynamic_library.dart#L37-L51)
 acquires a separate loader reference. A constant ID needs no index.
 For an argument supplied at run time, compare UTF-8 bytes against the
 referenced supply names and recheck the last match before a binary search.
@@ -1352,7 +1349,7 @@ as in [the batch example](test/callbacks/batch.dart). A pointer in a message
 belongs to the sender until the callback [frees it](test/callbacks/listener.dart).
 A command with only listeners needs no suspended Dart frame across a C call.
 `NativeCallable.isolateGroupBound` is refused where the program can reach it. Its
-[declaration](std/lib/ffi/ffi.dart) calls it experimental. The function would run
+[declaration](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart) calls it experimental. The function would run
 on any thread at any time, so the heap, the static variables and every library
 that it reaches would have to be safe for that. No program pays for this yet. A
 listener serves C that calls from any thread.
@@ -1378,7 +1375,7 @@ the record of the suspended frame. Going back there, the caller finds the error 
 ends the program instead, since no Dart code may catch it.
 
 The [resource caller](test/callbacks/resources.dart) borrows a C release
-function for the lifetime of its [native finalizer](std/lib/ffi/native_finalizer.dart#L345-L410).
+function for the lifetime of its [native finalizer](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/native_finalizer.dart#L345-L410).
 It detaches one token before explicit release. A second attachment survives
 until collection or orderly shutdown. This runtime runs cleanup on the
 owner. The public interface permits an arbitrary thread.
@@ -1734,7 +1731,7 @@ accumulator. Each slice reads the invariant arguments once from the
 caller's record. The term can call other proven scalar functions.
 For a tail recursion that passes its own accumulator,
 each slice starts at zero and the caller adds the initial value once.
-The partial sums combine with [wrapping 64-bit addition](std/lib/core/int.dart#L7-L10).
+The partial sums combine with [wrapping 64-bit addition](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L7-L10).
 A recurrence that uses a previous result to compute the next term keeps
 its original order. So does a comparison of two Strings: it ends at the first
 difference, and nothing then bounds its work from below to pay for a launch.
@@ -1749,7 +1746,7 @@ Other callers retain both sums and remain eligible for parallel execution.
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
 scheduler. The library checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains
-[`List.setRange` semantics](std/lib/core/list.dart#L811-L817) through a single
+[`List.setRange` semantics](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/list.dart#L811-L817) through a single
 ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
 runs backwards when the destination starts strictly inside the source.
 It reads both ends first and writes them last, which is all of a copy of at
@@ -1784,7 +1781,7 @@ and writes the elements in place, on these conditions:
   time, so a loop over that stays on the calling thread. So do constants and
   the few elements on a frame.
 - **One word comes back.** That is at most one sum of whole numbers. Each part
-  starts at zero, and [wrapping addition](std/lib/core/int.dart#L7-L10) gives
+  starts at zero, and [wrapping addition](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L7-L10) gives
   the same in any order. Loops with other sums, or with two, are not divided.
 
 The record of the job lies in the caller's frame, with the function, the number

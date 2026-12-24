@@ -1,10 +1,10 @@
 # Messages and handles of C
 
 A program posts messages through [the function that C
-gets](../../std/lib/ffi/ffi.dart#L2585-L2591), each an integer (`integers`) or a
+gets](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2585-L2591), each an integer (`integers`) or a
 kibibyte (`bytes`), a thousand before it receives them. It finds the functions
 for persistent handles in [their
-table](../../std/lib/ffi/ffi.dart#L2617-L2619) and keeps each new object by a
+table](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/ffi.dart#L2617-L2619) and keeps each new object by a
 handle alone, for as long as a thousand others are made (`retain`). All calls go
 through pointers, as those of a library do.
 

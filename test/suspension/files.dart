@@ -1,5 +1,5 @@
 // What a program writes to a file is what it reads there, whole or in parts,
-// at once or later. `std/io` declares each member.
+// at once or later. `dart:io` declares each member.
 import 'dart:convert';
 import 'dart:io';
 
