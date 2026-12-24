@@ -18,33 +18,36 @@ It calls its functions directly and has no isolate, no scopes and no errors.
 
 ## Native measurements
 
-At [dfdc13e7d](https://github.com/medz/dartc/commit/dfdc13e7d) on an Apple M3 Max,
+At [f1fec224b](https://github.com/medz/dartc/commit/f1fec224b) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
-time, the median of 7 runs, and its C is that of GCC 12 with `-O3`.
+time, the median of 7 runs of ten times as much work, divided by ten, and its C is that of GCC 12 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `retain 1000000` | 125 M | 64.9 M | 1.92 | 35 ms | 9 ms | 3.9 |
-| `integers 1000000` | 186 M | 92.0 M | 2.03 | 53 ms | 19 ms | 2.8 |
-| `bytes 200000` | 83.2 M | 37.7 M | 2.20 | 25 ms | 47 ms | 0.5 |
+| `retain 1000000` | 118 M | 63.0 M | 1.87 | 28 ms | 9 ms | 3.1 |
+| `integers 1000000` | 183 M | 92.0 M | 1.99 | 52 ms | 19 ms | 2.7 |
+| `bytes 200000` | 81.4 M | 37.5 M | 2.17 | 23 ms | 47 ms | 0.5 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.6 / 2.9 MB.
+useful times, so none are here. The peak of memory on macOS is 3.1 / 2.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 128,176 / 1,548 | 126,564 / 1,892 | 133,213 / 1,824 |
-| File | 246,953 / 51,344 | 235,008 / 71,856 | 251,000 / 17,064 |
+| Code | 115,976 / 1,548 | 114,368 / 1,892 | 119,797 / 1,824 |
+| File | 214,115 / 51,352 | 216,000 / 71,856 | 231,224 / 17,064 |
 
-Cycles leave out the time that a thread sleeps. Ten million integers take 0.51 s
-on macOS and 0.24 s in the C, and two million messages of bytes 0.21 s and
+Cycles leave out the time that a thread sleeps. Ten million integers take 0.49 s
+on macOS and 0.24 s in the C, and two million messages of bytes 0.20 s and
 0.09 s, each the median of 5 runs.
 
-Each function of the table asks the system which isolate the thread is in, and
-each call of C saves the registers that an error of C has to restore, so
-`retain` does both three times for an object. The program holds the code for
+Each function of the table finds out which isolate the thread is in, and each
+call of C saves the registers that an error of C has to restore, so `retain`
+does both three times for an object. macOS has to be asked for the isolate,
+while an executable of Linux has a thread-local word for it. The ratio is still
+higher there, because the allocator of glibc makes the C twice as fast as on
+macOS and dartc takes about the same time on both. The program holds the code for
 every function of the table, since C finds them by name. A message goes through
 the stream of its port and a future. Its bytes are copied twice, to the mailbox
 and to the heap. The C copies them once, but on Linux two thirds of its time are
