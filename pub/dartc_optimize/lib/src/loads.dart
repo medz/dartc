@@ -71,7 +71,9 @@ bool _readsAgain(MirFunction body) {
 
 /// What some operations can change. Different values can name one object,
 /// so a store changes the same field of every owner that is not known to be
-/// another one. An element of an array is never a field of an instance.
+/// another one. An element of an array is never a field of an instance,
+/// but for the types that `_typeWithin` reads, which nothing writes after the
+/// object is made.
 final class _Changes(final _Loops _loops) {
   final _written = <int, Set<ValueId>>{};
 

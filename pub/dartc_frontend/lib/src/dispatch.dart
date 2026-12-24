@@ -355,6 +355,7 @@ extension on _Builder {
           (single) => single.kind is _Instances
               ? f._objectText(single)
               : f._stringOf(single),
+          byShape: true,
         );
         return null;
       });
@@ -363,6 +364,7 @@ extension on _Builder {
     _current.parameters.first,
     (single) =>
         single.kind is _Instances ? _instanceText(single) : _stringOf(single),
+    byShape: true,
   );
 
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
@@ -428,7 +430,7 @@ extension on _Builder {
         ),
       );
     });
-    _onRecords(a, b, left, right, _equality);
+    _onRecords(a, b, left, right, isIdentity: false);
     final bound = sources._ask(
       () => [
         for (final t in closures.opened)
@@ -478,32 +480,74 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    _onRecords(a, b, left, right, _identical);
+    _onRecords(a, b, left, right, isIdentity: true);
     _exit(_flag(false));
   }
 
-  /// Leaves with whether [a] and [b] are the [same] if [a] is a record.
+  /// Leaves with whether [a] and [b] are equal, or identical, if [a] is a
+  /// record.
   void _onRecords(
     ValueId a,
     ValueId b,
     ValueId left,
-    ValueId right,
-    _Sameness same,
-  ) {
-    final shapes = sources._shapes;
-    _onTag(left, [for (final s in shapes) s.tag], () {
-      final result = _selectByTag(
-        [for (final s in shapes) (s.tag, s)],
-        () => left,
-        (shape, _, _) => _choose(
-          _define(WordEquals(right, _tagNumber(shape.tag))),
-          () => _boolean(
-            _sameFields(_unbox(a, shape.kind), _unbox(b, shape.kind), same),
+    ValueId right, {
+    required bool isIdentity,
+  }) {
+    final same = isIdentity ? _identical : _equality;
+    final boxes = sources._madeBoxes;
+    _onTag(left, [for (final box in boxes) box.tag], () {
+      _exit(
+        _perBox(
+          a,
+          boxes,
+          (record, box) => _choose(
+            _define(WordEquals(right, _tagNumber(box.tag))),
+            () => _boolean(_sameFields(record, _fieldsIn(b, box), same)),
+            () {
+              final others = [
+                for (final other in boxes)
+                  if (other != box && other.kind.shape == box.kind.shape)
+                    other.tag,
+              ];
+              return others.isEmpty
+                  ? _flag(false)
+                  : _choose(
+                      _isAmong(right, others),
+                      () => _inTwoBoxes(
+                        a,
+                        b,
+                        box.kind.general,
+                        isIdentity: isIdentity,
+                      ),
+                      () => _flag(false),
+                    );
+            },
           ),
-          () => _flag(false),
         ),
       );
-      _exit(result);
     });
   }
+
+  /// Whether [a] and [b], records of the shape of [kind] in boxes that differ,
+  /// are equal or identical.
+  _Typed _inTwoBoxes(
+    ValueId a,
+    ValueId b,
+    _Record kind, {
+    required bool isIdentity,
+  }) => _defer(
+    Declaration(
+      library: 'dartc:general',
+      name: '${isIdentity ? 'identical' : '=='} ${kind.shape}',
+    ),
+    [.of(_Value.managed, a), .of(_Value.managed, b)],
+    _Value.boolean,
+    (f, words) => f._boolean(
+      f._sameFields(
+        f._unboxed(words.first.word, kind),
+        f._unboxed(words.last.word, kind),
+        isIdentity ? f._identical : f._equality,
+      ),
+    ),
+  );
 }

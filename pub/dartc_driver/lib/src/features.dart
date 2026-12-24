@@ -170,8 +170,7 @@ final class _Split(
         for (final MapEntry(key: symbol, value: place) in _places.entries)
           if (place == module) symbol,
       },
-      _pool.constants,
-      _pool.literals,
+      _pool,
       {
         _table(module, .frames): ?frames?.finish(),
         if (unwinding != null && !unwinding.isEmpty)
