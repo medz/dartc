@@ -13,7 +13,8 @@ export 'compiler_api.dart';
 
 /// Compiles the program at [path] to an executable.
 ///
-/// Throws [CompileFailure] if the program has an error or is not supported yet.
+/// Throws [CompileFailure] if the program has an error or is not supported yet,
+/// and [RangeError] if [options] allow no thread.
 Future<Uint8List> compileProgram(
   String path, [
   CompileOptions options = const CompileOptions(),
@@ -64,5 +65,8 @@ Map<String, Object?> _request(
   'checksAssertions': options.checksAssertions,
   'collectsAlways': options.collectsAlways,
   'namesFunctions': options.namesFunctions,
-  'threads': options.threads,
+  'threads': switch (options.threads) {
+    final n? when n < 1 => throw RangeError.range(n, 1, null, 'threads'),
+    final n => n,
+  },
 };

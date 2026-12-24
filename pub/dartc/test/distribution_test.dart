@@ -19,6 +19,10 @@ void main() {
   final skip = built
       ? false
       : 'Build the release libraries with tool/build.dart.';
+  test('a build needs at least one thread', () {
+    const options = CompileOptions(target: .linuxX64, threads: 0);
+    expect(() => compileProgram('main.dart', options), throwsRangeError);
+  });
   test('the CLI and compiler API use the bundled compiler', () async {
     final directory = Directory.systemTemp.createTempSync('dartc-package-');
     addTearDown(() => directory.deleteSync(recursive: true));
