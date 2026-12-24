@@ -4,17 +4,31 @@ on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its run. On main one run goes at a time
+# and only the newest commit waits for it, so merges share the runners of macOS
+# and Windows. A run started by hand, as before a release, waits for no other.
+concurrency:
+  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  # A change to documents alone can break only what the code rules say of them.
+  # main and a run by hand test every host. A pull request runs the native
+  # suites on Linux, and on macOS or Windows only if it changes what differs
+  # there: the backends, what binds a program to its system, or that system's
+  # own code. Documents and workflows alone run no native suite.
   scope:
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.changed.outputs.code }}
+      macos: ${{ steps.changed.outputs.macos }}
+      windows: ${{ steps.changed.outputs.windows }}
+      targets: ${{ steps.changed.outputs.targets }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,23 +37,38 @@ jobs:
           filter: blob:none
       - id: changed
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           code=true
-          if git cat-file -e "$BASE^{commit}" 2> /dev/null &&
-            [ -z "$(git diff --name-only "$BASE" HEAD -- . ':!*.md')" ]; then
-            code=false
+          macos='["macos_arm64","macos_x64"]'
+          windows='["windows_x64","windows_arm64"]'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
+            test -n "$changed" || code=false
+            both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system)/'
+            both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
+            both+='|pub/dartc_object/lib/src/(frames|native|pack|placement)'
+            # Intel Macs are few: main tests them.
+            if grep -qE "^($both|pub/dartc_macos/|pub/dartc_object/lib/src/macho|test/mobile)" <<< "$changed"; then
+              macos='["macos_arm64"]'
+            else
+              macos='[]'
+            fi
+            grep -qE "^($both|pub/dartc_windows/|pub/dartc_object/lib/src/coff|test/windows)" <<< "$changed" ||
+              windows='[]'
           fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "code=$code"
+            echo "macos=$macos"
+            echo "windows=$windows"
+            echo "targets=$(jq -cn "$macos + $windows")"
+          } | tee -a "$GITHUB_OUTPUT"
 
   # What no host changes: the rules of the code and the contract of each
   # package, which builds nothing that runs here or says so with `native`.
   portable:
     needs: scope
     runs-on: ubuntu-24.04
-    concurrency:
-      group: ci-portable-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -70,9 +99,6 @@ jobs:
     needs: scope
     if: needs.scope.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    concurrency:
-      group: ci-gate-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -126,19 +152,16 @@ jobs:
   # suites that are about its own compiler do. See `test/support/compile.dart`.
   prepare:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.targets != '[]'
     strategy:
       fail-fast: false
       matrix:
-        target: [macos_arm64, macos_x64, windows_x64, windows_arm64]
+        target: ${{ fromJSON(needs.scope.outputs.targets) }}
         shard: [0, 1]
     runs-on: ubuntu-24.04
-    concurrency:
-      group: ci-prepare-${{ matrix.target }}-${{ matrix.shard }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       # What the job of the host leaves out of a pull request.
-      SUITES: ${{ github.event_name == 'pull_request' && matrix.target != 'macos_arm64' && '--exclude-tags shared' || '' }}
+      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -175,10 +198,6 @@ jobs:
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    # Each host has its own queue, so none waits for the runners of another.
-    concurrency:
-      group: ci-${{ matrix.runner }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -194,24 +213,16 @@ jobs:
   macos:
     needs: [scope, prepare]
     # Without what was to be kept, the host compiles it.
-    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.scope.outputs.macos != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-latest
-            target: macos_arm64
-            suites: ''
-          # A control of a shared capability, until the change is on main.
-          - runner: macos-15-intel
-            target: macos_x64
-            suites: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
-    runs-on: ${{ matrix.runner }}
-    concurrency:
-      group: ci-${{ matrix.runner }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        target: ${{ fromJSON(needs.scope.outputs.macos) }}
+    runs-on: ${{ matrix.target == 'macos_arm64' && 'macos-latest' || 'macos-15-intel' }}
     env:
       DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
+      # A pull request leaves the shared suites to Linux.
+      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -227,15 +238,16 @@ jobs:
           pattern: outputs-${{ matrix.target }}-*
           merge-multiple: true
           path: build/outputs
-      - if: matrix.runner == 'macos-latest'
+      - if: matrix.target == 'macos_arm64'
         run: |
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
-      # What is kept leaves a test little to do but run, so one for each of the
-      # three processors of the ARM64 runner.
+      # One file for each of the three processors of the ARM64 runner. The
+      # default is half.
       - run: >-
-          dart test --tags native ${{ matrix.suites }} --timeout 4x
-          --concurrency=3 test pub/dartc_command
+          dart test --tags native ${{ env.SUITES }}
+          ${{ matrix.target == 'macos_arm64' && '--concurrency=3' || '' }}
+          --timeout 4x test pub/dartc_command
       - if: ${{ !cancelled() }}
         run: &outputs |
           test ! -f build/outputs/used || {
@@ -247,21 +259,14 @@ jobs:
 
   windows:
     needs: [scope, prepare]
-    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.scope.outputs.windows != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: windows_x64
-          - os: windows-11-arm
-            target: windows_arm64
-    runs-on: ${{ matrix.os }}
-    concurrency:
-      group: ci-${{ matrix.os }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        target: ${{ fromJSON(needs.scope.outputs.windows) }}
+    runs-on: ${{ matrix.target == 'windows_x64' && 'windows-latest' || 'windows-11-arm' }}
     env:
-      # A control of a shared capability, until the change is on main.
+      # A pull request leaves the shared suites to Linux.
       SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
       DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
     steps:
@@ -297,3 +302,24 @@ jobs:
       - if: ${{ !cancelled() }}
         shell: bash
         run: *outputs
+
+  # A failure on main has no pull request to show it.
+  report:
+    needs: [portable, gate, native, macos, windows]
+    if: ${{ failure() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='CI fails on main'
+          body="$GITHUB_SHA failed: $RUN"
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

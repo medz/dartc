@@ -2,23 +2,59 @@
 
 ### Compiler
 
-- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. ([#220](https://github.com/medz/dartc/issues/220))
-- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link. ([#403](https://github.com/medz/dartc/issues/403))
-- `--target android-arm64` and `android-x64` build shared libraries for an app to load through JNI, and objects and static libraries for the NDK to link. ([#403](https://github.com/medz/dartc/issues/403))
-- `--split` writes the libraries that a program imports deferred to files that it loads when they are needed, for executables. ([#288](https://github.com/medz/dartc/issues/288))
-- **Breaking change.** One compiler builds every executable, object, static library and shared library on every target. What it does not support is refused with its position. Remove `--only-ssa`, `--require-ssa`, `--report-backend`, `--no-ssa` and `--experimental-ssa`, and the `ssa` argument to `CompileOptions`. ([#274](https://github.com/medz/dartc/issues/274))
-- **Breaking change.** `CompileOptions.simplifies` replaces `optimizations` and the `Optimization` values, most of which did nothing.
-- **Breaking change.** `package:dartc_compiler` is gone. Embed the compiler through `package:dartc`. ([#274](https://github.com/medz/dartc/issues/274))
-- Releases and `package:dartc` hold dartc itself for Intel Macs and for Windows on ARM64 and x64 too. ([#275](https://github.com/medz/dartc/issues/275))
-- **Breaking change.** `compileProgram` and `compileLibrary` build for the machine that they run on if `CompileOptions` names no target, as the command does. They built for macOS ARM64 before. ([#275](https://github.com/medz/dartc/issues/275))
-- The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
-- Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
-- The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
 
-### Libraries
+## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 
-- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too.
+One new compiler builds everything, with standard libraries written for it. dartc itself now runs on six desktop systems, and it makes libraries for iOS and Android.
+
+### Before you upgrade
+
+- **Breaking change.** One compiler builds every executable, object, static library and shared library on every target. What it does not support is refused with its position. Remove `--only-ssa`, `--require-ssa`, `--report-backend`, `--no-ssa`, `--experimental-ssa` and `--workers`, and the `ssa` and `workers` arguments to `CompileOptions`. ([#274](https://github.com/medz/dartc/issues/274))
+- **Breaking change.** An isolate that exhausts its stack ends. It runs no `catch` or `finally` first, so `on StackOverflowError` no longer catches it, as the language specification has it. The main isolate ends the program with exit code 1, and other isolates go on. ([#424](https://github.com/medz/dartc/issues/424))
+- **Breaking change.** On macOS, secure servers have TLS 1.2 without a choice of protocol (ALPN), and neither side tells its keys. They use the public libraries of the system now, not its LibreSSL. A connection that asks for more fails with a `TlsException` before it begins. Clients have TLS 1.3 and ALPN. [What each system can do](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect)
+- **Breaking change.** `compileProgram` and `compileLibrary` build for the machine that they run on if `CompileOptions` names no target, as the command does. They built for macOS ARM64 before. ([#275](https://github.com/medz/dartc/issues/275))
+- **Breaking change.** The record that `compileLibrary` returns also has `linkedNames`, the import library of a Windows DLL. A pattern that takes the record apart has to name it.
+- **Breaking change.** `CompileOptions.simplifies` replaces `optimizations` and the `Optimization` values, most of which did nothing.
+- **Breaking change.** `package:dartc_compiler` is gone. Embed the compiler through `package:dartc`. ([#274](https://github.com/medz/dartc/issues/274))
+
+### Platforms
+
+- Releases and `package:dartc` hold dartc itself for Intel Macs and for Windows on ARM64 and x64 too. ([#275](https://github.com/medz/dartc/issues/275))
+- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. ([#220](https://github.com/medz/dartc/issues/220))
+- `--target windows-x64` and `windows-arm64` build them for Windows. A DLL comes with the import library that linkers read. ([#219](https://github.com/medz/dartc/issues/219), [#221](https://github.com/medz/dartc/issues/221))
+- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link. ([#403](https://github.com/medz/dartc/issues/403))
+- `--target android-arm64` and `android-x64` build shared libraries for an app to load through JNI, and objects and static libraries for the NDK to link. ([#403](https://github.com/medz/dartc/issues/403))
+- Not verified on physical devices: `ios-arm64` and `android-arm64`. Their libraries are linked into apps by the tools of Apple and Android, but no device has run them for this release. The iOS Simulator and an x86-64 Android emulator run the same apps. ([#403](https://github.com/medz/dartc/issues/403))
+
+### Standard libraries
+
+- The `dart:` libraries are written anew for this compiler, in Dart, on every target: `async`, `collection`, `convert`, `core`, `developer`, `ffi`, `io`, `isolate`, `math` and `typed_data`. They follow the public declarations of Dart 3.14 and their documentation, and co19 checks them. JavaScript interop and `dart:mirrors` stay out of scope. ([#274](https://github.com/medz/dartc/issues/274))
+- `Isolate.packageConfig` and `Isolate.resolvePackageUri` find the packages of the configuration that `DARTC_PACKAGE_CONFIG` names when the program runs. ([#379](https://github.com/medz/dartc/issues/379))
+- An isolate that ends closes the files, sockets and pipes that it left open.
+
+### Compiler
+
+- `--split` writes the libraries that a program imports deferred to files that it loads when they are needed, for executables. ([#288](https://github.com/medz/dartc/issues/288))
+- `--parallel` and `CompileOptions.parallel` let a program run independent work on native threads. Experimental, and off by default. ([#392](https://github.com/medz/dartc/issues/392))
+- Reading a function through a wider type argument no longer throws. Its arguments are checked when it is called. ([#425](https://github.com/medz/dartc/issues/425))
+- The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
+
+### Size and speed
+
+- Members of classes that a program never makes are left out of it. On Linux x64, `dart_style` 3.1.14 has 2,522,792 bytes, against 4,389,552 from 0.7.0. ([#449](https://github.com/medz/dartc/pull/449))
+- Programs that need nothing of the C library start directly from the kernel on Linux, without a loader or shared libraries. A program that prints one line has 1,344 bytes there on x64, against 82,736 from 0.7.0. ([#419](https://github.com/medz/dartc/pull/419))
+- On macOS ARM64 the eight benchmark programs run faster than from 0.7.0 with no more memory: `markdown` in 27 ms against 51 ms, `dart_style` in 121 ms against 133 ms. [Measurements](https://github.com/medz/dartc/blob/main/bench/README.md#results)
+
+### Fixes
+
+- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too. ([#443](https://github.com/medz/dartc/pull/443))
+
+### Known issues
+
+- A large program does not build in less time than with 0.7.0 yet, though with less work. Building `dart_style` on Linux x64 executes 142 billion instructions, against 179 billion with 0.7.0, and needs 1,178 MiB at its peak, against 1,355 MiB. On a shared machine six builds took 40 to 72 s, against 38 to 49 s with 0.7.0. ([#428](https://github.com/medz/dartc/issues/428))
+- On Android, secure connections need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have.
+- `Isolate.spawnUri` cannot run a script, since a compiled program does not hold it.
 
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 
