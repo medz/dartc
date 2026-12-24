@@ -35,7 +35,10 @@ allocates more than 0.5% more. The count of a build leaves out the functions of
 the runtime that collect and refill the heap: when they run moves with the
 sizes of what was allocated before, by several percent for a change of a few
 lines. Their count is only shown, and the bytes allocated, which they follow
-from, are held instead. Peak memory and time show what they cost.
+from, are held instead. A rise in the instructions of the build of `medium`
+fails only if the build of `second`, another input of its size, rose too: an
+input alone moves such a count by up to 0.5%. Peak memory and time show what
+they cost.
 
 To accept a rise, add a file of your own to `gate/accepted`, named after the
 change, with the reason and what the failed job prints:

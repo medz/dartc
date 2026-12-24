@@ -190,12 +190,14 @@ Map<String, _Values> _measure(Directory checkout) {
     instructions['run ${program.name}'] = _count([output, ...program.arguments])
         .own;
   }
-  for (final name in ['hello', 'medium']) {
+  for (final name in ['hello', 'medium', 'second']) {
     final command = [named, 'bench/gate/$name.dart', '-o', '$_directory/$name'];
     final (:own, :heaps) = _count(command, without: heap);
     instructions['build $name'] = own;
     collecting['build $name'] = heaps;
-    allocated['build $name'] = _allocated(command, named);
+    if (name != 'second') {
+      allocated['build $name'] = _allocated(command, named);
+    }
   }
 
   // A large program, whose build is timed. It has the packages of this
@@ -449,6 +451,17 @@ int _allowed(
       final was = old[name];
       if (was == null) continue;
       final own = _allowed(before, after, kind, name);
+      // The count of a build moves by up to the tolerance with its input
+      // alone, so a second input has to see the rise in that of medium too.
+      bool confirmed(_Values than) {
+        if (kind != 'instructions') return true;
+        if (name == 'build second') return false;
+        final first = than['build second'];
+        return name != 'build medium' ||
+            first == null ||
+            now['build second']! > first * (1 + _tolerance);
+      }
+
       var needed = 0;
       void refuse(int than, int allowed, String what) {
         failures.add(
@@ -461,7 +474,9 @@ int _allowed(
           ? (was * _tolerance).floor()
           : 0;
       // The count of a build that was accepted is as free to move as any.
-      if (value > was + rise && !(own > 0 && value <= was + own + rise)) {
+      if (value > was + rise &&
+          !(own > 0 && value <= was + own + rise) &&
+          confirmed(old)) {
         refuse(was, own, 'the commit it joins, at');
         needed = value - was;
       }
@@ -471,7 +486,7 @@ int _allowed(
       if (since != null && value > was) {
         final all = _allowed(release!, after, kind, name);
         final margin = kind == 'bytes' ? 0 : (since * _tolerance).floor();
-        if (value > since + all + margin) {
+        if (value > since + all + margin && confirmed(released)) {
           refuse(since, all, 'the release, at');
           final short = value - since - (all - own);
           if (short > needed) needed = short;
