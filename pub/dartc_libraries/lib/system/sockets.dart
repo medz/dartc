@@ -180,6 +180,15 @@ SocketAddress? remoteAddress(int socket) => _addressOf(
       : systemCall(_Call.peerName, socket, address, size),
 );
 
+/// Whether an attempt to connect is known to be over, so that [takeSocketError]
+/// tells how it ended. One that failed may only show in a queue.
+///
+/// Windows names the other side as soon as an attempt begins, so there the
+/// socket has to be one that can be written.
+bool isConnectOver(int socket) => isWindows
+    ? _pollSocket(socket, forWriting: true, most: 0)
+    : remoteAddress(socket) != null;
+
 /// The address that [ask] writes to a place, with its size at another.
 SocketAddress? _addressOf(int Function(int address, int size) ask) {
   const most = SocketAddress._most;
