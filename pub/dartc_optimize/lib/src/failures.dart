@@ -1,5 +1,54 @@
 part of '../dartc_optimize.dart';
 
+/// Whether nothing enters [body], which then does nothing.
+bool _isNeverEntered(MirFunction body) =>
+    body.blocks.first.definitions.isEmpty &&
+    body.blocks.first.end is Unreachable;
+
+/// Ends each path at a call of a function that is [never] entered. No choice
+/// leads to a block that only comes to such an end, unless that calls something
+/// before, which can throw. One reverse walk suffices, since a loop that never
+/// ends is no such path.
+MirFunction _withoutUnreachable(
+  MirFunction body,
+  bool Function(Declaration) never,
+) {
+  final blocks = [...body.blocks], lost = <BlockId>{};
+  var changes = false;
+  for (var i = blocks.length - 1; i >= 0; i--) {
+    final b = blocks[i];
+    final at = b.definitions.indexWhere(
+      (d) => switch (d.$2) {
+        StaticCall(:final target) => never(target),
+        _ => false,
+      },
+    );
+    final end = at >= 0 ? Unreachable() : _leading(b.end, lost);
+    var definitions = at < 0 ? b.definitions : b.definitions.sublist(0, at);
+    if (end is Unreachable && !definitions.any((d) => d.$2.effects.calls)) {
+      definitions = const [];
+      lost.add(b.id);
+    }
+    if (identical(end, b.end) && definitions.length == b.definitions.length) {
+      continue;
+    }
+    changes = true;
+    blocks[i] = b.changed(definitions: definitions, end: end);
+  }
+  return changes ? body.withBlocks(_reachable(blocks)) : body;
+}
+
+/// [end] without the ways to the blocks that are [lost].
+Transfer _leading(Transfer end, Set<BlockId> lost) {
+  if (!end.edges.any((e) => lost.contains(e.block))) return end;
+  return switch (end) {
+    Branch(:final yes) when !lost.contains(yes.block) => Jump(yes),
+    Branch(:final no) when !lost.contains(no.block) => Jump(no),
+    Branch() || Jump() => Unreachable(),
+    _ => end,
+  };
+}
+
 /// Ends each path at the call that it does not return from, and marks the
 /// blocks that only lead to such a call cold.
 MirFunction _endFailures(MirFunction body) {
