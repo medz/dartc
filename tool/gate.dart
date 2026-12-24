@@ -129,20 +129,8 @@ Map<String, _Values> _measure(Directory checkout) {
   ], directory: checkout.path);
   bytes['dartc'] = File(dartc).lengthSync();
 
-  // The same compiler with the names of its functions, to tell which of them
-  // a build spends its instructions in.
   const named = '$_directory/dartc-symbols';
-  final entry = RegExp(
-    r'^Compiler entry (.+)$',
-    multiLine: true,
-  ).firstMatch(built)![1]!;
-  _run([
-    File(dartc).absolute.path,
-    entry,
-    '--symbols',
-    '-o',
-    File(named).absolute.path,
-  ], directory: checkout.path);
+  _buildNamed(checkout, built, dartc, named);
   final heap = _heapFunctions(named);
 
   final programs = [
@@ -188,6 +176,28 @@ Map<String, _Values> _measure(Directory checkout) {
     'milliseconds': time,
     'peak KiB': memory,
   };
+}
+
+/// Builds to [named] the compiler at [compiler] again, with the names of its
+/// functions, which tell where a build spends its instructions. Its build
+/// [said] which entry it compiled.
+void _buildNamed(
+  Directory checkout,
+  String said,
+  String compiler,
+  String named,
+) {
+  final entry = RegExp(
+    r'^Compiler entry (.+)$',
+    multiLine: true,
+  ).firstMatch(said)![1]!;
+  _run([
+    File(compiler).absolute.path,
+    entry,
+    '--symbols',
+    '-o',
+    File(named).absolute.path,
+  ], directory: checkout.path);
 }
 
 ProcessResult _run(
