@@ -7,12 +7,11 @@ import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
+import 'package:dartc_linker/dartc_linker.dart' show Platform;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
-import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
-import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_runtime/search_path.dart';
 import 'package:dartc_windows/dartc_windows.dart';
@@ -75,11 +74,6 @@ Host hostOf(Target target) => switch (target.kernel) {
   .windows => .windows,
 };
 
-CoffMachine _coffMachineFor(Target target) => switch (target.architecture) {
-  .arm64 => .arm64,
-  .x64 => .x64,
-};
-
 ElfMachine? elfMachineFor(Target target) =>
     switch ((target.kernel, target.architecture)) {
       (.darwin || .windows, _) => null,
@@ -87,20 +81,27 @@ ElfMachine? elfMachineFor(Target target) =>
       (.linux, .x64) => .x64,
     };
 
-MachoMachine _machoMachineFor(Target target) => switch (target.architecture) {
-  .arm64 => .arm64,
-  .x64 => .x64,
-};
+/// What tells the system of [target] from the others where files are written.
+Platform platformOf(Target target) =>
+    _platforms[target] ??= switch (target.kernel) {
+      .linux => LinuxPlatform(
+        elfMachineFor(target)!,
+        target.system == .android ? .bionic : .glibc,
+      ),
+      .darwin => MacosPlatform(
+        target.architecture == .arm64 ? .arm64 : .x64,
+        switch (target.system) {
+          .ios => .ios,
+          .iosSimulator => .iosSimulator,
+          .macos || .linux || .android || .windows => .macos,
+        },
+      ),
+      .windows => WindowsPlatform(
+        target.architecture == .arm64 ? .arm64 : .x64,
+      ),
+    };
 
-MachoPlatform _platformOf(Target target) => switch (target.system) {
-  .macos => .macos,
-  .ios => .ios,
-  .iosSimulator => .iosSimulator,
-  .linux || .android || .windows => throw ArgumentError.value(target),
-};
-
-/// The unit of protection of writable data in an image for macOS.
-int dataPageBytes(Target target) => _machoMachineFor(target).pageBytes;
+final _platforms = <Target, Platform>{};
 
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),
@@ -136,22 +137,6 @@ Map<String, int> transferStorage(Iterable<Relocation> code) =>
 final class ProgramModules(
   final Map<String, Uint8List> files,
   final String manifest,
-);
-
-int moduleSignatureBytes(Target target, int length, String name) =>
-    codeSignatureSize(length, name, _machoMachineFor(target));
-
-/// Signs a module whose first [codeBytes] are code.
-Uint8List signModule(
-  Target target,
-  ByteImage module,
-  String name,
-  int codeBytes,
-) => signCode(
-  module,
-  _machoMachineFor(target),
-  identifier: name,
-  textBytes: codeBytes,
 );
 
 /// A linked command can be streamed to a file or read as a single buffer. A
@@ -191,31 +176,14 @@ CommandImage linkNativeExecutable(
       entry = searchPathEntry;
     }
   }
-  final image = switch (target.kernel) {
-    .linux => linkLinuxCommand(
-      code,
-      elfMachineFor(target)!,
-      main: entry,
-      namesFunctions: namesFunctions,
-      threadBytes: hasThreadWord ? 8 : 0,
-      overlays: output,
-    ),
-    .darwin => linkMacho(
-      code,
-      _machoMachineFor(target),
-      entry: entry,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
-      overlays: output,
-    ),
-    .windows => linkPe(
-      code,
-      _coffMachineFor(target),
-      entry: entry,
-      namesFunctions: namesFunctions,
-      overlays: output,
-    ),
-  };
+  final image = platformOf(target).linkCommand(
+    code,
+    entry: entry,
+    identifier: identifier,
+    namesFunctions: namesFunctions,
+    hasThreadWord: hasThreadWord,
+    overlays: output,
+  );
   return ._(image, files);
 }
 
@@ -258,51 +226,19 @@ Uint8List writeNativeLibrary(
   String? installName,
 }) {
   final file = Uri.file(name).pathSegments.last;
-  final names = code.exports.keys;
-  switch (target.kernel) {
-    case .darwin:
-      final machine = _machoMachineFor(target);
-      if (kind == .shared) {
-        return linkMachoLibrary(
-          code,
-          machine,
-          name: installName ?? File(name).absolute.path,
-          identifier: file,
-          namesFunctions: namesFunctions,
-        );
-      }
-      final object = writeMachoObject(code, machine, _platformOf(target));
-      return kind == .object ? object : writeArchive(object, '$file.o', names);
-    case .linux:
-      final machine = elfMachineFor(target)!;
-      if (kind == .shared) {
-        return linkElfLibrary(
-          code,
-          machine,
-          target.system == .android ? .bionic : .glibc,
-          name: file,
-          namesFunctions: namesFunctions,
-        );
-      }
-      final object = writeElfObject(code, machine);
-      return kind == .object
-          ? object
-          : writeElfArchive(object, '$file.o', names);
-    case .windows:
-      final machine = _coffMachineFor(target);
-      if (kind == .shared) {
-        return linkPeLibrary(
-          code,
-          machine,
-          name: file,
-          namesFunctions: namesFunctions,
-        );
-      }
-      final object = writeCoffObject(code, machine);
-      return kind == .object
-          ? object
-          : writeCoffArchive(object, '$file.obj', names);
+  final platform = platformOf(target);
+  if (kind == .shared) {
+    return platform.linkLibrary(
+      code,
+      file: file,
+      loadName: installName ?? File(name).absolute.path,
+      namesFunctions: namesFunctions,
+    );
   }
+  final object = platform.writeObject(code);
+  return kind == .object
+      ? object
+      : platform.writeArchive(object, file, code.exports.keys);
 }
 
 /// What linkers need to bind a program to the library called [name], if that is
@@ -312,10 +248,7 @@ Uint8List? writeLinkedNames(
   Target target,
   LibraryKind kind,
   String name,
-) => kind == .shared && target.kernel == .windows
-    ? writeImportLibrary(
-        _coffMachineFor(target),
-        Uri.file(name).pathSegments.last,
-        code.exports.keys,
-      )
+) => kind == .shared
+    ? platformOf(target)
+          .writeLinkedNames(Uri.file(name).pathSegments.last, code.exports.keys)
     : null;

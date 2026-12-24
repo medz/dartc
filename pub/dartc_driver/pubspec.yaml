@@ -25,6 +25,8 @@ dependencies:
     path: ../dartc_ir
   dartc_isa:
     path: ../dartc_isa
+  dartc_linker:
+    path: ../dartc_linker
   dartc_linux:
     path: ../dartc_linux
   dartc_lowering:

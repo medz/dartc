@@ -28,6 +28,7 @@ part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
 part 'src/memory.dart';
+part 'src/platform.dart';
 part 'src/standalone.dart';
 part 'src/syscalls.dart';
 
