@@ -36,6 +36,9 @@ const _inputKind = 4;
 const _directoryKind = 5;
 const _treeKind = 6;
 
+/// Another thread asks for names and sets its event.
+const _questionKind = 7;
+
 const _isPending = 997;
 const _forever = 0xffffffff;
 const _heldBytes = 1 << 16;
@@ -149,6 +152,7 @@ void _beginWait(int record) {
   final kind = loadInt64(record + _recordKind);
   if (kind == _wakeKind ||
       kind == _eventKind ||
+      kind == _questionKind ||
       loadInt64(record + _recordBusy) != 0) {
     return;
   }
@@ -242,23 +246,29 @@ int _writeRecord(int file, Bytes bytes, int at, int count) {
   return -ErrorCode.again;
 }
 
-/// Closes what [file] stands for too, unless another thread still uses it.
-int _closeRecord(int file, {bool closes = true}) {
-  final record = _recordOf(file);
+/// Ends what [record] waits for and closes that, without any object.
+int _releaseRecord(int record) {
+  _disarmRecord(record);
   final object = loadInt64(record + _recordObject);
+  if (loadInt64(record + _recordKind) == _questionKind) {
+    return _WindowsQuery._leave(object);
+  }
   if (loadInt64(record + _recordBusy) > 0) {
     _cancelOperation(object, record + _operation);
-    _finishOperation(record);
+    _overlappedResult(object, record + _operation, record + _recordBusy, 1);
   }
   final event = loadInt64(record);
   if (event != object) _closeHandle(event);
   final held = loadInt64(record + _recordHeld);
   if (held != 0) unmapMemory(held, _heldBytes);
+  return _called(_closeHandle(object));
+}
+
+void _reuseRecord(int record) {
   for (var at = 0; at < _recordBytes; at += 8) {
     store64(record + at, 0);
   }
   _records.add(record);
-  return closes ? _called(_closeHandle(object)) : 0;
 }
 
 /// Waits for one of [files], each of which is a record or waits by itself, or

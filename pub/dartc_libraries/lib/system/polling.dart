@@ -223,9 +223,11 @@ abstract final class Notice() {
 
 /// A descriptor of Linux that tells of every [Notice] for [path].
 int openNotifier(Bytes path) {
-  final file = systemCall(
-    _Call.makeNotifier,
-    OpenFlags.closeOnExec | OpenFlags.nonBlocking,
+  final file = _own(
+    systemCall(
+      _Call.makeNotifier,
+      OpenFlags.closeOnExec | OpenFlags.nonBlocking,
+    ),
   );
   if (file < 0) return file;
   final result = systemCall(

@@ -1397,6 +1397,13 @@ compare and exchange has it alone, and any more are unmapped. The variables and
 the state of the heap start again as in new memory. The heap itself needs no
 clearing, since the allocator takes no memory of the first size to be zero.
 
+An isolate closes [what it has open](pub/dartc_libraries/lib/system/open_files.dart)
+before others hear that it ended, on every host and also when its stack is
+exhausted. For that the numbers of its files, sockets, pipes and processes are in
+a table outside the heap. Only one isolate has a file, so an object with one
+cannot be sent. A program that starts no isolate keeps no table, since all its
+files end with the process.
+
 A mailbox keeps its address, since a port of an ended isolate can lead there for
 as long as the program runs. A [later isolate](pub/dartc_libraries/lib/mailbox_lives.dart)
 gets the same words all the same. The numbers of ports, capabilities and commands

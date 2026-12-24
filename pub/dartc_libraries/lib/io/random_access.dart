@@ -70,6 +70,7 @@ abstract interface class RandomAccessFile() {
   String get path;
 }
 
+@pragma('vm:isolate-unsendable')
 final class _OpenFile(@override final String path, final int _file)
     implements RandomAccessFile {
   var _isPending = false;

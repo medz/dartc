@@ -6,14 +6,15 @@ final class const ControlMessage(
   final int type,
   final Bytes data,
 ) {
+  static const _rights = 1;
+
   /// Descriptors for the other side.
   factory handles(List<int> files) {
-    const rights = 1;
     final data = Bytes(4 * files.length);
     for (final (i, file) in files.indexed) {
       data.set32(4 * i, file);
     }
-    return ControlMessage(SocketLevel.socket, rights, data);
+    return ControlMessage(SocketLevel.socket, _rights, data);
   }
 }
 
@@ -108,13 +109,18 @@ int sendMessage(
     final size = block.getInt32(at);
     if (size < _controlSize) break;
     final dataSize = size - _controlSize;
-    controls.add(
-      ControlMessage(
-        block.getInt32(at + _controlSize - 8),
-        block.getInt32(at + _controlSize - 4),
-        Bytes(dataSize)..copy(0, block, at + _controlSize, dataSize),
-      ),
+    final control = ControlMessage(
+      block.getInt32(at + _controlSize - 8),
+      block.getInt32(at + _controlSize - 4),
+      Bytes(dataSize)..copy(0, block, at + _controlSize, dataSize),
     );
+    controls.add(control);
+    if (control.level == SocketLevel.socket &&
+        control.type == ControlMessage._rights) {
+      for (var i = 0; i + 4 <= dataSize; i += 4) {
+        _own(control.data.getInt32(i));
+      }
+    }
     at += _alignControl(size);
   }
   return (length, data, controls);

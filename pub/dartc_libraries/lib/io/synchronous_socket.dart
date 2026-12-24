@@ -57,6 +57,7 @@ abstract interface class RawSynchronousSocket() {
   InternetAddress get remoteAddress;
 }
 
+@pragma('vm:isolate-unsendable')
 final class _RawSynchronousSocket(final int _file)
     implements RawSynchronousSocket {
   var _isClosed = false;

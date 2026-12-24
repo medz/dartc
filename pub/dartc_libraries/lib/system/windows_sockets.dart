@@ -89,11 +89,6 @@ int _receivedFrom(int file, Bytes bytes, int flags, int address, int size) {
   return result == -tooLong ? bytes.length : result;
 }
 
-int _closeWindowsSocket(int file) {
-  _tokens.remove(_serials.remove(file));
-  return _asked(_closeSocket(_socketOf(file)));
-}
-
 /// Waits until [file] can be read or written.
 bool _pollSocket(int file, {required bool forWriting, required int most}) {
   const input = 0x300;

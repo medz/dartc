@@ -28,6 +28,7 @@ part 'memory.dart';
 part 'messages.dart';
 part 'name_packets.dart';
 part 'names.dart';
+part 'open_files.dart';
 part 'polling.dart';
 part 'processes.dart';
 part 'random.dart';

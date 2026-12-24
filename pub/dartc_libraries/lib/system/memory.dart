@@ -92,8 +92,8 @@ bool _makeCode(int address, int bytes) {
 }
 
 /// What one thread waits for at the first descriptor, until another calls
-/// [wake] with the second.
-(int, int) openWait() => isWindows ? _openWindowsWait() : makePipe();
+/// [wake] with the second. The next isolate can have it.
+(int, int) openWait() => isWindows ? _openWindowsWait() : _makeSharedPipe();
 
 /// Sends the byte at [place], whose value does not matter.
 void wake(int signal, int place) {

@@ -25,6 +25,7 @@ abstract interface class ResourceHandle {
   WritePipe toWritePipe();
 }
 
+@pragma('vm:isolate-unsendable')
 final class _Handle(final int _file) implements ResourceHandle {
   var _isTaken = false;
 

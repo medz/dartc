@@ -65,11 +65,19 @@ int _openWindowsFile(Bytes path, int flags) {
   return _openHandle(_widePath(path), access, disposition, normal);
 }
 
-int _closeWindowsFile(int file) => _isRecord(file)
-    ? _closeRecord(file)
+int _releaseWindowsFile(int file) => _isRecord(file)
+    ? _releaseRecord(_recordOf(file))
     : _isSocket(file)
-    ? _closeWindowsSocket(file)
+    ? _asked(_closeSocket(_socketOf(file)))
     : _called(_closeHandle(_handleOf(file)));
+
+void _forgetWindowsFile(int file) {
+  if (_isRecord(file)) {
+    _reuseRecord(_recordOf(file));
+  } else if (_isSocket(file)) {
+    _tokens.remove(_serials.remove(file));
+  }
+}
 
 int _readWindowsFile(int file, Bytes bytes, int at, int count) {
   if (_isRecord(file)) return _readRecord(file, bytes, at, count);

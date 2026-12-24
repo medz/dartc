@@ -25,18 +25,20 @@ void _setSignalHandler(int signal, int handler) {
 int openSignal(int signal) {
   if (isWindows) return _openWindowsSignal(signal);
   if (isDarwin) {
-    final file = _openFilter(signal, _signalFilter);
+    final file = _own(_openFilter(signal, _signalFilter));
     if (file >= 0) _setSignalHandler(signal, _ignore);
     return file;
   }
   final signals = Bytes(8)..set64(0, 1 << signal - 1);
   systemCall(_Call.setMask, 0, addressOf(signals), 0, 8);
-  return systemCall(
-    _Call.openSignal,
-    -1,
-    addressOf(signals),
-    8,
-    OpenFlags.closeOnExec,
+  return _own(
+    systemCall(
+      _Call.openSignal,
+      -1,
+      addressOf(signals),
+      8,
+      OpenFlags.closeOnExec,
+    ),
   );
 }
 

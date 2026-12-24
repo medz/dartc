@@ -315,10 +315,10 @@ int waitForProcess(int process) {
 /// A descriptor that can be read once [process] is over, or an error code if
 /// it is already.
 int openProcess(int process) {
-  if (isWindows) return _openWindowsProcess(process);
-  if (!isDarwin) return systemCall(_Call.openProcess, process);
+  if (isWindows) return _own(_openWindowsProcess(process));
+  if (!isDarwin) return _own(systemCall(_Call.openProcess, process));
   const onExit = 0x80000000;
-  return _openFilter(process, _processFilter, onExit);
+  return _own(_openFilter(process, _processFilter, onExit));
 }
 
 /// A kqueue for one event. A queue can itself be waited for.

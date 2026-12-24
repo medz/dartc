@@ -94,7 +94,7 @@ int _startWindowsProcess({
   if (result < 0) return result;
   _closeHandle(made.getInt64(8));
   final process = made.getUint32(16);
-  _children[process] = made.getInt64(0);
+  _children[process] = _own(made.getInt64(0));
   return process;
 }
 
@@ -157,7 +157,7 @@ int _waitForWindowsProcess(int process) {
   _waitForObject(handle, _forever);
   final status = Bytes(4);
   _exitCode(handle, addressOf(status));
-  _closeHandle(handle);
+  closeFile(handle);
   return status.getInt32(0);
 }
 

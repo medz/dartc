@@ -122,8 +122,10 @@ final class _Life._(
     Zone.root.runGuarded(start.body);
   }
 
-  /// Ends the isolate, of which no more code runs.
+  /// Ends the isolate, of which no more code runs. Its files are closed before
+  /// others hear of the end.
   Never end() {
+    if (!_isMain) closeOpenFiles();
     _LastWord.sendAll(_lastWords);
     if (_isMain) exitProgram(exitStatus);
     _LastWord.free(_lastWords);
@@ -151,6 +153,7 @@ void _runIsolate(int mailbox) {
 /// Runs in place of all code of an isolate that has exhausted its stack.
 // ignore: unused_element
 void _abandonIsolate(int mailbox) {
+  closeOpenFiles();
   _LastWord.sendAll(_Life._errorWords);
   _LastWord.sendAll(_Life._lastWords);
   abandonMailbox(mailbox);

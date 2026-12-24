@@ -27,6 +27,7 @@ final class _Pipe(
   @override final WritePipe write,
 ) implements Pipe;
 
+@pragma('vm:isolate-unsendable')
 final class _ReadPipe(final _Input _input)
     extends Stream<List<int>>
     implements ReadPipe {
@@ -44,6 +45,7 @@ final class _ReadPipe(final _Input _input)
   );
 }
 
+@pragma('vm:isolate-unsendable')
 final class _WritePipe(final int _file) extends _IOSink implements WritePipe {
   this : super(_Output(() => Future.value(_file), ''), utf8);
 }

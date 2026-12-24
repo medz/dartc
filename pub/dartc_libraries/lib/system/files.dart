@@ -22,25 +22,35 @@ abstract final class OpenFlags() {
 
 /// Opens the file at [path]. No other program that this one starts gets it.
 int openFile(Bytes path, int flags, [int mode = 0]) {
-  if (isWindows) return _openWindowsFile(path, flags);
+  if (isWindows) return _own(_openWindowsFile(path, flags));
   final all = flags | OpenFlags.closeOnExec;
-  return _retried(
-    () => isDarwin
-        ? _checked(_open(addressOf(path), all, mode))
-        : systemCall(
-            _Call.openAt,
-            _linuxCurrentDirectory,
-            addressOf(path),
-            all,
-            mode,
-          ),
+  return _own(
+    _retried(
+      () => isDarwin
+          ? _checked(_open(addressOf(path), all, mode))
+          : systemCall(
+              _Call.openAt,
+              _linuxCurrentDirectory,
+              addressOf(path),
+              all,
+              mode,
+            ),
+    ),
   );
 }
 
-int closeFile(int file) => isDarwin
+int closeFile(int file) {
+  _disown(file);
+  final result = _release(file);
+  if (isWindows) _forgetWindowsFile(file);
+  return result;
+}
+
+/// Closes [file] without any object.
+int _release(int file) => isDarwin
     ? _checked(_close(file))
     : isWindows
-    ? _closeWindowsFile(file)
+    ? _releaseWindowsFile(file)
     : systemCall(_Call.close, file);
 
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
@@ -170,9 +180,14 @@ int lockFile(
 /// Makes a pipe and gives the ends for reading and for writing, or an error in
 /// both. Another program may get one of them.
 (int, int) makePipe({bool givesReader = false, bool givesWriter = false}) {
-  if (isWindows) {
-    return _makeWindowsPipe(givesReader: givesReader, givesWriter: givesWriter);
-  }
+  final (reader, writer) = isWindows
+      ? _makeWindowsPipe(givesReader: givesReader, givesWriter: givesWriter)
+      : _makeSharedPipe();
+  return (_own(reader), _own(writer));
+}
+
+/// A pipe of Unix that no isolate owns.
+(int, int) _makeSharedPipe() {
   final files = Bytes(8);
   final result = isDarwin
       ? _checked(_pipe(addressOf(files)))

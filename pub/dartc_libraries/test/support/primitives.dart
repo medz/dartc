@@ -439,7 +439,7 @@ int callFunction(
 ]) => throw UnsupportedError('Code of C');
 int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
-int currentIsolate() => throw UnsupportedError('Code of the compiler');
+int currentIsolate() => 0;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');

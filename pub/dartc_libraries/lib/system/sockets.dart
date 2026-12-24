@@ -96,17 +96,19 @@ enum SocketKind() {
 
 /// Makes a socket that never waits.
 int openSocket(AddressFamily family, SocketKind kind) {
-  if (isWindows) return _openWindowsSocket(family, kind);
+  if (isWindows) return _own(_openWindowsSocket(family, kind));
   final type = kind.index + 1;
   if (!isDarwin) {
-    return systemCall(
-      _Call.socket,
-      family.code,
-      type | OpenFlags.nonBlocking | OpenFlags.closeOnExec,
-      0,
+    return _own(
+      systemCall(
+        _Call.socket,
+        family.code,
+        type | OpenFlags.nonBlocking | OpenFlags.closeOnExec,
+        0,
+      ),
     );
   }
-  final socket = _checked(_socket(family.code, type, 0));
+  final socket = _own(_checked(_socket(family.code, type, 0)));
   return socket < 0 ? socket : _prepareSocket(socket);
 }
 
@@ -144,20 +146,22 @@ int listenSocket(int socket, int backlog) => isDarwin
     : systemCall(_Call.listen, socket, backlog);
 
 /// Takes a connection that waits.
-int acceptSocket(int socket) => _retried(() {
-  if (isWindows) return _adoptSocket(_acceptSocket(_socketOf(socket), 0, 0));
-  if (!isDarwin) {
-    final flags = OpenFlags.nonBlocking | OpenFlags.closeOnExec;
-    return systemCall(_Call.accept, socket, 0, 0, flags);
-  }
-  final accepted = _checked(_accept(socket, 0, 0));
-  return accepted < 0 ? accepted : _prepareSocket(accepted);
-});
+int acceptSocket(int socket) => _own(
+  _retried(() {
+    if (isWindows) return _adoptSocket(_acceptSocket(_socketOf(socket), 0, 0));
+    if (!isDarwin) {
+      final flags = OpenFlags.nonBlocking | OpenFlags.closeOnExec;
+      return systemCall(_Call.accept, socket, 0, 0, flags);
+    }
+    final accepted = _checked(_accept(socket, 0, 0));
+    return accepted < 0 ? accepted : _prepareSocket(accepted);
+  }),
+);
 
 int duplicateSocket(int socket) {
-  if (isWindows) return _duplicateWindows(socket);
+  if (isWindows) return _own(_duplicateWindows(socket));
   final duplicateWithClose = isDarwin ? 67 : 1030;
-  return _control(socket, duplicateWithClose, 0);
+  return _own(_control(socket, duplicateWithClose, 0));
 }
 
 SocketAddress? localAddress(int socket) => _addressOf(

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -333,26 +334,39 @@ Future<void> neighbours() async {
 Future<Process> lasting() =>
     Process.start(Platform.resolvedExecutable, ['lasts']);
 
-void leavesProcess(bool isExhausted) async {
+/// Ends while it has a file open and waits for a process, a pipe and sockets.
+void leavesFiles(bool isExhausted) async {
+  final file = File(Platform.resolvedExecutable).openSync();
   final process = await lasting();
   unawaited(process.exitCode);
-  // The wait for the process begins before this.
+  process.stdout.listen(null);
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final accepted = server.first;
+  final socket = await Socket.connect(server.address, server.port);
+  socket.listen(null);
+  (await accepted).listen(null);
+  // All waits begin before this.
   Timer(const Duration(milliseconds: 1), () {
+    file.readByteSync();
     isExhausted ? deep(1) : Isolate.exit();
   });
 }
 
-/// What an ended isolate waited for tells none that lives.
+/// What an ended isolate waited for is closed and tells none that lives.
 Future<void> strangers() async {
   for (final isExhausted in [false, true]) {
+    final before = open();
     final ends = ReceivePort(), ended = StreamIterator<Object?>(ends);
-    for (var i = 0; i < 4; i++) {
-      await Isolate.spawn(leavesProcess, isExhausted, onExit: ends.sendPort);
+    for (var i = 0; i < 8; i++) {
+      await Isolate.spawn(leavesFiles, isExhausted, onExit: ends.sendPort);
     }
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 8; i++) {
       await ended.moveNext();
+      check(ended.current == null, 'the end');
     }
     await ended.cancel();
+    final more = open() - before;
+    check(more < 40, '$more files stay open, exhausted: $isExhausted');
     final port = ReceivePort(), heard = StreamIterator<Object?>(port);
     final all = <SendPort>[];
     for (var i = 0; i < 8; i++) {
@@ -411,9 +425,31 @@ Future<void> many() async {
   }
 }
 
-int open() => Platform.isWindows
-    ? 0
-    : Directory('/dev/fd').listSync(followLinks: false).length;
+/// How many files or, on Windows, handles the program has.
+int open() {
+  if (!Platform.isWindows) {
+    return Directory('/dev/fd').listSync(followLinks: false).length;
+  }
+  final system = DynamicLibrary.open('kernel32.dll');
+  final count = system
+      .lookupFunction<
+        Pointer<Uint32> Function(Uint32, IntPtr),
+        Pointer<Uint32> Function(int, int)
+      >('LocalAlloc')(0, 4);
+  const thisProcess = -1;
+  final isKnown = system
+      .lookupFunction<
+        Int32 Function(IntPtr, Pointer<Uint32>),
+        int Function(int, Pointer<Uint32>)
+      >('GetProcessHandleCount')(thisProcess, count);
+  check(isKnown != 0, 'the number of handles');
+  final result = count.value;
+  system.lookupFunction<
+    IntPtr Function(Pointer<Uint32>),
+    int Function(Pointer<Uint32>)
+  >('LocalFree')(count);
+  return result;
+}
 
 /// What an isolate has open ends with it.
 Future<void> files() async {
@@ -423,6 +459,13 @@ Future<void> files() async {
   }
   final more = open() - before;
   check(more < 25, 'files stay open: $more');
+  final file = File(Platform.resolvedExecutable).openSync();
+  try {
+    (ReceivePort()..close()).sendPort.send(file);
+    throw StateError('Another isolate got an open file.');
+  } on ArgumentError {
+    file.closeSync();
+  }
 }
 
 Future<void> main(List<String> arguments) async {

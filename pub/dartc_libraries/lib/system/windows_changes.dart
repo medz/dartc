@@ -53,7 +53,7 @@ int openDirectoryChanges(Bytes path, {required bool isRecursive}) {
     _newEvent(),
   );
   _beginWait(_recordOf(file));
-  return file;
+  return _own(file);
 }
 
 /// Lets the system write the next changes to what [record] holds. It keeps

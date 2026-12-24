@@ -25,7 +25,7 @@ final class _WindowsQuery(String name, final int _type) extends NameQuery {
     for (var at = 0; at < text.length; at += 2) {
       store16(_question + _askedName + at, text.getUint16(at));
     }
-    file = _openRecord(_eventKind, event);
+    file = _own(_openRecord(_questionKind, _question, event));
     const takesLong = 0x10;
     _queueWork(
       codeForThreads<Uint32 Function(IntPtr)>(_answer),
@@ -62,6 +62,15 @@ final class _WindowsQuery(String name, final int _type) extends NameQuery {
       _freeQuestion(question);
     }
     return 0;
+  }
+
+  /// Leaves the event to the thread that still asks, and gives the state of the
+  /// [question] before.
+  static int _leave(int question) {
+    final event = loadInt64(question + _answerEvent);
+    final state = compareExchange(question, _isAsking, _isAbandoned);
+    if (state == _isAnswered) _closeHandle(event);
+    return state;
   }
 
   static void _freeQuestion(int question) {
@@ -105,10 +114,7 @@ final class _WindowsQuery(String name, final int _type) extends NameQuery {
   @override
   void close() {
     if (_question == 0) return;
-    final state = compareExchange(_question, _isAsking, _isAbandoned);
-    // The thread that asks closes the event then.
-    _closeRecord(file, closes: state == _isAnswered);
-    if (state == _isAnswered) _freeQuestion(_question);
+    if (closeFile(file) == _isAnswered) _freeQuestion(_question);
     _question = 0;
   }
 }
