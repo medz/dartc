@@ -25,21 +25,38 @@ On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
 changes: the bytes of the compiler, of [hello](gate/hello.dart), of a [medium
 program](gate/medium.dart), of every program here and of `dart_style`, and the
 instructions that callgrind counts while each small program runs and while the
-first two are built. It needs valgrind and GNU `time`. How long the compiler
+first two are built. It needs valgrind, gdb, GNU `time`, `nm` and `objdump`. How long the compiler
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
 CI measures a pull request and the commit it joins. It fails if any file is
-larger, or if a count is more than 0.5% above that commit's. The counts of a
-build are rounded to ten million, because the analyzer does a little more or
-less work as its timers fire.
+larger, if a program executes more instructions, or if a build executes or
+allocates more than 0.5% more. The count of a build leaves out the functions of
+the runtime that collect and refill the heap: when they run moves with the
+sizes of what was allocated before, by several percent for a change of a few
+lines. Their count is only shown, and the bytes allocated, which they follow
+from, are held instead. A rise in the instructions of the build of `medium`
+fails only if the build of `second`, another input of its size, rose too: an
+input alone moves such a count by up to 0.5%. Peak memory and time show what
+they cost.
 
-[recorded.json](gate/recorded.json) holds the accepted counts, so that small
-rises cannot add up: a commit that raises a count may not take it more than
-0.5% above the recorded one, and a commit that lowers it more than 0.5% below
-records the gain. To accept a rise in bytes or instructions, put the value
-that the failed job prints into that file and say why in the pull request. A
-value accepts only in the commit that changes it.
+To accept a rise, add a file of your own to `gate/accepted`, named after the
+change, with the reason and what the failed job prints:
+
+```json
+{"why": "…", "bytes": {"medium": 120}, "instructions": {"run medium": 900}}
+```
+
+The numbers say how much a value may grow over the commit that the change
+joins, so changes merge in any order without a conflict. A file allows that
+only in the commit that adds or changes it. A gain needs no file: the next
+change is compared with it.
+
+Small rises that each pass add up, so CI also compares a pull request with the
+latest release. It fails if a change raises a value that is now more than what
+the files added since the release allow: more bytes than that at all, or a
+count more than 0.5% above it. Each release is measured once and becomes the
+new start.
 
 To compare two commits yourself, measure the earlier one from a second
 checkout prepared like this one:
