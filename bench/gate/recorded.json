@@ -1,5 +1,7 @@
 {
-  "bytes": {},
+  "bytes": {
+    "medium": 92712
+  },
   "instructions": {
     "run hello": 103,
     "run medium": 106006,
