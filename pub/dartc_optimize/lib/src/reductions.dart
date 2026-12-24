@@ -255,7 +255,7 @@ bool _returnsSum(BlockTable<BasicBlock<MirOp>> blocks, Edge edge) {
         return values[value] == 1;
       case Jump(edge: final next):
         edge = next; // _countdown established a forward path.
-      case Branch() || Catch() || Stop():
+      case Branch() || Catch() || Stop() || Unreachable():
         return false;
     }
   }

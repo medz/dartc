@@ -107,7 +107,7 @@ extension on RegisterAllocation {
         case Branch(:final condition):
           test(condition);
           use(condition);
-        case Jump() || Catch() || Stop():
+        case Jump() || Catch() || Stop() || Unreachable():
           break;
       }
       for (final edge in block.end.edges) {

@@ -155,7 +155,7 @@ final class Arm64Assembler() extends Assembler {
   void ret() => _emit(a64.returnToLink);
 
   @override
-  void breakpoint() => _emit(0xd4200020);
+  void breakpoint() => _emit(a64.breakpoint);
 
   void supervisorCall() => _emit(0xd4000001); // svc #0
 

@@ -408,6 +408,9 @@ const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
 
+/// `brk #1`.
+const breakpoint = 0xd4200020;
+
 /// `adr`: the address [distance] bytes ahead.
 int nearAddress(int d, int distance) =>
     0x10000000 | (distance & 3) << 29 | (distance >> 2 & 0x7ffff) << 5 | d;

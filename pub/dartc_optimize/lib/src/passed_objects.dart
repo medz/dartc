@@ -59,7 +59,7 @@ final class _PassedObjects(final MirFunction body) {
           refused.addAll(inputs);
         case Branch(:final condition):
           refused.add(condition);
-        case Jump() || Catch() || Stop():
+        case Jump() || Catch() || Stop() || Unreachable():
           break;
       }
     }

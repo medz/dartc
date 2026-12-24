@@ -181,7 +181,7 @@ extension ColdCalls on RegisterAllocation {
       (switch (block.end) {
         Branch(:final condition) => _read(condition),
         Return(:final inputs) => inputs.expand(_read),
-        Jump() || Catch() || Stop() => const <ValueId>[],
+        Jump() || Catch() || Stop() || Unreachable() => const <ValueId>[],
       }).forEach(count);
       for (final edge in block.end.edges) {
         for (final (i, v) in edge.arguments.indexed) {

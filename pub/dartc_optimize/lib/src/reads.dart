@@ -124,7 +124,7 @@ final class _Tested(
         _follow(condition);
       case Catch():
         _all = true;
-      case Jump() || Return() || Stop():
+      case Jump() || Return() || Stop() || Unreachable():
         break;
     }
   }
