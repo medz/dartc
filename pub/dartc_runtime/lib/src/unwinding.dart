@@ -4,79 +4,57 @@ part of '../dartc_runtime.dart';
 /// there have saved.
 const findHandler = Declaration(library: 'dartc:runtime', name: 'findHandler');
 
-/// The value of the last throw, until its handler has read it. Nothing can
-/// allocate in between.
-const caughtObject = 'dartc.caughtObject';
-const unwindEntries = 'dartc.unwindEntries';
-
 typedef _Exit = ({int saved, int distance});
-typedef _Run = ({int returned, int? handler});
-typedef _Function = ({int start, _Exit exit, List<_Run> runs});
 
-/// The parts of an [UnwindTable]: two to the power of [bits] bytes of code, whose
-/// first range has a number of [width].
-final class const UnwindParts._(final int bits, final AccessWidth width) {
-  /// Parts for [text] bytes of code, at most one for each of the [ranges]. The
-  /// runtime adds fewer than 64 functions, whose ranges are not counted. The
-  /// bits of a word beside [bits] are enough for the actions: a handler has a
-  /// word and an exit two.
-  factory({required int text, required int ranges}) {
-    final all = ranges + 64, most = 32 - (4 * all).bitLength;
-    var bits = 1;
-    while (bits < most && text >> bits > ranges) {
-      bits++;
-    }
-    // A part has one start and adds at most one range.
-    final words = 2 * ((text >> bits) + all);
-    return ._(bits, words < 1 << 16 ? .half : .word32);
+/// The bytes before the ends in an [UnwindTable].
+const _unwindHeader = 16;
+
+/// The units of an [UnwindTable] and its numbers of [width]. A call has at least
+/// two bytes, so the unit of its last byte, which has two to the power of [unit]
+/// bytes, tells it from every other call: four bytes on ARM64 and two on x64.
+final class const UnwindLayout._(final int unit, final AccessWidth width) {
+  /// The code has at most [ranges] and those of the runtime, which adds fewer
+  /// than 64 functions.
+  factory({required int unit, required int ranges}) {
+    final most = _unwindHeader + ranges + 64;
+    return ._(unit, most < 1 << 16 ? .half : .word32);
   }
+
+  /// A part of the code has 128 units.
+  int get part => unit + 7;
 }
 
-/// Finds what a throw does at each return address in a program with handlers.
+/// Finds how a throw leaves the frame of each return address without a handler.
 ///
-/// The text is divided into parts of [parts]. Its length and the offset of the actions
-/// come first, then for each part the number of the word before its first range. The ranges follow in order, and one
-/// ends where its part does. The high bits of a range have its last byte in
-/// the part, and the low ones the number of its action, from one on, or zero
-/// where leaving takes no more than the frame record. An action is a word,
-/// twice the place of a handler less one, or two: twice the registers by bit
-/// and the bytes from the record down to the first of them.
-final class UnwindTable(final String anchor, final UnwindParts parts) {
-  final _functions = <_Function>[];
+/// The code is divided into ranges that a throw leaves in one way, and into
+/// parts of [layout]. A byte has the last unit of a range in the part where it
+/// ends, and its high bit is set, so that one subtraction compares eight.
+///
+/// The length of the text and the places of the starts, the numbers and the
+/// exits come first, and then the ends in order. The starts have the place of
+/// the first end in each part or after it, and that after the last. A range
+/// has the number of its exit, from one on, or zero where leaving takes no more
+/// than the frame record. An exit has two words: the registers by bit and the
+/// bytes from the record down to the first of them.
+final class UnwindTable(final String anchor, final UnwindLayout layout) {
+  final _functions = <({int start, _Exit exit})>[];
 
   bool get isEmpty => _functions.isEmpty;
 
   /// The final layout gives each position as a distance from [anchor].
-  ({String anchor, void Function(int, _Exit) enter, void Function(_Run) handle})
-  get output => (anchor: anchor, enter: _enter, handle: _handle);
+  ({String anchor, void Function(int, _Exit) enter}) get output => (
+    anchor: anchor,
+    enter: (start, exit) => _functions.add((start: start, exit: exit)),
+  );
 
-  void _enter(int start, _Exit exit) =>
-      _functions.add((start: start, exit: exit, runs: []));
-
-  /// The function entered last has the calls of [run].
-  void _handle(_Run run) => _functions.last.runs.add(run);
-
-  /// The ranges up to [end], those next to each other as one if a throw does
-  /// the same there. Code between two functions is never in a range with a
-  /// handler.
-  List<({int end, int? handler, _Exit? exit})> _ranges(int end) {
-    final ranges = <({int end, int? handler, _Exit? exit})>[];
-    void reach(int end, int? handler, _Exit exit) {
-      final needed = handler == null && exit.saved != 0 ? exit : null;
-      if (ranges.lastOrNull case final last?
-          when last.handler == handler && last.exit == needed) {
-        ranges.removeLast();
-      }
-      ranges.add((end: end, handler: handler, exit: needed));
-    }
-
-    for (final (i, (:start, :exit, :runs)) in _functions.indexed) {
-      if (i == 0 && start != 0) reach(start, null, exit);
-      for (final (:returned, :handler) in runs) {
-        reach(returned, handler, exit);
-      }
+  /// The ranges up to [end], those next to each other as one if they have the
+  /// same exit. Code in front of a function is in the range before.
+  List<({int end, _Exit exit})> _ranges(int end) {
+    final ranges = <({int end, _Exit exit})>[];
+    for (final (i, (start: _, :exit)) in _functions.indexed) {
+      if (ranges.lastOrNull?.exit == exit) ranges.removeLast();
       final next = i + 1 < _functions.length ? _functions[i + 1].start : end;
-      if ((ranges.lastOrNull?.end ?? 0) < next) reach(next, null, exit);
+      ranges.add((end: next, exit: exit));
     }
     return ranges;
   }
@@ -84,47 +62,44 @@ final class UnwindTable(final String anchor, final UnwindParts parts) {
   /// The text of [length] bytes defines [symbols].
   Uint8List finish(Map<String, int> symbols, int length) {
     final end = length - symbols[anchor]!;
-    final actions = <int>[], numbers = <Object, int>{};
-    int action(int? handler, _Exit? exit) => switch (handler ?? exit) {
-      null => 0,
-      final what => numbers.putIfAbsent(what, () {
-        final number = actions.length + 1;
-        actions.addAll([
-          if (handler != null)
-            2 * handler - 1
-          else ...[
-            2 * exit!.saved,
-            exit.distance,
-          ],
-        ]);
-        return number;
-      }),
-    };
-    final UnwindParts(:bits, :width) = parts;
-    final count = (end - 1 >> bits) + 1;
-    final starts = width == .half
-        ? Uint16List(count + 1 & -2)
-        : Uint32List(count);
-    final first = 2 + starts.lengthInBytes ~/ 4, words = <int>[];
-    var from = 0;
-    for (final (end: until, :handler, :exit) in _ranges(end)) {
-      final number = action(handler, exit);
-      while (from < until) {
-        if (from & (1 << bits) - 1 == 0) {
-          starts[from >> bits] = first + words.length - 1;
-        }
-        final part = (from >> bits) + 1 << bits;
-        from = until < part ? until : part;
-        words.add(((from - 1) << 32 - bits).toUnsigned(32) | number);
+    final exits = <int>[], numbers = <Object, int>{};
+    int number(_Exit exit) => exit.saved == 0
+        ? 0
+        : numbers.putIfAbsent(exit, () {
+            exits.addAll([exit.saved, exit.distance]);
+            return exits.length ~/ 2;
+          });
+    final UnwindLayout(:unit, :width, :part) = layout;
+    final starts = <int>[], ends = <int>[], own = <int>[];
+    for (final (end: until, :exit) in _ranges(end)) {
+      final last = until - 1;
+      while (starts.length <= last >> part) {
+        starts.add(_unwindHeader + ends.length);
       }
+      ends.add(128 | last >> unit & 127);
+      own.add(number(exit));
     }
-    return Uint32List.fromList([
-      end,
-      4 * (first + words.length - 1),
-      ...Uint32List.sublistView(starts),
-      ...words,
-      ...actions,
-    ]).buffer.asUint8List();
+    starts.add(_unwindHeader + ends.length);
+    // Eight ends are read at once, also after the last.
+    ends.addAll(Uint8List(8 + (-ends.length & 3)));
+    List<int> bytes(List<int> values) => width == .half
+        ? Uint16List.fromList(values).buffer.asUint8List()
+        : Uint32List.fromList(values).buffer.asUint8List();
+    final ownAt = _unwindHeader + ends.length + starts.length * width.bytes;
+    final last = ownAt + own.length * width.bytes, padding = -last & 3;
+    return Uint8List.fromList([
+      ...Uint32List.fromList([
+        end,
+        _unwindHeader + ends.length,
+        ownAt,
+        last + padding,
+      ]).buffer.asUint8List(),
+      ...ends,
+      ...bytes(starts),
+      ...bytes(own),
+      ...Uint8List(padding),
+      ...Uint32List.fromList(exits).buffer.asUint8List(),
+    ]);
   }
 }
 
@@ -134,24 +109,26 @@ final class UnwindTable(final String anchor, final UnwindParts parts) {
 /// saved registers comes first, with their place, the record and the registers
 /// by bit. The caller loads them and goes on from the next frame. If no frame
 /// of this image has a handler, [uncaughtObject] ends the program above all of
-/// them. The tables have [parts]. An image that never [reports]
-/// catches everything it throws.
+/// them. The tables have [layout], and a [mark] tells the handler of a call. An
+/// image that never [reports] catches everything it throws.
 LirFunction handlerSearch(
   String anchor, {
-  required UnwindParts parts,
+  required UnwindLayout layout,
+  required CatchMark mark,
   required bool reports,
   FeatureSpace? features,
 }) {
   final f = WordBuilder(findHandler), entry = f.block(3);
   // A frame without registers or handlers leads to the next by one jump.
-  final left = f.block(), walk = f.block(2);
-  final leave = f.block(), caught = f.block();
+  final passing = f.block(), walk = f.block(2);
+  final leave = f.block();
   final [object, returning, record] = entry.parameters;
   entry.write(entry.add(DataAddress(caughtObject)), 0, object);
   final own = _unwindImage(
     entry,
     entry.add(DataAddress(unwindEntries)),
     entry.offset(entry.add(DataAddress(anchor)), 1),
+    layout.width,
   );
   entry.end = Jump(walk.edge([returning, record]));
 
@@ -164,64 +141,105 @@ LirFunction handlerSearch(
     return block;
   }
 
-  final (:inside, :call, image: (:table, :text, :length, :starts)) = _imageOf(
+  final (:inside, :call, :image) = _imageOf(
     f,
     walk,
     address,
     own,
     reports ? lost : null,
     features,
+    layout.width,
   );
-  final (known, range) = _rangeOf(f, inside, call, starts, parts, table);
+  final passed = _pastMark(f, inside, address, frame, object, mark);
+  final (known, range) = _rangeOf(f, passed, call, image, layout);
+  final UnwindLayout(:width) = layout;
   final number = known.add(
-    AndI64(range, known.number((1 << 32 - parts.bits) - 1)),
+    LoadWord(known.advance(image.numbers, range, width.bytes), width),
   );
-  final other = f.block();
-  known.end = Branch(number, other.edge(), left.edge());
-  left.end = Jump(outward(left));
-  final actions = other.add(
-    AddI64(table, other.add(LoadWord(table, .word32, 4))),
-  );
-  final at = other.advance(actions, number, 4);
-  final action = other.add(LoadWord(at, .word32));
-  other.end = Branch(
-    other.add(AndI64(action, other.number(1))),
-    caught.edge(),
-    leave.edge(),
-  );
+  known.end = Branch(number, leave.edge(), passing.edge());
+  passing.end = Jump(outward(passing));
 
-  final distance = leave.add(LoadWord(at, .word32, 4));
-  leave.end = Return(object, [
-    leave.add(SubI64(frame, distance)),
-    frame,
-    leave.add(ShiftRightI64(action, 1)),
-  ]);
-
-  final handler = caught.add(ShiftRightI64(action, 1));
-  caught.end = Return(object, [
-    caught.add(AddI64(text, handler)),
-    frame,
-    caught.number(0),
-  ]);
+  _leave(leave, image.table, number, frame, object);
   return f.finish(
     signature: const CallSignature(resultLanes: [.word, .word, .word, .word]),
   );
 }
 
+/// Returns the handler of the call that returns to [address] if it has a [mark],
+/// and gives where it has none.
+WordBlock _pastMark(
+  WordBuilder f,
+  WordBlock from,
+  ValueId address,
+  ValueId frame,
+  ValueId object,
+  CatchMark mark,
+) {
+  final (:mask, :bits, :left, :right, :after) = mark;
+  final caught = f.block(), passed = f.block();
+  final code = from.add(LoadWord(address, .word));
+  final marked = from.add(AndI64(code, from.number(mask)));
+  from.end = Branch(
+    from.add(SubI64(marked, from.number(bits))),
+    passed.edge(),
+    caught.edge(),
+  );
+  final high = caught.add(ShiftLeftI64(code, caught.number(left)));
+  final distance = caught.add(ShiftRightI64(high, right, signed: true));
+  caught.end = Return(object, [
+    caught.offset(caught.add(AddI64(address, distance)), after),
+    frame,
+    caught.number(0),
+  ]);
+  return passed;
+}
+
+/// Returns what [frame] saved, as the exit with [number] in [table] tells.
+void _leave(
+  WordBlock b,
+  ValueId table,
+  ValueId number,
+  ValueId frame,
+  ValueId object,
+) {
+  final exit = b.advance(
+    b.add(AddI64(table, b.add(LoadWord(table, .word32, 12)))),
+    b.add(SubI64(number, b.number(1))),
+    8,
+  );
+  final below = b.add(LoadWord(exit, .word32, 4));
+  b.end = Return(object, [
+    b.add(SubI64(frame, below)),
+    frame,
+    b.add(LoadWord(exit, .word32)),
+  ]);
+}
+
 /// An unwind `table` and what the last byte of a call counts from: one past the
-/// start of the `text`, for the address after the call.
+/// start of the `text`, for the address after the call. The `numbers` count from
+/// the place of an end in the table.
 typedef _UnwindImage = ({
   ValueId table,
   ValueId text,
   ValueId length,
   ValueId starts,
+  ValueId numbers,
 });
 
-_UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
+_UnwindImage _unwindImage(
+  WordBlock b,
+  ValueId table,
+  ValueId text,
+  AccessWidth width,
+) => (
   table: table,
   text: text,
   length: b.add(LoadWord(table, .word32)),
-  starts: b.offset(table, 8),
+  starts: b.add(AddI64(table, b.add(LoadWord(table, .word32, 4)))),
+  numbers: b.offset(
+    b.add(AddI64(table, b.add(LoadWord(table, .word32, 8)))),
+    -_unwindHeader * width.bytes,
+  ),
 );
 
 /// Goes on from [walk] where the code at [address] is known to be in the
@@ -235,6 +253,7 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   _UnwindImage own,
   WordBlock Function()? lost,
   FeatureSpace? features,
+  AccessWidth width,
 ) {
   (WordBlock, ValueId) within(WordBlock b) {
     final call = b.add(SubI64(address, own.text));
@@ -264,39 +283,55 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   final (inside, distance) = within(other);
   inside.end = Jump(known.edge([own.table, own.text, distance]));
   final [table, text, call] = known.parameters;
-  return (inside: known, call: call, image: _unwindImage(known, table, text));
+  return (
+    inside: known,
+    call: call,
+    image: _unwindImage(known, table, text, width),
+  );
 }
 
-/// The word of the range in [table] of the [call], and where it is known.
+/// The place in the table of [image] with the end of the range of [call], and
+/// where it is known.
 (WordBlock, ValueId) _rangeOf(
   WordBuilder f,
   WordBlock from,
   ValueId call,
-  ValueId starts,
-  UnwindParts parts,
-  ValueId table,
+  _UnwindImage image,
+  UnwindLayout layout,
 ) {
+  const each = 0x0101010101010101;
   final search = f.block(1), known = f.block();
-  final UnwindParts(:bits, :width) = parts;
-  final part = from.add(ShiftRightI64(call, bits));
-  final first = from.add(
-    LoadWord(from.advance(starts, part, width.bytes), width),
+  final UnwindLayout(:unit, :width, :part) = layout;
+  final start = from.advance(
+    image.starts,
+    from.add(ShiftRightI64(call, part)),
+    width.bytes,
   );
-  // Most calls are in one of the first two ranges, told without a jump.
-  final before = from.advance(table, first, 4);
-  final place = from.add(
-    ShiftRightI64(from.add(ShiftLeftI64(call, from.number(64 - bits))), 32),
+  final first = from.add(LoadWord(start, width));
+  final next = from.add(LoadWord(start, width, width.bytes));
+  final own = from.add(
+    AndI64(from.add(ShiftRightI64(call, unit)), from.number(127)),
   );
-  final passed = from.add(
-    UnsignedLessI64(from.add(LoadWord(before, .word32, 4)), place),
+  final eight = from.add(MulI64(own, from.number(each)));
+  from.end = Jump(search.edge([first]));
+
+  final [at] = search.parameters;
+  final ends = search.add(LoadWord(search.add(AddI64(image.table, at)), .word));
+  final reached = search.add(
+    AndI64(search.add(SubI64(ends, eight)), search.number(each << 7)),
   );
-  from.end = Jump(search.edge([from.advance(before, passed, 4)]));
-  final at = search.offset(search.parameters.single, 4);
-  final range = search.add(LoadWord(at, .word32));
+  final before = search.shiftedRight(
+    search.add(CountZerosI64(reached, trailing: true)),
+    3,
+  );
+  // Those of the next part do not count. A range without an end in this
+  // part is the first of them.
+  final range = search.smaller(search.add(AddI64(at, before)), next);
+  final others = search.offset(at, 8);
   search.end = Branch(
-    search.add(UnsignedLessI64(range, place)),
-    search.edge([at]),
+    search.add(SubI64(range, others)),
     known.edge(),
+    search.edge([others]),
   );
   return (known, range);
 }

@@ -49,7 +49,6 @@ final class Fragment._(
   Iterable<Safepoint> safepoints, {
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
-  final List<HandlerRun> handlers = const [],
   final List<CodeFrame> frames = const [],
   final bool _continues = false,
 }) {
@@ -60,7 +59,6 @@ final class Fragment._(
     Iterable<AddressSite> addresses = const [],
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
-    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -68,7 +66,6 @@ final class Fragment._(
          .unmodifiable(_arm64(code, calls, addresses)),
          safepoints,
          exit: exit,
-         handlers: handlers,
          frames: frames,
        );
 
@@ -79,7 +76,6 @@ final class Fragment._(
     TextSection text, {
     List<CodeSpan> loops = const [],
     FrameExit? exit,
-    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -88,7 +84,6 @@ final class Fragment._(
          text.safepoints,
          loops: loops,
          exit: exit,
-         handlers: handlers,
          frames: frames,
        );
 
@@ -114,7 +109,6 @@ final class Fragment._(
         safepoints,
         loops: loops,
         exit: exit,
-        handlers: handlers,
         frames: [
           for (final f in frames) CodeFrame(f.start, min(f.end, size), f.steps),
         ],
@@ -155,7 +149,6 @@ final class Fragment._(
           (start: at + start, end: at + end),
       ],
       exit: rest.exit,
-      handlers: [for (final run in rest.handlers) run.at(at)],
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
     );
   }
@@ -200,23 +193,11 @@ final class const Safepoint(
 /// the bank.
 typedef FrameExit = ({int saved, int distance});
 
-/// Where the last of successive calls returns, and where each of them
-/// continues when it throws, or null if that is not in this function.
-typedef HandlerRun = ({int returned, int? handler});
-
-extension on HandlerRun {
-  HandlerRun at(int start) => (
-    returned: start + returned,
-    handler: handler == null ? null : start + handler!,
-  );
-}
-
 /// Receives, in the order of the text, where each function with a frame
-/// starts and where its calls have handlers, from the start of `anchor`.
+/// starts, from the start of `anchor`, and how a throw leaves it.
 typedef UnwindOutput = ({
   String anchor,
   void Function(int start, FrameExit exit) enter,
-  void Function(HandlerRun) handle,
 });
 
 /// A final link can consume the roots as soon as their PCs are known.
@@ -353,9 +334,7 @@ final class TextSection.take(
       }
       entries.addAll(fragment.frames.map((f) => f.at(at)));
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
-        final start = at - definitions[output.anchor]!;
-        output.enter(start, exit);
-        fragment.handlers.map((run) => run.at(start)).forEach(output.handle);
+        output.enter(at - definitions[output.anchor]!, exit);
       }
     }
 
@@ -367,6 +346,8 @@ final class TextSection.take(
     } else {
       bodies.forEach(place);
     }
+    // A throw reads the word after any call, also after the last.
+    if (unwinding != null) text.add(Uint8List(8));
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
@@ -515,7 +496,6 @@ final class _PrivateBody(
     if (f.relocations.length != g.relocations.length ||
         f.safepoints.length != g.safepoints.length ||
         f.exit != g.exit ||
-        f.handlers.length != g.handlers.length ||
         !_words(f.code, g.code)) {
       return false;
     }
@@ -527,9 +507,6 @@ final class _PrivateBody(
           a.addend != b.addend) {
         return false;
       }
-    }
-    for (var i = 0; i < f.handlers.length; i++) {
-      if (f.handlers[i] != g.handlers[i]) return false;
     }
     for (var i = 0; i < f.safepoints.length; i++) {
       final a = f.safepoints[i], b = g.safepoints[i];

@@ -5,6 +5,8 @@ library;
 import 'package:dartc_ir/lir.dart' show AccessWidth;
 import 'package:dartc_ir/ssa.dart'
     show
+        CatchMark,
+        caughtObject,
         compareExchange,
         enterC,
         noted,
@@ -15,7 +17,8 @@ import 'package:dartc_ir/ssa.dart'
         trampolineCount,
         trampolineDataBytes,
         trampolineDistance,
-        trampolines;
+        trampolines,
+        unwindEntries;
 import 'package:dartc_isa/allocation.dart' show restoreOrder;
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
@@ -203,6 +206,16 @@ final class Arm64Assembler() extends Assembler {
   }
 }
 
+/// An `adr` whose result is dropped has the distance to the handler.
+const CatchMark arm64CatchMark = (
+  mask: 0xff00001f,
+  bits: 0x1000001f,
+  left: 40,
+  // Two of the bits for the register, which are ones, stay below.
+  right: 43,
+  after: -3,
+);
+
 /// The preserved registers, in the order in which a frame saves some of them.
 final _preserved = [
   for (var r = 19; r < 28; r++) r,
@@ -217,14 +230,24 @@ final arm64BankWords = _preserved.length;
 /// frame record of the handler. Or it gives the place of the registers that a
 /// frame on the way saved, that frame and which they are. They are loaded, and
 /// the search goes on from the next frame. The program saves those in [saved].
+/// Most throws are caught by the caller, whose call is known by its mark if it is
+/// in the code from [anchor] on. An isolate has [caughtObject] at [caught], if
+/// there are several.
 Fragment arm64Throw(
   String symbol, {
   required String search,
   required int saved,
+  required String anchor,
+  required int? caught,
 }) {
   const at = 1, record = 2, bits = 3;
-  final again = CodeLabel(), leave = CodeLabel(), next = CodeLabel();
+  final far = CodeLabel(), again = CodeLabel();
+  final leave = CodeLabel(), next = CodeLabel();
   final a = Arm64Assembler()
+    .._catchInCaller(far, anchor: anchor, caught: caught)
+    ..bind(far);
+  final enteredAt = a.offset;
+  a
     ..mov(at, a64.link)
     ..mov(record, a64.frame)
     ..pushFrame()
@@ -259,7 +282,7 @@ Fragment arm64Throw(
     symbol,
     text,
     frames: [
-      CodeFrame(0, text.bytes.length, const [
+      CodeFrame(enteredAt, text.bytes.length, const [
         SaveStep(12, a64.frame, second: a64.link, moved: 16),
         RecordStep(16, 0),
       ]),
@@ -306,6 +329,34 @@ Fragment arm64ReturnFromC(String symbol, {required int? suspended}) {
 }
 
 extension on Arm64Assembler {
+  /// Goes on at the handler of the call that returns to the link, or leads to
+  /// [far] where the call has no mark or is not in the code from [anchor] on.
+  void _catchInCaller(
+    CodeLabel far, {
+    required String anchor,
+    required int? caught,
+  }) {
+    const at = 1, other = 2, bits = 3;
+    // The upper half of the word is zero.
+    final mask = arm64CatchMark.mask;
+    address(at, anchor);
+    sub(at, a64.link, at);
+    address(other, unwindEntries);
+    loadWidth(.word32, other, other, 0);
+    cmp(at, other);
+    jumpIf(.hi, far);
+    loadWidth(.word32, at, a64.link, 0);
+    andImmediate(other, at, mask << 32 | mask);
+    constant(bits, arm64CatchMark.bits);
+    cmp(other, bits);
+    jumpIf(.ne, far);
+    if (caught == null) address(other, caughtObject);
+    store(0, caught == null ? other : 28, caught ?? 0);
+    _emit(a64.signedField(at, at, 5, 19));
+    _emit(a64.addRegisters(at, a64.link, at, 2));
+    jumpRegister(at);
+  }
+
   void _loadLink(int? suspended) {
     if (suspended == null) address(_link, suspendedFrames);
     load(_link, suspended == null ? _link : 28, suspended ?? 0);

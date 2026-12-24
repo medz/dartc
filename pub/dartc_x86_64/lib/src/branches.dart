@@ -1,12 +1,13 @@
 part of '../dartc_x86_64.dart';
 
 final class _Branch(final int start, final int opcode, final CodeLabel label) {
-  bool get call => opcode == 0xe8;
+  bool get fixed => opcode == 0xe8 || opcode == 0x05;
   int get growth => opcode == 0xeb ? 3 : 4;
-  int get end => start + (call ? 5 : 2);
+  int get end => start + (fixed ? 5 : 2);
 }
 
-/// Only widened jumps change the layout. Calls always take five bytes.
+/// Only widened jumps change the layout. Calls and the marks of
+/// handlers always have a distance of four bytes.
 final class _Layout(List<_Branch> branches) {
   final _changes = <(int, int)>[];
   int get growth => _changes.isEmpty ? 0 : _changes.last.$2;
@@ -15,7 +16,7 @@ final class _Layout(List<_Branch> branches) {
     final distances = List<int>.filled(branches.length, 0);
     final pending = <int>[];
     void move(int i, int delta) {
-      if (branches[i].call || distances[i].bitLength >= 8) return;
+      if (branches[i].fixed || distances[i].bitLength >= 8) return;
       distances[i] += delta;
       if (distances[i].bitLength >= 8) pending.add(i);
     }
@@ -80,7 +81,7 @@ final class _Layout(List<_Branch> branches) {
       } else {
         result[to++] = b.opcode;
       }
-      final width = wide || b.call ? 4 : 1;
+      final width = wide || b.fixed ? 4 : 1;
       final distance = offset(b.label.offset) - (to + width);
       if (distance.bitLength >= width * 8) throw RangeError.value(distance);
       if (width == 1) {
@@ -147,13 +148,6 @@ extension on _Emitter {
             span,
       ],
       exit: alloc.needsFrame ? alloc.frameExit(distance: 8) : null,
-      handlers: [
-        for (final (returned, label) in _handlers.finish())
-          (
-            returned: moved(returned),
-            handler: label == null ? null : moved(label.offset),
-          ),
-      ],
       frames: abi._framesOf(text, _steps),
     );
   }

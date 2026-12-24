@@ -319,6 +319,10 @@ int move(int d, int m) => switch ((d >= d0, m >= d0)) {
 };
 
 /// SXTW Xd, Wn (SBFM Xd, Xn, #0, #31).
+/// The signed number in [count] bits of [n] from bit [from] on.
+int signedField(int d, int n, int from, int count) =>
+    0x93400000 | from << 16 | from + count - 1 << 10 | n << 5 | d;
+
 int signExtendWord32(int d, int n) => 0x93407c00 | n << 5 | d;
 
 int moveWord32(int d, int m) => 0x2a0003e0 | m << 16 | d;

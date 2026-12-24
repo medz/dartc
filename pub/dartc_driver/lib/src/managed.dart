@@ -138,8 +138,8 @@ _ProgramImage _assembleProgram(
     fragments.add(compiled(growingService()));
   }
   final uses = _frameUses(all), used = _requested(all, code.imports);
-  final unwinding = _throws(all) ? _unwindTable(anchor, all) : null;
-  split?.assemble(private, heap == null ? null : uses, unwinding?.parts);
+  final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
+  split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   for (final service in [
     if (unwinding != null) _unwinding(target, unwinding, fragments, split),
     if (heap != null)
@@ -154,7 +154,7 @@ _ProgramImage _assembleProgram(
   ]) {
     fragments.add(compiled(service));
   }
-  if (unwinding != null) fragments.addAll(_throwEntries(target, all));
+  fragments.addAll(_throwEntries(target, all, anchor, isolated));
   if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(

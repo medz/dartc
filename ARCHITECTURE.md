@@ -1640,15 +1640,18 @@ A program has far more checks than handlers. So
 failure makes the object, records the trace and throws, and a failed check only
 calls it. A throw of any other object shares what follows the making of that.
 
-Otherwise `throwObject` looks for each return address in a
+Otherwise a call that has a handler tells it: the instruction after the call
+[has no effect](pub/dartc_ir/lib/src/throws.dart) but holds the distance to the
+handler, so a throw that the caller catches reads one word of the code and goes on
+there. For any other call `throwObject` looks for the return address in a
 [table](pub/dartc_runtime/lib/src/unwinding.dart), from the innermost frame
-outwards. It has a word for each range of the code in which a throw does the
-same: pass a frame that saved nothing, load the preserved registers that a frame
-saved, including the floating-point ones, or go on at a handler. A function that
-does not catch its own throw knows how it leaves its frame. If one instruction
-loads what it saved, it enters `throwOutward`, which starts at the caller. A
-handler gets the frame record and derives its stack pointer from it. If no
-frame of the image has a handler, the value is reported above all the frames.
+outwards. It has three bytes for each range of the code whose frames a throw
+leaves in the same way: it passes a frame that saved nothing or loads the
+preserved registers that a frame saved, including the floating-point ones. A
+function that does not catch its own throw knows how it leaves its frame. If one
+instruction loads what it saved, it enters `throwOutward`, which starts at the
+caller. A handler gets the frame record and derives its stack pointer from it. If
+no frame of the image has a handler, the value is reported above all the frames.
 No throw crosses a frame of C, so an export that one can leave is refused.
 
 ### Stack exhaustion

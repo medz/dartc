@@ -260,8 +260,7 @@ extension on FunctionEmitter {
         if (edge.block != next) _jump(edge.block.index);
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
-      case Catch(next: final edge, :final handler):
-        _handlers.caught(handler);
+      case Catch(next: final edge):
         _transfer(Jump(edge), next);
       case Stop():
         break;
@@ -278,6 +277,19 @@ extension on FunctionEmitter {
     _moveAll(moves);
     _jump(block);
     return at;
+  }
+
+  /// Marks the call before with its [handler], as `arm64CatchMark` tells.
+  void _catchAt(Edge handler) {
+    int mark(int distance) => nearAddress(zero, 4 * distance);
+    if (far) {
+      _words
+        ..add(mark(2))
+        ..add(branch(2));
+      _jump(handler);
+    } else {
+      _fixup(handler, 19, mark);
+    }
   }
 
   void _jump(Object label) => _fixup(label, 26, branch);

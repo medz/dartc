@@ -10,14 +10,41 @@ Fragment x64Throw(
   String symbol, {
   required String search,
   required int saved,
+  required String anchor,
+  required int? caught,
   X64Abi abi = .systemV,
 }) {
   final a = X64Assembler(abi: abi);
   final home = 8 * (abi._homeWords ?? 0);
   final [object, returned, caller, ...] = abi.words;
   final [value, at, record, bits, ...] = abi.registers.wordResults;
-  final again = CodeLabel(), leave = CodeLabel();
-  a.mov(caller, _fp);
+  const place = X64Assembler.r10, code = X64Assembler.r11;
+  final far = CodeLabel(), again = CodeLabel(), leave = CodeLabel();
+  a
+    ..load(returned, const Memory(_sp))
+    ..lea(place, Memory.relative(anchor))
+    ..binary(.sub, place, returned)
+    ..neg(place)
+    ..loadWidth(.word32, code, const Memory.relative(unwindEntries))
+    ..binary(.cmp, place, code)
+    ..jumpIf(.above, far)
+    ..load(place, Memory(returned))
+    ..mov(code, place, narrow: true)
+    ..binaryImmediate(.and, code, x64CatchMark.mask, narrow: true)
+    ..binaryImmediate(.cmp, code, x64CatchMark.bits, narrow: true)
+    ..jumpIf(.notEqual, far)
+    ..store(
+      object,
+      caught == null
+          ? const Memory.relative(caughtObject)
+          : Memory(_isolate, offset: caught),
+    )
+    ..shiftImmediate(.shl, place, x64CatchMark.left)
+    ..shiftImmediate(.sar, place, x64CatchMark.right)
+    ..lea(place, Memory(place, index: returned, offset: x64CatchMark.after))
+    ..jumpRegister(place)
+    ..bind(far)
+    ..mov(caller, _fp);
   final steps = [a._pushed(_fp)];
   a.mov(_fp, _sp);
   if (home != 0) steps.add(a._reserved(home));
@@ -45,6 +72,15 @@ Fragment x64Throw(
   final text = a.finish().text;
   return Fragment.assembled(symbol, text, frames: abi._framesOf(text, steps));
 }
+
+/// A NOP that names the handler as an operand in memory.
+const CatchMark x64CatchMark = (
+  mask: 0xffffff,
+  bits: 0x051f0f,
+  left: 8,
+  right: 32,
+  after: 7,
+);
 
 /// [throwOutward], which goes on as [thrower] would in the caller.
 Fragment x64ThrowOutward(String symbol, {required String thrower}) {
@@ -202,11 +238,11 @@ extension on _Emitter {
   void _regainStack() => a.lea(_sp, Memory(_fp, offset: -bytes));
 
   void _called(ValueId id, CallSignature signature) {
-    _handlers.returned(a.offset);
     if (alloc.safepoints[id] case final live?) {
       final traced = alloc.traced[id] ?? const <int>{};
       _frame.safepoint(a.offset, live, [for (final at in traced) bytes - at]);
     }
+    if (alloc.handlers[id] case final edge?) a.catchAt(_landing(edge));
     _moveAll(alloc.resultMoves(id, signature));
     _moveAll(alloc.unshelve(id));
     if (_hasOwnFrame(id)) _leave();

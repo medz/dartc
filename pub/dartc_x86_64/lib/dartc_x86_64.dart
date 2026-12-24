@@ -526,6 +526,14 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void callRegister(int n) => _reg(0xff, 2, n, wide: false);
   void jumpRegister(int n) => _reg(0xff, 4, n, wide: false);
   void callLabel(CodeLabel label) => _branch(0xe8, label);
+
+  /// Marks the call before with its [handler], as [x64CatchMark] tells.
+  void catchAt(CodeLabel handler) {
+    _byte(0x0f);
+    _byte(0x1f);
+    _branch(0x05, handler);
+  }
+
   @override
   void jump(CodeLabel label) {
     _branch(0xeb, label);
@@ -540,6 +548,6 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void _branch(int opcode, CodeLabel label) {
     _branches.add(_Branch(offset, opcode, label));
     _byte(opcode);
-    opcode == 0xe8 ? _int32(0) : _byte(0);
+    _branches.last.fixed ? _int32(0) : _byte(0);
   }
 }

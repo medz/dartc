@@ -88,6 +88,7 @@ base class RegisterAllocation(
 
   /// The blocks that only a throw enters.
   late final caught = _onlyCaught(function);
+  late final handlers = _handlersOf(function);
 
   /// Calls that can return directly where the caller returns.
   final tailCalls = <ValueId>{};

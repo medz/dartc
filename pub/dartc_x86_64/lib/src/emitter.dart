@@ -80,9 +80,7 @@ final class _Emitter(
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
 
-  /// The runs of calls with one handler or none, and the handlers that have
-  /// code of their own.
-  final _handlers = HandlerRuns<CodeLabel>();
+  /// The handlers that have code of their own.
   final _landings = <(CodeLabel, Edge)>[];
 
   Fragment emit(String symbol) {
@@ -566,8 +564,7 @@ final class _Emitter(
         }
         _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
-      case Catch(next: final edge, :final handler):
-        _handlers.caught(_landing(handler));
+      case Catch(next: final edge):
         _transfer(Jump(edge), next, null);
       case Stop():
         break;

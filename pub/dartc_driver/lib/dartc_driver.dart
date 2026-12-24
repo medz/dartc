@@ -22,6 +22,7 @@ import 'package:dartc/compiler_api.dart'
 import 'package:dartc_aarch64/assembler.dart'
     show
         arm64BankWords,
+        arm64CatchMark,
         arm64CompareExchange,
         arm64EnterC,
         arm64ReturnFromC,

@@ -95,10 +95,6 @@ final class FunctionEmitter(
   var _enteredAt = 0;
   final _frames = <CodeFrame>[];
 
-  /// The runs of calls with one handler, which has a label and moves, or with
-  /// none.
-  final _handlers = HandlerRuns<Edge>();
-
   /// The frame's restore and return, which later returns branch to.
   Object? _epilogue;
 
@@ -141,10 +137,9 @@ final class FunctionEmitter(
       }
       _transfer(block.end, _blocks.elementAtOrNull(i + 1)?.id);
     }
-    final handlers = [
-      for (final (returned, edge) in _handlers.finish())
-        (returned: returned, handler: edge == null ? null : 4 * _landing(edge)),
-    ];
+    for (final BasicBlock(:end) in _blocks) {
+      if (end case Catch(:final handler)) _labels[handler] = _landing(handler);
+    }
     if (_framed) _describeFrame();
     for (final MapEntry(key: bits, value: label) in _doubles.entries) {
       _labels[label] = _words.length;
@@ -169,7 +164,6 @@ final class FunctionEmitter(
       exit: _allocation.needsFrame
           ? _allocation.frameExit(distance: _extra)
           : null,
-      handlers: handlers,
       frames: _frames,
     );
   }
@@ -244,13 +238,13 @@ final class FunctionEmitter(
   /// After each call.
   void _return(ValueId call) {
     _flags = const {};
-    _handlers.returned(_words.length * 4);
     if (_allocation.safepoints[call] case final live?) {
       final traced = _allocation.traced[call] ?? const <int>{};
       _frame.safepoint(_words.length * 4, live, [
         for (final at in traced) recordOffset - _bufferBase - at,
       ]);
     }
+    if (_allocation.handlers[call] case final edge?) _catchAt(edge);
   }
 
   /// How often the function reads each constant. From the second read on a

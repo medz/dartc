@@ -45,12 +45,14 @@ final class _CallTrace implements StackTrace {
   /// first one of a thread that dartc starts names no other.
   static int _countAround(int record) {
     final table = functionNames();
-    final start = namesBase() + loadInt32(table);
+    final start = namesBase() + loadInt32(table) + 1;
     final length = loadInt32(table + 4);
     var count = 0;
     while (record != 0) {
-      final address = loadInt64(record + 8), at = address - start;
-      if ((at <= 0 || at > length) && _placeInFeatures(address) < 0) break;
+      final address = loadInt64(record + 8);
+      if (!isIndex(address - start, length) && _placeInFeatures(address) < 0) {
+        break;
+      }
       count++;
       record = loadInt64(record);
     }
