@@ -2,5 +2,6 @@
 library;
 
 export 'src/archive.dart';
-export 'src/session.dart' show Program, Sources;
+export 'src/cache.dart' show Cache, cacheName;
+export 'src/session.dart' show Program, Sources, placeOf;
 export 'src/standard.dart' show StandardLibraries;

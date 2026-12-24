@@ -209,6 +209,10 @@ On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with 
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
+### The cache
+
+The first build on a machine keeps what dartc knows about the `dart:` libraries, up to 2 MB, and later builds start from there. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
+
 ## Supported platforms
 
 | Operating system | CPU architecture | Target |
