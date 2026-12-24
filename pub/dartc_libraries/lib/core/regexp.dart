@@ -133,7 +133,7 @@ _RegExpProgram _compile(_RegExp regExp) {
   final term = parser.parse();
   final compiler = _RegExpCompiler(regExp, parser.groupCount);
   final program = _recent[_oldest] = compiler.compile(term, parser.groupNames);
-  _oldest = (_oldest + 1) % _recent.length;
+  _oldest = (_oldest + 1) & 63;
   return program;
 }
 
@@ -220,11 +220,12 @@ final class _RegExpMatch(
   ];
 
   @override
-  Iterable<String> get groupNames => _pattern._matcher.names.keys;
+  Iterable<String> get groupNames => _pattern._matcher._program.names.keys;
 
   @override
-  String? namedGroup(String name) => switch (_pattern._matcher.names[name]) {
-    final index? => group(index),
-    null => throw ArgumentError.value(name, 'name', 'Not a group name'),
-  };
+  String? namedGroup(String name) =>
+      switch (_pattern._matcher._program.names[name]) {
+        final index? => group(index),
+        null => throw ArgumentError.value(name, 'name', 'Not a group name'),
+      };
 }
