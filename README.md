@@ -340,6 +340,11 @@ files of the packages that it names. A relative path starts at the current
 directory. The roots of the packages in the file start at the file. Without the
 variable both give `null` for all packages.
 
+A test file of `package:test` runs its tests when it is compiled as a program,
+as in `dartc test/my_test.dart -o my_test`. The command of that package compiles
+too, but it cannot run test files: it needs the compiler of the Dart SDK, which
+it looks for beside its own executable.
+
 ### Code assets
 
 ```sh
