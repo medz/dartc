@@ -124,7 +124,8 @@ jobs:
           key: >-
             gate-release-${{ steps.release.outputs.tag }}-${{
             hashFiles('tool/gate.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart') }}
+            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'pubspec.lock') }}
       - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
