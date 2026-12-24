@@ -43,7 +43,12 @@ Map<String, LirFunction> _partsOf(List<BasicBlock<WordOp>> blocks) {
 int _returns(LirFunction f) => f.blocks.where((b) => b.end is Return).length;
 
 void main() {
-  test('calls whose results are all that is returned are the last thing', () {
+  group('the last calls', _lastCalls);
+  group('the part with a frame', _framedParts);
+}
+
+void _lastCalls() {
+  test('are those whose results are all that is returned', () {
     // Work between the call and the return needs a frame.
     for (final added in [false, true]) {
       final parts = _partsOf([
@@ -63,7 +68,7 @@ void main() {
     }
   });
 
-  test('a call that gives only the first of the results is not the last', () {
+  test('do not include one that gives only the first of the results', () {
     final pair = _partsOf([
       BasicBlock(
         b(0),
@@ -77,8 +82,10 @@ void main() {
     ]);
     expect(pair['f']!.blocks, hasLength(2));
   });
+}
 
-  test('only the part with a frame returns after its calls', () {
+void _framedParts() {
+  test('is the only one that returns after its calls', () {
     // Two calls in one block need a frame. The way around them needs none,
     // whether it returns itself or its callee does.
     final parts = _partsOf([
@@ -98,7 +105,7 @@ void main() {
     expect(RegisterAllocation(parts['f.rest']!, _bank).needsFrame, isTrue);
   });
 
-  test('a loop that is split off gets an entry with new names', () {
+  test('enters a loop with new names', () {
     // The call after the loop returns by itself in one form of the function,
     // which has fewer blocks and values than the one that is split off.
     final parts = _partsOf([
@@ -134,7 +141,7 @@ void main() {
     expect(values.toSet(), hasLength(values.length));
   });
 
-  test('the part with a frame has no block that nothing leads to', () {
+  test('has no block that nothing leads to', () {
     // The call at its start is the last thing in the other form of the
     // function, and the block that returns is not in that.
     final parts = _partsOf([
