@@ -190,6 +190,7 @@ Map<String, _Values> _measure(Directory checkout) {
     instructions['run ${program.name}'] = _count([output, ...program.arguments])
         .own;
   }
+<<<<<<< HEAD
   for (final name in ['hello', 'medium', 'second']) {
     final command = [named, 'bench/gate/$name.dart', '-o', '$_directory/$name'];
     final (:own, :heaps) = _count(command, without: heap);
@@ -197,6 +198,20 @@ Map<String, _Values> _measure(Directory checkout) {
     collecting['build $name'] = heaps;
     if (name != 'second') {
       allocated['build $name'] = _allocated(command, named);
+=======
+  for (final name in ['hello', 'medium']) {
+    final cache = Directory('$_directory/cache');
+    if (cache.existsSync()) cache.deleteSync(recursive: true);
+    // The first build fills the cache that the second one reads.
+    for (final build in ['build $name', 'build $name again']) {
+      final count = _count([
+        dartc,
+        'bench/gate/$name.dart',
+        '-o',
+        '$_directory/$name',
+      ], cache: cache);
+      instructions[build] = (count / _grain).round() * _grain;
+>>>>>>> 4a4a5e1e (perf: keep what the analyzer links of the dart: libraries in a cache of the user)
     }
   }
 
@@ -245,14 +260,14 @@ void _buildNamed(
 ProcessResult _run(
   List<String> command, {
   String? directory,
-  bool clean = false,
+  Map<String, String>? environment,
 }) {
   final result = Process.runSync(
     command.first,
     command.sublist(1),
     workingDirectory: directory,
-    environment: clean ? const {'LC_ALL': 'C'} : null,
-    includeParentEnvironment: !clean,
+    environment: environment,
+    includeParentEnvironment: environment == null,
   );
   if (result.exitCode != 0) {
     stderr.writeln(
@@ -264,19 +279,28 @@ ProcessResult _run(
   return result;
 }
 
+<<<<<<< HEAD
 /// The instructions that [command] executes in an empty environment: those of
 /// the functions in the ranges [without] apart from the rest.
 ({int own, int heaps}) _count(
   List<String> command, {
   List<(int, int)> without = const [],
 }) {
+=======
+/// The instructions that [command] executes, in an environment that names only
+/// the [cache] of dartc.
+int _count(List<String> command, {Directory? cache}) {
+>>>>>>> 4a4a5e1e (perf: keep what the analyzer links of the dart: libraries in a cache of the user)
   const profile = '$_directory/callgrind.out';
-  _run([
-    '/usr/bin/valgrind',
-    '--tool=callgrind',
-    '--callgrind-out-file=$profile',
-    ...command,
-  ], clean: true);
+  _run(
+    [
+      '/usr/bin/valgrind',
+      '--tool=callgrind',
+      '--callgrind-out-file=$profile',
+      ...command,
+    ],
+    environment: {'LC_ALL': 'C', 'DARTC_CACHE': cache?.path ?? ''},
+  );
   final summary = File(profile)
       .readAsLinesSync()
       .lastWhere((line) => line.startsWith('summary:'));

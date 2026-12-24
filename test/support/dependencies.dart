@@ -117,7 +117,11 @@ const _imports = <String, Set<String>>{
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
   },
-  'dartc_sources': {'analyzer/', 'dartc/compiler_api.dart'},
+  'dartc_sources': {
+    'analyzer/',
+    'dartc/compiler_api.dart',
+    'dartc_digest/dartc_digest.dart',
+  },
   'dartc_windows': {
     'dartc_aarch64/assembler.dart',
     'dartc_aarch64/dartc_aarch64.dart',
@@ -180,6 +184,7 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
   'pub/dartc_ffi/lib/src/native_types.dart': {'Target'},
   'pub/dartc_sources/lib/src/session.dart': {'CompileFailure', 'SourceProblem'},
+  'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
   'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
 };
 
