@@ -85,7 +85,7 @@ making it larger:
 | The map before a list is not looked for | -0.5 % | none |
 
 The first was built and measured. The others are counted from the instructions
-of the program as it is. Programs may not grow for speed, so the gap stays.
+of the program as it is. None of them alone is faster without more bytes.
 
 ### Assembly
 
