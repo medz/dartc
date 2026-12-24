@@ -1,16 +1,13 @@
-part of '../dartc_runtime.dart';
+part of '../../services.dart';
 
-final _load = _windows('LoadLibraryExW');
-final _free = _windows('FreeLibrary');
-final _function = _windows('GetProcAddress');
-final _module = _windows('GetModuleHandleExW');
-final _moduleName = _windows('GetModuleFileNameW');
-final _openFile = _windows('CreateFileW');
-final _finalPath = _windows('GetFinalPathNameByHandleW');
-final _modules = _windows('K32EnumProcessModules');
-
-/// Why the last call of the thread that opened or searched a library failed.
-final windowsLastError = _lastError;
+final _load = windowsFunction('LoadLibraryExW');
+final _free = windowsFunction('FreeLibrary');
+final _function = windowsFunction('GetProcAddress');
+final _module = windowsFunction('GetModuleHandleExW');
+final _moduleName = windowsFunction('GetModuleFileNameW');
+final _openFile = windowsFunction('CreateFileW');
+final _finalPath = windowsFunction('GetFinalPathNameByHandleW');
+final _modules = windowsFunction('K32EnumProcessModules');
 
 /// Where the executable lies, in UTF-8 and with the last separator. The
 /// caller frees it.
@@ -124,7 +121,7 @@ LirFunction _placeName() {
     ...[start.number(isThere), zero, zero],
   ]);
   final length = start.status(_finalPath, [file, path, units, zero]);
-  start.call(_closeHandle, [file]);
+  start.call(windowsCloseHandle, [file]);
   final direct = f.block(), back = f.block(1), end = f.block();
   start.end = Branch(
     length,
@@ -180,7 +177,7 @@ LirFunction _findSymbol() {
   final bytes = all.add(LoadWord(needed, .word32));
   final list = all.call(nativeAllocate, [bytes]);
   all.call(_modules, [self, list, bytes, needed]);
-  final held = _min(all, bytes, all.add(LoadWord(needed, .word32)));
+  final held = minimum(all, bytes, all.add(LoadWord(needed, .word32)));
   final next = f.block(1), look = f.block(), done = f.block(1);
   all.end = Jump(next.edge([zero]));
   final at = next.parameters.single;

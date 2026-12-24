@@ -22,19 +22,19 @@ enum Host() {
   bool get hasOwnServices => this != darwin;
 }
 
-final _synchronization = {
+final synchronizationCalls = {
   abortProcess: 0,
-  _mutexLock: 1,
-  _mutexUnlock: 1,
-  _wait: 2,
+  lockMutex: 1,
+  unlockMutex: 1,
+  waitCondition: 2,
 };
 
 final _teamImports = {
-  ..._synchronization,
-  _wake: 1,
-  _signal: 1,
-  _create: 4,
-  _join: 2,
+  ...synchronizationCalls,
+  wakeAllWaiters: 1,
+  wakeWaiter: 1,
+  createThread: 4,
+  joinThread: 2,
   nativeAllocate: 1,
   nativeFree: 1,
 };
@@ -46,11 +46,11 @@ Map<Declaration, int> threadImports({
 }) {
   if (host == .linux) {
     return {
-      ..._synchronization,
-      _notify: 2,
-      ..._stackCalls,
+      ...synchronizationCalls,
+      notifyWaiters: 2,
+      ...workerStackCalls,
       if (adaptive) ...{
-        _clock: 2,
+        clockTime: 2,
         _affinity: 3,
         _sysinfo: 1,
         _openAt: 4,
@@ -68,7 +68,7 @@ Map<Declaration, int> threadImports({
       _condDestroy: 1,
       if (adaptive) _sysctl: 6,
     },
-    if (adaptive) ...{_sysconf: 1, _clock: 2},
+    if (adaptive) ...{systemSetting: 1, clockTime: 2},
   };
 }
 
@@ -160,7 +160,7 @@ LirFunction _dispatch(bool persistent, {required bool reserves}) {
       : query.call(_open, [pool]);
   query.end = Branch(opened, launch.edge(), serial.edge());
   final ran = launch.call(_submit, [pool, table, count, requested]);
-  if (!persistent) launch.call(_close, [pool]);
+  if (!persistent) launch.call(closePool, [pool]);
   launch.end = Branch(ran, done.edge(), serial.edge());
   serial.end = Return(serial.call(_serial, [table, count]));
   done.end = Return(zero);
@@ -196,7 +196,7 @@ LirFunction _serialBatch() {
   return f.finish();
 }
 
-ValueId _min(WordBlock block, ValueId a, ValueId b) =>
+ValueId minimum(WordBlock block, ValueId a, ValueId b) =>
     block.add(SelectI64(block.add(SignedLessI64(a, b)), a, b));
 
 ValueId _max(WordBlock block, ValueId a, ValueId b) =>
@@ -218,7 +218,7 @@ LirFunction _submitBatch(
   final demand = start.offset(requested, -1);
   final limit = maximum == null
       ? demand
-      : _min(start, demand, start.number(maximum));
+      : minimum(start, demand, start.number(maximum));
   start.lock(pool);
   final unavailable = start.add(
     AddI64(start.read(pool, _closing), start.read(pool, _busy)),
@@ -232,7 +232,7 @@ LirFunction _submitBatch(
       ? _sampleCapacity(f, own, pool, host)
       : (own, own.call(_capacity, []));
   final budget = maximum == resident ? floor : _max(size, floor, available);
-  final target = _min(size, budget, limit);
+  final target = minimum(size, budget, limit);
   // Retire under pressure. A smaller batch only needs fewer wakeups.
   if (resident != maximum) size.call(_trim, [pool, budget]);
   final live = size.call(_grow, [pool, target]);
@@ -242,7 +242,7 @@ LirFunction _submitBatch(
       wait = f.block(),
       done = f.block();
   size.end = Branch(live, publish.edge(), done.edge());
-  final helpers = _min(publish, live, target);
+  final helpers = minimum(publish, live, target);
   publish.write(pool, _permits, helpers);
   final width = publish.offset(helpers, 1);
   // Bound synchronization even for enormous loops. More slices than
@@ -288,7 +288,7 @@ WordBlock _publish(
   );
   all.wake(pool, _ready);
   all.end = Jump(caller.edge());
-  some.call(_signal, [some.offset(pool, _ready)]);
+  some.call(wakeWaiter, [some.offset(pool, _ready)]);
   final left = some.offset(some.parameters.single, -1);
   some.end = Branch(left, some.edge([left]), caller.edge());
   return caller;
@@ -307,7 +307,7 @@ LirFunction _drainBatch(Host host) {
 
   final at = claim.read(pool, _batch), job = claim.read(at, 0);
   final end = claim.read(job, _upper);
-  final parts = _min(claim, stripes, claim.read(job, _pieces));
+  final parts = minimum(claim, stripes, claim.read(job, _pieces));
   final size = claim.add(UnsignedDivideI64(end, parts));
   final first = claim.add(SubI64(end, size));
   claim.write(range, _context, job);
@@ -341,7 +341,7 @@ LirFunction _drainBatch(Host host) {
   if (host == .linux) {
     signal.wake(pool, _done, limit: signal.number(1));
   } else {
-    signal.call(_signal, [signal.offset(pool, _done)]);
+    signal.call(wakeWaiter, [signal.offset(pool, _done)]);
   }
   signal.end = Jump(exit.edge());
   exit.end = Return(exit.number(0));

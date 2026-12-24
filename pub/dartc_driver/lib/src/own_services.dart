@@ -7,7 +7,7 @@ NativeObject _closedObject(
   Target target, {
   required bool isCommand,
 }) {
-  if (!hostOf(target).hasOwnServices) return object;
+  if (servicesOf(target) == null) return object;
   final imports = object.externals.toSet();
   bool defines(Declaration id) =>
       object.text.symbols.containsKey(_serviceSymbol(id));
@@ -31,34 +31,6 @@ const _serviceLibraries = {'libc', 'linux', 'system', windowsLibrary};
 
 bool _isService(Declaration id) => _serviceLibraries.contains(id.library);
 
-typedef _OwnServices = ({
-  Map<Declaration, LirFunction Function()> bodies,
-  Map<Declaration, int> calls,
-});
-
-_OwnServices _servicesOf(
-  Target target,
-  String Function(Declaration) symbol, {
-  required bool isCommand,
-  required bool foreign,
-  required bool workers,
-  required bool resources,
-}) => target.kernel == .windows
-    ? (
-        bodies: windowsServices(workers: workers, resources: resources),
-        calls: windowsServiceCalls,
-      )
-    : (
-        bodies: linuxServices(
-          symbol: symbol,
-          clock: isCommand ? clockNameFor(target) : null,
-          foreign: foreign,
-          workers: workers,
-          resources: resources,
-        ),
-        calls: linuxServiceCalls,
-      );
-
 /// The services among [imports], which then holds only what no service gives.
 List<Fragment> _ownFunctions(
   Target target,
@@ -75,9 +47,10 @@ List<Fragment> _ownFunctions(
     return name;
   }
 
-  final (:bodies, :calls) = _servicesOf(
-    target,
-    symbol,
+  final system = servicesOf(target)!;
+  final calls = system.calls;
+  final bodies = system.bodies(
+    symbol: symbol,
     isCommand: isCommand,
     foreign: imports.contains(openLibrary.name),
     workers: workers,

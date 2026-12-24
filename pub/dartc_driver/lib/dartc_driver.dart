@@ -35,6 +35,13 @@ import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_sources/dartc_sources.dart' show Program;
+import 'package:dartc_windows/services.dart'
+    show
+        isolateKey,
+        startWindows,
+        windowsDirectory,
+        windowsStackServices,
+        windowsStart;
 
 import 'src/output.dart';
 
