@@ -7,7 +7,7 @@ extension on _Lowering {
     ConstantReference(:final symbol) => DataAddress(symbol),
     KeepAlive(:final value) => RetainReference(value),
     IdentityHash(:final receiver) => identityHash(receiver, _add),
-    ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
+    ClassTag(:final receiver) => _readTag(id, receiver),
     ReadField(:final receiver, :final field, :final reference) => _load(
       receiver,
       heapFormat.offsetOf(field),

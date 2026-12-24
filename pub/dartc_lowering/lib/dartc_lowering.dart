@@ -162,9 +162,13 @@ final class _Lowering(
   late final _strings = _stringParts(function);
   late final _digits = _joinedDigits(function);
 
-  /// Whether a String is wide. The first read of its header serves every block
-  /// it dominates.
-  final _stringViews = <ValueId, ({BlockId block, ValueId wide})>{};
+  /// The class of an object, where its header was read and the calls before
+  /// that.
+  final _tags = <ValueId, (ValueId, BlockId, int)>{};
+
+  /// How many calls there were behind the last one of a block.
+  final _calls = <BlockId, int>{};
+  int _callCount = 0;
   late final _addressed = _arraysToAddress(function);
   late final _ownIndices = _findOwnIndices();
   late final _lastFields = _lastReads(function);
@@ -379,6 +383,7 @@ final class _Lowering(
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         _definitions.insertAll(before, _clearing());
         _elements.clear();
+        _calls[_sourceBlock] = ++_callCount;
       }
       if (i == failure) {
         _definitions.length =

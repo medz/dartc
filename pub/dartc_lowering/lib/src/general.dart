@@ -164,25 +164,43 @@ extension on _Lowering {
     return CopyI64(text);
   }
 
-  ValueId _isWide(ValueId value, int tag) {
-    if (_stringViews[value] case final view?
-        when _bounds.dominators.dominates(view.block, _sourceBlock)) {
-      return view.wide;
+  /// The class of [value], if a block that leads here has read it and no call
+  /// followed. Over a call a register costs more than another read.
+  ValueId? _knownTag(ValueId value) {
+    final dominators = _bounds.dominators;
+    if (_tags[value] case (final tag, final home, final calls)
+        when dominators.dominates(home, _sourceBlock)) {
+      for (var b = _sourceBlock; b != home; b = dominators.parent(b)) {
+        if (_calls.containsKey(b)) return null;
+      }
+      if ((_calls[home] ?? 0) <= calls) return tag;
     }
-    final header = _add(LoadWord(value, heapFormat.tagWidth));
-    final wide = _add(EqualI64(header, _number(tag)));
-    _stringViews[value] = (block: _sourceBlock, wide: wide);
-    return wide;
+    return null;
   }
 
-  WordOp _stringLength(ValueId value, int tag) {
+  /// Reads the class of [value] into [id], unless it is known.
+  WordOp _readTag(ValueId id, ValueId value) {
+    if (_knownTag(value) case final tag?) return CopyI64(tag);
+    _tags[value] = (id, _sourceBlock, _callCount);
+    return LoadWord(value, heapFormat.tagWidth);
+  }
+
+  ValueId _tagOf(ValueId value) {
+    if (_knownTag(value) case final tag?) return tag;
+    final tag = _add(LoadWord(value, heapFormat.tagWidth));
+    _tags[value] = (tag, _sourceBlock, _callCount);
+    return tag;
+  }
+
+  WordOp _stringLength(ValueId value, int wide) {
     final known = _strings[value];
     if (known?.units case final n?) return ConstI64(n);
     final size = _add(LoadWord(value, .word, heapFormat.count));
     if (known != null) {
       return known.wide ? ShiftRightI64(size, 1) : CopyI64(size);
     }
-    return SelectI64(_isWide(value, tag), _half(size), size);
+    final isWide = _add(EqualI64(_tagOf(value), _number(wide)));
+    return SelectI64(isWide, _half(size), size);
   }
 
   /// The units of a narrow literal that a few stores can write in no more
