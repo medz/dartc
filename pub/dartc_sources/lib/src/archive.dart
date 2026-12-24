@@ -4,25 +4,30 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
+import 'linked.dart';
 import 'standard.dart';
+
+/// [libraries] without documentation, which no compilation reads.
+StandardLibraries stripLibraries(StandardLibraries libraries) =>
+    StandardLibraries(
+      () => {
+        for (final MapEntry(key: path, value: text) in libraries.files.entries)
+          path: path.endsWith('.dart') ? _withoutDocumentation(text) : text,
+      },
+    );
 
 /// [libraries] as the text of one string constant, for a compiler that has
 /// them inside. Each character is a byte of the compressed files.
-String packLibraries(StandardLibraries libraries) {
-  final files = {
-    for (final MapEntry(key: path, value: text) in libraries.files.entries)
-      path: path.endsWith('.dart') ? _withoutDocumentation(text) : text,
-  };
-  return latin1.decode(
-    ZLibCodec(level: 9).encode(utf8.encode(jsonEncode(files))),
-  );
-}
+String packLibraries(StandardLibraries libraries) => latin1.decode(
+  ZLibCodec(level: 9).encode(utf8.encode(jsonEncode(libraries.files))),
+);
 
 /// The libraries that [packLibraries] made [text] of.
-StandardLibraries unpackLibraries(String text) {
-  final files = utf8.decode(ZLibCodec().decode(latin1.encode(text)));
-  return StandardLibraries((jsonDecode(files) as Map<String, Object?>).cast());
-}
+StandardLibraries unpackLibraries(String text, [LinkedLibraries? linked]) =>
+    StandardLibraries(() {
+      final files = utf8.decode(ZLibCodec().decode(latin1.encode(text)));
+      return (jsonDecode(files) as Map<String, Object?>).cast();
+    }, linked: linked);
 
 /// Problems are reported by line, so each comment leaves its line behind.
 String _withoutDocumentation(String source) {

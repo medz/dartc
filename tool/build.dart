@@ -75,9 +75,14 @@ Future<void> main(List<String> arguments) async {
   }
   final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
   File(output).parent.createSync(recursive: true);
+  final standard = stripLibraries(
+    StandardLibraries.read(Directory.current.uri),
+  );
+  final linked = await linkLibraries(standard);
   final libraries =
       'final _libraries = unpackLibraries('
-      '${_literal(packLibraries(StandardLibraries.read(Directory.current.uri)))});';
+      '${_literal(packLibraries(standard))}, '
+      'LinkedLibraries(${_literal(linked.version)}, ${_table(linked.cycles)}, ${_table(linked.files)}));';
   final command = _writeCommandEntry(libraries);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [command.path, '-o', output]);
@@ -161,6 +166,13 @@ Future<void> _run(String executable, List<String> arguments) async {
     exit(1);
   }
 }
+
+String _table(Map<String, String> entries) => [
+  'const {',
+  for (final MapEntry(:key, :value) in entries.entries)
+    '${_literal(key)}: ${_literal(value)},',
+  '}',
+].join('\n');
 
 String _literal(String text) => jsonEncode(text).replaceAll(r'$', r'\$');
 

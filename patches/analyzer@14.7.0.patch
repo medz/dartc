@@ -136,10 +136,18 @@ index 56d6aa7ffc90ccffcfb6cce651c3128e5c809b5c..1fd63062fe0054beb36a6f14bbe9d7ad
  
      for (var name in declaredVariables.variableNames) {
 diff --git a/lib/src/dart/analysis/file_state.dart b/lib/src/dart/analysis/file_state.dart
-index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd069608db063d 100644
+index edcad4f0732c8f87e54cfbedcfc1033e749645df..074cf6c04dae20dc4f5909bd4f5286e67181b1f3 100644
 --- a/lib/src/dart/analysis/file_state.dart
 +++ b/lib/src/dart/analysis/file_state.dart
-@@ -464,6 +464,13 @@ abstract class FileKind {
+@@ -25,6 +25,7 @@ import 'package:analyzer/src/dart/analysis/byte_store.dart';
+ import 'package:analyzer/src/dart/analysis/defined_names.dart';
+ import 'package:analyzer/src/dart/analysis/feature_set_provider.dart';
+ import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
++import 'package:analyzer/src/dart/analysis/file_content_cache.dart' as content_cache;
+ import 'package:analyzer/src/dart/analysis/library_graph.dart';
+ import 'package:analyzer/src/dart/analysis/referenced_names.dart';
+ import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart';
+@@ -464,6 +465,13 @@ abstract class FileKind {
    }
  }
  
@@ -153,7 +161,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  /// Information about a file being analyzed, explicitly or implicitly.
  ///
  /// It provides a consistent view on its properties.
-@@ -689,10 +696,9 @@ class FileState {
+@@ -689,10 +697,9 @@ class FileState {
  
      // Prepare the unlinked unit.
      performance.run('getUnlinkedUnit', (performance) {
@@ -167,7 +175,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      });
      _unlinked2 = _driverUnlinkedUnit!.unit;
      _lineInfo = LineInfo(_unlinked2!.lineStarts);
-@@ -821,19 +827,18 @@ class FileState {
+@@ -821,19 +828,18 @@ class FileState {
      return _fsState.getFileForUri(absoluteUri);
    }
  
@@ -199,7 +207,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  
      var testData = _fsState.testData?.forFile(resource, uri);
      var fromStore = _fsState.unlinkedUnitStore.get(_unlinkedKey!);
-@@ -850,6 +855,24 @@ class FileState {
+@@ -850,6 +856,24 @@ class FileState {
        return result;
      }
  
@@ -224,7 +232,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      var unit = parse(performance: performance);
      _fsState._unlinkedUnitsForLinking?[this] = unit;
  
-@@ -862,6 +885,7 @@ class FileState {
+@@ -862,6 +886,7 @@ class FileState {
            exists: exists,
            isDartCore: uriStr == 'dart:core',
            performance: performance,
@@ -232,7 +240,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
          );
        });
        var definedNames = computeDefinedNames(unit);
-@@ -871,18 +895,13 @@ class FileState {
+@@ -871,18 +896,13 @@ class FileState {
              canContainAnalyzerDiagnosticExpectations(uriStr),
        );
        var subtypedNames = computeSubtypedNames(unit);
@@ -252,7 +260,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      });
    }
  
-@@ -972,6 +991,7 @@ class FileState {
+@@ -972,6 +992,7 @@ class FileState {
      required bool exists,
      required bool isDartCore,
      required OperationPerformanceImpl performance,
@@ -260,7 +268,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
    }) {
      List<UnlinkedLibraryImportDirective> buildDocImports(Directive directive) {
        var comment = directive.documentationComment;
-@@ -1075,19 +1095,23 @@ class FileState {
+@@ -1075,19 +1096,23 @@ class FileState {
        return UnlinkedDartdocTemplate(name: entry.key, value: entry.value);
      }).toList();
  
@@ -291,7 +299,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
        isDartCore: isDartCore,
        libraryDirective: libraryDirective,
        lineStarts: Uint32List.fromList(unit.lineInfo.lineStarts),
-@@ -1278,6 +1302,7 @@ class FileSystemState {
+@@ -1278,6 +1303,7 @@ class FileSystemState {
  
    final FileContentStrategy fileContentStrategy;
    final UnlinkedUnitStore unlinkedUnitStore;
@@ -299,7 +307,7 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
  
    /// The dartdoc directives in this context.
    final DartdocDirectiveInfo dartdocDirectiveInfo = DartdocDirectiveInfo();
-@@ -1331,6 +1356,7 @@ class FileSystemState {
+@@ -1331,6 +1357,7 @@ class FileSystemState {
      this.languageVersionOverride,
      required this.fileContentStrategy,
      required this.unlinkedUnitStore,
@@ -307,6 +315,44 @@ index edcad4f0732c8f87e54cfbedcfc1033e749645df..bb40a734929cea1fa6300184cfdd0696
      required this.prefetchFiles,
      required this.isGenerated,
      required this.onNewFile,
+@@ -2321,16 +2348,18 @@ class PartOfUriUnknownFileKind extends PartOfUriFileKind {
+ }
+ 
+ class StoredFileContent implements FileContent {
+-  @override
+-  final String content;
++  final content_cache.FileContent _stored;
++
++  new(this._stored);
+ 
+   @override
+-  final String contentHash;
++  String get content => _stored.content;
+ 
+   @override
+-  final bool exists;
++  String get contentHash => _stored.contentHash;
+ 
+-  new({required this.content, required this.contentHash, required this.exists});
++  @override
++  bool get exists => _stored.exists;
+ }
+ 
+ class StoredFileContentStrategy implements FileContentStrategy {
+@@ -2340,12 +2369,7 @@ class StoredFileContentStrategy implements FileContentStrategy {
+ 
+   @override
+   FileContent get(String path) {
+-    var fileContent = _fileContentCache.get(path);
+-    return StoredFileContent(
+-      content: fileContent.content,
+-      contentHash: fileContent.contentHash,
+-      exists: fileContent.exists,
+-    );
++    return StoredFileContent(_fileContentCache.get(path));
+   }
+ 
+   /// The file with the given [path] might have changed, so ensure that it is
 diff --git a/lib/src/dart/analysis/library_context.dart b/lib/src/dart/analysis/library_context.dart
 index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0614d1aca 100644
 --- a/lib/src/dart/analysis/library_context.dart

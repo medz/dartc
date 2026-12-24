@@ -1,23 +1,32 @@
 import 'dart:io';
 
+import 'linked.dart';
+
 /// The `dart:` libraries that programs can use.
 final class StandardLibraries(
+  final Map<String, String> Function() _read, {
+
+  /// Their outlines, if the analyzer linked them before.
+  final LinkedLibraries? linked,
+}) {
   /// Dart files by their paths below `lib/`, and the language's `version`.
-  final Map<String, String> files,
-) {
+  late final files = _read();
+
   /// Reads the libraries in the repository [checkout].
   static StandardLibraries read(Uri checkout) {
     final lib = Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'));
-    return StandardLibraries({
-      _version: File.fromUri(checkout.resolve('std/$_version'))
-          .readAsStringSync(),
-      for (final path in [
-        for (final file in lib.listSync(recursive: true))
-          if (file.path.endsWith('.dart'))
-            file.uri.path.substring(lib.uri.path.length),
-      ]..sort())
-        path: File.fromUri(lib.uri.resolve(path)).readAsStringSync(),
-    });
+    return StandardLibraries(
+      () => {
+        _version: File.fromUri(checkout.resolve('std/$_version'))
+            .readAsStringSync(),
+        for (final path in [
+          for (final file in lib.listSync(recursive: true))
+            if (file.path.endsWith('.dart'))
+              file.uri.path.substring(lib.uri.path.length),
+        ]..sort())
+          path: File.fromUri(lib.uri.resolve(path)).readAsStringSync(),
+      },
+    );
   }
 
   /// What a program can import.
@@ -57,20 +66,44 @@ final class StandardLibraries(
     ...declared,
   };
 
+  /// The text of the file at the absolute [path].
+  String textOf(String path) => files[nameOf(path)]!;
+
+  String get version => linked?.version ?? files[_version]!;
+
+  Iterable<String> get _paths => switch (linked) {
+    final linked? => linked.files.keys,
+    null => files.keys,
+  };
+
+  /// What [files] calls the file at the absolute [path], if it is below
+  /// [sources].
+  static String? nameOf(String path) =>
+      path.startsWith(sources) && path.length > sources.length
+      ? path.substring(sources.length + 1).replaceAll(r'\', '/')
+      : null;
+
+  /// The libraries by what follows `dart:` in their names.
+  Iterable<String> get names => _mains.keys;
+
+  Map<String, String> get _mains => {
+    for (final path in _paths)
+      if (path.split('/') case [final name, final file]
+          when file == '$name.dart')
+        public.contains(name) ? name : 'dartc.$name': path,
+  };
+
   /// Gives each file with its path below [place] to [add], and what the
   /// analyzer reads about the libraries. `dart:dartc.` begins the names of
   /// those that are no part of the language.
   void install(void Function(String path, String text) add) {
-    final mains = <String, String>{};
-    files.forEach((path, text) {
-      if (path == _version) return;
-      add(pathOf('lib/$path'), text);
-      if (path.split('/') case [final name, final file]
-          when file == '$name.dart') {
-        mains[public.contains(name) ? name : 'dartc.$name'] = path;
+    // The analyzer asks for the text of a linked file only to resolve it.
+    for (final path in _paths) {
+      if (path != _version) {
+        add(pathOf('lib/$path'), linked == null ? files[path]! : '');
       }
-    });
-    describe(mains, files[_version]!, (path, text) => add(pathOf(path), text));
+    }
+    describe(_mains, version, (path, text) => add(pathOf(path), text));
   }
 
   /// Gives what the analyzer reads about libraries of the language [version],
