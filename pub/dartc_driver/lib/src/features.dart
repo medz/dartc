@@ -261,7 +261,7 @@ final class _Split(
       files,
       const JsonEncoder.withIndent('  ').convert({
         'target': _target.label.replaceAll('_', '-'),
-        'build': _hex(image.buildId),
+        'build': hexOf(image.buildId),
         'features': {
           for (final (f, feature) in _features.names.indexed)
             feature: [
@@ -271,7 +271,7 @@ final class _Split(
         },
         'modules': {
           for (final MapEntry(key: name, value: bytes) in files.entries)
-            name: {'bytes': bytes.length, 'sha256': '${sha256.convert(bytes)}'},
+            name: {'bytes': bytes.length, 'sha256': hexOf(sha256(bytes))},
         },
       }),
     );
@@ -315,6 +315,3 @@ final class _Split(
 
 /// What the file of a module starts with. The loader in the libraries reads it.
 const _headerBytes = 64;
-
-String _hex(List<int> bytes) =>
-    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();

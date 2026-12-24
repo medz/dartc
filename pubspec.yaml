@@ -12,11 +12,12 @@ workspace:
 dev_dependencies:
   analyzer: 14.7.0
   code_assets: ^2.2.0
-  crypto: ^3.0.8
   dartc:
     path: pub/dartc
   dartc_command:
     path: pub/dartc_command
+  dartc_digest:
+    path: pub/dartc_digest
   dartc_driver:
     path: pub/dartc_driver
   dartc_sources:
