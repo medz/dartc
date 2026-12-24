@@ -1,5 +1,7 @@
 {
-  "bytes": {},
+  "bytes": {
+    "dartc": 16335456
+  },
   "instructions": {
     "run hello": 103,
     "run medium": 106913,
@@ -9,7 +11,7 @@
     "run sieve": 621057427,
     "run sum": 1122,
     "run trees": 270969383,
-    "build hello": 1750000000,
+    "build hello": 1770000000,
     "build medium": 7470000000
   }
 }
