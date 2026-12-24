@@ -57,7 +57,8 @@ enum _TypeSort {
   recordShape,
 
   /// A type parameter, whose number is the hash code of the form. Those of
-  /// functions have negative ones.
+  /// functions have negative ones, from the innermost function outwards. So a
+  /// function type is the same inside another one.
   parameter,
 }
 
@@ -88,24 +89,6 @@ final class _RuntimeType implements Type {
       other is _RuntimeType && _isSameType(this, other);
 
   String toString() => typeText(this);
-}
-
-/// A type whose text tells more than the type itself: how a function names its
-/// type parameters or orders its named ones. The compiler knows all of these.
-final class _ToldType extends _RuntimeType {
-  final String _text;
-
-  const _ToldType(
-    super._form,
-    super._arguments,
-    super._isNullable,
-    super.hashCode,
-    super._first,
-    super._classes,
-    this._text,
-  );
-
-  String toString() => _text;
 }
 
 bool _hasForm(_RuntimeType type, _TypeForm form) => identical(type._form, form);
@@ -278,49 +261,48 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
   return found == other._names.length;
 }
 
-String _describe(_RuntimeType type) {
-  final form = type._form, arguments = type._arguments;
-  final text = switch (form._sort) {
-    .functionShape => _describeFunction(form, arguments),
-    .recordShape => _describeRecord(form, arguments),
-    .parameter => 'T${~form._hash}',
-    _ =>
-      arguments.isEmpty
-          ? form._name
-          : '${form._name}<${_describeParts(arguments, 0, arguments.length)}>',
-  };
-  if (!type._isNullable) return text;
-  return form._sort == .functionShape ? '($text)?' : '$text?';
+/// The text of [type], which only its shape decides, so equal types have the
+/// same one. A function names its type parameters by number, after as many of
+/// the functions around it as [outer] says.
+String _describe(_RuntimeType type, int outer) {
+  final form = type._form, types = type._arguments, sort = form._sort;
+  if (sort == .parameter) return _orNull('T${outer + form._hash}', type);
+  final isFunction = sort == .functionShape;
+  final isClass = !isFunction && sort != .recordShape;
+  if (isClass && types.isEmpty) return _orNull(form._name, type);
+  final all = outer + form._parameters, end = types.length - form._parameters;
+  final first = isFunction ? 1 : 0, named = first + form._positional;
+  var text = isClass ? '${form._name}<' : '', close = isClass ? '>' : ')';
+  for (var i = end; i < types.length; i++) {
+    text += '${i == end ? '<' : ', '}T${outer + i - end}';
+    final bound = types[i];
+    // This is the bound of a parameter that declares none.
+    if (bound._form._sort != .object || !bound._isNullable) {
+      text += ' extends ${_describe(bound, all)}';
+    }
+    if (i == types.length - 1) text += '>';
+  }
+  if (!isClass) text += '(';
+  for (var i = first; i < end; i++) {
+    if (i > first) text += ', ';
+    final isNamed = !isClass && i >= named;
+    if (isNamed && i == named) {
+      text += '{';
+      close = '})';
+    } else if (isFunction && !isNamed && i == first + form._needed) {
+      text += '[';
+      close = '])';
+    }
+    if (isNamed && form._required[i - named]) text += 'required ';
+    text += _describe(types[i], all);
+    if (isNamed) text += ' ${form._names[i - named]}';
+  }
+  if (sort == .recordShape && end == 1 && named == 1) text += ',';
+  text += close;
+  if (!isFunction) return _orNull(text, type);
+  text += ' => ${_describe(types[0], all)}';
+  return type._isNullable ? '($text)?' : text;
 }
 
-String _describeRecord(_TypeForm form, _Types arguments) {
-  final count = form._positional;
-  final parts = [
-    if (count > 0) _describeParts(arguments, 0, count),
-    if (form._names.isNotEmpty) '{${_describeNamed(form, arguments, count)}}',
-  ].join(', ');
-  return arguments.length == 1 && count == 1 ? '($parts,)' : '($parts)';
-}
-
-String _describeFunction(_TypeForm form, _Types arguments) {
-  final last = 1 + form._positional, needed = 1 + form._needed;
-  final parts = [
-    if (needed > 1) _describeParts(arguments, 1, needed),
-    if (last > needed) '[${_describeParts(arguments, needed, last)}]',
-    if (form._names.isNotEmpty) '{${_describeNamed(form, arguments, last)}}',
-  ].join(', ');
-  final bounds = [
-    for (var i = arguments.length - form._parameters; i < arguments.length; i++)
-      'T${i - arguments.length + form._parameters} extends ${arguments[i]}',
-  ].join(', ');
-  return '${bounds.isEmpty ? '' : '<$bounds>'}($parts) => ${arguments[0]}';
-}
-
-String _describeParts(_Types types, int from, int to) =>
-    [for (var i = from; i < to; i++) '${types[i]}'].join(', ');
-
-String _describeNamed(_TypeForm form, _Types types, int from) => [
-  for (var i = 0; i < form._names.length; i++)
-    '${form._required[i] ? 'required ' : ''}${types[from + i]} '
-        '${form._names[i]}',
-].join(', ');
+String _orNull(String text, _RuntimeType type) =>
+    type._isNullable ? '$text?' : text;

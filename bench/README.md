@@ -31,6 +31,13 @@ once `again` with what the first build left there. It needs valgrind, gdb, GNU
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
+The size of the compiler is held without the empty places between its tables,
+which [the map](../tool/map.dart) counts. Where the tables fit moves with the
+numbers that the classes get, so the file can grow or shrink by some twenty
+thousand bytes for a change that adds nothing. The gate shows the size of the
+file and the empty places too, and fails if those grow by more than 64 KiB.
+A release from before the map is not compared with the size of the compiler.
+
 CI measures a pull request and the commit it joins. It fails if any file is
 larger, if a program executes more instructions, or if a build executes or
 allocates more than 0.5% more. The count of a build leaves out the functions of

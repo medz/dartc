@@ -1,28 +1,30 @@
 int
-[List<int>, int?, (int,), (int, {int a, int z}), (int, {required int p, int? q}) => int, (int, [int, int?]) => int, <S extends int>(S, int) => S, FutureOr<int>]
+[List<int>, int?, (int,), (int, {int a, int z}), (int, {required int p, int? q}) => int, (int, [int, int?]) => int, <T0 extends int>(T0, int) => T0, FutureOr<int>]
 int?
-[List<int?>, int?, (int?,), (int?, {int? a, int z}), (int?, {required int p, int? q}) => int?, (int?, [int, int?]) => int?, <S extends int?>(S, int?) => S, FutureOr<int?>]
+[List<int?>, int?, (int?,), (int?, {int? a, int z}), (int?, {required int p, int? q}) => int?, (int?, [int, int?]) => int?, <T0 extends int?>(T0, int?) => T0, FutureOr<int?>]
 void
-[List<void>, void, (void,), (void, {void a, int z}), (void, {required int p, void q}) => void, (void, [int, void]) => void, <T0 extends void>(T, void) => T, void]
+[List<void>, void, (void,), (void, {void a, int z}), (void, {required int p, void q}) => void, (void, [int, void]) => void, <T0 extends void>(T0, void) => T0, void]
 Null
-[List<Null>, Null, (Null,), (Null, {Null a, int z}), (Null, {required int p, Null q}) => Null, (Null, [int, Null]) => Null, <S extends Null>(S, Null) => S, Future<Null>?]
+[List<Null>, Null, (Null,), (Null, {Null a, int z}), (Null, {required int p, Null q}) => Null, (Null, [int, Null]) => Null, <T0 extends Null>(T0, Null) => T0, Future<Null>?]
 Never
-[List<Never>, Null, (Never,), (Never, {Never a, int z}), (Never, {required int p, Null q}) => Never, (Never, [int, Null]) => Never, <S extends Never>(Never, Never) => Never, Future<Never>]
+[List<Never>, Null, (Never,), (Never, {Never a, int z}), (Never, {required int p, Null q}) => Never, (Never, [int, Null]) => Never, <T0 extends Never>(Never, Never) => Never, Future<Never>]
 Object
-[List<Object>, Object?, (Object,), (Object, {Object a, int z}), (Object, {required int p, Object? q}) => Object, (Object, [int, Object?]) => Object, <T0 extends Object>(T, Object) => T, Object]
+[List<Object>, Object?, (Object,), (Object, {Object a, int z}), (Object, {required int p, Object? q}) => Object, (Object, [int, Object?]) => Object, <T0 extends Object>(T0, Object) => T0, Object]
 A<String?>
-[List<A<String?>>, A<String?>?, (A<String?>,), (A<String?>, {A<String?> a, int z}), (A<String?>, {required int p, A<String?>? q}) => A<String?>, (A<String?>, [int, A<String?>?]) => A<String?>, <T0 extends A<String?>>(T, A<String?>) => T, FutureOr<A<String?>>]
-<T extends num>(T, {String? b, required int z}) => T
-[List<<T extends num>(T, {String? b, required int z}) => T>, (<T0 extends num>(T, {String? b, required int z}) => T)?, (<T extends num>(T, {String? b, required int z}) => T,), (<T extends num>(T, {String? b, required int z}) => T, {<T extends num>(T, {String? b, required int z}) => T a, int z}), (<T extends num>(T, {String? b, required int z}) => T, {required int p, (<T0 extends num>(T, {String? b, required int z}) => T)? q}) => <T extends num>(T, {String? b, required int z}) => T, (<T extends num>(T, {String? b, required int z}) => T, [int, (<T0 extends num>(T, {String? b, required int z}) => T)?]) => <T extends num>(T, {String? b, required int z}) => T, <T0 extends <T extends num>(T, {String? b, required int z}) => T>(T, <T extends num>(T, {String? b, required int z}) => T) => T, FutureOr<<T extends num>(T, {String? b, required int z}) => T>]
+[List<A<String?>>, A<String?>?, (A<String?>,), (A<String?>, {A<String?> a, int z}), (A<String?>, {required int p, A<String?>? q}) => A<String?>, (A<String?>, [int, A<String?>?]) => A<String?>, <T0 extends A<String?>>(T0, A<String?>) => T0, FutureOr<A<String?>>]
+<T0 extends num>(T0, {String? b, required int z}) => T0
+[List<<T0 extends num>(T0, {String? b, required int z}) => T0>, (<T0 extends num>(T0, {String? b, required int z}) => T0)?, (<T0 extends num>(T0, {String? b, required int z}) => T0,), (<T0 extends num>(T0, {String? b, required int z}) => T0, {<T0 extends num>(T0, {String? b, required int z}) => T0 a, int z}), (<T0 extends num>(T0, {String? b, required int z}) => T0, {required int p, (<T0 extends num>(T0, {String? b, required int z}) => T0)? q}) => <T0 extends num>(T0, {String? b, required int z}) => T0, (<T0 extends num>(T0, {String? b, required int z}) => T0, [int, (<T0 extends num>(T0, {String? b, required int z}) => T0)?]) => <T0 extends num>(T0, {String? b, required int z}) => T0, <T0 extends <T1 extends num>(T1, {String? b, required int z}) => T1>(T0, <T1 extends num>(T1, {String? b, required int z}) => T1) => T0, FutureOr<<T0 extends num>(T0, {String? b, required int z}) => T0>]
 (int, {A<int> b})
-[List<(int, {A<int> b})>, (int, {A<int> b})?, ((int, {A<int> b}),), ((int, {A<int> b}), {(int, {A<int> b}) a, int z}), ((int, {A<int> b}), {required int p, (int, {A<int> b})? q}) => (int, {A<int> b}), ((int, {A<int> b}), [int, (int, {A<int> b})?]) => (int, {A<int> b}), <T0 extends (int, {A<int> b})>(T, (int, {A<int> b})) => T, FutureOr<(int, {A<int> b})>]
-({int? b, int? a}) => void
-[List<({int? b, int? a}) => void>, (({int? a, int? b}) => void)?, (({int? b, int? a}) => void,), (({int? b, int? a}) => void, {({int? b, int? a}) => void a, int z}), (({int? b, int? a}) => void, {required int p, (({int? a, int? b}) => void)? q}) => ({int? b, int? a}) => void, (({int? b, int? a}) => void, [int, (({int? a, int? b}) => void)?]) => ({int? b, int? a}) => void, <T0 extends ({int? b, int? a}) => void>(T, ({int? b, int? a}) => void) => T, FutureOr<({int? b, int? a}) => void>]
-[({int? b, int? a}) => void, ({required int b, String? a}) => void, (int, [String?, double]) => void, <T extends Object>(T, {T? z, List<T>? b}) => T, (num, {num? z, List<num>? b}) => num, ({(<U extends num>(U, num) => void)? z, int? a}) => void, ({required int z, Object? a}) => List<int>, <X extends String>(X, [Object?]) => X, (int, [Object?]) => int]
-List<({int? b, int? a}) => void>
-List<({(<U extends num>(U, num) => void)? z, int? a}) => void>
-List<<Q>(Q) => void>
-List<<A>(<B>(A, B) => void) => void>
+[List<(int, {A<int> b})>, (int, {A<int> b})?, ((int, {A<int> b}),), ((int, {A<int> b}), {(int, {A<int> b}) a, int z}), ((int, {A<int> b}), {required int p, (int, {A<int> b})? q}) => (int, {A<int> b}), ((int, {A<int> b}), [int, (int, {A<int> b})?]) => (int, {A<int> b}), <T0 extends (int, {A<int> b})>(T0, (int, {A<int> b})) => T0, FutureOr<(int, {A<int> b})>]
+({int? a, int? b}) => void
+[List<({int? a, int? b}) => void>, (({int? a, int? b}) => void)?, (({int? a, int? b}) => void,), (({int? a, int? b}) => void, {({int? a, int? b}) => void a, int z}), (({int? a, int? b}) => void, {required int p, (({int? a, int? b}) => void)? q}) => ({int? a, int? b}) => void, (({int? a, int? b}) => void, [int, (({int? a, int? b}) => void)?]) => ({int? a, int? b}) => void, <T0 extends ({int? a, int? b}) => void>(T0, ({int? a, int? b}) => void) => T0, FutureOr<({int? a, int? b}) => void>]
+[({int? a, int? b}) => void, ({String? a, required int b}) => void, (int, [String?, double]) => void, <T0 extends Object>(T0, {List<T0>? b, T0? z}) => T0, (num, {List<num>? b, num? z}) => num, ({int? a, (<T0 extends num>(T0, num) => void)? z}) => void, ({Object? a, required int z}) => List<int>, <T0 extends String>(T0, [Object?]) => T0, (int, [Object?]) => int]
+<T0>(T0, <T1 extends T0>(List<List<int>>, T1) => void) => void
+(true, true)
+List<({int? a, int? b}) => void>
+List<({int? a, (<T0 extends num>(T0, num) => void)? z}) => void>
+List<<T0>(T0) => void>
+List<<T0>(<T1>(T0, T1) => void) => void>
 A<int>
 A<List<A<int>>>
 E
