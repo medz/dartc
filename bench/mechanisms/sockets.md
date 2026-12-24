@@ -20,7 +20,7 @@ reads.
 
 ## Native measurements
 
-At [89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2) on an Apple M3 Max,
+At [e842faf31](https://github.com/medz/dartc/commit/e842faf31) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 5 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -28,42 +28,46 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `connect 500` | 76.9 M | 76.5 M | 1.01 | 10.0 ms | 7.29 ms | 1.38 |
-| `message 50000` | 2094 M | 2161 M | 0.97 | 187 ms | 157 ms | 1.19 |
-| `stream 4000` | 123 M | 118 M | 1.04 | 34.7 ms | 24.9 ms | 1.40 |
+| `connect 500` | 75.2 M | 75.5 M | 1.00 | 7.92 ms | 7.45 ms | 1.06 |
+| `message 50000` | 1753 M | 1899 M | 0.92 | 185 ms | 157 ms | 1.18 |
+| `stream 4000` | 108 M | 108 M | 1.00 | 32.0 ms | 25.2 ms | 1.27 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.4 / 1.5 MB.
+useful times, so none are here. The peak of memory on macOS is 2.4 / 1.3 MB.
+Other programs ran too: the ratios of macOS move by a tenth between such runs,
+up to 1.07 for `message` and 1.14 for `stream`, and those of Linux by some
+hundredths.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 186,824 / 4,708 | 179,360 / 6,716 | 184,736 / 7,666 |
-| File | 361,641 / 100,976 | 384,160 / 137,592 | 384,896 / 86,960 |
+| Code | 124,976 / 4,708 | 122,768 / 6,716 | 126,768 / 7,666 |
+| File | 213,897 / 100,976 | 241,736 / 137,592 | 243,576 / 86,960 |
 
 macOS needs free ports, so its rows are the medians of five runs. Both make the same
 three calls for each way of a message: wait, read and write. For a connection
-dartc makes eight changes to what it waits for and the C two, as each program
-part listens only while it awaits something. macOS takes them with the wait, and
-Linux needs a call for each. In `stream` the C fills the socket
+on Linux both look at what is there before they wait, so that neither has to wait
+and dartc does not even have the queue. In `stream` the C fills the socket
 before it waits, and reads into the same memory each time. Each part that dartc
-gives is a list of its own.
+gives is a list of its own, and the collector gives the memory of old ones back
+only after some megabytes. That is what `stream` has more on Linux: a C that reads
+into 16 buffers in turn takes 25.9 ms there, and into 64, which are 4 MiB, 32.0 ms.
 
 ### Assembly
 
 The processor time by who uses it, at
-[89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2), the median of seven
+[e842faf31](https://github.com/medz/dartc/commit/e842faf31), the median of seven
 runs:
 
 | Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
 | --- | ---: | ---: | ---: | ---: |
-| `connect 500` | 5.0 / 18.3 | 2.2 / 19.6 | 2.9 / 7.7 | 0.0 / 7.2 |
-| `message 50000` | 92.4 / 513 | 40.2 / 546 | 39.8 / 147 | 19.1 / 139 |
-| `stream 4000` | 5.5 / 29.7 | 1.5 / 33.1 | 3.0 / 30.3 | 1.0 / 24.0 |
+| `connect 500` | 4.7 / 17.3 | 2.3 / 19.6 | 3.0 / 5.0 | 0.0 / 7.4 |
+| `message 50000` | 84.1 / 518 | 38.8 / 522 | 41.0 / 144 | 16.0 / 142 |
+| `stream 4000` | 4.8 / 25.6 | 1.4 / 26.0 | 4.1 / 27.4 | 1.0 / 24.0 |
 
 The kernel has 90% or more of the time of the C, and what is left are the
 wrappers of its calls. An assembly control would make the same calls, so there
-is none. dartc adds 0.4 µs of user time to a message and its answer, for the streams
+is none. dartc adds 0.5 µs of user time to a message and its answer, for the streams
 and the event loop.
 
 ## Program and expected output

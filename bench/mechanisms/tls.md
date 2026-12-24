@@ -19,37 +19,37 @@ Apple's limit of 825 days came to hold.
 
 ## Native measurements
 
-At [c555e1870](https://github.com/medz/dartc/commit/c555e1870) on an Apple M3 Max, with
+At [e842faf31](https://github.com/medz/dartc/commit/e842faf31) on an Apple M3 Max, with
 Linux in a virtual machine there. macOS counts the cycles of the processor, the
 median of 7 runs, and its C is that of Apple clang. Linux has the processor time,
 the median of 9 runs, OpenSSL 3.0.22 and the C of GCC 12 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 200` | 1397 M | 1240 M | 1.13 |
-| `message 20000` | 2795 M | 2458 M | 1.14 |
-| `stream 4000` | 786 M | 724 M | 1.09 |
+| `connect 200` | 1381 M | 1201 M | 1.15 |
+| `message 20000` | 2722 M | 2448 M | 1.11 |
+| `stream 4000` | 833 M | 788 M | 1.06 |
 
 | Input | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 400` | 206 ms | 191 ms | 1.08 |
-| `message 20000` | 127 ms | 118 ms | 1.07 |
-| `stream 4000` | 152 ms | 128 ms | 1.19 |
+| `connect 400` | 210 ms | 194 ms | 1.08 |
+| `message 20000` | 134 ms | 122 ms | 1.09 |
+| `stream 4000` | 154 ms | 133 ms | 1.15 |
 
 The bytes are those of dartc and C. dartc brings its runtime and libraries. There
 are no headers of OpenSSL for x64 here, so that C is missing. The peak of memory
-on macOS is 5.1 / 4.2 MB for `message` and 6.3 / 4.2 MB for `stream`.
+on macOS is 5.1 / 4.1 MB for `message` and 6.3 / 4.2 MB for `stream`.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 259,700 / 3,300 | 229,368 / 2,556 | 237,109 / |
-| File | 476,601 / 41,552 | 440,176 / 139,616 | 455,256 / |
+| Code | 221,184 / 3,300 | 189,096 / 2,556 | 195,269 / |
+| File | 361,689 / 41,552 | 327,504 / 139,616 | 340,552 / |
 
 ### What is left
 
 On Linux dartc gives OpenSSL its bytes in memory and reads the socket itself, so
 that every raw socket can be below TLS. Each record is copied once more in both
-directions than in the C, which is about half of the 19 ms of user time that a
+directions than in the C, which is about half of the 24 ms of user time that a
 stream has more. The lists that the program gets are the rest.
 
 On macOS the framers of Network.framework run on a thread of the system. Each
