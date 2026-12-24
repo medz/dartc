@@ -61,7 +61,8 @@ final _providers = {
         'DecryptMessage DeleteSecurityContext EncryptMessage '
         'FreeContextBuffer FreeCredentialsHandle InitializeSecurityContextW '
         'QueryContextAttributesW',
-    'ntdll.dll': 'RtlGetVersion',
+    // Its functions for text are those of C, in every process already.
+    'ntdll.dll': 'RtlGetVersion strcmp strlen',
     'bcrypt.dll':
         'BCryptCloseAlgorithmProvider BCryptDecrypt BCryptDeriveKeyPBKDF2 '
         'BCryptDestroyKey BCryptGenRandom BCryptGenerateSymmetricKey '
@@ -73,9 +74,6 @@ final _providers = {
         'WSASocketW WSAStartup accept bind closesocket connect getpeername '
         'getsockname getsockopt ioctlsocket listen recvfrom sendto '
         'setsockopt shutdown',
-    'api-ms-win-crt-string-l1-1-0.dll': 'strcmp strlen',
-    'api-ms-win-crt-runtime-l1-1-0.dll':
-        '__p___argc __p___wargv _configure_wide_argv',
   }.entries)
     for (final function in functions.split(' ')) function: library,
 };
