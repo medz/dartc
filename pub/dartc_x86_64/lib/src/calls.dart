@@ -174,7 +174,7 @@ extension on X64Assembler {
   void _restore(int bits, int at, int saved) {
     final done = CodeLabel(), vectors = 2 * abi._preservedDoubles.length;
     final first = Memory(at);
-    for (final (:index, :mayEnd) in restoreOrder(saved)) {
+    for (final (index, mayEnd) in restoreOrder(saved)) {
       // The words of a vector are saved together.
       if (index < vectors && index.isOdd) continue;
       final skip = CodeLabel(), isVector = index < vectors;

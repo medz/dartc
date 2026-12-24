@@ -19,8 +19,8 @@ extension ColdCalls on RegisterAllocation {
 
   /// Loads what [call] lost, once its results are in place.
   List<Move> unshelve(ValueId call) => [
-    for (final (_, (:from, bits: _, :to, :wide)) in _shelvings(call))
-      (from: to, bits: null, to: from!, wide: wide),
+    for (final (_, Move(:from, :to, :wide)) in _shelvings(call))
+      Move(to, from!, wide: wide),
   ];
 
   List<(ValueId, Move)> _shelvings(ValueId call) => [
@@ -28,15 +28,7 @@ extension ColdCalls on RegisterAllocation {
       for (final value in live)
         if (_shelfOf(value) case final shelf?
             when !registers.keeps(locations[value]!.register, signature))
-          (
-            value,
-            (
-              from: locations[value],
-              bits: null,
-              to: shelf,
-              wide: wide.contains(value),
-            ),
-          ),
+          (value, Move(locations[value]!, shelf, wide: wide.contains(value))),
   ];
 
   /// The parameter in the first slot of a frame that saves no register. To

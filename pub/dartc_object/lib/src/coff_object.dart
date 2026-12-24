@@ -10,7 +10,7 @@ final class _CoffSection(
   int? memoryBytes,
 }) {
   final int length = memoryBytes ?? bytes.length;
-  final relocations = <({int at, int symbol, int type})>[];
+  final relocations = <_CoffRelocation>[];
   late final List<int> symbols;
 }
 
@@ -144,11 +144,7 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
   ) {
     final (within, at) = target;
     final mark = (at ~/ _reach).clamp(0, within.symbols.length - 1);
-    section.relocations.add((
-      at: site,
-      symbol: within.symbols[mark],
-      type: type,
-    ));
+    section.relocations.add(_CoffRelocation(site, within.symbols[mark], type));
     return at - mark * _reach;
   }
 
@@ -157,7 +153,7 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
       return _refer(section, site, type, place);
     }
     final symbol = _imports[name] ?? (throw ImageError('No symbol $name.'));
-    section.relocations.add((at: site, symbol: symbol, type: type));
+    section.relocations.add(_CoffRelocation(site, symbol, type));
     return 0;
   }
 
@@ -238,7 +234,8 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
       ByteData.sublistView(_initializers.bytes).setUint64(0, value, .little);
     }
     final words = ByteData.sublistView(_functions.bytes);
-    for (final (i, (:start, :end, :entry)) in _unwinding.functions.indexed) {
+    for (final (i, CodeEntry(:start, :end, :entry))
+        in _unwinding.functions.indexed) {
       for (final (j, target) in [
         (_text, start),
         if (end != null) (_text, end),
@@ -264,7 +261,7 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
       final relocationsAt = start + body.length;
       final count = section.relocations.length;
       final many = count >= _manyRelocations;
-      if (many) _writeRelocation(body, (at: count + 1, symbol: 0, type: 0));
+      if (many) _writeRelocation(body, _CoffRelocation(count + 1, 0, 0));
       for (final relocation in section.relocations) {
         _writeRelocation(body, relocation);
       }
@@ -294,11 +291,12 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
         .finish();
   }
 
-  static void _writeRelocation(
-    ByteWriter out,
-    ({int at, int symbol, int type}) relocation,
-  ) => out
-    ..u32(relocation.at)
-    ..u32(relocation.symbol)
-    ..u16(relocation.type);
+  static void _writeRelocation(ByteWriter out, _CoffRelocation relocation) =>
+      out
+        ..u32(relocation.at)
+        ..u32(relocation.symbol)
+        ..u16(relocation.type);
 }
+
+/// A place in a section that the linker adds the address of a symbol to.
+final class _CoffRelocation(final int at, final int symbol, final int type);

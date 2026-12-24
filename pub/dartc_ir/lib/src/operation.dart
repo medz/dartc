@@ -36,9 +36,13 @@ enum MemoryKind() {
   output,
 }
 
-/// Objects of one class: a number of `fields`, or a payload whose `stride`
+/// Objects of one class: a number of [fields], or a payload whose [stride]
 /// is 8 where the collector traces every word and 1 where it reads none.
-typedef HeapShape = ({int tag, int fields, int? stride});
+final class const HeapShape(
+  final int tag, {
+  final int fields = 0,
+  final int? stride,
+});
 
 /// What an operation gives and what else it can do. Each entry is an upper
 /// bound.
