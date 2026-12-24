@@ -51,6 +51,14 @@ void main() {
     expect(code, isNot(contains(0xf9)));
   });
 
+  test('a sign extension that nothing reads is not made', () {
+    final code = _code(1, (b, p) {
+      b.add(SignExtendI32(b.add(LoadWord(p.single, .word32))));
+      return p.single;
+    });
+    expect(code, isNot(contains(0x63))); // MOVSXD
+  });
+
   test('a shift keeps RCX only for what is read later', () {
     final dead = _code(2, (b, p) => b.add(ShiftLeftI64(p.first, p.last)));
     expect(

@@ -86,7 +86,7 @@ extension on _Emitter {
         final folded = _arithmeticAt(id, source, ops, j);
         if (folded != j) return folded;
       } else if (ops[j + 1] case (final word, SignExtendI32(:final value))
-          when value == id && width == .word32) {
+          when value == id && width == .word32 && alloc.uses(word) != 0) {
         final at = alloc.locations[word]!;
         final d = at.isRegister ? at.register : _tmp;
         a.loadSigned(d, source);
