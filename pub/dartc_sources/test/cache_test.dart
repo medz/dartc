@@ -41,7 +41,7 @@ void main() {
     final checkout = Directory('pub').existsSync()
         ? Directory.current.uri
         : Directory.current.uri.resolve('../../');
-    _packed = await packLibraries(StandardLibraries.read(checkout));
+    _packed = await packLibraries(checkout);
   });
   setUp(() {
     final made = Directory.systemTemp.createTempSync('dartc-cache-');

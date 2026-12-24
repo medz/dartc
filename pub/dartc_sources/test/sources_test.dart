@@ -6,11 +6,10 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 late Directory _work;
-final _standard = StandardLibraries.read(
-  Directory('pub').existsSync()
-      ? Directory.current.uri
-      : Directory.current.uri.resolve('../../'),
-);
+final _checkout = Directory('pub').existsSync()
+    ? Directory.current.uri
+    : Directory.current.uri.resolve('../../');
+final _standard = StandardLibraries.read(_checkout);
 
 String _write(String name, String text) {
   final file = File('${_work.path}/$name');
@@ -136,7 +135,7 @@ void main() => print((one(), nothing));
 
   test('packed libraries keep their code and its places', () async {
     final packed = unpackLibraries(
-      await packLibraries(_standard),
+      await packLibraries(_checkout),
       environment: const {},
     );
     expect(packed.files.keys, _standard.files.keys);

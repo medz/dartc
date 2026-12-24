@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
@@ -11,9 +10,11 @@ import 'cache.dart';
 import 'session.dart';
 import 'standard.dart';
 
-/// [libraries] as the text of one string constant, for a compiler that has
-/// them inside. Each character is a byte of the compressed files.
-Future<String> packLibraries(StandardLibraries libraries) async {
+/// The libraries of [checkout] as the text of one string constant, for the
+/// compiler that is built from it and has them inside. Each character is a byte
+/// of the compressed files.
+Future<String> packLibraries(Uri checkout) async {
+  final libraries = StandardLibraries.read(checkout);
   final files = {
     for (final MapEntry(key: path, value: text) in libraries.files.entries)
       path: path.endsWith('.dart') ? _withoutLineComments(text) : text,
@@ -21,41 +22,32 @@ Future<String> packLibraries(StandardLibraries libraries) async {
   final outlines = await linkOutlines(StandardLibraries(files));
   return latin1.decode(
     _codec.encode(
-      utf8.encode(jsonEncode([files, outlines, _checkerOf(files)])),
+      utf8.encode(jsonEncode([files, outlines, _checkerOf(files, checkout)])),
     ),
   );
 }
 
 /// The digest of all that decides which errors a compiler with the libraries
-/// [files] finds: those, and the sources of every package that this program
-/// could have. The analyzer uses some of them, and dartc, which compiles
-/// itself, may be what gets one wrong.
-String _checkerOf(Map<String, String> files) {
-  final config = File.fromUri(Isolate.packageConfigSync!);
-  final {'packages': packages as List<Object?>} =
-      jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
-  final names = [
-    for (final {'name': name as String}
-        in packages.cast<Map<String, Object?>>())
-      name,
-  ]..sort();
-  final digests = StringBuffer(jsonEncode(files));
-  for (final name in names) {
-    final lib = Directory.fromUri(
-      Isolate.resolvePackageUriSync(Uri.parse('package:$name/'))!,
-    );
+/// [files] finds: those, and the sources of every package that [checkout] has.
+/// The analyzer uses some of them, and dartc, which compiles itself, may be
+/// what gets one wrong.
+String _checkerOf(Map<String, String> files, Uri checkout) {
+  final config = checkout.resolve('.dart_tool/package_config.json');
+  final {'packages': packages as List<Object?>} = jsonDecode(
+    File.fromUri(config).readAsStringSync(),
+  ) as Map<String, Object?>;
+  final digests = <String>[];
+  for (final package in packages.cast<Map<String, Object?>>()) {
+    final {'name': name as String, 'rootUri': root as String} = package;
+    final lib = Directory.fromUri(config.resolve('$root/lib/'));
     if (!lib.existsSync()) continue;
-    final sources = {
-      for (final file in lib.listSync(recursive: true))
-        if (file is File && file.path.endsWith('.dart'))
-          file.uri.path.substring(lib.uri.path.length): file,
-    };
-    for (final path in sources.keys.toList()..sort()) {
-      final digest = hexOf(sha256(sources[path]!.readAsBytesSync()));
-      digests.writeln('$name/$path $digest');
+    for (final file in lib.listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith('.dart')) continue;
+      final path = file.uri.path.substring(lib.uri.path.length);
+      digests.add('$name/$path ${hexOf(sha256(file.readAsBytesSync()))}');
     }
   }
-  return hexOf(sha256(utf8.encode('$digests')));
+  return hexOf(sha256(utf8.encode(jsonEncode([files, digests..sort()]))));
 }
 
 /// The libraries that [packLibraries] made [text] of. What the analyzer links
