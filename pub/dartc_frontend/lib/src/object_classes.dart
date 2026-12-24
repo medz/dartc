@@ -29,10 +29,7 @@ final class _Objects(final LibraryMir sources) {
   int get firstTag => 6;
 
   Set<InterfaceElement> _elements() {
-    final own = {
-      for (final unit in sources.units) unit.declaredFragment!.element,
-    };
-    final standard = sources._declarations.standard;
+    final _Declarations(:own, :standard) = sources._declarations;
     return {
       ..._inherited([
         for (final library in own) ...[...library.classes, ...library.enums],

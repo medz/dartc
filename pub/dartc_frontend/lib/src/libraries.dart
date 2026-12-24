@@ -10,11 +10,13 @@ Iterable<FieldElement> _instanceFields(InterfaceElement element) =>
           !f.isExternal,
     );
 
-/// The `dart:` libraries that have bodies here, with what they import from
+/// What a program is compiled from: its own libraries, the entry first, the
+/// `dart:` libraries that have bodies here, with what they import from
 /// `package:dartc_libraries`, and how to read the files of one.
-typedef StandardSources = ({
-  Set<LibraryElement> libraries,
-  Future<List<CompilationUnit>> Function(LibraryElement) read,
+typedef LibrarySources = ({
+  List<LibraryElement> own,
+  Set<LibraryElement> standard,
+  List<CompilationUnit> Function(LibraryElement) read,
 });
 
 typedef _ConstructorSource = ({
@@ -22,35 +24,29 @@ typedef _ConstructorSource = ({
   List<ConstructorInitializer> initializers,
 });
 
-/// The declarations in the files read so far. Those of the program come
-/// first. A `dart:` library is read when a body of it is built.
-final class _Declarations(
-  Iterable<CompilationUnit> units,
-  final StandardSources _standard,
-) {
-  final functions = <ExecutableElement, FunctionDeclaration>{};
-  final methods = <ExecutableElement, MethodDeclaration>{};
-  final variables = <VariableElement, VariableDeclaration>{};
-  final constructors = <ConstructorElement, _ConstructorSource>{};
+/// The declarations in the files read so far. Those of a library of the
+/// program are read when one of them is asked for, and those of a `dart:`
+/// library when a body of it is built.
+final class _Declarations(final LibrarySources _sources) {
+  late final functions = _Declared<FunctionDeclaration>(this);
+  late final methods = _Declared<MethodDeclaration>(this);
+  late final variables = _Declared<VariableDeclaration>(this);
+  late final constructors = _Declared<_ConstructorSource>(this);
 
   /// The instance variables that each class declares.
-  final fields = <InterfaceElement, List<VariableDeclaration>>{};
+  late final fields = _Declared<List<VariableDeclaration>>(this);
   final _read = <LibraryElement>{};
 
-  this {
-    units.forEach(_add);
-  }
+  List<LibraryElement> get own => _sources.own;
 
-  Set<LibraryElement> get standard => _standard.libraries;
+  Set<LibraryElement> get standard => _sources.standard;
 
-  /// Whether the files of [library] are here or never will be.
+  /// Whether the declarations of [library] are here or are read on demand.
   bool complete(LibraryElement library) =>
       !standard.contains(library) || _read.contains(library);
 
-  Future<void> read(LibraryElement library) async {
-    if (complete(library)) return;
-    (await _standard.read(library)).forEach(_add);
-    _read.add(library);
+  void read(LibraryElement library) {
+    if (_read.add(library)) _sources.read(library).forEach(_add);
   }
 
   void _add(CompilationUnit unit) {
@@ -117,4 +113,17 @@ final class _Declarations(
     }
     return own;
   }
+}
+
+/// Declarations of one kind by their elements.
+final class _Declared<T>(final _Declarations _all) {
+  final _known = <Element, T>{};
+
+  T? operator [](Element element) {
+    final library = element.library;
+    if (library != null && _all.complete(library)) _all.read(library);
+    return _known[element];
+  }
+
+  void operator []=(Element element, T node) => _known[element] = node;
 }

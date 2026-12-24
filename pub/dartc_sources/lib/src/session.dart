@@ -2,7 +2,9 @@
 // caches themselves, so this file builds one from the parts.
 // ignore_for_file: implementation_imports
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/declared_variables.dart';
 import 'package:analyzer/dart/analysis/results.dart';
@@ -20,11 +22,13 @@ import 'package:analyzer/src/dart/analysis/analysis_options_map.dart';
 import 'package:analyzer/src/dart/analysis/byte_store.dart';
 import 'package:analyzer/src/dart/analysis/driver.dart';
 import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
-import 'package:analyzer/src/dart/analysis/file_state.dart' show FileState;
+import 'package:analyzer/src/dart/analysis/file_state.dart'
+    show FileState, LibraryFileKind;
+import 'package:analyzer/src/dart/analysis/library_analyzer.dart';
 import 'package:analyzer/src/dart/analysis/library_context.dart';
 import 'package:analyzer/src/dart/analysis/performance_logger.dart';
 import 'package:analyzer/src/dart/element/element.dart'
-    show LibraryFragmentImpl;
+    show LibraryElementImpl, LibraryFragmentImpl;
 import 'package:analyzer/src/dart/sdk/sdk.dart';
 import 'package:analyzer/src/diagnostic/diagnostic_code_values.dart'
     show diagnosticCodeValues;
@@ -35,6 +39,7 @@ import 'package:analyzer/src/generated/source.dart'
 import 'package:analyzer/src/source/package_map_resolver.dart';
 import 'package:analyzer/src/summary2/informative_data.dart'
     show InformativeDataApplier;
+import 'package:analyzer/src/util/performance/operation_performance.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
 import 'cache.dart';
@@ -44,7 +49,8 @@ import 'standard.dart';
 /// A program or C library free of static errors.
 final class Program._(
   /// The entry library first, then each library it reaches outside the SDK.
-  final List<ResolvedLibraryResult> libraries,
+  final List<LibraryElement> libraries,
+  final List<CompilationUnit> _entry,
   final Sources _sources,
 ) {
   /// Loads the file at [path] alone, as [Sources.load] does.
@@ -72,41 +78,38 @@ final class Program._(
   /// as long as the rest of a compilation leaves them no time.
   Future<void> close() => _sources._driver.dispose2();
 
-  LibraryElement get library => libraries.first.element;
+  LibraryElement get library => libraries.first;
 
   /// The files of the libraries, each parsed and resolved.
-  Iterable<CompilationUnit> get units =>
-      libraries.expand((library) => library.units.map((unit) => unit.unit));
+  Iterable<CompilationUnit> get units => libraries.expand(_read);
 
-  Iterable<String> get paths =>
-      libraries.expand((library) => library.units.map((unit) => unit.path));
+  Iterable<String> get paths => libraries.expand(_pathsOf);
 
   /// The files that each library which the entry imports reaches outside the
   /// SDK, by its own.
   Map<String, List<String>> get imported {
-    final own = {for (final result in libraries) result.element: result};
+    final own = libraries.toSet();
     return {
-      for (final root in _reachedBy(library).where(own.containsKey))
-        root.firstFragment.source.fullName: [
-          for (final reached in _closure([root], own.containsKey))
-            for (final unit in own[reached]!.units) unit.path,
+      for (final root in _reachedBy(library).where(own.contains))
+        _pathsOf(root).first: [
+          ..._closure([root], own.contains).expand(_pathsOf),
         ],
     };
   }
 
-  /// The libraries below [libraries] that `pub/` compiles too, and how to
-  /// resolve the files of one. Another `dart:` library has declarations only.
-  late final standard = (
-    libraries: _standard(),
-    read: (LibraryElement library) async => [
-      for (final unit in (await _sources._reach(library)).units) unit.unit,
-    ],
-  );
+  static Iterable<String> _pathsOf(LibraryElement library) =>
+      library.fragments.map((fragment) => fragment.source.fullName);
+
+  /// The libraries, those below them that `pub/` compiles too, and how to
+  /// parse and resolve the files of one, which takes most of the time that
+  /// loading does. Another `dart:` library has declarations only.
+  late final sources = (own: libraries, standard: _standard(), read: _read);
+
+  List<CompilationUnit> _read(LibraryElement library) =>
+      library == this.library ? _entry : _sources._read(library);
 
   Set<LibraryElement> _standard() => {
-    for (final library in _closure([
-      for (final result in libraries) result.element,
-    ], (_) => true))
+    for (final library in _closure(libraries, (_) => true))
       if (library.firstFragment.source.fullName.startsWith(
         StandardLibraries.sources,
       ))
@@ -141,14 +144,22 @@ Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
 /// or else the one that `pub` wrote for `root`.
 final class Sources(
   String root,
-  StandardLibraries standard, {
+  final StandardLibraries _standard, {
   String? packages,
   Map<String, String> declared = const {},
 }) {
-  final AnalysisDriver _driver = _start(root, standard, packages, declared);
-  final _imports = <LibraryElement, ResolvedLibraryResult>{};
+  final ({AnalysisDriver driver, Packages packages}) _session = _start(
+    root,
+    _standard,
+    packages,
+    declared,
+  );
+  final _units = <LibraryElement, List<CompilationUnit>>{};
+  final _problems = <LibraryElement, List<SourceProblem>>{};
 
-  static AnalysisDriver _start(
+  AnalysisDriver get _driver => _session.driver;
+
+  static ({AnalysisDriver driver, Packages packages}) _start(
     String root,
     StandardLibraries standard,
     String? packages,
@@ -194,7 +205,7 @@ final class Sources(
     );
     // The caller of [load] receives each exception.
     unawaited(driver.exceptions.drain<void>());
-    return driver;
+    return (driver: driver, packages: known);
   }
 
   static LibraryCycleLoader _loader(StandardLibraries standard) =>
@@ -226,49 +237,130 @@ final class Sources(
         SourceProblem(path, 1, 1, 'Not a library that can be compiled.'),
       ]);
     }
-    final libraries = await _reachedFrom(result);
+    final libraries = _reachedFrom(result.element);
     final problems = [
-      for (final library in libraries)
-        for (final unit in library.units)
-          for (final diagnostic in unit.diagnostics)
-            if (diagnostic.severity == Severity.error)
-              _problem(unit, diagnostic.offset, diagnostic.message),
+      ..._problemsIn(result),
+      ...await _check(libraries.skip(1), entry: path),
     ];
     if (problems.isNotEmpty) throw CompileFailure(problems);
-    return Program._(List.unmodifiable(libraries), this);
+    return Program._(List.unmodifiable(libraries), _unitsOf(result), this);
   }
 
-  Future<List<ResolvedLibraryResult>> _reachedFrom(
-    ResolvedLibraryResult entry,
-  ) async {
-    final found = [entry];
-    final seen = {entry.element};
+  /// [entry], then each library that it reaches outside the SDK, the nearest
+  /// first.
+  static List<LibraryElement> _reachedFrom(LibraryElement entry) {
+    final found = [entry], seen = {entry};
     for (var i = 0; i < found.length; i++) {
-      final library = found[i].element;
-      for (final next in _reachedBy(library)) {
-        if (!next.isInSdk && seen.add(next)) {
-          found.add(await _reach(next));
-        }
+      for (final next in _reachedBy(found[i])) {
+        if (!next.isInSdk && seen.add(next)) found.add(next);
       }
     }
     return found;
   }
 
-  Future<ResolvedLibraryResult> _reach(LibraryElement library) async =>
-      _imports[library] ??= await _resolve(library);
+  /// The static errors in [libraries], but not in a package that had none
+  /// before. The package of the program at [entry] is always checked.
+  Future<List<SourceProblem>> _check(
+    Iterable<LibraryElement> libraries, {
+    required String entry,
+  }) async {
+    final Cache? cache = _standard.checker == null ? null : _standard.cache;
+    final own = _packageOf(entry);
+    final packages = <Package?, List<LibraryElement>>{};
+    if (cache != null) {
+      for (final library in libraries) {
+        final package = _packageOf(_pathOf(library));
+        if (package != own) (packages[package] ??= []).add(library);
+      }
+    }
+    final records = packages.map((_, used) => MapEntry(used, _recordOf(used)));
+    final known = {
+      for (final MapEntry(key: used, value: record) in records.entries)
+        if (cache?.read(cacheName(record)) != null) ...used,
+    };
+    final problems = <SourceProblem>[], wrong = <LibraryElement>{};
+    for (final library in libraries) {
+      if (known.contains(library)) continue;
+      final found = await _problemsOf(library);
+      problems.addAll(found);
+      if (found.isNotEmpty) wrong.add(library);
+    }
+    records.forEach((used, record) {
+      if (!known.contains(used.first) && !used.any(wrong.contains)) {
+        cache?.write(cacheName(record), record);
+      }
+    });
+    return problems;
+  }
 
-  Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {
+  Package? _packageOf(String path) => _session.packages.packageForPath(path);
+
+  /// All that decides which errors the libraries [used] of a package have: the
+  /// compiler, what the program declares, and the text of each library and of
+  /// what it reaches. The cache holds it once there were none.
+  Uint8List _recordOf(List<LibraryElement> used) => utf8.encode(
+    [
+      _standard.checker,
+      ...[
+        for (final library in used)
+          '${library.uri} ${_kindOf(library).libraryCycle.apiSignature}',
+      ]..sort(),
+    ].join('\n'),
+  );
+
+  static String _pathOf(LibraryElement library) =>
+      library.firstFragment.source.fullName;
+
+  LibraryFileKind _kindOf(LibraryElement library) =>
+      _driver.fsState.getFileForPath(_pathOf(library)).kind as LibraryFileKind;
+
+  Future<List<SourceProblem>> _problemsOf(LibraryElement library) async {
+    if (_problems[library] case final known?) return known;
     final result = await _driver.currentSession.getResolvedLibraryByElement(
       library,
     );
     if (result is! ResolvedLibraryResult) {
       throw StateError('Unresolved library ${library.uri}.');
     }
+    _units[library] ??= _unitsOf(result);
+    return _problems[library] = _problemsIn(result);
+  }
+
+  static List<SourceProblem> _problemsIn(ResolvedLibraryResult library) => [
+    for (final unit in library.units)
+      for (final diagnostic in unit.diagnostics)
+        if (diagnostic.severity == Severity.error)
+          _problem(unit, diagnostic.offset, diagnostic.message),
+  ];
+
+  static List<CompilationUnit> _unitsOf(ResolvedLibraryResult library) => [
+    for (final unit in library.units) unit.unit,
+  ];
+
+  /// The files of [library], which has no errors to look for.
+  List<CompilationUnit> _read(LibraryElement library) =>
+      _units[library] ??= _resolve(library as LibraryElementImpl);
+
+  List<CompilationUnit> _resolve(LibraryElementImpl library) {
+    final kind = _kindOf(library);
+    final performance = OperationPerformanceImpl('resolve');
+    _driver.libraryContext.loadForResolution(
+      targetLibrary: kind,
+      performance: performance,
+    );
+    final units = LibraryAnalyzer(
+      kind.file.analysisOptions,
+      _driver.declaredVariables,
+      library,
+      library.session.inheritanceManager,
+      kind,
+      performance: performance,
+    ).resolve();
     // One from the cache has no lines until its text is parsed.
-    for (final ResolvedUnitResult(:unit) in result.units) {
-      (unit.declaredFragment! as LibraryFragmentImpl).lineInfo = unit.lineInfo;
+    for (final unit in units) {
+      unit.declaredFragment!.lineInfo = unit.lineInfo;
     }
-    return result;
+    return units;
   }
 
   static SourceProblem _problem(
@@ -306,7 +398,7 @@ Future<void> linkStandard(
   StandardLibraries standard,
   LibraryCycleLoader loader,
 ) async {
-  final driver = Sources._start(
+  final (:driver, packages: _) = Sources._start(
     StandardLibraries.sources,
     standard,
     null,

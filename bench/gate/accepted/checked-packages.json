@@ -1,0 +1,6 @@
+{
+  "why": "The compiler holds the code that records which packages have no errors and that resolves a library on demand. Building dart_style takes 16% less time at first, and its next builds peak at 27% less memory.",
+  "bytes": {
+    "dartc": 8400
+  }
+}

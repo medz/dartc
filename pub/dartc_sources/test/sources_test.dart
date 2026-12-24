@@ -6,11 +6,10 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 late Directory _work;
-final _standard = StandardLibraries.read(
-  Directory('pub').existsSync()
-      ? Directory.current.uri
-      : Directory.current.uri.resolve('../../'),
-);
+final _checkout = Directory('pub').existsSync()
+    ? Directory.current.uri
+    : Directory.current.uri.resolve('../../');
+final _standard = StandardLibraries.read(_checkout);
 
 String _write(String name, String text) {
   final file = File('${_work.path}/$name');
@@ -129,14 +128,14 @@ void main() => print((one(), nothing));
       "import 'dart:isolate';\nvoid main() {}\n",
     );
     final program = await Program.load(path, _standard);
-    final (:libraries, :read) = program.standard;
-    final core = libraries.singleWhere((library) => library.isDartCore);
-    expect(await read(core), isNotEmpty);
+    final (own: _, :standard, :read) = program.sources;
+    final core = standard.singleWhere((library) => library.isDartCore);
+    expect(read(core), isNotEmpty);
   });
 
   test('packed libraries keep their code and its places', () async {
     final packed = unpackLibraries(
-      await packLibraries(_standard),
+      await packLibraries(_checkout),
       environment: const {},
     );
     expect(packed.files.keys, _standard.files.keys);
@@ -145,7 +144,7 @@ void main() => print((one(), nothing));
       final program = await Program.load(path, libraries);
       final core = program.library.firstFragment.importedLibraries.single;
       return [
-        for (final unit in await program.standard.read(core))
+        for (final unit in program.sources.read(core))
           for (final declaration in unit.declarations)
             '${unit.lineInfo.getLocation(declaration.firstTokenAfterCommentAndMetadata.offset)}',
       ];

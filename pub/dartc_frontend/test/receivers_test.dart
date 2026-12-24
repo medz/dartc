@@ -17,9 +17,8 @@ Future<Map<String, MirFunction>> _membersOf(String source) async {
   );
   final mir = LibraryMir(
     machine: (isDarwin: true, isMobile: false, isWindows: false, isArm64: true),
-    program.units,
+    program.sources,
     entry: program.library.entryPoint!,
-    standard: program.standard,
   );
   return {
     await for (final f in mir.command())
