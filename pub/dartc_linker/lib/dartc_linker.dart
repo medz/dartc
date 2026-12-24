@@ -197,3 +197,50 @@ int _signed(int value, String symbol) {
   }
   return value.toUnsigned(32);
 }
+
+/// What the compiler asks of the system that runs a program, for one
+/// instruction set. A target has one, and nothing else tells systems apart
+/// where files are written.
+abstract interface class Platform() {
+  /// The largest page that a processor of the target can have.
+  int get pageBytes;
+
+  /// The bytes that signing adds to a module of [length] bytes, which is none
+  /// where the system loads modules unsigned.
+  int signatureBytes(int length, String name);
+
+  /// The module with its signature, if the system wants one. Its first
+  /// [codeBytes] are code.
+  Uint8List signModule(ByteImage module, String name, int codeBytes);
+
+  /// The executable of [code], which starts at [entry]. With [hasThreadWord],
+  /// each thread has a word of its own.
+  ByteImage linkCommand(
+    NativeObject code, {
+    required String entry,
+    required String identifier,
+    required bool namesFunctions,
+    bool hasThreadWord = false,
+    OverlayOutput? overlays,
+  });
+
+  /// The shared library of [code] in the file called [file]. Programs load it
+  /// by [loadName] where the system keeps that in the library.
+  Uint8List linkLibrary(
+    NativeObject code, {
+    required String file,
+    required String loadName,
+    required bool namesFunctions,
+  });
+
+  /// The object of [code], which keeps its references for a host linker.
+  Uint8List writeObject(NativeObject code);
+
+  /// The static library of the library called [file], which holds [object]
+  /// and tells that it defines [names].
+  Uint8List writeArchive(Uint8List object, String file, Iterable<String> names);
+
+  /// What linkers need to bind a program to the shared library called
+  /// [file], if they do not read the library itself.
+  Uint8List? writeLinkedNames(String file, Iterable<String> names);
+}

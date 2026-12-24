@@ -10,11 +10,77 @@ permissions:
   contents: read
 
 jobs:
+  # A change to documents alone can break only what the code rules say of them.
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if git cat-file -e "$BASE^{commit}" 2> /dev/null &&
+            [ -z "$(git diff --name-only "$BASE" HEAD -- . ':!*.md')" ]; then
+            code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # What no host changes: the rules of the code and the contract of each
+  # package, which builds nothing that runs here or says so with `native`.
+  portable:
+    needs: scope
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ci-portable-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 third_party/language
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart run patchwork apply
+      - run: >-
+          dart test --exclude-tags native test/code_rules_test.dart
+          test/command_test.dart test/assets_test.dart
+      - if: needs.scope.outputs.code == 'true'
+        run: |
+          failed=0
+          for package in pub/*/ fuzz/; do
+            test -d "$package/test" || continue
+            echo "::group::$package"
+            # Three programs of its vm_test.dart start a process from the Dart
+            # VM, whose child never runs the command on Linux.
+            suites=
+            test "$package" != pub/dartc_libraries/ ||
+              suites='test/interface_test.dart test/programs_test.dart'
+            (cd "$package" && dart test --exclude-tags native $suites) || failed=1
+            echo '::endgroup::'
+          done
+          exit "$failed"
+
   native:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-15-intel, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        suites: ['']
+        include:
+          # A control of a shared capability, until the change is on main.
+          - runner: macos-15-intel
+            suites: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
     runs-on: ${{ matrix.runner }}
     # Each host has its own queue, so none waits for the runners of another.
     concurrency:
@@ -34,9 +100,13 @@ jobs:
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
       # How fast a runner is says nothing about the compiler.
-      - run: dart test --tags native --timeout 4x test pub/dartc_command
+      - run: >-
+          dart test --tags native ${{ matrix.suites }} --timeout 4x
+          test pub/dartc_command
 
   windows:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +115,9 @@ jobs:
     concurrency:
       group: ci-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      # A control of a shared capability, until the change is on main.
+      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
@@ -61,7 +134,7 @@ jobs:
       # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-
-          dart test --timeout 4x test/assets_test.dart
+          dart test ${{ env.SUITES }} --timeout 4x test/assets_test.dart
           test/command_test.dart test/hooks_test.dart test/images_test.dart
           test/isolate_test.dart test/iteration_test.dart
           test/language_test.dart test/libraries_test.dart

@@ -38,19 +38,11 @@ LirFunction _unwinding(
   return handlerSearch(
     table.anchor,
     layout: table.layout,
-    mark: switch (target.architecture) {
-      .arm64 => arm64CatchMark,
-      .x64 => x64.x64CatchMark,
-    },
+    mark: isaOf(target).catchMark,
     reports: fragments.any((f) => f.symbol == report),
     features: split?.space,
   );
 }
-
-int _bankWords(Target target) => switch (target.architecture) {
-  .arm64 => arm64BankWords,
-  .x64 => x64AbiOf(target).bankWords,
-};
 
 /// The entries of a throw that [code] names.
 List<Fragment> _throwEntries(
@@ -63,10 +55,7 @@ List<Fragment> _throwEntries(
   final thrower = _serviceSymbol(throwObject);
   return [
     if (_enters(code, throwOutward))
-      switch (target.architecture) {
-        .arm64 => arm64ThrowOutward(symbol, thrower: thrower),
-        .x64 => x64.x64ThrowOutward(symbol, thrower: thrower),
-      }.before(thrower),
+      isaOf(target).throwOutward(symbol, thrower: thrower).before(thrower),
     if (_throws(code))
       _throwEntry(target, code, anchor, isolated[caughtObject]),
   ];
@@ -82,21 +71,11 @@ Fragment _throwEntry(
   final saved = code.fold(0, (bits, f) => bits | (f.exit?.saved ?? 0));
   final symbol = _serviceSymbol(throwObject);
   final search = _serviceSymbol(findHandler);
-  return switch (target.architecture) {
-    .arm64 => arm64Throw(
-      symbol,
-      search: search,
-      saved: saved,
-      anchor: anchor,
-      caught: caught,
-    ),
-    .x64 => x64.x64Throw(
-      symbol,
-      search: search,
-      saved: saved,
-      anchor: anchor,
-      caught: caught,
-      abi: x64AbiOf(target),
-    ),
-  };
+  return isaOf(target).throwObject(
+    symbol,
+    search: search,
+    saved: saved,
+    anchor: anchor,
+    caught: caught,
+  );
 }

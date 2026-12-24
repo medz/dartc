@@ -28,6 +28,7 @@ void main() {
     _acquire,
   );
   test('the System V thread pointer comes from TPIDR_EL0', _thread);
+  test('an entry keeps the isolate it leaves where it is read', _isolateSwap);
   test('an access of any width takes its index in a register', _indexed);
 
   test(
@@ -75,6 +76,38 @@ void main() {
 
   test('a shifted sum may replace only a private product', _sums);
   test('an operation shifts the operand that it alone reads', _operands);
+}
+
+void _isolateSwap() {
+  const v = ValueId.new;
+  final fn = LirFunction(Declaration(library: 'test', name: 'entry'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0)],
+      [
+        (v(1), SwapIsolate(v(0))),
+        (v(2), SwapIsolate(v(1))),
+        (v(3), ConstI64(0)),
+      ],
+      Return(v(3)),
+    ),
+  ]);
+  final code = compileFunction(
+    fn,
+    'entry',
+    (d) => d.name,
+    isolated: {'words': 8},
+  ).code;
+  // MOV X17, X28; MOV X28, X0; MOV X0, X17; MOV X28, X0; MOV X0, #0; RET.
+  // Nothing reads what the second swap takes out.
+  expect(_decode(code), [
+    0xaa1c03f1,
+    0xaa0003fc,
+    0xaa1103e0,
+    0xaa0003fc,
+    0xd2800000,
+    0xd65f03c0,
+  ]);
 }
 
 void _thread() {

@@ -38,4 +38,19 @@ extension on _Emitter {
     a.decrement32(_access(address, 0));
     return .notEqual;
   }
+
+  /// Makes [value] the isolate and gives the one before it. Nothing reads
+  /// the one that an entry leaves when it returns.
+  void _swapIsolate(ValueId id, ValueId value) {
+    final next = _read(value, _tmp);
+    if (alloc.uses(id) == 0) return a.mov(_isolate, next);
+    final place = alloc.locations[id];
+    final old = place != null && place.isRegister && place.register != next
+        ? place.register
+        : _other;
+    a
+      ..mov(old, _isolate)
+      ..mov(_isolate, next);
+    _write(id, old);
+  }
 }

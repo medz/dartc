@@ -450,35 +450,19 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
 - [Interfaces of the `dart:` libraries](https://github.com/medz/dartc/tree/main/std).
+- [Benchmarks](https://github.com/medz/dartc/tree/main/bench).
 
 ## Contributing
 
-A small reproducer is one of the most useful contributions you can make.
+A small reproducer is one of the most useful contributions you can make. When [reporting a compiler issue](https://github.com/medz/dartc/issues/new/choose), include the source, compiler release or commit, target platform, command and expected result.
 
-When [reporting a compiler issue](https://github.com/medz/dartc/issues), include the source, compiler release or commit, target platform, command and expected result.
-
-To consult the pinned Dart language specification and adopted feature specifications, run `git submodule update --init third_party/language`. They are under `specification/` and `accepted/` in that checkout.
-
-With Dart SDK 3.14.0, resolve dependencies and apply the checked-in analyzer
-patch after cloning or changing dependencies.
-
-```sh
-dart pub get
-dart run patchwork apply
-```
-
-```sh
-dart analyze --fatal-infos
-dart test
-```
-
-`dart test -P conformance` runs co19, which `git submodule update --init
-third_party/co19` fetches.
+[CONTRIBUTING.md](https://github.com/medz/dartc/blob/main/CONTRIBUTING.md) explains how to set up a checkout, run the tests and send a change. Report vulnerabilities [privately](https://github.com/medz/dartc/blob/main/SECURITY.md).
 
 ### Build dartc from a checkout
 
-The official `dart` can run the compiler of the checkout, which then builds
-itself. No earlier dartc is needed.
+[Set up the checkout](https://github.com/medz/dartc/blob/main/CONTRIBUTING.md#set-up-a-checkout)
+first. The official `dart` can run the compiler of the checkout, which then
+builds itself. No earlier dartc is needed.
 
 ```sh
 dart tool/build.dart --checkout="$PWD"
@@ -526,6 +510,6 @@ cmp build/dartc build/dartc-2
 
 <div align="center">
 
-[Releases](https://github.com/medz/dartc/releases/latest) · [Release notes](CHANGELOG.md) · [GitHub Issues](https://github.com/medz/dartc/issues) · [MIT license](LICENSE)
+[Releases](https://github.com/medz/dartc/releases/latest) · [Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [GitHub Issues](https://github.com/medz/dartc/issues) · [MIT license](LICENSE)
 
 </div>
