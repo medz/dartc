@@ -145,18 +145,29 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// The bits of a hash that a cell holds beside the number of its entry.
   static int _marks(int mask) => 0xffffffff ^ mask;
 
-  _Place _find(K key) {
+  /// Looks for [key], which may be of another type than [K] and still equal
+  /// one of the keys, as 1.0 does 1.
+  _Place _find(Object? key) {
+    final keying = this.keying;
+    // The usual keys are hashed and compared here, without a call.
+    if (keying is! EqualKeys && !keying.accepts(key)) return _nowhere;
     // Comparing keys can run code that changes the table.
     final cells = _cells;
     if (cells != null) {
-      final hash = _spread(keying.hash(key)), mask = _mask;
+      final hash = _spread(
+        keying is EqualKeys ? key.hashCode : keying.hash(key),
+      );
+      final mask = _mask;
       var at = hash >>> (_shift & 63);
       var cell = cells.getUint32(at << 2);
       if (cell != 0) {
         final keys = _keys, changes = _changes, mark = hash & _marks(mask);
         do {
           final index = (cell ^ mark) - 1;
-          if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
+          if (isIndex(index, mask) &&
+              (keying is EqualKeys
+                  ? keys[index] == key
+                  : keying.isSame(keys[index], key))) {
             checkChanges(changes);
             return (cell: at, index: index);
           }
@@ -169,33 +180,6 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     }
     return _nowhere;
   }
-
-  /// As [_find] for a key that is not a [K] but may equal one, as 1.0 does.
-  _Place _findOther(Object? key) {
-    final cells = _cells;
-    if (cells == null || keying is! EqualKeys) return _nowhere;
-    final hash = _spread(key.hashCode);
-    final keys = _keys, changes = _changes;
-    final mask = _mask, mark = hash & _marks(mask);
-    for (var at = hash >>> (_shift & 63); ; at = at + 1 & mask) {
-      final cell = cells.getUint32(at << 2);
-      if (cell == 0) return _nowhere;
-      final index = (cell ^ mark) - 1;
-      if (isIndex(index, mask) && keys[index] == key) {
-        checkChanges(changes);
-        return (cell: at, index: index);
-      }
-    }
-  }
-
-  _Place _findAny(Object? key) => key is K
-      ? keying.accepts(key)
-            ? _find(key)
-            : _nowhere
-      : _findOther(key);
-
-  /// The index of [key], or a negative number.
-  int indexOfAny(Object? key) => _findAny(key).index;
 
   /// Adds [key], for which there is only the place [free], and returns its
   /// index.
@@ -291,7 +275,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// Removes [key] and returns the index that it had, or -1.
   int removeKey(Object? key) {
-    final (:cell, :index) = _findAny(key);
+    final (:cell, :index) = _find(key);
     if (index < 0) return -1;
     if (_isShared) {
       rare();
@@ -363,15 +347,9 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 
   @override
-  _Place _find(K key) {
+  _Place _find(Object? key) {
     _prepare();
     return super._find(key);
-  }
-
-  @override
-  _Place _findOther(Object? key) {
-    _prepare();
-    return super._findOther(key);
   }
 }
 

@@ -38,11 +38,11 @@ base class HashedMap<K, V>(super.keying)
   @override
   bool get isEmpty => count == 0;
   @override
-  bool containsKey(Object? key) => indexOfAny(key) >= 0;
+  bool containsKey(Object? key) => _find(key).index >= 0;
 
   @override
   V? operator [](Object? key) {
-    final index = indexOfAny(key);
+    final index = _find(key).index;
     return index < 0 ? null : _values[index];
   }
 
@@ -152,7 +152,7 @@ final class _HashKeys<K>(final HashTable<K> _table)
   @override
   bool get isEmpty => length == 0;
   @override
-  bool contains(Object? element) => _table.indexOfAny(element) >= 0;
+  bool contains(Object? element) => _table._find(element).index >= 0;
 }
 
 final class _HashValues<V>(final HashedMap<Object?, V> _map)
@@ -211,11 +211,11 @@ base class HashedSet<E>(super.keying)
   Iterator<E> get iterator => HashIterator<E>(this, keySlots);
 
   @override
-  bool contains(Object? element) => indexOfAny(element) >= 0;
+  bool contains(Object? element) => _find(element).index >= 0;
 
   @override
   E? lookup(Object? element) {
-    final index = indexOfAny(element);
+    final index = _find(element).index;
     return index < 0 ? null : keySlots[index];
   }
 

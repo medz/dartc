@@ -115,6 +115,13 @@ void _keys() {
     ..[a] = 1
     ..[b] = 2;
   assert(identities.length == 2 && identities[b] == 2);
+  // No key of another type is the very object that is there.
+  final byIdentity = Map<int, int>.identity()..[1] = 2;
+  assert(byIdentity[1.0] == null && byIdentity['1'] == null);
+  // A constant makes its table at the first lookup, of whatever type the key is.
+  assert(const {1: 'a'}[1.0] == 'a' && const {1, 2}.contains(2.0));
+  assert(const {1: 'a'}['1'] == null && ints.keys.contains(1.0) == false);
+  assert(<int>{1}.lookup(1.0) == 1 && <int>{1}.remove(1.0));
 }
 
 class _Same() {
