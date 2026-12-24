@@ -62,7 +62,7 @@ extension on _Builder {
     );
     final words = _hiddenFor(sources._instances[target]!, routine.types);
     final lanes = [for (final a in arguments.followedBy(words)) ...a.lanes];
-    final tag = sources._activationTags[target] ??= sources._tag();
+    final tag = sources._activationTags[target] ??= sources._tags.take();
     return .of(kind, _define(Activate(target, lanes, tag)));
   }
 
