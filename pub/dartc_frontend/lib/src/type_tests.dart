@@ -524,16 +524,16 @@ extension on _Builder {
     if (holding.isEmpty) return others();
     return _choose(
       _isAmong(tag, [for (final (tag, _) in holding) tag]),
-      () => _holdsArguments(value.word, type, classes),
+      () => _holdsArguments(value.word, type as InterfaceType),
       () => _boolean(others()),
     ).word;
   }
 
-  /// Whether [object], an instance of one of [classes] that tells by the types
-  /// that it holds, has the arguments of [type]. All tests of one type share
-  /// a function.
-  _Typed _holdsArguments(ValueId object, DartType type, List<_Class> classes) {
-    final answer = _instanceAnswers(type);
+  /// Whether [object], an instance of a class that tells by the types that it
+  /// holds, has the arguments of [type]. All tests of one type share a
+  /// function, which asks for the classes when it is built, since a program
+  /// can still get more of them.
+  _Typed _holdsArguments(ValueId object, InterfaceType type) {
     return _deferFor(
       [type],
       (types) => Declaration(
@@ -543,7 +543,10 @@ extension on _Builder {
       [.of(_Value.managed, object)],
       _Value.boolean,
       (f, words, types) {
-        final object = words.single.word;
+        final object = words.single.word, answer = f._instanceAnswers(type);
+        final classes = f.objects.isOpen(type.element)
+            ? f.objects.within(f._plain(type))
+            : f.objects.declared(type)?.classes ?? const <_Class>[];
         return f._boolean(
           f._matching(
             [
