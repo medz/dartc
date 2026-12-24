@@ -146,11 +146,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   static int _marks(int mask) => 0xffffffff ^ mask;
 
   /// Looks for [key], which may be of another type than [K] and still equal
-  /// one of the keys, as 1.0 does 1.
-  _Place _find(Object? key) {
+  /// one of the keys, as 1.0 does 1. Only where [adds] the key is it a [K]
+  /// that gets a place even if the table does not accept it in a query.
+  _Place _find(Object? key, {bool adds = false}) {
     final keying = this.keying;
     // The usual keys are hashed and compared here, without a call.
-    if (keying is! EqualKeys && !keying.accepts(key)) return _nowhere;
+    if (keying is! EqualKeys && !adds && !keying.accepts(key)) return _nowhere;
     // Comparing keys can run code that changes the table.
     final cells = _cells;
     if (cells != null) {
@@ -347,9 +348,9 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 
   @override
-  _Place _find(Object? key) {
+  _Place _find(Object? key, {bool adds = false}) {
     _prepare();
-    return super._find(key);
+    return super._find(key, adds: adds);
   }
 }
 

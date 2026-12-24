@@ -107,6 +107,13 @@ void _keys() {
   assert(
     folded.keys.single == 'Key' && folded[''] == null && folded[1] == null,
   );
+  // Only a query asks whether a key is valid, so any key can be added.
+  folded[''] = 3;
+  assert(folded.length == 2 && folded[''] == null && folded.values.last == 3);
+  final checked = HashSet<int>(isValidKey: (key) => key != 2)..addAll([1, 2]);
+  assert(checked.length == 2 && !checked.contains(2) && checked.contains(1));
+  assert(folded.putIfAbsent('', () => 4) == 3 && folded.length == 2);
+  assert(folded.update('', (value) => value + 1) == 4 && folded.length == 2);
 
   final a = _Same();
   final b = _Same();
