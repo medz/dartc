@@ -1,0 +1,6 @@
+{
+  "why": "Equal types have one text now. The code of medium shrinks by 792 bytes, which moves its constants, so the bitmaps of the relocations that its start applies have other gaps. No function of the program runs more instructions.",
+  "instructions": {
+    "run medium": 83
+  }
+}
