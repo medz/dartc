@@ -118,7 +118,8 @@ final class _Objects(final LibraryMir sources) {
   final created = <_Class>{};
 
   /// Whatever has the tag of [c] comes with a call of this, since members that
-  /// no object can be the receiver of have no code.
+  /// no object can be the receiver of have no code, and a choice that would lead
+  /// to them is taken out.
   void create(_Class c) {
     if (created.add(c)) sources._arguments.declare(c.type);
   }

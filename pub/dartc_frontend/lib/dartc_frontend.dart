@@ -290,7 +290,9 @@ final class LibraryMir(
       final bodies = Queue.of([
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ]);
-      assert(_objects.knowsAll(bodies));
+      if (!_objects.knowsAll(bodies)) {
+        throw StateError('An object has a class without members.');
+      }
       // Whoever gets them decides how long they last.
       _instances.clear();
       _deferred.clear();
