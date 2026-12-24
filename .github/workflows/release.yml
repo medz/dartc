@@ -13,6 +13,8 @@ on:
       - tool/release.dart
       - tool/smoke/**
   workflow_dispatch:
+  # The nightly build packages a commit that no run here has packaged.
+  workflow_call:
 
 permissions:
   contents: read

@@ -39,6 +39,8 @@ Download the compiler for your machine from [Releases](https://github.com/medz/d
 dartc --help
 ```
 
+To try what `main` has since the last release, take a [nightly build](https://github.com/medz/dartc/releases?q=nightly&expanded=true). Each day that `main` has changed and passed its checks, its archives are published as a prerelease named after the day and the commit, such as `nightly-20261225-1a2b3c4`; the last seven are kept. A nightly build reports the version of the next release and is not on pub.dev.
+
 The native compiler is self-contained. Neither it nor the executables it produces require an installed Dart SDK. Project dependencies must already be available locally; dartc does not download packages for you.
 
 ### Run dartc from pub
