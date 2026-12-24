@@ -124,18 +124,61 @@ jobs:
             'bench/programs*', 'bench/programs/*.dart', 'patches/*',
             'pubspec.lock') }}
 
+  # A runner of macOS or Windows is slow to get and slow to compile on. What the
+  # suites build for one is compiled here, on Linux, by running them with
+  # `DARTC_PREPARE`: that runs no program, and keeps every output. The job of
+  # the host then runs those, and compiles only what was not kept, as the
+  # suites that are about its own compiler do. See `test/support/compile.dart`.
+  prepare:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [macos_arm64, macos_x64, windows_x64, windows_arm64]
+        shard: [0, 1]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ci-prepare-${{ matrix.target }}-${{ matrix.shard }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      # What the job of the host leaves out of a pull request.
+      SUITES: ${{ github.event_name == 'pull_request' && matrix.target != 'macos_arm64' && '--exclude-tags shared' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart run patchwork apply
+      - run: >-
+          dart test ${{ env.SUITES }} --timeout 4x --concurrency=4
+          --total-shards=2 --shard-index=${{ matrix.shard }}
+          test/images_test.dart test/isolate_test.dart
+          test/iteration_test.dart test/language_test.dart
+          test/libraries_test.dart test/library_test.dart
+          test/mobile_test.dart test/native_abi_test.dart
+          test/native_callbacks_test.dart test/objects_test.dart
+          test/parallel_test.dart
+        env:
+          DARTC_PREPARE: ${{ matrix.target }}
+          DARTC_OUTPUTS: build/outputs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: outputs-${{ matrix.target }}-${{ matrix.shard }}
+          path: build/outputs
+          retention-days: 1
+
+  # Linux runners are many, so they compile what they run.
   native:
     needs: scope
     if: needs.scope.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
-        suites: ['']
-        include:
-          # A control of a shared capability, until the change is on main.
-          - runner: macos-15-intel
-            suites: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     # Each host has its own queue, so none waits for the runners of another.
     concurrency:
@@ -150,22 +193,74 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
+      # How fast a runner is says nothing about the compiler.
+      - run: dart test --tags native --timeout 4x test pub/dartc_command
+
+  macos:
+    needs: [scope, prepare]
+    # Without what was to be kept, the host compiles it.
+    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            target: macos_arm64
+            suites: ''
+          # A control of a shared capability, until the change is on main.
+          - runner: macos-15-intel
+            target: macos_x64
+            suites: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+    runs-on: ${{ matrix.runner }}
+    concurrency:
+      group: ci-${{ matrix.runner }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart run patchwork apply
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: outputs-${{ matrix.target }}-*
+          merge-multiple: true
+          path: build/outputs
       - if: matrix.runner == 'macos-latest'
         run: |
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
-      # How fast a runner is says nothing about the compiler.
+      # What is kept leaves a test little to do but run, so one for each of the
+      # three processors of the ARM64 runner.
       - run: >-
           dart test --tags native ${{ matrix.suites }} --timeout 4x
-          test pub/dartc_command
+          --concurrency=3 test pub/dartc_command
+      - if: ${{ !cancelled() }}
+        run: &outputs |
+          test ! -f build/outputs/used || {
+            cut -d' ' -f1 build/outputs/used | sort | uniq -c
+            echo '::group::Compiled here'
+            grep '^compiled' build/outputs/used | sort | uniq -c || true
+            echo '::endgroup::'
+          }
 
   windows:
-    needs: scope
-    if: needs.scope.outputs.code == 'true'
+    needs: [scope, prepare]
+    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        include:
+          - os: windows-latest
+            target: windows_x64
+          - os: windows-11-arm
+            target: windows_arm64
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ci-${{ matrix.os }}-${{ github.ref }}
@@ -173,6 +268,7 @@ jobs:
     env:
       # A control of a shared capability, until the change is on main.
       SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+      DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
@@ -183,6 +279,12 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: outputs-${{ matrix.target }}-*
+          merge-multiple: true
+          path: build/outputs
       - run: >-
           dart test --timeout 4x pub/dartc_windows
           pub/dartc_command/test/split_test.dart
@@ -197,3 +299,6 @@ jobs:
           test/native_callbacks_test.dart test/objects_test.dart
           test/parallel_libraries_test.dart test/parallel_test.dart
           test/programs_test.dart test/windows_test.dart
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: *outputs

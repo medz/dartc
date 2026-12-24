@@ -193,6 +193,11 @@ both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Run a shared control on the other supported hosts. Add a
 new target to the same checks when introducing it.
 
+CI compiles on Linux what most suites run on macOS and Windows, so those hosts
+spend their time running. Their own compiler is still held to `test/programs`,
+the tests of the command and every build that was not kept. See
+[test/support/compile.dart](test/support/compile.dart).
+
 | Claim | Evidence on each host |
 | --- | --- |
 | Executable | Build and run it. Check the target, output and exit status. |

@@ -27,8 +27,7 @@ void main() {
 
   Future<String> compileWithFlag(String source, String flag) async {
     final path = '${work.path}/$flag.exe';
-    final result = await command([source, flag, '-o', path]);
-    expect(result.code, 0, reason: result.errors);
+    await commandKeeping(source, [flag], path);
     return path;
   }
 
@@ -41,7 +40,7 @@ void main() {
   ];
   final parallel = CompileOptions(target: target, parallel: .auto);
   // Windows does not tell how much work waits for its processors.
-  final hasLoad = !Platform.isWindows;
+  final hasLoad = target.system != .windows;
 
   test('the owner sends repeated lines and reports the first error', () async {
     for (final (options, _) in policies) {
@@ -59,7 +58,8 @@ void main() {
       ]) {
         // dartc reports the first uncaught failure on stderr. Its punctuation
         // and the rendering of a stack trace are not language requirements.
-        final run = (await runTestProgram(program, arguments: args))!;
+        final run = await runTestProgram(program, arguments: args);
+        if (run == null) continue;
         expect((run.exitCode, run.stdout), (1, ''));
         expect(run.stderr, contains(error));
       }
@@ -286,11 +286,15 @@ void main() {
       const n = '24000000', sum = '1954913424';
       await observe(program, '$sum\n', args: [n], serial: serial);
       // One of them has the helpers, and the others work alone.
-      final many = (await runTestProgram(program, arguments: [n, 'many']))!;
-      expect((many.exitCode, many.stdout), (0, '{$sum}\n'));
+      final many = await runTestProgram(program, arguments: [n, 'many']);
+      if (many != null) {
+        expect((many.exitCode, many.stdout), (0, '{$sum}\n'));
+      }
       // An isolate that has no stack left does not keep them.
       final after = await runTestProgram(program, arguments: [n, 'exhausted']);
-      expect((after!.exitCode, after.stdout), (0, '$sum\n'));
+      if (after != null) {
+        expect((after.exitCode, after.stdout), (0, '$sum\n'));
+      }
     }
   });
 
@@ -300,7 +304,9 @@ void main() {
     final serial = await build(source);
     expect(
       latin1.decode(File(serial).readAsBytesSync()),
-      isNot(contains(Platform.isWindows ? 'CreateThread' : 'pthread_create')),
+      isNot(
+        contains(target.system == .windows ? 'CreateThread' : 'pthread_create'),
+      ),
     );
     await observe(serial, output, serial: true);
 
