@@ -516,7 +516,9 @@ A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
 A test for the kind of a general value knows the tags of all that the program
-converts. Its ranges go over every other tag, so they stay few.
+converts. Its ranges go over every other tag, so they stay few. General values
+have the first tags and null has the first of these. So one range has all objects,
+which is what a `List<Object>` tests of a value that it gets.
 
 A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
 can group equal integer updates until a possible deviation. The proof

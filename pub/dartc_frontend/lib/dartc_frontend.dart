@@ -369,7 +369,7 @@ final class LibraryMir(
   final _unsendable = <InterfaceElement, bool>{};
 
   /// The first tag after those of the declared classes that is still free.
-  late var _free = _objects.elements.length;
+  late var _free = _objects.firstTag + _objects.elements.length;
   final _objectTags = _Tags(), _functionTags = _Tags();
 
   /// The first of [count] tags in a row that nothing else has.
@@ -383,23 +383,25 @@ final class LibraryMir(
     return id;
   }
 
-  /// The tags of general values, assigned when a body first needs one.
+  /// The tags of general values once a body needs one. They lie before all
+  /// others and that of null is the first, so one range has every object, with
+  /// null or without.
   GeneralTags? get generalTags => _general;
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
     // The tag of a word that is no address is computed from these.
-    final first = _newTags(6);
-    const plain = (strong: <int>[], weak: null);
-    layouts[first + 1] = plain;
-    layouts[first + 3] = plain;
-    return (
-      none: first,
-      integer: first + 1,
-      boolean: first + 2,
-      floating: first + 3,
-      narrow: first + 4,
-      wide: first + 5,
+    const GeneralTags tags = (
+      none: 0,
+      integer: 1,
+      boolean: 2,
+      floating: 3,
+      narrow: 4,
+      wide: 5,
     );
+    const plain = (strong: <int>[], weak: null);
+    layouts[tags.integer] = plain;
+    layouts[tags.floating] = plain;
+    return tags;
   }();
 
   late final _byteList = _tag();

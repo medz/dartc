@@ -25,6 +25,9 @@ final class _Objects(final LibraryMir sources) {
   /// test compares few ranges of tags.
   late final Set<InterfaceElement> elements = _elements();
 
+  /// The tag of the first of [elements], after those of general values.
+  int get firstTag => 6;
+
   Set<InterfaceElement> _elements() {
     final own = {
       for (final unit in sources.units) unit.declaredFragment!.element,
@@ -61,10 +64,13 @@ final class _Objects(final LibraryMir sources) {
     return below(null);
   }
 
+  Iterable<(int, InterfaceElement)> get _tagged =>
+      elements.indexed.map((e) => (firstTag + e.$1, e.$2));
+
   /// The tags of [elements] that no object has. Each class of a generic
   /// declaration has a tag of its own.
   late final unused = {
-    for (final (tag, e) in elements.indexed)
+    for (final (tag, e) in _tagged)
       if (e.typeParameters.isNotEmpty ||
           e is MixinElement ||
           e is ClassElement && e.isAbstract)
@@ -73,7 +79,7 @@ final class _Objects(final LibraryMir sources) {
 
   /// The classes without type parameters.
   late final Map<InterfaceElement, _Class> classes = {
-    for (final (tag, e) in elements.indexed)
+    for (final (tag, e) in _tagged)
       if (e.typeParameters.isEmpty) e: _Class(e.thisType, tag, this),
   };
 
