@@ -1569,6 +1569,31 @@ index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba
        if (receiverTypeResolved is InterfaceTypeImpl) {
          _lookupInterfaceType(receiverTypeResolved);
          if (_hasGetterOrSetter) {
+diff --git a/lib/src/error/base_or_final_type_verifier.dart b/lib/src/error/base_or_final_type_verifier.dart
+index bfac779253b1b074ee3f9a6cfd7313c1b2719927..cdc9a8985c941150aeea5367d2641bc01b5e0cde 100644
+--- a/lib/src/error/base_or_final_type_verifier.dart
++++ b/lib/src/error/base_or_final_type_verifier.dart
+@@ -212,9 +212,7 @@ class BaseOrFinalTypeVerifier {
+     var superLibraryFragment = superLocation.libraryFragment;
+     var superName = superLocation.name;
+     var superNameOffset = superLocation.nameOffset;
+-    if (superLibraryFragment == null ||
+-        superName == null ||
+-        superNameOffset == null) {
++    if (superLibraryFragment == null || superName == null) {
+       return false;
+     }
+ 
+@@ -229,7 +227,8 @@ class BaseOrFinalTypeVerifier {
+             "The type '${superElement.displayName}' is a subtype of "
+             "'${baseOrFinalSuperElement.displayName}', and "
+             "'${baseOrFinalSuperElement.displayName}' is defined here.",
+-        offset: superNameOffset,
++        // A library that was linked before does not know its offsets.
++        offset: superNameOffset ?? 0,
+         url: null,
+       ),
+     ];
 diff --git a/lib/src/fasta/ast_builder.dart b/lib/src/fasta/ast_builder.dart
 index 078bd2e8d224ecc4ca7089fdc543be37d0ec13e4..4c3a65f0c5a1e1c85e3ef2dc46b331ffa06e70f4 100644
 --- a/lib/src/fasta/ast_builder.dart
