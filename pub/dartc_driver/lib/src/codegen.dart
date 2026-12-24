@@ -49,9 +49,7 @@ final class _Codegen(
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
             throwObject: 1,
-            suspendNative: 1,
             threadValue: 1,
-            resumeNative: 1,
             currentThread: 0,
             if (target.kernel == .linux) ...{
               systemThreadId: 0,
@@ -266,7 +264,7 @@ final class _Codegen(
 
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
-    final suspends = heapCalls.collecting.contains(suspendNative);
+    final suspends = usesHeap && prepared.values.any(_suspends);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
     _placeTables(functions, symbol);
     final division = usesHeap && inputs?.frameOnly != true ? _division : null;
@@ -292,7 +290,6 @@ final class _Codegen(
         fragments.addAll(_loopThreads(libraries, persistent, isolates != null));
       }
     }
-    if (suspends) fragments.addAll(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,

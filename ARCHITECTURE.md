@@ -1345,9 +1345,8 @@ for it. A thread-specific value tells which isolate C is in. A finalizer runs in
 the collector. A handle that it deletes there leaves the table later.
 
 `Dart_PropagateError` leaves the functions of C. In a program with these
-functions, each call of C goes through `enterC`, which keeps the preserved
-registers and the return address in the record of the suspended frame. Going back
-there, the caller finds the error and throws it. An error without an exception
+functions, `enterC` also keeps the preserved registers and the stack pointer in
+the record of the suspended frame. Going back there, the caller finds the error and throws it. An error without an exception
 ends the program instead, since no Dart code may catch it.
 
 The [resource caller](test/callbacks/resources.dart) borrows a C release
@@ -1570,10 +1569,10 @@ Dart reference the collector must find. The collector walks
 Dart frames from the allocation outwards. A return address outside the
 frame table ends this segment. In an image with reentrant native exits,
 every Dart frame keeps roots live across collecting calls in its own
-slots. Just before calling C the caller [publishes](pub/dartc_runtime/lib/src/callbacks.dart)
-its frame pointer and the return PC of that publication. This identifies
-the map of the suspended frame without changing the native call's
-argument or result convention. The collector resumes there without
+slots. A call of C goes through [`enterC`](pub/dartc_ir/lib/src/c_values.dart),
+which publishes the frame pointer of the caller and the address to which C
+returns. This identifies the map of the suspended frame without changing the
+native call's argument or result convention. The collector resumes there without
 interpreting any C frame. Returning from C restores the preceding link. Each
 library has one heap and one export mutex, however many threads call it.
 Two libraries linked into one host keep separate heaps that share no

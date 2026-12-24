@@ -199,16 +199,25 @@ void _addHelpers(
   }
   final suspended = isolates?.offsets[suspendedFrames];
   final abi = x64AbiOf(target);
-  for (final (id, arm, x) in [
-    (enterC, arm64EnterC, x64.x64EnterC),
-    (returnFromC, arm64ReturnFromC, x64.x64ReturnFromC),
-  ]) {
-    final symbol = _serviceSymbol(id);
-    if (!called.contains(symbol)) continue;
+  final enter = _serviceSymbol(enterC), back = _serviceSymbol(returnFromC);
+  final leaves = called.contains(back);
+  if (called.contains(enter)) {
     addService(
       target.architecture == .arm64
-          ? arm(symbol, suspended: suspended)
-          : x(symbol, suspended: suspended, abi: abi),
+          ? arm64EnterC(enter, suspended: suspended, leaves: leaves)
+          : x64.x64EnterC(
+              enter,
+              suspended: suspended,
+              leaves: leaves,
+              abi: abi,
+            ),
+    );
+  }
+  if (leaves) {
+    addService(
+      target.architecture == .arm64
+          ? arm64ReturnFromC(back, suspended: suspended)
+          : x64.x64ReturnFromC(back, suspended: suspended, abi: abi),
     );
   }
   if (target.kernel == .linux) {

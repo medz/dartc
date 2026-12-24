@@ -85,15 +85,17 @@ final class const ForeignPrototype(
   }
 }
 
-/// Leads to the records of the frames that have called C.
+/// Leads to the second word of the record of the frame that has called C last.
 const suspendedFrames = 'dartc.suspended';
 
 /// Goes on where the program has last called C, by way of [enterC].
 const returnFromC = Declaration(library: 'dartc:runtime', name: 'returnFromC');
 
-/// Calls the function of C whose address is in the record of the suspended
-/// frame and notes there where that returns. The record has the address at the
-/// word before [noted], and then the preserved registers, the frame and stack
-/// pointers and the return address.
+/// Notes the frame that calls C in its record, where the collector finds it,
+/// and goes on at the function of C. The words of the record are the one that
+/// leads to the frame suspended before, the frame pointer, the return address,
+/// which selects the map of the frame, and the address of the function. If C
+/// can leave its functions, the preserved registers follow from [noted] on, and
+/// then the stack pointer.
 const enterC = Declaration(library: 'dartc:runtime', name: 'enterC');
 const noted = 4;

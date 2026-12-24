@@ -230,12 +230,24 @@ extension on _Lowering {
       _definitions.add((id, StackSpace(result.storage.bytes)));
       if (result.indirect) args.add(id);
     }
+    final record = call.record;
+    if (record != null) {
+      _add(StoreWord(record, call.address, .word, 8 * (noted - 1)));
+    }
     final op = CallAddress(
-      call.address,
+      record ?? call.address,
       args,
       abi: abi.registers,
       variadic: abi.variadic,
+      through: record == null ? null : enterC,
+      collects: record != null,
     );
+    void resume() {
+      if (record == null) return;
+      final before = _add(LoadWord(record, .word));
+      _add(StoreWord(_add(DataAddress(suspendedFrames)), before, .word));
+    }
+
     if (aggregate) {
       final first = _add(op);
       final lanes = [
@@ -243,6 +255,7 @@ extension on _Lowering {
         for (var i = 1; i < result.banks.length; i++)
           _add(ResultLane(first, i)),
       ];
+      resume();
       if (!result.indirect) {
         for (final (i, lane) in lanes.indexed) {
           _add(StoreWord(id, lane, _width(result.stride), i * result.stride));
@@ -250,8 +263,10 @@ extension on _Lowering {
       }
       return null;
     }
-    return result.storage.format == .none || result.storage.bytes == 8
-        ? op
-        : _fromC(_add(op), result.storage);
+    final whole = result.storage.format == .none || result.storage.bytes == 8;
+    final returned = whole ? id : _fresh();
+    _definitions.add((returned, op));
+    resume();
+    return whole ? null : _fromC(returned, result.storage);
   }
 }

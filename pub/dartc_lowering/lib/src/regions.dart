@@ -116,10 +116,11 @@ extension on _Lowering {
 
 /// The parameters each function may store references into, for the functions
 /// that store references only into objects they allocate and into those
-/// parameters, write no library variable, call no closure, and call only such
-/// functions with what they may store into for the parameters those store
-/// into. A function that stores into none retains nothing it allocates: once
-/// a call to it returns, what it allocated is reachable only from its result.
+/// parameters, write no library variable, call no closure and no C that can
+/// call back, and call only such functions with what they may store into for
+/// the parameters those store into. A function that stores into none retains
+/// nothing it allocates: once a call to it returns, what it allocated is
+/// reachable only from its result.
 Map<Declaration, Set<int>> storedParameters(
   Map<Declaration, MirFunction> bodies,
 ) {
@@ -167,6 +168,7 @@ Set<int>? _storedParameters(
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
         Invoke() || WriteBinding() => false,
+        ForeignCall(:final record) => record == null,
         WriteField(:final receiver, reference: true) ||
         WriteElement(array: final receiver, reference: true) ||
         MoveElements(to: final receiver, reference: true) => into(receiver),

@@ -90,26 +90,32 @@ Fragment x64ThrowOutward(String symbol, {required String thrower}) {
   return Fragment.assembled(symbol, a.finish().text);
 }
 
-// The link of the suspended frames leads to the second word of a record.
-const _link = 11, _notedAt = noted - 1;
-
-/// [enterC], which leaves no frame, so that C returns to the program.
-/// [suspended] is where an isolate has the link, if there are several.
+/// [enterC] with the record in R11. It leaves no frame, so that C returns to
+/// the program. [suspended] is where an isolate has the link, if there are
+/// several. [leaves] tells whether C can leave its functions.
 Fragment x64EnterC(
   String symbol, {
   required int? suspended,
+  required bool leaves,
   X64Abi abi = .systemV,
 }) {
-  final words = abi.bankWords;
+  final link = _linkAt(suspended);
   final a = X64Assembler(abi: abi)
-    .._loadLink(suspended)
-    .._bank(_link, 8 * _notedAt, load: false)
-    ..store(_fp, _word(words))
-    ..store(_sp, _word(words + 1))
-    ..load(10, const Memory(_sp))
-    ..store(10, _word(words + 2))
-    ..load(10, _word(-1))
-    ..jumpRegister(10);
+    ..load(_tmp, link)
+    ..store(_tmp, _word(0))
+    ..lea(_tmp, _word(1))
+    ..store(_tmp, link)
+    ..store(_fp, _word(1))
+    ..load(_tmp, const Memory(_sp))
+    ..store(_tmp, _word(2));
+  if (leaves) {
+    a
+      .._bank(_other, 8 * noted, load: false)
+      ..store(_sp, _word(noted + abi.bankWords));
+  }
+  a
+    ..load(_tmp, _word(noted - 1))
+    ..jumpRegister(_tmp);
   return Fragment.assembled(symbol, a.finish().text);
 }
 
@@ -119,20 +125,25 @@ Fragment x64ReturnFromC(
   required int? suspended,
   X64Abi abi = .systemV,
 }) {
-  final words = abi.bankWords;
   final a = X64Assembler(abi: abi)
-    .._loadLink(suspended)
-    .._bank(_link, 8 * _notedAt, load: true)
-    ..load(_fp, _word(words))
-    ..load(_sp, _word(words + 1))
-    ..load(10, _word(words + 2))
+    ..load(_other, _linkAt(suspended))
+    ..binaryImmediate(.sub, _other, 8)
+    .._bank(_other, 8 * noted, load: true)
+    ..load(_fp, _word(1))
+    ..load(_sp, _word(noted + abi.bankWords))
+    ..load(_tmp, _word(2))
     ..binaryImmediate(.add, _sp, 8)
     ..constant(_ax, 0)
-    ..jumpRegister(10);
+    ..jumpRegister(_tmp);
   return Fragment.assembled(symbol, a.finish().text);
 }
 
-Memory _word(int i) => Memory(_link, offset: 8 * (_notedAt + i));
+/// The word [i] of the record in R11.
+Memory _word(int i) => Memory(_other, offset: 8 * i);
+
+Memory _linkAt(int? suspended) => suspended == null
+    ? Memory.relative(suspendedFrames)
+    : Memory(_isolate, offset: suspended);
 
 /// The [trampolines]: LEA and an indirect JMP for each.
 Fragment x64Trampolines(String symbol) {
@@ -157,13 +168,6 @@ extension on X64Assembler {
     binaryImmediate(.sub, _sp, bytes);
     return AllocateStep(offset, bytes);
   }
-
-  void _loadLink(int? suspended) => load(
-    _link,
-    suspended == null
-        ? Memory.relative(suspendedFrames)
-        : Memory(_isolate, offset: suspended),
-  );
 
   /// Loads the registers of the bank in [bits] from [at] downwards. No frame
   /// has others than those in [saved].
@@ -267,11 +271,13 @@ extension on _Emitter {
     _moveAll(alloc.shelve(id));
     _moveAll(moves);
     var callee = target;
-    if (site.variadic) {
-      if (callee == _ax) a.mov(callee = _other, _ax);
-      _nameFloats(signature);
+    final through = site.through;
+    if (through != null || site.variadic && callee == _ax) {
+      a.mov(_other, callee);
+      callee = _other;
     }
-    a.callRegister(callee);
+    if (site.variadic) _nameFloats(signature);
+    through == null ? a.callRegister(callee) : a.call(symbolOf(through));
     _called(id, signature);
   }
 }

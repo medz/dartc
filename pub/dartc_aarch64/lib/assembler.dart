@@ -298,31 +298,49 @@ Fragment arm64ThrowOutward(String symbol, {required String thrower}) {
   return Fragment.assembled(symbol, a.finish().text);
 }
 
-// The link of the suspended frames leads to the second word of a record.
-const _link = 17, _notedAt = noted - 1;
+const _record = 17;
 
-/// [enterC], which leaves no frame, so that C returns to the program.
-/// [suspended] is where an isolate has the link, if there are several.
-Fragment arm64EnterC(String symbol, {required int? suspended}) {
-  final a = Arm64Assembler().._loadLink(suspended);
-  a._bank(_link, _notedAt, load: false);
+/// [enterC] with the record in x17. It leaves no frame, so that C returns to
+/// the program. [suspended] is where an isolate has the link, if there are
+/// several. [leaves] tells whether C can leave its functions.
+Fragment arm64EnterC(
+  String symbol, {
+  required int? suspended,
+  required bool leaves,
+}) {
+  // C receives nothing in x9.
+  const link = 9;
+  final a = Arm64Assembler();
+  final (base, at) = a._link(link, suspended);
   a
-    .._emit(a64.addImmediate(16, a64.sp, 0))
-    .._emit(a64.pair(a64.frame, 16, _link, _notedAt + 17, load: false))
-    .._emit(a64.store(30, _link, _notedAt + 19))
-    ..load(16, _link, 8 * (_notedAt - 1))
+    ..load(16, base, at)
+    ..store(16, _record, 0)
+    .._emit(a64.addImmediate(16, _record, 8))
+    ..store(16, base, at)
+    .._emit(a64.pair(a64.frame, a64.link, _record, 1, load: false));
+  if (leaves) {
+    a
+      .._bank(load: false)
+      .._emit(a64.addImmediate(16, a64.sp, 0))
+      ..store(16, _record, 8 * (noted + arm64BankWords));
+  }
+  a
+    ..load(16, _record, 8 * (noted - 1))
     ..jumpRegister(16);
   return Fragment.assembled(symbol, a.finish().text);
 }
 
 /// [returnFromC].
 Fragment arm64ReturnFromC(String symbol, {required int? suspended}) {
-  final a = Arm64Assembler().._loadLink(suspended);
-  a._bank(_link, _notedAt, load: true);
+  final a = Arm64Assembler();
+  final (base, at) = a._link(_record, suspended);
   a
-    .._emit(a64.pair(a64.frame, 16, _link, _notedAt + 17, load: true))
+    ..load(_record, base, at)
+    .._emit(a64.subImmediate(_record, _record, 8))
+    .._bank(load: true)
+    ..loadPair(a64.frame, a64.link, _record, 8)
+    ..load(16, _record, 8 * (noted + arm64BankWords))
     .._emit(a64.addImmediate(a64.sp, 16, 0))
-    ..load(30, _link, 8 * (_notedAt + 19))
     ..constant(0, 0)
     ..ret();
   return Fragment.assembled(symbol, a.finish().text);
@@ -357,22 +375,24 @@ extension on Arm64Assembler {
     jumpRegister(at);
   }
 
-  void _loadLink(int? suspended) {
-    if (suspended == null) address(_link, suspendedFrames);
-    load(_link, suspended == null ? _link : 28, suspended ?? 0);
+  /// Where the link of the suspended frames is. May form an address in
+  /// [scratch].
+  (int base, int offset) _link(int scratch, int? suspended) {
+    if (suspended != null) return (28, suspended);
+    address(scratch, suspendedFrames);
+    return (scratch, 0);
   }
 
-  /// Moves the preserved registers to or from the words after [first] at
-  /// [base].
-  void _bank(int base, int first, {required bool load}) {
+  /// Moves the preserved registers to or from the record.
+  void _bank({required bool load}) {
     void pair(int t, int u, int at) =>
-        _emit(a64.pair(t, u, base, first + at, load: load));
+        _emit(a64.pair(t, u, _record, noted + at, load: load));
 
     for (var i = 0; i < 8; i += 2) {
       pair(19 + i, 20 + i, i);
       pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
     }
-    _emit((load ? a64.loadWord : a64.store)(27, base, first + 8));
+    _emit((load ? a64.loadWord : a64.store)(27, _record, noted + 8));
   }
 }
 

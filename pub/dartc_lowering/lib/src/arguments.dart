@@ -199,6 +199,7 @@ bool _privateCalls(CallInputs inputs) {
           case ReadCell(:final area) || WriteCell(:final area)
               when !cells.contains(area):
           case Invoke() ||
+              ForeignCall(record: _?) ||
               KeepAlive() ||
               NewChain() ||
               ByteListOp() ||

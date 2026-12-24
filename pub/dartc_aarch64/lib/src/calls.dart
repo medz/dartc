@@ -35,14 +35,21 @@ extension on FunctionEmitter {
     final signature = site.abi ?? const CallSignature();
     // x8 carries the address of an indirect result. x17 is free
     // throughout moves into registers (cycles go through x16).
+    final through = site.through;
     final (:target, :moves) = _allocation.indirectMoves(
       site,
-      signature.indirectResult ? _right : 8,
+      signature.indirectResult || through != null ? _right : 8,
     );
     if (_allocation.framedCalls.contains(id)) _enterFor(id);
     _moveAll(_allocation.shelve(id));
     _moveAll(moves);
-    _words.add(callRegister(target));
+    if (through == null) {
+      _words.add(callRegister(target));
+    } else {
+      if (target != _right) _words.add(move(_right, target));
+      _calls.add(CallSite(_words.length * 4, symbolOf(through)));
+      _words.add(call(0));
+    }
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));

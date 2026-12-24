@@ -107,8 +107,12 @@ int _enterC() => _localCount;
 /// Ends the locals from [start] on, and with them their marks. Then throws what
 /// C has propagated.
 void _leaveC(int start) {
-  while (_localCount > start) {
-    _locals[--_localCount] = null;
+  final locals = _locals, count = _localCount;
+  if (count > start) {
+    for (var place = start; place < count; place++) {
+      locals[place] = null;
+    }
+    _localCount = start;
   }
   if (_lastMark != null) _endMarks(start);
   if (_propagated case final failure?) {

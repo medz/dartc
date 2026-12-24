@@ -1,60 +1,51 @@
 part of '../dartc_driver.dart';
 
 extension on _Codegen {
-  /// A native call can re-enter through a pointer C already holds. Publish a
-  /// stack map before each such call and restore the link on return. The
-  /// foreign operation keeps its own ABI, including any stack arguments.
+  /// A native call can re-enter through a pointer C already holds. Give each
+  /// such call the record in which [enterC] notes the frame. The foreign
+  /// operation keeps its own ABI, including any stack arguments.
   void _nativeExits(Map<Declaration, MirFunction> bodies) {
     bodies.updateAll((id, body) {
-      bool calls(BasicBlock<MirOp> b) =>
-          b.definitions.any((d) => _callsBack(d.$2));
-      if (!body.blocks.any(calls)) return body;
-      var next = body.valueLimit;
+      if (!_hasOp(body, (op) => op is ForeignCall && !op.prototype.leaf)) {
+        return body;
+      }
       // Successive exits from one activation never overlap. A nested entry
       // gets its own frame and record.
-      final record = ValueId(next++);
-      final leaves = servesHandles;
-      final words = leaves ? noted + _bankWords(target) + 3 : 3;
-      BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
-        final first = b == body.blocks.first;
-        if (!first && !calls(b)) return b;
-        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(words))];
-        for (final d in b.definitions) {
-          if (_callsBack(d.$2)) {
-            final previous = ValueId(next++);
-            defs.add((previous, StaticCall(suspendNative, [record])));
-            if (leaves) {
-              final call = d.$2 as ForeignCall, through = ValueId(next++);
-              defs
-                ..add((
-                  ValueId(next++),
-                  WriteCell(record, noted - 1, call.address),
-                ))
-                ..add((through, FunctionReference(enterC)))
-                ..add((
-                  d.$1,
-                  ForeignCall(through, call.prototype, call.arguments),
-                ));
-            } else {
-              defs.add(d);
-            }
-            defs.add((ValueId(next++), StaticCall(resumeNative, [previous])));
-          } else {
-            defs.add(d);
-          }
-        }
-        return b.changed(definitions: defs);
-      }
-
-      final wrapped = body.withBlocks(body.blocks.map(wrap));
+      final record = ValueId(body.valueLimit);
+      final words = servesHandles ? noted + _bankWords(target) + 1 : noted;
+      final first = body.blocks.first;
+      final wrapped = body.withBlocks([
+        for (final b in body.blocks)
+          b.changed(
+            definitions: [
+              if (b == first) (record, NewCells(words)),
+              for (final (id, op) in b.definitions)
+                (
+                  id,
+                  op is ForeignCall && !op.prototype.leaf
+                      ? ForeignCall(
+                          op.address,
+                          op.prototype,
+                          op.arguments,
+                          record: record,
+                        )
+                      : op,
+                ),
+            ],
+          ),
+      ]);
       _verifyMir(wrapped, .libraryOptimization, closed: true);
       return wrapped;
     });
   }
 }
 
-/// Whether [op] can run a function of the program before it returns.
-bool _callsBack(MirOp op) => op is ForeignCall && !op.prototype.leaf;
+/// Whether the collector can find [body] behind a call of C.
+bool _suspends(MirFunction body) =>
+    _hasOp(body, (op) => op is ForeignCall && op.record != null);
+
+bool _hasOp(MirFunction body, bool Function(MirOp) test) =>
+    body.blocks.any((b) => b.definitions.any((d) => test(d.$2)));
 
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.

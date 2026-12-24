@@ -11,6 +11,7 @@ sealed class ForeignOp() extends MirOp {
       use(o.address),
       o.prototype,
       o.arguments.map(use),
+      record: o.record == null ? null : use(o.record!),
     ),
   };
 
@@ -18,12 +19,12 @@ sealed class ForeignOp() extends MirOp {
   Effects get effects => switch (this) {
     ForeignSlot() => .none,
     ForeignRead() => const Effects(reads: [.native]),
-    // C reaches the collector only through a callback, and the driver puts
-    // calls that say so around such a call.
-    ForeignCall(:final prototype) =>
-      prototype.result.storage.format == .aggregate
-          ? const Effects.call(collects: false, result: .frame)
-          : const Effects.call(collects: false),
+    // C reaches the collector only through a callback, for which the driver
+    // gives the call a record.
+    ForeignCall(:final prototype, :final record) => Effects.call(
+      collects: record != null,
+      result: prototype.result.storage.format == .aggregate ? .frame : .value,
+    ),
   };
 }
 
@@ -37,10 +38,13 @@ final class ForeignRead(
   final ForeignStorage storage,
 ) extends ForeignOp;
 
+/// Calls the function of C at [address]. One that can call back goes through
+/// [enterC], which notes the frame in the cells [record].
 final class ForeignCall(
   final ValueId address,
   final ForeignPrototype prototype,
-  Iterable<ValueId> operands,
-) extends ForeignOp {
+  Iterable<ValueId> operands, {
+  final ValueId? record,
+}) extends ForeignOp {
   final List<ValueId> arguments = .unmodifiable(operands);
 }

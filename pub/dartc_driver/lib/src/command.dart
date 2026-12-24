@@ -11,7 +11,7 @@ _ManagedHeap? _managedHeap(
         layouts,
         everyAllocation: always,
         roots: HeapRoots(
-          suspended: called.contains(_serviceSymbol(suspendNative))
+          suspended: called.contains(_serviceSymbol(enterC))
               ? suspendedFrames
               : null,
           globals: bindings.roots,

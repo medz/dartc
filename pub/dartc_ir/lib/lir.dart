@@ -347,13 +347,16 @@ sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
 /// caller reads follow the call at once.
 final class ResultLane(final ValueId call, final int index) extends ComputeOp;
 
-/// Calls the function at [address], a Dart one or by [abi] one of C.
+/// Calls the function at [address], a Dart one or by [abi] one of C. A call
+/// [through] another function gives that the [address] instead, in a
+/// register that no convention of C uses.
 final class CallAddress(
   final ValueId address,
   super.arguments, {
   final CallSignature? abi,
   // Such a function of C is also told which registers have doubles.
   final bool variadic = false,
+  final Declaration? through,
   super.collects,
 }) extends CallOp;
 

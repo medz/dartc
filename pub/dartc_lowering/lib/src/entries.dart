@@ -78,12 +78,6 @@ extension on _Lowering {
         );
       case checkCallbackThread:
         return _checkOwner();
-      case resumeNative:
-        return StoreWord(
-          _add(DataAddress(suspendedFrames)),
-          call.arguments.single,
-          .word,
-        );
       case integerString when _digits.containsKey(id):
         return _framedDigits(call.arguments.single, _digits[id]!);
     }

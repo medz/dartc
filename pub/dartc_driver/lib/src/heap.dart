@@ -56,8 +56,7 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
     }
   }
   final pending = [
-    for (final service in const [suspendNative, stringUtf8])
-      if (callers.containsKey(service)) service,
+    if (callers.containsKey(stringUtf8)) stringUtf8,
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (body.blocks.any(
         (b) => b.definitions.any(
