@@ -16,7 +16,7 @@ the program through a pointer. The texts are built before the loop.
 
 ## Native measurements
 
-At [7224e0ba8](https://github.com/medz/dartc/commit/7224e0ba8) on an Apple M3 Max,
+At [b5d3b05fd](https://github.com/medz/dartc/commit/b5d3b05fd) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,10 +24,10 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `early 80000000` | 769 M | 640 M | 1.20 | 214 ms | 149 ms | 1.44 |
-| `full 40000000` | 608 M | 451 M | 1.35 | 170 ms | 97 ms | 1.75 |
-| `empty 80000000` | 566 M | 807 M | 0.70 | 158 ms | 226 ms | 0.70 |
-| `custom 40000000` | 257 M | 126 M | 2.03 | 71 ms | 34 ms | 2.09 |
+| `early 80000000` | 723 M | 639 M | 1.13 | 201 ms | 148 ms | 1.36 |
+| `full 40000000` | 589 M | 452 M | 1.30 | 165 ms | 98 ms | 1.68 |
+| `empty 80000000` | 567 M | 807 M | 0.70 | 158 ms | 225 ms | 0.70 |
+| `custom 40000000` | 189 M | 127 M | 1.49 | 52 ms | 35 ms | 1.49 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -35,14 +35,15 @@ useful times, so none are here. The peak of memory on macOS is 1.2 / 1.2 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 19,436 / 2,948 | 20,784 / 1,308 | 22,336 / 1,155 |
-| File | 49,635 / 34,120 | 32,912 / 71,008 | 34,136 / 16,384 |
+| Code | 18,664 / 2,948 | 20,016 / 1,308 | 21,632 / 1,155 |
+| File | 49,635 / 34,120 | 32,144 / 71,008 | 33,368 / 16,384 |
 
 Each comparison is a call that first tests the width of both texts, and the C
 knows that they have one byte per unit. It reads two words at a time and the
 last two again. `custom` tests the width twice, for the length and for the unit,
-and gives an object or null, which its caller only then compares with null. The
-C returns a bit.
+and reads the list and the class of the pattern again in each round, since a
+prefix that is a text is a call. No object is made to be compared with null. The
+`full` loop costs 8% more on macOS if the code before it moves it by four bytes.
 
 ### Assembly
 
