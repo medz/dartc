@@ -3,6 +3,8 @@ part of '../dartc_optimize.dart';
 /// A text of one unit is equal to another, or to a constant of one unit, where
 /// their units are. Such a comparison needs neither text.
 MirFunction _compareUnits(MirFunction body) {
+  // Few functions compare texts. The others are not to be rebuilt.
+  if (!_comparesTexts(body)) return body;
   final operations = body.operations;
   ValueId? unitOf(ValueId text) => switch (operations[text]) {
     StaticCall(target: unitText, arguments: [final unit]) => unit,
@@ -63,4 +65,13 @@ MirFunction _compareUnits(MirFunction body) {
       ),
   ];
   return body.withBlocks(blocks);
+}
+
+bool _comparesTexts(MirFunction body) {
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op case StaticCall(target: textEquals)) return true;
+    }
+  }
+  return false;
 }
