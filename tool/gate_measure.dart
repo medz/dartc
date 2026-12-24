@@ -118,12 +118,15 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   final Values bytes = {}, instructions = {}, allocated = {};
   final Values collecting = {}, frames = {}, largeCounts = {};
   final Values time = {}, memory = {};
-  int? emptyBytes;
+  final Values fileBytes = {}, places = {};
 
   Future<Map<String, Values>> run({required bool large}) async {
     Directory(_directory).createSync(recursive: true);
     final entry = await _entry();
-    await _buildCompiler(entry);
+    // The map of the large program needs no built compiler, so it runs while
+    // the compiler builds, which takes longer.
+    await (_buildCompiler(entry), _mapLarge()).wait;
+    fileBytes['dartc'] = File(_dartc).lengthSync();
     final heap = await _functions(_dartc, _ofHeap);
     for (final name in _built) {
       final cache = Directory('$_directory/cache-$name');
@@ -145,8 +148,8 @@ final class _Measurement(final Directory checkout, final Counter counter) {
 
     return {
       'bytes': bytes,
-      'file bytes': {'dartc': File(_dartc).lengthSync()},
-      emptyPlaces: {'dartc': ?emptyBytes},
+      'file bytes': fileBytes,
+      emptyPlaces: places,
       'instructions': instructions,
       'frame lookups': frames,
       'allocated': allocated,
@@ -173,24 +176,47 @@ final class _Measurement(final Directory checkout, final Counter counter) {
   }
 
   /// Builds the compiler from [entry] with the VM and keeps what that costs.
-  /// Where the checkout has a tool to map it, the same build tells its size
-  /// without the symbols and without the empty places between its tables,
-  /// whose room moves with the numbers that classes get.
+  /// Where the checkout has a tool to map it, the same build tells its size.
   Future<void> _buildCompiler(String entry) async {
-    final mapped = File('${checkout.path}/tool/map.dart').existsSync();
+    final arguments = [entry, '--symbols', '-o', File(_dartc).absolute.path];
     final totals = await _timed('dartc', [
       Platform.resolvedExecutable,
-      if (mapped) ...[
+      if (_mapped) ...[
         '--enable-asserts',
         'tool/map.dart',
       ] else
         'pub/dartc_command/bin/dartc.dart',
-      entry,
-      '--symbols',
-      '-o',
-      File(_dartc).absolute.path,
+      ...arguments,
     ], directory: checkout.path);
-    if (!mapped) return;
+    if (_mapped) _keepSize('dartc', File(_dartc), totals, _unnamed);
+  }
+
+  /// Tells what the large program holds, with the compiler of the checkout
+  /// under the VM, which links the same file as the built one.
+  Future<void> _mapLarge() async {
+    final style = Isolate.resolvePackageUriSync(
+      Uri.parse('package:dart_style/dart_style.dart'),
+    )!;
+    File.fromUri(style.resolve('../bin/format.dart')).copySync(_source);
+    if (!_mapped) return;
+    final mapped = File('$_directory/dart_style-mapped').absolute;
+    final totals = await output([
+      Platform.resolvedExecutable,
+      '--enable-asserts',
+      'tool/map.dart',
+      File(_source).absolute.path,
+      '-o',
+      mapped.path,
+    ], directory: checkout.path);
+    _keepSize('dart_style', mapped, totals, const []);
+  }
+
+  bool get _mapped => File('${checkout.path}/tool/map.dart').existsSync();
+
+  /// Keeps the size of [file], which [totals] maps, without the empty places
+  /// between its tables, whose room moves with the numbers that classes get,
+  /// and without its parts [besides].
+  void _keepSize(String name, File file, String totals, List<String> besides) {
     int of(String owner) {
       final line = RegExp(
         '^(\\d+)\t${RegExp.escape(owner)}\$',
@@ -199,26 +225,21 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       return int.parse(line.firstMatch(totals)?[1] ?? '0');
     }
 
-    emptyBytes = of(emptyPlaces);
-    // What follows the loaded parts moves with the length of the names.
-    bytes['dartc'] = _unnamed.fold(
-      File(_dartc).lengthSync() - emptyBytes!,
+    places[name] = of(emptyPlaces);
+    bytes[name] = besides.fold(
+      file.lengthSync() - places[name]!,
       (size, part) => size - of('file: $part'),
     );
   }
 
   Future<void> _buildLarge() async {
-    final style = Isolate.resolvePackageUriSync(
-      Uri.parse('package:dart_style/dart_style.dart'),
-    )!;
-    File.fromUri(style.resolve('../bin/format.dart')).copySync(_source);
     await _timed('dart_style', [
       File(_dartc).absolute.path,
       _source,
       '-o',
       _formatter,
     ]);
-    bytes['dart_style'] = File(_formatter).lengthSync();
+    fileBytes['dart_style'] = File(_formatter).lengthSync();
   }
 
   /// Runs [command], keeps how long it takes and the peak of its memory, and
