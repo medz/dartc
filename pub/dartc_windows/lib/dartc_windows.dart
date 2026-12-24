@@ -19,6 +19,7 @@ part 'src/exports.dart';
 part 'src/image.dart';
 part 'src/imports.dart';
 part 'src/loading.dart';
+part 'src/platform.dart';
 part 'src/providers.dart';
 
 /// Builds a console program that starts at [entry], which has no arguments

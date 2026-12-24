@@ -3,7 +3,11 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:dartc_ir/lir.dart' show LirFunction;
+import 'package:dartc_ir/ssa.dart' show CatchMark, Declaration;
 import 'package:dartc_object/dartc_object.dart';
+
+import 'allocation.dart' show RegisterFile;
 
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
@@ -133,4 +137,87 @@ final class CodePages() {
     copy(result, 0, length, 0);
     return result;
   }
+}
+
+/// What the compiler asks of an instruction set under the conventions of one
+/// platform. A target has one, and nothing else tells instruction sets apart.
+abstract interface class Isa() {
+  /// The bytes that the length of every instruction is a multiple of.
+  int get instructionBytes;
+
+  RegisterFile get registers;
+
+  /// Whether vectors order lanes of words, and narrow lanes without a sign.
+  ({bool words, bool unsigned}) get laneOrders;
+
+  /// The words of the registers that an entry from C saves.
+  int get bankWords;
+
+  /// How the code behind a call names its handler.
+  CatchMark get catchMark;
+
+  /// The bytes of the storage that code of [compile] can name, by symbol.
+  Map<String, int> get storage;
+
+  /// The code of [function] as [symbol], which calls each function by the
+  /// symbol that [symbolOf] gives. A host linker places what is [hostLinked].
+  Fragment compile(
+    LirFunction function,
+    String symbol,
+    String Function(Declaration) symbolOf, {
+    Map<String, int> isolated = const {},
+    bool hostLinked = false,
+    bool frameRoots = false,
+  });
+
+  /// [compile] for a function of a program. Where some processors run it
+  /// faster in another way, it has a body for each, and the first chooses.
+  List<Fragment> compileChoices(
+    LirFunction function,
+    String symbol,
+    String Function(Declaration) symbolOf, {
+    Map<String, int> isolated = const {},
+    bool hostLinked = false,
+    bool frameRoots = false,
+  });
+
+  /// Orders the functions of a library that a host linker places.
+  void pack(List<Fragment> functions);
+
+  /// Throws an object to the handler that [search] finds.
+  Fragment throwObject(
+    String symbol, {
+    required String search,
+    required int saved,
+    required String anchor,
+    required int? caught,
+  });
+
+  /// Leaves the frame of an entry from C and has [thrower] throw.
+  Fragment throwOutward(String symbol, {required String thrower});
+
+  /// The entries that C calls for closures.
+  Fragment trampolines(String symbol);
+
+  /// Notes the frame before a call of C. [suspended] is where an isolate has
+  /// the link, if there are several. [leaves] tells whether C can leave its
+  /// functions.
+  Fragment enterC(
+    String symbol, {
+    required int? suspended,
+    required bool leaves,
+  });
+
+  /// Goes back to the frame that [enterC] noted.
+  Fragment returnFromC(String symbol, {required int? suspended});
+
+  /// Exchanges a word if it is as expected, where no instruction that every
+  /// processor has does so.
+  Fragment? compareExchange(String symbol);
+
+  /// What makes the services that only this instruction set has, by symbol.
+  Map<String, Fragment Function()> get services;
+
+  /// The bytes behind [symbol] if code of [compile] made it for a constant.
+  Uint8List? constant(String symbol);
 }

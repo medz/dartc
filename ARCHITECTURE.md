@@ -102,7 +102,24 @@ own instructions and SSA value types.
 ### Target implementations
 
 A native target pairs an instruction set architecture (ISA) with a platform.
-The driver supplies their implementations to code generation.
+The driver supplies their implementations to code generation. Each instruction
+set implements [Isa](pub/dartc_isa/lib/dartc_isa.dart), and the driver has
+[one table](pub/dartc_driver/lib/src/output.dart) that gives a target its own.
+Each platform implements [Platform](pub/dartc_linker/lib/dartc_linker.dart),
+which links commands and shared libraries, writes objects and archives and
+signs modules, and the driver has a table for it too.
+
+A new instruction set implements `Isa` and gets a line in the table. So does
+a new platform with `Platform`. Three things besides are not behind an
+interface, and a new target adds its case to each:
+
+- `Target` in [the public API](pub/dartc/lib/src/api/target.dart) names it.
+- `Host` in [dartc_runtime](pub/dartc_runtime/lib/src/threads.dart) tells whose
+  services a program uses. The functions of the runtime that the systems share
+  choose by it where they differ, and the driver by the kernel and the
+  architecture of the target where it asks for those functions.
+- A platform writes the code that no function in LIR is, such as the start of
+  a command, with the assembler of each instruction set that it runs on.
 Every platform uses `dartc_aarch64` on ARM64 and `dartc_x86_64` on x64.
 [Output selection](pub/dartc_driver/lib/src/output.dart) chooses Mach-O for the
 systems of Apple, ELF for Linux and Android and PE for Windows. The ISA and

@@ -135,11 +135,7 @@ final class _Split(
   }
 
   /// The largest page that a processor of the target can have.
-  int get _pageBytes => _target.kernel == .darwin
-      ? dataPageBytes(_target)
-      : _target.kernel == .linux && _target.architecture == .arm64
-      ? 1 << 16
-      : 1 << 12;
+  int get _pageBytes => platformOf(_target).pageBytes;
 
   static String _start(int module) => 'dartc.module.$module';
   static String _table(int module, FeatureTable table) =>
@@ -155,7 +151,7 @@ final class _Split(
     final unwinding = layout == null ? null : UnwindTable(start, layout);
     final frames = uses == null
         ? null
-        : FrameTable(_target.architecture == .arm64 ? 4 : 1, uses: uses);
+        : FrameTable(isaOf(_target).instructionBytes, uses: uses);
     final text = TextSection.assemble(
       [
         Fragment.assembled(
@@ -169,6 +165,7 @@ final class _Split(
       privateFunctions: private,
     );
     final (plain, pointers) = _constantData(
+      _target,
       {
         for (final MapEntry(key: symbol, value: place) in _places.entries)
           if (place == module) symbol,
@@ -291,10 +288,8 @@ final class _Split(
     final Overlay(:code, :constantsAt, :dataAt) = overlay;
     final places = Uint32List.fromList(pointers).buffer.asUint8List();
     final signature = bytes.length + places.length;
-    final signed = _target.kernel == .darwin;
-    final length =
-        signature +
-        (signed ? moduleSignatureBytes(_target, signature, name) : 0);
+    final platform = platformOf(_target);
+    final length = signature + platform.signatureBytes(signature, name);
     final header = ByteData.sublistView(bytes);
     for (final table in FeatureTable.values) {
       final at = code.constants.offsets[_table(module, table)];
@@ -314,7 +309,7 @@ final class _Split(
       header.setUint32(at, word, .little);
     }
     final parts = ByteImage([bytes, places], signature);
-    return signed ? signModule(_target, parts, name, dataAt) : parts.bytes;
+    return platform.signModule(parts, name, dataAt);
   }
 }
 
