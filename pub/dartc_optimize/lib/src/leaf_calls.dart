@@ -272,7 +272,7 @@ final class LeafInliner(
           _inline(
             _endFailures(_named(function)),
             maxValues,
-            (call) => _leaf(call.target),
+            (call) => _fit(function, call),
           ),
           {},
           maxValues: maxValues,
