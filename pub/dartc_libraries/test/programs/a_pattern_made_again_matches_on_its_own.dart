@@ -67,6 +67,7 @@ void _checkMany() {
 void _checkFailure() {
   for (var i = 0; i < 2; i++) {
     try {
+      // ignore: valid_regexps, the failure is what is checked
       RegExp('(');
       assert(false);
     } on FormatException catch (error) {
