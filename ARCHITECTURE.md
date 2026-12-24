@@ -1811,7 +1811,9 @@ runs before launch and the product waits for both results. If that product
 feeds `g`, the calls stay in order. Each group becomes a function, whose frame
 holds the records that the helpers read. The caller keeps no address in its own
 frame and can still end in a tail call. It compares the counts first, and makes
-short calls itself. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
+short calls itself. Calls whose counts are known or
+[proved](pub/dartc_optimize/lib/src/ranges.dart) to be small take no part, so
+they cost no comparison. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
 can also split on its own when the term depends only on the index and
 scalar arguments that never change. The exit must return the unmodified
 accumulator. Each slice reads the invariant arguments once from the

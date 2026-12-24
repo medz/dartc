@@ -167,33 +167,59 @@ void main() {
     },
   );
 
-  test('a bounded pair borrows its frame once and cannot nest workers', () {
-    final bodies = [
-      _pair(_outer, _caller),
-      _pair(_caller, _loop),
-      _countdown(),
-    ];
-    final work = _work(bodies);
-    final ScalarWork(:stackBytes, :counter, :iterations) = work[_caller]!;
-    expect((stackBytes, counter, iterations), (64, 0, 0));
-    Map<Declaration, MirFunction> schedule(int bytes) => ParallelCalls(
-      run: _run,
-      worker: (target) {
-        expect(target, _loop);
-        return _worker;
-      },
-      batch: (caller, index) => Declaration(library: 'batch', name: '$index'),
-      minimumIterations: 100,
-      stackBytes: bytes,
-      maxValues: 100,
-    ).schedule({for (final f in bodies) f.declaration: f}, work);
+  test('a bounded pair borrows its frame once and cannot nest workers', _nest);
+  test('calls whose counts are proved to be small stay as they are', _short);
+}
 
-    expect(schedule(31).values, bodies);
-    final [outer, pair, loop, batch] = schedule(96).values.toList();
-    expect(outer, same(bodies.first));
-    expect(loop, same(bodies.last));
-    // Only the call decides whether the counts pay for threads.
-    expect(pair.callees, {batch.declaration, _loop});
-    expect(batch.callees, [_worker, _run]);
-  });
+List<MirFunction> _schedule(List<MirFunction> bodies, {int stackBytes = 96}) =>
+    ParallelCalls(
+          run: _run,
+          worker: (target) {
+            expect(target, _loop);
+            return _worker;
+          },
+          batch: (_, index) => Declaration(library: 'batch', name: '$index'),
+          minimumIterations: 100,
+          stackBytes: stackBytes,
+          maxValues: 100,
+        )
+        .schedule({for (final f in bodies) f.declaration: f}, _work(bodies))
+        .values
+        .toList();
+
+void _nest() {
+  final bodies = [_pair(_outer, _caller), _pair(_caller, _loop), _countdown()];
+  final ScalarWork(:stackBytes, :counter, :iterations) = _work(
+    bodies,
+  )[_caller]!;
+  expect((stackBytes, counter, iterations), (64, 0, 0));
+  expect(_schedule(bodies, stackBytes: 31), bodies);
+  final [outer, pair, loop, batch] = _schedule(bodies);
+  expect(outer, same(bodies.first));
+  expect(loop, same(bodies.last));
+  // Only the call decides whether the counts pay for threads.
+  expect(pair.callees, {batch.declaration, _loop});
+  expect(batch.callees, [_worker, _run]);
+}
+
+void _short() {
+  List<MirFunction> masked(int mask) => _schedule([
+    MirFunction(_caller, [
+      BasicBlock(
+        BlockId(0),
+        [_n],
+        [
+          (_one, IntLiteral(mask)),
+          (_test, IntAnd(_n, _one)),
+          (_a, StaticCall(_loop, [_test])),
+          (_b, StaticCall(_loop, [_test])),
+          (_c, IntAdd(_a, _b)),
+        ],
+        Return(_c),
+      ),
+    ]),
+    _countdown(),
+  ]);
+  expect(masked(63), hasLength(2));
+  expect(masked(127), hasLength(3));
 }

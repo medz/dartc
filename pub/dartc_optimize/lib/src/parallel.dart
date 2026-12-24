@@ -105,6 +105,15 @@ final class _Groups(
   /// What takes the place of the calls with those results.
   final choices = <ValueId, MirFunction>{};
   late int next = body.valueLimit;
+  late final _ranges = _Ranges(body);
+
+  /// Whether the paths to [block] prove that [count] is too small to pay.
+  bool _isShort(ValueId count, BlockId block) => _ranges._atMost(
+    count,
+    null,
+    calls.minimumIterations - 1,
+    _Point(block, .end),
+  );
 
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
@@ -157,7 +166,10 @@ final class _Groups(
               count == null || bounds.iterations >= calls.minimumIterations
               ? bounds.iterations
               : _literals[count];
-          if (known == null || known >= calls.minimumIterations) {
+          final long = known == null
+              ? !_isShort(count!, block.id)
+              : known >= calls.minimumIterations;
+          if (long) {
             final range = calls.reductions[op.target];
             (pending ??= _Group(definitions.length)).add(
               _Job(
