@@ -10,3 +10,9 @@ build
 # Patchwork points the analyzer at its patched copy through both.
 pubspec.lock
 /pubspec_overrides.yaml
+
+# Local assistant and editor settings.
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md

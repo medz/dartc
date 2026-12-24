@@ -1,0 +1,166 @@
+# Contributing to dartc
+
+Thank you for helping. A small program that dartc compiles wrongly, refuses
+or makes slower than it should is one of the most useful contributions.
+
+- [Report a bug or ask for a feature](https://github.com/medz/dartc/issues/new/choose).
+- [Report a vulnerability](SECURITY.md) privately.
+- Read the [architecture](ARCHITECTURE.md) before changing the compiler.
+
+## Scope
+
+dartc compiles Dart ahead of time to executables, object files, static
+libraries and shared libraries, with no C compiler or linker. It follows the
+Dart 3.14 language. JavaScript interop and `dart:mirrors` are out of scope.
+The [issues](https://github.com/medz/dartc/issues) hold what is not done.
+
+## Set up a checkout
+
+You need Dart SDK 3.14.0.
+
+```sh
+git clone https://github.com/medz/dartc.git
+cd dartc
+git submodule update --init third_party/language third_party/co19
+dart pub get
+dart run patchwork apply
+```
+
+Run the last two commands again whenever dependencies change. `patchwork`
+applies the analyzer patch in `patches/`.
+
+| Command | What it does |
+| --- | --- |
+| `dart analyze --fatal-infos` | Analyzes the workspace. |
+| `dart test` | Runs the tests of the product. Each package in `pub/`, and `fuzz/`, has its own. |
+| `dart test --tags native` | Runs what every supported host must pass. |
+| `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. |
+| `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
+| `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
+| `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
+| `dart run bench/compare.dart --with=<dartc> <before> [after]` | Compares bytes and time of two commits. See [benchmarks](bench/README.md). |
+
+## Where things are
+
+The [repository layout](ARCHITECTURE.md#repository-layout) describes every
+directory. In short:
+
+- `pub/` is the compiler. Each package there has one responsibility and is
+  used through its documented entry points.
+- `std/` holds the public interfaces of the `dart:` libraries, without
+  bodies. Only `tool/std.dart` changes it. `pub/dartc_libraries` implements
+  them.
+- `third_party/language` pins the language specification and the adopted
+  feature specifications. `third_party/co19` pins the conformance suite.
+- `test/` tests what users see. `bench/` measures it.
+
+## What decides behavior
+
+dartc is an independent implementation. Agreement with the official `dart`
+does not make a result correct, and a difference does not make it wrong.
+
+| Question | Authority |
+| --- | --- |
+| The language | A normative clause of `specification/dartLangSpec.tex`, or an adopted feature in `accepted/`, in the pinned checkout. Keep its conditions, including any freedom it leaves to implementations. |
+| A library | Its declaration and documentation comment in `std/`. |
+| C callers and FFI | The C ABI of the target and `dart_api_dl.h`. |
+
+The documentation site, SDK examples and the output of the official `dart`
+describe one implementation. Where the official `dart` differs from the
+specification, an issue decides what dartc does, and the test program says
+why on a line that starts with `// official:`.
+
+## Design rules
+
+- **Design from the language.** Start with a program, its caller and what
+  they can observe. How another implementation represents values, calls,
+  errors or its runtime is not a reference, and ports of its internals are
+  declined.
+- **Pay only for what the program needs.** Generated code carries only what
+  the language requires of the program being compiled.
+- **Refuse what is not supported.** Report it with its position as
+  `Not supported yet: …`. Never emit code that may be wrong.
+- **Correctness is independent of optimization.** It never rests on a pass
+  having run or on facts about the whole program's heap.
+- **Stages are one-way.** Every stage ends for a stated reason, never by a
+  budget or timeout, and no later stage asks an earlier one to run again.
+- **No speculative code.** Add code with the feature that uses it, and delete
+  what a change replaces in that same change.
+- **All targets together.** A shared capability arrives on macOS ARM64, Linux
+  ARM64 and Linux x64 at once, with its
+  [native parallel](ARCHITECTURE.md#native-parallelism) behavior: both the
+  work that may run in parallel and the work that must stay serial. See
+  [native acceptance](ARCHITECTURE.md#native-acceptance).
+- **Match optimized C** in speed and size. Beating it is not a goal.
+
+## Tests
+
+A capability is supported once its required tests run. A skip or a refusal
+cannot show that.
+
+| What is tested | Where |
+| --- | --- |
+| The language | co19, through `test/conformance_test.dart`. A run-time test passes by exiting normally, a static error test by being refused at a marked line. |
+| Decisions and regressions | `test/programs`: decisions against the official `dart`, each with its `// official:` line, and programs that fuzzing found. Each prints what its `.out` file holds. |
+| The command and C callers | The other tests in `test/`. An object test names the functions that the compiler must build. |
+| A package | `pub/<package>/test/`, through the documented entry points of the package. |
+
+Tests tagged `native` hold on every supported host: they run the ordinary
+command, execute what it builds and call the named functions from C. The SSA
+verifier runs whenever asserts are on, as in every test. Timing does not
+belong in tests.
+
+`test/code_rules_test.dart` checks the rules that a machine can check:
+dependencies between packages, citations of the pinned specification, and
+the length of files and functions.
+
+## Changes to speed, size or compile time
+
+CI checks correctness only. Measure on your own machine and put the numbers
+in the pull request:
+
+- what `tool/build.dart` reports before and after: how long dartc takes to
+  build itself and how many bytes it writes;
+- for generated code, the file bytes, text bytes, time with its spread and
+  peak RSS of the affected programs, from
+  `dart run bench/compare.dart --with=<dartc> <before> <after>` with a
+  compiler built from each commit;
+- the same work in optimized C, and in assembly where an author would write
+  other code than the C compiler does, as [native
+  references](bench/README.md#native-references).
+
+A gain counts when it exceeds what the earlier commit shows against itself
+by twice the spread of the runs. Report the cases that got slower too. A
+loss on one workload or host is not offset by a gain on another, and a
+change for speed may not add bytes.
+
+An optimization is a rule in the stage that knows the fact it rests on. It
+applies to every program that meets its conditions. A constant tuned for a
+benchmark, or code for one program, is not a rule.
+
+Reviews of generated code have most often found these:
+
+- a stress option that misses a case, such as a collection before the first
+  allocation;
+- an immediate at the edge of its field, or a frame offset folded past it;
+- a page offset shared between accesses that leaves its page;
+- a rewrite that runs once per iteration while its frame's storage is still
+  read;
+- a store that a later store overwrites, or a block left without
+  predecessors;
+- measurements taken with a compiler that was not built from the commit.
+
+## Commits and pull requests
+
+- Branch from `main` as `<type>/<name>`, for example `fix/linux-stack-guard`.
+- Write [Conventional Commits](https://www.conventionalcommits.org/):
+  `fix(linker): …`, `perf(optimize): …`, `docs(bench): …`. The scope is the
+  package or area. Pull requests are squashed, so the title becomes the
+  commit.
+- Keep a pull request to one change. Say which program or caller needs it,
+  what it replaces and how you checked it.
+- `dart analyze --fatal-infos` and `dart test` pass before review. CI runs
+  the tests on every supported host.
+- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md).
+
+Contributions are under the [MIT license](LICENSE).
