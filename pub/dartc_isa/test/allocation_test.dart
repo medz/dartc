@@ -537,14 +537,12 @@ void _copies() {
 }
 
 void _laneMoves() {
-  Move move(Location from, Location to, {bool wide = false}) =>
-      (from: from, bits: null, to: to, wide: wide);
   const word = Location.inRegister(3);
   // The second word of the lanes goes where the other value still is.
   final (slot, lanes) = (Location.inSlot(5), Location.inSlot(4));
   final moves = sequenceMoves([
-    move(const .inRegister(9), lanes, wide: true),
-    move(slot, word),
+    Move(const .inRegister(9), lanes, wide: true),
+    Move(slot, word),
   ]);
   expect(moves.map((m) => m.to), [word, lanes]);
 }

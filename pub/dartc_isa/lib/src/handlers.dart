@@ -3,11 +3,11 @@ part of '../allocation.dart';
 /// The registers in [saved] in the order in which a throw loads those that a
 /// frame saved. Most frames save a few of the first. So the second one, the
 /// third, the fifth and so on first ask whether the frame may be done.
-Iterable<({int index, bool mayEnd})> restoreOrder(int saved) sync* {
+Iterable<(int index, bool mayEnd)> restoreOrder(int saved) sync* {
   var count = 0;
   for (var i = 0; i < saved.bitLength; i++) {
     if (saved >> i & 1 == 0) continue;
-    yield (index: i, mayEnd: count > 0 && count & count - 1 == 0);
+    yield (i, count > 0 && count & count - 1 == 0);
     count++;
   }
 }

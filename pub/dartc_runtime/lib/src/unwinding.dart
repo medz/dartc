@@ -4,7 +4,7 @@ part of '../dartc_runtime.dart';
 /// there have saved.
 const findHandler = Declaration(library: 'dartc:runtime', name: 'findHandler');
 
-typedef _Exit = ({int saved, int distance});
+typedef _Exit = (int saved, int distance);
 
 /// The bytes before the ends in an [UnwindTable].
 const _unwindHeader = 16;
@@ -37,24 +37,22 @@ final class const UnwindLayout._(final int unit, final AccessWidth width) {
 /// than the frame record. An exit has two words: the registers by bit and the
 /// bytes from the record down to the first of them.
 final class UnwindTable(final String anchor, final UnwindLayout layout) {
-  final _functions = <({int start, _Exit exit})>[];
+  final _functions = <(int start, _Exit)>[];
 
   bool get isEmpty => _functions.isEmpty;
 
   /// The final layout gives each position as a distance from [anchor].
-  ({String anchor, void Function(int, _Exit) enter}) get output => (
-    anchor: anchor,
-    enter: (start, exit) => _functions.add((start: start, exit: exit)),
-  );
+  ({String anchor, void Function(int, _Exit) enter}) get output =>
+      (anchor: anchor, enter: (start, exit) => _functions.add((start, exit)));
 
   /// The ranges up to [end], those next to each other as one if they have the
   /// same exit. Code in front of a function is in the range before.
-  List<({int end, _Exit exit})> _ranges(int end) {
-    final ranges = <({int end, _Exit exit})>[];
-    for (final (i, (start: _, :exit)) in _functions.indexed) {
-      if (ranges.lastOrNull?.exit == exit) ranges.removeLast();
-      final next = i + 1 < _functions.length ? _functions[i + 1].start : end;
-      ranges.add((end: next, exit: exit));
+  List<(int end, _Exit)> _ranges(int end) {
+    final ranges = <(int end, _Exit)>[];
+    for (final (i, (_, exit)) in _functions.indexed) {
+      if (ranges.lastOrNull?.$2 == exit) ranges.removeLast();
+      final next = i + 1 < _functions.length ? _functions[i + 1].$1 : end;
+      ranges.add((next, exit));
     }
     return ranges;
   }
@@ -63,15 +61,15 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
   Uint8List finish(Map<String, int> symbols, int length) {
     final end = length - symbols[anchor]!;
     final exits = <int>[], numbers = <Object, int>{};
-    int number(_Exit exit) => exit.saved == 0
+    int number(_Exit exit) => exit.$1 == 0
         ? 0
         : numbers.putIfAbsent(exit, () {
-            exits.addAll([exit.saved, exit.distance]);
+            exits.addAll([exit.$1, exit.$2]);
             return exits.length ~/ 2;
           });
     final UnwindLayout(:unit, :width, :part) = layout;
     final starts = <int>[], ends = <int>[], own = <int>[];
-    for (final (end: until, :exit) in _ranges(end)) {
+    for (final (until, exit) in _ranges(end)) {
       final last = until - 1;
       while (starts.length <= last >> part) {
         starts.add(_unwindHeader + ends.length);

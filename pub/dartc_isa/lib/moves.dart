@@ -20,7 +20,7 @@ List<Move> sequenceMoves(List<Move> moves) {
       place(from, const .inRegister(right), wide: wide);
       from = const .inRegister(right);
     }
-    writes.add((from: from, bits: null, to: to, wide: wide));
+    writes.add(Move(from, to, wide: wide));
   }
 
   final pending = [
@@ -45,13 +45,13 @@ List<Move> sequenceMoves(List<Move> moves) {
       if (source == from) pending[i] = (temporary, to, wide);
     }
   }
-  for (final (:from, :bits, :to, :wide) in moves) {
+  for (final Move(:from, :bits, :to, :wide) in moves) {
     if (from != null || bits == null) continue;
     if (to.isRegister) {
-      writes.add((from: null, bits: bits, to: to, wide: wide));
+      writes.add(Move(null, to, bits: bits, wide: wide));
     } else {
       const word = Location.inRegister(left);
-      writes.add((from: null, bits: bits, to: word, wide: wide));
+      writes.add(Move(null, word, bits: bits, wide: wide));
       place(word, to, wide: wide);
     }
   }
@@ -67,10 +67,10 @@ bool _share(Location a, Location b, bool isWide, bool isOtherWide) {
 }
 
 extension ValueMoves on RegisterAllocation {
-  Move moveOf(ValueId value, Location to) => (
-    from: locations[value],
+  Move moveOf(ValueId value, Location to) => Move(
+    locations[value],
+    to,
     bits: constants[value],
-    to: to,
     wide: wide.contains(value),
   );
 
@@ -101,16 +101,14 @@ extension ValueMoves on RegisterAllocation {
   /// Takes the parameters from where the caller put them.
   List<Move> get entryMoves => [
     for (final (i, from) in incoming.indexed)
-      if (locations[function.parameters[i]] case final to?)
-        (from: from, bits: null, to: to, wide: false),
+      if (locations[function.parameters[i]] case final to?) Move(from, to),
   ];
 
   /// Takes the results of [call], all at once, as each can be where another
   /// one goes.
   List<Move> resultMoves(ValueId call, CallSignature signature) => [
     for (final (i, from) in registers.results(signature).indexed)
-      if (locations[laneOf(call, i)] case final to?)
-        (from: from, bits: null, to: to, wide: false),
+      if (locations[laneOf(call, i)] case final to?) Move(from, to),
   ];
 
   List<Move> returnMoves(Return end) => [

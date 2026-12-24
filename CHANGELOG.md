@@ -1,3 +1,9 @@
+## Unreleased
+
+### Compiler
+
+- dartc itself takes 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
+
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 
 One new compiler builds everything, with standard libraries written for it. dartc itself now runs on six desktop systems, and it makes libraries for iOS and Android.
