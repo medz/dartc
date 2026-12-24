@@ -19,10 +19,7 @@ void main() {
   final skip = built
       ? false
       : 'Build the release libraries with tool/build.dart.';
-  test('a build needs at least one thread', () {
-    const options = CompileOptions(target: .linuxX64, threads: 0);
-    expect(() => compileProgram('main.dart', options), throwsRangeError);
-  });
+  test('a build needs at least one thread', _checkThreads);
   test('the CLI and compiler API use the bundled compiler', () async {
     final directory = Directory.systemTemp.createTempSync('dartc-package-');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -131,6 +128,11 @@ const _kinds = {
   Target.windowsArm64: ('COFF', 0xaa64),
   Target.windowsX64: ('COFF', 0x8664),
 };
+
+void _checkThreads() {
+  const options = CompileOptions(target: .linuxX64, threads: 0);
+  expect(() => compileProgram('main.dart', options), throwsRangeError);
+}
 
 /// Requests a program and an object without a target and for another machine.
 Future<void> _checkTargets() async {
