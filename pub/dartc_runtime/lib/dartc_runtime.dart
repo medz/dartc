@@ -82,6 +82,7 @@ final libraryServices = {
   endIsolate: 0,
   enterKernel: 7,
   startSteps: 1,
+  signalReturn: 0,
   nativeAllocate: 1,
   nativeFree: 1,
   makeThreadKey: 2,

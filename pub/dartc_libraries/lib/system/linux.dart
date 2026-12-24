@@ -19,7 +19,8 @@ abstract final class _Call() {
   static int get execute => isArm64 ? 221 : 59;
   static int get waitForProcess => isArm64 ? 260 : 61;
   static int get openProcess => isArm64 ? 434 : 434;
-  static int get openSignal => isArm64 ? 74 : 289;
+  static int get makeCounter => isArm64 ? 19 : 290;
+  static int get giveWay => isArm64 ? 124 : 24;
   static int get processors => isArm64 ? 123 : 204;
   static int get systemName => isArm64 ? 160 : 63;
   static int get sendFile => isArm64 ? 71 : 40;

@@ -13,6 +13,10 @@
 - **Breaking change.** `compileProgram` and `compileLibrary` build for the machine that they run on if `CompileOptions` names no target, as the command does. They built for macOS ARM64 before. ([#275](https://github.com/medz/dartc/issues/275))
 - The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
 
+### Libraries
+
+- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal has its usual effect again once the last listener cancels or its isolate ends, on macOS too.
+
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 
 ### Compiler

@@ -439,6 +439,7 @@ int callFunction(
 ]) => throw UnsupportedError('Code of C');
 int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
+int signalReturn() => throw UnsupportedError('Code of the compiler');
 int currentIsolate() => 0;
 int sharedWord() => _shared.address;
 final _shared = _allocate(9, 8);
@@ -461,26 +462,9 @@ int systemCall(
   return result < 0 ? -_errno().value : result;
 }
 
-/// The VM cannot share its stack, so that a copy of it takes the steps.
-int startSteps(int steps) {
-  final isArm64 = Abi.current() == Abi.linuxArm64;
-  final process = systemCall(isArm64 ? 220 : 56, 17);
-  if (process != 0) return process;
-  for (var step = steps + 8; ; step += 40) {
-    final result = systemCall(
-      loadInt64(step),
-      loadInt64(step + 8),
-      loadInt64(step + 16),
-      loadInt64(step + 24),
-      loadInt64(step + 32),
-    );
-    if (result >= 0) continue;
-    final file = loadInt64(steps);
-    store64(steps, result);
-    systemCall(isArm64 ? 64 : 1, file, steps, 8);
-    systemCall(isArm64 ? 94 : 231, 127);
-  }
-}
+/// A thread of the VM cannot take the steps in a process of its own, where it
+/// waits for threads that are not there.
+int startSteps(int steps) => throw UnsupportedError('Code of the compiler');
 
 int addressOf(Bytes bytes) =>
     bytes._address == 0 ? bytes._copy._address : bytes._address;

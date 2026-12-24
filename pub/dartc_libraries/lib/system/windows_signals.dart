@@ -5,8 +5,8 @@ part of 'system.dart';
 // zero, its record and the next entry.
 int get _firstSignal => sharedWord() + 16;
 const _signalRecord = 8;
-const _nextSignal = 16;
-const _signalBytes = 24;
+const _nextWindowsSignal = 16;
+const _windowsSignalBytes = 24;
 
 const _hangUp = 1;
 const _interrupt = 2;
@@ -15,12 +15,12 @@ int _openWindowsSignal(int signal) {
   const notSupported = 50;
   if (signal > _interrupt) return -notSupported;
   final (file, _) = _openWindowsWait();
-  final entry = keepMemory(_signalBytes);
+  final entry = keepMemory(_windowsSignalBytes);
   store64(entry, signal);
   store64(entry + _signalRecord, file);
   while (true) {
     final next = loadInt64(_firstSignal);
-    store64(entry + _nextSignal, next);
+    store64(entry + _nextWindowsSignal, next);
     if (compareExchange(_firstSignal, next, entry) == next) break;
   }
   final result = _called(
@@ -37,7 +37,7 @@ void _closeWindowsSignal(int file) {
   for (
     var entry = loadInt64(_firstSignal);
     entry != 0;
-    entry = loadInt64(entry + _nextSignal)
+    entry = loadInt64(entry + _nextWindowsSignal)
   ) {
     if (loadInt64(entry + _signalRecord) == file) store64(entry, 0);
   }
@@ -60,7 +60,7 @@ int _onConsoleEvent(int event) {
   for (
     var entry = loadInt64(_firstSignal);
     entry != 0;
-    entry = loadInt64(entry + _nextSignal)
+    entry = loadInt64(entry + _nextWindowsSignal)
   ) {
     if (loadInt64(entry) != signal) continue;
     _wakeRecord(loadInt64(entry + _signalRecord));

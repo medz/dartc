@@ -21,26 +21,9 @@ void _setSignalHandler(int signal, int handler) {
 }
 
 /// A descriptor that can be read whenever [signal] arrived, which no longer has
-/// its usual effect.
-int openSignal(int signal) {
-  if (isWindows) return _openWindowsSignal(signal);
-  if (isDarwin) {
-    final file = _own(_openFilter(signal, _signalFilter));
-    if (file >= 0) _setSignalHandler(signal, _ignore);
-    return file;
-  }
-  final signals = Bytes(8)..set64(0, 1 << signal - 1);
-  systemCall(_Call.setMask, 0, addressOf(signals), 0, 8);
-  return _own(
-    systemCall(
-      _Call.openSignal,
-      -1,
-      addressOf(signals),
-      8,
-      OpenFlags.closeOnExec,
-    ),
-  );
-}
+/// its usual effect. Only [closeSignal] closes it.
+int openSignal(int signal) =>
+    isWindows ? _openWindowsSignal(signal) : _openPosixSignal(signal);
 
 /// Takes what [file] of [openSignal] has. The same signal may have arrived more
 /// than once.
@@ -50,16 +33,170 @@ void readSignal(int file) {
   } else if (isDarwin) {
     PollerEvents(1).wait(file, 0);
   } else {
-    readFile(file, Bytes(128), 0, 128);
+    readFile(file, Bytes(8), 0, 8);
   }
 }
 
-/// Gives [signal] its usual effect again.
-void closeSignal(int file, int signal) {
-  if (isWindows) _closeWindowsSignal(file);
+/// Ends the wait on [file]. The signal has its usual effect again once nobody
+/// waits for it.
+void closeSignal(int file) {
+  if (!isWindows) return _closePosixSignals(currentIsolate() + 1, file);
+  _closeWindowsSignal(file);
   closeFile(file);
+}
+
+/// Ends the waits of this isolate, which ends. Only a program that waits for a
+/// signal has the code for that, so the list tells where it is.
+void closeSignals() {
   if (isWindows) return;
-  if (isDarwin) return _setSignalHandler(signal, _default);
-  final signals = Bytes(8)..set64(0, 1 << signal - 1);
-  systemCall(_Call.setMask, 1, addressOf(signals), 0, 8);
+  final list = loadShared(_signalList);
+  if (list == 0) return;
+  callFunction(loadInt64(list + _signalEnd), currentIsolate() + 1, -1);
+}
+
+// What a signal does is one for the process, so all isolates share the list of
+// who waits: where it starts are its first entry, the lock of those who change
+// what a signal does, the code that ends the waits of an isolate, and on Linux
+// the zeros that give a signal its usual effect.
+//
+// An entry has its signal, one more than the isolate that waits or zero, the
+// descriptor, a one, and the next entry. It stays, and the next to wait for its
+// signal takes it.
+//
+// macOS tells every queue that asks of a signal which the process ignores.
+// Linux has a handler for that, which runs on whichever thread the kernel
+// picks, one of another isolate or of C too. It adds the one to the counter of
+// events of each entry that waits. The counter stays with its entry, since the
+// handler may still write to that of an entry that it found waiting.
+int get _signalList => sharedWord() + 16;
+const _signalLock = 8;
+const _signalEnd = 16;
+const _usualAction = 24;
+const _signalListBytes = 56;
+
+const _signalWaiter = 8;
+const _signalFile = 16;
+const _signalOne = 24;
+const _nextSignal = 32;
+const _signalBytes = 40;
+
+/// Where the list starts, with the lock taken.
+int _lockSignals() {
+  if (loadShared(_signalList) == 0) {
+    final list = keepMemory(_signalListBytes);
+    store64(
+      list + _signalEnd,
+      codeForThreads<Void Function(IntPtr, IntPtr)>(_closePosixSignals),
+    );
+    // Another isolate can be first. Its list counts.
+    compareExchange(_signalList, 0, list);
+  }
+  final list = loadShared(_signalList);
+  while (compareExchange(list + _signalLock, 0, 1) != 0) {
+    isDarwin ? _yield() : systemCall(_Call.giveWay);
+  }
+  return list;
+}
+
+int _openPosixSignal(int signal) {
+  final list = _lockSignals();
+  var entry = loadInt64(list);
+  while (entry != 0 &&
+      (loadInt64(entry) != signal || loadInt64(entry + _signalWaiter) != 0)) {
+    entry = loadInt64(entry + _nextSignal);
+  }
+  final isNew = entry == 0;
+  var file = isDarwin
+      ? _openFilter(signal, _signalFilter)
+      : isNew
+      ? systemCall(
+          _Call.makeCounter,
+          0,
+          OpenFlags.closeOnExec | OpenFlags.nonBlocking,
+        )
+      : loadInt64(entry + _signalFile);
+  if (file < 0) {
+    compareExchange(list + _signalLock, 1, 0);
+    return file;
+  }
+  if (isNew) {
+    entry = keepMemory(_signalBytes);
+    store64(entry, signal);
+    store64(entry + _signalOne, 1);
+    store64(entry + _nextSignal, loadInt64(list));
+  } else if (!isDarwin) {
+    // What arrived for the one who waited before.
+    readSignal(file);
+  }
+  store64(entry + _signalFile, file);
+  compareExchange(entry + _signalWaiter, 0, currentIsolate() + 1);
+  if (isNew) compareExchange(list, loadInt64(list), entry);
+  if (isDarwin) {
+    _signal(signal, _ignore);
+  } else {
+    const restarts = 0x10000000;
+    const onSignalStack = 0x08000000;
+    const hasReturn = 0x04000000;
+    final action = Bytes(32)
+      ..set64(0, codeForThreads<Void Function(Int32)>(_onLinuxSignal))
+      ..set64(8, restarts | onSignalStack | hasReturn)
+      ..set64(16, signalReturn());
+    systemCall(_Call.setAction, signal, addressOf(action), 0, 8);
+  }
+  compareExchange(list + _signalLock, 1, 0);
+  return file;
+}
+
+/// Runs in place of the usual effect of [signal].
+void _onLinuxSignal(int signal) {
+  for (
+    var entry = loadShared(loadShared(_signalList));
+    entry != 0;
+    entry = loadInt64(entry + _nextSignal)
+  ) {
+    if (loadInt64(entry) != signal) continue;
+    if (loadShared(entry + _signalWaiter) == 0) continue;
+    systemCall(
+      _Call.write,
+      loadInt64(entry + _signalFile),
+      entry + _signalOne,
+      8,
+    );
+  }
+}
+
+/// Ends the wait of [waiter] on [file], or all its waits if that is negative. A
+/// signal that nobody else waits for has its usual effect first, so that none
+/// is lost. That makes no object and uses none.
+void _closePosixSignals(int waiter, int file) {
+  final list = _lockSignals();
+  for (
+    var entry = loadInt64(list);
+    entry != 0;
+    entry = loadInt64(entry + _nextSignal)
+  ) {
+    if (loadInt64(entry + _signalWaiter) != waiter) continue;
+    if (file >= 0 && loadInt64(entry + _signalFile) != file) continue;
+    final signal = loadInt64(entry);
+    var isAwaited = false;
+    for (
+      var other = loadInt64(list);
+      other != 0;
+      other = loadInt64(other + _nextSignal)
+    ) {
+      if (other != entry &&
+          loadInt64(other) == signal &&
+          loadInt64(other + _signalWaiter) != 0) {
+        isAwaited = true;
+      }
+    }
+    if (!isAwaited) {
+      isDarwin
+          ? _signal(signal, _default)
+          : systemCall(_Call.setAction, signal, list + _usualAction, 0, 8);
+    }
+    if (isDarwin) _release(loadInt64(entry + _signalFile));
+    compareExchange(entry + _signalWaiter, waiter, 0);
+  }
+  compareExchange(list + _signalLock, 1, 0);
 }
