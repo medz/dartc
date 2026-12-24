@@ -1,6 +1,6 @@
 {
-  "why": "Threads share independent work of programs by default. Programs without such work are the same bytes as before. dartc has loops over sets of bits that can be long, so it now holds the scheduler, 5,616 bytes against dartc built with --threads=1. The rest comes and goes with the places in the dispatch table.",
+  "why": "Threads share independent work of programs by default. Programs without such work are the same bytes as before. dartc has loops over sets of bits that can be long, so it now holds the scheduler, 5,616 bytes. Most of the rest is the code that keeps short calls away from the scheduler.",
   "bytes": {
-    "dartc": 8120
+    "dartc": 9724
   }
 }
