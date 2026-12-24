@@ -12,8 +12,8 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
 
   this {
     for (final MapEntry(key: id, value: body) in _bodies.entries) {
-      if (FunctionTable.of(body) case final table?) {
-        _named[id] = table.targets.toSet();
+      if (TableOp.of(body) case FunctionTable(:final targets)) {
+        _named[id] = targets.toSet();
       }
     }
     _bodies.values

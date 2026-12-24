@@ -30,8 +30,9 @@ typedef _Entered = ({
 extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
-    SelectedFunction() => _selected(op),
-    FunctionTable() => throw StateError('A table that code reads: $op'),
+    SelectedFunction(:final index, :final table) ||
+    SelectedConstant(:final index, :final table) => _selected(index, table),
+    TableOp() => throw StateError('A table that code reads: $op'),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
     FrameRecord() => FrameAddress(),
     FunctionNames() => DataAddress(functionNames),
@@ -40,10 +41,10 @@ extension on _Lowering {
     Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
   };
 
-  /// The table holds the distance from itself to each function.
-  WordOp _selected(SelectedFunction op) {
-    final table = _add(DataAddress(symbol!(op.table)));
-    final at = _add(SubProductI64(table, op.index, _number(-4)));
+  /// The table holds the distance from itself to each of its targets.
+  WordOp _selected(ValueId index, Declaration id) {
+    final table = _add(DataAddress(symbol!(id)));
+    final at = _add(SubProductI64(table, index, _number(-4)));
     return AddI64(table, _add(SignExtendI32(_add(LoadWord(at, .word32)))));
   }
 

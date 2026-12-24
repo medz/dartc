@@ -82,7 +82,9 @@ extension on LibraryMir {
       _constantList(_anyType, [for (final a in arguments) a.word]),
       _bits(shaped.isNullable ? 1 : 0),
       _bits(hash),
-      for (final _ in _coverage) _bits(0),
+      // No range of tags. `_typeWithin` takes this for a type to fill.
+      _bits(_isOpen(normal, bound.toSet()) ? -1 : 0),
+      _bits(0),
     ]);
     return _runtimeTypes[key] = (
       word: _address(symbol),
