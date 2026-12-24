@@ -1,1 +1,1 @@
-{"why": "Windows programs import nothing of the C runtime. dartc holds the code that cuts a command line and that finds a function of the runtime only when a program asks for one.", "bytes": {"dartc": 6696}}
+{"why": "Windows programs import nothing of the C runtime. dartc holds the code that cuts a command line and that finds a function of the runtime only when a program asks for one.", "bytes": {"dartc": 7016}}
