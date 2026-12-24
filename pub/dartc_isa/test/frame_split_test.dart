@@ -97,4 +97,40 @@ void main() {
     expect(RegisterAllocation(first, _bank).needsFrame, isFalse);
     expect(RegisterAllocation(parts['f.rest']!, _bank).needsFrame, isTrue);
   });
+
+  test('a loop that is split off gets an entry with new names', () {
+    // The call after the loop returns by itself in one form of the function,
+    // which has fewer blocks and values than the one that is split off.
+    final parts = _partsOf([
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [],
+        Branch(v(0), Edge(b(1)), Edge(b(2), [v(0)])),
+      ),
+      BasicBlock(b(1), [], [], Return(v(0))),
+      BasicBlock(
+        b(2),
+        [v(1)],
+        [
+          (v(2), CallDirect(_other, [v(1)])),
+          (v(3), CallDirect(_other, [v(2)])),
+        ],
+        Branch(v(3), Edge(b(2), [v(3)]), Edge(b(3))),
+      ),
+      BasicBlock(b(3), [], [
+        (v(4), CallDirect(_another, [v(0)])),
+      ], Jump(Edge(b(4), [v(4)]))),
+      BasicBlock(b(4), [v(5)], [], Return(v(5))),
+    ]);
+    final rest = parts['f.rest']!.blocks;
+    expect({for (final b in rest) b.id}, hasLength(rest.length));
+    final values = [
+      for (final b in rest) ...[
+        ...b.parameters,
+        for (final (id, _) in b.definitions) id,
+      ],
+    ];
+    expect(values.toSet(), hasLength(values.length));
+  });
 }

@@ -209,11 +209,11 @@ final class _FrameSplit(
     }
     final entered = {
       for (final (i, p) in header.parameters.indexed)
-        p: ValueId(_function.valueLimit + i),
+        p: ValueId(_whole.valueLimit + i),
     };
     return [
       BasicBlock(
-        BlockId(_function.blockLimit),
+        BlockId(_whole.blockLimit),
         [for (final v in passed) entered[v] ?? v],
         constants,
         Jump(Edge(header.id, entered.values)),
