@@ -124,7 +124,9 @@ final class _Objects(final LibraryMir sources) {
   }
 
   /// Whether [create] was told of the classes of all objects that the constants
-  /// are and that [bodies] make.
+  /// are and that [bodies] make. Only a [NewInstance] can have the tag of a
+  /// class. NewArray, NewByteList and Activate have tags of their own, which no
+  /// member takes for its receiver, and only the optimizer makes a NewChain.
   bool knowsAll(Iterable<MirFunction> bodies) {
     final unknown = {
       for (final c in [...classes.values, ..._generic.values, ?_root])
