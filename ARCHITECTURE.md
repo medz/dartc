@@ -199,8 +199,8 @@ leaves the shared suites to Linux. `main` tests every host, one run at a time,
 and so does a run started by hand, which a release needs on its commit.
 
 CI compiles on Linux what most suites run on macOS and Windows, so those hosts
-spend their time running. Their own compiler is still held to `test/programs`,
-the tests of the command and every build that was not kept. See
+spend their time running. Their own compiler is still held to the tests of the
+command and of assets, and to every build that was not kept. See
 [test/support/compile.dart](test/support/compile.dart).
 
 | Claim | Evidence on each host |
