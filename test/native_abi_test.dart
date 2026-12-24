@@ -28,11 +28,11 @@ Future<void> _call(String work, String library, LibraryKind kind) async {
     ...['-O2', '-iquote', work, '$_suite/caller.c', '-o', caller],
     if (loads) '-DLOAD' else library,
   ]);
-  expect(await runTestProgram(caller, arguments: [if (loads) library]), (
-    exitCode: 0,
-    stdout: '49\n',
-    stderr: '',
-  ));
+  await expectResult(
+    caller,
+    (exitCode: 0, stdout: '49\n', stderr: ''),
+    arguments: [if (loads) library],
+  );
 }
 
 void main() {
@@ -74,14 +74,13 @@ void main() {
   }
   test('a later invocation cannot overwrite a retained native value', () async {
     final output = '$work/retained.exe';
-    final result = await command(['$_suite/retained.dart', '-o', output]);
-    expect(result.code, 0, reason: result.errors);
+    await commandKeeping('$_suite/retained.dart', const [], output);
     await _fixture(work);
-    expect(await runTestProgram(output, workingDirectory: work), (
+    await expectResult(output, (
       exitCode: 0,
       stdout: '0\n1\n2\n',
       stderr: '',
-    ));
+    ), workingDirectory: work);
   });
 
   test(
@@ -89,12 +88,12 @@ void main() {
     () async {
       await _fixture(work);
       final exe = '$work/missing.exe';
-      await _compile(['$_suite/missing.dart', '-o', exe]);
-      expect(await runTestProgram(exe, workingDirectory: work), (
+      await commandKeeping('$_suite/missing.dart', const [], exe);
+      await expectResult(exe, (
         exitCode: 0,
         stdout: '1\n2\n3\n4\n5\n',
         stderr: '',
-      ));
+      ), workingDirectory: work);
     },
   );
 
@@ -104,17 +103,14 @@ void main() {
       () async {
         await _fixture(work);
         final exe = '$work/imports.exe';
-        await _compile([
-          '$_suite/imports.dart',
+        await commandKeeping('$_suite/imports.dart', [
           if (!simple) '--no-simplify-mir',
-          '-o',
-          exe,
-        ]);
-        expect(await runTestProgram(exe, workingDirectory: work), (
+        ], exe);
+        await expectResult(exe, (
           exitCode: 0,
           stdout: '41\n44\n-89\n-769\n14\n',
           stderr: '',
-        ));
+        ), workingDirectory: work);
       },
     );
   }

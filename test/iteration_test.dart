@@ -21,11 +21,12 @@ void main() {
           ('-9223372036854775808', 1511359616),
           ('0xffff', 2135532671),
         ]) {
-          expect(await runTestProgram(exe, arguments: [seed]), (
-            exitCode: 0,
-            stdout: '$result\n',
-            stderr: '',
-          ), reason: '$seed, simplifies: $simplifies');
+          await expectResult(
+            exe,
+            (exitCode: 0, stdout: '$result\n', stderr: ''),
+            arguments: [seed],
+            reason: '$seed, simplifies: $simplifies',
+          );
         }
       }
     });
@@ -47,11 +48,12 @@ void main() {
         ('9223372036854775807', '-9223372036854775808', 1),
         ('0', '100000', 174210),
       ]) {
-        expect(await runTestProgram(exe, arguments: [start, end]), (
-          exitCode: 0,
-          stdout: '$result\n',
-          stderr: '',
-        ), reason: '$start $end, simplifies: $simplifies');
+        await expectResult(
+          exe,
+          (exitCode: 0, stdout: '$result\n', stderr: ''),
+          arguments: [start, end],
+          reason: '$start $end, simplifies: $simplifies',
+        );
       }
     }
   });
