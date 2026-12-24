@@ -170,10 +170,16 @@ void main() {
   test('a bounded pair borrows its frame once and cannot nest workers', _nest);
   test('calls whose counts are proved to be small stay as they are', _short);
   test('calls that share a count choose by it once', _shared);
+  test('a long range is split whatever the counts beside it are', _fixed);
 }
 
-List<MirFunction> _schedule(List<MirFunction> bodies, {int stackBytes = 96}) =>
+List<MirFunction> _schedule(
+  List<MirFunction> bodies, {
+  int stackBytes = 96,
+  Map<Declaration, SumRange> reductions = const {},
+}) =>
     ParallelCalls(
+          reductions: reductions,
           run: _run,
           worker: (target) {
             expect(target, _loop);
@@ -248,4 +254,30 @@ void _shared() {
     for (final b in caller.blocks) ...b.definitions.map((d) => d.$2),
   ];
   expect(ops.whereType<IntLess>(), hasLength(1));
+}
+
+void _fixed() {
+  final loop = _countdown();
+  MirFunction beside(int count) => _schedule(
+    [
+      MirFunction(_caller, [
+        BasicBlock(
+          BlockId(0),
+          [_n],
+          [
+            (_one, IntLiteral(count)),
+            (_a, StaticCall(_loop, [_one])),
+            (_b, StaticCall(_loop, [_n])),
+            (_c, IntAdd(_a, _b)),
+          ],
+          Return(_c),
+        ),
+      ]),
+      loop,
+    ],
+    reductions: {_loop: (body: loop, seed: null)},
+  ).first;
+  // Alone, 199 steps do not pay for a second thread and 200 do.
+  expect(beside(199).callees, contains(_loop));
+  expect(beside(200).callees, isNot(contains(_loop)));
 }

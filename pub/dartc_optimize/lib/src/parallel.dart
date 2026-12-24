@@ -126,10 +126,7 @@ final class _Groups(
       pending = null;
       if (group == null || group.values > calls.maxValues) return;
       if (group.jobs.singleOrNull case final job?) {
-        final upper = job.upper;
-        if (upper == null) return;
-        final n = _literals[upper];
-        if (n != null && n < 2 * calls.minimumIterations) return;
+        if (!_splits(job)) return;
       }
       final late = <(ValueId, MirOp)>[];
       final results = group.jobs.map((j) => j.result).toSet();
@@ -210,14 +207,23 @@ final class _Groups(
     }
   }
 
+  /// Whether [job] is a range that may have enough work for two threads.
+  bool _splits(_Job job) {
+    if (job.upper case final upper?) {
+      final n = _literals[upper];
+      return n == null || n >= 2 * calls.minimumIterations;
+    }
+    return false;
+  }
+
   /// Makes the calls of [group] here while their counts are small, which costs
   /// a comparison, and else [batch]. That tells how many threads there is work
   /// for. Null if there always is enough for two.
   MirFunction? _choice(_Group group, StaticCall batch) {
     final jobs = group.jobs, least = calls.minimumIterations;
     final counts = {for (final job in jobs) ?job.count};
-    final fixed = jobs.where((job) => job.count == null).length;
-    if (counts.isEmpty || fixed > 1) return null;
+    final fixed = [...jobs.where((job) => job.count == null)];
+    if (counts.isEmpty || fixed.length > 1 || fixed.any(_splits)) return null;
     final definitions = <(ValueId, MirOp)>[];
     final values = <ValueId, ValueId>{};
     final parameters = [
