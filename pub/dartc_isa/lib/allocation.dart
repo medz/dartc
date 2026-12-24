@@ -17,6 +17,7 @@ part 'src/frame_bounds.dart';
 part 'src/frame_split.dart';
 part 'src/handlers.dart';
 part 'src/held.dart';
+part 'src/last_calls.dart';
 part 'src/loop_order.dart';
 part 'src/products.dart';
 part 'src/recolor.dart';

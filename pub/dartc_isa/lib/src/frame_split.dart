@@ -18,7 +18,13 @@ Fragment emitSplit(
   )
   emit,
 ) {
-  final split = _split(function, file);
+  final ended = _lastCalls(function);
+  final framed = {
+    for (final b in ended.blocks)
+      if (_needsFrame(b)) b.id,
+  };
+  if (framed.isEmpty) return emit(ended, symbol, symbolOf, null);
+  final split = _split(ended, function, file, framed);
   if (split == null) return emit(function, symbol, symbolOf, null);
   final (:first, :last, :rest) = split;
   final name = '$symbol.rest';
@@ -34,13 +40,14 @@ Fragment emitSplit(
 /// `last`, in a tail call of `rest`, whose code follows it.
 typedef _Parts = ({LirFunction first, BlockId last, LirFunction rest});
 
-_Parts? _split(LirFunction function, RegisterFile file) {
-  final framed = {
-    for (final b in function.blocks)
-      if (_needsFrame(b)) b.id,
-  };
-  if (framed.isEmpty || framed.contains(function.blocks.first.id)) return null;
-  final split = _FrameSplit(function, file, framed);
+_Parts? _split(
+  LirFunction function,
+  LirFunction whole,
+  RegisterFile file,
+  Set<BlockId> framed,
+) {
+  if (framed.contains(function.blocks.first.id)) return null;
+  final split = _FrameSplit(function, whole, file, framed);
   final start = split.start();
   if (start == null) return null;
   final parts = split.divide(start);
@@ -66,16 +73,18 @@ bool _needsFrame(BasicBlock<WordOp> block) {
 
 final class _FrameSplit(
   final LirFunction _function,
+  final LirFunction _whole,
   final RegisterFile _file,
   final Set<BlockId> _framed,
 ) {
   late final _blocks = _function.blockTable;
   late final _tree = _function.dominators;
 
-  Set<BlockId> _reached(BlockId from, [BlockId? without]) {
+  Set<BlockId> _reached(BlockId from, {BlockId? without, LirFunction? within}) {
+    final blocks = within?.blockTable ?? _blocks;
     final reached = {from}, pending = [from];
     while (pending.isNotEmpty) {
-      for (final e in _blocks[pending.removeLast()]!.end.edges) {
+      for (final e in blocks[pending.removeLast()]!.end.edges) {
         if (e.block != without && reached.add(e.block)) pending.add(e.block);
       }
     }
@@ -96,7 +105,7 @@ final class _FrameSplit(
       if (id == entry || !_framed.every((f) => _tree.dominates(id, f))) {
         continue;
       }
-      final before = _reached(entry, id);
+      final before = _reached(entry, without: id);
       if (before.any((b) {
             final block = _blocks[b]!;
             return block.end is Return && !block.cold;
@@ -109,8 +118,8 @@ final class _FrameSplit(
   }
 
   _Parts? divide(BlockId start) {
-    final before = _reached(_function.blocks.first.id, start);
-    final after = _reached(start);
+    final before = _reached(_function.blocks.first.id, without: start);
+    final after = _reached(start, within: _whole);
     final kinds = RegisterAllocation(_function, _file);
     final constants = <ValueId, WordOp>{
       for (final b in before)
@@ -118,7 +127,7 @@ final class _FrameSplit(
           if (op is ConstI64) id: op,
     };
     final header = _blocks[start]!;
-    final needed = _needs(after.map((b) => _blocks[b]!));
+    final needed = _needs(after.map((b) => _whole.blockTable[b]!));
     if (needed.any(kinds.comparisons.containsKey)) return null;
     final passed = _arrange([
       for (final v in needed)
@@ -186,7 +195,7 @@ final class _FrameSplit(
     List<(ValueId, WordOp)> constants,
     Set<BlockId> after,
   ) {
-    final others = _function.blocks.where(
+    final others = _whole.blocks.where(
       (b) => after.contains(b.id) && b.id != header.id,
     );
     if (!_tree.loops.containsKey(header.id)) {

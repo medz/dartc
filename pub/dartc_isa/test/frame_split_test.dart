@@ -1,0 +1,100 @@
+import 'dart:typed_data';
+
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_object/dartc_object.dart' show Fragment;
+import 'package:test/test.dart';
+
+const v = ValueId.new, b = BlockId.new;
+const _other = Declaration(library: 'test', name: 'other');
+const _another = Declaration(library: 'test', name: 'another');
+
+final _bank = RegisterFile(
+  words: [0, 1, 2, 3, 4],
+  doubles: [],
+  preserved: [2, 3, 4],
+  preservedDoubles: [],
+  bank: const [],
+  wordArguments: [0, 1, 2, 3, 4],
+  floatingArguments: [],
+  resultArea: 4,
+  context: 1,
+  wordResults: [0],
+  floatingResults: [],
+);
+
+/// The parts that code is written for, each by its name.
+Map<String, LirFunction> _partsOf(List<BasicBlock<WordOp>> blocks) {
+  final parts = <String, LirFunction>{};
+  emitSplit(
+    LirFunction(const Declaration(library: 'test', name: 'f'), blocks),
+    _bank,
+    'f',
+    (id) => id.name,
+    (function, symbol, symbolOf, last) {
+      parts[symbol] = function;
+      return Fragment(symbol, Uint8List(4), const []);
+    },
+  );
+  return parts;
+}
+
+int _returns(LirFunction f) => f.blocks.where((b) => b.end is Return).length;
+
+void main() {
+  test('calls whose results are all that is returned are the last thing', () {
+    // Work between the call and the return needs a frame.
+    for (final added in [false, true]) {
+      final parts = _partsOf([
+        BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+        BasicBlock(b(1), [], [
+          (v(1), CallDirect(_other, [v(0)])),
+        ], Jump(Edge(b(3), [v(1)]))),
+        BasicBlock(b(2), [], [
+          (v(2), CallDirect(_another, [v(0)])),
+          if (added) (v(3), AddI64(v(2), v(0))),
+        ], Jump(Edge(b(3), [added ? v(3) : v(2)]))),
+        BasicBlock(b(3), [v(4)], [], Jump(Edge(b(4), [v(4)]))),
+        BasicBlock(b(4), [v(5)], [], Return(v(5))),
+      ]);
+      expect(parts.keys, added ? ['f', 'f.rest'] : ['f']);
+      expect(_returns(parts['f']!), 2);
+    }
+  });
+
+  test('a call that gives only the first of the results is not the last', () {
+    final pair = _partsOf([
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), CallDirect(_other, [v(0)])),
+        ],
+        Jump(Edge(b(1), [v(1)])),
+      ),
+      BasicBlock(b(1), [v(2)], [], Return(v(2), [v(0)])),
+    ]);
+    expect(pair['f']!.blocks, hasLength(2));
+  });
+
+  test('only the part with a frame returns after its calls', () {
+    // Two calls in one block need a frame. The way around them needs none,
+    // whether it returns itself or its callee does.
+    final parts = _partsOf([
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [
+        (v(1), CallDirect(_other, [v(0)])),
+      ], Jump(Edge(b(3), [v(1)]))),
+      BasicBlock(b(2), [], [
+        (v(2), CallDirect(_another, [v(0)])),
+        (v(3), CallDirect(_another, [v(2)])),
+      ], Jump(Edge(b(3), [v(3)]))),
+      BasicBlock(b(3), [v(4)], [], Return(v(4))),
+    ]);
+    expect(parts.keys, ['f', 'f.rest']);
+    final MapEntry(value: first) = parts.entries.first;
+    expect(RegisterAllocation(first, _bank).needsFrame, isFalse);
+    expect(RegisterAllocation(parts['f.rest']!, _bank).needsFrame, isTrue);
+  });
+}
