@@ -51,9 +51,36 @@ int _place(int handle) => handle >> 3;
 Storage<Object?> _locals = Storage<Object?>.empty();
 var _localCount = 0;
 
-/// There from the first persistent handle on.
-Table<Object?>? _persistents;
-final _weaklyHeld = Table<_WeaklyHeld>();
+/// What the persistent handles keep and a [_WeaklyHeld] for each weak one,
+/// each at its place, and the places that hold nothing, of which the first
+/// [_freeCount] are there.
+Storage<Object?> _kept = Storage<Object?>.empty();
+Storage<int> _free = Storage<int>.empty();
+var _freeCount = 0;
+
+/// Gives the place where [object] is kept from now on.
+int _keep(Object? object) {
+  if (_freeCount == 0) _growKept();
+  final place = _free[--_freeCount];
+  _kept[place] = object;
+  return place;
+}
+
+void _growKept() {
+  rare();
+  final old = _kept.length, length = 2 * old + 2;
+  _kept = _kept.grow(length, old, true);
+  final free = _free = _free.grow(length, 0, true);
+  for (var place = old; place < length; place++) {
+    free[place - old] = place;
+  }
+  _freeCount = length - old;
+}
+
+void _giveBack(int place) {
+  _kept[place] = null;
+  _free[_freeCount++] = place;
+}
 
 /// What ends with the local at [_place], which is its own: the memory of a text
 /// for C, or a scope that C has opened if [_text] is zero.
@@ -82,7 +109,7 @@ void _mark(int text) {
 
 Object? _read(int handle) => switch (handle & _tag) {
   _local => _locals[_place(handle)],
-  _persistent => _persistents?[_place(handle)],
+  _persistent => _kept[_place(handle)],
   _ => null,
 };
 
