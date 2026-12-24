@@ -1,0 +1,6 @@
+{
+  "why": "Judging a call by what its literals leave of the callee halves the instructions of SHA-256. The new code generator alone adds 608 bytes to the compiler on the same source, the new source adds 3,440 bytes of code, and the rest of the file difference is how class tables happen to be laid out.",
+  "bytes": {
+    "dartc": 10032
+  }
+}
