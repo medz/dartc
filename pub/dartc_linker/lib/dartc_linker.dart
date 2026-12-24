@@ -8,6 +8,11 @@ import 'package:dartc_object/dartc_object.dart';
 int symbolAddress(Map<String, int> symbols, String name) =>
     symbols[name] ?? (throw ImageError('No symbol $name.'));
 
+/// The object that a linker last made an image of, with the address of each of
+/// its symbols, from which a tool tells what the bytes of the image hold. Only
+/// code with assertions keeps it, so dartc pays nothing for it.
+(NativeObject, Map<String, int>)? lastLinked;
+
 /// The platform assigns the section starts. Symbol values and all
 /// distances between them then follow from the in-memory object.
 extension ImageSections on NativeObject {
@@ -18,18 +23,26 @@ extension ImageSections on NativeObject {
     required int constantsAt,
     required int objectsAt,
     required int dataAt,
-  }) => {
-    for (final (i, name) in externals.indexed) name: stubsAt + i * stubBytes,
-    for (final (offsets, start) in [
-      (text.symbols, textAt),
-      (constants.offsets, constantsAt),
-      (readOnly.offsets, objectsAt),
-      (data.offsets, dataAt),
-    ])
-      for (final MapEntry(:key, :value) in offsets.entries) key: start + value,
-    for (final overlay in overlays)
-      ...overlay.addresses(dataAt + data.offsets[overlay.space]!),
-  };
+  }) {
+    final symbols = {
+      for (final (i, name) in externals.indexed) name: stubsAt + i * stubBytes,
+      for (final (offsets, start) in [
+        (text.symbols, textAt),
+        (constants.offsets, constantsAt),
+        (readOnly.offsets, objectsAt),
+        (data.offsets, dataAt),
+      ])
+        for (final MapEntry(:key, :value) in offsets.entries)
+          key: start + value,
+      for (final overlay in overlays)
+        ...overlay.addresses(dataAt + data.offsets[overlay.space]!),
+    };
+    assert(() {
+      lastLinked = (this, symbols);
+      return true;
+    }());
+    return symbols;
+  }
 
   List<LinkedOverlay> linkedOverlays(Map<String, int> symbols) => [
     for (final overlay in overlays) _linkedOverlay(overlay, symbols),

@@ -45,7 +45,7 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc/` | Published CLI, compiler API, interop declarations and bundled compiler libraries. |
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
