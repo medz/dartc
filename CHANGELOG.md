@@ -43,7 +43,6 @@ One new compiler builds everything, with standard libraries written for it. dart
 ### Fixes
 
 - `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too. ([#443](https://github.com/medz/dartc/pull/443))
-- On Linux, dartc builds a program that watches its stack and writes nothing else, such as one whose only `catch` clause is empty. It ended with an internal error. ([#431](https://github.com/medz/dartc/issues/431))
 
 ### Known issues
 
