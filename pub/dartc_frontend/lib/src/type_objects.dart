@@ -95,7 +95,7 @@ extension on LibraryMir {
   }
 
   /// Tells each closed type the longest range of tags whose values all have
-  /// it.
+  /// it. These have their numbers by now.
   void _coverTypes() {
     if (!_testsTypes) return;
     final values = [
@@ -136,13 +136,13 @@ extension on LibraryMir {
           if (_system.isSubtypeOf(own, type)) ...tags,
       };
       if (within.isEmpty) continue;
-      final (first, last) = _ranges(
-        within,
-        (tag) => !known.contains(tag),
-      ).reduce((a, b) => b.$2 - b.$1 > a.$2 - a.$1 ? b : a);
+      final (first, count) = _tags
+          .ranges(within, (tag) => !known.contains(tag))
+          .map((r) => (_tags[r.$1], _tags[r.$2 + 1] - _tags[r.$1]))
+          .reduce((a, b) => b.$2 > a.$2 ? b : a);
       final fields = _constants.data[word.reference]!.fields;
       fields[_coverage.first] = _bits(first);
-      fields[_coverage.last] = _bits(last - first + 1);
+      fields[_coverage.last] = _bits(count);
     }
   }
 

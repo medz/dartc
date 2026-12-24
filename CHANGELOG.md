@@ -14,6 +14,7 @@
 - The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
 - Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
 - The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
+- The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
 
 ### Libraries
 

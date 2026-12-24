@@ -550,6 +550,10 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+Other tables lie in the places that one leaves free. So that these are few,
+[each family of classes](pub/dartc_frontend/lib/src/tags.dart) has tags in a row:
+those that hold the same elements and functions of one type. How many a family
+has is only known at the end, when the gaps between the rows are closed.
 A test for the kind of a general value knows the tags of all that the program
 converts. Its ranges go over every other tag, so they stay few. General values
 have the first tags and null has the first of these. So one range has all objects,
