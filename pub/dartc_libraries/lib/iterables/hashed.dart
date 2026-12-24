@@ -11,10 +11,16 @@ base class HashedMap<K, V>(super.keying)
   void packEntries(int capacity) =>
       _values = capacity == 0 ? Storage<V>.empty() : pack(_values, capacity);
 
-  /// Fills this empty map with the keys and values that take turns in [parts]
-  /// from [start] on, if the keys are the very objects that [other] has. Then
-  /// they are known to differ, and both maps have one table of them.
-  bool fillLike(HashedMap<K, V> other, List<V> parts, int start) {
+  /// Fills the empty [map] with the keys and values that take turns in [parts]
+  /// from [start] on, if the keys are the very objects that [other] has and has
+  /// no room beside. Then they are known to differ, and both maps have one table
+  /// of them.
+  static bool fillLike<K, V>(
+    HashedMap<K, V> map,
+    HashedMap<K, V> other,
+    List<V> parts,
+    int start,
+  ) {
     final count = parts.length - start >> 1;
     if (count != other.used || !other.lendsKeys) return false;
     final keys = other.keySlots, values = Storage<V>(count);
@@ -22,8 +28,8 @@ base class HashedMap<K, V>(super.keying)
       if (!identical(keys[i], parts[start + 2 * i])) return false;
       values[i] = parts[start + 2 * i + 1];
     }
-    shareKeys(other);
-    _values = values;
+    map.shareKeys(other);
+    map._values = values;
     return true;
   }
 

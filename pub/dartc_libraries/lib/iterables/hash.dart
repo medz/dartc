@@ -118,13 +118,11 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       isIndex(index, _used) && _removed == null ? _keys[index] : null;
 
   /// Whether other tables that compare by [EqualKeys] can have these keys.
-  bool get lendsKeys => _removed == null && keying is EqualKeys;
+  bool get lendsKeys =>
+      _used == capacity && _removed == null && keying is EqualKeys;
 
   /// Gives this empty table the keys of [other], which [lendsKeys].
   void shareKeys(HashTable<K> other) {
-    if (other._used < other.capacity) {
-      other._keys = other.pack(other._keys, other._used);
-    }
     _keys = other._keys;
     _cells = other._cells;
     _mask = other._mask;
@@ -222,6 +220,10 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     _rebuild(keys, index + 1);
     return index;
   }
+
+  /// Makes room in this empty table for [count] keys, at least one, and no
+  /// others.
+  void fit(int count) => _rebuild(Storage<K>(count), 0);
 
   /// Makes room for [count] more keys.
   void reserve(int count) {

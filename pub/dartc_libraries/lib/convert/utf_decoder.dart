@@ -7,24 +7,16 @@ final class const Utf8Decoder({final bool _allowMalformed = false})
   @override
   String convert(List<int> codeUnits, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, codeUnits.length);
-    final (bytes, from) = codeUnits is Uint8List
-        ? (bytesOf(codeUnits), codeUnits.offsetInBytes)
-        : (_bytesOf(codeUnits, start, last), -start);
+    final (bytes, from) = _blockOf(codeUnits, start, last);
     final to = from + last;
-    try {
-      return utf8Text(
-        bytes,
-        afterMark(bytes, from + start, to),
-        to,
-        _allowMalformed,
-      );
-    } on MalformedUtf8 catch (malformed) {
-      throw FormatException(
-        MalformedUtf8.message,
-        codeUnits,
-        malformed.offset - from,
-      );
-    }
+    final (text, wrong) = utf8Text(
+      bytes,
+      afterMark(bytes, from + start, to),
+      to,
+      _allowMalformed,
+    );
+    if (wrong == to) return text;
+    throw FormatException(malformedUtf8, codeUnits, wrong - from);
   }
 
   @override
@@ -36,15 +28,17 @@ final class const Utf8Decoder({final bool _allowMalformed = false})
       super.fuse(next);
 }
 
-/// The numbers from [start] to [end], where 0xff stands for what is no byte. It
-/// is never a part of UTF-8.
-Bytes _bytesOf(List<int> list, int start, int end) {
+/// A block with the numbers from [start] to [end], and where in it the first of
+/// the list is or would be. There 0xff stands for what is no byte, since it is
+/// never a part of UTF-8.
+(Bytes, int) _blockOf(List<int> list, int start, int end) {
+  if (list is Uint8List) return (bytesOf(list), list.offsetInBytes);
   final bytes = Bytes(end - start);
   for (var i = start; i < end; i++) {
     final value = list[i];
     bytes.set8(i - start, value & ~0xff == 0 ? value : 0xff);
   }
-  return bytes;
+  return (bytes, -start);
 }
 
 /// Keeps the start of a character at the end of a piece for the next one.
@@ -65,26 +59,18 @@ final class _Utf8DecoderSink(
   int _done = 0;
 
   @override
-  void add(List<int> chunk) {
-    if (chunk is Uint8List) {
-      final from = chunk.offsetInBytes;
-      _addBytes(bytesOf(chunk), from, from + chunk.length);
-    } else {
-      final length = chunk.length;
-      _addBytes(_bytesOf(chunk, 0, length), 0, length);
-    }
-  }
+  void add(List<int> chunk) => _addBetween(chunk, 0, chunk.length);
 
   @override
   void addSlice(List<int> chunk, int start, int end, bool isLast) {
     RangeError.checkValidRange(start, end, chunk.length);
-    if (chunk is Uint8List) {
-      final from = chunk.offsetInBytes;
-      _addBytes(bytesOf(chunk), from + start, from + end);
-    } else {
-      _addBytes(_bytesOf(chunk, start, end), 0, end - start);
-    }
+    _addBetween(chunk, start, end);
     if (isLast) close();
+  }
+
+  void _addBetween(List<int> chunk, int start, int end) {
+    final (bytes, from) = _blockOf(chunk, start, end);
+    _addBytes(bytes, from + start, from + end);
   }
 
   void _addBytes(Bytes bytes, int start, int end) {
@@ -104,49 +90,40 @@ final class _Utf8DecoderSink(
       }
       _addKept();
     }
-    if (start == end) return;
-    final int last;
-    if (_target case final target?) {
-      final from = _afterMark(bytes, start, end);
-      last = target._addPiece(bytes, from, end, _allowMalformed);
-      if (last < 0) _fail(_done + ~last - start);
-      _done += last - start;
-    } else {
-      last = _wholeEnd(bytes, start, end);
-      _addWhole(bytes, start, last);
-    }
-    for (var at = last; at < end; at++) {
+    for (var at = _decode(bytes, start, end); at < end; at++) {
       _kept.set8(_keptLength++, bytes.getUint8(at));
     }
   }
 
+  /// Adds the bytes that are kept, after which no character goes on.
   void _addKept() {
-    _addWhole(_kept, 0, _keptLength);
+    final last = _decode(_kept, 0, _keptLength);
+    if (last < _keptLength) {
+      if (!_allowMalformed) _fail(_done);
+      _sink.add('\ufffd');
+      _done += _keptLength - last;
+    }
     _keptLength = 0;
   }
 
-  /// Adds the text of bytes after which no character goes on.
-  void _addWhole(Bytes bytes, int start, int end) {
-    final from = _afterMark(bytes, start, end);
+  /// Adds the text of these bytes and gives where the character begins that
+  /// only lacks bytes after [end], or [end]. A byte order mark at the start of
+  /// the text is left out.
+  int _decode(Bytes bytes, int start, int end) {
+    final from = _done == 0 ? afterMark(bytes, start, end) : start;
+    final int last;
     if (_target case final target?) {
-      final last = target._addPiece(bytes, from, end, _allowMalformed);
-      if (last < end) {
-        if (!_allowMalformed) _fail(_done + (last < 0 ? ~last : last) - start);
-        target._addReplacement();
-      }
-    } else if (from < end) {
-      try {
-        _sink.add(utf8Text(bytes, from, end, _allowMalformed));
-      } on MalformedUtf8 catch (malformed) {
-        _fail(_done + malformed.offset - start);
-      }
+      last = target._addPiece(bytes, from, end, _allowMalformed);
+      if (last < 0) _fail(_done + ~last - start);
+    } else {
+      last = _wholeEnd(bytes, from, end);
+      final (text, wrong) = utf8Text(bytes, from, last, _allowMalformed);
+      if (wrong < last) _fail(_done + wrong - start);
+      if (from < last) _sink.add(text);
     }
-    _done += end - start;
+    _done += last - start;
+    return last;
   }
-
-  /// Leaves out a byte order mark at the start of the text.
-  int _afterMark(Bytes bytes, int start, int end) =>
-      _done == 0 ? afterMark(bytes, start, end) : start;
 
   /// Where the character begins that only lacks bytes after [end], or [end].
   int _wholeEnd(Bytes bytes, int start, int end) {
@@ -160,8 +137,7 @@ final class _Utf8DecoderSink(
     return end;
   }
 
-  Never _fail(int offset) =>
-      throw FormatException(MalformedUtf8.message, null, offset);
+  Never _fail(int offset) => throw FormatException(malformedUtf8, null, offset);
 
   @override
   void close() {

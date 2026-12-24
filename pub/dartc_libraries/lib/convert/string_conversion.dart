@@ -55,8 +55,6 @@ base class _WritingSink(final StringSink _sink) extends StringConversionSink {
     return piece.end;
   }
 
-  void _addReplacement() => _sink.writeCharCode(0xfffd);
-
   @override
   void addSlice(String chunk, int start, int end, bool isLast) {
     _sink.write(chunk.substring(start, end));

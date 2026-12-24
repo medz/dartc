@@ -74,9 +74,15 @@ final class _JsonParser(
     final text = _text, end = _end;
     var at = _at;
     // Most units have no space before them.
-    if (at < end && isNarrow(text)) {
-      final unit = narrowUnitAt(text, at);
-      if (unit > 0x20) return unit;
+    if (at < end) {
+      // Each width returns by itself, which saves a jump.
+      if (isNarrow(text)) {
+        final unit = narrowUnitAt(text, at);
+        if (unit > 0x20) return unit;
+      } else {
+        final unit = wideUnitAt(text, at);
+        if (unit > 0x20) return unit;
+      }
     }
     for (; at < end; at++) {
       final unit = _unitAt(text, at);
@@ -88,6 +94,9 @@ final class _JsonParser(
     _at = end;
     return -1;
   }
+
+  /// The next unit, or -1 at the end.
+  int get _unit => _at < _end ? _unitAt(_text, _at) : -1;
 
   /// Adds [value] to the innermost list or map and tells whether another value
   /// follows.
@@ -126,8 +135,10 @@ final class _JsonParser(
   Map<String, dynamic> _map(List<dynamic> parts, int start) {
     final map = <String, dynamic>{}, count = parts.length, model = _model;
     if (map is HashedMap<String, dynamic>) {
-      if (model != null && map.fillLike(model, parts, start)) return map;
-      map.reserve(count - start >> 1);
+      if (model != null && HashedMap.fillLike(map, model, parts, start)) {
+        return map;
+      }
+      map.fit(count - start >> 1);
     }
     for (var i = start; i < count; i += 2) {
       map[parts[i] as String] = parts[i + 1];
@@ -146,66 +157,72 @@ final class _JsonParser(
   void _addName() {
     if (_next() != 0x22) _fail();
     final parts = _parts;
-    parts.add(_string(_model?.keyAt(parts.length - (_open >> 1) >> 1)));
+    parts.add(_string(_model?.keyAt(parts.length - (_open >> 1) >> 1) ?? ''));
     if (_next() != 0x3a) _fail();
     _at++;
   }
 
   /// The value that begins with [unit] and is neither a list nor a map.
-  Object? _simple(int unit) => switch (unit) {
-    0x22 => _string(null),
-    0x2d || >= 0x30 && <= 0x39 => _number(unit == 0x2d),
-    0x74 => _word('true', true),
-    0x66 => _word('false', false),
-    0x6e => _word('null', null),
-    _ => _fail(),
-  };
+  Object? _simple(int unit) {
+    switch (unit) {
+      case 0x22:
+        return _string('');
+      case 0x2d || >= 0x30 && <= 0x39:
+        return _number(unit == 0x2d);
+      case 0x74:
+        _skip('true');
+        return true;
+      case 0x66:
+        _skip('false');
+        return false;
+      case 0x6e:
+        _skip('null');
+        return null;
+      default:
+        _fail();
+    }
+  }
 
   /// Reads [word], which has at most eight units of ASCII.
-  Object? _word(String word, Object? value) {
+  void _skip(String word) {
     final text = _text, start = _at, count = word.length;
     if (isNarrow(text) && start + 8 <= _end) {
       final others = textWordAt(text, start) ^ textWordAt(word, 0);
-      if (others << 64 - 8 * count == 0) {
+      if (others << (-8 * count & 63) == 0) {
         _at = start + count;
-        return value;
+        return;
       }
     }
     rare();
     for (var i = 0; i < count; i++) {
       if (!_accepts(narrowUnitAt(word, i))) _fail();
     }
-    return value;
   }
 
   /// Most texts have no escape. Their words go into a new one as they are, but
   /// for what follows in the last. A text that equals [guess] is that object.
-  String _string(String? guess) {
-    final text = _text, start = ++_at;
+  String _string(String guess) {
+    final text = _text, start = _at + 1;
     if (isNarrow(text)) {
-      for (var at = start; at + 8 <= _end; at += 8) {
-        final word = textWordAt(text, at), marks = _specialMarks(word);
+      // The length of the guess, or -1 once a word differs.
+      var same = isNarrow(guess) ? guess.length : -1;
+      for (var i = 0; start + i + 8 <= _end; i += 8) {
+        var word = textWordAt(text, start + i);
+        final marks = _specialMarks(word), bits = trailingZeros(marks) & 56;
+        if (marks != 0) {
+          if (word >>> bits & 0xff != 0x22) break;
+          word &= ~(-1 << bits);
+        }
+        if (i < same && textWordAt(guess, i) != word) same = -1;
         if (marks == 0) continue;
-        final bits = trailingZeros(marks) & 56;
-        if (word >>> bits & 0xff != 0x22) break;
-        final count = at - start + (bits >> 3);
+        final count = i + (bits >> 3);
         _at = start + count + 1;
-        final last = word & ~(-1 << bits);
-        if (guess != null && isNarrow(guess) && guess.length == count) {
-          var i = 0;
-          while (i + 8 <= count &&
-              textWordAt(guess, i) == textWordAt(text, start + i)) {
-            i += 8;
-          }
-          if (i == at - start && (bits == 0 || textWordAt(guess, i) == last)) {
-            return guess;
-          }
-        }
+        if (same == count) return guess;
         final units = NarrowText(count);
-        for (var i = 0; i + 8 <= count; i += 8) {
-          units.setWord(i, textWordAt(text, start + i));
+        for (var at = 0; at < i; at += 8) {
+          units.setWord(at, textWordAt(text, start + at));
         }
-        if (bits != 0) units.setWord(at - start, last);
+        if (bits != 0) units.setWord(i, word);
         return units.finish();
       }
     }
@@ -218,7 +235,7 @@ final class _JsonParser(
     while (true) {
       _at = _plainEnd(_text, start, _end);
       final part = _text.substring(start, _at);
-      final unit = _at < _end ? _unitAt(_text, _at) : -1;
+      final unit = _unit;
       if (unit != 0x22 && unit != 0x5c) _fail();
       _at++;
       if (unit == 0x22) {
@@ -233,8 +250,7 @@ final class _JsonParser(
 
   /// The unit that the characters after a backslash stand for.
   int _escaped() {
-    if (_at == _end) _fail();
-    final unit = switch (_unitAt(_text, _at)) {
+    final unit = switch (_unit) {
       0x62 => 0x08,
       0x66 => 0x0c,
       0x6e => 0x0a,
@@ -248,7 +264,7 @@ final class _JsonParser(
     if (unit >= 0) return unit;
     var code = 0;
     for (final end = _at + 4; _at < end; _at++) {
-      final digit = _at < _end ? _hexDigit(_unitAt(_text, _at)) : -1;
+      final digit = _hexDigit(_unit);
       if (digit < 0) _fail();
       code = code << 4 | digit;
     }
@@ -307,14 +323,15 @@ final class _JsonParser(
         digits > 0 &&
         power.abs() <= 22) {
       // Both numbers are exact, so that the result is rounded once.
-      return power < 0 ? value / _powers[-power] : value * _powers[power];
+      final scale = _powers[power.abs()];
+      return power < 0 ? value / scale : value * scale;
     }
     rare();
     return double.parse(text.substring(start, _at));
   }
 
   bool _accepts(int unit) {
-    if (_at == _end || _unitAt(_text, _at) != unit) return false;
+    if (_unit != unit) return false;
     _at++;
     return true;
   }
@@ -325,9 +342,9 @@ final class _JsonParser(
     if (!isNegative) _accepts(0x2b);
     final start = _at;
     var exponent = 0;
-    for (; _at < _end; _at++) {
-      final digit = _unitAt(_text, _at) ^ 0x30;
-      if (digit > 9) break;
+    for (; ; _at++) {
+      final digit = _unit - 0x30;
+      if (!isIndex(digit, 10)) break;
       if (exponent < 10000) exponent = 10 * exponent + digit;
     }
     if (_at == start) _fail();

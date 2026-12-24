@@ -3,10 +3,7 @@ library;
 
 import 'package:dartc_libraries/primitives.dart';
 
-/// Thrown for the byte at [offset] of a block, which only the caller can name.
-final class const MalformedUtf8(final int offset) implements Exception {
-  static const message = 'Not UTF-8';
-}
+const malformedUtf8 = 'Not UTF-8';
 
 /// Where the text begins after a byte order mark, if there is one at [start].
 int afterMark(Bytes bytes, int start, int end) =>
@@ -16,7 +13,8 @@ int afterMark(Bytes bytes, int start, int end) =>
     ? start + 3
     : start;
 
-String utf8Text(Bytes bytes, int start, int end, bool allowMalformed) {
+/// The text and [end], or no text and where it is wrong.
+(String, int) utf8Text(Bytes bytes, int start, int end, bool allowMalformed) {
   final plain = asciiEnd(bytes, start, end), prefix = plain - start;
   final counted = _countUnits(bytes, plain, end);
   final length = prefix + (counted >>> 1);
@@ -25,14 +23,14 @@ String utf8Text(Bytes bytes, int start, int end, bool allowMalformed) {
   if (counted & 1 == 0) {
     final text = NarrowText(length)..copyBytes(0, bytes, start, prefix);
     (_, last) = writeNarrowUtf8(text, prefix, bytes, plain, end);
-    if (last == end) return text.finish();
+    if (last == end) return (text.finish(), end);
   } else {
     final text = WideText(length);
     (_, last) = writeWideUtf8(text, 0, bytes, start, end, false);
-    if (last == end) return text.finish();
+    if (last == end) return (text.finish(), end);
   }
-  if (!allowMalformed) throw MalformedUtf8(last < 0 ? ~last : last);
-  return _repairedText(bytes, start, end);
+  if (!allowMalformed) return ('', last < 0 ? ~last : last);
+  return (_repairedText(bytes, start, end), end);
 }
 
 String _repairedText(Bytes bytes, int start, int end) {
@@ -61,12 +59,11 @@ final class Utf8Piece() {
       allowMalformed,
     );
     end = last;
-    for (var i = 0; i < length; i++) {
-      if (whole[i] > 0xff) return _shortened(whole, length);
-    }
     final text = NarrowText(length);
     for (var i = 0; i < length; i++) {
-      text[i] = whole[i];
+      final unit = whole[i];
+      if (unit > 0xff) return _shortened(whole, length);
+      text[i] = unit;
     }
     return text.finish();
   }

@@ -81,9 +81,7 @@ abstract base class _JsonWriter(
       case Map() when _hasNames(object):
         _writeMap(object);
       default:
-        if (source != null) {
-          throw JsonUnsupportedObjectError(source, partialResult: _partial);
-        }
+        if (source != null) _refuse(source, null);
         _writeConverted(object);
     }
   }
@@ -97,15 +95,18 @@ abstract base class _JsonWriter(
         null => (object as dynamic).toJson(),
       };
     } catch (cause) {
+      _refuse(object, cause);
+    }
+    write(converted, object);
+    _leave();
+  }
+
+  Never _refuse(Object object, Object? cause) =>
       throw JsonUnsupportedObjectError(
         object,
         cause: cause,
         partialResult: _partial,
       );
-    }
-    write(converted, object);
-    _leave();
-  }
 
   static bool _hasNames(Map<Object?, Object?> map) =>
       map is Map<String, Object?> || map.keys.every((key) => key is String);
@@ -144,8 +145,11 @@ abstract base class _JsonWriter(
       isFirst = false;
       if (_indent case final indent?) _startLine(indent);
       _writeString(key as String);
-      _writeUnit(0x3a);
-      if (_indent != null) _writeUnit(0x20);
+      if (_indent == null) {
+        _writeUnit(0x3a);
+      } else {
+        _writeAscii(': ');
+      }
       write(value);
     });
     _level--;
@@ -188,14 +192,13 @@ abstract base class _JsonWriter(
   void _writeEscaped(String text) {
     _writeUnit(0x22);
     final end = text.length;
-    var written = 0, at = _unescapedEnd(text, 0, end);
-    while (at < end) {
-      _writeSlice(text, written, at);
+    for (var start = 0; ; start++) {
+      final at = _unescapedEnd(text, start, end);
+      _writeSlice(text, start, at);
+      if (at == end) break;
       _writeEscape(_unitAt(text, at));
-      written = at + 1;
-      at = _unescapedEnd(text, written, end);
+      start = at;
     }
-    _writeSlice(text, written, end);
     _writeUnit(0x22);
   }
 
@@ -245,12 +248,13 @@ final class _JsonTextWriter(
 
   static const _initial = 64;
 
-  String get text {
-    final before = _before;
-    if (before == null) return _units();
-    before.write(_units());
+  String get text => _before == null ? _units() : _moveUnits().toString();
+
+  /// Puts the units in the block behind those before it.
+  StringBuffer _moveUnits() {
+    final before = (_before ??= StringBuffer())..write(_units());
     _used = 0;
-    return before.toString();
+    return before;
   }
 
   /// The text in the block.
@@ -269,11 +273,7 @@ final class _JsonTextWriter(
   @override
   void _writeSlice(String source, int start, int end) {
     if (!isNarrow(source)) {
-      (_before ??= StringBuffer())
-        ..write(_units())
-        ..write(source.substring(start, end));
-      _used = 0;
-      return;
+      return _moveUnits().write(source.substring(start, end));
     }
     final count = end - start;
     if (_used + count > _size) _makeRoom(count);

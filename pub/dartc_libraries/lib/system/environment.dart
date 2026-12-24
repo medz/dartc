@@ -3,7 +3,7 @@ part of 'system.dart';
 /// The text of [bytes] from [start] to [end]. What is not UTF-8 becomes
 /// U+FFFD.
 String textOf(Bytes bytes, int start, int end) =>
-    utf8Text(bytes, start, end, true);
+    utf8Text(bytes, start, end, true).$1;
 
 /// The text at [address] up to a zero.
 String textAt(int address) {
