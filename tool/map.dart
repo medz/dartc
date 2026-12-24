@@ -182,25 +182,36 @@ final class _ByteMap(
   }
 
   /// The places of tables lie between each other, after the other constants.
+  /// Tables that begin at one address are one.
   void _claimConstants() {
     final constants = code.constants, differences = constants.differences;
-    final tables = {for (final d in differences) d.base};
     final first = differences.fold(
       constants.bytes.length,
       (first, d) => d.offset < first ? d.offset : first,
     );
+    final others = <String, int>{}, tables = <int, List<String>>{};
+    constants.offsets.forEach((symbol, at) {
+      if (declared[symbol]?.$1 == 'dartc:tables') {
+        (tables[at] ??= []).add(symbol);
+      } else {
+        others[symbol] = at;
+      }
+    });
     _claim(
-      {
-        for (final MapEntry(:key, :value) in constants.offsets.entries)
-          if (!tables.contains(key)) key: value,
-      },
+      others,
       constants.bytes.length,
       const [],
       tablesAt: differences.isEmpty ? null : first,
     );
     if (differences.isEmpty) return;
-    final base = differences.first.base;
-    final start = addresses[base]! - constants.offsets[base]!;
+    for (final names in tables.values) {
+      _names[names.first] = names.map(_name).join(',');
+      for (final symbol in names.skip(1)) {
+        _targets[symbol] = [names.first];
+      }
+    }
+    final MapEntry(key: symbol, value: at) = constants.offsets.entries.first;
+    final start = addresses[symbol]! - at;
     var taken = first;
     for (final (:offset, :base, :target)
         in differences.toList()..sort((a, b) => a.offset - b.offset)) {
@@ -209,9 +220,9 @@ final class _ByteMap(
         _spans.add((start + taken, start + offset, _empty));
       }
       taken = offset + 4;
-      _names[base] = _name(base);
-      _spans.add((start + offset, start + taken, base));
-      (_targets[base] ??= []).add(target);
+      final table = tables[constants.offsets[base]]!.first;
+      _spans.add((start + offset, start + taken, table));
+      (_targets[table] ??= []).add(target);
     }
     _names[_empty] = _empty;
   }
