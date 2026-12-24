@@ -25,8 +25,8 @@ sealed class TextOp() extends MirOp {
   @override
   Effects get effects => switch (this) {
     JoinStrings(:final tags) => .allocation([
-      (tag: tags.narrow, fields: 0, stride: 1),
-      (tag: tags.wide, fields: 0, stride: 1),
+      HeapShape(tags.narrow, stride: 1),
+      HeapShape(tags.wide, stride: 1),
     ]),
     WriteString() => const Effects(writes: [.output], collects: true),
     IntToString() || IntegerText() => .local,

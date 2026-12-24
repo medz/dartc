@@ -143,9 +143,9 @@ extension on _Emitter {
       text,
       loops: [
         for (final (first, last) in loops)
-          if ((start: at(first), end: at(last + 1)) case final span
-              when span.end - span.start <= codeLine)
-            span,
+          if ((at(first), at(last + 1)) case (final start, final end)
+              when end - start <= codeLine)
+            (start, end),
       ],
       exit: alloc.needsFrame ? alloc.frameExit(distance: 8) : null,
       frames: abi._framesOf(text, _steps),

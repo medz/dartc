@@ -82,8 +82,12 @@ void main() {
     }
   });
 
-  test('a table starts with a place that it uses', () {
+  test('a table has a function at the tag of each class that it is for', () {
+    final tags = {
+      ...mir.layouts.keys,
+      ...mir.constants.values.map((c) => c.tag),
+    };
     expect(tables, isNotEmpty);
-    expect({for (final t in tables) t.places.first}, {0});
+    expect(tags, containsAll({for (final t in tables) ...t.places}));
   });
 }

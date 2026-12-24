@@ -2,7 +2,12 @@
 
 ### Compiler
 
+- Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
+- Such tables are one if they have the same members for all classes that both are for. dart_style takes 1.3% fewer bytes and dartc 2.5%.
+- Builds after the first one on a machine start from what dartc keeps about the `dart:` libraries in the cache directory of the user, which makes building a small program about ten times as fast. `DARTC_CACHE` names another directory, or none if it is empty. ([#428](https://github.com/medz/dartc/issues/428))
+- dartc itself takes another 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
+- dartc no longer holds the checks of the analyzer that only warn, whose results it never told. That is 4% fewer bytes.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

@@ -12,7 +12,21 @@ MirFunction _writeBack(MirFunction body) {
   return back.found ? _numberValues(back.result()) : body;
 }
 
-typedef _Field = ({ValueId owner, int field, int size});
+final class const _Field(
+  final ValueId owner,
+  final int number,
+  final int size,
+) {
+  @override
+  bool operator ==(Object other) =>
+      other is _Field &&
+      owner == other.owner &&
+      number == other.number &&
+      size == other.size;
+
+  @override
+  int get hashCode => Object.hash(owner, number, size);
+}
 
 final class _WriteBacks(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
@@ -55,9 +69,9 @@ final class _WriteBacks(final MirFunction _body) {
               memo: false,
             )
             when !loop.contains(_loops.place(receiver).$1)) {
-          final kept = _kept[(owner: receiver, field: field, size: size)];
+          final place = _Field(receiver, field, size), kept = _kept[place];
           if (kept != null && kept.any((l) => l.contains(id))) continue;
-          (found[(owner: receiver, field: field, size: size)] ??= []).add(v);
+          (found[place] ??= []).add(v);
         }
       }
     }
@@ -108,13 +122,14 @@ final class _WriteBacks(final MirFunction _body) {
     bool touches(ValueId owner) =>
         owner == field.owner || !_loops.differ(owner, field.owner);
     bool among(Set<(int?, int)> places, List<ValueId> arguments) => places.any(
-      (p) => p.$2 == field.field && (p.$1 == null || touches(arguments[p.$1!])),
+      (p) =>
+          p.$2 == field.number && (p.$1 == null || touches(arguments[p.$1!])),
     );
     return switch (op) {
       ReadField(:final receiver, field: final other) =>
-        other == field.field && touches(receiver),
+        other == field.number && touches(receiver),
       WriteField(:final receiver, field: final other) =>
-        other == field.field && receiver != field.owner && touches(receiver),
+        other == field.number && receiver != field.owner && touches(receiver),
       StaticCall(
         :final arguments,
         writes: CallWrites(:final fields, :final reads?),
@@ -133,7 +148,7 @@ final class _WriteBacks(final MirFunction _body) {
     List<ValueId> writes,
   ) => switch (op) {
     WriteField(:final receiver, field: final other)
-        when receiver == field.owner && other == field.field =>
+        when receiver == field.owner && other == field.number =>
       writes.contains(v),
     _ => before,
   };
@@ -165,7 +180,7 @@ final class _WriteBacks(final MirFunction _body) {
 
   /// Reads [field] and writes the same back, which changes nothing yet.
   List<(ValueId, MirOp)> _copy(_Field field) {
-    final (:owner, field: number, :size) = field;
+    final _Field(:owner, :number, :size) = field;
     final read = ValueId(_next++), write = ValueId(_next++);
     _back[write] = field;
     return [
@@ -184,8 +199,8 @@ final class _WriteBacks(final MirFunction _body) {
           if (op is ReadField && v.index >= _body.valueLimit) op.field,
     };
     bool stays(ValueId v) => switch ((_gone[v], _back[v])) {
-      (final field?, _) => read.contains(field.field),
-      (_, final field?) => !read.contains(field.field),
+      (final field?, _) => read.contains(field.number),
+      (_, final field?) => !read.contains(field.number),
       _ => true,
     };
     return body.withBlocks([

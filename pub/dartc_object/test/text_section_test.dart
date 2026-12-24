@@ -110,7 +110,7 @@ void _callees() {
   });
 }
 
-const _loop = [(start: 0, end: 40)];
+const _loop = [(0, 40)];
 
 void _anchored() {
   // An entry without a map can come first, or lie in the prefix.
@@ -213,11 +213,7 @@ void _loops() {
   // No place keeps all three loops whole, so they stay.
   final apart = TextSection.assemble([
     _body('first', 30),
-    _body('loops', 120, [
-      ..._loop,
-      (start: 40, end: 80),
-      (start: 80, end: 120),
-    ]),
+    _body('loops', 120, [..._loop, (40, 80), (80, 120)]),
   ]);
   expect(apart.symbols, {'first': 0, 'loops': 30});
 }

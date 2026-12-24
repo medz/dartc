@@ -147,7 +147,7 @@ void _sum() {
   body.end = Jump(Edge(head.id, [body.add(AddI64(i, body.number(1))), sum]));
   done.end = Return(total);
   final fragment = compileFunction(f.finish(), id.name, (d) => d.name);
-  final (:start, :end) = fragment.loops.single;
+  final (start, end) = fragment.loops.single;
   // ADD total,[RDI + 8*i], INC i, CMP i,RSI and JL, with no move between.
   expect(end - start, 12);
 }
@@ -157,5 +157,5 @@ void _leaf() {
   final f = WordBuilder(id), b = f.block(2);
   b.end = Return(b.add(AddI64(b.parameters.first, b.parameters.last)));
   final leaf = compileFunction(f.finish(), id.name, (d) => d.name);
-  expect(leaf.loops, [(start: 0, end: leaf.code.length)]);
+  expect(leaf.loops, [(0, leaf.code.length)]);
 }

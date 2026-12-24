@@ -139,11 +139,11 @@ final class _Lowering(
 
   /// Where each object is known to have so many fields.
   late final _accesses = () {
-    final accesses = <ValueId, List<({BlockId block, int size})>>{};
+    final accesses = <ValueId, List<_Sized>>{};
     for (final b in function.blocks) {
       for (final (_, op) in b.definitions) {
         if (op case FieldAccess(:final receiver, :final size)) {
-          (accesses[receiver] ??= []).add((block: b.id, size: size));
+          (accesses[receiver] ??= []).add(_Sized(b.id, size));
         }
       }
     }
@@ -479,3 +479,6 @@ Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
   }
   return end;
 }
+
+/// Where an object is known to have so many fields.
+final class _Sized(final BlockId block, final int size);

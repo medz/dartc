@@ -46,8 +46,10 @@ const _programs = {
 const _ofPosix = {'io/directories', 'io/files', 'io/processes', 'io/signals'};
 
 void main() {
-  // Below the package, whose configuration names what the programs import.
-  final work = Directory('.dart_tool').absolute.createTempSync('libraries-');
+  // Below the package, whose configuration names what the programs import. The
+  // path is in what is built, so it is the same in every run.
+  final work = Directory('.dart_tool/libraries-suite').absolute
+    ..createSync(recursive: true);
   tearDownAll(() => work.deleteSync(recursive: true));
 
   Future<String> buildSource(String source) {

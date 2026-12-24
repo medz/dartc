@@ -18,9 +18,7 @@ sealed class GeneralOp() extends MirOp {
 
   @override
   Effects get effects => switch (this) {
-    ToGeneral(:final boxTag?) => .allocation([
-      (tag: boxTag, fields: 1, stride: null),
-    ]),
+    ToGeneral(:final boxTag?) => .allocation([HeapShape(boxTag, fields: 1)]),
     ToGeneral() || FromGeneral() || ValueTag() => .none,
   };
 }

@@ -190,11 +190,19 @@ Map<String, _Values> _measure(Directory checkout) {
     instructions['run ${program.name}'] = _count([output, ...program.arguments])
         .own;
   }
+  final cache = Directory('$_directory/cache');
   for (final name in ['hello', 'medium', 'second']) {
     final command = [named, 'bench/gate/$name.dart', '-o', '$_directory/$name'];
-    final (:own, :heaps) = _count(command, without: heap);
-    instructions['build $name'] = own;
-    collecting['build $name'] = heaps;
+    if (cache.existsSync()) cache.deleteSync(recursive: true);
+    // The first build fills the cache that the next one reads.
+    for (final build in [
+      'build $name',
+      if (name != 'second') 'build $name again',
+    ]) {
+      final (:own, :heaps) = _count(command, without: heap, cache: cache);
+      instructions[build] = own;
+      collecting[build] = heaps;
+    }
     if (name != 'second') {
       allocated['build $name'] = _allocated(command, named);
     }
@@ -245,14 +253,14 @@ void _buildNamed(
 ProcessResult _run(
   List<String> command, {
   String? directory,
-  bool clean = false,
+  Map<String, String>? environment,
 }) {
   final result = Process.runSync(
     command.first,
     command.sublist(1),
     workingDirectory: directory,
-    environment: clean ? const {'LC_ALL': 'C'} : null,
-    includeParentEnvironment: !clean,
+    environment: environment,
+    includeParentEnvironment: environment == null,
   );
   if (result.exitCode != 0) {
     stderr.writeln(
@@ -264,19 +272,24 @@ ProcessResult _run(
   return result;
 }
 
-/// The instructions that [command] executes in an empty environment: those of
-/// the functions in the ranges [without] apart from the rest.
+/// The instructions that [command] executes, in an environment that names only
+/// the [cache] of dartc: those of the functions in the ranges [without] apart
+/// from the rest.
 ({int own, int heaps}) _count(
   List<String> command, {
   List<(int, int)> without = const [],
+  Directory? cache,
 }) {
   const profile = '$_directory/callgrind.out';
-  _run([
-    '/usr/bin/valgrind',
-    '--tool=callgrind',
-    '--callgrind-out-file=$profile',
-    ...command,
-  ], clean: true);
+  _run(
+    [
+      '/usr/bin/valgrind',
+      '--tool=callgrind',
+      '--callgrind-out-file=$profile',
+      ...command,
+    ],
+    environment: {'LC_ALL': 'C', 'DARTC_CACHE': cache?.path ?? ''},
+  );
   final summary = File(profile)
       .readAsLinesSync()
       .lastWhere((line) => line.startsWith('summary:'));

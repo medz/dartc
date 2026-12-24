@@ -20,6 +20,10 @@ dev_dependencies:
     path: pub/dartc_digest
   dartc_driver:
     path: pub/dartc_driver
+  dartc_linker:
+    path: pub/dartc_linker
+  dartc_object:
+    path: pub/dartc_object
   dartc_sources:
     path: pub/dartc_sources
   hooks: ^2.2.0

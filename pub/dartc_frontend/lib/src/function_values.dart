@@ -220,14 +220,14 @@ extension on _Builder {
     final words = [
       for (final value in values)
         for (final (i, word) in value.lanes.indexed)
-          (word, traced: value.kind.lanes[i].traced),
-      for (final word in _heldTypes(target, types)) (word, traced: true),
+          (word, value.kind.lanes[i].traced),
+      for (final word in _heldTypes(target, types)) (word, true),
     ];
     if (target.isShared) sources._layOut(target);
     final object = _define(
       NewInstance(target.tag, words.length, storage: .unlessEscaping),
     );
-    for (final (i, (word, :traced)) in words.indexed) {
+    for (final (i, (word, traced)) in words.indexed) {
       _define(WriteField(object, i, word, reference: traced));
     }
     return .of(kind, object);

@@ -15,10 +15,10 @@ void main() {
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-images-'));
   tearDownAll(() => work.deleteSync(recursive: true));
 
-  Future<Uint8List> image(String text) async {
+  Future<Uint8List> image(String text, [List<String> flags = const []]) async {
     final source = File('${work.path}/main.dart')..writeAsStringSync(text);
     final program = File('${work.path}/program');
-    await commandKeeping(source.path, const [], program.path);
+    await commandKeeping(source.path, flags, program.path);
     return program.readAsBytesSync();
   }
 
@@ -39,6 +39,25 @@ void main(List<String> args) => print(Random($seed).nextInt(9));
       }
     },
   );
+
+  // The optimizer finds these comparisons by the names of library functions.
+  // Where there is only one, they are inlined before it looks.
+  test('the units of texts are compared without the texts', () async {
+    final symbols = latin1.decode(
+      await image(
+        '''
+void main(List<String> args) {
+  final text = args.first;
+  print(text[0] == 'o');
+  print(text[1] == text[2]);
+}
+''',
+        const ['--symbols'],
+      ),
+    );
+    expect(symbols, isNot(contains('_textEquals')));
+    expect(symbols, isNot(contains('_textOfUnit')));
+  });
 
   test('a program that handles only the value has no names', () async {
     for (final (clause, reads) in [('error', false), ('error, trace', true)]) {

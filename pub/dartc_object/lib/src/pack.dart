@@ -66,7 +66,7 @@ final class DataSection._(
 
   /// Holds [data] and [tables]. The word at each place of a table has the
   /// distance from the table to a symbol. Other tables lie in what is left
-  /// between them.
+  /// between them, or begin at the same address.
   factory _constants(
     Map<String, Uint8List> data,
     Map<String, Map<int, String>> tables,
@@ -98,18 +98,25 @@ final class DataSection._(
     }
     out.add(Uint8List(-out.length % 4));
     final origin = out.length, places = _Places();
-    // What has the fewest gaps left to fit in goes first. A sort may put equals
-    // in any order, so names tell those of one length apart.
-    for (final MapEntry(key: base, value: targets)
-        in tables.entries.toList()..sort((a, b) {
-          final byLength = b.value.length.compareTo(a.value.length);
-          return byLength != 0 ? byLength : a.key.compareTo(b.key);
-        })) {
-      final start = origin + places.take(targets.keys) * 4;
-      offsets[base] = start;
-      targets.forEach((i, target) {
-        differences.add((offset: start + i * 4, base: base, target: target));
-      });
+    for (final _JoinedTable(:names, :targets) in _joined(tables)) {
+      final indices = targets.keys.toList()..sort();
+      final first = indices.first;
+      // The table begins where its index zero would be, which has to be in the
+      // section too.
+      final place = places.take([
+        for (final i in indices) i - first,
+      ], from: max(0, first - origin ~/ 4));
+      final start = origin + (place - first) * 4;
+      for (final name in names) {
+        offsets[name] = start;
+      }
+      for (final i in indices) {
+        differences.add((
+          offset: start + i * 4,
+          base: names.first,
+          target: targets[i]!,
+        ));
+      }
     }
     out.add(Uint8List(places.end * 4));
     return DataSection._(
@@ -161,6 +168,58 @@ final class DataSection._(
   }
 }
 
+/// The functions of the tables with [names], which begin at one address.
+final class _JoinedTable(
+  final List<String> names,
+  final Map<int, String> targets,
+);
+
+/// The [tables], those as one that have the same functions wherever both have
+/// one, if that is so at four indices or more. What has the fewest gaps left to
+/// fit in comes first.
+List<_JoinedTable> _joined(Map<String, Map<int, String>> tables) {
+  final joined = <_JoinedTable>[], having = <(int, String), List<int>>{};
+  final sorted = [
+    for (final MapEntry(:key, :value) in tables.entries)
+      _JoinedTable([key], value),
+  ]..sort(_byLength);
+  for (final table in sorted) {
+    final shared = <int, int>{};
+    for (final MapEntry(key: i, value: target) in table.targets.entries) {
+      for (final other in having[(i, target)] ?? const <int>[]) {
+        shared[other] = (shared[other] ?? 0) + 1;
+      }
+    }
+    var into = -1, most = 3;
+    shared.forEach((other, count) {
+      if (count > most && _agree(table.targets, joined[other].targets)) {
+        (into, most) = (other, count);
+      }
+    });
+    if (into < 0) {
+      into = joined.length;
+      joined.add(_JoinedTable([], {}));
+    }
+    final _JoinedTable(:names, :targets) = joined[into];
+    names.addAll(table.names);
+    table.targets.forEach((i, target) {
+      if (targets.containsKey(i)) return;
+      targets[i] = target;
+      (having[(i, target)] ??= []).add(into);
+    });
+  }
+  return joined..sort(_byLength);
+}
+
+bool _agree(Map<int, String> a, Map<int, String> b) =>
+    a.entries.every((e) => (b[e.key] ?? e.value) == e.value);
+
+/// A sort may put equals in any order, so names tell those of one length apart.
+int _byLength(_JoinedTable a, _JoinedTable b) {
+  final byLength = b.targets.length.compareTo(a.targets.length);
+  return byLength != 0 ? byLength : a.names.first.compareTo(b.names.first);
+}
+
 /// The places in a row that something takes, a bit for each.
 final class _Places() {
   var _taken = Uint32List(2);
@@ -168,13 +227,13 @@ final class _Places() {
   /// No place before this one is free, and none is taken from [end] on.
   var _free = 0, end = 0;
 
-  /// Takes the first places that lie as far from each other as [offsets],
-  /// which grow, and tells where those begin.
-  int take(Iterable<int> offsets) {
+  /// Takes the first places not before [from] that lie as far from each other as
+  /// [offsets], which grow, and tells where those begin.
+  int take(List<int> offsets, {required int from}) {
     while (_from(_free) & 1 != 0) {
       _free++;
     }
-    var start = max(0, _free - offsets.first), taken = _all;
+    var start = max(from, _free - offsets.first), taken = _all;
     for (; taken == _all; start += 32) {
       taken = 0;
       for (final i in offsets) {
