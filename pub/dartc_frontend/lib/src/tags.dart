@@ -118,6 +118,9 @@ extension on LibraryMir {
           _TagNumber(:final value, :final from) => IntLiteral(
             _tags[value] - _tags[from],
           ),
+          _SoleBox(:final own, :final kind) => IntLiteral(
+            _boxesOf(kind).every((box) => box == own) ? 1 : 0,
+          ),
           NewInstance(:final classTag?) when _tags[classTag] != classTag =>
             NewInstance(
               _tags[classTag],

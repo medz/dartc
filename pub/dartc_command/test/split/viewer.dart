@@ -11,6 +11,9 @@ class Square(final int side) implements Shape {
   String toString() => 'square $side';
 }
 
+/// Only the module has these records, whose fields the start takes apart.
+Object corner(int n) => n == 0 ? const ('origin', 0) : ('corner', n / 2);
+
 Shape square(int side) =>
     side < 0 ? throw ArgumentError('No square of $side') : Square(side);
 
