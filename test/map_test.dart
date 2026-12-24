@@ -6,7 +6,17 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import '../tool/map.dart' as map;
 import 'support/compile.dart';
+
+/// Keeps what the tool prints out of the report of the tests.
+final class _Output() implements Stdout {
+  @override
+  void write(Object? object) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late Directory work;
@@ -49,16 +59,18 @@ void main() => print(digits(1234));
         ]),
         (code: 0, output: '', errors: ''),
       );
-      final tool = await Process.run(Platform.resolvedExecutable, [
-        '--enable-asserts',
-        'tool/map.dart',
-        source.path,
-        '--target=${target.label}',
-        if (kind != null) '--kind=${kind.name}',
-        '-o',
-        told,
-      ]);
-      expect(tool.exitCode, 0, reason: '${tool.stderr}');
+      // In this isolate, where it costs no second compilation of dartc.
+      final totals = _Output();
+      await IOOverrides.runZoned(
+        () => map.main([
+          source.path,
+          '--target=${target.label}',
+          if (kind != null) '--kind=${kind.name}',
+          '-o',
+          told,
+        ]),
+        stdout: () => totals,
+      );
 
       final file = File(told).readAsBytesSync();
       expect(file, File(built).readAsBytesSync());
