@@ -105,8 +105,37 @@ jobs:
           git worktree add --detach ../base HEAD^1
           (cd ../base && dart pub get && dart run patchwork apply)
           dart tool/gate.dart --compiler=../base --out=gate-base.json
+      # Small rises that each pass add up, so what is measured is also held to
+      # the latest release, once that has the gate.
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          if git cat-file -e "$tag:tool/gate.dart" 2> /dev/null; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.release.outputs.tag
+        id: released
+        uses: actions/cache@v4
+        with:
+          path: gate-release.json
+          key: >-
+            gate-release-${{ steps.release.outputs.tag }}-${{
+            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            'bench/programs*', 'bench/programs/*.dart') }}
+      - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          git worktree add --detach ../release "$TAG"
+          (cd ../release && dart pub get && dart run patchwork apply)
+          dart tool/gate.dart --compiler=../release --out=gate-release.json
       - if: github.event_name == 'pull_request'
-        run: dart tool/gate.dart --base=gate-base.json
+        run: >-
+          dart tool/gate.dart --base=gate-base.json
+          ${{ steps.release.outputs.tag && '--release=gate-release.json' || '' }}
       - if: github.event_name != 'pull_request'
         run: dart tool/gate.dart --out=gate-base.json
       - if: github.event_name != 'pull_request'

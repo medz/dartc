@@ -5,15 +5,19 @@ import 'dart:isolate';
 import '../bench/programs.dart';
 
 const _usage = '''
-Usage: dart tool/gate.dart [--compiler=<checkout>] [--out=<file>] [--base=<file>]
+Usage: dart tool/gate.dart [--compiler=<checkout>] [--out=<file>]
+                           [--base=<file> [--release=<file>]]
 
 Builds dartc from <checkout>, this one by default, and measures the bytes of
 what it builds and the instructions that callgrind counts. The programs are
 always those of this checkout. With --base, the file that --out wrote for an
 earlier commit, it fails if this one is larger or slower than
-bench/README.md allows. Needs Linux, valgrind, GNU time and nm.''';
+bench/README.md allows. With --release, the file of the latest release, it also
+fails if the rises since that release add up to more. Needs Linux, valgrind, GNU time and nm.''';
 
-/// How much the count of a build may rise. The count of a program may not.
+/// How much the count of a build may rise in one change, and that of a build or
+/// a program over the changes since a release. In one change the count of a
+/// program may not rise.
 const _tolerance = 0.005;
 
 /// The functions of the runtime that collect and refill the heap. When they run
@@ -44,7 +48,7 @@ Future<void> main(List<String> arguments) async {
       .where((a) => a.startsWith('--$name='))
       .firstOrNull
       ?.substring(name.length + 3);
-  final options = ['compiler', 'out', 'base'];
+  final options = ['compiler', 'out', 'base', 'release'];
   if (!Platform.isLinux ||
       arguments.any((a) => !options.any((o) => a.startsWith('--$o=')))) {
     stderr.writeln(_usage);
@@ -60,12 +64,13 @@ Future<void> main(List<String> arguments) async {
   if (out != null) {
     File(out).writeAsStringSync('${_encode(result)}\n');
   }
-  final before = base == null
+  Map<String, Object?>? read(String? path) => path == null
       ? null
-      : jsonDecode(File(base).readAsStringSync()) as Map<String, Object?>;
+      : jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+  final before = read(base), release = read(option('release'));
   _report(_table(before, result));
   if (before == null) return;
-  final (:failures, :moves) = _judge(before, result);
+  final (:failures, :moves) = _judge(before, result, release);
   if (failures.isEmpty) return;
   _report(
     '\n${failures.join('\n')}\n\n'
@@ -318,43 +323,74 @@ String _table(Map<String, Object?>? before, Map<String, Object?> after) {
   return rows.join('\n');
 }
 
+/// What the files of [after] that [since] does not have, or has otherwise,
+/// allow [name] of [kind] to grow.
+int _allowed(
+  Map<String, Object?> since,
+  Map<String, Object?> after,
+  String kind,
+  String name,
+) {
+  final former = since['accepted'] as Map<String, Object?>? ?? const {};
+  var sum = 0;
+  for (final MapEntry(:key, :value)
+      in (after['accepted'] as Map<String, Object?>).entries) {
+    if (jsonEncode(value) != jsonEncode(former[key])) {
+      sum += _values(value, kind)[name] ?? 0;
+    }
+  }
+  return sum;
+}
+
 /// Why [after] may not follow [before], and what a file of [_accepted] would
-/// have to allow. Only a file that the commit adds or changes allows anything.
+/// have to say. Only a file that the commit adds or changes allows anything to
+/// it. Since [release], every file added or changed counts.
 ({List<String> failures, Map<String, Map<String, int>> moves}) _judge(
   Map<String, Object?> before,
   Map<String, Object?> after,
+  Map<String, Object?>? release,
 ) {
   final failures = <String>[];
   final moves = <String, Map<String, int>>{};
-  final former = before['accepted'] as Map<String, Object?>? ?? const {};
-  final own = [
-    for (final MapEntry(:key, :value)
-        in (after['accepted'] as Map<String, Object?>).entries)
-      if (jsonEncode(value) != jsonEncode(former[key])) value,
-  ];
   for (final kind in ['bytes', 'instructions']) {
     final now = _values(after, kind), old = _values(before, kind);
+    final released = _values(release, kind);
     for (final name in old.keys.where((name) => !now.containsKey(name))) {
       failures.add('- $kind of $name: no longer measured.');
     }
     for (final MapEntry(key: name, value: value) in now.entries) {
       final was = old[name];
       if (was == null) continue;
-      final rise = kind == 'instructions' && name.startsWith('build ')
+      final own = _allowed(before, after, kind, name);
+      var needed = 0;
+      void refuse(int than, int allowed, String what) {
+        failures.add(
+          '- $kind of $name: $value, ${value - than} more than $what $than'
+          '${allowed > 0 ? ', of which $allowed is accepted' : ''}.',
+        );
+      }
+
+      var rise = kind == 'instructions' && name.startsWith('build ')
           ? (was * _tolerance).floor()
           : 0;
-      if (value <= was + rise) continue;
-      final allowed = own.fold(
-        0,
-        (sum, entry) => sum + (_values(entry, kind)[name] ?? 0),
-      );
       // The count of a build that was accepted is as free to move as any.
-      if (allowed > 0 && value <= was + allowed + rise) continue;
-      failures.add(
-        '- $kind of $name: $value, ${value - was} more than $was'
-        '${allowed > 0 ? ', of which $allowed is accepted' : ''}.',
-      );
-      (moves[kind] ??= {})[name] = value - was;
+      if (value > was + rise && !(own > 0 && value <= was + own + rise)) {
+        refuse(was, own, 'the commit it joins, at');
+        needed = value - was;
+      }
+      // Rises that each pass add up. A value that this commit did not raise is
+      // not its to answer for.
+      final since = released[name];
+      if (since != null && value > was) {
+        final all = _allowed(release!, after, kind, name);
+        final margin = kind == 'bytes' ? 0 : (since * _tolerance).floor();
+        if (value > since + all + margin) {
+          refuse(since, all, 'the release, at');
+          final short = value - since - (all - own);
+          if (short > needed) needed = short;
+        }
+      }
+      if (needed > 0) (moves[kind] ??= {})[name] = needed;
     }
   }
   return (failures: failures, moves: moves);

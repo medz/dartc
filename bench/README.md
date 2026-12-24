@@ -48,6 +48,12 @@ joins, so changes merge in any order without a conflict. A file allows that
 only in the commit that adds or changes it. A gain needs no file: the next
 change is compared with it.
 
+Small rises that each pass add up, so CI also compares a pull request with the
+latest release. It fails if a change raises a value that is now more than what
+the files added since the release allow: more bytes than that at all, or a
+count more than 0.5% above it. Each release is measured once and becomes the
+new start.
+
 To compare two commits yourself, measure the earlier one from a second
 checkout prepared like this one:
 
