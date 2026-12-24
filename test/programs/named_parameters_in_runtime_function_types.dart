@@ -12,9 +12,8 @@ class C {
 
 void main() {
   final first = ba.runtimeType, second = ab.runtimeType;
-  // dartc's display choice for this declaration (#33). Type.toString has
-  // no language-wide format. Compare Type objects for #60 below.
-  print(first);
+  // Equal types have the same text, whatever order a declaration has.
+  print('$first' == '$second');
   print(first == second);
   print(C().ba.runtimeType == first);
   print({first: 1, second: 2}[C().ba.runtimeType]);

@@ -1,0 +1,7 @@
+<T0>(T0, List<<T1 extends num>(T1) => void>) => T0
+true
+true
+true
+true
+false
+<T0>(T0, List<int>) => T0
