@@ -14,6 +14,7 @@ final class ExpectedOutput(final String value, {final bool digest = false}) {
 ExpectedOutput benchAnswer(String name, List<String> args) {
   int nodes(int depth) => (2 << depth) - 1;
   return switch (name) {
+    'class_types' => .new('${_held()}\n'),
     'lists' => .new('${2000 * triangular(1000)}\n'),
     'kept' => .new('${300 * 1001 * triangular(40)}\n'),
     'record_sum' ||
@@ -43,8 +44,21 @@ ExpectedOutput benchAnswer(String name, List<String> args) {
   };
 }
 
-/// The next number that the programs with records draw after [seed].
+/// The next number that the programs with random numbers draw after [seed].
 int _drawn(int seed) => (seed * 1103515245 + 12345) & 0x7fffffff;
+
+/// What `class_types` counts: of its 24 boxes the first half has a type argument
+/// that numbers are of, except each third one from the second on, which holds
+/// lists. The fourth box adds its weight, too.
+int _held() {
+  var seed = 12345, sum = 0;
+  for (var i = 0; i < 1000000; i++) {
+    seed = _drawn(seed);
+    final box = (seed >> 8) % 24;
+    if (box < 12 && box % 3 != 1) sum += box == 3 ? 5 : 1;
+  }
+  return sum;
+}
 
 /// What [value] gives for the points that the programs draw in each round, or
 /// for each point of a round [once].

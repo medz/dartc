@@ -77,6 +77,10 @@ MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
     index,
     name(table),
   ),
+  SelectedConstant(:final index, :final table) => SelectedConstant(
+    index,
+    name(table),
+  ),
   FunctionTable(:final places, :final targets) => FunctionTable(
     places,
     targets.map(name),

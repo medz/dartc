@@ -270,13 +270,10 @@ extension on _Codegen {
     );
     final initial = bindings.length > 0 ? bindings.storage() : null;
     called.addAll(initial?.references.values ?? const []);
-    final (plain, pointers) = _constantData(
-      target,
-      called,
-      constants,
-      _literals,
-      {...image.constants, ...?_functionLabels?.data(called, image.text)},
-    );
+    final (plain, pointers) = _constantData(target, called, _pool, {
+      ...image.constants,
+      ...?_functionLabels?.data(called, image.text),
+    });
     final object = NativeObject(
       image.text,
       exports: {for (final name in names) name: entries.names[name]!},

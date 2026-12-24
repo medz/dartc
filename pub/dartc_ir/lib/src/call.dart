@@ -5,11 +5,12 @@ sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp _reading(ValueId Function(ValueId) use) => switch (this) {
     FunctionReference() ||
-    FunctionTable() ||
+    TableOp() ||
     CaughtObject() ||
     FrameRecord() ||
     FunctionNames() => this,
     SelectedFunction o => SelectedFunction(use(o.index), o.table),
+    SelectedConstant o => SelectedConstant(use(o.index), o.table),
     Invoke o => Invoke(
       use(o.function),
       o.arguments.map(use),
@@ -31,7 +32,8 @@ sealed class FunctionOp() extends MirOp {
   Object get form => switch (this) {
     FunctionReference(:final target) => (FunctionReference, target),
     SelectedFunction(:final table) => (SelectedFunction, table),
-    FunctionTable() => this,
+    SelectedConstant(:final table) => (SelectedConstant, table),
+    TableOp() => this,
     CaughtObject() || FrameRecord() || FunctionNames() => runtimeType,
     Invoke(:final signature) => (Invoke, signature),
     StaticCall(:final target, :final signature) => (
@@ -46,7 +48,8 @@ sealed class FunctionOp() extends MirOp {
   Effects get effects => switch (this) {
     FunctionReference() ||
     SelectedFunction() ||
-    FunctionTable() ||
+    SelectedConstant() ||
+    TableOp() ||
     FrameRecord() ||
     FunctionNames() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
@@ -64,8 +67,9 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) ||
     StaticCall(:final target) ||
     Activate(:final target) => [target],
-    SelectedFunction(:final table) => [table],
+    SelectedFunction(:final table) || SelectedConstant(:final table) => [table],
     FunctionTable(:final targets) => targets,
+    ConstantTable() ||
     Invoke() ||
     CaughtObject() ||
     FrameRecord() ||
@@ -77,28 +81,34 @@ sealed class FunctionOp() extends MirOp {
   List<Declaration> get named => switch (this) {
     FunctionReference() ||
     SelectedFunction() ||
-    FunctionTable() ||
+    SelectedConstant() ||
+    TableOp() ||
     Activate() => callees,
-    _ => const [],
+    StaticCall() ||
+    Invoke() ||
+    CaughtObject() ||
+    FrameRecord() ||
+    FunctionNames() ||
+    Suspend() => const [],
   };
 }
 
 final class FunctionReference(final Declaration target) extends FunctionOp;
 
-/// A table with the function in [targets] for each of [places], which ascend. No
-/// index leads to a place between them, so others can use it.
+/// A table with one of [targets] for each of [places], which ascend. No index
+/// leads to a place between them, so others can use it.
 ///
 /// A body of its own returns the table, and nothing calls that. However many
 /// functions select from it, one body names what it has.
-final class FunctionTable(Iterable<int> places, Iterable<Declaration> targets)
+sealed class TableOp<T>(Iterable<int> places, Iterable<T> targets)
     extends FunctionOp {
   final List<int> places = .unmodifiable(places);
-  final List<Declaration> targets = .unmodifiable(targets);
+  final List<T> targets = .unmodifiable(targets);
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is FunctionTable &&
+      other is TableOp<T> &&
           other.places.length == places.length &&
           places.indexed.every(
             (p) =>
@@ -110,16 +120,27 @@ final class FunctionTable(Iterable<int> places, Iterable<Declaration> targets)
   int get hashCode => Object.hash(places.length, places.last, targets.last);
 
   /// The table that [body] returns, if it does only that.
-  static FunctionTable? of(MirFunction body) =>
+  static TableOp<Object>? of(MirFunction body) =>
       switch (body.blocks.first.definitions) {
-        [(_, final FunctionTable table)] => table,
+        [(_, final TableOp<Object> table)] => table,
         _ => null,
       };
 }
 
+/// A table of functions.
+final class FunctionTable(super.places, super.targets)
+    extends TableOp<Declaration>;
+
+/// A table of constant objects, each by its symbol.
+final class ConstantTable(super.places, super.targets) extends TableOp<String>;
+
 /// The address of the function that the [FunctionTable] of [table] has at
 /// [index].
 final class SelectedFunction(final ValueId index, final Declaration table)
+    extends FunctionOp;
+
+/// The object that the [ConstantTable] of [table] has at [index].
+final class SelectedConstant(final ValueId index, final Declaration table)
     extends FunctionOp;
 
 /// The general value that led to the handler of a [Catch], before anything
