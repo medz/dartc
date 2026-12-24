@@ -1,6 +1,0 @@
-{
-  "why": "dartc:runtime.lookupFrame walks the frame table from the start of a slice of 2 KB of code, so how long that takes depends on where a call lies in its slice. Its code is the same, but shorter code around it moved the calls of this program: lookupFrame takes 4,908,716 more instructions and everything else 246,388 fewer.",
-  "instructions": {
-    "run kept": 4662328
-  }
-}
