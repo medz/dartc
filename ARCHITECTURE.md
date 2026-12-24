@@ -780,6 +780,12 @@ stepped by an addition. A constant that is no operand of the instructions that
 use it [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop that
 calls nothing, or only where it rarely goes.
 
+A loop that only moves the elements of a list down while it counts up, or up
+while it counts down, does what a
+[move of all](pub/dartc_optimize/lib/src/shifts.dart) does, which goes before it
+for ten elements or more. A list may start in the middle of sixteen bytes, and
+the move aligns its stores, which a wide loop does not.
+
 ### Vectors
 
 Two [vectors of `dart:typed_data`](std/lib/typed_data/typed_data.dart) are

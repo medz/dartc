@@ -14,6 +14,7 @@ void main() {
   test('an index that is a product is stepped', _products);
   test('a loop reads a fixed field once, behind its first test', _testAhead);
   test('a loop chooses once what no trip changes', _fixedChoice);
+  test('a loop that moves elements out of the way moves all at once', _shifts);
   test('the last of two calls to itself becomes a loop', _lastCall);
 }
 
@@ -275,4 +276,44 @@ void _fixedChoice() {
   final reads = optimized.operations.values.whereType<ReadElement>();
   expect(reads, hasLength(1));
   expect(loop.map((b) => b.end).whereType<Branch>(), hasLength(1));
+}
+
+/// `for (; first < n; first += step) list[first + to] = list[first];`, or
+/// while `n < first` with a negative step.
+void _shifts() {
+  const v = ValueId.new, b = BlockId.new;
+  for (final (step, to, atOnce) in [
+    (1, -1, true),
+    (1, 1, false),
+    (-1, 1, true),
+    (-1, -1, false),
+    (2, -1, false),
+  ]) {
+    final (left, right) = step > 0 ? (v(3), v(1)) : (v(1), v(3));
+    final settled = MirFunction(_sum, [
+      BasicBlock(b(0), [v(0), v(1), v(2)], [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(
+        b(1),
+        [v(3)],
+        [(v(4), IntLess(left, right))],
+        Branch(v(4), Edge(b(2)), Edge(b(3), [v(3)])),
+      ),
+      BasicBlock(b(2), [], [
+        (v(5), ReadElement(v(2), v(3), reference: false)),
+        (v(6), IntLiteral(to)),
+        (v(7), IntAdd(v(3), v(6))),
+        (v(8), WriteElement(v(2), v(7), v(5), reference: false)),
+        (v(9), IntLiteral(step)),
+        (v(10), IntAdd(v(3), v(9))),
+      ], Jump(Edge(b(1), [v(10)]))),
+      BasicBlock(b(3), [v(11)], [], Return(v(11))),
+    ], signature: const CallSignature(references: {2})).settleLoops();
+    expect(
+      settled.operations.values.whereType<MoveElements>(),
+      hasLength(atOnce ? 1 : 0),
+      reason: 'by $step to $to',
+    );
+    // Few elements still go one by one.
+    expect(Dominators(settled.blocks).loops, hasLength(1));
+  }
 }

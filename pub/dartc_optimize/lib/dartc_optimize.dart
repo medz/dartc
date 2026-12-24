@@ -42,6 +42,7 @@ part 'src/repeats.dart';
 part 'src/rotation.dart';
 part 'src/scalars.dart';
 part 'src/separate.dart';
+part 'src/shifts.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/united.dart';
@@ -79,7 +80,7 @@ extension MirOptimization on MirFunction {
     final led = _joinPaths(this);
     final turned = _walkTails(_accumulateSums(led, some: true));
     final chosen = _separate(_chooseAhead(_testAhead(_writeBack(turned))));
-    final stepped = _stepProducts(_moveOut(chosen));
+    final stepped = _stepProducts(_shiftAtOnce(_moveOut(chosen)));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 
