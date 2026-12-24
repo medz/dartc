@@ -1,0 +1,6 @@
+{
+  "why": "A RegExp made again shares what it was compiled to, which halves the instructions of rendering Markdown. Only programs with a RegExp grow, by the cache and its comparison.",
+  "bytes": {
+    "dart_style": 760
+  }
+}
