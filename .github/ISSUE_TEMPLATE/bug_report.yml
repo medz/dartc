@@ -1,0 +1,61 @@
+name: Bug report
+description: dartc crashes, refuses a valid program, or builds one that behaves wrongly.
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest Dart program that shows the problem.
+      render: dart
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: dartc main.dart -o main
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The diagnostic, the output or the crash.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: >-
+        Link the clause of the language specification or the library
+        documentation if you know it. The output of the official `dart` helps
+        but does not decide.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: dartc version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host
+      options:
+        - macOS ARM64
+        - macOS x64
+        - Linux ARM64
+        - Linux x64
+        - Windows ARM64
+        - Windows x64
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Target
+      description: The value of `--target`, if it is not the host.

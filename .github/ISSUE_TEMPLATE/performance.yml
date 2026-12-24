@@ -1,0 +1,35 @@
+name: Performance report
+description: A program that dartc builds too large or too slow, or that takes too long to compile.
+labels: ["type: performance"]
+body:
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest program that shows it, with its arguments.
+      render: dart
+    validations:
+      required: true
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measurements
+      description: >-
+        Bytes, time or peak memory, and what you compared with: an earlier
+        dartc, the Dart SDK or the same work in C. Include the commands.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: dartc version or commit
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Host, target and CPU
+      placeholder: Linux x64, AMD Ryzen 9 7950X
+    validations:
+      required: true

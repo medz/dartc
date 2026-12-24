@@ -1,0 +1,26 @@
+name: Feature request
+description: A language feature, library, target or option that dartc should support.
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The program or the native caller that needs it, as small as possible.
+    validations:
+      required: true
+  - type: textarea
+    id: contract
+    attributes:
+      label: Expected behavior
+      description: >-
+        What the program or its caller should observe. Link the clause of the
+        language specification, the library declaration or the ABI that
+        defines it, if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: targets
+    attributes:
+      label: Targets
+      description: The hosts and targets you need it on.
