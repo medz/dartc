@@ -1,0 +1,10 @@
+{
+  "why": "The text of a list or a set no longer takes a join for each kind of element, so programs that can print one are up to 14% smaller and building medium takes 3.8% fewer instructions. The code of the compiler grows by 0.6 kB, and the rest is where its tables are packed. Two programs print a list once with 20 more instructions.",
+  "bytes": {
+    "dartc": 15392
+  },
+  "instructions": {
+    "run record_list": 20,
+    "run record_set": 20
+  }
+}
