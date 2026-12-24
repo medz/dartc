@@ -3,6 +3,7 @@
 ### Compiler
 
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
+- Such tables are one if they have the same members for all classes that both are for. dart_style takes 1% fewer bytes.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

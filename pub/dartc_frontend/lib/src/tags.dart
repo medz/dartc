@@ -123,7 +123,7 @@ extension on LibraryMir {
               traced: op.traced,
             ),
           FunctionTable(:final places, :final targets) => FunctionTable([
-            for (final tag in places) _tags[tag] - _tags[places.first],
+            for (final tag in places) _tags[tag],
           ], targets),
           _ => op,
         },

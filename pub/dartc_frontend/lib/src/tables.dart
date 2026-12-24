@@ -81,7 +81,6 @@ extension on _Builder {
     }
     final all = [...given, ...words];
     // Nothing here has a tag without a target.
-    final first = targets.first.$1;
     final table = sources._tableOf(
       .new(
         [for (final (tag, _) in targets) tag],
@@ -89,9 +88,7 @@ extension on _Builder {
       ),
     );
     final tag = _define(ClassTag(given.first.word));
-    final function = _define(
-      SelectedFunction(_define(IntSubtract(tag, _tagNumber(first))), table),
-    );
+    final function = _define(SelectedFunction(tag, table));
     return _resultOf(
       Invoke(
         function,
