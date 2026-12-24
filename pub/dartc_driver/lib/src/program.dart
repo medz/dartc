@@ -189,36 +189,19 @@ void _addHelpers(
   for (final helper in helpers) {
     addService(compile(helper));
   }
+  final isa = isaOf(target);
   final adapters = _serviceSymbol(trampolines);
   if (called.contains(adapters)) {
-    addService(
-      target.architecture == .arm64
-          ? arm64Trampolines(adapters)
-          : x64.x64Trampolines(adapters),
-    );
+    addService(isa.trampolines(adapters));
   }
   final suspended = isolates?.offsets[suspendedFrames];
-  final abi = x64AbiOf(target);
   final enter = _serviceSymbol(enterC), back = _serviceSymbol(returnFromC);
   final leaves = called.contains(back);
   if (called.contains(enter)) {
-    addService(
-      target.architecture == .arm64
-          ? arm64EnterC(enter, suspended: suspended, leaves: leaves)
-          : x64.x64EnterC(
-              enter,
-              suspended: suspended,
-              leaves: leaves,
-              abi: abi,
-            ),
-    );
+    addService(isa.enterC(enter, suspended: suspended, leaves: leaves));
   }
   if (leaves) {
-    addService(
-      target.architecture == .arm64
-          ? arm64ReturnFromC(back, suspended: suspended)
-          : x64.x64ReturnFromC(back, suspended: suspended, abi: abi),
-    );
+    addService(isa.returnFromC(back, suspended: suspended));
   }
   if (target.kernel == .linux) {
     // The kernel's frame returns through an address, not through a call.
@@ -227,10 +210,8 @@ void _addHelpers(
     }
   }
   final exchange = _serviceSymbol(compareExchange);
-  if (target.architecture == .arm64 &&
-      !hasLse(target) &&
-      called.contains(exchange)) {
-    addService(arm64CompareExchange(exchange));
+  if (called.contains(exchange)) {
+    if (isa.compareExchange(exchange) case final service?) addService(service);
   }
 }
 
@@ -257,6 +238,7 @@ Fragment _compileService(
 /// by optimization. Shared children have one read-only symbol. The asset
 /// index, if any, already contains only reachable placements.
 (Map<String, Uint8List>, Map<String, DataFragment>) _constantData(
+  Target target,
   Set<String> called,
   Map<String, ConstantData> pool,
   Map<StringData, String> literals,
@@ -264,6 +246,7 @@ Fragment _compileService(
   Uint8List? index,
   bool Function(String)? has,
 }) {
+  final isa = isaOf(target);
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
   final here = has == null ? called : called.where(has).toSet();
@@ -304,7 +287,7 @@ Fragment _compileService(
           in literals.entries)
         if (here.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
-      for (final name in called) name: ?x64.doubleConstant(name),
+      for (final name in called) name: ?isa.constant(name),
       ...services,
       if (called.contains(_serviceSymbol(watchStack))) ...stackMessage,
       ...plain,
@@ -391,6 +374,7 @@ typedef _Pool = ({
     split: split,
   );
   final object = _linkable(
+    target,
     image,
     called,
     imports,
@@ -408,6 +392,7 @@ typedef _Pool = ({
 /// The object of a command with the [image] of its code. [backed] is what its
 /// variables start with, if they are in the file.
 NativeObject _linkable(
+  Target target,
   _ProgramImage image,
   Set<String> called,
   Set<String> imports,
@@ -420,6 +405,7 @@ NativeObject _linkable(
   required _Split? split,
 }) {
   final (plain, pointers) = _constantData(
+    target,
     called,
     pool.constants,
     pool.literals,

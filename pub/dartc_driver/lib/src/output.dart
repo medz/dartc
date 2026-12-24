@@ -2,11 +2,11 @@ import 'dart:io' show File;
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show LibraryKind, Target;
-import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_aarch64/dartc_aarch64.dart' show Arm64Isa;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_isa/allocation.dart' show RegisterFile, usesProducts;
+import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/coff.dart';
@@ -16,10 +16,25 @@ import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_runtime/search_path.dart';
 import 'package:dartc_windows/dartc_windows.dart';
-import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
+import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Isa;
 
-/// The code of [function] for programs. Where products are faster on some
-/// processors only, it has two bodies, between which each call chooses.
+/// What tells the instruction set of [target] from the others.
+Isa isaOf(Target target) => _isas[target] ??= switch (target.architecture) {
+  .arm64 => Arm64Isa(
+    // Every processor that runs macOS or iOS has the atomic instructions.
+    lse: target.kernel == .darwin,
+    isWindows: target.kernel == .windows,
+    packs: target.kernel == .linux,
+    // Only dartc's Mach-O layout starts the heap state on a page. A host
+    // linker places it anywhere, so each access names its low bits.
+    pageStarts: target.kernel == .darwin ? const {heapState} : const {},
+  ),
+  .x64 => X64Isa(target.kernel == .windows ? .windows : .systemV),
+};
+
+final _isas = <Target, Isa>{};
+
+/// The code of [function] for programs.
 List<Fragment> emitProgramFunction(
   Target target,
   LirFunction function,
@@ -28,27 +43,14 @@ List<Fragment> emitProgramFunction(
   Map<String, int> isolated = const {},
   bool hostLinked = false,
   bool frameRoots = false,
-}) {
-  Fragment body(String symbol, {bool fused = false}) => emitNativeFunction(
-    target,
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    hostLinked: hostLinked,
-    frameRoots: frameRoots,
-    fused: fused,
-  );
-  if (target.architecture != .x64 || !usesProducts(function)) {
-    return [body(symbol)];
-  }
-  final fused = '$symbol.fused', separate = '$symbol.separate';
-  return [
-    x64.chooseProducts(symbol, fused: fused, separate: separate),
-    body(fused, fused: true),
-    body(separate),
-  ];
-}
+}) => isaOf(target).compileChoices(
+  function,
+  symbol,
+  symbolOf,
+  isolated: isolated,
+  hostLinked: hostLinked,
+  frameRoots: frameRoots,
+);
 
 Fragment emitNativeFunction(
   Target target,
@@ -58,32 +60,14 @@ Fragment emitNativeFunction(
   Map<String, int> isolated = const {},
   bool hostLinked = false,
   bool frameRoots = false,
-  bool fused = false,
-}) => switch (target.architecture) {
-  .x64 => x64.compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    frameRoots: frameRoots,
-    fused: fused,
-    abi: x64AbiOf(target),
-  ),
-  .arm64 => compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    frameRoots: frameRoots,
-    lse: hasLse(target),
-    isWindows: target.kernel == .windows,
-    // Only dartc's Mach-O layout starts the heap state on a page. A host
-    // linker places it anywhere, so each access names its low bits.
-    pageStarts: target.kernel == .darwin && !hostLinked
-        ? const {heapState}
-        : const {},
-  ),
-};
+}) => isaOf(target).compile(
+  function,
+  symbol,
+  symbolOf,
+  isolated: isolated,
+  hostLinked: hostLinked,
+  frameRoots: frameRoots,
+);
 
 Host hostOf(Target target) => switch (target.kernel) {
   .darwin => .darwin,
@@ -91,21 +75,9 @@ Host hostOf(Target target) => switch (target.kernel) {
   .windows => .windows,
 };
 
-x64.X64Abi x64AbiOf(Target target) =>
-    target.kernel == .windows ? .windows : .systemV;
-
-/// Whether every processor that runs [target] has the atomic instructions of
-/// ARMv8.1.
-bool hasLse(Target target) => target.kernel == .darwin;
-
 CoffMachine _coffMachineFor(Target target) => switch (target.architecture) {
   .arm64 => .arm64,
   .x64 => .x64,
-};
-
-RegisterFile registersFor(Target target) => switch (target.architecture) {
-  .arm64 => ordinaryRegisters,
-  .x64 => x64AbiOf(target).registers,
 };
 
 ElfMachine? elfMachineFor(Target target) =>
@@ -129,14 +101,6 @@ MachoPlatform _platformOf(Target target) => switch (target.system) {
 
 /// The unit of protection of writable data in an image for macOS.
 int dataPageBytes(Target target) => _machoMachineFor(target).pageBytes;
-
-/// Orders the functions of a library, which a host linker places.
-void packFunctions(Target target, List<Fragment> functions) =>
-    switch ((target.kernel, target.architecture)) {
-      (_, .x64) => packX64Functions(functions),
-      (.linux, .arm64) => packArm64Functions(functions),
-      (.darwin || .windows, .arm64) => null,
-    };
 
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),

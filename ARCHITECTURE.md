@@ -102,7 +102,10 @@ own instructions and SSA value types.
 ### Target implementations
 
 A native target pairs an instruction set architecture (ISA) with a platform.
-The driver supplies their implementations to code generation.
+The driver supplies their implementations to code generation. Each instruction
+set implements [Isa](pub/dartc_isa/lib/dartc_isa.dart), and the driver has
+[one table](pub/dartc_driver/lib/src/output.dart) that gives a target its own.
+Nothing else in the driver names an instruction set.
 Every platform uses `dartc_aarch64` on ARM64 and `dartc_x86_64` on x64.
 [Output selection](pub/dartc_driver/lib/src/output.dart) chooses Mach-O for the
 systems of Apple, ELF for Linux and Android and PE for Windows. The ISA and

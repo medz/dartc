@@ -155,7 +155,7 @@ final class _Split(
     final unwinding = layout == null ? null : UnwindTable(start, layout);
     final frames = uses == null
         ? null
-        : FrameTable(_target.architecture == .arm64 ? 4 : 1, uses: uses);
+        : FrameTable(isaOf(_target).instructionBytes, uses: uses);
     final text = TextSection.assemble(
       [
         Fragment.assembled(
@@ -169,6 +169,7 @@ final class _Split(
       privateFunctions: private,
     );
     final (plain, pointers) = _constantData(
+      _target,
       {
         for (final MapEntry(key: symbol, value: place) in _places.entries)
           if (place == module) symbol,
