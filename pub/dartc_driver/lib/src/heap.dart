@@ -10,7 +10,7 @@ extension on _Codegen {
     for (final body in functions)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
-          for (final (:tag, :fields, :stride) in op.effects.allocates)
+          for (final HeapShape(:tag, :fields, :stride) in op.effects.allocates)
             tag: stride == null
                 ? HeapLayout(fields, edges[tag]!.strong, weak: edges[tag]!.weak)
                 : HeapLayout(0, [], stride: stride),

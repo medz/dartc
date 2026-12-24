@@ -3,6 +3,7 @@
 ### Compiler
 
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
+- dartc itself takes another 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

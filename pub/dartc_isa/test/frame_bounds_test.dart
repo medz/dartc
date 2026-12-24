@@ -88,7 +88,7 @@ void _coldCall() {
     aside.locations[v(3)],
   });
   expect(aside.unshelve(v(4)).map((m) => (m.from, m.to)), [
-    for (final (:from, bits: _, :to, wide: _) in aside.shelve(v(4))) (to, from),
+    for (final Move(:from, :to) in aside.shelve(v(4))) (to, from),
   ]);
 
   // The frame stands only around the call.

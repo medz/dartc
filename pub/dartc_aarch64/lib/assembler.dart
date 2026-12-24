@@ -260,7 +260,7 @@ Fragment arm64Throw(
     ..jumpRegister(at);
   if (saved != 0) {
     a.bind(leave);
-    for (final (:index, :mayEnd) in restoreOrder(saved)) {
+    for (final (index, mayEnd) in restoreOrder(saved)) {
       final skip = CodeLabel();
       if (mayEnd) {
         a

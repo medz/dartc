@@ -325,8 +325,8 @@ final class _CapturePlan(final Element root, final _Closures closures)
   /// in [writes]. Nothing is added once the plan is finished.
   late final _places = [
     for (final (i, places) in writes.values.indexed)
-      for (final at in places) (at: at, variable: i),
-  ]..sort((a, b) => a.at - b.at);
+      for (final at in places) (at, i),
+  ]..sort((a, b) => a.$1 - b.$1);
   late final _written = writes.keys.toList();
 
   /// The variables that [node] writes, in the order of [writes].
@@ -334,15 +334,15 @@ final class _CapturePlan(final Element root, final _Closures closures)
     var low = 0, high = _places.length;
     while (low < high) {
       final middle = (low + high) >> 1;
-      if (_places[middle].at < node.offset) {
+      if (_places[middle].$1 < node.offset) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
     final found = <int>{};
-    for (var i = low; i < _places.length && _places[i].at < node.end; i++) {
-      found.add(_places[i].variable);
+    for (var i = low; i < _places.length && _places[i].$1 < node.end; i++) {
+      found.add(_places[i].$2);
     }
     return (found.toList()..sort()).map((i) => _written[i]);
   }
