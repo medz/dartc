@@ -6,6 +6,7 @@ or makes slower than it should is one of the most useful contributions.
 - [Report a bug or ask for a feature](https://github.com/medz/dartc/issues/new/choose).
 - [Report a vulnerability](SECURITY.md) privately.
 - Read the [architecture](ARCHITECTURE.md) before changing the compiler.
+- Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Scope
 
