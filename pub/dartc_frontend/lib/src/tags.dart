@@ -1,0 +1,132 @@
+part of '../dartc_frontend.dart';
+
+/// The tags that classes get while the program is built.
+///
+/// A class that the libraries declare has a small number from the start. How
+/// many there are of the others, of generic classes and of functions, is only
+/// known at the end, so each family of them has a row of its own until then,
+/// with room for more. [settle] closes the gaps. It moves each row as a whole
+/// and keeps their order. So code can use the distance between two tags of one
+/// family and compare a tag with the ends of a range before that.
+///
+/// A table of functions has a place for each tag from its first to its last,
+/// and other tables lie in what it leaves free. The classes that one table has
+/// are mostly those of few families, so rows leave few gaps in the tables.
+final class _Tags(var int _free) {
+  static const _row = 32, _functions = 1 << 20;
+
+  /// Whether [tag] is a small number, which stays as it is.
+  static bool isNumber(int tag) => tag >> _row == 0;
+
+  final _families = <(bool, Object), int>{};
+
+  /// How many tags each row has, by its number.
+  final _counts = <int, int>{};
+
+  /// The first tag of each row, by its number, once all are known.
+  final _starts = <int, int>{};
+
+  /// The next tag of [family], or the next small number without one. Those of
+  /// functions follow all others, so that one range has them.
+  int take([Object? family, bool ofFunction = false]) {
+    if (family == null) return _free++;
+    final row = _families[(ofFunction, family)] ??=
+        _families.length + 1 + (ofFunction ? _functions : 0);
+    final count = _counts[row] ?? 0;
+    _counts[row] = count + 1;
+    return (row << _row) + count;
+  }
+
+  /// The row after each one, for as many as there were at the last use.
+  var _after = const <int, int>{};
+
+  /// The number after [tag]. Behind the last tag of a row that is the first of
+  /// the next one.
+  int _next(int tag) {
+    final row = tag >> _row, count = row == 0 ? _free : _counts[row]!;
+    if (tag + 1 - (row << _row) < count) return tag + 1;
+    if (_after.length <= _counts.length) {
+      final rows = [0, ..._counts.keys.toList()..sort(), 1 << 30];
+      _after = {for (final (i, row) in rows.skip(1).indexed) rows[i]: row};
+    }
+    return _after[row]! << _row;
+  }
+
+  /// The fewest ranges that have all of [tags] and none that is not [free].
+  List<(int, int)> ranges(Iterable<int> tags, bool Function(int) free) {
+    final result = <(int, int)>[];
+    bool isFree(int last, int end) {
+      for (var tag = _next(last); tag < end; tag = _next(tag)) {
+        if (!free(tag)) return false;
+      }
+      return true;
+    }
+
+    for (final tag in tags.toList()..sort()) {
+      if (result.lastOrNull case (final first, final last)
+          when isFree(last, tag)) {
+        result.last = (first, tag);
+      } else {
+        result.add((tag, tag));
+      }
+    }
+    return result;
+  }
+
+  /// Gives all tags their numbers, now that no more come.
+  void settle() {
+    var first = _free;
+    for (final row in _counts.keys.toList()..sort()) {
+      _starts[row] = first;
+      first += _counts[row]!;
+    }
+  }
+
+  /// The number of [tag]. That behind the last tag of a row gives the number
+  /// behind it too.
+  int operator [](int tag) => switch (tag >> _row) {
+    0 => tag,
+    final row => _starts[row]! + tag - (row << _row),
+  };
+}
+
+/// The number of a class tag, or of the one behind a range, less that of
+/// [from].
+final class _TagNumber(super.value, final int from) extends IntLiteral;
+
+extension on LibraryMir {
+  /// Puts the numbers of the tags in all that the program has beside its code.
+  void _settleTags() {
+    _tags.settle();
+    _coverTypes();
+    final edges = Map.of(layouts);
+    layouts.clear();
+    edges.forEach((tag, own) => layouts[_tags[tag]] = own);
+    _constants.data.updateAll(
+      (_, c) => (tag: _tags[c.tag], text: c.text, fields: c.fields),
+    );
+  }
+
+  /// [body] with the numbers of the tags.
+  MirFunction _settled(MirFunction body) => body.withBlocks([
+    for (final b in body.blocks)
+      b.replacing(
+        (_, op) => switch (op) {
+          _TagNumber(:final value, :final from) => IntLiteral(
+            _tags[value] - _tags[from],
+          ),
+          NewInstance(:final classTag?) when _tags[classTag] != classTag =>
+            NewInstance(
+              _tags[classTag],
+              op.fields,
+              storage: op.storage,
+              traced: op.traced,
+            ),
+          FunctionTable(:final places, :final targets) => FunctionTable([
+            for (final tag in places) _tags[tag] - _tags[places.first],
+          ], targets),
+          _ => op,
+        },
+      ),
+  ]);
+}

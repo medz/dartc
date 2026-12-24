@@ -38,6 +38,7 @@ part 'src/collection_patterns.dart';
 part 'src/collections.dart';
 part 'src/storages.dart';
 part 'src/tables.dart';
+part 'src/tags.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
@@ -284,7 +285,6 @@ final class LibraryMir(
       }
       _finishConstants();
       _describeForms();
-      _coverTypes();
       // Those have objects of their own.
       if (_renew(reached) || reached.any(_nowEntered)) continue;
       final bodies = Queue.of([
@@ -297,8 +297,9 @@ final class LibraryMir(
       _instances.clear();
       _deferred.clear();
       _tableBodies.clear();
+      _settleTags();
       while (bodies.isNotEmpty) {
-        yield bodies.removeFirst();
+        yield _settled(bodies.removeFirst());
       }
       return;
     }
@@ -387,16 +388,11 @@ final class LibraryMir(
   final _borrowed = <int, int>{};
   final _unsendable = <InterfaceElement, bool>{};
 
-  /// The first tag after those of the declared classes that is still free.
-  late var _free = _objects.firstTag + _objects.elements.length;
-  final _objectTags = _Tags(), _functionTags = _Tags();
+  late final _tags = _Tags(_objects.firstTag + _objects.elements.length);
 
-  /// The first of [count] tags in a row that nothing else has.
-  int _newTags(int count) => (_free += count) - count;
-  int _tag([_Tags? family]) => (family ?? _objectTags)._take(_newTags);
-
-  int _traced(InstanceEdges edges, {int borrowed = 0, _Tags? family}) {
-    final id = _tag(family);
+  /// The tag of objects with [edges], which is [tag] or else a new one.
+  int _traced(InstanceEdges edges, {int borrowed = 0, int? tag}) {
+    final id = tag ?? _tags.take();
     layouts[id] = edges;
     _borrowed[id] = borrowed;
     return id;
@@ -423,9 +419,9 @@ final class LibraryMir(
     return tags;
   }();
 
-  late final _byteList = _tag();
-  late final _references = _tag();
-  late final _words = _tag();
+  late final _byteList = _tags.take();
+  late final _references = _tags.take();
+  late final _words = _tags.take();
 
   late final _library = units.first.declaredFragment!.element;
   late final _system = _library.typeSystem;
@@ -556,20 +552,6 @@ final class LibraryMir(
       _declarations.methods[e]?.body,
     _ => _declarations.functions[e]?.functionExpression.body,
   };
-}
-
-/// The class tags of one family. It gets as many at a time as it has, so few
-/// ranges hold all of them however it takes turns with others.
-final class _Tags() {
-  var _next = 0, _left = 0, _count = 0;
-
-  /// The next tag. [more] gives the first of so many others.
-  int _take(int Function(int count) more) {
-    if (_left == 0) _next = more(_left = _count == 0 ? 1 : _count);
-    _left--;
-    _count++;
-    return _next++;
-  }
 }
 
 final class const _OutsideSlice() implements Exception;
