@@ -122,7 +122,8 @@ void _callFromC(File Function(String, List<int>) write) {
   }
 }
 
-/// Exits with 0 if the process has `free`, which nothing that it imports has.
+/// Exits with 0 if the process has `free`, which nothing that it imports has,
+/// and no function of a name that no library has.
 NativeObject _lookup(CoffMachine machine) {
   final services = const WindowsServices().bodies(
     symbol: (d) => d.name,
@@ -132,10 +133,11 @@ NativeObject _lookup(CoffMachine machine) {
     resources: false,
   );
   final f = WordBuilder(named('main')), b = f.block();
-  final found = b.add(
-    CallDirect(findSymbol, [b.number(0), b.add(DataAddress('wanted'))]),
-  );
-  b.end = Return(b.call('ExitProcess', [b.add(EqualI64(found, b.number(0)))]));
+  ValueId find(String name) =>
+      b.add(CallDirect(findSymbol, [b.number(0), b.add(DataAddress(name))]));
+  final lacks = b.add(EqualI64(find('wanted'), b.number(0)));
+  final code = b.add(OrI64(lacks, find('unknown')));
+  b.end = Return(b.call('ExitProcess', [code]));
   return NativeObject(
     compile(machine, [
       f.finish(),
@@ -151,7 +153,10 @@ NativeObject _lookup(CoffMachine machine) {
       'K32EnumProcessModules',
       'LoadLibraryExW',
     ],
-    constants: {'wanted': utf8.encode('free\x00')},
+    constants: {
+      'wanted': utf8.encode('free\x00'),
+      'unknown': utf8.encode('surely_no_such_function\x00'),
+    },
   );
 }
 

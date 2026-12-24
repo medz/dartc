@@ -158,7 +158,10 @@ that the system sets after the start.
 
 Windows gives programs its public API alone, whose numbers for the kernel are
 nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
-name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
+name the library of each function. None is a C runtime. Only a search of the
+process for a name that no module has loads
+[ucrtbase.dll](pub/dartc_windows/lib/src/services/libraries.dart), as `dart`
+finds `malloc` there. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
 reports to one completion port for each isolate. Another thread can report when
 that is closed and its handle leads to the port of another isolate, so each
 report has a number that no two ports share. Sockets report through
