@@ -277,9 +277,17 @@ jobs:
       - run: >-
           dart test --tags native ${{ env.SUITES }}
           ${{ matrix.target == 'macos_arm64' && '--concurrency=3' || '' }}
-          --timeout 4x test pub/dartc_command
+          --timeout 4x --file-reporter json:build/times-1.json
+          test pub/dartc_command
       - if: ${{ !cancelled() }}
         run: &outputs |
+          # The seconds that the tests of each suite took, summed.
+          jq -rs '(map(select(.type == "suite") | {"\(.suite.id)": .suite.path}) | add) as $suites |
+            (map(select(.type == "testStart") | {"\(.test.id)": .}) | add) as $starts |
+            map(select(.type == "testDone") | $starts["\(.testID)"] as $start |
+              {suite: $suites["\($start.test.suiteID)"], took: (.time - $start.time)}) |
+            group_by(.suite) | map([(map(.took) | add / 1000 | round), .[0].suite]) |
+            sort | reverse | .[] | "\(.[0]) s  \(.[1])"' build/times-*.json || true
           test ! -f build/outputs/used || {
             cut -d' ' -f1 build/outputs/used | sort | uniq -c
             echo '::group::Compiled here'
@@ -316,12 +324,13 @@ jobs:
           merge-multiple: true
           path: build/outputs
       - run: >-
-          dart test --timeout 4x pub/dartc_windows
-          pub/dartc_command/test/split_test.dart
+          dart test --timeout 4x --file-reporter json:build/times-1.json
+          pub/dartc_windows pub/dartc_command/test/split_test.dart
       # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-
-          dart test ${{ env.SUITES }} --timeout 4x test/assets_test.dart
+          dart test ${{ env.SUITES }} --timeout 4x
+          --file-reporter json:build/times-2.json test/assets_test.dart
           test/command_test.dart test/hooks_test.dart test/images_test.dart
           test/isolate_test.dart test/iteration_test.dart
           test/language_test.dart test/libraries_test.dart
