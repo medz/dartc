@@ -226,6 +226,11 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | Windows 11 or later | ARM64 | `windows-arm64` |
 | Windows 11, Windows Server 2022 or later | x86-64 | `windows-x64` |
 
+The code for `ios-arm64` and `android-arm64` is linked into apps in our checks
+but has not been verified on physical devices. The iOS Simulator and an x86-64
+Android emulator run the same apps.
+[Status](https://github.com/medz/dartc/issues/403)
+
 The CLI targets the host unless you pass `--target`. For example, to
 compile a shared library for Linux ARM64, run
 
