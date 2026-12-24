@@ -99,6 +99,16 @@ Future<String> output(List<String> command, {String? directory}) async {
 /// measure.
 const _dartc = '$_directory/dartc';
 
+/// The parts of the compiler's file that its names have, or move by their
+/// alignment.
+const _unnamed = [
+  '.strtab',
+  '.symtab',
+  '.shstrtab',
+  'section headers',
+  'padding',
+];
+
 /// One large program, whose build is timed. It has the packages of this
 /// checkout only from a file inside it.
 const _source = '$_directory/dart_style.dart',
@@ -190,11 +200,11 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     }
 
     emptyBytes = of(emptyPlaces);
-    bytes['dartc'] =
-        File(_dartc).lengthSync() -
-        emptyBytes! -
-        of('file: .strtab') -
-        of('file: .symtab');
+    // What follows the loaded parts moves with the length of the names.
+    bytes['dartc'] = _unnamed.fold(
+      File(_dartc).lengthSync() - emptyBytes!,
+      (size, part) => size - of('file: $part'),
+    );
   }
 
   Future<void> _buildLarge() async {

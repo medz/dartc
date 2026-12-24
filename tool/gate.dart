@@ -103,6 +103,7 @@ Future<Map<String, Object?>> _measureCommit(
     'tool/gate_rules.dart',
     'tool/count.dart',
     'pubspec.lock',
+    ...Directory('patches').listSync().whereType<File>().map((f) => f.path),
     for (final directory in ['bench', 'bench/gate', 'bench/programs'])
       ...Directory(directory)
           .listSync()

@@ -32,8 +32,8 @@ once `again` with what the first build left there. It needs gdb, gcc, curl, GNU
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
-The size of the compiler is held without the empty places between its tables,
-which [the map](../tool/map.dart) counts. Where the tables fit moves with the
+The size of the compiler is held without its symbols and without the empty
+places between its tables, which [the map](../tool/map.dart) counts. Where the tables fit moves with the
 numbers that the classes get, so the file can grow or shrink by some twenty
 thousand bytes for a change that adds nothing. The gate shows the size of the
 file and the empty places too, and fails if those grow by more than 64 KiB.
