@@ -108,11 +108,11 @@ extension on LibraryMir {
       return _address(_constants.add(_generalTags.floating, [bits]));
     }
     if (value.type case final RecordType type) {
-      final kind = (_declared(type) as _Record).general;
+      final box = _makeBox(_declared(type) as _Record);
       return _address(
-        _constants.add(_recordTag(kind), [
-          for (final f in _constantFields(value, kind))
-            _constantWord(f, _Value.managed),
+        _constants.add(box.tag, [
+          for (final (i, f) in _constantFields(value, box.kind).indexed)
+            _constantWord(f, box.kind.fields[i]),
         ]),
       );
     }
