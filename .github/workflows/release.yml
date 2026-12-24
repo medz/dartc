@@ -173,3 +173,74 @@ jobs:
           for library in "$RUNNER_TEMP"/first/*dartc.*; do
             cmp "$library" "pub/dartc/native/${{ matrix.target }}/$(basename "$library")"
           done
+
+  # A version tag publishes what every system above has run: the archives as
+  # a release here and the package on pub.dev, which takes it from this
+  # workflow alone and only for a tag. Any other run stops after the check.
+  publish:
+    needs: run
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      # pub.dev knows the workflow by the token that GitHub signs for it.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pub-native-*
+          merge-multiple: true
+          path: pub/dartc/native
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - name: Check what would be published
+        id: package
+        run: |
+          version="$(sed -n 's/^version: //p' pub/dartc/pubspec.yaml)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          for target in macos_arm64 macos_x64 linux_arm64 linux_x64 windows_arm64 windows_x64; do
+            test -s "$RUNNER_TEMP/release/dartc-$target.tar.xz"
+            test -s "$RUNNER_TEMP/release/dartc-$target.json"
+            test -n "$(ls pub/dartc/native/$target/*dartc.*)"
+          done
+          awk -v heading="## [$version]" \
+            'index($0, heading) == 1 { found = 1; next } /^## \[/ { found = 0 } found' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/release"
+          sha256sum dartc-*.tar.xz > SHA256SUMS
+          cat SHA256SUMS
+      - run: cd pub/dartc && dart pub publish --dry-run
+      - name: Check that the tag names this version of main
+        if: github.ref_type == 'tag'
+        run: |
+          test "$GITHUB_REF_NAME" = "v${{ steps.package.outputs.version }}"
+          git merge-base --is-ancestor HEAD origin/main
+      # A run that failed after this step can be run again.
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.package.outputs.version }}"
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "dartc $version" --notes-file "$RUNNER_TEMP/notes.md" \
+              ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            "$RUNNER_TEMP"/release/dartc-*.tar.xz \
+            "$RUNNER_TEMP"/release/dartc-*.json \
+            "$RUNNER_TEMP/release/SHA256SUMS"
+      - name: Publish the package
+        if: github.ref_type == 'tag'
+        run: cd pub/dartc && dart pub publish --force
