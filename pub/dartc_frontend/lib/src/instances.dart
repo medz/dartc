@@ -93,6 +93,43 @@ extension on LibraryMir {
     return known.id;
   }
 
+  /// Whether the program makes an object that can be the receiver of
+  /// [instance], if that is a member of a class. Other receivers than objects
+  /// come from operations, and those of an extension are of any type.
+  bool _isEntered(_Instance instance) {
+    final _Instance(:routine, :kinds) = instance;
+    final owner = routine.element.enclosingElement;
+    if (!routine.hasReceiver ||
+        owner is! InterfaceElement ||
+        owner is ExtensionTypeElement) {
+      return true;
+    }
+    return switch (kinds.first) {
+      _Instances(:final classes, :final types) =>
+        classes.any(_objects.created.contains) ||
+            types.any((t) => _objects.within(t).isNotEmpty),
+      _ => true,
+    };
+  }
+
+  /// Whether [id] was left without a body and now can be entered.
+  bool _nowEntered(Declaration id) => switch (_instances[id]) {
+    final instance? =>
+      instance.waits && instance.body == null && _isEntered(instance),
+    null => false,
+  };
+
+  /// What stands for the member [id], which the code of other members calls
+  /// but no object can be the receiver of.
+  MirFunction? _neverEntered(Declaration id) {
+    final instance = _instances[id];
+    if (instance == null || !instance.waits) return null;
+    final f = _Builder(instance.view, this, instance)
+      .._begin(instance.kinds)
+      .._current.end = Unreachable();
+    return f._finish(id);
+  }
+
   void _wait(_Instance instance) {
     if (instance.waits) return;
     instance.waits = true;

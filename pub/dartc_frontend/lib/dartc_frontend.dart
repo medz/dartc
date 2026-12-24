@@ -286,8 +286,11 @@ final class LibraryMir(
       _describeForms();
       _coverTypes();
       // Those have objects of their own.
-      if (_renew(reached)) continue;
-      final bodies = Queue.of([for (final id in reached) ?_bodyAt(id)]);
+      if (_renew(reached) || reached.any(_nowEntered)) continue;
+      final bodies = Queue.of([
+        for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
+      ]);
+      assert(_objects.knowsAll(bodies));
       // Whoever gets them decides how long they last.
       _instances.clear();
       _deferred.clear();
@@ -302,14 +305,24 @@ final class LibraryMir(
   /// What [roots] reach. This builds all that has no code yet, and the deferred
   /// functions only when nothing else is left. The classes that the others make
   /// are known then, so their code is seldom out of date later.
+  ///
+  /// A member whose receiver can have none of the classes made so far has no
+  /// caller that runs, so it is left until one is made. Classes only get more,
+  /// so this ends too.
   Future<Set<Declaration>> _reach(
     Set<Declaration> roots,
     Set<ExecutableElement> exports,
   ) async {
     final reached = <Declaration>{}, next = Queue.of(roots);
-    final deferred = <_Deferred>[];
+    final deferred = <_Deferred>[], idle = <Declaration>{};
     while (true) {
       if (next.isEmpty) {
+        final entered = idle.where(_nowEntered).toList();
+        if (entered.isNotEmpty) {
+          idle.removeAll(entered);
+          next.addAll(entered);
+          continue;
+        }
         if (deferred.isEmpty) return reached;
         for (final call in deferred) {
           call.body = _complete(call);
@@ -322,6 +335,10 @@ final class LibraryMir(
       final id = next.removeFirst(), instance = _instances[id];
       final isNew = reached.add(id);
       if (instance != null && instance.waits) {
+        if (!_isEntered(instance)) {
+          idle.add(id);
+          continue;
+        }
         instance.waits = false;
         for (final library in instance.routine.sources) {
           await _declarations.read(library);

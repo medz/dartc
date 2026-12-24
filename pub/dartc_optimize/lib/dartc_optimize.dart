@@ -146,7 +146,7 @@ extension MirOptimization on MirFunction {
           }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
-        case Return() || Catch() || Stop():
+        case Return() || Catch() || Stop() || Unreachable():
           break;
       }
       forwarded.add(block.changed(definitions: definitions, end: end));

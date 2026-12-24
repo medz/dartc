@@ -433,6 +433,9 @@ external int callFunction(
 /// the program.
 external int codeForThreads<T extends Function>(Function function);
 
+/// The address of the code of Linux that a handler of a signal returns to.
+external int signalReturn();
+
 /// The address of the code that `Trampoline` copies.
 external int trampolines();
 

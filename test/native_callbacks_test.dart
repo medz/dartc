@@ -37,12 +37,12 @@ void main() {
         file.path,
         options: CompileOptions(target: target, collectsAlways: true),
       );
-      expect(await runTestProgram(exe, workingDirectory: work), (
+      await expectResult(exe, (
         exitCode: 0,
         stdout: File('test/callbacks/$name.out').readAsStringSync(),
         stderr: '',
-      ));
-      if (name == 'local') {
+      ), workingDirectory: work);
+      if (name == 'local' && !preparing) {
         for (final block in [false, if (Platform.isLinux) true]) {
           final wrong = await runTestProgram(
             exe,
@@ -82,6 +82,7 @@ void main() {
     }
 
     await expectRuns(await made('false'), output: '42\n');
+    if (preparing) return;
     await expectLater(
       made('twice(1) == 2'),
       throwsA(

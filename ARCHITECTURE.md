@@ -93,6 +93,7 @@ own instructions and SSA value types.
 | `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with those of the pinned SDK. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
+| `dartc_digest` | Computes the SHA-256 digests that name and identify what dartc writes: build IDs, the pages that a macOS signature covers, and the files of a release. |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
 | `dartc_linker` | Gives the sections of an image the addresses that its platform chooses, resolves the symbols in them and applies the relocations of each ISA. The platform packages write the images. |
 
@@ -192,6 +193,11 @@ x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Run a shared control on the other supported hosts. Add a
 new target to the same checks when introducing it.
+
+CI compiles on Linux what most suites run on macOS and Windows, so those hosts
+spend their time running. Their own compiler is still held to `test/programs`,
+the tests of the command and every build that was not kept. See
+[test/support/compile.dart](test/support/compile.dart).
 
 | Claim | Evidence on each host |
 | --- | --- |
@@ -336,6 +342,14 @@ holds for all that calls pass there: null or not, and at most a few classes,
 or else those of the parameter's type. A call that passes another class widens
 that and has the body built again. This only happens finitely often, since
 facts only widen, and calls never add a copy of the body for a class.
+
+A member gets a body once the program makes an object that can be its receiver.
+A call can name a member of any class that has the type of its receiver, also
+of one that nothing makes. That one asks for no other function, and all it has
+is [Unreachable](pub/dartc_ir/lib/src/transfers.dart), at which the program
+stops. So whatever makes objects tells
+[create](pub/dartc_frontend/lib/src/object_classes.dart), and a compiler with
+asserts on checks that for each object and constant of the program.
 
 The static type of a value decides its
 [lanes](pub/dartc_frontend/lib/src/representation.dart). An `int`, `bool` or
@@ -1666,7 +1680,7 @@ that cannot throw. A body that no call with a handler leads to reports what it
 throws at once. The error of a failed check is a constant object.
 
 A block that calls what never returns ends there, with
-[Stop](pub/dartc_ir/lib/ssa.dart) for its transfer: no result, no reload of
+[Stop](pub/dartc_ir/lib/src/transfers.dart) for its transfer: no result, no reload of
 what the function saved and no jump follows, and the call needs no frame.
 
 A throw records a stack trace only in a program with code that reads one: a

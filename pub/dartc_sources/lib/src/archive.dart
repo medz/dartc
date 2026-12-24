@@ -11,7 +11,7 @@ import 'standard.dart';
 String packLibraries(StandardLibraries libraries) {
   final files = {
     for (final MapEntry(key: path, value: text) in libraries.files.entries)
-      path: path.endsWith('.dart') ? _withoutDocumentation(text) : text,
+      path: path.endsWith('.dart') ? _withoutLineComments(text) : text,
   };
   return latin1.decode(
     ZLibCodec(level: 9).encode(utf8.encode(jsonEncode(files))),
@@ -25,7 +25,9 @@ StandardLibraries unpackLibraries(String text) {
 }
 
 /// Problems are reported by line, so each comment leaves its line behind.
-String _withoutDocumentation(String source) {
+/// A comment that names a language version stays, since it says how to read
+/// its library.
+String _withoutLineComments(String source) {
   final kept = StringBuffer();
   var from = 0;
   for (
@@ -38,7 +40,8 @@ String _withoutDocumentation(String source) {
       comment != null;
       comment = comment.next
     ) {
-      if (!comment.lexeme.startsWith('///')) continue;
+      final text = comment.lexeme;
+      if (!text.startsWith('//') || text.startsWith('// @dart')) continue;
       kept.write(source.substring(from, comment.offset));
       from = comment.end;
     }

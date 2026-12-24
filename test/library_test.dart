@@ -111,10 +111,11 @@ void main() {
         '16\n4096\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
       ),
     ]) {
-      expect(
-        await runTestProgram(executable, arguments: List.filled(count, 'x')),
-        (exitCode: 0, stdout: output, stderr: ''),
-      );
+      await expectResult(executable, (
+        exitCode: 0,
+        stdout: output,
+        stderr: '',
+      ), arguments: List.filled(count, 'x'));
     }
   });
 
@@ -133,7 +134,7 @@ void main() {
       library,
     ]);
     expect(result, (code: 0, output: '', errors: ''));
-    expect(await runTestProgram(loader, arguments: [library]), loaded);
+    await expectResult(loader, loaded, arguments: [library]);
     // A host's own library that links the object returns the heap too.
     final object = '${work.path}/steps.${LibraryKind.object.extension}',
         host = '${work.path}/host.${LibraryKind.shared.extension}';
@@ -148,7 +149,7 @@ void main() {
       0,
     );
     await compileSharedC(object, host, exports: ['step', 'list_sum']);
-    expect(await runTestProgram(loader, arguments: [host]), loaded);
+    await expectResult(loader, loaded, arguments: [host]);
   });
 
   test('where a library is compiled is not part of it', () async {
@@ -172,7 +173,9 @@ void main() {
       }
       expect(built.first, built.last, reason: system);
     }
-  });
+    // Six libraries, which no suite can build ahead: each is compared with one
+    // compiled at another place.
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   for (final kind in LibraryKind.values) {
     test(
@@ -197,7 +200,8 @@ void main() {
           ...[linkedBy(library), '-o', caller],
           if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
         ]);
-        final run = (await runTestProgram(caller))!;
+        final run = await runTestProgram(caller);
+        if (run == null) return;
         expect(
           run.stdout,
           'square 5 of [5]\n25\nlater 3\nback\n'

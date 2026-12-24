@@ -117,8 +117,32 @@ final class _Objects(final LibraryMir sources) {
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
 
+  /// Whatever has the tag of [c] comes with a call of this, since members that
+  /// no object can be the receiver of have no code.
   void create(_Class c) {
     if (created.add(c)) sources._arguments.declare(c.type);
+  }
+
+  /// Whether [create] was told of the classes of all objects that the constants
+  /// are and that [bodies] make. Only a [NewInstance] can have the tag of a
+  /// class. NewArray, NewByteList and Activate have tags of their own, which no
+  /// member takes for its receiver, and only the optimizer makes a NewChain.
+  bool knowsAll(Iterable<MirFunction> bodies) {
+    final unknown = {
+      for (final c in [...classes.values, ..._generic.values, ?_root])
+        if (c.tag >= 0 && !created.contains(c)) c.tag,
+    };
+    return !sources.constants.values.any((c) => unknown.contains(c.tag)) &&
+        !bodies.any(
+          (f) => f.blocks.any(
+            (b) => b.definitions.any(
+              (d) => switch (d.$2) {
+                NewInstance(:final classTag) => unknown.contains(classTag),
+                _ => false,
+              },
+            ),
+          ),
+        );
   }
 
   /// The classes that an instance of [type] can have, once the whole program
