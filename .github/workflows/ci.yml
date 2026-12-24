@@ -202,6 +202,8 @@ jobs:
           - runner: macos-latest
             target: macos_arm64
             suites: ''
+            # One file for each of its three processors. The default is half.
+            flags: --concurrency=3
           # A control of a shared capability, until the change is on main.
           - runner: macos-15-intel
             target: macos_x64
@@ -231,11 +233,9 @@ jobs:
         run: |
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
-      # What is kept leaves a test little to do but run, so one for each of the
-      # three processors of the ARM64 runner.
       - run: >-
-          dart test --tags native ${{ matrix.suites }} --timeout 4x
-          --concurrency=3 test pub/dartc_command
+          dart test --tags native ${{ matrix.suites }} ${{ matrix.flags }}
+          --timeout 4x test pub/dartc_command
       - if: ${{ !cancelled() }}
         run: &outputs |
           test ! -f build/outputs/used || {
