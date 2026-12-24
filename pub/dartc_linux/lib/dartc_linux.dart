@@ -54,6 +54,7 @@ final class _ElfImage(
   final _Entry? initialization,
   final String? name,
   final bool namesFunctions = false,
+  final int threadBytes = 0,
 }) {
   final names = ElfNames();
 
@@ -240,6 +241,7 @@ final class _ElfImage(
       (entry != null ? 1 : 0) +
       (_interpreted ? 1 : 0) +
       (_standalone ? 0 : 1) +
+      (threadBytes == 0 ? 0 : 1) +
       (_hasConstant ? 2 : 0) +
       (_dataSegment ? 1 : 0);
 
@@ -433,6 +435,7 @@ final class _ElfImage(
 
   void _writeSegments(ByteWriter out) {
     const load = 1, dynamic = 2, interpreter = 3, note = 4, headers = 6;
+    const thread = 7;
     const stack = 0x6474e551, constantAfter = 0x6474e552;
     const execute = 1, write = 2, read = 4;
     void segment(int type, int flags, ElfPart part, {int? memory, int? align}) {
@@ -479,6 +482,10 @@ final class _ElfImage(
     }
     if (!_standalone) {
       segment(dynamic, read | write, layout['dynamic'], align: 8);
+    }
+    if (threadBytes != 0) {
+      // The words start with zero, so the file has none.
+      segment(thread, read, ElfPart(0, 0, 0), memory: threadBytes, align: 8);
     }
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
     if (_hasConstant) {

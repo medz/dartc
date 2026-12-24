@@ -211,6 +211,7 @@ CommandImage linkNativeExecutable(
   required String entry,
   required String identifier,
   required bool namesFunctions,
+  bool hasThreadWord = false,
   AssetDemands? assets,
   ProgramModules Function(NativeObject, List<LinkedOverlay>)? modules,
 }) {
@@ -233,6 +234,7 @@ CommandImage linkNativeExecutable(
       elfMachineFor(target)!,
       main: entry,
       namesFunctions: namesFunctions,
+      threadBytes: hasThreadWord ? 8 : 0,
       overlays: output,
     ),
     .darwin => linkMacho(

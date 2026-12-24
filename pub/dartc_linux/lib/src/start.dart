@@ -13,12 +13,14 @@ Uint8List linuxRecursiveMutex(ElfMachine machine) =>
 ///
 /// The entry passes the kernel's argc and argv to [main]. Only a command with
 /// imports takes a finalizer from the dynamic loader. With [namesFunctions],
-/// profilers find the name of every function.
+/// profilers find the name of every function. Each thread has [threadBytes] of
+/// its own, which start with zero, if the command has imports.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
+  int threadBytes = 0,
   OverlayOutput? overlays,
 }) {
   final init = _Entry(code, main);
@@ -34,6 +36,7 @@ ByteImage linkLinuxCommand(
     entry: init.start,
     initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
+    threadBytes: threadBytes,
   );
   overlays?.call(image, image.linkedOverlays(result.addresses));
   return result.build();

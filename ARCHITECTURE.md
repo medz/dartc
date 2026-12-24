@@ -1341,7 +1341,8 @@ at that time. Then it runs once that code is done, as after any other call.
 `NativeApi.initializeApiDLData` leads C to all functions of `dart_api_dl.h`,
 [written in Dart](pub/dartc_libraries/lib/ffi/api.dart). A handle is a place in
 a [table](pub/dartc_libraries/lib/ffi/handles.dart), and a call of C has a scope
-for it. A thread-specific value tells which isolate C is in. A finalizer runs in
+for it. A thread-specific value tells which isolate C is in. An executable of
+Linux has a thread-local word for it, which takes no call. A finalizer runs in
 the collector. A handle that it deletes there leaves the table later.
 
 `Dart_PropagateError` leaves the functions of C. In a program with these

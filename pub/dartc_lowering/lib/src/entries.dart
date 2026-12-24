@@ -78,6 +78,12 @@ extension on _Lowering {
         );
       case checkCallbackThread:
         return _checkOwner();
+      // The only word needs no key.
+      case makeThreadKey when threadWord != null:
+        return ConstI64(0);
+      case setThreadValue when threadWord != null:
+        final [_, value] = call.arguments;
+        return StoreWord(_add(ThreadPointer()), value, .word, threadWord!);
       case integerString when _digits.containsKey(id):
         return _framedDigits(call.arguments.single, _digits[id]!);
     }
@@ -98,14 +104,21 @@ extension on _Lowering {
 
   /// The word for the isolate that the thread is in. Returns if there is none.
   ValueId _enteredByThread() {
-    final place = _add(DataAddress(symbol!(sharedWord)));
-    // The word after the shared one is one more than the key.
-    final key = _add(SubI64(_add(LoadWord(place, .word, 8)), _number(1)));
-    final isolate = _add(CallDirect(threadValue, [key]));
+    final isolate = _add(_threadValue());
     final stop = _label(), live = _label();
     _split(Branch(isolate, Edge(live), Edge(stop)), stop, const []);
     _split(Return(_number(0)), live, const [], cold: true);
     return isolate;
+  }
+
+  WordOp _threadValue() {
+    if (threadWord case final at?) {
+      return LoadWord(_add(ThreadPointer()), .word, at);
+    }
+    final place = _add(DataAddress(symbol!(sharedWord)));
+    // The word after the shared one is one more than the key.
+    final key = _add(SubI64(_add(LoadWord(place, .word, 8)), _number(1)));
+    return CallDirect(threadValue, [key]);
   }
 
   /// Takes the lock before anything reads heap state, then notes where

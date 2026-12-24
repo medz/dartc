@@ -65,12 +65,14 @@ extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
   /// With [returnsErrors] a command error comes back to its callers, and else
-  /// it ends the program.
+  /// it ends the program. [threadWord] is where the program has its word for
+  /// each thread, from the thread pointer on. Without one it asks the system.
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     CallbackThread callbackThread = .darwin,
+    int? threadWord,
     bool needsClassTags = true,
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
@@ -86,6 +88,7 @@ extension MirLowering on MirFunction {
     symbol,
     bindings,
     callbackThread,
+    threadWord,
     needsClassTags,
     everyAllocation,
     !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
@@ -104,6 +107,7 @@ final class _Lowering(
 
   final Map<BindingWord, int> bindings,
   final CallbackThread callbackThread,
+  final int? threadWord,
   final bool needsClassTags,
   final bool everyAllocation,
   final HeapCalls heapCalls,

@@ -187,6 +187,7 @@ final class _Codegen(
     required HeapCalls heapCalls,
     required LoweringPlan? inputs,
     required CallbackThread thread,
+    required int? threadWord,
     required Map<BindingWord, int> bindings,
     required bool needsClassTags,
     required bool everyAllocation,
@@ -200,6 +201,7 @@ final class _Codegen(
       literal: _literal,
       symbol: symbol,
       callbackThread: thread,
+      threadWord: threadWord,
       bindings: bindings,
       needsClassTags: needsClassTags,
       everyAllocation: everyAllocation,
@@ -233,6 +235,7 @@ final class _Codegen(
     Map<Declaration, CEntry> entered = const {},
     _ExportPlan? exports,
     CallbackThread thread = .darwin,
+    int? threadWord,
     IsolateLayout? isolates,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
@@ -273,6 +276,7 @@ final class _Codegen(
       heapCalls: heapCalls,
       inputs: inputs,
       thread: thread,
+      threadWord: threadWord,
       bindings: bindings,
       needsClassTags: needsClassTags,
       everyAllocation: everyAllocation,

@@ -59,6 +59,18 @@ extension on _Codegen {
       ? .linuxHost
       : .linuxKernel;
 
+  /// Where an executable of Linux has its only word for each thread, from the
+  /// thread pointer on. The ABI puts the words of an executable right after the
+  /// two of the system on ARM64, and right before the pointer on x64.
+  int? _threadWord(Iterable<MirFunction> bodies) =>
+      target.kernel == .linux &&
+          bodies.any((f) => f.callees.contains(setThreadValue))
+      ? switch (target.architecture) {
+          .arm64 => 16,
+          .x64 => -8,
+        }
+      : null;
+
   IsolateLayout _isolateLayout(_Bindings bindings, CallbackThread thread) =>
       IsolateLayout(
         bindings.length,
@@ -102,6 +114,7 @@ extension on _Codegen {
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
     final thread = _callbackThread(bodies.values);
+    final threadWord = _threadWord(bodies.values);
     final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
     final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
@@ -121,6 +134,7 @@ extension on _Codegen {
       usesHeap: heap.isNotEmpty,
       grant: grant,
       thread: thread,
+      threadWord: threadWord,
       isolates: isolates,
       entered: entered,
     );
@@ -152,6 +166,7 @@ extension on _Codegen {
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
+      hasThreadWord: threadWord != null,
       assets: demands,
       modules: split?.files,
     );
