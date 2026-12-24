@@ -57,29 +57,30 @@ void closeSignals() {
 // What a signal does is one for the process, so all isolates share the list of
 // who waits: where it starts are its first entry, the lock of those who change
 // what a signal does, the code that ends the waits of an isolate, and on Linux
-// the zeros that give a signal its usual effect.
+// how many handlers run and the zeros that give a signal its usual effect.
 //
 // An entry has its signal, one more than the isolate that waits or zero, the
-// descriptor, a one, the next entry, and room for what a counter holds. It
-// stays, and the next to wait for its signal takes it.
+// descriptor, a one, and the next entry. It stays, and the next to wait for its
+// signal takes it.
 //
 // macOS tells every queue that asks of a signal which the process ignores.
 // Linux has a handler for that, which runs on whichever thread the kernel
 // picks, one of another isolate or of C too. It adds the one to the counter of
-// events of each entry that waits. The counter stays with its entry, since the
-// handler may still write to that of an entry that it found waiting.
+// events of each entry that waits. A handler may still write to the counter of
+// an entry that it found waiting, so who waits no more closes the counter only
+// once no handler runs.
 int get _signalList => sharedWord() + 16;
 const _signalLock = 8;
 const _signalEnd = 16;
-const _usualAction = 24;
-const _signalListBytes = 56;
+const _signalHandlers = 24;
+const _usualAction = 32;
+const _signalListBytes = 64;
 
 const _signalWaiter = 8;
 const _signalFile = 16;
 const _signalOne = 24;
 const _nextSignal = 32;
-const _signalCount = 40;
-const _signalBytes = 48;
+const _signalBytes = 40;
 
 /// Where the list starts, with the lock taken for [waiter]. An isolate whose
 /// stack ends while it has the lock still has it when it ends its waits, and
@@ -140,9 +141,6 @@ int _openPosixSignal(int signal) {
         0,
         OpenFlags.closeOnExec | OpenFlags.nonBlocking,
       );
-    } else {
-      // What arrived for the one who waited before.
-      systemCall(_Call.read, file, entry + _signalCount, 8);
     }
   }
   if (file >= 0) {
@@ -158,19 +156,32 @@ int _openPosixSignal(int signal) {
 
 /// Runs in place of the usual effect of [signal].
 void _onLinuxSignal(int signal) {
+  final list = loadShared(_signalList);
+  _countHandlers(list, 1);
   for (
-    var entry = loadShared(loadShared(_signalList));
+    var entry = loadShared(list);
     entry != 0;
     entry = loadInt64(entry + _nextSignal)
   ) {
     if (loadInt64(entry) != signal) continue;
-    if (loadShared(entry + _signalWaiter) == 0) continue;
+    // An exchange, so that this comes after the count for all threads.
+    if (compareExchange(entry + _signalWaiter, 0, 0) == 0) continue;
     systemCall(
       _Call.write,
       loadInt64(entry + _signalFile),
       entry + _signalOne,
       8,
     );
+  }
+  _countHandlers(list, -1);
+}
+
+void _countHandlers(int list, int change) {
+  final place = list + _signalHandlers;
+  for (var count = loadShared(place); ;) {
+    final found = compareExchange(place, count, count + change);
+    if (found == count) return;
+    count = found;
   }
 }
 
@@ -204,8 +215,15 @@ void _closePosixSignals(int waiter, int file) {
           ? _signal(signal, _default)
           : systemCall(_Call.setAction, signal, list + _usualAction, 0, 8);
     }
-    if (isDarwin) _release(loadInt64(entry + _signalFile));
     compareExchange(entry + _signalWaiter, waiter, 0);
+    // A handler that counts from here on finds nobody waiting.
+    if (!isDarwin) {
+      while (compareExchange(list + _signalHandlers, 0, 0) != 0) {
+        systemCall(_Call.giveWay);
+      }
+    }
+    _release(loadInt64(entry + _signalFile));
+    store64(entry + _signalFile, -1);
   }
   compareExchange(list + _signalLock, waiter, 0);
 }

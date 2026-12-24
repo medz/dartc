@@ -17,6 +17,7 @@ Future<void> main(List<String> arguments) async {
     await fails<SignalException>(() async => ProcessSignal.sigkill.watch()),
   );
   await arrives();
+  await nothingRemains();
   await besideAnother();
   await shared();
   // SIGUSR1 has another number there.
@@ -49,6 +50,14 @@ Future<void> arrives() async {
     send();
     assert(await arrival == ProcessSignal.sigusr1);
   }
+}
+
+/// No descriptor stays open for one who listens no more.
+Future<void> nothingRemains() async {
+  int descriptors() => Directory('/dev/fd').listSync().length;
+  final before = descriptors();
+  await arrives();
+  assert(descriptors() == before);
 }
 
 /// An isolate that was there before, and does not listen, changes nothing.
