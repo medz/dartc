@@ -7,6 +7,7 @@
     "record_set": 32,
     "record_sum": 16,
     "sum": 16,
-    "dart_style": 336
+    "dart_style": 336,
+    "class_types": 80
   }
 }
