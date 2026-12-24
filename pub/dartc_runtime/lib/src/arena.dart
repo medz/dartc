@@ -103,10 +103,13 @@ const _exhaustHeap = Declaration(library: 'dartc:runtime', name: 'exhaustHeap');
 /// the stack holds it, in words that the code writes.
 LirFunction _reportExhausted(PageServices pages) {
   final f = WordBuilder(_exhaustHeap), b = f.block();
-  final words = Uint64List.sublistView(ascii.encode(_heapExhausted));
   final text = b.add(StackSpace(_heapExhausted.length));
-  for (final (i, word) in words.indexed) {
-    b.write(text, 8 * i, b.number(word));
+  for (var i = 0; i < _heapExhausted.length; i += 8) {
+    var word = 0;
+    for (var j = i + 7; j >= i; j--) {
+      word = word << 8 | _heapExhausted.codeUnitAt(j);
+    }
+    b.write(text, i, b.number(word));
   }
   b.call(const Declaration(library: 'libc', name: 'write'), [
     b.number(errorOutput),
