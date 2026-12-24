@@ -1,0 +1,7 @@
+{
+  "why": "A hash table is looked up by one function, which makes lookups in programs that do many 13% to 28% faster and such small programs 22% to 33% smaller. That function has a copy for each type of key that it is asked with, which grows the compiler and dart_style.",
+  "bytes": {
+    "dartc": 33000,
+    "dart_style": 1200
+  }
+}
