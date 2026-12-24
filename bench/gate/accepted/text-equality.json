@@ -1,0 +1,6 @@
+{
+  "why": "The compiler holds the code that compares a String with a nullable or a general value by its text first. It builds medium with 0.35% fewer instructions itself, and a program that compares strings with an Object runs up to 20% fewer.",
+  "bytes": {
+    "dartc": 1160
+  }
+}
