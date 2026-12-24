@@ -1,12 +1,12 @@
 {
   "why": "An empty growable list allocates its first storage directly instead of growing the shared empty one, which gave nothing to move or to give back. Formatting 65,000 lines with dart_style runs 1.1% fewer instructions, with the same allocations. Each representation of list elements carries the branch.",
   "bytes": {
-    "dartc": 752,
+    "dartc": 1200,
     "medium": 64,
     "record_list": 80,
     "record_set": 32,
     "record_sum": 16,
     "sum": 16,
-    "dart_style": 288
+    "dart_style": 336
   }
 }
