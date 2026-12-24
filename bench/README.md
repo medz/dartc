@@ -24,10 +24,11 @@ with one that is a single file.
 On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
 changes: the bytes of the compiler, of [hello](gate/hello.dart), of a [medium
 program](gate/medium.dart), of every program here and of `dart_style`, and the
-instructions that callgrind counts while each small program runs and while the
+instructions that [DynamoRIO](https://dynamorio.org)
+counts while each small program runs and while the
 first two are built, once with an empty [cache](../README.md#the-cache) and
-once `again` with what the first build left there. It needs valgrind, gdb, GNU
-`time`, `nm` and `objdump`. How long the compiler
+once `again` with what the first build left there. It needs gdb, gcc, curl, GNU
+`time`, `nm` and `objdump`, and fetches DynamoRIO once. How long the compiler
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
@@ -73,13 +74,24 @@ the files added since the release allow: more bytes than that at all, or a
 count more than 0.5% above it, or frame lookups that add more than 3% to the
 program. Each release is measured once and becomes the new start.
 
-To compare two commits yourself, measure the earlier one from a second
-checkout prepared like this one:
+To judge a change before CI does, compare it with the commit it joins:
 
 ```sh
-dart tool/gate.dart --compiler=../before --out=before.json
-dart tool/gate.dart --base=before.json
+dart tool/gate.dart --against=origin/main
 ```
+
+A run takes some six minutes on four processors. What was measured of a commit
+is kept in `DARTC_MEASURE_CACHE`, `build/measure` by default, so a directory
+that several checkouts share measures each commit once.
+
+`--large` also counts what building the compiler and `dart_style` executes. It
+takes some ten minutes more and never fails: run it when a change is meant to
+move how long a large program takes to build, and leave it out otherwise.
+
+To see where the instructions of a program go, read the counts that a run
+leaves in `build/gate/<name>.counts`: a line for each block of code, with its
+offset in the program, which `nm -n` turns into a function, and the
+instructions it executed.
 
 ## Native references
 
