@@ -416,7 +416,7 @@ extension on _Builder {
       final self = _Typed.of(_Value.managed, word);
       return [
         // Its null can be its own.
-        _isOneOf(value, type, const []),
+        if (library.typeSystem.isNullable(type)) _define(IsNull(word)),
         for (final t in _waysOf(type)) _hasType(self, t),
       ].reduce((a, b) => _define(IntOr(a, b)));
     }

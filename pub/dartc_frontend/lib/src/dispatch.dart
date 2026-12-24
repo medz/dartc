@@ -173,7 +173,8 @@ extension on _Builder {
   }
 
   /// Whether [tag] is one of [tags]. One that comes up later can lie between
-  /// these.
+  /// these, which only builds a deferred function again. So in others [tags]
+  /// are small numbers, or all that [tag] can be.
   ValueId _isAmong(ValueId tag, Iterable<int> tags) {
     final own = tags.toList();
     return _isWithin(
