@@ -2,6 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// Services that a value of any class can need. Each program has its own.
 const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
+const _equalsText = Declaration(library: 'dartc:general', name: '== String');
 const _identicalGeneral = Declaration(
   library: 'dartc:general',
   name: 'identical',
@@ -128,6 +129,7 @@ extension on _Builder {
     final (result, emit) = switch (op) {
       _toStringGeneral => (_Value.string, (_Builder f) => f._toStringBody()),
       _equalsGeneral => (_Value.boolean, (_Builder f) => f._equalsBody()),
+      _equalsText => (_Value.boolean, (_Builder f) => f._equalsTextBody()),
       _ => (_Value.boolean, (_Builder f) => f._identicalBody()),
     };
     return _defer(
@@ -355,6 +357,7 @@ extension on _Builder {
           (single) => single.kind is _Instances
               ? f._objectText(single)
               : f._stringOf(single),
+          byShape: true,
         );
         return null;
       });
@@ -363,7 +366,22 @@ extension on _Builder {
     _current.parameters.first,
     (single) =>
         single.kind is _Instances ? _instanceText(single) : _stringOf(single),
+    byShape: true,
   );
+
+  _Typed _sameText(ValueId a, ValueId b) => _callOwn('_textEquals', const [], [
+    .of(_Value.string, a),
+    .of(_Value.string, b),
+  ]);
+
+  /// [_equalsBody] where the right operand is known to be a String.
+  void _equalsTextBody() {
+    final tags = _tags;
+    final [a, b, ...] = _current.parameters;
+    final tag = _define(ValueTag(a, tags));
+    _onTag(tag, [tags.narrow, tags.wide], () => _exit(_sameText(a, b)));
+    _exit(_boolean(_generalCall(_equalsGeneral, [a, b])));
+  }
 
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
   void _equalsBody() {
@@ -383,6 +401,12 @@ extension on _Builder {
     _current = both;
     final left = _define(ValueTag(a, tags));
     final right = _define(ValueTag(b, tags));
+    // Most of what is compared here are keys, and most of those are texts.
+    final texts = [tags.narrow, tags.wide];
+    _onTag(left, texts, () {
+      _onTag(right, texts, () => _exit(_sameText(a, b)));
+      _exit(_flag(false));
+    });
     for (final (tag, kind) in _generalNumbers) {
       _onTag(left, [tag], () {
         final x = _define(FromGeneral(a, kind));
@@ -402,19 +426,6 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    _onTag(left, [tags.narrow, tags.wide], () {
-      _onTag(
-        right,
-        [tags.narrow, tags.wide],
-        () => _exit(
-          _callOwn('_textEquals', const [], [
-            .of(_Value.string, a),
-            .of(_Value.string, b),
-          ]),
-        ),
-      );
-      _exit(_flag(false));
-    });
     final comparing = [
       for (final c in _covered())
         if (_ownEquals(c) != null) c,
@@ -428,7 +439,7 @@ extension on _Builder {
         ),
       );
     });
-    _onRecords(a, b, left, right, _equality);
+    _onRecords(a, b, left, right, isIdentity: false);
     final bound = sources._ask(
       () => [
         for (final t in closures.opened)
@@ -478,32 +489,74 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    _onRecords(a, b, left, right, _identical);
+    _onRecords(a, b, left, right, isIdentity: true);
     _exit(_flag(false));
   }
 
-  /// Leaves with whether [a] and [b] are the [same] if [a] is a record.
+  /// Leaves with whether [a] and [b] are equal, or identical, if [a] is a
+  /// record.
   void _onRecords(
     ValueId a,
     ValueId b,
     ValueId left,
-    ValueId right,
-    _Sameness same,
-  ) {
-    final shapes = sources._shapes;
-    _onTag(left, [for (final s in shapes) s.tag], () {
-      final result = _selectByTag(
-        [for (final s in shapes) (s.tag, s)],
-        () => left,
-        (shape, _, _) => _choose(
-          _define(WordEquals(right, _tagNumber(shape.tag))),
-          () => _boolean(
-            _sameFields(_unbox(a, shape.kind), _unbox(b, shape.kind), same),
+    ValueId right, {
+    required bool isIdentity,
+  }) {
+    final same = isIdentity ? _identical : _equality;
+    final boxes = sources._madeBoxes;
+    _onTag(left, [for (final box in boxes) box.tag], () {
+      _exit(
+        _perBox(
+          a,
+          boxes,
+          (record, box) => _choose(
+            _define(WordEquals(right, _tagNumber(box.tag))),
+            () => _boolean(_sameFields(record, _fieldsIn(b, box), same)),
+            () {
+              final others = [
+                for (final other in boxes)
+                  if (other != box && other.kind.shape == box.kind.shape)
+                    other.tag,
+              ];
+              return others.isEmpty
+                  ? _flag(false)
+                  : _choose(
+                      _isAmong(right, others),
+                      () => _inTwoBoxes(
+                        a,
+                        b,
+                        box.kind.general,
+                        isIdentity: isIdentity,
+                      ),
+                      () => _flag(false),
+                    );
+            },
           ),
-          () => _flag(false),
         ),
       );
-      _exit(result);
     });
   }
+
+  /// Whether [a] and [b], records of the shape of [kind] in boxes that differ,
+  /// are equal or identical.
+  _Typed _inTwoBoxes(
+    ValueId a,
+    ValueId b,
+    _Record kind, {
+    required bool isIdentity,
+  }) => _defer(
+    Declaration(
+      library: 'dartc:general',
+      name: '${isIdentity ? 'identical' : '=='} ${kind.shape}',
+    ),
+    [.of(_Value.managed, a), .of(_Value.managed, b)],
+    _Value.boolean,
+    (f, words) => f._boolean(
+      f._sameFields(
+        f._unboxed(words.first.word, kind),
+        f._unboxed(words.last.word, kind),
+        isIdentity ? f._identical : f._equality,
+      ),
+    ),
+  );
 }

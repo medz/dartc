@@ -321,11 +321,21 @@ extension on _Builder {
       return _functionEquals(left, right);
     }
     if (a is _Instances) return _equalInstances(left, a, right, after);
-    if (_isText(a) && (_isText(b) || b == _Value.managed) ||
-        a == _Value.managed && _isText(b)) {
-      return _textEquality(left, right);
+    if (a == _Value.managed && b is _Record && !b.nullable) {
+      return _withBoxed(left, right, right, b);
     }
-    return _generalCall(_equalsGeneral, [
+    if (a is _Record && !a.nullable && b == _Value.managed) {
+      return _withBoxed(left, right, left, a);
+    }
+    if (_isText(a) && (_isText(b) || b == _Value.managed)) {
+      final areTexts = a == _Value.string && b == _Value.string;
+      return _callOwn(areTexts ? '_textEquals' : '_equalsText', const [], [
+        left,
+        right,
+      ]).word;
+    }
+    final isText = a == _Value.managed && b == _Value.string;
+    return _generalCall(isText ? _equalsText : _equalsGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,
     ]);
@@ -333,53 +343,6 @@ extension on _Builder {
 
   bool _isText(_Kind kind) =>
       kind == _Value.string || kind == _Value.optionalString;
-
-  /// Whether [left] and [right] are equal, of which one is a String or null and
-  /// the other can be a String too.
-  ValueId _textEquality(_Typed left, _Typed right) {
-    final a = left.kind, b = right.kind;
-    if (a == _Value.string && b == _Value.string) {
-      return _callOwn('_textEquals', const [], [left, right]).word;
-    }
-    return _defer(
-      Declaration(library: 'dartc:general', name: '== ${a.key} ${b.key}'),
-      [left, right],
-      _Value.boolean,
-      (f, words) => f._equalTexts(words.first.as(a), words.last.as(b)),
-    ).word;
-  }
-
-  /// As [_textEquality], unless both are known to be Strings.
-  _Typed _equalTexts(_Typed left, _Typed right) {
-    final a = left.kind, b = right.kind, tags = _tags;
-    ValueId isText(_Typed value) => switch (value.kind) {
-      _Value.managed => _isAmong(_define(ValueTag(value.word, tags)), [
-        tags.narrow,
-        tags.wide,
-      ]),
-      _ => _define(_isZero(_nullTest(value))),
-    };
-    _Typed other() => a == _Value.managed
-        ? _boolean(
-            _generalCall(_equalsGeneral, [left.word, _toGeneral(right).word]),
-          )
-        : _boolean(_nullTest(right));
-    final text = _Value.string;
-    if (a == text) {
-      return _choose(
-        isText(right),
-        () => _boolean(_textEquality(left, right.as(text))),
-        () => _flag(false),
-      );
-    }
-    return _choose(
-      isText(left),
-      () => b == text
-          ? _boolean(_textEquality(left.as(text), right))
-          : _equalTexts(left.as(text), right),
-      other,
-    );
-  }
 
   ValueId _equalInstances(
     _Typed left,
