@@ -524,33 +524,41 @@ extension on _Builder {
     if (holding.isEmpty) return others();
     return _choose(
       _isAmong(tag, [for (final (tag, _) in holding) tag]),
-      () => _deferFor(
-        [type],
-        (types) => Declaration(
-          library: 'dartc:types',
-          name: 'holds ${_typeKey(types.single)}',
-        ),
-        [.of(_Value.managed, value.word)],
-        _Value.boolean,
-        (f, words, types) {
-          final object = words.single.word;
-          return f._boolean(
-            f._matching(
-              [
-                for (final c in classes)
-                  if (answer(c) is _Class) (c.tag, c),
-              ],
-              () => f._define(ClassTag(object)),
-              (c) => f._hasArguments(
-                c as _Class,
-                object,
-                types.single as InterfaceType,
-              ),
-            ),
-          );
-        },
-      ),
+      () => _holdsArguments(value.word, type, classes),
       () => _boolean(others()),
     ).word;
+  }
+
+  /// Whether [object], an instance of one of [classes] that tells by the types
+  /// that it holds, has the arguments of [type]. All tests of one type share
+  /// a function.
+  _Typed _holdsArguments(ValueId object, DartType type, List<_Class> classes) {
+    final answer = _instanceAnswers(type);
+    return _deferFor(
+      [type],
+      (types) => Declaration(
+        library: 'dartc:types',
+        name: 'holds ${_typeKey(types.single)}',
+      ),
+      [.of(_Value.managed, object)],
+      _Value.boolean,
+      (f, words, types) {
+        final object = words.single.word;
+        return f._boolean(
+          f._matching(
+            [
+              for (final c in classes)
+                if (answer(c) is _Class) (c.tag, c),
+            ],
+            () => f._define(ClassTag(object)),
+            (c) => f._hasArguments(
+              c as _Class,
+              object,
+              types.single as InterfaceType,
+            ),
+          ),
+        );
+      },
+    );
   }
 }
