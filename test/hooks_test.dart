@@ -65,7 +65,7 @@ void main() => print($body);
     final main = await app('c_add', path, 'add(2, 3)');
     final program = '${work.path}/out/program';
     for (final hook in ['ran', 'reused its last output']) {
-      final report = await buildApp(main, program, target, ['--parallel']);
+      final report = await buildApp(main, program, target, []);
       expect(report.first, 'build hook of c_add: $hook');
       final name = Platform.isWindows ? 'add.dll' : 'libadd.';
       expect(report[1], startsWith('package:c_add/c_add.dart: lib/$name'));

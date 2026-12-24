@@ -11,9 +11,10 @@ final class LeafInliner(
   /// Functions that something other than a call in a body can enter.
   final Set<Declaration> roots = const {},
 
-  /// Whether the terms of a recursive sum stay calls. The thread planner
-  /// reads a term as one block.
-  final bool plansThreads = false,
+  /// The functions of numbers alone, if threads can share their work. The
+  /// planner of that takes a loop as a function, and a term of a recursive sum
+  /// as one block, so those stay calls.
+  final Set<Declaration> _scalars = const {},
 
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
@@ -66,6 +67,9 @@ final class LeafInliner(
 
   /// Functions that nothing enters.
   final _never = <Declaration>{};
+
+  /// How often the loops of functions of numbers run.
+  final _counts = <Declaration, ScalarWork>{};
 
   /// Names in [body] the function that each one it names became, and tells
   /// what each call can write and gives.
@@ -140,6 +144,21 @@ final class LeafInliner(
   void update(MirFunction body) {
     _replace(body);
     _unite(body);
+    if (_scalars.isNotEmpty) _count(body);
+  }
+
+  /// Tells whether threads can share the work of [body], for which something
+  /// has to tell how much that is.
+  void _count(MirFunction body) {
+    final id = body.declaration;
+    if (!_scalars.contains(id) || !_local(body)) return;
+    if (!body.callees.every((c) => c == id || _counts.containsKey(c))) return;
+    if (_iterations(body, _counts) case _Count(
+      :final counter,
+      :final iterations,
+    )) {
+      _counts[id] = ScalarWork(0, counter: counter, iterations: iterations);
+    }
   }
 
   /// Replaces the body of a function. One that nothing names any longer takes
@@ -261,12 +280,11 @@ final class LeafInliner(
   }
 
   /// Whether the call to [callee] is the only way into it, so that inlining
-  /// moves the body and saves the call. A loop can run on other threads as a
-  /// function.
+  /// moves the body and saves the call.
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
-      !(callee.loops && plansThreads);
+      !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
@@ -406,7 +424,10 @@ final class LeafInliner(
         }
       }
     }
-    if (plansThreads && function.callees.contains(function.declaration)) {
+    // A thread runs this only if it can run all that this calls.
+    if (_scalars.contains(function.declaration) &&
+        function.callees.contains(function.declaration) &&
+        moved.values.every((b) => _counts.containsKey(b.declaration))) {
       moved.clear();
     }
     final small = aliases.isEmpty && tails.isEmpty

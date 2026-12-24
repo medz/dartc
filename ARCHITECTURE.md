@@ -1792,8 +1792,9 @@ threads only run tasks whose calls fit in a small part of their stack.
 
 ## Native parallelism
 
-On every target, `--parallel` enables the same
-[analysis](pub/dartc_optimize/lib/src/scalars.dart) on optimized MIR.
+Every target has the same
+[analysis](pub/dartc_optimize/lib/src/scalars.dart) on optimized MIR, unless the
+program may only have one thread or goes without optional optimization.
 The [front end](pub/dartc_frontend/lib/dartc_frontend.dart) identifies
 scalar signatures. An integer register alone could hold an address.
 The analysis accepts terminating, bounded call trees free of exceptions
@@ -1808,7 +1809,8 @@ For `f(n) * 3 + g(n + 1)` the addition in the argument
 runs before launch and the product waits for both results. If that product
 feeds `g`, the calls stay in order. Each group becomes a function, whose frame
 holds the records that the helpers read. The caller keeps no address in its own
-frame and can still end in a tail call. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
+frame and can still end in a tail call. It compares the counts first, and makes
+short calls itself. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
 can also split on its own when the term depends only on the index and
 scalar arguments that never change. The exit must return the unmodified
 accumulator. Each slice reads the invariant arguments once from the
@@ -1841,6 +1843,11 @@ that differ in alignment.
 External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.
+
+Almost every program copies some bytes, and few copy megabytes. So a copy whose
+length only the run tells does not bring the scheduler into a program. It shares
+the one that calls brought. The same holds for a loop that only copies or fills.
+[A program that only moves bytes](test/parallel/moves.dart)
 
 ### Loops over shared elements
 
@@ -1876,20 +1883,19 @@ ran, and the caller's loop does all.
 
 Each participant takes at least 2 MiB of one array, the grain of a byte transfer,
 so shorter loops only compare one number. [Four MiB pay](bench/parallel.md#wide-loops)
-even where the memory limits both. Without `--parallel` no program has any of it.
+even where the memory limits both.
 [Overlap, failures and rests](test/parallel/trips.dart)
 
 ### Scheduling and lifetime
 
-The [policy](pub/dartc/lib/src/api/options.dart) counts helpers in addition
-to the caller. Static costs eliminate short calls and dynamic counts set
-useful demand. The [runtime](pub/dartc_runtime/lib/src/threads.dart) limits
-that demand to the configured maximum and the greater of the resident
-count and the [current CPU estimate](pub/dartc_runtime/lib/src/capacity.dart).
+Static costs eliminate short calls and dynamic counts set useful demand. The
+[runtime](pub/dartc_runtime/lib/src/threads.dart) limits that demand to the
+[number that the program may have](pub/dartc/lib/src/api/options.dart) and the
+[current CPU estimate](pub/dartc_runtime/lib/src/capacity.dart).
 The process samples capacity at most once a second while work is available,
 including the calling thread's CPU affinity on Linux. A single CPU can
 time-share a helper. High load can leave all work with the caller.
-A slow thread start curbs further expansion. Fixed teams skip the queries.
+A slow thread start curbs further expansion.
 
 A [pool](pub/dartc_runtime/lib/src/pool.dart) grows on demand. The caller
 claims the first slice. Each participant then takes more work under a

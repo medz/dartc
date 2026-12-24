@@ -136,7 +136,7 @@ Future<void> _checkTargets() async {
   final other = hostTarget == .linuxX64 ? Target.macosArm64 : Target.linuxX64;
   for (final (options, target) in [
     (const CompileOptions(), hostTarget),
-    (const CompileOptions(parallel: .auto), hostTarget),
+    (const CompileOptions(threads: 1), hostTarget),
     (CompileOptions(target: other), other),
   ]) {
     final program = await compileProgram(path, options);

@@ -53,7 +53,8 @@ final class ParallelCalls({
     for (final batch in plan.batches) {
       scheduled[batch.declaration] = batch;
     }
-    return body.withBlocks(blocks);
+    final next = body.withBlocks(blocks);
+    return plan.choices.isEmpty ? next : _moveBodies(next, plan.choices);
   }
 }
 
@@ -100,6 +101,9 @@ final class _Groups(
 ) {
   final _literals = <ValueId, int>{};
   final batches = <MirFunction>[];
+
+  /// What takes the place of the calls with those results.
+  final choices = <ValueId, MirFunction>{};
   late int next = body.valueLimit;
 
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
@@ -184,15 +188,63 @@ final class _Groups(
       batch.$2,
       signature: batch.$1.signature,
     );
-    if (jobs.length == 1) {
-      definitions.add((jobs.single.result, call));
-      return;
-    }
-    final results = ValueId(next++);
+    final results = jobs.length == 1 ? jobs.single.result : ValueId(next++);
     definitions.add((results, call));
+    if (_choice(group, call) case final choice?) choices[results] = choice;
+    if (jobs.length == 1) return;
     for (final (i, job) in jobs.indexed) {
       definitions.add((job.result, ProjectRecord(results, i)));
     }
+  }
+
+  /// Makes the calls of [group] here while their counts are small, which costs
+  /// a comparison, and else [batch]. That tells how many threads there is work
+  /// for. Null if there always is enough for two.
+  MirFunction? _choice(_Group group, StaticCall batch) {
+    final jobs = group.jobs, least = calls.minimumIterations;
+    final counts = {for (final job in jobs) ?job.count};
+    if (counts.isEmpty || jobs.length - counts.length > 1) return null;
+    final definitions = <(ValueId, MirOp)>[];
+    final values = <ValueId, ValueId>{};
+    final parameters = [
+      for (final (i, value) in batch.arguments.indexed)
+        values[value] = ValueId(i),
+    ];
+    var next = parameters.length;
+    ValueId add(List<(ValueId, MirOp)> out, MirOp op) {
+      final id = ValueId(next++);
+      out.add((id, op));
+      return id;
+    }
+
+    final below = add(
+      definitions,
+      IntLiteral((jobs.length == 1 ? 2 * least : least) - 1),
+    );
+    final long = [
+      for (final count in counts)
+        add(definitions, IntLess(below, values[count]!)),
+    ].reduce((a, b) => add(definitions, IntOr(a, b)));
+    final here = <(ValueId, MirOp)>[], shared = <(ValueId, MirOp)>[];
+    ValueId use(ValueId value) =>
+        values[value] ?? add(here, IntLiteral(_literals[value]!));
+    final results = [
+      for (final job in jobs) add(here, job.call.withInputs(use)),
+    ];
+    final result = results.length == 1
+        ? results.single
+        : add(here, ConstructRecord(results));
+    final given = add(shared, batch.withInputs((v) => values[v]!));
+    return MirFunction(batch.target, [
+      BasicBlock(
+        const BlockId(0),
+        parameters,
+        definitions,
+        Branch(long, Edge(const BlockId(1)), Edge(const BlockId(2))),
+      ),
+      BasicBlock(const BlockId(1), const [], shared, Return(given), cold: true),
+      BasicBlock(const BlockId(2), const [], here, Return(result)),
+    ], signature: batch.signature);
   }
 
   /// The function and the values that it takes. Known words are its own.

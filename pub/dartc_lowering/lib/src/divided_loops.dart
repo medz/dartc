@@ -2,12 +2,14 @@ part of 'widen.dart';
 
 /// Gives parts of long wide loops to other threads. A thread pays for itself
 /// from `grain` bytes on that the loop passes in one of its arrays. `fits`
-/// tells whether a part can run on the stack of such a thread.
+/// tells whether a part can run on the stack of such a thread. A loop that only
+/// copies or fills is mostly short, and gives parts only if `moves`.
 final class LoopDivision(
   final int grain,
   final String Function(Declaration) _symbol,
-  final bool Function(LirFunction) _fits,
-) {
+  final bool Function(LirFunction) _fits, {
+  required final bool moves,
+}) {
   /// What the threads run, each for one loop.
   final parts = <LirFunction>[];
 
@@ -26,6 +28,9 @@ extension on _Widening {
     if (_loop.sums.length > 1 || _loop.sums.any((s) => s.fold != .add)) {
       return false;
     }
+    if (_loop.sums.isEmpty && !_division!.moves) {
+      if (_trip.every((d) => _isMove(d.$2))) return false;
+    }
     for (final (i, first) in _accesses.indexed) {
       for (final second in _accesses.skip(i + 1)) {
         final distance = second.place.plus(first.place, -1);
@@ -38,6 +43,11 @@ extension on _Widening {
     }
     return true;
   }
+
+  bool _isMove(WordOp op) => switch (op) {
+    LoadLanes() || StoreLanes() || AddI64() || RetainReference() => true,
+    _ => false,
+  };
 
   /// The ways from the end of [out] into the wide loop and, if there is enough
   /// for two threads, around it with all of its trips done.

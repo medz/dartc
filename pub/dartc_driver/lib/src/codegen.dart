@@ -8,9 +8,8 @@ const _frameStorage = 4096;
 final class _Codegen(
   final Target target,
 
-  /// The threads that share the work of a loop. The code of one isolate has
-  /// them to itself.
-  var ({int resident, int? maximum}) parallel, {
+  /// The most threads that share independent work, or null without a limit.
+  final int? threads, {
   required final bool simplifies,
 }) {
   final symbols = <Declaration, String>{
@@ -47,7 +46,7 @@ final class _Codegen(
         ? {
             ...libraryServices,
             _waitToPublish: 1,
-            ...threadImports(host: _host, adaptive: false),
+            ...threadImports(_host),
             throwObject: 1,
             threadValue: 1,
             currentThread: 0,
@@ -224,7 +223,6 @@ final class _Codegen(
     bool persistent = false,
     _Arguments mode = .unused,
     bool everyAllocation = false,
-    bool transfers = false,
     bool watches = false,
     bool hostLinked = false,
     Map<Declaration, CEntry> entered = const {},
@@ -235,10 +233,9 @@ final class _Codegen(
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
-    final (scheduled, helpers, onThreads) = _parallelize(
+    final (scheduled, helpers, onThreads, transfers) = _parallelize(
       prepared,
       roots,
-      transfers: transfers,
       persistent: persistent,
       hasIsolates: isolates != null,
     );
@@ -265,7 +262,9 @@ final class _Codegen(
     final suspends = usesHeap && prepared.values.any(_suspends);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
     _placeTables(functions, symbol);
-    final division = usesHeap && inputs?.frameOnly != true ? _division : null;
+    final division = usesHeap && inputs?.frameOnly != true
+        ? _division(moves: helpers.isNotEmpty)
+        : null;
     final lower = _lowering(
       symbol: symbol,
       heapCalls: heapCalls,
@@ -377,7 +376,7 @@ final class _Codegen(
                     when !identical(home, features[id]))
                   callee,
         },
-        plansThreads: parallel.maximum != 0,
+        scalars: _shares ? _scalars : const {},
         home: features == null ? null : (id) => features[id],
       );
       for (final id in _calleesFirst(bodies, roots)) {

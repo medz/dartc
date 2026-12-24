@@ -50,12 +50,7 @@ void main() {
         source,
         '--kind',
         kind,
-        if (executable)
-          '--parallel=auto'
-        else ...[
-          '--header',
-          '${work.path}/steps.h',
-        ],
+        if (!executable) ...['--header', '${work.path}/steps.h'],
         '--symbols',
         '-o',
         file,
@@ -114,10 +109,7 @@ void main() {
   test(
     'a failed command reaps the worker before leaving the process',
     () async {
-      final program = await build(
-        'test/parallel/shutdown.dart',
-        options: CompileOptions(target: target, parallel: .auto),
-      );
+      final program = await build('test/parallel/shutdown.dart');
       final result = (await runTestProgram(
         trace,
         arguments: [program, '24000000', '24000001', 'bad'],

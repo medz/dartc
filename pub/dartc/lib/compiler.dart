@@ -64,5 +64,5 @@ Map<String, Object?> _request(
   'checksAssertions': options.checksAssertions,
   'collectsAlways': options.collectsAlways,
   'namesFunctions': options.namesFunctions,
-  'parallel': options.parallel.toString(),
+  'threads': options.threads,
 };

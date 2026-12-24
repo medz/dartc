@@ -105,10 +105,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
 ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
   target: options.target,
   simplifies: options.simplifies,
-  parallel: (
-    resident: options.parallel.resident,
-    maximum: options.parallel.maximum,
-  ),
+  threads: options.threads,
   checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
   splits: splits,

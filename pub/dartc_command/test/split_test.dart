@@ -44,8 +44,8 @@ File _module(String name, [String program = 'serial']) =>
 void main() {
   setUpAll(() async {
     _work = Directory.systemTemp.createTempSync('dartc-split-');
-    await _build('serial', const []);
-    await _build('parallel', const ['--parallel']);
+    await _build('serial', const ['--threads=1']);
+    await _build('parallel', const []);
   });
   tearDownAll(() => _work.deleteSync(recursive: true));
 

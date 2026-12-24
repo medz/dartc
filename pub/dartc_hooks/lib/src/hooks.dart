@@ -41,7 +41,7 @@ const _protocol = 2;
 ///
 /// [compile] builds one program of all the hooks, since most of each is the
 /// packages that they share. The workspace's `.dart_tool/dartc/` keeps it while
-/// the sources, the compiler and the [parallel] policy stay the same.
+/// the sources, the compiler and the number of [threads] stay the same.
 /// A hook runs again only when its input, one of these for its own sources or a
 /// dependency of its last output has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
@@ -53,7 +53,7 @@ Future<HookAssets> runBuildHooks(
   String target,
   Map<String, CodeSupply> given,
   HookCompiler compile, {
-  String parallel = '0',
+  int? threads,
 }) async {
   final packages = packagesOf(program);
   if (packages == null) return HookAssets(given, []);
@@ -68,7 +68,7 @@ Future<HookAssets> runBuildHooks(
       '${order.first} uses hooks $version; this dartc runs hooks $_protocol.x.',
     );
   }
-  final hooks = await _Hooks(packages, order, parallel).compiled(compile);
+  final hooks = await _Hooks(packages, order, threads).compiled(compile);
   final code = _codeFor(target)..setupLogger(Logger.detached('dartc_hooks'));
   final defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
@@ -186,7 +186,7 @@ BuildInput _inputFor(
 final class _Hooks(
   final Packages _packages,
   final List<String> _order,
-  final String _parallel,
+  final int? _threads,
 ) {
   /// Another program of the workspace can reach other hooks.
   late final _kept = _packages.workspace.resolve(
@@ -268,7 +268,7 @@ final class _Hooks(
       for (final MapEntry(key: package, value: files) in files.entries)
         package: {
           'compiler': compiler,
-          if (_parallel != '0') 'parallel': _parallel,
+          'threads': ?_threads,
           'packages': _packages.holding(files),
           'files': {
             for (final file in files)

@@ -192,7 +192,8 @@ void main() {
     final [outer, pair, loop, batch] = schedule(96).values.toList();
     expect(outer, same(bodies.first));
     expect(loop, same(bodies.last));
-    expect(pair.callees, [batch.declaration]);
+    // Only the call decides whether the counts pay for threads.
+    expect(pair.callees, {batch.declaration, _loop});
     expect(batch.callees, [_worker, _run]);
   });
 }
