@@ -333,11 +333,7 @@ final class FunctionEmitter(
         _words.add(loadAcquire32(result, _read(address, _left)));
         _write(id, result);
       case SwapIsolate(:final value):
-        final next = _read(value, _left);
-        _words
-          ..add(move(_right, 28))
-          ..add(move(28, next));
-        _write(id, _right);
+        _swapIsolate(id, value);
       case CopyI64(:final value):
         _write(id, _read(value, _target(id)));
       case SignedI64ToF64() ||

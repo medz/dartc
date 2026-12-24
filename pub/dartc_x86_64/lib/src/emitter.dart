@@ -323,12 +323,7 @@ final class _Emitter(
         _write(id, result);
         return;
       case SwapIsolate(:final value):
-        final next = _read(value, _tmp);
-        a
-          ..mov(_other, _isolate)
-          ..mov(_isolate, next);
-        _write(id, _other);
-        return;
+        return _swapIsolate(id, value);
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
