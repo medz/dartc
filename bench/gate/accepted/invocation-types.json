@@ -1,0 +1,6 @@
+{
+  "why": "A noSuchMethod that printed the type arguments of its invocation ran the toString of another class. The compiler now also counts their class among those of the objects that a program can take for any. No program gets bigger for that but the compiler, by the code of this.",
+  "bytes": {
+    "dartc": 280
+  }
+}

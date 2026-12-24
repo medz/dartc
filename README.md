@@ -314,6 +314,8 @@ dartc follows the Dart language specification and the documented behavior of the
 
 JavaScript interop and `dart:mirrors` are out of scope.
 
+A program reserves 13 GB of addresses for its heap when it first allocates, and uses memory only for what the heap holds. On Linux, `ulimit -v` and `vm.overcommit_memory=2` can refuse that. The program then says `No memory for the heap.` and ends with exit code 1.
+
 <details>
 <summary><strong>Command reference</strong></summary>
 

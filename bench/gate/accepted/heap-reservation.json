@@ -1,0 +1,6 @@
+{
+  "why": "The compiler holds the code that writes the message of a program without memory for its heap. Most programs for Linux take 128 bytes less, since they no longer need code to raise a signal.",
+  "bytes": {
+    "dartc": 800
+  }
+}

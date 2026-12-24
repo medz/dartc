@@ -32,12 +32,15 @@ once `again` with what the first build left there. It needs gdb, gcc, curl, GNU
 and `dart_style` take to build, and their peak memory, are shown and never
 fail.
 
-The size of the compiler is held without its symbols and without the empty
-places between its tables, which [the map](../tool/map.dart) counts. Where the tables fit moves with the
-numbers that the classes get, so the file can grow or shrink by some twenty
-thousand bytes for a change that adds nothing. The gate shows the size of the
-file and the empty places too, and fails if those grow by more than 64 KiB.
-A release from before the map is not compared with the size of the compiler.
+The sizes of the compiler and of `dart_style` are held without the empty places
+between their tables, which [the map](../tool/map.dart) counts, and that of the
+compiler also without its symbols. Where the tables fit moves with the numbers
+that the classes get, so a file can grow or shrink, the compiler by some twenty
+thousand bytes, for a change that adds nothing. The gate shows the sizes of the
+files and the empty places too, and fails if the empty places grow by more than
+64 KiB in the compiler or 4 KiB in `dart_style`. A release from before the map
+is not compared with these two sizes. All other files are compared byte for
+byte.
 
 CI measures a pull request and the commit it joins. It fails if any file is
 larger, if a program executes more instructions, or if a build executes or

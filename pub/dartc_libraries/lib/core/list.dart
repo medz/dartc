@@ -198,13 +198,14 @@ final class _GrowableList<E> extends _List<E> {
   }
 
   void _reserve(int capacity) {
-    if (capacity <= _slots.length) return;
-    final doubled = 2 * _slots.length + 2;
-    _slots = _slots.grow(
-      capacity > doubled ? capacity : doubled,
-      _length,
-      unfinishedSorts == 0,
-    );
+    final old = _slots.length;
+    if (capacity <= old) return;
+    final doubled = 2 * old + 2;
+    final room = capacity > doubled ? capacity : doubled;
+    // An empty storage has nothing to move or to give back.
+    _slots = old == 0
+        ? Storage<E>(room)
+        : _slots.grow(room, _length, unfinishedSorts == 0);
   }
 
   void add(E value) {

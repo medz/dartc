@@ -57,6 +57,18 @@ void _growth() {
   assert(holes[0] == null);
   assert(_throws<Error>(() => list.length = 3));
   assert(list.length == 2);
+
+  // The first room of a list is null wherever nothing is put yet.
+  assert(_isList(<int?>[]..length = 3, [null, null, null]));
+  assert(_isList(<double?>[]..length = 2, [null, null]));
+  assert(_isList(<bool?>[]..length = 2, [null, null]));
+  assert(_isList(<(int, int)?>[]..length = 2, [null, null]));
+  final bits = <bool>[];
+  bits.add(true);
+  assert(_isList(bits, [true]));
+  final pairs = <(int, String)>[];
+  pairs.add((1, 'a'));
+  assert(_isList(pairs, [(1, 'a')]));
 }
 
 void _ranges() {
