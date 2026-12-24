@@ -1,9 +1,41 @@
 part of '../dartc_linux.dart';
 
+/// How many words after the last place one word of bits tells of.
+const _placesPerWord = 63;
+
+/// Where a section holds addresses, for its ascending [offsets] of them, as
+/// the RELR of the generic ABI tells it. An even word is the offset of one
+/// such word. An odd word has, above its lowest bit, a bit for each of the
+/// [_placesPerWord] words that follow those told of so far.
+List<int> _addressPlaces(Iterable<int> offsets) {
+  final sorted = offsets.toList()..sort();
+  final words = <int>[];
+  var i = 0;
+  while (i < sorted.length) {
+    final first = sorted[i++];
+    if (first & 7 != 0) throw ImageError('An address at $first is unaligned.');
+    words.add(first);
+    for (var from = first + 8; ; from += 8 * _placesPerWord) {
+      var bits = 0;
+      while (i < sorted.length &&
+          sorted[i] & 7 == 0 &&
+          sorted[i] - from < 8 * _placesPerWord) {
+        bits |= 1 << (sorted[i++] - from) ~/ 8;
+      }
+      if (bits == 0) break;
+      words.add(bits << 1 | 1);
+    }
+  }
+  return words;
+}
+
 // An object can define any of the linker's preferred labels. Pick names
 // independently from disjoint suffix sequences, before adding the entry.
 final class _Entry(final NativeObject code, final String target) {
-  final int count = code.readOnly.pointers.length + code.data.pointers.length;
+  /// How many words tell where the image holds addresses.
+  final int count =
+      _addressPlaces(code.readOnly.pointers.keys).length +
+      _addressPlaces(code.data.pointers.keys).length;
   final bool seal = code.readOnly.bytes.isNotEmpty;
   bool get hosted => code.externals.isNotEmpty;
 
@@ -35,8 +67,9 @@ final class _Entry(final NativeObject code, final String target) {
     (false, .x64) => _x64Entry(),
   };
 
-  /// The kernel enters with a 16-byte aligned stack. Every pair is the offset
-  /// of a pointer slot and the offset of its referent from the load address.
+  /// The kernel enters with a 16-byte aligned stack. Every word that holds an
+  /// address has the offset of its referent from the load address, and
+  /// [_addressPlaces] tells where those words are.
   /// Seal the relocated constants before exposing any of them to Dart.
   TextSection _armEntry() {
     final finalizer = code.finalizer;
@@ -44,16 +77,39 @@ final class _Entry(final NativeObject code, final String target) {
     final a = Arm64Assembler();
     if (keepsStack) _keepArmStack(a);
     if (count != 0) {
-      final next = CodeLabel();
+      final next = CodeLabel(), place = CodeLabel(), bit = CodeLabel();
+      final skip = CodeLabel(), told = CodeLabel(), after = CodeLabel();
       a
         ..address(0, base)
         ..address(1, relative)
         ..constant(2, count)
         ..bind(next)
-        ..loadPair(3, 4, 1, 0)
-        ..add(4, 0, 4)
-        ..storeWidthAt(.word, 4, 0, 3)
-        ..addSigned(1, 1, 16)
+        ..load(3, 1, 0)
+        ..andImmediate(6, 3, 1)
+        ..jumpIfZero(6, place)
+        ..mov(5, 4)
+        ..bind(bit)
+        ..lsrImmediate(3, 3, 1)
+        ..jumpIfZero(3, told)
+        ..andImmediate(6, 3, 1)
+        ..jumpIfZero(6, skip)
+        ..load(7, 5, 0)
+        ..add(7, 7, 0)
+        ..store(7, 5, 0)
+        ..bind(skip)
+        ..addSigned(5, 5, 8)
+        ..jump(bit)
+        ..bind(told)
+        ..addSigned(4, 4, 8 * _placesPerWord)
+        ..jump(after)
+        ..bind(place)
+        ..add(4, 0, 3)
+        ..load(7, 4, 0)
+        ..add(7, 7, 0)
+        ..store(7, 4, 0)
+        ..addSigned(4, 4, 8)
+        ..bind(after)
+        ..addSigned(1, 1, 8)
         ..addSigned(2, 2, -1)
         ..jumpIfZero(2, next, isZero: false);
     }
@@ -97,17 +153,36 @@ final class _Entry(final NativeObject code, final String target) {
     final a = X64Assembler();
     if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
     if (count != 0) {
-      final next = CodeLabel();
+      const r8 = X64Assembler.r8;
+      final next = CodeLabel(), place = CodeLabel(), bit = CodeLabel();
+      final skip = CodeLabel(), told = CodeLabel(), after = CodeLabel();
       a
         ..lea(dx, Memory.relative(base))
         ..lea(si, Memory.relative(relative))
         ..constant(cx, count)
         ..bind(next)
         ..load(ax, Memory(si))
-        ..load(di, Memory(si, offset: 8))
-        ..binary(.add, di, dx)
-        ..store(di, Memory(dx, index: ax))
-        ..binaryImmediate(.add, si, 16)
+        ..testByteImmediate(ax, 1)
+        ..jumpIf(.equal, place)
+        ..mov(r8, di)
+        ..bind(bit)
+        ..shiftImmediate(.shr, ax, 1)
+        ..jumpIf(.equal, told)
+        ..testByteImmediate(ax, 1)
+        ..jumpIf(.equal, skip)
+        ..binaryAt(.add, Memory(r8), dx)
+        ..bind(skip)
+        ..binaryImmediate(.add, r8, 8)
+        ..jump(bit)
+        ..bind(told)
+        ..binaryImmediate(.add, di, 8 * _placesPerWord)
+        ..jump(after)
+        ..bind(place)
+        ..lea(di, Memory(dx, index: ax))
+        ..binaryAt(.add, Memory(di), dx)
+        ..binaryImmediate(.add, di, 8)
+        ..bind(after)
+        ..binaryImmediate(.add, si, 8)
         ..binaryImmediate(.sub, cx, 1)
         ..jumpIf(.notEqual, next);
     }

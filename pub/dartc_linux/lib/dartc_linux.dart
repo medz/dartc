@@ -65,12 +65,13 @@ final class _ElfImage(
   bool get _interpreted => entry != null && !_standalone;
 
   /// A separate zero-fill section costs its header and name. RELA
-  /// supplies the pointer values, even for slots outside the file.
+  /// supplies the pointer values, even for slots outside the file. Without a
+  /// loader the file has them.
   late final backedBytes = () {
     final bytes = data.bytes.length;
     const overhead = ElfHeaders.sectionBytes + 8;
     if (bytes < 16 + overhead) return bytes;
-    final end = code.initializedBytes(inPlace: false);
+    final end = code.initializedBytes(inPlace: _standalone);
     final extent = end == 0 ? 16 : aligned(end, 16);
     return bytes - extent >= overhead ? extent : bytes;
   }();
@@ -115,6 +116,12 @@ final class _ElfImage(
     }
     return (layout: proposed, packed: packed);
   }();
+
+  /// Where each section of an image without a loader holds addresses.
+  late final _places = [
+    for (final section in [constObjects, data])
+      _addressPlaces(section.pointers.keys),
+  ];
 
   _ElfLayout get layout => _image.layout;
   _ElfBaseFixups? get _packed => _image.packed;
@@ -206,7 +213,7 @@ final class _ElfImage(
         if (_interpreted) 'interp': _interpreter.length,
         'note': _note.length,
         if (_standalone)
-          'relative': _fixups.length * 16
+          'relative': 8 * (_places[0].length + _places[1].length)
         else ...{
           'hash': hash.length,
           'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
@@ -377,13 +384,14 @@ final class _ElfImage(
     if (_interpreted) yield section('interp', _interpreter);
     yield section('note', _note);
     if (_standalone) {
-      final pairs = ByteWriter(.little);
-      for (final fixup in _fixups) {
-        pairs
-          ..u64(_fixupAddress(fixup))
-          ..u64(_fixupValue(fixup));
+      final places = ByteWriter(.little);
+      for (final (i, name) in const ['constObjects', 'data'].indexed) {
+        final address = layout[name].address;
+        for (final word in _places[i]) {
+          places.u64(word.isEven ? address + word : word);
+        }
       }
-      yield section('relative', pairs.finish());
+      yield section('relative', places.finish());
     } else {
       yield section('hash', hash);
       yield section('dynsym', encodeElfSymbols(_symbols, names));
@@ -412,8 +420,23 @@ final class _ElfImage(
       yield section('dynamic', _dynamic());
       yield section('slots', Uint8List(_imported.length * 8));
     }
-    yield section('constObjects', constObjects.bytes);
-    yield section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
+    yield section('constObjects', _resolved(constObjects));
+    yield section(
+      'data',
+      Uint8List.sublistView(_resolved(data), 0, backedBytes),
+    );
+  }
+
+  /// The bytes of [section]. Without a loader, each word that holds an address
+  /// has the offset of its referent from where the image is loaded.
+  Uint8List _resolved(DataSection section) {
+    if (!_standalone || section.pointers.isEmpty) return section.bytes;
+    final bytes = Uint8List.fromList(section.bytes);
+    final words = ByteData.sublistView(bytes);
+    section.pointers.forEach((offset, target) {
+      words.setUint64(offset, symbolAddress(addresses, target), .little);
+    });
+    return bytes;
   }
 
   ByteImage build() {
