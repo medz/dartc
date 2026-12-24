@@ -11,6 +11,11 @@ extension on _Builder {
 
   ValueId _literal(int n) => _define(IntLiteral(n));
 
+  /// The number of the class tag [tag], less that of [from].
+  ValueId _tagNumber(int tag, [int from = 0]) => _define(
+    _Tags.isNumber(tag) ? IntLiteral(tag - from) : _TagNumber(tag, from),
+  );
+
   /// Any value of [kind], for a path that never uses it.
   _Typed _zero(_Kind kind) => _Typed(kind, [
     for (final lane in kind.lanes) lane.traced ? _null.word : _literal(0),

@@ -1,3 +1,9 @@
+## Unreleased
+
+### Compiler
+
+- The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
+
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 
 One new compiler builds everything, with standard libraries written for it. dartc itself now runs on six desktop systems, and it makes libraries for iOS and Android.
