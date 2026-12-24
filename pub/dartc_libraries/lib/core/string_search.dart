@@ -85,6 +85,10 @@ bool _textEquals(String a, String b) {
   return true;
 }
 
+/// `==` where the left operand is a String or null.
+bool _equalsText(String? a, Object? b) =>
+    a == null ? b == null : b is String && _textEquals(a, b);
+
 int _compareText(String a, String b) {
   final m = a.length, n = b.length, count = m < n ? m : n;
   final at = _commonLength(a, b, count);

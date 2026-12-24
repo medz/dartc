@@ -317,9 +317,6 @@ extension on _Builder {
     if (a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }
-    if (a == _Value.string && b == _Value.string) {
-      return _callOwn('_textEquals', const [], [left, right]).word;
-    }
     if (a is _Functions && b is _Functions) {
       return _functionEquals(left, right);
     }
@@ -330,11 +327,22 @@ extension on _Builder {
     if (a is _Record && !a.nullable && b == _Value.managed) {
       return _withBoxed(left, right, left, a);
     }
-    return _generalCall(_equalsGeneral, [
+    if (_isText(a) && (_isText(b) || b == _Value.managed)) {
+      final areTexts = a == _Value.string && b == _Value.string;
+      return _callOwn(areTexts ? '_textEquals' : '_equalsText', const [], [
+        left,
+        right,
+      ]).word;
+    }
+    final isText = a == _Value.managed && b == _Value.string;
+    return _generalCall(isText ? _equalsText : _equalsGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,
     ]);
   }
+
+  bool _isText(_Kind kind) =>
+      kind == _Value.string || kind == _Value.optionalString;
 
   ValueId _equalInstances(
     _Typed left,
