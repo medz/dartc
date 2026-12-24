@@ -182,6 +182,7 @@ extension on LibraryMir {
         final count = type.positionalFields.length;
         return shaped(.recordShape, '$count{$names}', _fieldTypes(type), bound);
       case FunctionType(:final typeParameters, :final formalParameters):
+        if (typeParameters.isNotEmpty) _namesGenericFunctions = true;
         final names = [
           for (final p in formalParameters)
             '${p.isRequired ? '!' : '?'}${p.isNamed ? p.name : ''}',
@@ -282,7 +283,9 @@ extension on LibraryMir {
       _bits(type is FunctionType ? type.typeParameters.length : 0),
       _constantList(_anyType, [
         for (final t in _formSupertypes(sort, type, provider))
-          _typeObject(t, library),
+          _typeObject(t, library, [
+            if (type is InterfaceType) ...type.element.typeParameters,
+          ]),
       ]),
     ];
   }
@@ -295,21 +298,14 @@ extension on LibraryMir {
     TypeProvider provider,
   ) {
     if (sort == .bottom) return [provider.nullType];
+    if (type is! InterfaceType) return const [];
+    final InterfaceType(:element) = type;
     if (sort == .futureOr) {
-      return [
-        provider.futureType(_number(0).instantiate(nullabilitySuffix: .none)),
-      ];
+      final own = element.typeParameters.single;
+      return [provider.futureType(own.instantiate(nullabilitySuffix: .none))];
     }
     if (sort != .declared || !_testsTypes) return const [];
-    final element = (type as InterfaceType).element;
-    final numbers = [
-      for (final (i, _) in element.typeParameters.indexed)
-        _number(i).instantiate(nullabilitySuffix: .none),
-    ];
-    return [
-      for (final t in element.allSupertypes)
-        if (!t.isDartCoreObject) substitute(t, element.typeParameters, numbers),
-    ];
+    return element.allSupertypes.where((t) => !t.isDartCoreObject);
   }
 
   /// The type parameter that goes by the number [i].

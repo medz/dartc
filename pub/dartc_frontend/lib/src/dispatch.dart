@@ -14,6 +14,10 @@ const _typeTextGeneral = Declaration(
   library: 'dartc:general',
   name: 'typeText',
 );
+const _genericFunctionsGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'hasGenericFunctions',
+);
 const _instanceGeneral = Declaration(
   library: 'dartc:general',
   name: 'instanceText',
