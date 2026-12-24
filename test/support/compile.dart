@@ -6,8 +6,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
-import 'package:crypto/crypto.dart';
 import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
@@ -57,8 +57,8 @@ Future<void> keptOutputs(
   final text = File(file)
       .readAsStringSync()
       .replaceAll(Directory.current.uri.toString(), 'checkout:/');
-  final key = sha256.convert(
-    utf8.encode(jsonEncode([target.label, ...request, name, text])),
+  final key = hexOf(
+    sha256(utf8.encode(jsonEncode([target.label, ...request, name, text]))),
   );
   final kept = Directory('$store/$key');
   final found = kept.existsSync();
