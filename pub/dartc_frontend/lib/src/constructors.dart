@@ -284,6 +284,7 @@ extension on _Builder {
   ValueId _allocate(_Class cls, [List<DartType>? types]) {
     final words = _heldTypes(cls, types ?? cls.arguments);
     objects.create(cls);
+    if (cls == sources._typeClass) sources._makesTypes = true;
     sources._layOut(cls);
     final (:strong, :weak) = sources.layouts[cls.tag]!;
     final object = _define(
