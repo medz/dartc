@@ -276,7 +276,7 @@ final class LibraryMir(
   ]) async* {
     while (true) {
       final reached = await _reach(roots, exports);
-      if (_completeAll(reached)) continue;
+      if (_renew(reached)) continue;
       if (exports.isNotEmpty && eventLoop == null && _schedules) {
         eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
         roots.add(eventLoop!);
@@ -286,7 +286,7 @@ final class LibraryMir(
       _describeForms();
       _coverTypes();
       // Those have objects of their own.
-      if (_completeAll(reached)) continue;
+      if (_renew(reached)) continue;
       final bodies = Queue.of([for (final id in reached) ?_bodyAt(id)]);
       // Whoever gets them decides how long they last.
       _instances.clear();
@@ -299,13 +299,26 @@ final class LibraryMir(
     }
   }
 
-  /// What [roots] reach, for which this builds all but the deferred functions.
+  /// What [roots] reach. This builds all that has no code yet, and the deferred
+  /// functions only when nothing else is left. The classes that the others make
+  /// are known then, so their code is seldom out of date later.
   Future<Set<Declaration>> _reach(
     Set<Declaration> roots,
     Set<ExecutableElement> exports,
   ) async {
     final reached = <Declaration>{}, next = Queue.of(roots);
-    while (next.isNotEmpty) {
+    final deferred = <_Deferred>[];
+    while (true) {
+      if (next.isEmpty) {
+        if (deferred.isEmpty) return reached;
+        for (final call in deferred) {
+          call.body = _complete(call);
+          next.addAll(call.body?.callees ?? const []);
+        }
+        deferred.clear();
+        next.addAll(_widenedAmong(reached));
+        continue;
+      }
       final id = next.removeFirst(), instance = _instances[id];
       final isNew = reached.add(id);
       if (instance != null && instance.waits) {
@@ -316,18 +329,27 @@ final class LibraryMir(
         refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
         instance.body = _build(instance, isExported);
-        // A call can widen what was built before.
-        next.addAll([
-          for (final i in _waiting)
-            if (reached.contains(i.id)) i.id,
-        ]);
-        _waiting.clear();
+        next.addAll(_widenedAmong(reached));
       } else if (!isNew) {
         continue;
       }
-      next.addAll(_bodyAt(id)?.callees ?? const []);
+      final body = _bodyAt(id);
+      if (_deferred[id] case final call? when body == null && !call.isCurrent) {
+        deferred.add(call);
+      }
+      next.addAll(body?.callees ?? const []);
     }
-    return reached;
+  }
+
+  /// The functions among [reached] that calls have widened since, so
+  /// that they are built again.
+  List<Declaration> _widenedAmong(Set<Declaration> reached) {
+    final widened = [
+      for (final i in _waiting)
+        if (reached.contains(i.id)) i.id,
+    ];
+    _waiting.clear();
+    return widened;
   }
 
   MirFunction? _bodyAt(Declaration id) =>

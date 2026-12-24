@@ -15,7 +15,6 @@ final class _Deferred(
   List<_Answer>? answers;
   MirFunction? body;
 
-  bool get isMissing => answers == null && body == null;
   bool get isCurrent => answers?.every((a) => a.holds) ?? false;
 }
 
@@ -97,15 +96,13 @@ extension on LibraryMir {
   bool _isRead(LibraryElement library) =>
       _ask(() => [_declarations.complete(library)]).single;
 
-  /// Builds the deferred functions among [reached] that have no code, or else
-  /// those whose code is out of date. What the first ones ask for can change
-  /// the answers to the others once more. Tells whether there were any.
-  bool _completeAll(Set<Declaration> reached) {
-    final calls = [for (final id in reached) ?_deferred[id]];
-    final missing = calls.where((c) => c.isMissing).toList();
+  /// Builds the deferred functions among [reached] again whose code is out of
+  /// date. Tells whether there were any.
+  bool _renew(Set<Declaration> reached) {
     var isDone = true;
-    for (final call
-        in missing.isEmpty ? calls.where((c) => !c.isCurrent) : missing) {
+    for (final id in reached) {
+      final call = _deferred[id];
+      if (call == null || call.isCurrent) continue;
       isDone = false;
       call.body = _complete(call);
     }
