@@ -1,0 +1,6 @@
+{
+  "why": "The code and data of the compiler are 1.7 kB smaller, but the numbers of its classes change, and the tables that select members then leave 2.8 kB more places empty. Building medium takes 1.3% fewer instructions.",
+  "bytes": {
+    "dartc": 1200
+  }
+}
