@@ -112,6 +112,8 @@ void _keys() {
   assert(folded.length == 2 && folded[''] == null && folded.values.last == 3);
   final checked = HashSet<int>(isValidKey: (key) => key != 2)..addAll([1, 2]);
   assert(checked.length == 2 && !checked.contains(2) && checked.contains(1));
+  // What was added so is found when it is added again.
+  assert(!checked.add(2) && checked.length == 2);
   assert(folded.putIfAbsent('', () => 4) == 3 && folded.length == 2);
   assert(folded.update('', (value) => value + 1) == 4 && folded.length == 2);
 
