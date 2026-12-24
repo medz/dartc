@@ -82,11 +82,11 @@ extension on _Emitter {
         _sumHalves(d, op);
       case HighLanes(:final value, :final first):
         final from = _readLanes(value, _floatTemp);
-        if (from != d) a.sse(.movapd, d, from);
+        if (from != d) a.sse(.movaps, d, from);
         a.dropBytes(d, first);
       case SwapLanes(:final value, :final width):
         final from = _readLanes(value, _floatTemp);
-        if (from != d) a.sse(.movapd, d, from);
+        if (from != d) a.sse(.movaps, d, from);
         _swapLanes(d, width);
       default:
         throw StateError('No operation on lanes: $op');
@@ -98,8 +98,8 @@ extension on _Emitter {
   /// the place of [r] after it.
   int _over(int d, int l, int r) {
     if (l == d) return r;
-    if (r == d) a.sse(.movapd, r = _floatRight - _xmm, d);
-    a.sse(.movapd, d, l);
+    if (r == d) a.sse(.movaps, r = _floatRight - _xmm, d);
+    a.sse(.movaps, d, l);
     return r;
   }
 
@@ -109,7 +109,7 @@ extension on _Emitter {
       a.bitsToFloat(_floatRight - _xmm, _read(op.count, _tmp));
     }
     final from = _readLanes(op.value, _floatTemp);
-    if (from != d) a.sse(.movapd, d, from);
+    if (from != d) a.sse(.movaps, d, from);
     if (count != null) return a.shiftVector(d, op.shift, count, bytes: 4);
     final Sse shift = switch (op.shift) {
       .left => .pslld,
@@ -123,7 +123,7 @@ extension on _Emitter {
   void _swapLanes(int d, AccessWidth width) {
     final other = _floatRight - _xmm;
     a
-      ..sse(.movapd, other, d)
+      ..sse(.movaps, other, d)
       ..shiftVector(other, .right, 8, bytes: 2)
       ..shiftVector(d, .left, 8, bytes: 2)
       ..sse(.por, d, other);
@@ -147,7 +147,7 @@ extension on _Emitter {
     final no = place(op.ifFalse);
     final made = d == no || d == place(op.condition) ? _floatTemp - _xmm : d;
     final yes = _readLanes(op.ifTrue, made + _xmm);
-    if (yes != made) a.sse(.movapd, made, yes);
+    if (yes != made) a.sse(.movaps, made, yes);
     a
       ..sse(.pxor, made, read(op.ifFalse))
       ..sse(.pand, made, read(op.condition));
@@ -155,7 +155,7 @@ extension on _Emitter {
       a.sse(.pxor, d, made);
     } else {
       a.sse(.pxor, made, read(op.ifFalse));
-      if (d != made) a.sse(.movapd, d, made);
+      if (d != made) a.sse(.movaps, d, made);
     }
   }
 
@@ -173,7 +173,7 @@ extension on _Emitter {
   void _sumHalves(int d, SumHalves op) {
     final other = _floatRight - _xmm;
     final from = _readLanes(op.value, _floatTemp);
-    if (from != d) a.sse(.movapd, d, from);
+    if (from != d) a.sse(.movaps, d, from);
     if (op.width == .byte) {
       a
         ..sse(.pxor, other, other)
@@ -186,7 +186,7 @@ extension on _Emitter {
     ]) {
       final bits = 4 * bytes;
       a
-        ..sse(.movapd, other, d)
+        ..sse(.movaps, other, d)
         ..shiftVector(other, .right, bits, bytes: bytes)
         ..shiftVector(d, .left, bits, bytes: bytes)
         ..shiftVector(d, .right, bits, bytes: bytes)

@@ -97,55 +97,6 @@ extension on _Emitter {
     }
   }
 
-  /// Folds the field read at [j] into its only use, an addition or a
-  /// multiplication that updates the other operand in place, and returns
-  /// the index of that use. A paired reference load may come between them
-  /// if it writes neither the address nor the result, and the address is in
-  /// no scratch register, which emitting that load may overwrite.
-  int _arithmeticAt(
-    ValueId field,
-    Memory source,
-    List<(ValueId, WordOp)> ops,
-    int j,
-  ) {
-    if (alloc.uses(field) != 1) return j;
-    var use = j + 1;
-    const scratch = {_tmp, _other};
-    if (ops.elementAtOrNull(use) case (final between, LoadReference())
-        when !scratch.contains(source.base) &&
-            !scratch.contains(source.index) &&
-            switch (alloc.locations[between]) {
-              final at? =>
-                at.isRegister &&
-                    at.register != source.base &&
-                    at.register != source.index,
-              null => false,
-            }) {
-      use++;
-    }
-    if (ops.elementAtOrNull(use)
-        case (
-          final out,
-          MulI64(:final left, :final right) ||
-              AddI64(:final left, :final right),
-        )
-        when left == field || right == field) {
-      final dst = alloc.locations[out];
-      if (dst != null &&
-          dst.isRegister &&
-          dst == alloc.locations[left == field ? right : left]) {
-        if (use != j + 1) _operation(ops[j + 1].$1, ops[j + 1].$2);
-        if (ops[use].$2 is AddI64) {
-          a._memory(0x03, dst.register, source);
-        } else {
-          a.multiplyAt(dst.register, source);
-        }
-        return use;
-      }
-    }
-    return j;
-  }
-
   Memory _access(ValueId base, int offset) => switch (relative[base]) {
     final symbol? => Memory.relative(symbol, offset),
     _ => Memory(_read(base, _tmp), offset: alloc.offsetOf(base, offset)),
@@ -282,16 +233,18 @@ extension on _Emitter {
         a.binaryImmediate(.sub, d, n);
       }
       return true;
-    } else if (_immediate(left) == 0) {
+    } else if (_immediate(left) case final n?
+        when n == 0 || alloc.locations[right] == Location.inRegister(d)) {
       _into(d, right);
       a.neg(d);
+      if (n != 0) a.binaryImmediate(.add, d, n);
+    } else if (alloc.locations[right] == Location.inRegister(d) &&
+        left != right) {
+      a.neg(d);
+      _apply(.add, d, left);
     } else {
-      final result = alloc.locations[right] == Location.inRegister(d)
-          ? _tmp
-          : d;
-      _into(result, left);
-      _apply(.sub, result, right);
-      _copy(d, result);
+      _into(d, left);
+      _apply(.sub, d, right);
     }
     return true;
   }
@@ -487,39 +440,6 @@ extension on _Emitter {
         _branchOnArithmetic(op)?.inverse,
       _ => null,
     };
-  }
-
-  // The zero test of a difference can branch directly on CMP.
-  X64Condition? _branchOnArithmetic(WordOp op) {
-    if (op is ReleaseLock32) return _dropLock(op.address);
-    if (op is LoadAcquire32) {
-      a._compareToZero(_access(op.address, 0), byte: false);
-      return .notEqual;
-    }
-    if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
-    if (op case AndI64(:final left, :final right)) {
-      final input = _read(left, _tmp);
-      if (_immediate(right) case final mask?) {
-        _testMask(input, mask);
-      } else if (_shift(alloc.constants[right]) case final bit?) {
-        // BT puts the bit in the carry.
-        a
-          .._reg(0x0fba, 4, input)
-          .._byte(bit);
-        return .below;
-      } else {
-        a.test(input, _read(right, _other));
-      }
-      return .notEqual;
-    }
-    if (op is AddI64) {
-      final offset = _immediate(op.right);
-      if (offset != null && X64Assembler.isImmediate(-offset)) {
-        a.binaryImmediate(.cmp, _read(op.left, _tmp), -offset);
-        return .notEqual;
-      }
-    }
-    return null;
   }
 
   // XOR must precede the test. No input of the condition or the

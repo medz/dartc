@@ -53,9 +53,14 @@ final class _Exchange(final RegisterAllocation _plan) {
       final depth = _plan._dominators.around(block.id).length;
       final moves = block.cold ? 1 : 2 << 4 * min(depth, 8);
       for (final (id, op) in block.definitions) {
-        for (final value in _registers.overwritten(op)) {
+        final written = _registers.overwritten(op);
+        final other =
+            _plan._inMemory[op.inputs.firstOrNull] ??
+            _plan._inMemory[op.inputs.elementAtOrNull(1)];
+        for (final value in other == null ? written : [other]) {
           _pair(id, value, moves);
         }
+        if (_plan._avoided[id] case final value?) _pair(id, value, -moves);
         if (op
             case CallDirect(:final arguments, :final signature) ||
                 CallAddress(:final arguments, abi: final signature?)) {
