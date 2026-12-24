@@ -18,6 +18,11 @@ ExpectedOutput benchAnswer(String name, List<String> args) {
     'kept' => .new('${300 * 1001 * triangular(40)}\n'),
     'record_sum' ||
     'sum' => .new('${_linear(int.parse(args.single), 4000000)}\n'),
+    'record_list' => .new('${_medians()}\n'),
+    'record_map' => .new('${_points((x, y, _) => x ^ y) + 10 * 20000}\n'),
+    'record_set' => .new(
+      '${_points((x, y, z) => x * y + (x ^ y + z), once: true)}\n',
+    ),
     'sieve' => .new('${_primeCount(4000000)}\n' * 8),
     'trees' => .new(
       [
@@ -36,6 +41,45 @@ ExpectedOutput benchAnswer(String name, List<String> args) {
     ),
     _ => throw ArgumentError.value(name, 'unknown benchmark'),
   };
+}
+
+/// The next number that the programs with records draw after [seed].
+int _drawn(int seed) => (seed * 1103515245 + 12345) & 0x7fffffff;
+
+/// What [value] gives for the points that the programs draw in each round, or
+/// for each point of a round [once].
+int _points(int Function(int x, int y, int z) value, {bool once = false}) {
+  var seed = 12345, sum = 0;
+  for (var z = 0; z < 10; z++) {
+    final drawn = <int>{};
+    for (var i = 0; i < 20000; i++) {
+      seed = _drawn(seed);
+      final x = seed & 127, y = i & 63;
+      if (drawn.add(x << 6 | y) || !once) sum += value(x, y, z);
+    }
+  }
+  return sum;
+}
+
+/// The sum over the points of `record_list`, which are numbers here, and the
+/// second number of the point in the middle of each round.
+int _medians() {
+  const n = 20000;
+  var seed = 12345, sum = 0;
+  for (var z = 0; z < 10; z++) {
+    final points = <int>[];
+    for (var i = 0; i < n; i++) {
+      seed = _drawn(seed);
+      points.add((seed & 1023) * n + i);
+      sum += (seed & 1023) ^ i + z;
+    }
+    // The program draws again to mix the points.
+    for (var i = n - 1; i > 0; i -= 3) {
+      seed = _drawn(seed);
+    }
+    sum += (points..sort())[n ~/ 2] % n;
+  }
+  return sum;
 }
 
 int triangular(int n) => n * (n + 1) ~/ 2;
