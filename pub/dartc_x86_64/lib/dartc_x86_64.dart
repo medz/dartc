@@ -231,6 +231,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _copies.copied(before, offset, to, s);
   }
 
+  /// A register that has the word at [at], which [spill] wrote or [fill] read.
+  int? registerWith(Memory at) => _copies.registerWith(offset, _inFrame(at));
+
   void fill(int d, Memory at, {bool narrow = false}) {
     final from = _inFrame(at), before = offset;
     if (_copies.areSame(before, d, from)) return;
@@ -283,6 +286,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void binaryAt(Alu op, Memory at, int m, {bool narrow = false}) =>
       _memory(op.bits << 3 | 1, m, at, wide: !narrow);
+  void binaryFrom(Alu op, int d, Memory at, {bool narrow = false}) =>
+      _memory(op.bits << 3 | 3, d, at, wide: !narrow);
   void binaryImmediate(Alu op, int d, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
@@ -309,6 +314,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _keep(before, d);
   }
 
+  void setCarry() => _byte(0xf9);
+  void testBit(int m, int index) => _reg(0x0fa3, index, m);
   void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
   void complement(int d) => _reg(0xf7, 2, d);
@@ -428,6 +435,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       case .word:
         load(d, at);
     }
+    _keep(before, d);
+  }
+
+  void loadSigned(int d, Memory at) {
+    final before = offset;
+    _memory(0x63, d, at);
     _keep(before, d);
   }
 

@@ -18,6 +18,7 @@ part 'src/frame_split.dart';
 part 'src/handlers.dart';
 part 'src/held.dart';
 part 'src/loop_order.dart';
+part 'src/operands.dart';
 part 'src/products.dart';
 part 'src/recolor.dart';
 part 'src/updates.dart';
@@ -66,6 +67,17 @@ base class RegisterAllocation(
   final _comparedInMemory = <ValueId>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
+
+  /// The values in each register.
+  late final _holders = () {
+    final holders = <int, List<ValueId>>{};
+    for (final MapEntry(key: value, value: at) in locations.entries) {
+      if (at.isRegister && _first[value.index] >= 0) {
+        (holders[at.register] ??= []).add(value);
+      }
+    }
+    return holders;
+  }();
   late final _coldBlocks = {
     for (final b in function.blocks)
       if (b.cold) b.id,
@@ -168,6 +180,14 @@ base class RegisterAllocation(
     for (final block in function.blocks) block.id: {},
   };
   final _hints = <ValueId, int>{};
+
+  /// The words that arithmetic can read where they are, each with the operand
+  /// that this then overwrites.
+  final _inMemory = <ValueId, ValueId>{};
+
+  /// The operand whose register a result should not take, as it is read after
+  /// that is written.
+  final _avoided = <ValueId, ValueId>{};
   final _divides = <int>[];
 
   /// The values passed to or from each value along edges.
@@ -422,6 +442,9 @@ base class RegisterAllocation(
         if (registers._partner(operation) case final value?) {
           (_partners[id] ??= []).add(value);
         }
+        if (registers.readLate(operation) case final value?) {
+          _avoided[id] = value;
+        }
         if (operation
             case CallDirect(:final arguments, :final signature) ||
                 CallAddress(:final arguments, abi: final signature?)) {
@@ -470,56 +493,6 @@ base class RegisterAllocation(
           }
         }
       }
-    }
-  }
-
-  /// Takes a register in [pool] from the value among [holders] that a slot
-  /// costs least, if that is less than for [value], and moves it to one.
-  /// Of several, the one that ends last gives way.
-  int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
-    final held = <int, List<ValueId>>{};
-    for (final other in holders) {
-      if (locations[other]! case final at
-          when at.isRegister && pool.contains(at.register)) {
-        (held[at.register] ??= []).add(other);
-      }
-    }
-    int accesses(ValueId v) => _accesses[v] ?? 0;
-    int? taken;
-    ValueId? last;
-    for (final MapEntry(key: register, value: values) in held.entries) {
-      if (values case [final other]
-          when accesses(other) < accesses(last ?? value) ||
-              last != null &&
-                  accesses(other) == accesses(last) &&
-                  _last[other.index] > _last[last.index]) {
-        (taken, last) = (register, other);
-      }
-    }
-    if (last == null) return null;
-    _move(last, taken!);
-    return taken;
-  }
-
-  /// Moves [value] out of [register]. One that no call takes it from can use
-  /// any other that is free.
-  void _move(ValueId value, int register) {
-    final others = [
-      for (final other in locations.keys)
-        if (other != value && _first[other.index] >= 0 && _meet(other, value))
-          other,
-    ];
-    final slot = _shelves.remove(value);
-    final free = _registerFor(value, _poolOf(value), {
-      register,
-      ..._busy(value, others),
-    });
-    if (free != null) {
-      _take(value, free, others);
-    } else {
-      locations[value] = slot == null
-          ? _memoryFor(value, others)
-          : .inSlot(slot);
     }
   }
 

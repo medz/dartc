@@ -1,7 +1,7 @@
 part of '../dartc_x86_64.dart';
 
-/// Arithmetic that reads a word of the frame where it is, which is shorter
-/// than a load and leaves the scratch registers alone.
+/// Arithmetic that reads a word of the frame or of an object where it is, which
+/// is shorter than a load and leaves the scratch registers alone.
 extension on _Emitter {
   Memory? _slotOf(ValueId value) => switch (alloc.locations[value]) {
     final at? when !at.isRegister => _slot(at),
@@ -10,7 +10,7 @@ extension on _Emitter {
 
   void _apply(Alu op, int d, ValueId value, {bool narrow = false}) {
     if (_slotOf(value) case final at?) {
-      a._memory(op.bits << 3 | 3, d, at, wide: !narrow);
+      a.binaryFrom(op, d, at, narrow: narrow);
     } else {
       a.binary(op, d, _read(value, _other), narrow: narrow);
     }
@@ -69,5 +69,79 @@ extension on _Emitter {
       SignedLessI64() => narrow ? .below : .less,
       UnsignedLessI64() => .below,
     };
+  }
+
+  /// Loads [id], which [ops] has at [j], unless the next operation is the only
+  /// one to use it and can read it from [source] itself. Returns the index of
+  /// the last operation that this did.
+  int _loadFrom(
+    Memory source,
+    ValueId id,
+    AccessWidth width,
+    List<(ValueId, WordOp)> ops,
+    int j,
+  ) {
+    if (alloc.uses(id) == 1 && j + 1 < ops.length) {
+      if (width == .word) {
+        final folded = _arithmeticAt(id, source, ops, j);
+        if (folded != j) return folded;
+      } else if (ops[j + 1] case (final word, SignExtendI32(:final value))
+          when value == id && width == .word32 && alloc.uses(word) != 0) {
+        final at = alloc.locations[word]!;
+        final d = at.isRegister ? at.register : _tmp;
+        a.loadSigned(d, source);
+        if (!at.isRegister) _store(d, at);
+        return j + 1;
+      }
+    }
+    final at = alloc.locations[id]!;
+    final double = alloc.doubles.contains(id);
+    final d = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
+    double
+        ? a.load(d - _xmm, source, float: true)
+        : a.loadWidth(width, d, source);
+    if (!at.isRegister) _store(d, at);
+    return j;
+  }
+
+  /// Folds the field read at [j] into its only use, the arithmetic after it,
+  /// and returns the index of that.
+  int _arithmeticAt(
+    ValueId field,
+    Memory source,
+    List<(ValueId, WordOp)> ops,
+    int j,
+  ) {
+    final (out, op) = ops[j + 1];
+    final other = otherThanInMemory(op, field);
+    final place = alloc.locations[out];
+    if (other == null ||
+        alloc.constants.containsKey(other) ||
+        place == null ||
+        !place.isRegister) {
+      return j;
+    }
+    final d = place.register;
+    if (d == source.base || d == source.index) return j;
+    if (op is BinaryF64) {
+      if (!alloc.doubles.contains(field)) return j;
+      _into(d, other);
+      a.sseAt(op.operation.opcode, d - _xmm, source);
+      return j + 1;
+    }
+    if (alloc.locations[other] != place) return j;
+    if (op is MulI64) {
+      a.multiplyAt(d, source);
+    } else {
+      final Alu kind = switch (op) {
+        AddI64() => .add,
+        SubI64() => .sub,
+        AndI64() => .and,
+        OrI64() => .or,
+        _ => .xor,
+      };
+      a.binaryFrom(kind, d, source);
+    }
+    return j + 1;
   }
 }
