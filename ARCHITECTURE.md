@@ -107,11 +107,18 @@ set implements [Isa](pub/dartc_isa/lib/dartc_isa.dart), and the driver has
 [one table](pub/dartc_driver/lib/src/output.dart) that gives a target its own.
 Each platform implements [Platform](pub/dartc_linker/lib/dartc_linker.dart),
 which links commands and shared libraries, writes objects and archives and
-signs modules, and the driver has a table for it too.
+signs modules, and the driver has a table for it too. A platform whose
+programs link no C library also implements
+[SystemServices](pub/dartc_runtime/lib/src/system.dart): the bodies, in LIR, of
+what the runtime asks of a system by the names of a C library. Linux has them
+in [dartc_linux](pub/dartc_linux/lib/services.dart) and Windows in
+[dartc_windows](pub/dartc_windows/lib/services.dart). The driver has a third
+table for these.
 
 A new instruction set implements `Isa` and gets a line in the table. So does
-a new platform with `Platform`. Three things besides are not behind an
-interface, and a new target adds its case to each:
+a new platform with `Platform`, and with `SystemServices` if it has no C
+library. Three things besides are not behind an interface, and a new target
+adds its case to each:
 
 - `Target` in [the public API](pub/dartc/lib/src/api/target.dart) names it.
 - `Host` in [dartc_runtime](pub/dartc_runtime/lib/src/threads.dart) tells whose
@@ -1061,7 +1068,7 @@ blocks, which serve the next requests. Blocks below a page share pages, which
 stay with the program. Of larger ones it keeps at most one more than are in
 use, so its mappings are at most twice what is in use and one block. Above
 32 MiB a block is a mapping that ends when it is freed. The first reading of a clock in a command
-[finds](pub/dartc_runtime/lib/src/linux_clock.dart) the function that the
+[finds](pub/dartc_linux/lib/src/services/clock.dart) the function that the
 kernel maps for it, by the address that comes after the environment on the
 initial stack. Without one, and in a library, a reading is a system call. An
 open program gives the
@@ -1320,7 +1327,7 @@ pointer in
 or [%fs:0](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/low-level-sys-info.tex).
 Darwin uses `pthread_self` and `pthread_equal`.
 Calling the local entry on a different thread aborts the process.
-The [Linux abort path](pub/dartc_runtime/lib/src/linux.dart) unblocks
+The [Linux abort path](pub/dartc_linux/lib/src/services/kernel.dart) unblocks
 only `SIGABRT` on that thread before sending it the signal with
 [`tgkill`](https://man7.org/linux/man-pages/man2/tgkill.2.html).
 The [host's handler](test/callbacks/host.c) can exit there. If the
@@ -1826,7 +1833,7 @@ with `DT_FINI` so a host exit that bypasses the entry's return also joins.
 Darwin uses an exit handler. A C entry uses a scoped pool and joins before
 returning to its host. An image with no selected work needs no pool.
 
-On Linux the [owner](pub/dartc_runtime/lib/src/linux_workers.dart) maps
+On Linux the [owner](pub/dartc_linux/lib/src/services/workers.dart) maps
 a guard and a writable stack for each helper. It blocks signals across
 [`clone`](https://man7.org/linux/man-pages/man2/clone.2.html), restores
 its original mask on either outcome and admits the helper only on success.
@@ -1835,7 +1842,7 @@ and exits only its own thread. The parent and child TID pointers name the
 same word. The owner waits for the kernel to clear it with a shared futex
 before unmapping the stack.
 
-The [pool lock](pub/dartc_runtime/lib/src/linux.dart) uses zero for free,
+The [pool lock](pub/dartc_linux/lib/src/services/kernel.dart) uses zero for free,
 one for held and two for a required wake on release. A slow acquisition
 leaves the wake obligation in place for other contenders. Waiters enqueue
 one-shot words under this lock, release it and wait with a private
