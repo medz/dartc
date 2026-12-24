@@ -117,8 +117,6 @@ int _openPosixSignal(int signal) {
       ..set64(0, codeForThreads<Void Function(Int32)>(_onLinuxSignal))
       ..set64(8, restarts | onSignalStack | hasReturn)
       ..set64(16, signalReturn());
-    // Who started the program may have blocked the signal in every thread.
-    systemCall(_Call.setMask, 1, addressOf(mask), 0, 8);
   }
   final list = _lockSignals(waiter);
   var entry = loadInt64(list);
@@ -149,6 +147,11 @@ int _openPosixSignal(int signal) {
     store64(entry + _signalFile, file);
     compareExchange(entry + _signalWaiter, 0, waiter);
     _takeSignal(list, entry, isDarwin ? 0 : addressOf(action));
+    if (!isDarwin) {
+      // Who started the program may have blocked the signal in every thread.
+      // One that already waits arrives now, so this comes last.
+      systemCall(_Call.setMask, 1, addressOf(mask), 0, 8);
+    }
   }
   compareExchange(list + _signalLock, waiter, 0);
   return file;
