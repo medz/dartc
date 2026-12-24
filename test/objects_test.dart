@@ -1,4 +1,4 @@
-@Tags(['native'])
+@Tags(['native', 'shared'])
 library;
 
 import 'dart:io';
@@ -46,19 +46,18 @@ void main() {
         }
       }
 
-      for (final simplifies in [true, false]) {
-        await check(
-          await build(
-            path,
-            options: CompileOptions(
-              target: target,
-              simplifies: simplifies,
-              collectsAlways: true,
-            ),
+      for (final options in [
+        for (final simplifies in [true, false])
+          CompileOptions(
+            target: target,
+            simplifies: simplifies,
+            collectsAlways: true,
           ),
-        );
+        // What the command builds when it is given no switch.
+        CompileOptions(target: target),
+      ]) {
+        await check(await build(path, options: options));
       }
-      await check(await buildByCommand(path));
     }, testOn: ofPosix.contains(name) ? '!windows' : null);
   }
 }

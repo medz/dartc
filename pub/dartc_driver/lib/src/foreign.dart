@@ -12,7 +12,7 @@ extension on _Codegen {
       // Successive exits from one activation never overlap. A nested entry
       // gets its own frame and record.
       final record = ValueId(body.valueLimit);
-      final words = servesHandles ? noted + _bankWords(target) + 1 : noted;
+      final words = servesHandles ? noted + isaOf(target).bankWords + 1 : noted;
       final first = body.blocks.first;
       final wrapped = body.withBlocks([
         for (final b in body.blocks)

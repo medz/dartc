@@ -262,7 +262,7 @@ extension on _Codegen {
     code.fragments.addAll(entries.wrappers);
     if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
     final (called, places) = _serveLibrary(code);
-    packFunctions(target, code.fragments);
+    isaOf(target).pack(code.fragments);
     final image = _assembleProgram(
       target,
       code,
@@ -272,10 +272,13 @@ extension on _Codegen {
     );
     final initial = bindings.length > 0 ? bindings.storage() : null;
     called.addAll(initial?.references.values ?? const []);
-    final (plain, pointers) = _constantData(called, constants, _literals, {
-      ...image.constants,
-      ...?_functionLabels?.data(called, image.text),
-    });
+    final (plain, pointers) = _constantData(
+      target,
+      called,
+      constants,
+      _literals,
+      {...image.constants, ...?_functionLabels?.data(called, image.text)},
+    );
     final object = NativeObject(
       image.text,
       exports: {for (final name in names) name: entries.names[name]!},

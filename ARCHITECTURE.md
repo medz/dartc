@@ -95,14 +95,31 @@ own instructions and SSA value types.
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
 | `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `std`. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
-| `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. |
+| `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
 | `dartc_linker` | Gives the sections of an image the addresses that its platform chooses, resolves the symbols in them and applies the relocations of each ISA. The platform packages write the images. |
 
 ### Target implementations
 
 A native target pairs an instruction set architecture (ISA) with a platform.
-The driver supplies their implementations to code generation.
+The driver supplies their implementations to code generation. Each instruction
+set implements [Isa](pub/dartc_isa/lib/dartc_isa.dart), and the driver has
+[one table](pub/dartc_driver/lib/src/output.dart) that gives a target its own.
+Each platform implements [Platform](pub/dartc_linker/lib/dartc_linker.dart),
+which links commands and shared libraries, writes objects and archives and
+signs modules, and the driver has a table for it too.
+
+A new instruction set implements `Isa` and gets a line in the table. So does
+a new platform with `Platform`. Three things besides are not behind an
+interface, and a new target adds its case to each:
+
+- `Target` in [the public API](pub/dartc/lib/src/api/target.dart) names it.
+- `Host` in [dartc_runtime](pub/dartc_runtime/lib/src/threads.dart) tells whose
+  services a program uses. The functions of the runtime that the systems share
+  choose by it where they differ, and the driver by the kernel and the
+  architecture of the target where it asks for those functions.
+- A platform writes the code that no function in LIR is, such as the start of
+  a command, with the assembler of each instruction set that it runs on.
 Every platform uses `dartc_aarch64` on ARM64 and `dartc_x86_64` on x64.
 [Output selection](pub/dartc_driver/lib/src/output.dart) chooses Mach-O for the
 systems of Apple, ELF for Linux and Android and PE for Windows. The ISA and
@@ -1054,9 +1071,11 @@ use its own allocator, thread library and errno.
 An executable without imports is a position-independent ELF image with
 neither `PT_INTERP` nor a dynamic table. The
 [startup sequence](pub/dartc_linux/lib/src/standalone.dart) obtains the
-load address by PC-relative addressing. Each pair in `.relative` gives
-the byte offsets of a pointer slot and its target from that address.
-The entry writes each slot once, including slots in zero-filled storage.
+load address by PC-relative addressing. Each pointer slot holds the byte
+offset of its target from that address, and `.relative` tells where the
+slots are as RELR does: a word with the offset of one slot, then words
+with a bit for each of the 63 words that follow. The entry adds the load
+address to each slot once, so the file backs every slot.
 No code page needs a write. With relocatable constants it seals their
 mapping read-only before calling Dart and stops on a failed seal. Mapping
 the prefix up to the maximum page boundary keeps the entire interval
@@ -1269,7 +1288,7 @@ successful open can do that.
 dyld also looks for libraries by install name and in the directories of
 `DYLD_LIBRARY_PATH`, with the suffixes of `DYLD_IMAGE_SUFFIX`. No install
 name has the spelling above. A command with bundled libraries starts in a
-[check](pub/dartc_driver/lib/src/search_path.dart) that runs first. It compares the device and inode of each file those variables
+[check](pub/dartc_runtime/lib/search_path.dart) that runs first. It compares the device and inode of each file those variables
 select with the placed one and refuses to start if they differ. Without
 the variables it costs two `getenv` calls.
 

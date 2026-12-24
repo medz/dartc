@@ -19,16 +19,6 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
-import 'package:dartc_aarch64/assembler.dart'
-    show
-        arm64BankWords,
-        arm64CatchMark,
-        arm64CompareExchange,
-        arm64EnterC,
-        arm64ReturnFromC,
-        arm64Throw,
-        arm64ThrowOutward,
-        arm64Trampolines;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -38,14 +28,14 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
+import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_sources/dartc_sources.dart' show Program;
-import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
-import 'src/console.dart';
 import 'src/output.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'

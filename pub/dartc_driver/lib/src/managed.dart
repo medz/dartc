@@ -54,7 +54,7 @@ final class _ManagedHeap(
     final functions = _plan.services(
       pages,
       anchor: anchor,
-      instructionBytes: target.architecture == .arm64 ? 4 : 1,
+      instructionBytes: isaOf(target).instructionBytes,
       entries: calls,
       grant: grant,
       ownsCursor: !used.contains(heapState),
@@ -93,7 +93,6 @@ final class _ManagedHeap(
 final _requests = {
   for (final service in heapServices.keys) _serviceSymbol(service),
   linuxOnlineFile,
-  x64.fusedProbeSymbol,
   heapState,
 };
 
@@ -134,10 +133,12 @@ _ProgramImage _assembleProgram(
     hostLinked: hostLinked,
   );
   // It keeps a reference while it allocates, which the frames have to tell.
-  if (_requested(all, code.imports).contains(_serviceSymbol(growStorage))) {
+  final isa = isaOf(target);
+  Set<String> requested() => _requested(isa, all, code.imports);
+  if (requested().contains(_serviceSymbol(growStorage))) {
     fragments.add(compiled(growingService()));
   }
-  final uses = _frameUses(all), used = _requested(all, code.imports);
+  final uses = _frameUses(all), used = requested();
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
   for (final service in [
@@ -155,12 +156,9 @@ _ProgramImage _assembleProgram(
     fragments.add(compiled(service));
   }
   fragments.addAll(_throwEntries(target, all, anchor, isolated));
-  if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
+  fragments.addAll(_ownServices(isa, used));
   final wrapper = _startup(target, entry, fragments);
-  late final frames = FrameTable(
-    target.architecture == .arm64 ? 4 : 1,
-    uses: uses,
-  );
+  late final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
     fragments,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
@@ -178,6 +176,7 @@ _ProgramImage _assembleProgram(
     entry: wrapper ?? entry,
     constants: constants,
     zeroFill: _programStorage(
+      target,
       [text, ...?split?.overlays.map((o) => o.code.text)],
       heap,
       isEmbedded: isolated.containsKey(heapState),
@@ -189,6 +188,7 @@ _ProgramImage _assembleProgram(
 /// The storage that the [parts] of a program need. An isolate has the state of
 /// the heap [isEmbedded] in what is its own.
 Map<String, int> _programStorage(
+  Target target,
   List<TextSection> parts,
   _ManagedHeap? heap, {
   required bool isEmbedded,
@@ -203,18 +203,28 @@ Map<String, int> _programStorage(
     if (names(caughtObject)) caughtObject: 8,
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord): sharedWords * 8,
-    if (names(x64.fusedState)) x64.fusedState: 4,
+    for (final MapEntry(key: symbol, value: bytes) in isaOf(
+      target,
+    ).storage.entries)
+      if (names(symbol)) symbol: bytes,
     ...transferStorage(parts.first.relocations),
   };
 }
 
 /// The runtime services that [fragments] and their [imports] name.
-Set<String> _requested(Iterable<Fragment> fragments, Set<String> imports) => {
-  ..._requests.intersection(imports),
-  for (final fragment in fragments)
-    for (final r in fragment.relocations)
-      if (_requests.contains(r.symbol)) r.symbol,
-};
+Set<String> _requested(
+  Isa isa,
+  Iterable<Fragment> fragments,
+  Set<String> imports,
+) {
+  final requests = {..._requests, ...isa.services.keys};
+  return {
+    ...requests.intersection(imports),
+    for (final fragment in fragments)
+      for (final r in fragment.relocations)
+        if (requests.contains(r.symbol)) r.symbol,
+  };
+}
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
@@ -233,3 +243,9 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   }
   return true;
 }
+
+/// The services of the instruction set that code has [used].
+Iterable<Fragment> _ownServices(Isa isa, Set<String> used) => [
+  for (final MapEntry(key: symbol, value: service) in isa.services.entries)
+    if (used.contains(symbol)) service(),
+];

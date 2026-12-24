@@ -4,7 +4,30 @@ import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
+void _isolateSwap() {
+  const id = Declaration(library: 'test', name: 'entry');
+  final f = WordBuilder(id), b = f.block(1);
+  final outer = b.add(SwapIsolate(b.parameters.single));
+  b.add(SwapIsolate(outer));
+  b.end = Return(b.number(0));
+  final code = compileFunction(
+    f.finish(),
+    id.name,
+    (d) => d.name,
+    isolated: {'words': 8},
+  ).code;
+  // MOV RAX, R15; MOV R15, RDI; MOV R15, RAX; XOR EAX, EAX; RET. Nothing
+  // reads what the second swap takes out.
+  expect(code, [
+    ...[0x4c, 0x89, 0xf8],
+    ...[0x49, 0x89, 0xff],
+    ...[0x49, 0x89, 0xc7],
+    ...[0x31, 0xc0, 0xc3],
+  ]);
+}
+
 void main() {
+  test('an entry keeps the isolate it leaves where it is read', _isolateSwap);
   test('a word lock branches on the flags of its own atomic access', () {
     final f = WordBuilder(Declaration(library: 'test', name: 'word'));
     final b = f.block(1), busy = f.block(), held = f.block();

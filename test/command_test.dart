@@ -151,6 +151,40 @@ void main() {
     expect(await depth(1536), greaterThan(small));
   }, tags: 'native');
 
+  /// The stack is watched in a program that writes nothing else, where the
+  /// service that tells of its end is the only one to write.
+  test('a program that writes nothing tells of its exhausted stack', () async {
+    final main = source('''
+int visit(int n) => visit(n + 1) + 1;
+
+void main() {
+  visit(1);
+}
+''');
+    final program = '${work.path}/silent';
+    final built = await command([main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = (await runTestProgram(program))!;
+    expect(
+      (run.exitCode, run.stdout, run.stderr),
+      (1, '', 'Unhandled exception: stack exhausted\n'),
+    );
+    if (!Platform.isLinux) return;
+    // Nobody reads what it tells, and it still ends by itself: the reader of
+    // the pipe is gone before the program starts. A test would hand on that it
+    // ignores the signal of such a pipe, which a shell cannot take back.
+    final unheard = (await runTestProgram(
+      '/bin/sh',
+      arguments: [
+        '-c',
+        r'mkfifo "$1" && { : < "$1" & } && exec 3> "$1" && wait && '
+            r'env --default-signal=PIPE "$2" 2>&3; echo $?',
+        ...['unheard', '${work.path}/pipe', program],
+      ],
+    ))!;
+    expect(unheard.stdout, '1\n');
+  }, tags: 'native');
+
   test('a checked argument bounds a loop with a continue edge', () async {
     final main = source('''
 int odds(List<String> args) {
