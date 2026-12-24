@@ -42,6 +42,27 @@ void main() {
     expect(code, [0x0f, 0xb7, 0x04, 0x77, 0xc3]);
   });
 
+  test('a word of an isolate is read at its distance from the isolate', () {
+    const id = Declaration(library: 'test', name: 'word');
+    List<int> code({required bool passes}) {
+      final f = WordBuilder(id), b = f.block(0);
+      final words = b.add(DataAddress('words'));
+      final word = b.add(LoadWord(words, .word, 16));
+      b.end = Return(passes ? b.add(AddI64(word, words)) : word);
+      return compileFunction(
+        f.finish(),
+        id.name,
+        (d) => d.name,
+        isolated: {'words': 0x110},
+      ).code;
+    }
+
+    // MOV RAX, [R15 + 0x120], RET.
+    expect(code(passes: false), [0x49, 0x8b, 0x87, 0x20, 0x01, 0, 0, 0xc3]);
+    // An address that is a value too is formed once: LEA RAX, [R15 + 0x110].
+    expect(code(passes: true).take(7), [0x49, 0x8d, 0x87, 0x10, 0x01, 0, 0]);
+  });
+
   _updates();
 }
 

@@ -5,6 +5,22 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
+/// Whether the accesses at [offsets] from an address that is [delta] from the
+/// isolate take no more bytes with the distance in each than after one LEA,
+/// which has three bytes besides its displacement.
+bool _sharesShorter(int delta, List<int> offsets) {
+  int bytes(int displacement) => displacement == 0
+      ? 0
+      : displacement.bitLength < 8
+      ? 1
+      : 4;
+  var growth = -3 - bytes(delta);
+  for (final offset in offsets) {
+    growth += bytes(delta + offset) - bytes(offset);
+  }
+  return growth <= 0;
+}
+
 /// Compiles one LIR function that calls others by the convention [abi]. Only
 /// [fused] code takes the instructions that [fusedProbe] asks for.
 Fragment compileFunction(
@@ -48,6 +64,8 @@ final class _Emitter(
     _files[(abi, isolated.isNotEmpty)]!,
     isolated: isolated,
     isolate: _isolate,
+    direct: (offset, _) => X64Assembler.isImmediate(offset),
+    directPays: _sharesShorter,
     immediateCopies: true,
     frameRoots: frameRoots,
   );

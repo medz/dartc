@@ -37,6 +37,7 @@ base class RegisterAllocation(
   Map<String, int> isolated = const {},
   int? isolate,
   bool Function(int, AccessWidth)? direct,
+  bool Function(int, List<int>)? directPays,
   bool immediateCopies = false,
   bool floatingWords = false,
   bool frameRoots = false,
@@ -183,7 +184,7 @@ base class RegisterAllocation(
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
         ? const {}
-        : directBases(function, (symbol) => isolated[symbol], direct);
+        : directBases(function, (s) => isolated[s], direct, pays: directPays);
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is DataAddress &&
