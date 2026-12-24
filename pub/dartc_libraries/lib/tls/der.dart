@@ -133,7 +133,7 @@ final class _Der._(
     // Years with two digits are those from 1950 to 2049.
     var digits = text.replaceAll('Z', '');
     if (tag == short) {
-      digits = (digits.startsWith(RegExp('[5-9]')) ? '19' : '20') + digits;
+      digits = (digits.compareTo('5') >= 0 ? '19' : '20') + digits;
     }
     int part(int start, int end) =>
         int.tryParse(digits.padRight(14, '0').substring(start, end)) ??
@@ -162,20 +162,22 @@ final class const PemPart(
   /// All of the text.
   final String text,
 ) {
-  static final _pattern = RegExp(
-    '-----BEGIN ([A-Z0-9 ]+)-----(.*?)-----END [A-Z0-9 ]+-----',
-    dotAll: true,
-  );
+  /// What is around each label.
+  static const _dashes = '-----';
+  static const _begin = '${_dashes}BEGIN ';
 
   /// The parts of [text], which are none if it is something else.
   static List<PemPart> parse(String text) => [
-    for (final match in _pattern.allMatches(text)) ._read(match),
+    for (final part in text.split(_begin).skip(1))
+      if (part.split(_dashes) case [final label, final body, final end, _, ...]
+          when end.startsWith('END '))
+        ._read(label, body, '$_begin$label$_dashes$body$_dashes$end$_dashes'),
   ];
 
-  factory _read(Match match) {
+  factory _read(String label, String body, String text) {
     final headers = <String, String>{};
     final data = StringBuffer();
-    for (final line in const LineSplitter().convert(match[2]!)) {
+    for (final line in const LineSplitter().convert(body)) {
       final separator = line.indexOf(':');
       if (separator < 0) {
         data.write(line.trim());
@@ -186,7 +188,7 @@ final class const PemPart(
       }
     }
     try {
-      return PemPart(match[1]!, headers, base64.decode('$data'), match[0]!);
+      return PemPart(label, headers, base64.decode('$data'), text);
     } on FormatException {
       throw _Der._wrong;
     }

@@ -73,9 +73,12 @@ Iterable<List<String>> _wordsOf(String path) sync* {
   if (contents == null) return;
   for (final line in textOf(contents.$1, 0, contents.$2).split('\n')) {
     final words = line
-        .split(RegExp('[#;]'))
+        .replaceAll(';', '#')
+        .split('#')
         .first
-        .split(RegExp(r'\s+'))
+        .replaceAll('\t', ' ')
+        .trim()
+        .split(' ')
         .where((word) => word.isNotEmpty)
         .toList();
     if (words.isNotEmpty) yield words;
