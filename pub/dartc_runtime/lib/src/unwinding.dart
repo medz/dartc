@@ -49,7 +49,8 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
   /// same exit. Code in front of a function is in the range before.
   List<(int end, _Exit)> _ranges(int end) {
     final ranges = <(int end, _Exit)>[];
-    for (final (i, (_, exit)) in _functions.indexed) {
+    for (var i = 0; i < _functions.length; i++) {
+      final (_, exit) = _functions[i];
       if (ranges.lastOrNull?.$2 == exit) ranges.removeLast();
       final next = i + 1 < _functions.length ? _functions[i + 1].$1 : end;
       ranges.add((next, exit));
