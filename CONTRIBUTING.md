@@ -40,6 +40,7 @@ applies the analyzer patch in `patches/`.
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
 | `dart run bench/compare.dart --with=<dartc> <before> [after]` | Compares bytes and time of two commits. See [benchmarks](bench/README.md). |
+| `dart tool/gate.dart` | Measures the bytes and instructions that CI guards, on Linux x64. See [the gate](bench/README.md#the-gate). |
 
 ## Where things are
 
@@ -117,8 +118,11 @@ the length of files and functions.
 
 ## Changes to speed, size or compile time
 
-CI checks correctness only. Measure on your own machine and put the numbers
-in the pull request:
+CI fails a pull request if a file that dartc writes grows by one byte, or if
+a count of executed instructions rises by more than 0.5%. [The
+gate](bench/README.md#the-gate) says what it measures and how to accept a rise
+that has a reason. It does not time anything, so measure on your own machine
+and put the numbers in the pull request:
 
 - what `tool/build.dart` reports before and after: how long dartc takes to
   build itself and how many bytes it writes;
