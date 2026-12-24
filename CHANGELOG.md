@@ -11,6 +11,7 @@
 - dartc no longer holds the checks of the analyzer that only warn, whose results it never told. That is 4% fewer bytes. It also leaves out what only an editor asks for, such as the references in documentation comments, for another 1.7%.
 - A package that a program depends on is checked for errors once, and dartc then only looks at the functions that the program needs. Building `dart_style` takes 16% less time at first and 9% less afterwards, when it also takes a quarter less memory.
 - Programs copy values between registers less often. On x64 the n-body benchmark runs 14% fewer instructions and SHA-256 of `package:crypto` 7% fewer, and dartc itself takes 0.7% fewer bytes.
+- A record keeps its int and double fields as they are when it becomes an element, a key or an `Object`. They were objects of their own there, or numbers with a tag. A loop over a map with keys like `(String, int)` runs up to 35% fewer instructions, and one over a list of them 18% fewer.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24
 

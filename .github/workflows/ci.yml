@@ -108,7 +108,12 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - run: sudo apt-get update && sudo apt-get install -y valgrind gdb time
+      - run: sudo apt-get update && sudo apt-get install -y gdb time
+      # The counter of instructions, which tool/gate.dart fetches once.
+      - uses: actions/cache@v4
+        with:
+          path: build/measure/dynamorio-*
+          key: dynamorio-${{ hashFiles('tool/count.dart') }}
       - run: dart pub get && dart run patchwork apply
       - id: commits
         run: |
@@ -123,7 +128,7 @@ jobs:
           path: gate-base.json
           key: >-
             gate-${{ steps.commits.outputs.base }}-${{
-            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
             'bench/programs*', 'bench/programs/*.dart', 'patches/*',
             'pubspec.lock') }}
       - if: github.event_name == 'pull_request' && steps.base.outputs.cache-hit != 'true'
@@ -149,7 +154,7 @@ jobs:
           path: gate-release.json
           key: >-
             gate-release-${{ steps.release.outputs.tag }}-${{
-            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
             'bench/programs*', 'bench/programs/*.dart', 'patches/*',
             'pubspec.lock') }}
       - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
@@ -171,7 +176,7 @@ jobs:
           path: gate-base.json
           key: >-
             gate-${{ steps.commits.outputs.head }}-${{
-            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
             'bench/programs*', 'bench/programs/*.dart', 'patches/*',
             'pubspec.lock') }}
 

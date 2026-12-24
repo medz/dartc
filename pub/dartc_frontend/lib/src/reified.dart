@@ -327,6 +327,10 @@ extension on _Builder {
   ) {
     DartType argument(_Class c) =>
         sources._typeOf(c).asInstanceOf(owner)!.typeArguments[place];
+    if (_typeInTable(object, {for (final c in classes) c: argument(c)})
+        case final type?) {
+      return type.word;
+    }
     return _selectByTag(
       [
         for (final c in classes)

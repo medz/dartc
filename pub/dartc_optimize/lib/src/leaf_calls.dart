@@ -446,9 +446,9 @@ final class LeafInliner(
   }
 
   /// What [definitions] cost, one for each and three for the choice of a
-  /// function from a table. A small number to add, to compare with or to shift
-  /// by is part of the instruction that reads it, unless it is also [passed]
-  /// on.
+  /// function or an object from a table. A small number to add, to compare with
+  /// or to shift by is part of the instruction that reads it, unless it is also
+  /// [passed] on.
   static int _size(
     List<(ValueId, MirOp)> definitions, {
     Iterable<ValueId> passed = const [],
@@ -468,7 +468,9 @@ final class LeafInliner(
         _ => op.inputs,
       });
     }
-    final selections = definitions.where((d) => d.$2 is SelectedFunction);
+    final selections = definitions.where(
+      (d) => d.$2 is SelectedFunction || d.$2 is SelectedConstant,
+    );
     return definitions.length - small.length + 2 * selections.length;
   }
 

@@ -139,18 +139,20 @@ extension on _Builder {
   /// Leaves with whether [value] has the type [wanted] if it is a record. Each
   /// field has to have its own type if that is one of records with this shape.
   void _exitForRecord(_Typed value, _Typed wanted) {
-    final shapes = sources._shapes, tag = _define(ValueTag(value.word, _tags));
-    _onTag(tag, [for (final s in shapes) s.tag], () {
-      final result = _selectByTag(
-        [for (final s in shapes) (s.tag, s.kind)],
-        () => tag,
-        (kind, _, _) => _choose(
-          _typeCall('_hasForm', [wanted, _recordForm(kind)]),
-          () => _hasFields(_unbox(value.word, kind), wanted, 0),
-          () => _hasOwnType(value, wanted),
+    final boxes = sources._madeBoxes;
+    final tag = _define(ValueTag(value.word, _tags));
+    _onTag(tag, [for (final box in boxes) box.tag], () {
+      _exit(
+        _perBox(
+          value.word,
+          boxes,
+          (record, box) => _choose(
+            _typeCall('_hasForm', [wanted, _recordForm(box.kind)]),
+            () => _hasFields(record, wanted, 0),
+            () => _hasOwnType(value, wanted),
+          ),
         ),
       );
-      _exit(result);
     });
   }
 
@@ -162,8 +164,11 @@ extension on _Builder {
       type,
       _integer(_literal(first)),
     ]);
+    final field = _fieldOf(record, first);
     return _choose(
-      _isOfType(_fieldOf(record, first), own),
+      field.kind == _Value.managed
+          ? _isOfType(field, own)
+          : _typeCall('_isSubtype', [_runtimeType(field), own]),
       () => _hasFields(record, type, first + 1),
       () => _flag(false),
     );
@@ -327,8 +332,17 @@ extension on _Builder {
     }
     ValueId matches() {
       final answer = _instanceAnswers(type);
+      final answers = [for (final c in kind.classes) (c.tag, answer(c))];
+      final asked = answers.map((a) => a.$2).whereType<_Class>().toList();
+      // Then what tells the arguments of a class serves all tests.
+      if (asked.length > _few && !type.isDartAsyncFutureOr) {
+        return _isOneWithArguments(value, type as InterfaceType, asked, {
+          for (final (tag, a) in answers)
+            if (a is bool) tag: a,
+        });
+      }
       return _matching(
-        [for (final c in kind.classes) (c.tag, answer(c))],
+        answers,
         () => _define(ClassTag(value.word)),
         (c) => _hasArguments(c as _Class, value.word, type as InterfaceType),
       );
@@ -340,6 +354,40 @@ extension on _Builder {
       _define(IsNull(value.word)),
       () => _flag(none),
       () => _boolean(matches()),
+    ).word;
+  }
+
+  /// Whether [value] has [type], which its arguments tell for the classes
+  /// [asked] and [known] for the tags of the others.
+  ValueId _isOneWithArguments(
+    _Typed value,
+    InterfaceType type,
+    List<_Class> asked,
+    Map<int, bool> known,
+  ) {
+    final tag = _define(ClassTag(value.word));
+    final system = library.typeSystem;
+    final top = library.typeProvider.objectQuestionType;
+    return _choose(
+      _anyOf(tag, {
+        ...known.map((tag, _) => MapEntry(tag, false)),
+        for (final c in asked) c.tag: true,
+      }),
+      () => _boolean(
+        [
+          for (final (i, wanted) in type.typeArguments.indexed)
+            if (!system.isSubtypeOf(top, wanted))
+              _isSubtypeWord(
+                _argumentWord(
+                  .of(_Instances(asked), value.word),
+                  type.element,
+                  i,
+                ),
+                wanted,
+              ),
+        ].fold(_literal(1), (a, b) => _define(IntAnd(a, b))),
+      ),
+      () => _boolean(_anyOf(tag, known)),
     ).word;
   }
 
@@ -478,7 +526,8 @@ extension on _Builder {
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
-      if (type.isDartCoreRecord) ...sources._shapes.map((r) => r.tag),
+      if (type.isDartCoreRecord)
+        for (final box in sources._madeBoxes) box.tag,
       for (final (tag, own) in functions)
         if (fits(own)) tag,
       for (final (tag, answer) in answers)
