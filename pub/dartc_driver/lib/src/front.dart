@@ -59,7 +59,7 @@ extension on LibraryMir {
       return Refusal('$reason: ${_excerpt(use)}', _position(use));
     }
     final named = target ?? entry;
-    return Refusal(reason, named == null ? null : _declared(named));
+    return Refusal(reason, named == null ? null : placeOf(named));
   }
 }
 
@@ -75,18 +75,6 @@ _Position _position(AstNode node) {
   final at = unit.lineInfo.getLocation(node.offset);
   return (
     path: unit.declaredFragment!.source.fullName,
-    line: at.lineNumber,
-    column: at.columnNumber,
-  );
-}
-
-/// Where the name of [element] is.
-_Position _declared(ExecutableElement element) {
-  final fragment = element.firstFragment;
-  final unit = fragment.libraryFragment;
-  final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
-  return (
-    path: unit.source.fullName,
     line: at.lineNumber,
     column: at.columnNumber,
   );
