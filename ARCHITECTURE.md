@@ -1054,9 +1054,11 @@ use its own allocator, thread library and errno.
 An executable without imports is a position-independent ELF image with
 neither `PT_INTERP` nor a dynamic table. The
 [startup sequence](pub/dartc_linux/lib/src/standalone.dart) obtains the
-load address by PC-relative addressing. Each pair in `.relative` gives
-the byte offsets of a pointer slot and its target from that address.
-The entry writes each slot once, including slots in zero-filled storage.
+load address by PC-relative addressing. Each pointer slot holds the byte
+offset of its target from that address, and `.relative` tells where the
+slots are as RELR does: a word with the offset of one slot, then words
+with a bit for each of the 63 words that follow. The entry adds the load
+address to each slot once, so the file backs every slot.
 No code page needs a write. With relocatable constants it seals their
 mapping read-only before calling Dart and stops on a failed seal. Mapping
 the prefix up to the maximum page boundary keeps the entire interval
