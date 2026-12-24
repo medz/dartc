@@ -8,7 +8,7 @@ void main() {
   test('a sum stays in its loop register and reports where it runs', _sum);
   test('a function without a loop stays within its caller\'s', _leaf);
 
-  test('binary64 reads go directly into SSE registers', () {
+  test('binary64 arithmetic reads its second operand from memory', () {
     const id = Declaration(library: 'test', name: 'difference');
     final f = WordBuilder(id), b = f.block(1);
     final x = b.add(LoadWord(b.parameters.single, .word, 16));
@@ -16,19 +16,9 @@ void main() {
     b.end = Return(b.add(BinaryF64(.subtract, x, y)));
     final body = f.finish(signature: const CallSignature(returnsDouble: true));
     final code = compileFunction(body, id.name, (d) => d.name).code;
-    // MOVSD XMM0,[RDI+16] and MOVSD XMM1,[RDI+24].
-    expect(code.take(10), [
-      0xf2,
-      0x0f,
-      0x10,
-      0x47,
-      16,
-      0xf2,
-      0x0f,
-      0x10,
-      0x4f,
-      24,
-    ]);
+    // MOVSD XMM0,[RDI+16] and SUBSD XMM0,[RDI+24].
+    const load = [0xf2, 0x0f, 0x10, 0x47, 16], subtract = [0x5c, 0x47, 24];
+    expect(code, [...load, 0xf2, 0x0f, ...subtract, 0xc3]);
   });
 
   test('an indexed halfword load zero extends without a separate LEA', () {

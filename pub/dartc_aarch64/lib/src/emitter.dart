@@ -128,7 +128,7 @@ final class FunctionEmitter(
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
-        final consumed = _combine(definitions, d);
+        final consumed = _combine(definitions, d, block.end);
         if (consumed == 0) {
           _operation(id, operation);
         } else {
