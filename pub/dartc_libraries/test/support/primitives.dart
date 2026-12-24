@@ -334,6 +334,7 @@ int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) =>
     object is String ? (isNarrow(object) ? 0 : 1) : object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
+String typeText(Object type) => throw UnsupportedError('typeText');
 
 /// The VM records its own traces.
 int frameRecord() => 0;

@@ -10,6 +10,10 @@ const _toStringGeneral = Declaration(
   library: 'dartc:general',
   name: 'toString',
 );
+const _typeTextGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'typeText',
+);
 const _instanceGeneral = Declaration(
   library: 'dartc:general',
   name: 'instanceText',

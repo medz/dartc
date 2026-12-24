@@ -349,6 +349,7 @@ extension on _Builder {
       'oneBits' => _integer(_define(BitCount(.ones, word()))),
       'length' => _integer(_define(StringLength(args.single.word, _tags.wide))),
       'instanceText' => _instanceTextOf(args.single),
+      'typeText' => _describedText(args.single),
       'isNarrow' => _boolean(_isNarrow(args.single.word)),
       'textBytes' => _integer(_define(ReadField(args.single.word, 1))),
       'narrowUnitAt' => _integer(
