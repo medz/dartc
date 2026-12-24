@@ -16,15 +16,10 @@ extension on _Builder {
   _Typed _symbol(String name, LibraryElement? from) =>
       _object(sources._symbolObject(name, from), sources._symbolClass);
 
-  /// The constant list of the instances of [c] that [words] are. A program can
-  /// take what it reads from the list for any object.
-  _Typed _objectList(DartType element, _Class c, List<_Word> words) {
-    if (words.isNotEmpty) sources._makeGeneral(c.kind);
-    return _object(
-      sources._constantList(element, words),
-      objects.own('_UnmodifiableList', [element]),
-    );
-  }
+  _Typed _objectList(DartType element, List<_Word> words) => _object(
+    sources._constantList(element, words),
+    objects.own('_UnmodifiableList', [element]),
+  );
 
   /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
   _Typed _missing(
@@ -47,6 +42,8 @@ extension on _Builder {
     final cls = objects.own('_MissedCall', const []);
     final fields = {for (final f in cls.fields.keys) f.field.name: f};
     final symbol = access == .setter ? '$name=' : name;
+    // The program can take what it reads from their list for any object.
+    if (types.isNotEmpty) sources._makeGeneral(sources._typeClass.kind);
     final invocation = _newObject(cls, {
       fields['_access']!: _number(
         access == .call ? _Access.method.index : access.index,
@@ -56,7 +53,7 @@ extension on _Builder {
           ? _filledList('_UnmodifiableList', provider.typeType, [
               for (final t in types) _typeOfWord(_typeWord(t)),
             ])
-          : _objectList(provider.typeType, sources._typeClass, [
+          : _objectList(provider.typeType, [
               for (final t in types) sources._typeObject(t, library),
             ]),
       fields['_arguments']!: _filledList(
@@ -64,11 +61,7 @@ extension on _Builder {
         provider.dynamicType,
         values,
       ),
-      fields['_names']!: _objectList(
-        provider.symbolType,
-        sources._symbolClass,
-        names,
-      ),
+      fields['_names']!: _objectList(provider.symbolType, names),
     });
     final given = [(name: null, value: invocation)];
     return handler == null
