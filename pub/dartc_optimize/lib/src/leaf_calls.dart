@@ -58,6 +58,9 @@ final class LeafInliner(
   /// Functions that this was asked of before.
   final _settled = <Declaration>{};
 
+  /// What calls with literals are judged by, by the callee and the literals.
+  final _fitted = <_Leaf, Map<String, _Leaf>>{};
+
   /// The class of every object that each function returns.
   final _classes = <Declaration, int>{};
 
@@ -278,7 +281,7 @@ final class LeafInliner(
               _withoutUnreachable(_named(function), _never.contains),
             ),
             maxValues,
-            (call) => _leaf(call.target),
+            (call) => _fit(function, call),
           ),
           {},
           maxValues: maxValues,
