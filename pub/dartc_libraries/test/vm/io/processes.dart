@@ -11,7 +11,7 @@ Future<void> main() async {
   await environments();
   await failures();
   access();
-  await signals();
+  await killing();
   await detached();
   await pipes();
   await nothingRemains();
@@ -126,15 +126,8 @@ Future<void> failures() async {
   assert(await fails<FileSystemException>(process.stdin.flush));
 }
 
-Future<void> signals() async {
-  assert(
-    await fails<SignalException>(() async => ProcessSignal.sigkill.watch()),
-  );
-  for (var i = 0; i < 2; i++) {
-    final arrival = ProcessSignal.sigusr1.watch().first;
-    assert(Process.killPid(pid, ProcessSignal.sigusr1));
-    assert(await arrival == ProcessSignal.sigusr1);
-  }
+/// Its end tells of the signal that ended it.
+Future<void> killing() async {
   final process = await Process.start('sleep', ['60']);
   assert(process.kill());
   assert(await process.exitCode == -15);

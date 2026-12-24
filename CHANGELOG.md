@@ -15,6 +15,10 @@
 - Members of classes that a program never makes are left out of it. dart_style 3.1.14 takes 47% fewer bytes and compiles in 44% less time.
 - The table that gives a stack trace the names of its functions takes less room, 1.5% of a program of 80 KB.
 
+### Libraries
+
+- `ProcessSignal.watch` tells every isolate that listens of a signal, as `dart:io` documents, and a signal that one isolate watches no longer ends a Linux program that has other isolates or threads of C. The signal does again what it did before once the last listener cancels or its isolate ends, on macOS too.
+
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 
 ### Compiler

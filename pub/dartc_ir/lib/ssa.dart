@@ -424,6 +424,9 @@ const enterKernel = Declaration(library: 'linux', name: 'enter');
 
 /// Starts a process of Linux that makes the system calls at an address.
 const startSteps = Declaration(library: 'linux', name: 'startSteps');
+
+/// Where a handler of a signal of Linux returns to.
+const signalReturn = Declaration(library: 'linux', name: 'signalReturn');
 const ticksPerSecond = 1000000000;
 
 const nativeAllocate = Declaration(library: 'libc', name: 'malloc');

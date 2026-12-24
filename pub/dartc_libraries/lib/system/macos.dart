@@ -143,6 +143,9 @@ external int _kill(int process, int signal);
 @Native<Int Function(Int, IntPtr, Int)>(symbol: 'waitpid', isLeaf: true)
 external int _waitpid(int process, int status, int options);
 
+@Native<Int Function()>(symbol: 'sched_yield', isLeaf: true)
+external int _yield();
+
 @Native<IntPtr Function(Int, IntPtr)>(symbol: 'signal', isLeaf: true)
 external int _signal(int signal, int handler);
 
