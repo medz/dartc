@@ -131,16 +131,19 @@ int _openPosixSignal(int signal) {
     store64(entry + _nextSignal, loadInt64(list));
     compareExchange(list, loadInt64(list), entry);
   }
-  var file = isDarwin ? queue : loadInt64(entry + _signalFile);
-  if (file < 0) {
-    file = systemCall(
-      _Call.makeCounter,
-      0,
-      OpenFlags.closeOnExec | OpenFlags.nonBlocking,
-    );
-  } else if (!isDarwin) {
-    // What arrived for the one who waited before.
-    systemCall(_Call.read, file, entry + _signalCount, 8);
+  var file = queue;
+  if (!isDarwin) {
+    file = loadInt64(entry + _signalFile);
+    if (file < 0) {
+      file = systemCall(
+        _Call.makeCounter,
+        0,
+        OpenFlags.closeOnExec | OpenFlags.nonBlocking,
+      );
+    } else {
+      // What arrived for the one who waited before.
+      systemCall(_Call.read, file, entry + _signalCount, 8);
+    }
   }
   if (file >= 0) {
     store64(entry + _signalFile, file);
