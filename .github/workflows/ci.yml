@@ -69,6 +69,61 @@ jobs:
           done
           exit "$failed"
 
+  # What the compiler builds may not grow, and what it and its programs execute
+  # may not rise, without a recorded reason. See bench/README.md.
+  gate:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ci-gate-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # A pull request is checked out merged, after the commit it joins.
+          fetch-depth: 2
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: sudo apt-get update && sudo apt-get install -y valgrind time
+      - run: dart pub get && dart run patchwork apply
+      - id: commits
+        run: |
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      # What was measured of a commit serves every pull request that joins it,
+      # while the programs, the gate and the dependencies stay the same.
+      - if: github.event_name == 'pull_request'
+        id: base
+        uses: actions/cache@v4
+        with:
+          path: gate-base.json
+          key: >-
+            gate-${{ steps.commits.outputs.base }}-${{
+            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'pubspec.lock') }}
+      - if: github.event_name == 'pull_request' && steps.base.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach ../base HEAD^1
+          (cd ../base && dart pub get && dart run patchwork apply)
+          dart tool/gate.dart --compiler=../base --out=gate-base.json
+      - if: github.event_name == 'pull_request'
+        run: dart tool/gate.dart --base=gate-base.json
+      - if: github.event_name != 'pull_request'
+        run: dart tool/gate.dart --out=gate-base.json
+      - if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: gate-base.json
+          key: >-
+            gate-${{ steps.commits.outputs.head }}-${{
+            hashFiles('tool/gate.dart', 'bench/gate/*.dart',
+            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'pubspec.lock') }}
+
   native:
     needs: scope
     if: needs.scope.outputs.code == 'true'
