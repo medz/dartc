@@ -222,11 +222,15 @@ jobs:
           sha256sum dartc-*.tar.xz > SHA256SUMS
           cat SHA256SUMS
       - run: cd pub/dartc && dart pub publish --dry-run
-      - name: Check that the tag names this version of main
+      # A fix of a release that main has left behind has a branch of its own,
+      # release/<version>.
+      - name: Check that the tag names this version of main or of its branch
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
-          test "$GITHUB_REF_NAME" = "v${{ steps.package.outputs.version }}"
-          git merge-base --is-ancestor HEAD origin/main
+          version="${{ steps.package.outputs.version }}"
+          test "$GITHUB_REF_NAME" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main ||
+            git merge-base --is-ancestor HEAD "origin/release/$version"
       # The release stays a draft until pub.dev has the package, which nobody
       # can take back from there. A run that failed can be run again: it keeps
       # the draft and what pub.dev already has.
