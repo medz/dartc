@@ -52,9 +52,10 @@ void main() => print(digits(1234));
       final tool = await Process.run(Platform.resolvedExecutable, [
         '--enable-asserts',
         'tool/map.dart',
-        '--target=${target.label}',
-        if (kind != null) '--shared',
         source.path,
+        '--target=${target.label}',
+        if (kind != null) '--kind=${kind.name}',
+        '-o',
         told,
       ]);
       expect(tool.exitCode, 0, reason: '${tool.stderr}');

@@ -5,73 +5,56 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc/compiler_api.dart';
+import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_driver/dartc_driver.dart';
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
 const _usage = '''
-Usage: dart --enable-asserts tool/map.dart [--target=<target>] [--shared] <source.dart> <output>
+Usage: dart --enable-asserts tool/map.dart <arguments of dartc>
 
-Builds <source.dart> with the compiler of this checkout, as dartc does without
-other options, and writes <output> and <output>.map. The map is a tab-separated
-table of the whole of <output>: for each run of bytes, its offset and length,
-the part of the file, the library and the names of what it holds, and one thing
-that refers to it. Its lengths add up to that of the file. Data belongs to the
-library that first reaches it from a function, and code that was inlined to the
-function that holds it. Prints what each package has of the file.''';
+Runs the dartc of this checkout with the arguments, which make an executable or
+a shared library, and writes <output>.map. The map is a tab-separated table of
+the whole of <output>: for each run of bytes, its offset and length, the part of
+the file, the library and the names of what it holds, and one thing that refers
+to it. Its lengths add up to that of the file. Data belongs to the library that
+first reaches it from a function, and code that was inlined to the function that
+holds it. Prints what each package has of the file.''';
 
 Future<void> main(List<String> arguments) async {
   var asserts = false;
   assert(asserts = true);
-  final shared = arguments.contains('--shared');
-  final names = arguments
-      .where((a) => a.startsWith('--target='))
-      .map((a) => a.substring('--target='.length).replaceAll('-', '_'))
-      .toList();
-  final paths = arguments.where((a) => !a.startsWith('--')).toList();
-  final target = names.isEmpty
-      ? hostTarget
-      : Target.values.where((t) => t.label == names.last).firstOrNull;
-  final kind = shared ? LibraryKind.shared : null;
-  if (!asserts ||
-      paths.length != 2 ||
-      target == null ||
-      !target.makes(kind) ||
-      arguments.length != paths.length + names.length + (shared ? 1 : 0)) {
+  final at = arguments.indexOf('-o');
+  final output = at >= 0 && at + 1 < arguments.length
+      ? arguments[at + 1]
+      : arguments
+            .where((a) => a.startsWith('-o='))
+            .map((a) => a.substring(3))
+            .lastOrNull;
+  if (!asserts || output == null) {
     stderr.writeln(_usage);
     exit(64);
   }
-  final [source, output] = paths;
-  final libraries = StandardLibraries.read(Directory.current.uri);
-  final program = await Program.load(source, libraries);
-  final plan = ObjectPlan(target: target);
-  final Uint8List file;
-  if (kind == null) {
-    final entry = program.library.entryPoint!;
-    await plan.readCommand(program.units, entry, standard: program.standard);
-    final emit = plan.command(
-      identifier: Uri.file(source).pathSegments.last,
-      namesFunctions: false,
-    );
-    await program.close();
-    file = (await emit()).bytes;
-  } else {
-    final (:entries, header: _) = readCInterface(program, target);
-    await plan.readLibrary(program.units, entries, standard: program.standard);
-    await program.close();
-    file = writeNativeLibrary(
-      await plan.library(),
-      target,
-      kind,
-      name: output,
-      namesFunctions: false,
-    );
+  final code = await runCommand(
+    arguments,
+    StandardLibraries.read(Directory.current.uri),
+    output: stdout,
+    errors: stderr,
+  );
+  if (code != 0) exit(code);
+  // A static library or an object is left to another linker.
+  final linked = lastLinked;
+  if (linked == null) {
+    stderr.writeln(_usage);
+    exit(64);
   }
-  File(output).writeAsBytesSync(file);
-  final (code, addresses) = lastLinked!;
-  final rows = _ByteMap(file, code, addresses, plan.declarations).rows();
+  final declared = {
+    for (final MapEntry(key: id, value: symbol) in lastSymbols!.entries)
+      symbol: (id.library, id.name),
+  };
+  final file = File(output).readAsBytesSync();
+  final rows = _ByteMap(file, linked.$1, linked.$2, declared).rows();
   File('$output.map').writeAsStringSync(_table(rows));
   stdout.write(_totals(rows));
 }

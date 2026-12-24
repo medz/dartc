@@ -74,6 +74,10 @@ part 'src/returns.dart';
 part 'src/codegen.dart';
 part 'src/traces.dart';
 
+/// The symbols of the declarations of the program that was selected last, from
+/// which a tool tells what they are. Only code with assertions keeps them.
+Map<Declaration, String>? lastSymbols;
+
 /// Passes that copy a body into another stop at this size. What the program
 /// itself writes has no limit.
 const _maxInlined = 2048;
@@ -211,6 +215,7 @@ final class ObjectPlan({
     ], scope: _code.simplifies && !collectsAlways);
     final reached = _complete(selected, [root]);
     _code._take(_front);
+    _keepSymbols();
     return _code._command(
       root,
       selected,
@@ -257,11 +262,12 @@ final class ObjectPlan({
   /// The name and the C signature of each function of a library that C enters.
   final _exports = <Declaration, ({String name, ForeignPrototype abi})>{};
 
-  /// The library and name of each symbol that the program declares.
-  Map<String, (String, String)> get declarations => {
-    for (final MapEntry(key: id, value: symbol) in _code.symbols.entries)
-      symbol: (id.library, id.name),
-  };
+  void _keepSymbols() {
+    assert(() {
+      lastSymbols = _code.symbols;
+      return true;
+    }());
+  }
 
   /// Builds a native object from all that the entries of a library reach, or
   /// throws [Refusal] at the first declaration it does not support.
@@ -277,6 +283,7 @@ final class ObjectPlan({
     final (:turns, :threads) = _callbacks(bodies);
     _complete(bodies, roots);
     _code._take(_front);
+    _keepSymbols();
     final layout = _code._bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
