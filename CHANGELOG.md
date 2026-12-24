@@ -2,6 +2,8 @@
 
 ### Compiler
 
+- Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself.
+- A program that finds no memory for its heap says so. On Linux and macOS it then ends with exit code 1, as when its stack is exhausted, where it was aborted before.
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
 - Such tables are one if they have the same members for all classes that both are for. dart_style takes 1.3% fewer bytes and dartc 2.5%.
