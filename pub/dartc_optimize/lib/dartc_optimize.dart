@@ -14,7 +14,6 @@ part 'src/cells.dart';
 part 'src/chosen.dart';
 part 'src/constant_fields.dart';
 part 'src/constructions.dart';
-part 'src/boolean_returns.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/decided.dart';
@@ -56,12 +55,10 @@ extension MirOptimization on MirFunction {
     final units = _compareUnits(numbered);
     final shared = _foldLocalValues(_shareCalls(_shareReads(units)));
     // Where the passes so far changed nothing, numbering again changes nothing.
-    final known = _nonNullPaths(
-      identical(shared, ended) ? shared : _numberValues(shared),
-    );
+    final known = identical(shared, ended) ? shared : _numberValues(shared);
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);
-    final branches = _foldBooleanReturns(_decideRanges(locals));
+    final branches = _decideRanges(locals);
     final loops = _constructInLoops(_accumulateSums(branches));
     final folded = _foldIntegerLoops(loops);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
@@ -75,8 +72,7 @@ extension MirOptimization on MirFunction {
   /// only the last one has to write.
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
-    final led = _joinPaths(this);
-    final turned = _walkTails(_accumulateSums(led, some: true));
+    final turned = _walkTails(_accumulateSums(this, some: true));
     final chosen = _separate(_testAhead(_writeBack(turned)));
     final moved = _shiftAtOnce(_moveOut(chosen));
     return identical(moved, this) ? this : _numberValues(moved);
