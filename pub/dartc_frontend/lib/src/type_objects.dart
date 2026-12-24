@@ -9,9 +9,6 @@ typedef _Shaped = ({
   bool isNullable,
 });
 
-/// The constant for a type, which is an instance of `owner`.
-typedef _KnownObject = ({_Word word, _Class owner, int hash, DartType type});
-
 /// Where a type that the compiler knows has its text, if the program does not
 /// make types. This is behind the fields that the class declares.
 const _textSlot = 6;
@@ -36,9 +33,6 @@ enum _Sort() {
 extension on LibraryMir {
   _Class get _typeClass => _objects.own('_RuntimeType', const []);
 
-  /// The class of the types that keep their text.
-  _Class get _toldType => _objects.own('_ToldType', const []);
-
   _Class get _typeForm => _objects.own('_TypeForm', const []);
 
   _Class get _sortClass =>
@@ -55,27 +49,23 @@ extension on LibraryMir {
   /// The constant for [type]. Types that are subtypes of each other in their
   /// normal form are equal.
   /// [Type objects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21377-L21381)
-  /// The first [function] of a type tells the order of its named parameters.
   _Word _typeObject(
     DartType type,
-    LibraryElement library, {
-    ExecutableElement? function,
-    List<TypeParameterElement> bound = const [],
-  }) => _knownObject(type, library, function, bound).word;
-
-  _KnownObject _knownObject(
-    DartType type,
     LibraryElement library, [
-    ExecutableElement? function,
     List<TypeParameterElement> bound = const [],
-  ]) {
+  ]) => _knownObject(type, library, bound).word;
+
+  ({_Word word, int hash, DartType type}) _knownObject(
+    DartType type,
+    LibraryElement library,
+    List<TypeParameterElement> bound,
+  ) {
     final normal = normalize(type, library.typeSystem);
     final key = _typeKey(normal, bound);
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
     final arguments = [
-      for (final t in shaped.arguments)
-        _knownObject(t, library, null, shaped.bound),
+      for (final t in shaped.arguments) _knownObject(t, library, shaped.bound),
     ];
     var hash = _formHashes[shaped.form.reference]!;
     if (shaped.isNullable) hash = ~hash;
@@ -83,10 +73,7 @@ extension on LibraryMir {
       hash = (hash ^ a.hash) * _hashFactor;
       hash ^= hash >>> 29;
     }
-    final isTold =
-        arguments.any((a) => a.owner == _toldType) ||
-        _namesMore(normal, function, bound);
-    final c = isTold ? _toldType : _typeClass;
+    final c = _typeClass;
     _objects
       ..create(c)
       ..create(_sortClass);
@@ -96,37 +83,18 @@ extension on LibraryMir {
       _bits(shaped.isNullable ? 1 : 0),
       _bits(hash),
       for (final _ in _coverage) _bits(0),
-      if (isTold) _address(_string(typeText(normal, function)).symbol),
     ]);
     return _runtimeTypes[key] = (
       word: _address(symbol),
-      owner: c,
       hash: hash,
       type: normal,
     );
   }
 
-  /// Whether the text of [type] has names, or an order of them, that its form
-  /// does not have. Those among [bound] and its own go by numbers there.
-  bool _namesMore(
-    DartType type,
-    ExecutableElement? function,
-    List<TypeParameterElement> bound,
-  ) {
-    if (type is TypeParameterType) return bound.contains(type.element);
-    if (type is! FunctionType) return false;
-    if (type.typeParameters.isNotEmpty) return true;
-    Iterable<String> named(List<FormalParameterElement> parameters) =>
-        parameters.where((p) => p.isNamed).map((p) => p.name!);
-    return function != null &&
-        named(function.formalParameters).join(',') !=
-            named(type.formalParameters).join(',');
-  }
-
-  /// Gives the types that do not keep their text what `_describedText` reads.
+  /// Gives the types that a program can show what `_describedText` reads.
   void _showTypes() {
-    for (final (:word, :owner, hash: _, :type) in _runtimeTypes.values) {
-      if (owner != _typeClass) continue;
+    for (final (:word, hash: _, :type) in _runtimeTypes.values) {
+      if (_isOpen(type)) continue;
       _constants.data[word.reference]!.fields
         ..length = _textSlot
         ..addAll([if (!_makesTypes) _address(_string(typeText(type)).symbol)]);
@@ -158,7 +126,7 @@ extension on LibraryMir {
         (below[t.element] ??= []).add(value);
       }
     }
-    for (final (:word, owner: _, hash: _, :type) in _runtimeTypes.values) {
+    for (final (:word, hash: _, :type) in _runtimeTypes.values) {
       if (_isOpen(type)) continue;
       final candidates = switch (type) {
         FunctionType() || RecordType() => const <(List<int>, InterfaceType)>[],
@@ -204,8 +172,8 @@ extension on LibraryMir {
       case NeverType():
         return shaped(.bottom, 'Never');
       case TypeParameterType(:final element):
-        final i = bound.indexOf(element);
-        final number = i < 0 ? _numbered.indexOf(element) : ~i;
+        final i = bound.lastIndexOf(element);
+        final number = i < 0 ? _numbered.indexOf(element) : i - bound.length;
         return shaped(.parameter, '$number');
       case RecordType():
         final names = type.namedFields.map((f) => f.name).join(',');

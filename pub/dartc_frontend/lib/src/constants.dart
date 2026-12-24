@@ -140,9 +140,7 @@ extension on LibraryMir {
   _Class _constantClass(DartObject value) {
     final type = _constantType(value);
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
-    if (value.toTypeValue() case final type?) {
-      return _knownObject(type, value.type!.element!.library!).owner;
-    }
+    if (value.toTypeValue() != null) return _typeClass;
     if (value.toSymbolValue() != null) return _symbolClass;
     return value.toListValue() == null
         ? _objects.at(type)

@@ -5,6 +5,7 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 
+import 'patches.dart';
 import 'release.dart' show writeRelease;
 
 const _nativeAssets = 'pub/dartc/native';
@@ -72,6 +73,10 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln(
       'Prepare the checkout with dart pub get and dart run patchwork apply.',
     );
+    exit(64);
+  }
+  if (stalePatches() case final stale?) {
+    stderr.writeln(stale);
     exit(64);
   }
   final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
