@@ -14,10 +14,9 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_runtime/search_path.dart';
 import 'package:dartc_windows/dartc_windows.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
-
-import 'search_path.dart';
 
 /// The code of [function] for programs. Where products are faster on some
 /// processors only, it has two bodies, between which each call chooses.

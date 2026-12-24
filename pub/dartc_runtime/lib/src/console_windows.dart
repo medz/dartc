@@ -1,4 +1,4 @@
-part of 'console.dart';
+part of '../console.dart';
 
 /// Writes a line with a carriage return before every line feed, as [print]
 /// tells for Windows. The text goes out by parts that end with a character, so
