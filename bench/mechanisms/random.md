@@ -12,7 +12,7 @@ and 32 random bits. One more draw replaces those that would favor a number.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [15e37814d](https://github.com/medz/dartc/commit/15e37814d) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -20,8 +20,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `draw 200000000` | 951 M | 1175 M | 0.81 | 265 ms | 269 ms | 0.99 |
-| `create 200000000` | 1181 M | 1175 M | 1.01 | 332 ms | 287 ms | 1.16 |
+| `draw 200000000` | 992 M | 1181 M | 0.84 | 262 ms | 268 ms | 0.98 |
+| `create 200000000` | 1101 M | 1181 M | 0.93 | 315 ms | 284 ms | 1.11 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -29,8 +29,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 17,740 / 652 | 19,088 / 928 | 20,512 / 875 |
-| File | 49,657 / 33,888 | 31,120 / 70,672 | 31,928 / 16,144 |
+| Code | 17,832 / 652 | 19,184 / 928 | 20,960 / 875 |
+| File | 49,657 / 33,888 | 30,608 / 70,672 | 32,120 / 16,144 |
 
 ### Assembly
 

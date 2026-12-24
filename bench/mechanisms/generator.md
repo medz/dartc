@@ -15,7 +15,7 @@ needs no test.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [15e37814d](https://github.com/medz/dartc/commit/15e37814d) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,7 +23,7 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `500000` | 207 M | 205 M | 1.01 | 56.6 ms | 71.6 ms | 0.79 |
+| `500000` | 207 M | 203 M | 1.02 | 56.1 ms | 71.4 ms | 0.79 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -31,8 +31,8 @@ useful times, so none are here. The peak of memory on macOS is 1.5 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 17,656 / 272 | 19,008 / 536 | 20,240 / 455 |
-| File | 49,641 / 33,616 | 31,120 / 70,520 | 31,720 / 16,016 |
+| Code | 17,772 / 272 | 19,120 / 536 | 20,752 / 455 |
+| File | 49,641 / 33,616 | 30,608 / 70,520 | 31,976 / 16,016 |
 
 The generator becomes part of the loop, so nothing of its state is left to test.
 

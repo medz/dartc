@@ -15,7 +15,7 @@ It writes the digits of a number from the end into a buffer on the stack.
 
 ## Native measurements
 
-At [68fde7942](https://github.com/medz/dartc/commit/68fde7942) on an Apple M3 Max,
+At [15e37814d](https://github.com/medz/dartc/commit/15e37814d) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,8 +23,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `numbers 20480000` | 1090 M | 1846 M | 0.59 | 306 ms | 291 ms | 1.05 |
-| `objects 10240000` | 866 M | 2456 M | 0.35 | 257 ms | 410 ms | 0.63 |
+| `numbers 20480000` | 1086 M | 1811 M | 0.60 | 299 ms | 269 ms | 1.11 |
+| `objects 10240000` | 863 M | 2439 M | 0.35 | 233 ms | 357 ms | 0.65 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -32,8 +32,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 17,872 / 1,568 | 19,216 / 1,836 | 21,056 / 2,081 |
-| File | 49,647 / 34,288 | 31,120 / 71,224 | 32,600 / 16,560 |
+| Code | 17,824 / 1,568 | 19,168 / 1,836 | 20,832 / 2,081 |
+| File | 49,641 / 34,288 | 30,864 / 71,224 | 32,056 / 16,560 |
 
 The hot loop of the C makes the digits by a multiplication, a shift, a
 subtraction and a store each, and dartc divides instead. It copies the parts
