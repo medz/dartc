@@ -17,6 +17,7 @@ abstract class Watcher(final int file) {
   var _writes = false;
   var _heldReads = false;
   var _heldWrites = false;
+  bool get _isHeld => _heldReads || _heldWrites;
 
   /// Whether the system cannot wait for that. Such a descriptor, as that of
   /// /dev/null, is always ready.
@@ -50,6 +51,11 @@ abstract class Watcher(final int file) {
     _Poller.instance._leave(this, closes: true);
     closeFile(file);
   }
+
+  /// Handles what is there already, before the queue hears of this at all: to
+  /// look costs one call, and to have a place there three. False if there is
+  /// nothing, so that it has to wait.
+  bool look() => false;
 
   /// There is something to read, or the other side is gone.
   void onReadable();
@@ -109,7 +115,13 @@ final class _Poller._() extends EventSource {
 
   /// Those that changed since the last wait. Much of that changes again before
   /// the next, of which the system hears nothing.
-  final _changed = <Watcher>[];
+  var _changed = <Watcher>[];
+
+  /// The empty list that takes its place while its watchers have their turn.
+  var _nextChanged = <Watcher>[];
+
+  /// How many the queue knows.
+  var _held = 0;
 
   void _change(Watcher watcher, bool reads, bool writes) {
     if (reads == watcher._reads && writes == watcher._writes) return;
@@ -145,11 +157,18 @@ final class _Poller._() extends EventSource {
     _change(watcher, false, false);
     if (isDarwin) {
       if (!closes) return;
-      watcher
-        .._heldReads = false
-        .._heldWrites = false;
+      _hold(watcher, false, false);
     }
     _settle(watcher);
+  }
+
+  /// Notes what the queue knows of [watcher] from now on.
+  void _hold(Watcher watcher, bool reads, bool writes) {
+    if (watcher._isHeld) _held--;
+    watcher
+      .._heldReads = reads
+      .._heldWrites = writes;
+    if (watcher._isHeld) _held++;
   }
 
   /// Tells the queue what changed.
@@ -166,9 +185,7 @@ final class _Poller._() extends EventSource {
         forReading: reads,
         forWriting: writes,
       );
-      watcher
-        .._heldReads = reads
-        .._heldWrites = writes;
+      _hold(watcher, reads, writes);
       if (!isWatched) _refuse(watcher);
     }
     if (reads || writes) return;
@@ -194,17 +211,33 @@ final class _Poller._() extends EventSource {
 
   /// Handles the events that come within [nanoseconds]. False if there is none.
   bool _handle(int nanoseconds) {
-    for (final watcher in _changed) {
+    _free.addAll(_released);
+    _released.clear();
+    var isReady = false, isHandled = false;
+    // Whatever a look changes has its turn after the events of the others.
+    final changed = _changed;
+    _changed = _nextChanged;
+    for (final watcher in changed) {
       watcher._isChanged = false;
-      _settle(watcher);
+      if (!watcher._isHeld &&
+          (watcher._reads || watcher._writes) &&
+          watcher.look()) {
+        isHandled = true;
+        runTasks();
+      }
+      if (!watcher._isChanged) _settle(watcher);
+      isReady = isReady || watcher._ready.isSet;
     }
-    final isReady = _changed.any((watcher) => watcher._ready.isSet);
-    _changed.clear();
+    _nextChanged = changed..clear();
     final again = _again;
     _again = null;
+    // Nobody else can have an event.
+    if (isHandled && again == null && _held == 0 && !_events.hasChanges) {
+      return true;
+    }
     final count = _events.wait(
       _queue,
-      isReady || again != null ? 0 : nanoseconds,
+      isReady || isHandled || again != null ? 0 : nanoseconds,
     );
     for (var i = 0; i < count; i++) {
       final (slot, isReadable, isWritable, isOver) = _events.at(i);
@@ -231,9 +264,7 @@ final class _Poller._() extends EventSource {
       again.onReadable();
       runTasks();
     }
-    _free.addAll(_released);
-    _released.clear();
-    return count > 0 || again != null;
+    return count > 0 || isHandled || again != null;
   }
 
   void _refuse(Watcher watcher) {

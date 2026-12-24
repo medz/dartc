@@ -145,6 +145,14 @@ final class _Attempt(
   final InternetAddress _address,
   final _Connecting _connecting,
 ) extends Watcher {
+  /// A connection within the machine is often there at once.
+  @override
+  bool look() {
+    if (remoteAddress(file) == null) return false;
+    _connecting._end(this);
+    return true;
+  }
+
   @override
   void onReadable() {}
 

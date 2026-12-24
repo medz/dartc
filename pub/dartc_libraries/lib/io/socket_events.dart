@@ -124,6 +124,9 @@ abstract base class _EventSocket(int file) extends _SocketEvents {
   @override
   void _release() => _watcher.close();
 
+  /// Tells the listener what there is to read already. False if nothing is.
+  bool _look() => false;
+
   SocketException _socketFailure(int code, String message) => SocketException(
     message,
     osError: _osError(code),
@@ -166,6 +169,9 @@ abstract base class _EventSocket(int file) extends _SocketEvents {
 final class _SocketWatcher(super.file, final _EventSocket _socket)
     extends Watcher {
   @override
+  bool look() => _socket._look();
+
+  @override
   void onReadable() => _socket._onReadable();
 
   @override
@@ -181,10 +187,22 @@ final class _RawSocket(
   @override
   void _onReadable() {
     // To ask takes a call of the system, which most messages do without.
-    final end = _watcher.isMaybeOver ? isAtEnd(_file) : 0;
-    if (end == 0) return super._onReadable();
-    if (end < 0) return _end(_socketFailure(-end, 'Cannot read socket'));
-    _endReads();
+    _watcher.isMaybeOver ? _look() : super._onReadable();
+  }
+
+  @override
+  bool _look() {
+    if (!_awaitsRead) return false;
+    final found = peekSocket(_file);
+    if (found == -ErrorCode.again) return false;
+    if (found > 0) {
+      super._onReadable();
+    } else if (found == 0) {
+      _endReads();
+    } else {
+      _end(_socketFailure(-found, 'Cannot read socket'));
+    }
+    return true;
   }
 
   @override

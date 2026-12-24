@@ -66,6 +66,9 @@ final class PollerEvents(final int _most) {
   late var _changes = Bytes(_most * _filterSize);
   var _changesEnd = 0;
 
+  /// Whether the system hears of a change only with the next wait.
+  bool get hasChanges => _changesEnd > 0;
+
   /// Changes what [queue] waits for at [file] before the next wait. Its events
   /// carry [token]. False if the system cannot wait for such a file, which
   /// macOS tells later.

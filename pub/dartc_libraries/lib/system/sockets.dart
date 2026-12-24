@@ -326,11 +326,11 @@ const _peek = 2;
 /// No signal if the other side is gone, which macOS has as an option.
 const _noSignal = 0x4000;
 
-/// Whether the other side ended its direction and nothing is left: 1 if so, 0
-/// if not, or an error.
-int isAtEnd(int socket) {
+/// Looks for a byte to read without taking it: 1 if there is one, 0 at the end,
+/// or an error.
+int peekSocket(int socket) {
   final byte = Bytes(1);
-  final result = _retried(
+  return _retried(
     () => isDarwin
         ? _checked(_recvfrom(socket, addressOf(byte), 1, _peek, 0, 0))
         : isWindows
@@ -345,11 +345,6 @@ int isAtEnd(int socket) {
             0,
           ),
   );
-  return result > 0 || result == -ErrorCode.again
-      ? 0
-      : result == 0
-      ? 1
-      : result;
 }
 
 /// Writes up to [count] bytes from [at] in [bytes].

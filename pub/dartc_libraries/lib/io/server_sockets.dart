@@ -160,16 +160,21 @@ final class _Acceptor<T>(
   );
 
   @override
-  void onReadable() {
+  void onReadable() => look();
+
+  @override
+  bool look() {
+    var isHandled = false;
     // The others get their turn between the connections.
     for (var left = _isShared ? 1 : 16; left > 0; left--) {
-      if (_isClosed || _controller.isPaused) return;
+      if (_isClosed || _controller.isPaused) break;
       final accepted = acceptSocket(file);
+      if (accepted == -ErrorCode.again) break;
+      isHandled = true;
       if (accepted >= 0) {
         _controller.add(_open(accepted));
         continue;
       }
-      if (accepted == -ErrorCode.again) return;
       // Whoever wanted to connect gave up.
       if (accepted == -ErrorCode.aborted) continue;
       _controller.addError(
@@ -183,8 +188,9 @@ final class _Acceptor<T>(
       // Most likely no more files can be open, so it takes others to go on.
       watch(forReading: false, forWriting: false);
       Timer(const Duration(milliseconds: 100), _update);
-      return;
+      break;
     }
+    return isHandled;
   }
 
   @override
