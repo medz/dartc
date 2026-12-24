@@ -1,9 +1,9 @@
 # JSON values
 
 A document has 100 records with a number, a name, two tags, a price and a truth
-value. The programs [decode](../../std/lib/convert/json.dart#L120-L157) it
+value. The programs [decode](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/convert/json.dart#L120-L157) it
 (`decode`), decode it with [a function that sees each
-value](../../std/lib/convert/json.dart#L120-L157) and counts it
+value](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/convert/json.dart#L120-L157) and counts it
 (`reviver`), and encode the values again (`encode`). UTF-8 is [measured
 alone](utf8.md).
 
@@ -53,6 +53,39 @@ width of the text at each unit outside of texts. When encoding, a call reads
 each entry of a map from its table, each list and map is compared with those
 around it, and the class of a value is compared with those of texts, numbers,
 lists and maps in turn. The C jumps by the tag of a value.
+
+### Linux x64
+
+At [cef474d](https://github.com/medz/dartc/commit/cef474d) on a native Linux
+x64 host that others share, so its times spread by a tenth and more and none are
+here. The instructions that run are the same each time. Valgrind counted them
+for 300 rounds, and the C is that of clang 18 with `-O2`.
+
+| Input | dartc | C | dartc / C |
+| --- | ---: | ---: | ---: |
+| `decode 300` | 90.2 M | 63.4 M | 1.42 |
+| `encode 300` | 63.2 M | 47.5 M | 1.33 |
+
+A round of `decode` takes 300,000 instructions and that of the C 211,000.
+Reading the texts takes 80,000 in both. Of the others, the 2,803 calls that
+find the next unit that is no space take 11 percent, allocating and clearing
+through calls 14 percent, and what the parser keeps on the stack 5 percent. An
+array of references takes 62 instructions where the C takes 5, since its
+storage is cleared before the elements are copied into it.
+
+Each of these was tried or counted, and none makes the program faster without
+making it larger:
+
+| Change | Instructions | Bytes of code |
+| --- | ---: | ---: |
+| The loop over spaces in a function of its own | -1.9 % | +16 |
+| The first unit read where the call was | about -5 % | about +20 for each call |
+| An array that is filled at once is not cleared | about -2.3 % | about +50 |
+| A value kept in a register is not read again from the stack | -0.3 % | fewer |
+| The map before a list is not looked for | -0.5 % | none |
+
+The first was built and measured. The others are counted from the instructions
+of the program as it is. None of them alone is faster without more bytes.
 
 ### Assembly
 

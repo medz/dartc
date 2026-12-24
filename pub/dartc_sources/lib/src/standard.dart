@@ -9,7 +9,7 @@ final class StandardLibraries(
   static StandardLibraries read(Uri checkout) {
     final lib = Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'));
     return StandardLibraries({
-      _version: File.fromUri(checkout.resolve('std/$_version'))
+      _version: File.fromUri(checkout.resolve('pub/dartc_libraries/$_version'))
           .readAsStringSync(),
       for (final path in [
         for (final file in lib.listSync(recursive: true))

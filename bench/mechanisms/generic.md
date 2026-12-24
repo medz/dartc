@@ -9,7 +9,7 @@ answer is r(n - 1)n(2n - 1)/6 + (n(n - 1)/2)(r(r - 1)/2).
 
 Both stacks share one element type of eight bytes. An addition checks the
 capacity and doubles it when the stack is full. [Removing needs a stack that
-is not empty](../../std/lib/core/list.dart#L702-L710). Each object checks the memory
+is not empty](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/list.dart#L702-L710). Each object checks the memory
 limit. Clang proves the first removal safe from the loop condition and tests
 the other stack once a round. The assembly tests it for each element.
 

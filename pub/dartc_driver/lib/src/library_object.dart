@@ -100,11 +100,9 @@ final class _ExportPlan(
   );
 
   /// The lock of [service] before its first use.
-  Uint8List lock(Target target) => host.hasOwnServices
+  Uint8List lock() => host.hasOwnServices
       ? Uint8List(reentrant ? systemRecursiveBytes : _lockBytes)
-      : reentrant
-      ? recursiveMutexFor(target)
-      : mutexFor(target);
+      : darwinMutex(recursive: reentrant);
 
   LirFunction order(LirFunction f, {Declaration? adapter}) {
     final id = adapter ?? f.declaration;
@@ -293,7 +291,7 @@ extension on _Codegen {
         ...pointers,
         if (entries.plan.serialized)
           _exportMutex: DataFragment(
-            entries.plan.lock(target),
+            entries.plan.lock(),
             const {},
             alignment: 8,
             writable: true,

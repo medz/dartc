@@ -19,6 +19,36 @@ work of a hook and a build with hooks, with their controls.
 [Split builds](split.md) compares a program that loads its features from files
 with one that is a single file.
 
+## The gate
+
+On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
+changes: the bytes of the compiler, of [hello](gate/hello.dart), of a [medium
+program](gate/medium.dart), of every program here and of `dart_style`, and the
+instructions that callgrind counts while each small program runs and while the
+first two are built. It needs valgrind and GNU `time`. How long the compiler
+and `dart_style` take to build, and their peak memory, are shown and never
+fail.
+
+CI measures a pull request and the commit it joins. It fails if any file is
+larger, or if a count is more than 0.5% above that commit's. The counts of a
+build are rounded to ten million, because the analyzer does a little more or
+less work as its timers fire.
+
+[recorded.json](gate/recorded.json) holds the accepted counts, so that small
+rises cannot add up: a commit that raises a count may not take it more than
+0.5% above the recorded one, and a commit that lowers it more than 0.5% below
+records the gain. To accept a rise in bytes or instructions, put the value
+that the failed job prints into that file and say why in the pull request. A
+value accepts only in the commit that changes it.
+
+To compare two commits yourself, measure the earlier one from a second
+checkout prepared like this one:
+
+```sh
+dart tool/gate.dart --compiler=../before --out=before.json
+dart tool/gate.dart --base=before.json
+```
+
 ## Native references
 
 [Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
