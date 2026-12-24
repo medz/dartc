@@ -25,13 +25,15 @@ holds it. Prints what each package has of the file.''';
 Future<void> main(List<String> arguments) async {
   var asserts = false;
   assert(asserts = true);
-  final at = arguments.indexOf('-o');
-  final output = at >= 0 && at + 1 < arguments.length
-      ? arguments[at + 1]
-      : arguments
-            .where((a) => a.startsWith('-o='))
-            .map((a) => a.substring(3))
-            .lastOrNull;
+  // As for dartc, the last one counts.
+  String? output;
+  for (final (i, argument) in arguments.indexed) {
+    if (argument == '-o' && i + 1 < arguments.length) {
+      output = arguments[i + 1];
+    } else if (argument.startsWith('-o=')) {
+      output = argument.substring(3);
+    }
+  }
   if (!asserts || output == null) {
     stderr.writeln(_usage);
     exit(64);
