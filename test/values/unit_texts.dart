@@ -15,8 +15,19 @@ void main() async {
     }
   }
   check('$text'.split('').join() == text);
+  compare('a\x00\x7f\u00ff\u0100\ud834a', first);
   print(await Isolate.run(() => [for (var i = 0; i < 3; i++) 'abc'[i]].join()));
   print(first.map((unit) => unit.codeUnitAt(0)).join(','));
+}
+
+/// Comparisons of single units, which may read no more than the units.
+void compare(String text, List<String> units) {
+  check(text[0] == 'a' && 'a' == text[0] && text[0] != 'b');
+  check(text[3] == '\u00ff' && text[4] == '\u0100' && text[4] != '\x00');
+  check(text[5] != '\u0100' && text[0] != '' && text[0] != 'aa');
+  check(text[0] == text[6] && text[0] != text[1] && text[3] != text[4]);
+  final kept = text[4];
+  check(kept == '\u0100' && kept == units[5]);
 }
 
 void check(bool holds) {
