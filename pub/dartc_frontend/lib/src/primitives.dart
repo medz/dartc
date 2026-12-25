@@ -149,6 +149,13 @@ extension on _Builder {
       );
     }
     switch (name) {
+      case 'from':
+        final [address, length, owner] = self.lanes;
+        return _Typed(kind, [
+          _define(IntAdd(address, word(0))),
+          _define(IntSubtract(length, word(0))),
+          owner,
+        ]);
       case 'copy':
         _move(span, word(0), _spanOf(args[1]), word(2), word(3));
       case 'copyText':

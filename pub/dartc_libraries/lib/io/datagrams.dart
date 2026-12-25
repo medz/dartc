@@ -168,11 +168,11 @@ final class _RawDatagramSocket(super.file)
   int send(List<int> buffer, InternetAddress address, int port) {
     _checkPort(port);
     if (_isClosed) return 0;
-    final (bytes, start) = _memoryOf(_bytesFrom(buffer, 0, buffer.length));
+    final bytes = bytesOf(_bytesFrom(buffer, 0, buffer.length));
     final result = sendDatagram(
       _file,
       bytes,
-      start,
+      0,
       buffer.length,
       (address as _Address)._at(port),
     );

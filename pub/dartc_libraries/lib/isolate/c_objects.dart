@@ -147,12 +147,7 @@ final class _CWriter() {
       case final TypedData value:
         final kind = _NumberKind.of(value);
         final bytes = _allocate(value.lengthInBytes)
-          ..copy(
-            0,
-            bytesOf(value.buffer),
-            value.offsetInBytes,
-            value.lengthInBytes,
-          );
+          ..copy(0, bytesOf(value), 0, value.lengthInBytes);
         object
           ..set64(8, kind.index)
           ..set64(16, value.lengthInBytes ~/ kind.bytes)

@@ -235,10 +235,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     if (_framer == 0) return _early.add((data, isEnd));
     final length = data.length;
     final address = allocateMemory(length + 1);
-    Bytes.at(
-      address,
-      length,
-    ).copy(0, bytesOf(data), data.offsetInBytes, length);
+    Bytes.at(address, length).copy(0, bytesOf(data), 0, length);
     _pass(
       _block(_inputCode, [
         _framer,

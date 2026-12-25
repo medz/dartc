@@ -247,8 +247,8 @@ final class _DirectOutput(final int _file)
 
     source = stream.listen(
       (data) {
-        final (bytes, at) = _memoryOf(_bytesFrom(data, 0, data.length));
-        final result = writeWholeFile(_file, bytes, at, data.length);
+        final bytes = bytesOf(_bytesFrom(data, 0, data.length));
+        final result = writeWholeFile(_file, bytes, 0, data.length);
         if (result < 0) {
           fail(_failure(-result, 'writeFrom failed', ''), StackTrace.current);
         }

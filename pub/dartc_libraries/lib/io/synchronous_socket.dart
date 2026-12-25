@@ -128,9 +128,9 @@ final class _RawSynchronousSocket(final int _file)
     final stop = RangeError.checkValidRange(start, end, buffer.length);
     final file = _open;
     if (_isWriteOver) throw const SocketException.closed();
-    final (bytes, at) = _memoryOf(_bytesFrom(buffer, start, stop));
+    final bytes = bytesOf(_bytesFrom(buffer, start, stop));
     for (var done = 0; done < stop - start;) {
-      final result = writeSocket(file, bytes, at + done, stop - start - done);
+      final result = writeSocket(file, bytes, done, stop - start - done);
       if (result == -ErrorCode.again) {
         waitForFile(file, forWriting: true);
       } else {
