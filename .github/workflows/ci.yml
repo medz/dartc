@@ -100,9 +100,17 @@ jobs:
               --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
           }
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$FULL_LABEL" != true ] &&
+            ! { [[ "$HEAD_REF" == ci/batch-* ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
+            full=false
+          fi
           if [[ "$GITHUB_REF_NAME" == release/* ]]; then
             BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+          # A full run stands for main, so it takes in what main has not passed
+          # yet, or a push that finds its tree would skip that for good.
+          elif [ "$GITHUB_EVENT_NAME" = push ] ||
+            { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" = true ]; }; then
             BASE="$(passed push)"
           elif [ "$GITHUB_EVENT_NAME" = schedule ] &&
             [ "$(passed schedule)" = "$GITHUB_SHA" ]; then
@@ -147,8 +155,7 @@ jobs:
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && tested; then
             tested=true code=false native=false tls=false macos='[]' windows='[]'
-          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$FULL_LABEL" != true ] &&
-            ! { [[ "$HEAD_REF" == ci/batch-* ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
+          elif [ "$full" = false ]; then
             native=false gate=false macos='[]' windows='[]'
           fi
           {
