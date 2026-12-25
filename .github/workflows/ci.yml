@@ -79,7 +79,10 @@ jobs:
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
             # main always has its Linux suites and the gate, whose measure its
             # pull requests start from.
-            test -n "$changed" || test "$GITHUB_EVENT_NAME" = push || code=false
+            # This file says what runs, so a change to it runs the Linux suites.
+            test -n "$changed" || test "$GITHUB_EVENT_NAME" = push ||
+              ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ||
+              code=false
             grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
@@ -107,6 +110,11 @@ jobs:
   # package, which builds nothing that runs here or says so with `native`.
   portable:
     needs: scope
+    # The two packages that take the longest go with the rules of the code.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -118,7 +126,8 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - run: dart test --exclude-tags native test
+      - if: matrix.part == 0
+        run: dart test --exclude-tags native test
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -132,11 +141,17 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         env:
           TLS: ${{ needs.scope.outputs.tls }}
+          PART: ${{ matrix.part }}
         run: |
           failed=0
           for package in pub/*/ fuzz/; do
             test -d "$package/test" || continue
             test "$package" != pub/tls/ || test "$TLS" = true || continue
+            case "$package" in
+              pub/dartc_libraries/ | pub/dartc_hooks/) part=0 ;;
+              *) part=1 ;;
+            esac
+            test "$part" = "$PART" || continue
             echo "::group::$package"
             (cd "$package" && dart test --exclude-tags native) || failed=1
             echo '::endgroup::'
@@ -274,7 +289,7 @@ jobs:
           path: build/outputs
           retention-days: 1
 
-  # Linux runners are many, so they compile what they run.
+  # Linux runners are many, so they compile what they run, each a third.
   native:
     needs: scope
     if: needs.scope.outputs.code == 'true'
@@ -282,6 +297,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
+        shard: [0, 1, 2]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -301,8 +317,12 @@ jobs:
           key: *vectors
           restore-keys: wycheproof-
       # How fast a runner is says nothing about the compiler.
-      - run: dart test --tags native --timeout 4x test pub/dartc_command
-      - run: cd fuzz && dart test --tags native
+      - run: >-
+          dart test --tags native --timeout 4x
+          --total-shards=3 --shard-index=${{ matrix.shard }}
+          test pub/dartc_command
+      - if: matrix.shard == 0
+        run: cd fuzz && dart test --tags native
 
   macos:
     needs: [scope, prepare]
