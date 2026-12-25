@@ -16,6 +16,7 @@ void main() {
   _trees();
   _ofUsers();
   _sets();
+  _newest();
 }
 
 /// Does the same operations on [map] and on two plain lists.
@@ -396,4 +397,35 @@ bool _throws<T extends Object>(void Function() action) {
     return true;
   }
   return false;
+}
+
+/// Removes the newest of keys that collide, again and again, and all of them.
+void _newest() {
+  final set = LinkedHashSet<int>(
+    equals: (a, b) => a == b,
+    hashCode: (key) => key % 3,
+  );
+  final map = <int, int>{}, keys = <int>[];
+  final random = Random(5);
+  for (var step = 0; step < 4000; step++) {
+    final key = random.nextInt(9);
+    if (random.nextInt(40) == 0) {
+      set.clear();
+      map.clear();
+      keys.clear();
+    } else if (random.nextInt(3) > 0) {
+      assert(set.add(key) == !keys.contains(key));
+      map[key] = key;
+      if (!keys.contains(key)) keys.add(key);
+    } else if (keys.isNotEmpty) {
+      final last = random.nextBool() ? keys.last : keys.first;
+      assert(set.remove(last) && map.remove(last) == last);
+      keys.remove(last);
+    }
+    assert(_isList(set, keys) && _isList(map.values, keys));
+    for (var key = 0; key < 9; key++) {
+      assert(set.contains(key) == keys.contains(key));
+      assert(map[key] == (keys.contains(key) ? key : null));
+    }
+  }
 }

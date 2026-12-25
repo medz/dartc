@@ -103,6 +103,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Tells an iterator that the keys changed.
   int _changes = 0;
 
+  /// The least room for keys.
+  static const _few = 4;
+
   int get count => _used - _gone;
 
   /// The number of indices in use, some of which may be of removed keys.
@@ -218,7 +221,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// The keys without gaps and with room for [least] or more.
   Storage<K> _packKeys(int least) =>
-      pack(_keys, least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63));
+      pack(_keys, least <= _few ? _few : 1 << ((least - 1).bitLength & 63));
 
   /// Replaces the keys by the first [used] of [keys], which are those of this
   /// table and may be a new one behind them.
@@ -282,9 +285,20 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       enterAgain();
       return removeKey(key);
     }
-    // No entry has the number zero, and the cell is not free.
-    _cells?.set32(cell << 2, -_mask - 1);
-    _mark(index);
+    final cells = _cells!;
+    _keys.clear(index, index + 1);
+    _changes++;
+    if (index == _used - 1 &&
+        _removed == null &&
+        cells.getUint32((cell + 1 & _mask) << 2) == 0) {
+      // The table becomes as it was before it had this key.
+      cells.set32(cell << 2, 0);
+      _used = index;
+    } else {
+      // No entry has the number zero, and the cell is not free.
+      cells.set32(cell << 2, -_mask - 1);
+      _mark(index);
+    }
     return index;
   }
 
@@ -292,9 +306,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final removed = _removed ??= Bytes((_keys.length >> 3) + 1);
     final at = index >> 3;
     removed.set8(at, removed.getUint8(at) | 1 << (index & 7));
-    _keys.clear(index, index + 1);
     _gone++;
-    _changes++;
   }
 
   /// Removes the keys whose index satisfies [test].
@@ -315,16 +327,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     if (_gone > before) _rebuild(_packKeys(count), count);
   }
 
-  void clear() {
-    if (_used == 0) return;
-    packEntries(0);
-    _cells = null;
-    _keys = Storage<K>.empty();
-    _removed = null;
-    _isShared = false;
-    _used = 0;
-    _gone = 0;
-    _changes++;
+  /// Removes all keys and gives back their memory, unless it is so little that
+  /// the next keys can have it.
+  void removeAllKeys() {
+    if (count == 0 && capacity <= _few) return;
+    _used = _gone = 0;
+    enterAgain();
   }
 
   int get changes => _changes;
