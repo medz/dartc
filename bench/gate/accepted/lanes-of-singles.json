@@ -1,0 +1,7 @@
+{
+  "why": "Loops over typed data that shift, multiply or compute with elements of a Float32List take several elements at once, which makes them 2 to 50 times as fast. The compiler holds the code that does so. Programs without such a loop stay as they are, apart from how one function is aligned.",
+  "bytes": {
+    "dartc": 10240,
+    "dart_style": 256
+  }
+}
