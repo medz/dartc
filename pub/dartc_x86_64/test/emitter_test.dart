@@ -25,6 +25,42 @@ void _floatingTests() {
     expect(code, [0xf2, 0xf, 0x59, 0xc1, 0xf2, 0xf, 0x58, 0xc2, 0xc3]);
   });
 
+  test('a conversion in a loop does not wait for the trip before', () {
+    // XORPS of a register with itself, then CVTSI2SD to it.
+    bool isFresh(List<int> code) {
+      final at = [
+        for (var i = 0; i + 4 < code.length; i++)
+          if (code[i] == 0xf2 && code[i + 2] == 0xf && code[i + 3] == 0x2a) i,
+      ].single;
+      final result = code[at + 4] >> 3 & 7;
+      return at >= 3 &&
+          code[at - 3] == 0xf &&
+          code[at - 2] == 0x57 &&
+          code[at - 1] == 0xc0 | result << 3 | result;
+    }
+
+    const id = Declaration(library: 'test', name: 'sum');
+    const signature = CallSignature(returnsDouble: true);
+    final f = WordBuilder(id);
+    final start = f.block(1), trip = f.block(2), done = f.block(1);
+    start.end = Jump(trip.edge([start.parameters.single, start.number(0)]));
+    final [left, sum] = trip.parameters;
+    final next = trip.add(BinaryF64(.add, sum, trip.add(SignedI64ToF64(left))));
+    final rest = trip.add(SubI64(left, trip.number(1)));
+    trip.end = Branch(rest, trip.edge([rest, next]), done.edge([next]));
+    done.end = Return(done.parameters.single);
+    final loop = f.finish(signature: signature);
+    expect(isFresh(compileFunction(loop, id.name, (d) => d.name).code), isTrue);
+
+    final once = WordBuilder(id), b = once.block(1);
+    b.end = Return(b.add(SignedI64ToF64(b.parameters.single)));
+    final body = once.finish(signature: signature);
+    expect(
+      isFresh(compileFunction(body, id.name, (d) => d.name).code),
+      isFalse,
+    );
+  });
+
   test('a double goes to memory and back in its own registers', () {
     const fn = Declaration(library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);
