@@ -30,7 +30,9 @@ first two are built, once with an empty [cache](../README.md#the-cache) and
 once `again` with what the first build left there. It needs gdb, gcc, curl, GNU
 `time`, `nm`, `objdump` and `taskset`, and fetches DynamoRIO once. A program that
 is counted may use one processor only. On several its threads would also count
-how long they wait for each other, which moves with what else runs. How long the
+how long they wait for each other, which moves with what else runs. So the gate
+does not see when work on several threads gets slower: measure the time of a
+change to it on several processors. How long the
 compiler and `dart_style` take to build, and their peak memory, are shown and
 never fail.
 
