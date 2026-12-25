@@ -44,4 +44,34 @@ void main() {
       [isA<MulI64>(), isA<UnsignedDivideI64>()],
     );
   });
+
+  test('a comparison of words with both signs turned has none', () {
+    MirFunction less(MirOp left, MirOp right) =>
+        MirFunction(Declaration(library: 'test', name: 'below'), [
+          BasicBlock(
+            BlockId(0),
+            [v(0), v(1)],
+            [
+              (v(2), IntLiteral(-0x8000000000000000)),
+              (v(3), left),
+              (v(4), right),
+              (v(5), IntLess(v(3), v(4))),
+            ],
+            Return(v(5)),
+          ),
+        ]);
+    WordOp test(MirOp left, MirOp right) =>
+        less(left, right).lower().blocks.single.definitions.last.$2;
+    final turned = IntXor(v(0), v(2)), other = IntXor(v(2), v(1));
+    expect(
+      test(turned, other),
+      isA<UnsignedLessI64>()
+          .having((o) => o.left, 'left', v(0))
+          .having((o) => o.right, 'right', v(1)),
+    );
+    // A number is turned when the code is made.
+    expect(test(turned, IntLiteral(5)), isA<UnsignedLessI64>());
+    expect(test(IntLiteral(4), IntLiteral(5)), isA<SignedLessI64>());
+    expect(test(turned, IntAdd(v(1), v(1))), isA<SignedLessI64>());
+  });
 }

@@ -1,8 +1,10 @@
 part of 'core.dart';
 
-/// Storage for digits in base 2^32.
+/// Storage for digits in base 2^32. Two of them are a word, in which the
+/// products take them, so there is room for a whole number of words, and the
+/// digits above those of a magnitude are zero.
 extension type _Digits._(Bytes _bytes) {
-  _Digits(int length) : _bytes = Bytes(4 * length);
+  _Digits(int length) : _bytes = Bytes(4 * _wordsOf(length) * 2);
 
   int get length => _bytes.length >> 2;
   int operator [](int index) => _bytes.getUint32(4 * index);
@@ -11,8 +13,14 @@ extension type _Digits._(Bytes _bytes) {
   void copy(int at, _Digits source, int start, int count) =>
       _bytes.copy(4 * at, source._bytes, 4 * start, 4 * count);
 
+  int word(int index) => _bytes.getInt64(8 * index);
+  void setWord(int index, int word) => _bytes.set64(8 * index, word);
+
   void clear() => _bytes.fill(0, _bytes.length, 0);
 }
+
+/// The words that hold [length] digits.
+int _wordsOf(int length) => length + 1 >> 1;
 
 /// Little-endian magnitudes in base 2^32. A magnitude is its storage and the
 /// number of digits in use, so a kernel never allocates and an operand never
@@ -68,15 +76,21 @@ void _subtractDigits(_Digits out, _Digits a, int m, _Digits b, int n) {
   }
 }
 
-/// Adds `a * factor` to [out] from [at], and returns the digit carried out.
+/// Adds the [m] words of [a] times the word [factor] to [out] from word [at],
+/// and returns the word carried out.
 ///
-/// The largest sum is (2^32 - 1)^2 + 2 * (2^32 - 1) = 2^64 - 1.
+/// The largest sum is (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1.
 int _multiplyAdd(_Digits out, int at, _Digits a, int m, int factor) {
   var carry = 0;
   for (var i = 0; i < m; i++) {
-    carry += a[i] * factor + out[at + i];
-    out[at + i] = carry;
-    carry >>>= 32;
+    final word = a.word(i);
+    var low = word * factor + carry;
+    var high = multiplyHigh(word, factor) + _carried(low, carry);
+    final own = out.word(at + i);
+    low += own;
+    high += _carried(low, own);
+    out.setWord(at + i, low);
+    carry = high;
   }
   return carry;
 }
@@ -92,37 +106,51 @@ int _scaleDigits(_Digits a, int m, int factor, int addend) {
   return carry;
 }
 
-/// Writes `a * b` to the zeroed `m + n` digits of [out].
+/// Writes `a * b` to [out], which is zero and has room for the words of both.
 void _multiplyDigits(_Digits out, _Digits a, int m, _Digits b, int n) {
-  for (var j = 0; j < n; j++) {
-    out[j + m] = _multiplyAdd(out, j, a, m, b[j]);
+  final long = _wordsOf(m), short = _wordsOf(n);
+  for (var j = 0; j < short; j++) {
+    out.setWord(j + long, _multiplyAdd(out, j, a, long, b.word(j)));
   }
 }
 
-/// Writes the square of [a] to the zeroed `2 * m` digits of [out]: each
-/// product of two different digits once, all doubled, then the squares.
+/// Writes the square of [a] to [out], which is zero and has room for twice its
+/// words: each product of two different words once, all doubled, then the
+/// squares.
 void _squareDigits(_Digits out, _Digits a, int m) {
-  for (var j = 0; j < m; j++) {
-    final factor = a[j];
+  final words = _wordsOf(m);
+  for (var j = 0; j < words; j++) {
+    final factor = a.word(j);
     var carry = 0;
-    for (var i = j + 1; i < m; i++) {
-      carry += a[i] * factor + out[j + i];
-      out[j + i] = carry;
-      carry >>>= 32;
+    for (var i = j + 1; i < words; i++) {
+      final word = a.word(i);
+      var low = word * factor + carry;
+      var high = multiplyHigh(word, factor) + _carried(low, carry);
+      final own = out.word(j + i);
+      low += own;
+      high += _carried(low, own);
+      out.setWord(j + i, low);
+      carry = high;
     }
-    out[j + m] = carry;
+    out.setWord(j + words, carry);
   }
   var shifted = 0, carry = 0;
-  for (var i = 0; i < m; i++) {
-    final digit = a[i], square = digit * digit;
-    final low = out[2 * i], high = out[2 * i + 1];
-    carry += (low << 1 & _digitMask | shifted) + (square & _digitMask);
-    out[2 * i] = carry;
-    carry = (carry >>> 32) + (high << 1 & _digitMask | low >>> 31);
-    carry += square >>> 32;
-    out[2 * i + 1] = carry;
-    carry >>>= 32;
-    shifted = high >>> 31;
+  for (var i = 0; i < words; i++) {
+    final word = a.word(i), square = word * word;
+    final low = out.word(2 * i), high = out.word(2 * i + 1);
+    final doubled = low << 1 | shifted;
+    var sum = doubled + square;
+    var above = _carried(sum, square);
+    sum += carry;
+    above += _carried(sum, carry);
+    out.setWord(2 * i, sum);
+    final upper = high << 1 | low >>> 63;
+    sum = upper + multiplyHigh(word, word);
+    carry = _carried(sum, upper);
+    sum += above;
+    carry += _carried(sum, above);
+    out.setWord(2 * i + 1, sum);
+    shifted = high >>> 63;
   }
 }
 
@@ -237,42 +265,46 @@ void _addBack(_Digits a, int at, _Digits b, int n) {
   a[at + n] = a[at + n] + carry;
 }
 
-/// Replaces the `2 * n + 1` digits of [a] by `a / 2^32n` modulo [modulus],
-/// from digit [n] on, by the reduction of Montgomery. [inverse] is the digit
-/// for which `modulus * inverse` is -1 modulo 2^32.
+/// Replaces the `2 * n + 1` words of [a] by `a / 2^64n` modulo [modulus], from
+/// word [n] on, by the reduction of Montgomery. [inverse] is the word for which
+/// `modulus * inverse` is -1 modulo 2^64.
 void _reduceDigits(_Digits a, _Digits modulus, int n, int inverse) {
   var carried = 0;
   for (var i = 0; i < n; i++) {
-    final factor = a[i] * inverse & _digitMask;
-    carried += a[i + n] + _multiplyAdd(a, i, modulus, n, factor);
-    a[i + n] = carried;
-    carried >>>= 32;
+    final factor = a.word(i) * inverse;
+    var sum = _multiplyAdd(a, i, modulus, n, factor) + carried;
+    carried = _carried(sum, carried);
+    final own = a.word(i + n);
+    sum += own;
+    carried += _carried(sum, own);
+    a.setWord(i + n, sum);
   }
-  a[2 * n] = carried;
+  a.setWord(2 * n, carried);
 }
 
 /// `base^exponent` modulo the odd [modulus], where [base] is less than it and
 /// [exponent] is not zero.
 ///
-/// Every factor is a number times `2^32n`, so that a product needs no division
+/// Every factor is a number times `2^64n`, so that a product needs no division
 /// but one reduction.
 _BigInt _oddPower(_BigInt base, _BigInt exponent, _BigInt modulus) {
-  final n = modulus._used, digits = modulus._digits;
+  final n = _wordsOf(modulus._used), digits = modulus._digits;
   // Each step doubles the number of low bits that are right, from three on.
-  final low = digits[0];
+  final low = digits.word(0);
   var inverse = low;
-  for (var bits = 3; bits < 32; bits *= 2) {
+  for (var bits = 3; bits < 64; bits *= 2) {
     inverse *= 2 - low * inverse;
   }
-  inverse = -inverse & _digitMask;
-  final wide = _Digits(2 * n + 1), factor = _Digits(n), result = _Digits(n);
-  final scaled = (base << 32 * n).remainder(modulus);
+  inverse = -inverse;
+  final wide = _Digits(4 * n + 2);
+  final factor = _Digits(2 * n), result = _Digits(2 * n);
+  final scaled = (base << 64 * n).remainder(modulus);
   factor.copy(0, scaled._digits, 0, scaled._used);
-  result.copy(0, factor, 0, n);
+  result.copy(0, factor, 0, 2 * n);
 
   void multiplyBy(_Digits other) {
     wide.clear();
-    _multiplyDigits(wide, result, n, other, n);
+    _multiplyDigits(wide, result, 2 * n, other, 2 * n);
     _montgomeryReduce(result, wide, digits, n, inverse);
   }
 
@@ -281,12 +313,13 @@ _BigInt _oddPower(_BigInt base, _BigInt exponent, _BigInt modulus) {
     if (exponent._bit(bit)) multiplyBy(factor);
   }
   wide.clear();
-  wide.copy(0, result, 0, n);
+  wide.copy(0, result, 0, 2 * n);
   _montgomeryReduce(result, wide, digits, n, inverse);
-  return _BigInt(false, n, result);
+  return _BigInt(false, 2 * n, result);
 }
 
-/// Writes the reduction of [wide] to [out], less than [modulus].
+/// Writes the reduction of [wide] to the [n] words of [out], less than
+/// [modulus].
 void _montgomeryReduce(
   _Digits out,
   _Digits wide,
@@ -295,9 +328,10 @@ void _montgomeryReduce(
   int inverse,
 ) {
   _reduceDigits(wide, modulus, n, inverse);
-  out.copy(0, wide, n, n);
+  out.copy(0, wide, 2 * n, 2 * n);
   // The result is below twice the modulus.
-  if (wide[2 * n] != 0 || _compareDigits(out, n, modulus, n) >= 0) {
-    _subtractDigits(out, out, n, modulus, n);
+  if (wide.word(2 * n) != 0 ||
+      _compareDigits(out, 2 * n, modulus, 2 * n) >= 0) {
+    _subtractDigits(out, out, 2 * n, modulus, 2 * n);
   }
 }

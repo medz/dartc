@@ -206,11 +206,22 @@ extension on _Emitter {
   // Flags have no live range between LIR operations. Use destructive
   // arithmetic for an expiring operand and LEA for three distinct places.
   /// Whether ZF tells whether the sum is zero. LEA leaves the flags.
-  bool _add(int d, ValueId left, ValueId right, {required bool narrow}) {
+  bool _add(
+    int d,
+    ValueId left,
+    ValueId right, {
+    required bool narrow,
+    bool carries = false,
+  }) {
     if (_immediate(left) != null && _immediate(right) == null) {
       (left, right) = (right, left);
     }
     if (_immediate(right) case final n?) {
+      if (carries) {
+        _into(d, left);
+        a.binaryImmediate(.add, d, n);
+        return true;
+      }
       final base = _read(left, _tmp);
       if (d == base && (n == 1 || n == -1)) {
         a._reg(0xff, n > 0 ? 0 : 1, d, wide: !narrow);
@@ -224,7 +235,7 @@ extension on _Emitter {
         alloc.locations[left] != own && _slotOf(left) != null) {
       (left, right) = (right, left);
     }
-    if (alloc.locations[left] == own || _slotOf(right) != null) {
+    if (carries || alloc.locations[left] == own || _slotOf(right) != null) {
       _into(d, left);
       _apply(.add, d, right, narrow: narrow);
       return true;
@@ -278,6 +289,13 @@ extension on _Emitter {
         return i + 2;
       }
     }
+    if (op is MulI64) {
+      if (alloc.highHalf(ops, i) case final high?) {
+        _multiplyBoth(id, high, op);
+        return i + 2;
+      }
+    }
+    if (_carry(ops, i) case final next?) return next;
     final sign = op is AddI64 && alloc.uses(id) == 2;
     if (sign ||
         (_isLow(op) ||
@@ -552,32 +570,5 @@ extension on _Emitter {
       _into(d, ifFalse);
       _moveIf(holds, d, ifTrue, narrow: narrow);
     }
-  }
-
-  // XMM15 is reserved for the emitter. MOVUPS permits an unaligned
-  // address and MOVSD writes exactly the last word of an odd run.
-  int _clear(List<(ValueId, WordOp)> ops, int i, InitializeWord first) {
-    var j = i;
-    while (j < ops.length) {
-      final op = ops[j].$2;
-      if (op is! InitializeWord ||
-          op.address != first.address ||
-          op.offset != first.offset + 8 * (j - i) ||
-          _immediate(op.value) != 0) {
-        break;
-      }
-      j++;
-    }
-    if (j - i < 2) return i;
-    final zero = _floatTemp - _xmm;
-    final base = _read(first.address, _tmp);
-    final offset = alloc.offsetOf(first.address, first.offset);
-    Memory at(int k) => Memory(base, offset: offset + 8 * (k - i));
-    a.sse(.pxor, zero, zero);
-    for (var k = i; k + 1 < j; k += 2) {
-      a.storeVector(zero, at(k));
-    }
-    if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
-    return j;
   }
 }

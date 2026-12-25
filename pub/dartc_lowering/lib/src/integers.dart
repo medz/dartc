@@ -127,6 +127,8 @@ final class _LoopBounds(final MirFunction body) {
   }
 }
 
+const _signBit = -0x8000000000000000;
+
 extension on _Lowering {
   WordOp _scalar(ScalarOp op) => switch (op) {
     IntLiteral(:final value) => ConstI64(value),
@@ -190,7 +192,7 @@ extension on _Lowering {
     DoubleLess(:final orEqual) => LessF64(left, right, orEqual: orEqual),
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
-    IntLess() => SignedLessI64(left, right),
+    IntLess() => _less(left, right),
     IntBelow() => UnsignedLessI64(left, right),
     JoinedHalves() => _ofHalves(left, right),
     LanesArithmetic(:final operation, :final width) => BinaryLanes(
@@ -199,6 +201,32 @@ extension on _Lowering {
       left,
       right,
     ),
+  };
+
+  /// Dart compares words as numbers with a sign. Turning the sign of both is
+  /// how it compares them as numbers without one.
+  WordOp _less(ValueId left, ValueId right) {
+    final from = _turned(left), to = _turned(right);
+    return from == null && to == null
+        ? SignedLessI64(left, right)
+        : switch ((from ?? _turnedNumber(left), to ?? _turnedNumber(right))) {
+            (final l?, final r?) => UnsignedLessI64(l, r),
+            _ => SignedLessI64(left, right),
+          };
+  }
+
+  /// The word that [id] is with its sign turned.
+  ValueId? _turned(ValueId id) => switch (_sources[id]) {
+    IntXor(:final left, :final right) when _knownNumber(right) == _signBit =>
+      left,
+    IntXor(:final left, :final right) when _knownNumber(left) == _signBit =>
+      right,
+    _ => null,
+  };
+
+  ValueId? _turnedNumber(ValueId id) => switch (_knownNumber(id)) {
+    final n? => _number(n ^ _signBit),
+    null => null,
   };
 
   /// What to shift by if [count] is below the number of bits in a word, or
