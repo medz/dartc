@@ -28,9 +28,13 @@ instructions that [DynamoRIO](https://dynamorio.org)
 counts while each small program runs and while the
 first two are built, once with an empty [cache](../README.md#the-cache) and
 once `again` with what the first build left there. It needs gdb, gcc, curl, GNU
-`time`, `nm` and `objdump`, and fetches DynamoRIO once. How long the compiler
-and `dart_style` take to build, and their peak memory, are shown and never
-fail.
+`time`, `nm`, `objdump` and `taskset`, and fetches DynamoRIO once. A program that
+is counted may use one processor only. On several its threads would also count
+how long they wait for each other, which moves with what else runs. So the gate
+does not see when work on several threads gets slower: measure the time of a
+change to it on several processors. How long the
+compiler and `dart_style` take to build, and their peak memory, are shown and
+never fail.
 
 The sizes of the compiler and of `dart_style` are held without the empty places
 between their tables, which [the map](../tool/map.dart) counts, and that of the

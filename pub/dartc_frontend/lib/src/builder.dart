@@ -237,12 +237,18 @@ final class _Builder(
     }
   }
 
-  List<_Typed> _parameters(List<_Kind> types, [_Kind? result]) {
+  /// Starts a function whose code can name what is around it, such as the type
+  /// variables of its receiver or those of the functions around a local one.
+  List<_Typed> _beginWithin(List<_Kind> types, [_Kind? result]) {
     final values = _begin(types, result);
-    final offset = routine.offset;
     closures.plan(element);
     if (routine.hasReceiver) _receive(values.first);
     if (element is LocalFunctionElement) _captures(values.first);
+    return values;
+  }
+
+  List<_Typed> _parameters(List<_Kind> types, [_Kind? result]) {
+    final values = _beginWithin(types, result), offset = routine.offset;
     for (final (i, p) in element.formalParameters.indexed) {
       final value = values[i + offset];
       if (value.kind == _Value.address) {

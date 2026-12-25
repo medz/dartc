@@ -157,6 +157,7 @@ extension on _Codegen {
       split: split,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
+      tracers: _tracers(hasIsolates: isolates != null),
     );
     final (closed, entry) = _started(object, target, main, arguments);
     return linkNativeExecutable(
