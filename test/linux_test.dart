@@ -108,8 +108,8 @@ void main() {
 
   // The same zone by its rule and by its file.
   test('a program tells the local time across changes of its clock', () async {
-    final program = await build('test/values/zones.dart');
-    final output = File('test/values/zones.out').readAsStringSync();
+    final program = await build('test/time/zones.dart');
+    final output = File('test/time/zones.out').readAsStringSync();
     for (final zone in ['CET-1CEST,M3.5.0,M10.5.0/3', 'Europe/Berlin']) {
       final result = await runTestProgram(program, environment: {'TZ': zone});
       if (result != null) {
