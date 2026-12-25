@@ -39,6 +39,20 @@ void _order() {
     );
   });
 
+  test('a listener that comes late still waits for a microtask', () {
+    expect(
+      run((log) {
+        final done = Future.value(1)..then((_) => log('a'));
+        scheduleMicrotask(() => log('b'));
+        done.then((_) => log('c'));
+        log('body');
+      }),
+      ['body', 'a', 'b', 'c'],
+    );
+  });
+}
+
+void _timers() {
   test('timers go off by time and then by age, unless canceled', () {
     expect(
       run((log) {
@@ -54,20 +68,6 @@ void _order() {
     );
   });
 
-  test('a listener that comes late still waits for a microtask', () {
-    expect(
-      run((log) {
-        final done = Future.value(1)..then((_) => log('a'));
-        scheduleMicrotask(() => log('b'));
-        done.then((_) => log('c'));
-        log('body');
-      }),
-      ['body', 'a', 'b', 'c'],
-    );
-  });
-}
-
-void _timers() {
   test('a periodic timer counts the periods that passed', () {
     // A loaded host may hold back any tick, so each is bounded from below only.
     void busy() {
@@ -87,6 +87,22 @@ void _timers() {
     final [first, second] = ticks.cast<int>();
     expect(first, greaterThanOrEqualTo(4));
     expect(second, greaterThanOrEqualTo(first + 4));
+  });
+
+  test('a periodic timer without a period lets others go off', () {
+    expect(
+      run((log) {
+        final timer = Timer.periodic(Duration.zero, (timer) {
+          log(timer.tick);
+          if (timer.tick == 9) timer.cancel();
+        });
+        Timer.run(() {
+          log('other');
+          timer.cancel();
+        });
+      }),
+      [1, 'other'],
+    );
   });
 
   test('a periodic timer is active until it is canceled', () {
