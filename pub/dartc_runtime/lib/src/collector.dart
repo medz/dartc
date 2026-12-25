@@ -241,7 +241,9 @@ final class _Collector(
   ///
   /// A former peak is given up once the program went without it for as long as
   /// it had run before, or while it was granted that peak many times. So even one
-  /// that always returns to its peak pays little for new pages.
+  /// that always returns to its peak pays little for new pages. One that still
+  /// needs a good part of the peak waits several times as long: with less room
+  /// it would trace what lives more often, and it gets back less.
   (WordBlock, ValueId, ValueId) _share(
     WordBlock b,
     ValueId wanted,
@@ -278,8 +280,10 @@ final class _Collector(
     full.end = Branch(youngOnly, stay.edge(), calm.edge());
     final last = calm.add(LoadWord(heap, .word, _needed));
     final least = calm.smaller(last, calm.scaled(largest, 16));
+    final need = calm.add(UnsignedDivideI64(calm.scaled(twice, 16), used));
+    final patience = calm.add(MulI64(least, calm.offset(need, 1)));
     calm.end = Branch(
-      calm.add(SignedLessI64(calm.distance(last, granted), least)),
+      calm.add(SignedLessI64(calm.distance(last, granted), patience)),
       stay.edge(),
       settled.edge(),
     );
