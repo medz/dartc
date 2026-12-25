@@ -1,4 +1,4 @@
-import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction;
+import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction, StaticCall;
 import 'package:dartc_ir/ssa.dart' show Unreachable;
 import 'package:test/test.dart';
 
@@ -48,6 +48,8 @@ void main() { print(<Node>[First()].first.visit()); }
     }
   });
 
+  test('a closure knows the class of a new object that it captured', _captures);
+
   test('the code of a class has no others among its receivers', () async {
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
     final classes = [
@@ -76,4 +78,34 @@ void main() {
       everyElement(isNot(isA<ClassTag>())),
     );
   });
+}
+
+Future<void> _captures() async {
+  final members = await _membersOf('''
+int walk(int from) {
+  final all = <int>[], seen = Set<int>.identity();
+  final names = <int, String>{}..[0] = 'none';
+  void visit(int n) {
+    if (n == 0 || !seen.add(n)) return;
+    all.add(n);
+    names[n] = 'n';
+    visit(n - 1);
+  }
+  visit(from);
+  return all.length + names.length;
+}
+void main() {
+  for (final Iterable<int> each in [List.filled(1, 1), <int>[], {1}]) {
+    print(each.contains(walk(3)));
+  }
+}
+''');
+  final visit = members.entries.singleWhere((e) => e.key.startsWith('walk.'));
+  final called = [
+    for (final b in visit.value.blocks)
+      for (final (_, op) in b.definitions)
+        if (op is StaticCall) op.target.name.split('[').first,
+  ];
+  expect(called.where((name) => name.startsWith('*')), isEmpty);
+  expect(called, containsAll(['HashedSet.add', '_GrowableList.add']));
 }

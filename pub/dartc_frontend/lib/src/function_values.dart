@@ -14,7 +14,7 @@ extension on _Builder {
         case InstanceElement():
           _receive(value);
         case final VariableElement v:
-          _bind(v, value);
+          _bind(v, value.created(closures.creation(routine, v)));
         default:
           _locals[e] = value;
       }
