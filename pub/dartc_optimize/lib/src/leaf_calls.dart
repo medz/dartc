@@ -402,7 +402,7 @@ final class LeafInliner(
   /// stays out of a function that is large already.
   static bool _hasRoom(int values, MirFunction body, int maxValues) =>
       body.valueLimit <= maxValues ~/ 16 ||
-      values + body.valueLimit <= maxValues ~/ 2;
+      values + body.valueLimit <= maxValues * 5 ~/ 8;
 
   MirFunction _inline(
     MirFunction function,

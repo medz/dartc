@@ -38,7 +38,7 @@ Fragment compileFunction(
   symbol,
   symbolOf,
   (function, symbol, symbolOf, last) => _Emitter(
-    sinkOperands(holdConstants(function, _needsRegister)),
+    joinHalves(sinkOperands(holdConstants(function, _needsRegister))),
     symbolOf,
     isolated,
     abi,
