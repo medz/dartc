@@ -333,10 +333,20 @@ int _indexAfter(_List<Object?> list, int length, int index) {
 /// The next element of a loop after the first [index] ones, and how many there
 /// are with it, or zero at the end. An iterator does not count them.
 (int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {
+  if (index < length) {
+    final list = known<_List<E>>(walked);
+    if (list._length == length) return (index + 1, list._at(index));
+  }
+  return _restOf<E>(walked, length);
+}
+
+/// What [_nextOf] gives for an iterator, or past the end of a list whose length
+/// was [length].
+(int, E?) _restOf<E>(Iterator<E> walked, int length) {
   if (length < 0) return walked.moveNext() ? (1, walked.current) : (0, null);
   final list = known<_List<E>>(walked);
   if (list._length != length) throwChanged(list);
-  return index < length ? (index + 1, list._at(index)) : (0, null);
+  return (0, null);
 }
 
 /// Goes through a list and fails if its length changes.

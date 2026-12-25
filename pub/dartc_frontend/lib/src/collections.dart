@@ -485,24 +485,92 @@ extension on _Builder {
     DartType element,
     bool Function(_Typed value, DartType type) body,
   ) {
+    final kind = _declared(element) ?? (throw const _OutsideSlice());
     final types = [element], walk = _callOwn('_startWalk', types, [source]);
     final walked = _fieldOf(walk, 0), length = _fieldOf(walk, 1);
     final index = freshVariable('index');
     _locals[index] = _integer(_literal(0));
     late _Typed value;
-    final returns = _loop(node, () => body(value, element), () {
-      final step = _callOwn('_nextOf', types, [
-        walked,
-        length,
-        _locals[index]!,
-      ]);
-      final next = _locals[index] = _fieldOf(step, 0);
-      final kind = _declared(element) ?? (throw const _OutsideSlice());
-      value = _as(_fieldOf(step, 1), kind).typed(element);
-      return _decision(next.word);
-    }, hidden: [index]);
+    final returns = _loop(
+      node,
+      // At the end there is no value, whose fields could be read.
+      () => body(_as(value, kind).typed(element), element),
+      () {
+        final place = [walked, length, _locals[index]!];
+        final step = _isHeldAlike(element)
+            ? _nextHeld(element, place)
+            : _callOwn('_nextOf', types, place);
+        value = _fieldOf(step, 1);
+        return _decision((_locals[index] = _fieldOf(step, 0)).word);
+      },
+      hidden: [index],
+    );
     _locals.remove(index);
     return returns;
+  }
+
+  /// What `_nextOf` gives for the arguments [place], if every list holds an
+  /// [element] the same way. Then the list need not tell how to read one, and
+  /// all elements that are held the same way share this function.
+  _Typed _nextHeld(DartType element, List<_Typed> place) {
+    final provider = library.typeProvider;
+    final type = _isExact(element) ? element : provider.objectQuestionType;
+    final list = objects.own('_GrowableList', [element]);
+    final slots = _fieldNamed(list, '_slots'), kind = slots.kind as _Storage;
+    final result = _Record(2, const [], [_Value.integer, kind.item]);
+    final rest = objects.ownFunction('_restOf', [type]);
+    final walked = rest.typeOf(rest.element.formalParameters.first);
+    return _defer(
+      Declaration(library: 'dartc:types', name: 'next of ${kind.key}'),
+      [_knownAs(walked, place.first), ...place.skip(1)],
+      result,
+      (f, words) {
+        final [walked, length, index] = words;
+        _Typed step(ValueId next, _Typed value) =>
+            _Typed(result, [next, ...f._as(value, kind.item).lanes]);
+        _Typed isSame() {
+          final now = f._readField(walked.word, _fieldNamed(list, '_length'));
+          return f._boolean(f._define(WordEquals(now.word, length.word)));
+        }
+
+        final isInside = f._define(IntLess(index.word, length.word));
+        return f._choose(
+          f._choose(isInside, isSame, () => f._flag(false)).word,
+          () {
+            final storage = f._readField(walked.word, slots).word;
+            return step(
+              f._define(IntAdd(index.word, f._literal(1))),
+              f._readSlot(kind, storage, index.word),
+            );
+          },
+          () {
+            final given = f._staticCall(rest, [walked, length]);
+            return step(f._fieldOf(given, 0).word, f._fieldOf(given, 1));
+          },
+        );
+      },
+    );
+  }
+
+  /// Whether all lists with the static type of elements [type] hold them the
+  /// same way. A list of a subtype can hold numbers in its own way, and null
+  /// in a record as if it were one.
+  bool _isHeldAlike(DartType type) {
+    final system = library.typeSystem;
+    // Whether every value of [t] is an object, which makes one of a record.
+    bool isObject(DartType t) =>
+        system.isNonNullable(t) &&
+        (t is RecordType
+            ? _fieldTypes(t).any(isObject)
+            : !_isExact(t) && !_admitsScalars(t, library));
+    if (!_isExact(type)) {
+      return isObject(type) ||
+          type is! RecordType && !_admitsScalars(type, library);
+    }
+    return system.isNonNullable(type) &&
+        (type is RecordType
+            ? _fieldTypes(type).every(_isHeldAlike)
+            : !type.isDartCoreNum);
   }
 
   void _bindElement(ForEachParts parts, _Typed value, DartType type) {

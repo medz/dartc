@@ -41,8 +41,11 @@ final class _Exchange(final RegisterAllocation _plan) {
     };
   }
 
+  /// The address of the isolate stays where it is, as nothing writes it to
+  /// another register.
   int? _registerOf(ValueId value) => switch (_locations[value]) {
-    final at? when at.isRegister => at.register,
+    final at? when at.isRegister && at.register != _plan._isolateBase =>
+      at.register,
     _ => null,
   };
 
