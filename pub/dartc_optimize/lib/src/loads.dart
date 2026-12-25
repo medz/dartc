@@ -319,14 +319,14 @@ final class _KnownReads(final MirFunction _source) {
   _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
     final known = _Known(_out[sources.firstOrNull?.id]);
+    if (sources.length == 1 && _loops.blocks(id).isEmpty) return known;
     final others = [
       for (var i = 1; i < sources.length; i++) _out[sources[i].id],
     ];
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
-    // What the only way in does not know, no other one does.
-    if (propose && (changes != null || sources.length > 1)) {
+    if (propose) {
       if (changes != null) {
         for (final place in known.carried(others, changes, _loops._read)) {
           _carry(id, place);
