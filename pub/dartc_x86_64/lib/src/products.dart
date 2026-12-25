@@ -16,6 +16,13 @@ enum _Fused(final int opcode) {
 }
 
 extension on X64Assembler {
+  void _compareToZero(Memory at, {required bool byte}) {
+    final before = offset;
+    _memory(byte ? 0x80 : 0x83, 7, at, wide: false, trailing: 1);
+    _byte(0);
+    _keep(before);
+  }
+
   void _compareToWord(Memory at, int value, {bool narrow = true}) {
     final before = offset;
     _immediateAt(.cmp, at, value, narrow: narrow);

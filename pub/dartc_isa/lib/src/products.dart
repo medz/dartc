@@ -60,3 +60,32 @@ LirFunction separateProducts(LirFunction function) {
 
   return function.withBlocks(function.blocks.map(expand));
 }
+
+/// Puts the two halves of each product of two words next to each other, the low
+/// one first, since one instruction gives both.
+LirFunction joinHalves(LirFunction function) {
+  BasicBlock<WordOp> join(BasicBlock<WordOp> block) {
+    List<(ValueId, WordOp)>? ops;
+    for (final high in block.definitions) {
+      if (high.$2 case MultiplyHighI64(:final left, :final right)) {
+        ops ??= [...block.definitions];
+        final low = ops.indexWhere(
+          (d) => switch (d.$2) {
+            MulI64(left: final a, right: final b) =>
+              a == left && b == right || a == right && b == left,
+            _ => false,
+          },
+        );
+        if (low < 0) continue;
+        final from = ops.indexOf(high);
+        // Both read the same words, so the later one can move up.
+        from < low
+            ? ops.insert(from, ops.removeAt(low))
+            : ops.insert(low + 1, ops.removeAt(from));
+      }
+    }
+    return ops == null ? block : block.changed(definitions: ops);
+  }
+
+  return function.withBlocks(function.blocks.map(join));
+}

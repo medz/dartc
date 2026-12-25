@@ -191,7 +191,7 @@ extension on _Lowering {
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
-    IntBelow() => UnsignedLessI64(left, right),
+    IntBelow() || IntCarry() => UnsignedLessI64(left, right),
     JoinedHalves() => _ofHalves(left, right),
     LanesArithmetic(:final operation, :final width) => BinaryLanes(
       operation,
