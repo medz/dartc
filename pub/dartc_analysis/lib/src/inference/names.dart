@@ -82,9 +82,13 @@ extension on Inference {
     return type;
   }
 
-  TypeId _declaredType(Node node, LocalId local) =>
-      _flow.declaredType(local) ??
-      _fail(node, 'This is used before it is declared.');
+  TypeId _declaredType(Node node, LocalId local) {
+    if (_unshared.contains(local)) {
+      _fail(node, 'Not all cases before this have the same variable.');
+    }
+    return _flow.declaredType(local) ??
+        _fail(node, 'This is used before it is declared.');
+  }
 
   /// The type of the value of a declaration that belongs to no instance.
   TypeId _valueOf(Node node, DeclarationId id) {
@@ -213,6 +217,14 @@ extension on Inference {
       _fail(node, "There is no constructor '${_names.text(name)}'.");
     }
     final (first, count) = headers.variablesOf(type);
+    if (arguments != null) {
+      if (arguments.length != count) {
+        _fail(node, 'This type has $count type arguments.');
+      }
+      if (!_program.bounds.isRegular(type, arguments)) {
+        _fail(node, Inference._outOfBounds);
+      }
+    }
     if (type == owner) {
       return arguments == null
           ? _types.generalize(constructor, first, count)

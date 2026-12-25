@@ -7,10 +7,12 @@ final class _Elements(
 
   /// Whether the elements are entries, or null while that is not known.
   final bool? isMap,
-
-  /// The types that were found of elements, and of keys and values.
 }) {
+  /// The types that were found of elements, and of keys and values.
   final found = <List<TypeId>>[];
+
+  /// The types of the values in other collections, with where these are.
+  final spread = <(Node, List<TypeId>)>[];
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
@@ -77,10 +79,14 @@ extension on Inference {
     final types = _tree.leftPlace(node), list = _all(_tree.rightPlace(node));
     if (types != .none) {
       final written = _reader.readAll(types);
+      if (written.length != _program.headers.variablesOf(type).$2) {
+        _fail(node, 'This has another number of type arguments.');
+      }
       final elements = _Elements(written, isMap: isMap);
       for (final element in list) {
         _element(element, elements);
       }
+      _requireSpread(elements, written);
       body.setArguments(node, written);
       return _types.interface(type, written);
     }
@@ -100,6 +106,10 @@ extension on Inference {
     }
     if (isMap == null) {
       final isFound = elements.found.any((found) => found.length == 2);
+      if (elements.found.isEmpty ||
+          elements.found.any((found) => (found.length == 2) != isFound)) {
+        _fail(node, 'This could be a set or a map.');
+      }
       return _madeOf(node, _classFor(isFound), elements);
     }
     for (final found in elements.found) {
@@ -108,6 +118,7 @@ extension on Inference {
       }
     }
     final solution = _allowed(constraints.solve(partial));
+    _requireSpread(elements, solution);
     body.setArguments(node, solution);
     return _types.interface(type, solution);
   }
@@ -153,9 +164,10 @@ extension on Inference {
   /// The type of an element, a key or a value, which can be left out if it is
   /// null.
   TypeId _aloneElement(Node node, TypeId wanted) {
-    if (_tree.kind(node) != .nullAware) return _inferField(node, wanted);
+    if (_tree.kind(node) != .nullAware) return _inferElement(node, wanted);
     final value = _tree.leftNode(node);
-    final type = _inferField(value, _types.nullable(wanted));
+    final type = _inferElement(value, _types.nullable(wanted));
+    if (type == TypeId.voidType) _fail(value, Inference._noValue);
     return _subtypes.nonNull(type);
   }
 
@@ -166,19 +178,32 @@ extension on Inference {
         ? TypeId.unknown
         : _types.interface(isMap ? map : iterable, elements.wanted);
     if (_tree.kind(node) == .nullSpread) context = _types.nullable(context);
-    final type = _subtypes.nonNull(_infer(value, context));
-    if (_types.kind(type) == .dynamicType) {
-      elements.found.add([for (final _ in elements.wanted) TypeId.dynamicType]);
-      return;
+    final own = _use(value, context), type = _subtypes.nonNull(own);
+    final isDynamic = _types.kind(type) == .dynamicType;
+    if (!isDynamic && own != type && _tree.kind(node) == .spread) {
+      _fail(value, 'This can be null.');
     }
-    if (_subtypes.isBottom(type)) {
-      elements.found.add([for (final _ in elements.wanted) TypeId.never]);
+    if (isDynamic || _subtypes.isBottom(type)) {
+      if (isMap == null) return;
+      final item = isDynamic ? TypeId.dynamicType : TypeId.never;
+      elements.found.add([for (final _ in elements.wanted) item]);
       return;
     }
     final entries = isMap == false ? null : _argumentsAs(type, map);
     final items = isMap == true ? null : _argumentsAs(type, iterable);
-    elements.found.add(
-      entries ?? items ?? _fail(value, 'This has no elements.'),
-    );
+    final found = entries ?? items ?? _fail(value, 'This has no elements.');
+    elements.found.add(found);
+    elements.spread.add((value, found));
+  }
+
+  /// Requires that the values from other collections can be in one with
+  /// [arguments].
+  void _requireSpread(_Elements elements, List<TypeId> arguments) {
+    for (final (node, types) in elements.spread) {
+      for (final (index, type) in types.indexed) {
+        final wanted = arguments[index];
+        if (!_subtypes.isSubtype(type, wanted)) _coerced(node, type, wanted);
+      }
+    }
   }
 }

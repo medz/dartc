@@ -18,9 +18,15 @@ final class const OnlyLength(final int length, {required final bool hasRest})
 sealed class const SpaceKey();
 
 /// A getter of an object or a field of a record.
-final class const MemberKey(final NameId name) extends SpaceKey {
+final class const MemberKey(
+  final NameId name, {
+
+  /// The extension type that has it, or nothing for what the value itself has.
+  final TypeId of = TypeId.none,
+}) extends SpaceKey {
   @override
-  bool operator ==(Object other) => other is MemberKey && other.name == name;
+  bool operator ==(Object other) =>
+      other is MemberKey && other.name == name && other.of == of;
 
   @override
   int get hashCode => name.index;

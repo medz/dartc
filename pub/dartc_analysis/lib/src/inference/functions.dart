@@ -10,9 +10,15 @@ final class _Function({
   /// The locals that it reads and that can have another value after it waited,
   /// or nothing for a function that is in no other one.
   final Set<LocalId> suspending = const {},
+
+  /// Whether the type that it returns is that of its declaration.
+  final bool isDeclared = true,
 }) {
   /// The type of all that it returns or yields.
   TypeId returned = TypeId.never;
+
+  /// Where it returns without a value.
+  Node empty = .none;
 
   bool get isAsync => modifiers.has(.isAsync);
   bool get isGenerator => modifiers.has(.generator);
@@ -105,7 +111,8 @@ extension on Inference {
         parts.body(_tree),
         modifiers,
         written ?? shape?.result ?? TypeId.unknown,
-        suspending,
+        suspending: suspending,
+        isDeclared: written != null,
       );
     });
     final type = typeWith(written ?? returned);
@@ -151,12 +158,25 @@ extension on Inference {
         : type;
   }
 
+  /// Requires that a [parameter] without a default value can be null if it can
+  /// be left out.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
+  void _requireOptional(Node parameter, Modifiers modifiers, TypeId type) {
+    final isOptional =
+        modifiers.has(Modifiers.named | .optional) &&
+        !modifiers.has(Modifiers.isRequired | .isSuper);
+    if (isOptional && !_subtypes.isSubtype(TypeId.nullType, type)) {
+      _fail(parameter, "A '${_text(type)}' needs a default value.");
+    }
+  }
+
   /// Declares the parameters in [list], and looks at their default values.
   void _parameterDefaults(
     Place list,
     List<TypeId> positional,
-    List<NamedType> named,
-  ) {
+    List<NamedType> named, {
+    bool needsDefaults = true,
+  }) {
     var position = 0;
     for (final parameter in _all(list)) {
       final parts = ParameterParts(_tree.rightPlace(parameter));
@@ -167,7 +187,11 @@ extension on Inference {
           : positional[position++];
       final value = parts.byDefault(_tree), local = _locals.meaning(parameter);
       body.setType(parameter, type);
-      if (!value.isNone) _inConstant(() => _inferAs(value, type));
+      if (!value.isNone) {
+        _inConstant(() => _inferAs(value, type));
+      } else if (needsDefaults) {
+        _requireOptional(parameter, modifiers, type);
+      }
       if (local != .none) {
         _flow.declare(local, type, isInitialized: true, modifiers: modifiers);
       }
@@ -180,23 +204,31 @@ extension on Inference {
   TypeId _functionBody(
     Node node,
     Modifiers modifiers,
-    TypeId wanted, [
+    TypeId wanted, {
     Set<LocalId> suspending = const {},
-  ]) {
+    bool isDeclared = true,
+  }) {
     final around = _function;
+    if (isDeclared) _requireResult(node, modifiers, wanted);
     final function = _Function(
       modifiers: modifiers,
       wanted: _returnContext(modifiers, wanted),
       suspending: suspending,
+      isDeclared: isDeclared,
     );
     _function = function;
+    var isEnding = false;
     if (_tree.kind(node) == .expressionBody) {
       final type = _infer(_tree.leftNode(node), function.wanted);
       _coerceReturned(_tree.leftNode(node), type, function);
       function.returned = function.isAsync ? _flattened(type) : type;
     } else {
       _statement(node);
-      if (!function.isGenerator && _flow.isReachable) {
+      isEnding =
+          _tree.kind(node) == .block &&
+          !function.isGenerator &&
+          _flow.isReachable;
+      if (isEnding) {
         function.returned = _algebra.bounds.up(
           TypeId.nullType,
           function.returned,
@@ -204,102 +236,8 @@ extension on Inference {
       }
     }
     _function = around;
-    return _returnedType(function);
-  }
-
-  TypeId _returnContext(Modifiers modifiers, TypeId wanted) {
-    if (wanted == TypeId.unknown) return wanted;
-    if (modifiers.has(.generator)) {
-      final name = modifiers.has(.isAsync) ? 'Stream' : 'Iterable';
-      final type = modifiers.has(.isAsync)
-          ? _program.asyncClass(name)
-          : _program.coreClass(name);
-      final base = _baseOf(wanted);
-      return _types.kind(base) == .interface && _types.classOf(base) == type
-          ? _types.typeAt(base, 0)
-          : TypeId.unknown;
-    }
-    return modifiers.has(.isAsync)
-        ? _types.futureOr(_futureValue(wanted))
-        : wanted;
-  }
-
-  TypeId _futureValue(TypeId type) {
-    switch (_types.kind(type)) {
-      case .nullable:
-        return _futureValue(_types.partOf(type));
-      case .futureOr:
-        return _types.partOf(type);
-      case .interface when _types.classOf(type) == _program.headers.future:
-        return _types.typeAt(type, 0);
-      case .voidType || .dynamicType || .unknown:
-        return type;
-      default:
-        return _program.headers.objectOrNull;
-    }
-  }
-
-  TypeId _returnedType(_Function function) {
-    final type = function.returned, wanted = function.wanted;
-    final greatest = _algebra.closures.greatest(wanted);
-    final isVoid =
-        greatest == TypeId.voidType ||
-        function.isAsync &&
-            !function.isGenerator &&
-            greatest == _types.futureOr(TypeId.voidType);
-    final own = isVoid
-        ? TypeId.voidType
-        : wanted == TypeId.unknown || _subtypes.isSubtype(type, greatest)
-        ? type
-        : greatest;
-    if (function.isGenerator) {
-      final sequence = function.isAsync
-          ? _program.asyncClass('Stream')
-          : _program.coreClass('Iterable');
-      return _types.interface(sequence, [own]);
-    }
-    return function.isAsync ? _future(_flattened(own)) : own;
-  }
-
-  void _coerceReturned(Node node, TypeId type, _Function function) {
-    if (function.wanted == TypeId.unknown) return;
-    final wanted = _algebra.closures.greatest(function.wanted);
-    if (_types.kind(wanted) != .voidType) _coerce(node, type, wanted);
-  }
-
-  void _return(Node value) {
-    final function = _function;
-    if (value.isNone) {
-      function.returned = _algebra.bounds.up(
-        function.returned,
-        TypeId.nullType,
-      );
-    } else {
-      final type = _infer(value, function.wanted);
-      _coerceReturned(value, type, function);
-      final own = function.isAsync ? _flattened(type) : type;
-      function.returned = _algebra.bounds.up(function.returned, own);
-    }
-    _flow.now = _flow.now.unreachable;
-  }
-
-  void _yield(Node value, {required bool isAll}) {
-    final function = _function;
-    final sequence = function.isAsync
-        ? _program.asyncClass('Stream')
-        : _program.coreClass('Iterable');
-    if (isAll) {
-      final type = _infer(value, _types.interface(sequence, [function.wanted]));
-      final item = _itemOf(value, type, sequence);
-      if (function.wanted != TypeId.unknown) {
-        _coerced(value, item, _algebra.closures.greatest(function.wanted));
-      }
-      function.returned = _algebra.bounds.up(function.returned, item);
-    } else {
-      final type = _infer(value, function.wanted);
-      _coerceReturned(value, type, function);
-      function.returned = _algebra.bounds.up(function.returned, type);
-    }
-    _suspend();
+    final type = _returnedType(function);
+    _requireReturns(node, function, isDeclared ? wanted : type, isEnding);
+    return type;
   }
 }

@@ -102,8 +102,10 @@ final class Exhaustiveness(final Program _program, final Library _library) {
   /// All that the part [key] of a value of [type] can be.
   Space _wholeOf(TypeId type, SpaceKey key) {
     final own = switch (key) {
-      MemberKey(:final name) =>
-        _program.lookup.find(type, name, .get, _library).type,
+      MemberKey(:final name, :final of) =>
+        _program.lookup
+            .find(of == TypeId.none ? type : of, name, .get, _library)
+            .type,
       ElementKey() => _elementOf(type),
       RestKey() => type,
     };
@@ -245,19 +247,7 @@ final class Exhaustiveness(final Program _program, final Library _library) {
 
   // Types.
 
-  /// The type that a value of [type] has when the program runs, without the
-  /// extension types in it.
-  TypeId erased(TypeId type) {
-    switch (_types.kind(type)) {
-      case .interface
-          when _declarations.kind(_types.classOf(type)) == .extensionType:
-        return erased(_program.members.representationOf(type));
-      case .bound:
-        return type;
-      default:
-        return _types.mapParts(type, erased);
-    }
-  }
+  TypeId erased(TypeId type) => _program.members.erased(type);
 
   /// [type] where the bounds stand in the place of the type parameters.
   TypeId _widest(TypeId type) {

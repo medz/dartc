@@ -60,17 +60,26 @@ extension InferenceOfMembers on Inference {
         _program.headers.thisArguments(_owner),
       );
       final shape = _types.shapeOf(own);
-      _declareParameters(list, shape);
+      final body = parts.body(_tree);
+      _declareParameters(
+        list,
+        shape,
+        needsDefaults: !body.isNone && _tree.kind(body) != .noBody,
+      );
       _functionBody(parts.body(_tree), modifiers, shape.result);
     }
   }
 
-  void _declareParameters(Place list, FunctionShape shape) =>
-      _parameterDefaults(
-        list,
-        [for (var i = 0; i < shape.positionalCount; i++) shape.positional(i)],
-        [for (var i = 0; i < shape.namedCount; i++) shape.named(i)],
-      );
+  void _declareParameters(
+    Place list,
+    FunctionShape shape, {
+    required bool needsDefaults,
+  }) => _parameterDefaults(
+    list,
+    [for (var i = 0; i < shape.positionalCount; i++) shape.positional(i)],
+    [for (var i = 0; i < shape.namedCount; i++) shape.named(i)],
+    needsDefaults: needsDefaults,
+  );
 
   TypeId _inferEnumConstant(Node node) {
     final parts = _tree.rightPlace(node), name = _tree.nodeAt(parts, 0);

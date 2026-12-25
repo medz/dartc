@@ -133,8 +133,12 @@ final class Headers(
     _counts[id.index] = names.length;
   }
 
-  TypeReader readerOf(DeclarationId id) =>
-      TypeReader(_names, _types, _declarations, _scopes, this, id);
+  /// What reads the types inside of [id]. Those that are named are given to
+  /// [see].
+  TypeReader readerOf(
+    DeclarationId id, {
+    void Function(Node node, DeclarationId id, List<TypeId> arguments)? see,
+  }) => TypeReader(_names, _types, _declarations, _scopes, this, id, see: see);
 
   void _requireBounds(DeclarationId id) {
     if (_bounded[id.index] == 2 || _counts[id.index] == 0) return;
@@ -167,6 +171,25 @@ final class Headers(
         VariableId(first.index + i),
         bound.isNone ? objectOrNull : reader.read(bound),
       );
+    }
+    for (var i = 0; i < tree.count(typeParameters); i++) {
+      if (isBelowItself(VariableId(first.index + i), (type) => type)) {
+        reader.failAt(tree.itemNode(typeParameters, i), belowItself);
+      }
+    }
+  }
+
+  static const belowItself = 'This is its own bound.';
+
+  /// Whether [variable] has itself as its bound, by way of the bounds of
+  /// others. [erased] tells what a bound stands for.
+  bool isBelowItself(VariableId variable, TypeId Function(TypeId) erased) {
+    final seen = {variable};
+    for (var next = variable; ;) {
+      final bound = erased(_types.boundOf(next));
+      if (_types.kind(bound) != .variable) return false;
+      next = _types.variableOf(bound);
+      if (!seen.add(next)) return true;
     }
   }
 

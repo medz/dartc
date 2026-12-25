@@ -15,8 +15,13 @@ final class TypeReader(
   final Declarations _declarations,
   final Scopes _scopes,
   final Headers _headers,
-  final DeclarationId _owner,
-) {
+  final DeclarationId _owner, {
+
+  /// Looks at each type of a class or an alias that is named, with its type
+  /// arguments.
+  final void Function(Node node, DeclarationId id, List<TypeId> arguments)?
+  _see,
+}) {
   late final Library _library = _declarations.libraryOf(_owner);
   late final SourceFile _file = _declarations.fileOf(_owner);
   Tree get _tree => _file.tree;
@@ -41,6 +46,9 @@ final class TypeReader(
         final names = _tree.leftPlace(node);
         final prefix = NameId(_tree.field(names, 0));
         final name = NameId(_tree.field(names, 1));
+        if (_library.defers(prefix)) {
+          _file.failAt(node, 'This library is not there from the start.');
+        }
         return _declared(
           node,
           _scopes.findIn(_library, prefix, name, at: (_file, node)),
@@ -81,6 +89,8 @@ final class TypeReader(
     return null;
   }
 
+  Never failAt(Node node, String message) => _file.failAt(node, message);
+
   /// The type parameter [name] of a function that is being read.
   VariableId? innerVariable(NameId name) {
     if (name == .wildcard) return null;
@@ -90,6 +100,9 @@ final class TypeReader(
     return null;
   }
 
+  /// What looks at the types in bounds, until these are all read.
+  List<void Function()>? _waiting;
+
   /// Makes the type parameters known that a function in a body has, until
   /// [leave] is called.
   VariableId enter(Place typeParameters) {
@@ -98,7 +111,13 @@ final class TypeReader(
     for (var i = 0; i < names.length; i++) {
       _inner.add(VariableId(first.index + i));
     }
+    // A bound can only be compared with once all of them are known.
+    final around = _waiting, waiting = _waiting = <void Function()>[];
     _headers.readBounds(this, _tree, typeParameters, first);
+    _waiting = around;
+    for (final see in waiting) {
+      around == null ? see() : around.add(see);
+    }
     return first;
   }
 
@@ -115,12 +134,18 @@ final class TypeReader(
       );
     }
     final list = _tree.rightPlace(node);
-    if (list == .none) return _headers.typeWithDefaults(id);
     final (_, count) = _headers.variablesOf(id);
-    if (_tree.count(list) != count) {
+    if (list != .none && _tree.count(list) != count) {
       _file.failAt(node, 'This type has $count type arguments.');
     }
-    return _headers.typeOf(id, readAll(list));
+    final arguments = list == .none ? _headers.defaultsOf(id) : readAll(list);
+    if (_see case final see?) {
+      final waiting = _waiting;
+      waiting == null
+          ? see(node, id, arguments)
+          : waiting.add(() => see(node, id, arguments));
+    }
+    return _headers.typeOf(id, arguments);
   }
 
   List<TypeId> readAll(Place list) => [

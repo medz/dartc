@@ -41,6 +41,9 @@ final class BodyRules(final Names _names, final SourceFile _file) {
   _Target? _targets;
   var _isInCatch = false;
 
+  /// Whether the first value of a late variable is around.
+  var _isLate = false;
+
   void check(Node node, Around around) {
     if (node.isNone) return;
     _around = around;
@@ -71,12 +74,24 @@ final class BodyRules(final Names _names, final SourceFile _file) {
         checkTypeParameters(_tree.placeAt(parts, 0));
         _checkTypes(_tree.placeAt(parts, 1));
       case .forLoop || .forIn || .awaitForIn || .whileLoop || .doLoop:
+        if (kind != .whileLoop && kind != .doLoop) {
+          _checkLoop(_tree.nodeAt(_tree.leftPlace(node), 0));
+        }
         if (kind == .awaitForIn && !_around.modifiers.has(.isAsync)) {
           _file.failAt(node, 'This function does not wait.');
         }
         return _within(_Target(_targets, isLoop: true), node);
       case .labeled:
         return _seeLabeled(node);
+      case .variables
+          when _tree.modifiersAt(_tree.leftPlace(node), 0).has(.late):
+        final isLate = _isLate;
+        _isLate = true;
+        _parts(node);
+        _isLate = isLate;
+        return;
+      case .awaiting when _isLate:
+        _file.failAt(node, 'A late variable does not wait for its value.');
       case .switchStatement:
         final cases = {
           for (final member in _all(_tree.rightPlace(node)))
@@ -106,6 +121,16 @@ final class BodyRules(final Names _names, final SourceFile _file) {
   }
 
   void _parts(Node node) => eachPart(_tree, node, _see);
+
+  void _checkLoop(Node first) {
+    final isVariable = switch (_tree.kind(first)) {
+      .variables || .loopVariable => true,
+      _ => false,
+    };
+    if (isVariable && _tree.modifiersAt(_tree.leftPlace(first), 0).has(.late)) {
+      _file.failAt(first, 'The variable of a loop can not be late.');
+    }
+  }
 
   void _within(_Target target, Node node) {
     _targets = target;
@@ -155,6 +180,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
   void _seeFunction(Node node) {
     final parts = FunctionParts(_tree.rightPlace(node));
     final around = _around, targets = _targets, isInCatch = _isInCatch;
+    final isLate = _isLate;
     _around = Around(
       modifiers: parts.modifiers(_tree),
       hasThis: around.hasThis,
@@ -162,6 +188,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     );
     _targets = null;
     _isInCatch = false;
+    _isLate = false;
     final body = parts.body(_tree);
     if (body.isNone || _tree.kind(body) == .noBody) {
       _file.failAt(node, 'This function has no body.');
@@ -172,6 +199,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     _around = around;
     _targets = targets;
     _isInCatch = isInCatch;
+    _isLate = isLate;
   }
 
   // Headers.

@@ -23,8 +23,12 @@ extension on Inference {
         _binder.bind(_tree.rightNode(other));
       }
     });
-    _declareParameters(list, _types.shapeOf(_program.members.typeOf(_owner)));
     final target = parts.target(_tree);
+    _declareParameters(
+      list,
+      _types.shapeOf(_program.members.typeOf(_owner)),
+      needsDefaults: target.isNone && !parts.modifiers(_tree).has(.external),
+    );
     if (!target.isNone) return _inferTarget(target);
     _inferInitializers(owner, initializers);
     for (final other in bodies) {
@@ -50,9 +54,6 @@ extension on Inference {
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4629-L4790)
   void _inferTarget(Node target) {
     final (type, name) = _constructorName(target);
-    if (type.id == .none || _classOf(type.id) == .none) {
-      _fail(target, 'A constructor has to be here.');
-    }
     final constructor = _constructorType(target, type.id, name, type.arguments);
     final wanted = _program.members.typeOf(_owner);
     final own = _specialized(target, constructor, wanted);
@@ -63,16 +64,26 @@ extension on Inference {
       );
     }
     body.setType(target, own);
+    _requireInstances(target);
     final id = ClassId(_classOf(type.id).index);
-    final isMade = !_declarations
-        .modifiers(DeclarationId(body.meaning(target).index))
-        .has(.factory);
-    if (isMade && _declarations.isAbstractClass(id)) {
-      _fail(target, 'There are no instances of this abstract class.');
-    }
     if (_declarations.modifiers(_owner).has(.isConst) &&
         !_program.members.isConst(id, name, _library)) {
       _fail(target, 'This constructor is not constant.');
+    }
+  }
+
+  /// Requires that the constructor that [node] means can be asked for a new
+  /// object: it is a factory, or its class can have instances of its own.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12326-L12330)
+  void _requireInstances(Node node) {
+    final id = body.meaning(node).declaration;
+    if (_declarations.modifiers(id).has(.factory)) return;
+    final owner = _declarations.ownerOf(id);
+    if (_declarations.isAbstractClass(ClassId(owner.index))) {
+      _fail(node, 'There are no instances of this abstract class.');
+    }
+    if (_declarations.kind(owner) == .enumeration) {
+      _fail(node, 'An enum has no other values.');
     }
   }
 
@@ -136,7 +147,11 @@ extension on Inference {
       arguments,
       TypeId.unknown,
       forwarded: isSuper
-          ? _forwarded(_types.shapeOf(constructor), arguments)
+          ? _forwarded(
+              body.meaning(node).declaration,
+              _types.shapeOf(constructor),
+              arguments,
+            )
           : null,
     );
   }
@@ -144,7 +159,11 @@ extension on Inference {
   /// What the parameters with `super.` are for in the constructor above of
   /// the type [shape].
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/super-parameters/feature-specification.md#L49-L95)
-  _Forwarded _forwarded(FunctionShape shape, List<Node> arguments) {
+  _Forwarded _forwarded(
+    DeclarationId superior,
+    FunctionShape shape,
+    List<Node> arguments,
+  ) {
     final constructor = _declarations.nodeOf(_owner);
     final parts = ConstructorParts(_tree.rightPlace(constructor));
     final own = _types.shapeOf(_program.members.typeOf(_owner));
@@ -157,22 +176,36 @@ extension on Inference {
       final isNamed = modifiers.has(.named);
       final index = isNamed ? 0 : position++;
       if (!modifiers.has(.isSuper)) continue;
+      final needsValue =
+          modifiers.has(Modifiers.named | .optional) &&
+          !modifiers.has(.isRequired) &&
+          parts.byDefault(_tree).isNone;
       final TypeId type, above;
+      final bool isOptional;
       if (isNamed) {
         final other = shape.indexOf(name);
         if (other < 0) _fail(parameter, 'There is no such parameter above.');
         named.add(name);
         type = own.named(own.indexOf(name)).type;
         above = shape.named(other).type;
+        isOptional = !shape.named(other).isRequired;
       } else {
         if (positional >= shape.positionalCount) {
           _fail(parameter, 'There is no such parameter above.');
         }
         type = own.positional(index);
+        isOptional = positional >= shape.required;
         above = shape.positional(positional++);
       }
       if (!_subtypes.isSubtype(type, above)) {
         _fail(parameter, "This has to be a '${_text(above)}'.");
+      }
+      if (needsValue && !_subtypes.isSubtype(TypeId.nullType, type)) {
+        final isKnown =
+            isOptional &&
+            (!_subtypes.isSubtype(TypeId.nullType, above) ||
+                _hasValue(superior, isNamed ? name : .none, positional - 1));
+        if (!isKnown) _fail(parameter, "A '${_text(type)}' needs a value.");
       }
     }
     for (final argument in arguments) {
@@ -181,6 +214,27 @@ extension on Inference {
       }
     }
     return _Forwarded(positional, named);
+  }
+
+  /// Whether a parameter of [constructor], which has [name] or is the one at
+  /// [index], has a value where it is left out.
+  bool _hasValue(DeclarationId constructor, NameId name, int index) {
+    final tree = _declarations.fileOf(constructor).tree;
+    final parts = ConstructorParts(
+      tree.rightPlace(_declarations.nodeOf(constructor)),
+    );
+    final list = parts.parameters(tree);
+    var position = 0;
+    for (var i = 0; i < tree.count(list); i++) {
+      final node = tree.itemNode(list, i);
+      final own = ParameterParts(tree.rightPlace(node));
+      final isMeant = own.modifiers(tree).has(.named)
+          ? tree.leftName(node) == name
+          : position++ == index && name == .none;
+      if (!isMeant) continue;
+      return !own.byDefault(tree).isNone || own.modifiers(tree).has(.isSuper);
+    }
+    return false;
   }
 
   /// Requires that the constructor [id] above makes no instance by itself.
@@ -219,14 +273,12 @@ extension on Inference {
       _fail(node, 'There is no constructor without a name above this.');
     }
     final above = _types.classOf(type);
-    _requireMade(
-      node,
-      _program.members.constructorOf(above, .unnamed, _library),
-    );
+    final id = _program.members.constructorOf(above, .unnamed, _library);
+    _requireMade(node, id);
     final (first, _) = _program.headers.variablesOf(above);
     final shape = _types.shapeOf(
       _types.substitute(constructor, first, _types.arguments(type)),
     );
-    _pairs(node, const [], shape, _forwarded(shape, const []));
+    _pairs(node, const [], shape, _forwarded(id, shape, const []));
   }
 }

@@ -24,6 +24,12 @@ final class ConstructorRules(final Program _program) {
               !_modifiersOf(id).has(.factory),
         );
     if (!isMade) _checkSet(id, id, const {});
+    final file = _declarations.fileOf(id), tree = file.tree;
+    final parts = ClassParts(tree.rightPlace(_declarations.nodeOf(id)));
+    final bodies = parts.primaryBodies(tree);
+    if (bodies.length > 1 || bodies.isNotEmpty && parts.primary(tree).isNone) {
+      file.failAt(bodies.last, 'There is no constructor that this is for.');
+    }
   }
 
   void check(DeclarationId id) {

@@ -6,6 +6,7 @@ import 'libraries.dart';
 import 'program.dart';
 import 'rules/constructor_rules.dart';
 import 'rules/declaration_rules.dart';
+import 'rules/extension_type_rules.dart';
 import 'rules/member_rules.dart';
 import 'rules/supertype_rules.dart';
 
@@ -15,6 +16,7 @@ final class Checks(final Program _program) {
   late final _supertypes = SupertypeRules(_program);
   late final _shapes = DeclarationRules(_program);
   late final _constructors = ConstructorRules(_program);
+  late final _extensionTypes = ExtensionTypeRules(_program);
   late final _members = MemberRules(_program);
 
   /// The failures in [library], at most one for each declaration.
@@ -37,6 +39,9 @@ final class Checks(final Program _program) {
       if (_declarations.kind(id).isClass) {
         _supertypes.check(ClassId(id.index));
         _constructors.checkClass(ClassId(id.index));
+        if (_declarations.kind(id) == .extensionType) {
+          _extensionTypes.check(ClassId(id.index));
+        }
       }
       return _members.check(id);
     }

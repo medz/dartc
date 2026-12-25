@@ -40,9 +40,27 @@ final class Members(
     var found = _declarations.find(type, key);
     if (found == .none || _declarations.isStatic(found)) {
       found = findAbove(type, key);
+      if (hides(type, key, found)) found = .none;
     }
     _found.set(type.index, key, found.index + 1);
     return found;
+  }
+
+  /// Whether a method in an extension type stands in front of the setter [above]
+  /// that has the same name, or a setter in front of a method.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L535-L545)
+  bool hides(ClassId type, int key, DeclarationId above) {
+    if (above == .none || _declarations.kind(type) != .extensionType) {
+      return false;
+    }
+    final isSetter = key & 3 == Slot.set.index;
+    final other = _declarations.find(
+      type,
+      key ^ Slot.get.index ^ Slot.set.index,
+    );
+    return other != .none &&
+        !_declarations.isStatic(other) &&
+        _declarations.isMethod(isSetter ? other : above);
   }
 
   /// The member of the types directly above [type] that has the best type. If
@@ -194,6 +212,20 @@ final class Members(
       field = DeclarationId(_declarations.endOf(field));
     }
     return typeIn(type, field);
+  }
+
+  /// The type that a value of [type] has when the program runs, without the
+  /// extension types in it.
+  TypeId erased(TypeId type) {
+    switch (_types.kind(type)) {
+      case .interface
+          when _declarations.kind(_types.classOf(type)) == .extensionType:
+        return erased(representationOf(type));
+      case .bound:
+        return type;
+      default:
+        return _types.mapParts(type, erased);
+    }
   }
 
   /// The constructor [name] of a class, or none.

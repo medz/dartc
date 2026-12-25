@@ -38,6 +38,7 @@ final class Import(
   /// The directive in the first source of the library that has it.
   required final Node node,
   final NameId prefix = .none,
+  final bool isDeferred = false,
 
   /// The lists of names behind `show` and `hide`, in order.
   final List<({bool shows, Set<NameId> names})> combinators = const [],
@@ -62,6 +63,13 @@ final class Library(final Uri uri, {required final bool isSystem}) {
   late final prefixes = {
     for (final import in imports)
       if (import.prefix != .none) import.prefix,
+  };
+
+  /// Whether the libraries behind [prefix] are loaded later.
+  bool defers(NameId prefix) => _deferred.contains(prefix);
+  late final _deferred = {
+    for (final import in imports)
+      if (import.isDeferred) import.prefix,
   };
 }
 
@@ -168,6 +176,7 @@ final class _LibraryReader(
       library(uri),
       node: node,
       prefix: parts.prefix(tree),
+      isDeferred: parts.modifiers(tree).has(.deferred),
       combinators: [
         for (var i = 0; i < tree.count(combinators); i++)
           if (tree.itemNode(combinators, i) case final combinator)

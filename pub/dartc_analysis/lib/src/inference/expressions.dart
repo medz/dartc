@@ -48,6 +48,15 @@ extension _Expressions on Inference {
     return type;
   }
 
+  /// The type of an expression whose value is used, so that there has to be
+  /// one.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
+  TypeId _use(Node node, TypeId context) {
+    final type = _infer(node, context);
+    if (type == TypeId.voidType) _fail(node, Inference._noValue);
+    return type;
+  }
+
   static bool _isCondition(Kind kind) => switch (kind) {
     .name || .parenthesized || .trueLiteral || .falseLiteral => true,
     .not || .either || .both || .equal || .notEqual => true,
@@ -69,9 +78,9 @@ extension _Expressions on Inference {
   /// that on its own.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1186-L1221)
   TypeId _coerce(Node node, TypeId own, TypeId wanted) {
-    if (wanted == TypeId.unknown || _subtypes.isSubtype(own, wanted)) {
-      return own;
-    }
+    if (wanted == TypeId.unknown) return own;
+    if (own != TypeId.voidType && _subtypes.isSubtype(own, wanted)) return own;
+    if (own == TypeId.voidType && wanted == own) return own;
     final type = _coerced(node, own, wanted);
     body.setCoerced(node, type);
     return type;
@@ -80,6 +89,9 @@ extension _Expressions on Inference {
   /// The type that a value of the type [own] is made to have, which has to be
   /// one of [wanted].
   TypeId _coerced(Node node, TypeId own, TypeId wanted) {
+    if (own == TypeId.voidType && wanted != own) {
+      _fail(node, Inference._noValue);
+    }
     final type = _made(own, wanted);
     if (!_subtypes.isSubtype(type, wanted)) {
       final text = _text(wanted);
@@ -188,7 +200,7 @@ extension _Expressions on Inference {
       case .interpolation:
         final parts = _tree.leftPlace(node);
         for (var i = 1; i < _tree.count(parts); i += 2) {
-          _infer(_tree.itemNode(parts, i), TypeId.unknown);
+          _use(_tree.itemNode(parts, i), TypeId.unknown);
         }
         return _string;
       case .adjacentStrings:
@@ -268,6 +280,12 @@ extension _Expressions on Inference {
 
   /// The type of a field. If one of a certain type is wanted, it is made one.
   TypeId _inferField(Node node, TypeId context) {
+    final type = _inferElement(node, context);
+    if (type == TypeId.voidType) _fail(node, Inference._noValue);
+    return type;
+  }
+
+  TypeId _inferElement(Node node, TypeId context) {
     final type = _infer(node, context);
     return context == TypeId.unknown
         ? type

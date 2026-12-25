@@ -28,7 +28,9 @@ part 'inference/loops.dart';
 part 'inference/members.dart';
 part 'inference/names.dart';
 part 'inference/operators.dart';
+part 'inference/pattern_variables.dart';
 part 'inference/patterns.dart';
+part 'inference/returns.dart';
 part 'inference/selectors.dart';
 part 'inference/statements.dart';
 part 'inference/switches.dart';
@@ -48,7 +50,16 @@ final class Inference(
 ) {
   late final SourceFile _file = _declarations.fileOf(_owner);
   late final Library _library = _declarations.libraryOf(_owner);
-  late final TypeReader _reader = _program.headers.readerOf(_owner);
+  late final TypeReader _reader = _program.headers.readerOf(
+    _owner,
+    see: (node, id, arguments) {
+      if (!_program.bounds.isWell(id, arguments)) {
+        _fail(node, _outOfBounds);
+      }
+    },
+  );
+  static const _noValue = 'This has no value to be used.';
+  static const _outOfBounds = 'A type argument is not below its bound.';
   late final Tree _tree = _file.tree;
 
   Declarations get _declarations => _program.declarations;
@@ -82,6 +93,9 @@ final class Inference(
 
   /// What the values of variables tell, by their numbers.
   final _conditions = <int, _Answer>{};
+
+  /// The variables that only some of the cases before the same statements have.
+  final _unshared = <LocalId>{};
 
   /// The functions around without a type for what they return, which their
   /// bodies are to tell.

@@ -29,6 +29,12 @@ extension on Parser {
     return type;
   }
 
+  Node _typeNotVoid({bool isTest = false}) {
+    final type = _type(isTest: isTest);
+    if (_tree.kind(type) == .voidType) _fail('This can not be void.');
+    return type;
+  }
+
   Node _void() {
     final start = _expect(.voidWord);
     return _add(.voidType, start);
@@ -107,7 +113,7 @@ extension on Parser {
     do {
       final annotations = _annotations(), start = _place;
       final name = _typeIdentifier();
-      final bound = _take(.extendsWord) ? _type() : Node.none;
+      final bound = _take(.extendsWord) ? _typeNotVoid() : Node.none;
       final node = _tree.add(.typeParameter, start, name.index, bound.index);
       _push(_annotate(node, annotations));
     } while (_take(.comma));

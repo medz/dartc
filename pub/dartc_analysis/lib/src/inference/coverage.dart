@@ -57,8 +57,7 @@ extension on Inference {
       case .recordPattern:
         return [_recordSpace(pattern)];
       case .objectPattern:
-        final type = _exhaustiveness.erased(body.type(pattern));
-        return [_objectSpace(pattern, type)];
+        return [_objectSpace(pattern, body.type(pattern))];
       case .constantPattern:
         return _constantSpace(left);
       default:
@@ -115,14 +114,18 @@ extension on Inference {
 
   Space _objectSpace(Node pattern, TypeId type) {
     final parts = <SpaceKey, List<Space>>{};
+    final inside = _exhaustiveness.erased(type);
     for (final field in _all(_tree.rightPlace(pattern))) {
-      final key = MemberKey(_fieldName(field));
+      final key = MemberKey(
+        _fieldName(field),
+        of: inside == type ? TypeId.none : type,
+      );
       final spaces = _spacesOf(_tree.rightNode(field)), own = parts[key];
       parts[key] = own == null
           ? spaces
           : _exhaustiveness.intersection(own, spaces);
     }
-    return Space(type, parts: parts);
+    return Space(inside, parts: parts);
   }
 
   /// The space with only the value of [constant], or none if that is not one

@@ -121,7 +121,7 @@ extension on Inference {
     final sequence = isAsync
         ? _program.asyncClass('Stream')
         : _program.coreClass('Iterable');
-    final type = _infer(values, _types.interface(sequence, [wanted]));
+    final type = _use(values, _types.interface(sequence, [wanted]));
     final item = _itemOf(values, type, sequence);
     _flow.forgetCondition();
     final before = _enterLoop(node, jumps);

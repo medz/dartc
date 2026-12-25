@@ -56,9 +56,9 @@ extension on Parser {
       final start = _place, kind = _operator();
       if (kind == .isType) {
         final test = _take(.not) ? Kind.isNotType : Kind.isType;
-        node = _add(test, start, node, _type(isTest: true));
+        node = _add(test, start, node, _typeNotVoid(isTest: true));
       } else if (kind == .asType) {
-        node = _add(kind, start, node, _type(isTest: true));
+        node = _add(kind, start, node, _typeNotVoid(isTest: true));
       } else {
         node = _add(kind, start, node, _binary(level.index + 1));
       }

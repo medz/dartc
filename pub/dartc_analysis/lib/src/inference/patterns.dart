@@ -11,6 +11,10 @@ final class const _Matched(
   /// The variable that has the same value, if there is one.
   final int source = Flow.noSlot,
 
+  /// What [source] had when the value was taken from it. Once it has another
+  /// value, nothing is learned of it.
+  final int version = 0,
+
   /// Whether it has to match.
   final bool isCertain = false,
 });
@@ -20,13 +24,13 @@ extension on Inference {
   // Declarations and assignments.
 
   void _declarePattern(Node pattern, Node value, {required bool isFinal}) {
-    final type = _infer(value, _patternContext(pattern));
+    final type = _use(value, _patternContext(pattern));
     _bindPattern(pattern, type, isFinal: isFinal);
   }
 
   TypeId _assignPattern(Node node) {
     final pattern = _tree.leftNode(node);
-    final type = _infer(_tree.rightNode(node), _patternContext(pattern));
+    final type = _use(_tree.rightNode(node), _patternContext(pattern));
     _bindPattern(pattern, type, assigns: true);
     return type;
   }
@@ -147,21 +151,38 @@ extension on Inference {
 
   /// Tells that [value] has to be one of [required] to match, and returns the better
   /// one of its own type and that.
-  TypeId _require(_Matched value, TypeId required) {
+  TypeId _require(Node node, _Matched value, TypeId required) {
     final own = _typeOf(value), nonNull = _subtypes.nonNull(own);
-    for (final slot in [value.slot, value.source]) {
-      if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, required);
+    for (final slot in [value.slot, _sourceOf(value)]) {
+      if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, required, own);
     }
     if (_subtypes.isSubtype(own, required)) return own;
+    if (value.isCertain && _types.kind(own) != .dynamicType) {
+      _fail(node, "This is no '${_text(required)}' but a '${_text(own)}'.");
+    }
     final type = _subtypes.isSubtype(nonNull, required) ? nonNull : required;
     final now = _flow.now;
-    if (!value.isCertain) {
+    if (!value.isCertain && !_isSameInside(own, type)) {
       _miss(_narrowed(now, value, _flow.factor(own, type), own));
     }
     _flow.now = _narrowed(now, value, type, own);
     final better = _typeOf(value);
     return _subtypes.isSubtype(better, type) ? better : type;
   }
+
+  /// Whether a value of [own] is one of [required] once what extension types
+  /// stand for is in their place.
+  bool _isSameInside(TypeId own, TypeId required) => _subtypes.isSubtype(
+    _exhaustiveness.erased(own),
+    _exhaustiveness.erased(required),
+  );
+
+  /// The variable that still has the same value as [value].
+  int _sourceOf(_Matched value) =>
+      value.source != Flow.noSlot &&
+          _flow.version(value.source) == value.version
+      ? value.source
+      : Flow.noSlot;
 
   FlowState _narrowed(
     FlowState state,
@@ -170,7 +191,7 @@ extension on Inference {
     TypeId own,
   ) => _promoted(
     _promoted(state, value.slot, type, own),
-    value.source,
+    _sourceOf(value),
     type,
     own,
   );
@@ -180,9 +201,13 @@ extension on Inference {
   void _match(Node pattern, _Matched value) {
     final left = _tree.leftNode(pattern), right = _tree.rightNode(pattern);
     body.setType(pattern, _typeOf(value));
+    if (value.isCertain && _isRefutable(pattern)) {
+      _fail(pattern, 'Not all values match this.');
+    }
     switch (_tree.kind(pattern)) {
       case .orPattern:
         _matchEither(left, right, value);
+        _requireSame(left, right);
       case .andPattern:
         _match(left, value);
         _match(right, value);
@@ -242,6 +267,9 @@ extension on Inference {
         _tree.leftName(pattern) == .wildcard) {
       return;
     }
+    if (local == .none && _assigns) {
+      _fail(pattern, 'Only a variable of a function can be set here.');
+    }
     if (local == .none || !_assigns && _isRead(pattern, local)) {
       return _matchConstant(pattern, value);
     }
@@ -256,7 +284,9 @@ extension on Inference {
         : Node.none;
     if (_locals.name(local) == .wildcard && type.isNone) return;
     final written = type.isNone ? null : _reader.read(type);
-    final own = written == null ? _typeOf(value) : _require(value, written);
+    final own = written == null
+        ? _typeOf(value)
+        : _requireVariable(pattern, value, written);
     final declared = written ?? _variableType(own);
     body.setType(pattern, declared);
     _flow.declare(
@@ -314,7 +344,7 @@ extension on Inference {
       wanted = _types.shapeOf(member.type).positional(0);
       if (isEquality) wanted = _types.nullable(wanted);
     }
-    final type = _inferCompared(operand, own, wanted);
+    final type = _coerce(operand, _inferCompared(operand, own, wanted), wanted);
     _flow.forgetCondition();
     _flow.now = before;
     if (!isEquality || !_subtypes.isNull(type)) return _miss(before);
@@ -341,7 +371,7 @@ extension on Inference {
                   : _program.headers.objectOrNull);
     final type = _types.interface(list, [element]);
     body.setArguments(pattern, [element]);
-    _require(value, type);
+    _require(pattern, value, type);
     final elements = _all(_tree.rightPlace(pattern));
     final isAny =
         elements.length == 1 && _tree.kind(elements.single) == .restPattern;
@@ -371,7 +401,7 @@ extension on Inference {
     }
     final [key, item] = known ?? [other, other];
     body.setArguments(pattern, [key, item]);
-    _require(value, _types.interface(map, [key, item]));
+    _require(pattern, value, _types.interface(map, [key, item]));
     if (!value.isCertain) _miss(_flow.now);
     for (final entry in _all(_tree.rightPlace(pattern))) {
       _infer(_tree.leftNode(entry), known == null ? TypeId.unknown : key);
@@ -392,7 +422,7 @@ extension on Inference {
       [for (final _ in positional) object],
       [for (final field in named) NamedType(_fieldName(field), object)],
     );
-    final own = _program.lookup.interfaceOf(_require(value, type));
+    final own = _program.lookup.interfaceOf(_require(pattern, value, type));
     final fits = _types.kind(own) == .record;
     final other = isDynamic ? TypeId.dynamicType : object;
     var position = 0;
@@ -410,7 +440,7 @@ extension on Inference {
 
   void _matchObject(Node pattern, _Matched value) {
     final type = _objectType(_tree.leftNode(pattern), _typeOf(value));
-    final own = _require(value, type);
+    final own = _require(pattern, value, type);
     body.setType(pattern, type);
     for (final field in _all(_tree.rightPlace(pattern))) {
       final name = _fieldName(field);
@@ -421,12 +451,19 @@ extension on Inference {
       final slot = isPromotable
           ? _flow.property(value.slot, member.id)
           : _flow.temporary();
-      final source = isPromotable && value.source != Flow.noSlot
-          ? _flow.property(value.source, member.id)
+      final around = _sourceOf(value);
+      final source = isPromotable && around != Flow.noSlot
+          ? _flow.property(around, member.id)
           : Flow.noSlot;
       _match(
         _tree.rightNode(field),
-        _Matched(member.type, slot, source: source, isCertain: value.isCertain),
+        _Matched(
+          member.type,
+          slot,
+          source: source,
+          version: _flow.version(source),
+          isCertain: value.isCertain,
+        ),
       );
     }
     assert(own != TypeId.none);

@@ -55,7 +55,7 @@ extension on Inference {
       case .labeled:
         _labeled(node, {});
       case .returning:
-        _return(left);
+        _return(node);
       case .breaking:
         _jump(node, isBreak: true);
       case .continuing:
@@ -81,7 +81,7 @@ extension on Inference {
     if (!message.isNone) {
       _flow.now = _flow.ifFalse;
       _flow.forgetCondition();
-      _infer(message, TypeId.unknown);
+      _use(message, TypeId.unknown);
     }
     _flow.now = before;
   }

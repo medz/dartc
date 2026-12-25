@@ -37,11 +37,15 @@ final class UpperBounds(
     if (kindB == .promoted) return _upOfVariable(b, a, isFirst: false);
     if (_subtypes.isNull(a)) return _types.nullable(b);
     if (_subtypes.isNull(b)) return _types.nullable(a);
-    if (_subtypes.isObjectType(a)) {
-      return _subtypes.isObject(b) ? a : _types.nullable(a);
-    }
-    if (_subtypes.isObjectType(b)) {
-      return _subtypes.isObject(a) ? b : _types.nullable(b);
+    final object = _pick(
+      a,
+      b,
+      _subtypes.isObjectType,
+      (a, b) => _isMoreTop(a, b) ? a : b,
+    );
+    if (object != null) {
+      final other = object == a ? b : a;
+      return _subtypes.isObject(other) ? object : _types.nullable(object);
     }
     if (kindA == .nullable || kindB == .nullable) {
       return _types.nullable(up(_withoutQuestion(a), _withoutQuestion(b)));

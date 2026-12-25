@@ -171,7 +171,10 @@ extension on Parser {
   /// `this : …;`, which belongs to the constructor in the header.
   Node _primaryBody() {
     final start = _expect(.thisWord), initializers = _initializers();
-    final (:body, modifiers: _) = _body(.member);
+    final (:body, :modifiers) = _body(.member);
+    if (modifiers != .none || _tree.kind(body) == .expressionBody) {
+      _fail('The body of a constructor is a plain block.');
+    }
     return _tree.add(.primaryBody, start, initializers.index, body.index);
   }
 

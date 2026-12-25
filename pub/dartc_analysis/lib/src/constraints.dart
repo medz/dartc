@@ -30,6 +30,10 @@ final class Constraints(
     return index < _count ? index : -1;
   }
 
+  /// How long [_log] was before the bound of a type parameter was added for its
+  /// own solution alone.
+  int? _logged;
+
   /// Whether [a] can be a subtype of [b]. If it can not, nothing is learned.
   bool match(TypeId a, TypeId b) {
     if (a == TypeId.unknown || b == TypeId.unknown) return true;
@@ -233,25 +237,46 @@ final class Constraints(
     final solution = [...partial];
     for (var i = 0; i < _count; i++) {
       if (_types.isKnown(solution[i])) continue;
-      final length = _log.length;
       final own = _solution(_merged(i));
       if (_hasBound(i) && (isGrounded || _types.isKnown(own))) {
-        final (:lower, upper: _) = _merged(i);
-        if (lower != TypeId.unknown) {
-          match(lower, _boundOf(i));
-        } else {
-          final bound = _types.substitute(_boundOf(i), _first, solution);
-          // The bound alone says nothing that the defaults do not.
-          if (own != TypeId.unknown) {
-            _log.add(_Constraint(i, upper: bound));
-          }
+        if (_boundInstead(i, solution) case final bound?) {
+          solution[i] = bound;
+          continue;
         }
       }
       final merged = _merged(i);
       solution[i] = isGrounded ? _groundedSolution(merged) : _solution(merged);
-      _log.length = length;
+      if (_logged case final length?) {
+        _log.length = length;
+        _logged = null;
+      }
     }
     return solution;
+  }
+
+  /// Learns from the bound of the type parameter at [index]. What it says of
+  /// the others stays: `A<X extends Iterable<Y>, Y>(X x)` has its `Y` from it.
+  /// Returns the bound if it has to stand for a type that is above it, such as
+  /// `dynamic`.
+  TypeId? _boundInstead(int index, List<TypeId> solution) {
+    final (:lower, :upper) = _merged(index);
+    if (lower != TypeId.unknown) {
+      if (match(lower, _boundOf(index))) return null;
+    } else if (upper == TypeId.unknown) {
+      // The bound alone says nothing that the defaults do not.
+      return null;
+    }
+    final bound = _types.substitute(_boundOf(index), _first, solution);
+    if (lower == TypeId.unknown) {
+      _logged = _log.length;
+      _log.add(_Constraint(index, upper: bound));
+      return null;
+    }
+    final isBelow =
+        _types.isKnown(bound) &&
+        _types.isKnown(lower) &&
+        _subtypes.isSubtype(bound, lower);
+    return isBelow ? bound : null;
   }
 
   TypeId _solution(({TypeId lower, TypeId upper}) merged) {

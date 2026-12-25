@@ -1,6 +1,7 @@
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'algebra.dart';
+import 'bounds.dart';
 import 'declarations.dart';
 import 'declaring.dart';
 import 'exhaustiveness.dart';
@@ -48,6 +49,7 @@ final class Program(
   );
   late final lookup = Lookup(this);
   late final texts = TypeTexts(names, types, declarations);
+  late final bounds = Bounds(this);
   late final promotable = Promotable(declarations);
   late final sealed = Sealed(this);
 

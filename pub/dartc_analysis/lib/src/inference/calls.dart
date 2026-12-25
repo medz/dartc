@@ -101,7 +101,7 @@ extension on Inference {
     }
     _reader.readAll(arguments.types(_tree));
     for (final argument in _all(arguments.values(_tree))) {
-      _infer(_valueIn(argument), TypeId.unknown);
+      _use(_valueIn(argument), TypeId.unknown);
     }
     return kind == .never ? TypeId.never : TypeId.dynamicType;
   }
@@ -149,14 +149,12 @@ extension on Inference {
     TypeId context,
   ) {
     final written = arguments.types(_tree);
-    final constructor = _constructorType(
-      node,
-      type.id,
-      name,
-      type.arguments ?? (written == .none ? null : _reader.readAll(written)),
-    );
+    final own =
+        type.arguments ?? (written == .none ? null : _reader.readAll(written));
+    final constructor = _constructorType(node, type.id, name, own);
+    _requireInstances(node);
+    if (own != null) body.setArguments(node, own);
     final values = _all(arguments.values(_tree));
-    if (type.arguments != null) body.setArguments(node, type.arguments!);
     return _applied(node, constructor, values, context, declared: type.id);
   }
 
@@ -188,15 +186,15 @@ extension on Inference {
     var name = _tree.rightName(node);
     if (name == .none) name = .unnamed;
     if (_tree.kind(type) != .prefixedType) {
-      final meaning = _meaningOf(type, _tree.leftName(type), .get);
-      return ((id: meaning.declaration, arguments: arguments), name);
+      final id = _classIn(type, _meaningOf(type, _tree.leftName(type), .get));
+      return ((id: id, arguments: arguments), name);
     }
     final names = _tree.leftPlace(type);
     final first = NameId(_tree.field(names, 0));
     final second = NameId(_tree.field(names, 1));
     final meaning = _meaningOf(type, first, .get);
     if (meaning.kind != .prefix) {
-      return ((id: meaning.declaration, arguments: arguments), second);
+      return ((id: _classIn(type, meaning), arguments: arguments), second);
     }
     final id = _program.scopes.findIn(
       _library,
@@ -204,7 +202,20 @@ extension on Inference {
       second,
       at: (_file, type),
     );
-    return ((id: id, arguments: arguments), name);
+    final found = Meaning.of(id == .none ? .none : .static, id.index);
+    return ((id: _classIn(type, found), arguments: arguments), name);
+  }
+
+  /// The class or alias that [meaning] is, which has to have constructors.
+  DeclarationId _classIn(Node node, Meaning meaning) {
+    final id = meaning.kind == .static
+        ? meaning.declaration
+        : DeclarationId.none;
+    final owner = id == .none ? id : _classOf(id);
+    if (owner == .none || !_declarations.kind(owner).isClass) {
+      _fail(node, 'A class has to be here.');
+    }
+    return id;
   }
 
   // Arguments.
@@ -228,6 +239,7 @@ extension on Inference {
       if (written.length != count) {
         _fail(node, 'This function has $count type arguments.');
       }
+      _requireBounds(node, type, written);
       body.setArguments(node, written);
       function = _types.instantiate(type, written);
     } else if (count > 0) {
@@ -243,6 +255,19 @@ extension on Inference {
       _coerce(value.value, value.type, value.parameter);
     }
     return shape.result;
+  }
+
+  /// Requires that the type [arguments] keep to the bounds of the function
+  /// [type].
+  void _requireBounds(Node node, TypeId type, List<TypeId> arguments) {
+    final shape = _types.shapeOf(type);
+    for (final (index, argument) in arguments.indexed) {
+      final bound = _types.open(shape.bound(index), arguments);
+      if (!_subtypes.isSubtype(argument, bound)) {
+        final text = _text(argument);
+        _fail(node, "The type argument '$text' is no '${_text(bound)}'.");
+      }
+    }
   }
 
   void _inferArgument(_Argument argument, TypeId context) {
@@ -357,6 +382,7 @@ extension on Inference {
             declared != .none && _program.headers.isBounded(declared, index),
       ),
     );
+    _requireBounds(node, type, solution);
     body.setArguments(node, solution);
     for (final value in values) {
       _coerce(value.value, value.type, inPart(value.parameter));

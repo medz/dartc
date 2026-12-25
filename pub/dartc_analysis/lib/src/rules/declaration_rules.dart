@@ -7,6 +7,7 @@ import '../libraries.dart';
 import '../program.dart';
 import 'body_rules.dart';
 import 'constructor_source.dart';
+import 'written_types.dart';
 
 /// Finds declarations that can not be where they are, or not with their words,
 /// parameters or bodies.
@@ -14,6 +15,7 @@ final class DeclarationRules(final Program _program) {
   Declarations get _declarations => _program.declarations;
   Headers get _headers => _program.headers;
 
+  late final _types = WrittenTypes(_program);
   final _bodies = <SourceFile, BodyRules>{};
   BodyRules _bodyOf(SourceFile file) =>
       _bodies[file] ??= BodyRules(_program.names, file);
@@ -23,6 +25,7 @@ final class DeclarationRules(final Program _program) {
     final node = _declarations.nodeOf(id), tree = file.tree;
     final parts = tree.rightPlace(node), body = _bodyOf(file);
     if (_isInLibrary(id)) _checkInLibrary(id);
+    if (!node.isNone) _types.check(id);
     switch (kind) {
       case .function:
         _checkFunction(id, FunctionParts(parts), body);

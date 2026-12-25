@@ -128,7 +128,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   int _versions = 0;
 
   /// The number of the value that a slot has here.
-  int version(int slot) => now._of(slot)?.version ?? 0;
+  int version(int slot) => slot == noSlot ? 0 : now._of(slot)?.version ?? 0;
 
   /// The types of the locals.
   final _declared = <int, TypeId>{};
@@ -385,10 +385,13 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
 
   /// [state] where [type] is one that the value of [slot] was tested for,
   /// whatever the answer was. An assignment finds that type again, as in
-  /// `if (x is! int) x = 0;`.
-  FlowState test(FlowState state, int slot, TypeId type) {
+  /// `if (x is! int) x = 0;`. A test for null of what is never null says
+  /// nothing.
+  FlowState test(FlowState state, int slot, TypeId type, TypeId current) {
     final fact = state._of(slot) ?? const _Fact(isAssigned: true);
     if (fact.isCaptured || fact.tested.contains(type)) return state;
+    final subtypes = _algebra.subtypes;
+    if (subtypes.isNull(type) && subtypes.isObject(current)) return state;
     return state._with(slot, fact.copy(tested: [...fact.tested, type]));
   }
 
@@ -415,6 +418,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// Tells that the first value of [local] has the type [written].
   void initialize(LocalId local, TypeId written) {
     final slot = local.index, fact = now._of(slot)!;
+    if (_modifiers[slot]!.has(.isFinal)) return;
     now = now._with(slot, fact.copy(chain: _chainOf(local, fact, written)));
   }
 

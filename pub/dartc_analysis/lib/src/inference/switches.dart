@@ -19,12 +19,14 @@ extension on Inference {
   }
 
   _Matched _matchedBy(Node value) {
-    final type = _infer(value, TypeId.unknown), slot = _slot;
+    final type = _use(value, TypeId.unknown), slot = _slot;
     _flow.forgetCondition();
+    final source = slot == Flow.self ? Flow.noSlot : slot;
     return _Matched(
       type,
       _flow.temporary(),
-      source: slot == Flow.self ? Flow.noSlot : slot,
+      source: source,
+      version: _flow.version(source),
     );
   }
 
@@ -85,6 +87,7 @@ extension on Inference {
             isLabeled = true;
         }
       }
+      _shareVariables(heads);
       final missed = _flow.now;
       _flow.now = matched!.split;
       if (isLabeled) {
@@ -98,7 +101,8 @@ extension on Inference {
       jumps.breaks.add(_flow.now);
       _flow.now = hasDefault ? missed.unreachable : missed;
     }
-    if (!hasDefault && _isAlwaysExhaustive(value.type)) {
+    if (!hasDefault &&
+        _isAlwaysExhaustive(_exhaustiveness.erased(value.type))) {
       _requireCases(node, value.type, [
         for (final member in _all(_tree.rightPlace(node)))
           for (final head in _all(_tree.leftPlace(member)))
@@ -134,6 +138,8 @@ extension on Inference {
         return true;
       case .interface:
         final id = _types.classOf(known);
+        final inside = _exhaustiveness.erased(known);
+        if (inside != known) return _isAlwaysExhaustive(inside);
         return known == _bool ||
             _declarations.kind(id) == .enumeration ||
             _declarations.modifiers(id).has(.sealed);

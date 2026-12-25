@@ -48,6 +48,10 @@ final class SupertypeRules(final Program _program) {
           ? null
           : _problemWith(id, _types.classOf(type), clause);
       if (problem != null) file.failAt(node, problem);
+      final arguments = _types.arguments(type);
+      if (!_program.bounds.isRegular(_types.classOf(type), arguments)) {
+        file.failAt(node, 'A type argument is not below its bound.');
+      }
     }
     _checkRepeated(id, file, all);
     if (_declarations.kind(id) == .extensionType) return;

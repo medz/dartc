@@ -30,6 +30,7 @@ extension on Inference {
       .shorthand => _shorthand(node),
       _ => _infer(node, TypeId.unknown),
     };
+    if (type == TypeId.voidType) _fail(node, Inference._noValue);
     body.setType(node, type);
     if (!_Expressions._hasSlot(_tree.kind(node))) _slot = Flow.noSlot;
     _flow.forgetCondition();
@@ -48,7 +49,7 @@ extension on Inference {
       case .notNull:
         final own = _isChain(left)
             ? _selectorIn(left, _types.nullable(context))
-            : _infer(left, _types.nullable(context));
+            : _use(left, _types.nullable(context));
         final type = _subtypes.nonNull(own);
         _promote(_slot, type, own);
         return type;
@@ -208,7 +209,7 @@ extension on Inference {
         : _find(node, target, .indexGet, .get);
     body.setMeaning(node, Meaning.member(member));
     if (_types.kind(member.type) != .function) {
-      _infer(index, TypeId.unknown);
+      _use(index, TypeId.unknown);
       return member.type;
     }
     return _applied(node, member.type, [index], TypeId.unknown);
@@ -249,7 +250,7 @@ extension on Inference {
               ? on
               : TypeId.unknown
         : _types.substitute(on, first, written);
-    final type = _infer(value, context);
+    final type = _use(value, context);
     final arguments =
         written ??
         _program.lookup.argumentsFor(named.id, type) ??
@@ -285,7 +286,7 @@ extension on Inference {
   // Cascades.
 
   TypeId _cascade(Node node, TypeId context) {
-    final own = _infer(_tree.leftNode(node), context), slot = _slot;
+    final own = _use(_tree.leftNode(node), context), slot = _slot;
     final isAware = _tree.kind(node) == .nullCascade, before = _flow.now;
     final type = isAware ? _subtypes.nonNull(own) : own;
     if (isAware) _promote(slot, type, own);

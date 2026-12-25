@@ -35,7 +35,7 @@ extension on Inference {
           final type = _extensionMember(node, extension, name, .get);
           return _applied(node, type, [right], TypeId.unknown);
         }
-        final own = _infer(left, TypeId.unknown);
+        final own = _use(left, TypeId.unknown);
         return _binary(node, own, name, right, context);
     }
   }
@@ -73,7 +73,7 @@ extension on Inference {
   }
 
   TypeId _ifNull(Node left, Node right, TypeId context) {
-    final own = _infer(left, _types.nullable(context)), slot = _slot;
+    final own = _use(left, _types.nullable(context)), slot = _slot;
     final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
     var present = _promoted(before, slot, nonNull, own);
     if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
@@ -111,7 +111,7 @@ extension on Inference {
   };
 
   TypeId _equality(Node node, Node left, Node right, {required bool isEqual}) {
-    final own = _infer(left, TypeId.unknown), slot = _slot;
+    final own = _use(left, TypeId.unknown), slot = _slot;
     final name = _program.operators[Kind.equal]!;
     final member = _program.lookup.find(own, name, .get, _library);
     body.setMeaning(node, Meaning.member(member));
@@ -141,9 +141,9 @@ extension on Inference {
   }
 
   TypeId _typeTest(Node left, Node right, {required bool isPositive}) {
-    final own = _infer(left, TypeId.unknown), slot = _slot;
+    final own = _use(left, TypeId.unknown), slot = _slot;
     final type = _reader.read(right);
-    if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, type);
+    if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, type, own);
     final after = _flow.now;
     _subtypes.isBottom(own)
         ? _flow.setCondition(after.unreachable, after)
@@ -166,10 +166,24 @@ extension on Inference {
       _ => _types.futureOr(context),
     };
     if (node == _unused) _unused = operand;
-    final type = _infer(operand, wanted);
+    final type = _use(operand, wanted);
+    if (!_canWaitFor(type)) {
+      _fail(node, 'Nothing can wait for an extension type.');
+    }
     _suspend();
     return _flattened(type);
   }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L886-L898)
+  bool _canWaitFor(TypeId type) => switch (_types.kind(type)) {
+    .nullable => _canWaitFor(_types.partOf(type)),
+    .promoted => _canWaitFor(_types.promotionOf(type)),
+    .variable => _canWaitFor(_types.boundOf(_types.variableOf(type))),
+    .interface =>
+      _declarations.kind(_types.classOf(type)) != .extensionType ||
+          _argumentsAs(type, _program.headers.future) != null,
+    _ => true,
+  };
 
   /// The type of the value of a future of [type], or [type] if it is none.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11596-L11680)
@@ -200,7 +214,7 @@ extension on Inference {
     final isNumber =
         kind == .negate &&
         (_tree.kind(operand) == .integer || _tree.kind(operand) == .floating);
-    final own = _infer(operand, isNumber ? context : TypeId.unknown);
+    final own = _use(operand, isNumber ? context : TypeId.unknown);
     final member = _find(node, own, name, .get);
     body.setMeaning(node, Meaning.member(member));
     return _types.kind(member.type) == .function
@@ -220,7 +234,7 @@ extension on Inference {
     final member = _find(node, own, name, .get);
     body.setMeaning(node, Meaning.member(member));
     if (_types.kind(member.type) != .function) {
-      _infer(right, TypeId.unknown);
+      _use(right, TypeId.unknown);
       return member.type;
     }
     final shape = _types.shapeOf(member.type), wanted = shape.positional(0);
