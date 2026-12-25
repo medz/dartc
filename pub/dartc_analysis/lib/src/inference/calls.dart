@@ -482,11 +482,11 @@ extension on Inference {
   // Numbers.
 
   bool _isRemainder(Node node, Meaning member) =>
-      _tree.kind(node) == .property &&
+      const {Kind.property, Kind.nullProperty}.contains(_tree.kind(node)) &&
       member.kind == .instance &&
       (_names.text(_tree.rightName(node)) == 'remainder' ||
           _names.text(_tree.rightName(node)) == 'clamp') &&
-      _isNumber(body.type(_tree.leftNode(node)));
+      _isNumber(_subtypes.nonNull(body.type(_tree.leftNode(node))));
 
   /// The type of a call of `remainder` or `clamp`.
   TypeId _callNumber(
@@ -496,7 +496,7 @@ extension on Inference {
     Arguments arguments,
     TypeId context,
   ) {
-    final own = body.type(_tree.leftNode(left));
+    final own = _subtypes.nonNull(body.type(_tree.leftNode(left)));
     final values = _all(arguments.values(_tree));
     final isClamp = values.length == 2;
     TypeId wanted = _operandContext(own, context);

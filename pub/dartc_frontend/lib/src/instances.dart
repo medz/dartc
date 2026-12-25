@@ -22,12 +22,12 @@ final class _Instance(
 
   /// The one closed type that each type argument is in all calls so far, or
   /// null for another one.
-  late final List<DartType?> known = _knownOf(routine.types);
+  late final List<DartType?> known = knownOf(routine.types);
 
   /// The function with what is known of its types.
   _Routine get view => routine.of([
     for (final (i, t) in routine.canonical.types.indexed)
-      _isOpen(t) ? known[i] ?? t : t,
+      t.isOpen ? known[i] ?? t : t,
   ]);
 
   /// Whether the body has to be built.
@@ -84,7 +84,7 @@ extension on LibraryMir {
       known.kinds = wider;
       _wait(known);
     }
-    for (final (i, type) in _knownOf(routine.types).indexed) {
+    for (final (i, type) in knownOf(routine.types).indexed) {
       if (known.known[i] != null && known.known[i] != type) {
         known.known[i] = null;
         _wait(known);

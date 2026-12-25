@@ -11,15 +11,23 @@ AnalysisSession openLibraries() {
   final sdk = Directory.systemTemp.createTempSync('dartc_libraries_');
   Link('${sdk.path}/lib/dartc')
       .createSync(Directory('lib').absolute.path, recursive: true);
-  StandardLibraries.describe(
-    {
+  final described = {
+    'version': '${StandardLibraries.language}.0',
+    'lib/_internal/allowed_experiments.json':
+        '{"version": 1, "experimentSets": {"none": []}, '
+        '"sdk": {"default": {"experimentSet": "none"}}}',
+    'lib/_internal/sdk_library_metadata/lib/libraries.dart': [
+      'const Map<String, LibraryInfo> libraries = const {',
       for (final name in StandardLibraries.public)
-        name: 'dartc/$name/$name.dart',
-    },
-    (path, text) => File('${sdk.path}/$path')
+        "'$name': const LibraryInfo('dartc/$name/$name.dart'),",
+      '};',
+    ].join('\n'),
+  };
+  described.forEach((path, text) {
+    File('${sdk.path}/$path')
       ..createSync(recursive: true)
-      ..writeAsStringSync(text),
-  );
+      ..writeAsStringSync(text);
+  });
   return openSdk(sdk.resolveSymbolicLinksSync());
 }
 

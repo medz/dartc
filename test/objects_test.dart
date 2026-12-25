@@ -11,7 +11,6 @@ import 'support/compile.dart';
 /// collects and when nothing is optimized. With one argument it prints what
 /// its `.1.out` file holds, if there is one.
 void main() {
-  setUpAll(setUpFixtures);
   // Windows has no `snprintf` that a program finds by its name.
   const ofPosix = {'foreign.dart'};
   const directories = [

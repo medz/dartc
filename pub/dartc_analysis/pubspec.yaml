@@ -11,7 +11,4 @@ dependencies:
     path: ../dartc_syntax
 
 dev_dependencies:
-  analyzer: 14.7.0
-  dartc_sources:
-    path: ../dartc_sources
   test: ^1.33.0

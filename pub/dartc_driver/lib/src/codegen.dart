@@ -4,7 +4,7 @@ part of '../dartc_driver.dart';
 const _frameStorage = 4096;
 
 /// Only scalar metadata and MIR survive into code generation. In particular
-/// this state never holds an analyzer element or a source unit.
+/// this state never holds a declaration or a type of the source.
 final class _Codegen(
   final Target target,
 

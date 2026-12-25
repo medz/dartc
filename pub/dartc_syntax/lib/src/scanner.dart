@@ -25,10 +25,16 @@ final class Tokens() {
   int closing(int at) => _pairs[at];
 
   /// Reads the tokens of [source], which is UTF-8, from [start] to [end].
-  void scan(Uint8List source, [int start = 0, int? end]) {
+  /// [onLineComment] learns where each comment of one line is.
+  void scan(
+    Uint8List source, [
+    int start = 0,
+    int? end,
+    void Function(int start, int end)? onLineComment,
+  ]) {
     _source = source;
     _length = 0;
-    _Scanner(this, start, end ?? source.length).run();
+    _Scanner(this, start, end ?? source.length, onLineComment).run();
   }
 
   int _add(Token kind, int start) {
@@ -53,7 +59,12 @@ enum _Quote(final int unit, {final bool isLong = false}) {
   doubleLong(0x22, isLong: true),
 }
 
-final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
+final class _Scanner(
+  final Tokens _tokens,
+  var int _at,
+  final int _end,
+  final void Function(int start, int end)? _onLineComment,
+) {
   this : _source = _tokens._source;
 
   final Uint8List _source;
@@ -101,7 +112,9 @@ final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
         case 0x20 || 0x0a || 0x0d || 0x09:
           _at++;
         case 0x2f when _peek(1) == 0x2f:
+          final start = _at;
           _skipLine();
+          _onLineComment?.call(start, _at);
         case 0x2f when _peek(1) == 0x2a:
           _skipComment();
         default:

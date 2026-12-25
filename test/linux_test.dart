@@ -12,7 +12,6 @@ void main() {
   if (!Platform.isLinux) return;
   late final String trace;
   setUpAll(() async {
-    setUpFixtures();
     final work = Directory.systemTemp.createTempSync('dartc-trace-');
     addTearDown(() => work.deleteSync(recursive: true));
     trace = await buildTrace(work.path);

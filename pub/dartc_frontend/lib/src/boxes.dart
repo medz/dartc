@@ -160,7 +160,7 @@ extension on _Builder {
           [type],
           (types) => Declaration(
             library: 'dartc:types',
-            name: 'record is ${_typeKey(types.single)}',
+            name: 'record is ${types.single.key}',
           ),
           [.of(_Value.managed, value)],
           _Value.boolean,
@@ -170,7 +170,7 @@ extension on _Builder {
         () => _flag(false),
       ),
     ).word;
-    return library.typeSystem.isNullable(type)
+    return model.isNullable(type)
         ? _choose(
             _define(IsNull(value)),
             () => _flag(true),

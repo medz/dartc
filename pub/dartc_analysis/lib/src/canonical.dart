@@ -27,6 +27,7 @@ final class Canonical(
       case .nullable:
         final part = normalize(_types.partOf(type));
         if (_subtypes.isTop(part)) return part;
+        if (part == TypeId.never) return TypeId.nullType;
         final isNullable =
             _types.kind(part) == .futureOr &&
             _subtypes.isSubtype(TypeId.nullType, _types.partOf(part));

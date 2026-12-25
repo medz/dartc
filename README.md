@@ -522,7 +522,7 @@ build/dartc --help
 ```
 
 A standalone dartc builds it without the Dart SDK. The checkout must still have
-the resolved packages and patched analyzer at the locations in
+the resolved packages at the locations in
 `.dart_tool/package_config.json`, since the build resolves no packages.
 Releases up to 0.7.0 cannot be that seed.
 

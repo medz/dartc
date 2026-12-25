@@ -47,12 +47,15 @@ bool _suspends(MirFunction body) =>
 bool _hasOp(MirFunction body, bool Function(MirOp) test) =>
     body.blocks.any((b) => b.definitions.any((d) => test(d.$2)));
 
-/// Resolve target-dependent facts while the analyzer session is alive.
+/// Resolves target-dependent facts while the front end works.
 /// MIR keeps only offsets, widths and the value convention at each call.
-final class _ForeignTypes(Target target, final _Assets assets)
-    implements ForeignTypes {
+final class _ForeignTypes(
+  Target target,
+  final _Assets assets,
+  final Program _program,
+) implements ForeignTypes {
   final NativeTypes types = NativeTypes(target);
-  CAbi get abi => types.abi;
+  final CAbi abi = .of(target);
 
   @override
   // RTLD_NOW | RTLD_LOCAL is a loader setting of the destination OS.
@@ -64,9 +67,12 @@ final class _ForeignTypes(Target target, final _Assets assets)
   };
 
   @override
-  void checkName(String name, AstNode at) {
+  void checkName(String name, Site at) {
     if (nativeNameProblem(name) case final reason?) {
-      final (:path, :line, :column) = positionOf(at);
+      final (:path, :line, :column) = _program.positionAt(
+        at.source.file,
+        at.offset,
+      );
       throw AssetFailure(
         '$path:$line:$column: Not supported yet: a native name containing '
         '$reason (${jsonEncode(name)}).',
@@ -78,7 +84,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
   Declaration codeAsset(String? id) => assets.request(id);
 
   @override
-  ({Declaration resolver, String slot})? symbol(Element target, AstNode at) {
+  ({Declaration resolver, String slot})? symbol(Element target, Site at) {
     final note = nativeAnnotation(target);
     if (note == null) return null;
     checkName(note.symbol, at);

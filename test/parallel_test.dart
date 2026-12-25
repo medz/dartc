@@ -12,7 +12,6 @@ import 'support/observer.dart';
 import 'support/parallel_outputs.dart';
 
 void main() {
-  setUpAll(setUpFixtures);
   late Directory work;
   late Observer observe;
   late String foreign;

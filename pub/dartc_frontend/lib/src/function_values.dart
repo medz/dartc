@@ -27,91 +27,42 @@ extension on _Builder {
       _define(ReadField(object, slot + i, reference: lane.traced)),
   ]);
 
-  _Typed _functionValue(Expression node) {
-    switch (node) {
-      case ConstructorReference(:final constructorName):
-        final e = constructorName.element;
-        if (e == null) throw const _OutsideSlice();
-        _checkTypeLoaded(constructorName.type);
-        return _constructorValue(
-          e.baseElement,
-          node.staticType!,
-          constructorName.type.element,
-        );
-      case ast.FunctionReference(:final function, :final typeArgumentTypes):
-        return _instantiated(_expression(function), typeArgumentTypes ?? []);
-      case ImplicitCallReference(
-        :final expression,
-        :final element,
-        :final typeArgumentTypes,
-      ):
-        final call = _property(
-          _expression(expression),
-          expression,
-          'call',
-          element,
-        );
-        return _instantiated(call, typeArgumentTypes);
-      case FunctionExpression(:final declaredFragment?):
-        return _closure(declaredFragment.element as LocalFunctionElement);
-    }
-    final (source, member) = _selection(node);
-    if (member.element case final TopLevelFunctionElement e
-        when _loadsLibrary(e)) {
-      final import = _deferredImport(_prefixIn(source) as PrefixElement);
-      return _boundMethod(_importMethod(e.name!), import);
-    }
-    _checkLoaded(source);
-    final function = switch (member.element) {
-      final LocalFunctionElement e =>
-        _locals[e] ?? (throw const _OutsideSlice()),
-      TopLevelFunctionElement() || MethodElement(isStatic: true) => _code(
-        _Routine(member.element as ExecutableElement, const []),
-      ),
-      final ConstructorElement e => _constructorValue(
-        e.baseElement,
-        constructorType(e.baseElement),
-      ),
+  /// The function [e] that [node] names behind [target]. Without [e] it is the
+  /// constructor that a class has if it declares none.
+  _Typed _functionValue(Node node, Node? target, Element? e) {
+    _checkLoaded(target);
+    final function = switch (e) {
+      LocalFunctionElement() => _locals[e] ?? (throw const _OutsideSlice()),
+      final ExecutableElement function
+          when e is TopLevelFunctionElement || e is MethodElement =>
+        _code(_Routine(function, const [])),
+      ConstructorElement() || null => _constructorValue(node, target),
       _ => throw const _OutsideSlice(),
     };
-    return _instantiated(function, _tearOffTypes(node));
+    return _instantiated(
+      function,
+      e is ConstructorElement || e == null
+          ? const []
+          : source.instantiation(node),
+    );
   }
 
-  /// The function object of [e], which has the [type] and comes from the class
-  /// or alias [named].
-  _Typed _constructorValue(
-    ConstructorElement e,
-    DartType type, [
-    Element? named,
-  ]) {
-    type as FunctionType;
+  /// The function object of the constructor that [node] names, behind its class
+  /// or an alias, [target].
+  _Typed _constructorValue(Node node, Node? target) {
+    if (target != null) _checkLoaded(target);
+    final type = source.type(node) as FunctionType;
+    final made = type.returnType as InterfaceType;
+    final e = source.constructor(node, made);
     if (type.typeParameters.isNotEmpty) {
+      final named = target == null ? null : source.meant(target);
       final other = named is TypeAliasElement && !isProperRename(named);
       return _code(_Routine(e, const [], alias: other ? named : null));
     }
     return _code(
-      _Routine(e, [
-        for (final t in (type.returnType as InterfaceType).typeArguments)
-          scope.resolve(t),
-      ]),
+      _Routine(e, [for (final t in made.typeArguments) scope.resolve(t)]),
     );
   }
-
-  /// What the type parameters of a function stand for where the context of
-  /// its name [node] wants a function without any.
-  List<DartType> _tearOffTypes(Expression node) => switch (node) {
-    SimpleIdentifier(:final tearOffTypeArgumentTypes) ||
-    PrefixedIdentifier(
-      identifier: SimpleIdentifier(:final tearOffTypeArgumentTypes),
-    ) ||
-    PropertyAccess(
-      propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
-    ) ||
-    DotShorthandPropertyAccess(
-      propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
-    ) => tearOffTypeArgumentTypes ?? const [],
-    _ => const [],
-  };
 
   /// A function without a context. Naming it twice gives the same object.
   _Typed _code(_Routine routine) =>
@@ -158,7 +109,7 @@ extension on _Builder {
         types,
         (types) => Declaration(
           library: 'dartc:functions',
-          name: '${kind.key}<${types.map(_typeKey).join(',')}>',
+          name: '${kind.key}<${types.map((t) => t.key).join(',')}>',
         ),
         [function],
         _declared(type) ?? (throw const _OutsideSlice()),
@@ -208,7 +159,7 @@ extension on _Builder {
     List<_Typed> values,
   ) {
     final kind = _Functions([target]);
-    if (values.isEmpty && !types.any(_isOpen)) {
+    if (values.isEmpty && !types.any((t) => t.isOpen)) {
       final symbol = sources._constantInstance(
         target,
         target.tag,
@@ -234,12 +185,22 @@ extension on _Builder {
   }
 
   /// A method read from its receiver, which the function object holds.
-  _Typed _extracted(_Typed receiver, Expression? source, MethodElement method) {
-    final after = _after(source);
-    final message = _message(.method, method.name!);
-    final kind = receiver.kind, base = method.baseElement;
+  _Typed _extracted(
+    _Typed receiver,
+    Node? target,
+    MethodElement method, {
+    DartType? on,
+  }) {
+    final after = _after(target);
+    final message = _message(.method, method.name);
+    final kind = receiver.kind, base = method;
     final type = _declared(
-      _seen(receiver, method.type, base, sources._functionTypeOf(base)),
+      _seen(
+        receiver,
+        _declaredBy(method, method.type, target: target, on: on),
+        base,
+        sources._functionTypeOf(base),
+      ),
     )!;
     if (kind != _Value.nullValue && _isNull(receiver) != null) {
       return _amongFamilies(
@@ -275,10 +236,9 @@ extension on _Builder {
     _Member member(_Class c) =>
         c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
-    final provider = library.typeProvider;
     final own = switch (receiver.kind) {
-      _Record() => provider.recordType,
-      _Functions() => provider.functionType,
+      _Record() => model.recordClass,
+      _Functions() => model.functionClass,
       _ => null,
     };
     return own == null
@@ -318,10 +278,9 @@ extension on _Builder {
     final types = [
       ?a.type,
       ?b.type,
-      for (final t in [...a.targets, ...b.targets]) sources._closureOf(t.type),
+      for (final t in [...a.targets, ...b.targets]) _typeOfTarget(t).closure,
     ];
-    final system = library.typeSystem;
-    final type = types.reduce(system.leastUpperBound);
+    final type = types.reduce(model.leastUpperBound);
     return _Functions(const [], type: type, nullable: nullable);
   }
 
@@ -333,8 +292,7 @@ extension on _Builder {
   /// A source promotion says more than Function, but never narrows a function
   /// type. The value can come from a receiver with narrower type arguments.
   _Functions _promotedFunction(_Functions kind, DartType type) {
-    final system = library.typeSystem;
-    final nullable = kind.nullable && !system.isNonNullable(type);
+    final nullable = kind.nullable && !model.isNonNullable(type);
     return type is FunctionType && kind.type is InterfaceType
         ? _Functions(
             const [],
@@ -358,17 +316,16 @@ extension on _Builder {
     if (type is VoidType ||
         owner is! InterfaceElement ||
         owner.typeParameters.isEmpty ||
-        !_isOpen(declared)) {
+        !declared.isOpen) {
       return type;
     }
     type = scope.resolve(type);
     final least = scope.resolve(
       substitute(declared, owner.typeParameters, _leastOf(receiver, owner)),
     );
-    final system = library.typeSystem;
-    return system.isBelow(least, type)
+    return model.isSubtypeOf(least, type)
         ? type
-        : system.leastUpperBound(type, least);
+        : model.leastUpperBound(type, least);
   }
 
   /// The type arguments that [receiver] has as an [owner]: those of `this`, or
@@ -385,8 +342,8 @@ extension on _Builder {
     return [
       for (final (i, _) in owner.typeParameters.indexed)
         switch ({for (final arguments in each) arguments[i]}.singleOrNull) {
-          final only? when !_isOpen(only) => only,
-          _ => library.typeProvider.neverType,
+          final only? when !only.isOpen => only,
+          _ => model.neverType,
         },
     ];
   }
@@ -448,7 +405,7 @@ extension on _Builder {
       (bound, _, _) {
         final (:compares, :kind) = bound;
         if (kind != null) {
-          final core = library.typeProvider.objectType.element.library;
+          final core = model.objectType.element.library;
           final hash = core.getTopLevelFunction('identityHashCode')!;
           return _staticCall(_Routine(hash, const []), [
             _toGeneral(_inFields(function.word, kind, 0)),

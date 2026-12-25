@@ -24,13 +24,11 @@ git clone https://github.com/medz/dartc.git
 cd dartc
 git submodule update --init third_party/language third_party/co19
 dart pub get
-dart run patchwork apply
 ```
 
 On Linux, `test/tls_test.dart` also needs `valgrind`.
 
-Run the last two commands again whenever dependencies change. `patchwork`
-applies the analyzer patch in `patches/`.
+Run the last command again whenever dependencies change.
 
 | Command | What it does |
 | --- | --- |

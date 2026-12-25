@@ -10,22 +10,11 @@ import 'dart:isolate' show Isolate, ReceivePort, SendPort;
 import 'dart:math' show min;
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
-import 'package:analyzer/dart/element/element.dart'
-    show
-        Element,
-        ExecutableElement,
-        FieldElement,
-        InterfaceElement,
-        PropertyInducingElement,
-        TopLevelFunctionElement;
-import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart' show hexOf, sha256;
 import 'package:dartc_ffi/dartc_ffi.dart';
-import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
@@ -40,7 +29,7 @@ import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_sources/dartc_sources.dart' show Program;
-import 'package:dartc_sources/types.dart' show placeOf;
+import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,
@@ -118,11 +107,13 @@ final class ObjectPlan({
   late final ProgramFacts _front;
 
   LibraryMir _frontEnd(
-    LibrarySources sources,
+    Program program,
+    Model model,
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
   ]) => LibraryMir(
-    sources,
+    sourcesOf(model.root),
+    positionAt: program.positionAt,
     machine: (
       isDarwin: target.kernel == .darwin,
       isMobile: target.system.isMobile,
@@ -197,13 +188,12 @@ final class ObjectPlan({
         ),
   };
 
-  /// Reads what the command that starts at [entry] reaches in [sources].
-  Future<void> readCommand(
-    LibrarySources sources,
-    TopLevelFunctionElement entry,
-  ) async {
-    final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(sources, foreign, entry);
+  /// Reads what the entry point of [program] reaches.
+  Future<void> readCommand(Program program) async {
+    final model = Model(program.tables), entry = model.entryPoint;
+    if (entry == null) throw Refusal('no entry point');
+    final foreign = _ForeignTypes(target, _code._assets, program);
+    final mir = _frontEnd(program, model, foreign, entry);
     _accept(await mir.command());
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
@@ -239,15 +229,16 @@ final class ObjectPlan({
     );
   }
 
-  /// Reads what the C [entries] of a library reach in [sources].
-  Future<void> readLibrary(
-    LibrarySources sources,
-    List<CExport<Object?>> entries,
-  ) async {
-    final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(sources, foreign);
+  /// Reads what the functions that the library [program] exports reach, and
+  /// declares them for C.
+  ///
+  /// Throws [Refusal] at an export that is not supported yet.
+  Future<String> readLibrary(Program program) async {
+    final model = Model(program.tables);
+    final (:entries, :header) = _readCInterface(program, model, target);
+    final foreign = _ForeignTypes(target, _code._assets, program);
+    final mir = _frontEnd(program, model, foreign);
     _accept(await mir.library({for (final e in entries) e.element}));
-    if (entries.isEmpty) throw Refusal('a library without C entries');
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (_front.refusals[body] case final refusal?) throw refusal;
@@ -257,11 +248,15 @@ final class ObjectPlan({
       );
       final abi = foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
-        throw Refusal('exporting this signature', placeOf(export.element));
+        throw Refusal(
+          'exporting this signature',
+          _placeOf(program, export.element),
+        );
       }
       _exports[id] = (name: export.name, abi: abi);
     }
     _settleCallbacks();
+    return header;
   }
 
   /// The name and the C signature of each function of a library that C enters.

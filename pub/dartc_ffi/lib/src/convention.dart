@@ -1,3 +1,5 @@
+import 'package:dartc/compiler_api.dart' show Target;
+
 import 'types.dart';
 
 /// Placement of a single C value. Registers are numbered independently in
@@ -25,6 +27,15 @@ enum CAbi() {
   sysvX64,
   windowsArm64,
   windowsX64;
+
+  static CAbi of(Target target) =>
+      switch ((target.kernel, target.architecture)) {
+        (.darwin, .arm64) => darwinArm64,
+        (.linux, .arm64) => aapcs64,
+        (.darwin || .linux, .x64) => sysvX64,
+        (.windows, .arm64) => windowsArm64,
+        (.windows, .x64) => windowsX64,
+      };
 
   /// Classify both sides of a prototype. Darwin passes variable arguments in
   /// words of the stack, the others like named ones. On ARM64, Windows passes

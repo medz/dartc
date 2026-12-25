@@ -6,6 +6,16 @@ import 'tree.dart';
 void eachPart(Tree tree, Node node, void Function(Node part) see) =>
     _Parts(tree, node, see).see();
 
+/// Where the text of [node] starts, which can be before its token.
+int startOf(Tree tree, Node node) {
+  var start = tree.start(node);
+  eachPart(tree, node, (part) {
+    final other = startOf(tree, part);
+    if (other < start) start = other;
+  });
+  return start;
+}
+
 final class _Parts(
   final Tree _tree,
   final Node _node,

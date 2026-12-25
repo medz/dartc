@@ -18,8 +18,7 @@ bool _hasOwnKind(InterfaceElement element) =>
     _isPrimitive(element) && _Observer.of(element) == null;
 
 bool _isPrimitive(Element? element) =>
-    element?.library?.uri.toString() ==
-    'package:dartc_libraries/primitives.dart';
+    element != null && element.library.isPrimitive;
 
 /// [type], or the first that it declares to be if its class is one that the
 /// libraries of the language keep to themselves. Null if there is none.
@@ -56,7 +55,7 @@ final class _Instances(
   late final String key = [
     [
       if (classes.firstOrNull case final c?) '${c.element.name}@$_tags',
-      for (final t in types) '*${_typeKey(t)}',
+      for (final t in types) '*${t.key}',
     ].join('|'),
     if (nullable) '?',
   ].join();
@@ -70,15 +69,15 @@ final class _Instances(
   int get length => classes.length + types.length;
 
   /// This where a value also has each of some types.
-  final promoted = <_Facts, _Instances>{};
+  final promoted = <DartType, _Instances>{};
 
   /// Neither side has a class or type within one of its own types, so only
   /// those of the other can hold it.
   _Instances union(_Instances other) {
     bool isWithin(InterfaceType t, List<InterfaceType> types) =>
-        types.any((w) => _hasShapes(t, w));
+        types.any((w) => hasShapes(t, w));
     bool isOneOf(_Class c, List<InterfaceType> types) =>
-        types.any((w) => _hasShape(c.shape, w));
+        types.any((w) => hasShape(c.shape, w));
     final wider = [
       for (final t in other.types)
         if (!isWithin(t, types)) t,
@@ -104,8 +103,7 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
-bool _isSubtype(InterfaceType a, DartType b) =>
-    a.element.library.typeSystem.isBelow(a, b);
+bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
 
 /// The first word of a field, how it holds a value, and how many words every
 /// object with this field has at least.
@@ -180,9 +178,10 @@ final class _Class(
   @override
   List<TypeParameterElement> get parameters => element.typeParameters;
 
-  late final InterfaceType shape = _objectShape(type);
+  late final InterfaceType shape = type.objectShape;
 
   InterfaceElement get element => type.element;
+  Model get model => type.model;
   late final kind = _Instances([this]);
 
   late final _Class? parent = switch (type.superclass) {
@@ -345,9 +344,8 @@ final class _Class(
       ? layer.typeArguments
       : [
           for (final t in layer.typeArguments)
-            normalize(
+            model.normalize(
               substitute(t, [for (final p in parameters) p.own], own),
-              element.library.typeSystem,
             ),
         ];
 
@@ -356,9 +354,11 @@ final class _Class(
   _Member? _forwarder(_Message message, List<DartType>? own) {
     final (:access, :name, library: from, :types, isOwn: _) = message;
     final promised = element.getInterfaceMember(
-      .forLibrary(from, access == .setter ? '$name=' : name),
+      from,
+      name,
+      isSetter: access == .setter,
     );
-    final object = type.element.library.typeProvider.objectType.element;
+    final object = model.objectType.element;
     // No code of its library can tell this class what a private name needs.
     final handler = name.startsWith('_') && from != element.library
         ? _Routine(object.getMethod('noSuchMethod')!, const [])
@@ -368,7 +368,7 @@ final class _Class(
         (promised is MethodElement) != (access == .method || access == .call)) {
       return null;
     }
-    final e = promised.baseElement;
+    final e = promised;
     final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
     return (
       routine: _Routine(e, [..._given(owner, own), ...types]),
@@ -393,11 +393,8 @@ final class _Class(
   /// The index of every enum value is its first word. No declaration tells so.
   _Member? get _index {
     if (element is! EnumElement) return null;
-    final index = element.lookUpGetter(
-      name: 'index',
-      library: element.library,
-    )!;
-    final routine = _Routine(index.baseElement, const []);
+    final index = element.getInterfaceMember(element.library, 'index')!;
+    final routine = _Routine(index, const []);
     return (
       routine: routine,
       field: (slot: 0, kind: _Value.integer, size: 1),

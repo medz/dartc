@@ -3,11 +3,11 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/element/element.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
-import 'package:dartc_sources/types.dart' show placeOf;
 import 'package:test/test.dart';
+
+import 'support/constants.dart';
 
 late Directory _work;
 
@@ -25,114 +25,33 @@ String _write(String name, String text) {
 StandardLibraries _kept(String directory) =>
     unpackLibraries(_packed, environment: {'DARTC_CACHE': directory});
 
-/// What a program compiled with [libraries] knows.
-Future<String?> _said(StandardLibraries libraries) async {
-  final program = await Program.load(
-    _write('main.dart', 'const said = "hello";'),
-    libraries,
-  );
-  final said = program.library.topLevelVariables.single;
-  final value = said.computeConstantValue()?.toStringValue();
-  await program.close();
-  return value;
-}
+/// What a program compiled with [libraries] knows by the package that it uses.
+Object? _said(StandardLibraries libraries) =>
+    constantsOf(Program.load(_withPackage(''), libraries))['said'];
 
 void main() {
-  setUpAll(() async {
+  setUpAll(() {
     final checkout = Directory('pub').existsSync()
         ? Directory.current.uri
         : Directory.current.uri.resolve('../../');
-    _packed = await packLibraries(checkout);
+    _packed = packLibraries(checkout);
   });
   setUp(() {
     final made = Directory.systemTemp.createTempSync('dartc-cache-');
     _work = Directory(made.resolveSymbolicLinksSync());
     addTearDown(() => _work.deleteSync(recursive: true));
   });
-  group('the cache', _contents);
   group('the cache', _directory);
+  group('the cache', _sharing);
   group('a package', _packages);
 }
 
-/// The place of everything with a body in the libraries that [program] reaches.
-List<String> _places(Program program) => [
-  for (final library in program.sources.standard)
-    for (final member in [
-      ...library.topLevelFunctions,
-      ...library.getters,
-      ...library.setters,
-      for (final InstanceElement(:getters, :setters, :methods) in [
-        ...library.classes,
-        ...library.enums,
-        ...library.extensions,
-        ...library.extensionTypes,
-        ...library.mixins,
-      ]) ...[...getters, ...setters, ...methods],
-      for (final InterfaceElement(:constructors) in [
-        ...library.classes,
-        ...library.enums,
-        ...library.extensionTypes,
-      ])
-        ...constructors,
-    ])
-      '$member ${placeOf(member)}',
-]..sort();
-
-void _contents() {
-  test('holds what the compiler knows since it was built', () async {
-    final path = _write(
-      'main.dart',
-      [
-        for (final name in [...StandardLibraries.public, 'dartc.collector'])
-          "import 'dart:$name';\n",
-      ].join(),
-    );
-    final directory = '${_work.path}/some/where';
-    final libraries = _kept(directory);
-    Future<List<String>> places(StandardLibraries libraries) async =>
-        _places(await Program.load(path, libraries));
-
-    final linked = await places(unpackLibraries(_packed, environment: {}));
-    expect(linked, isNotEmpty);
-    expect(await places(libraries), linked);
-    final files = {
-      for (final file in Directory(directory).listSync().cast<File>())
-        file.uri.pathSegments.last: file.readAsBytesSync(),
-    };
-    expect(files.keys, unorderedEquals(libraries.outlines.values.toSet()));
-    files.forEach((name, bytes) => expect(cacheName(bytes), name));
-    expect(await places(libraries), linked);
-  });
-
-  test('leaves an error where the program has it', () async {
-    final path = _write(
-      'main.dart',
-      "import 'dart:collection';\nconst view = MapView();\n",
-    );
-    // What cannot be computed is in the class.
-    for (final _ in ['linked', 'read']) {
-      await expectLater(
-        Program.load(path, _kept('${_work.path}/cache')),
-        throwsA(
-          isA<CompileFailure>().having(
-            (failure) => {
-              for (final problem in failure.problems)
-                (problem.line, problem.column),
-            },
-            'places',
-            {(2, 14), (2, 22)},
-          ),
-        ),
-      );
-    }
-  });
-
+void _directory() {
   test('is only as good as its bytes', () async {
     final directory = '${_work.path}/cache';
-    Future<void> compiles() async =>
-        expect(await _said(_kept(directory)), 'hello');
+    void compiles() => expect(_said(_kept(directory)), 'hello');
 
-    await compiles();
+    compiles();
     final file = Directory(directory).listSync().single as File;
     final bytes = file.readAsBytesSync();
     for (final damaged in [
@@ -140,23 +59,21 @@ void _contents() {
       Uint8List.fromList(bytes)..[bytes.length ~/ 2] ^= 1,
     ]) {
       file.writeAsBytesSync(damaged);
-      await compiles();
+      compiles();
       expect(file.readAsBytesSync(), bytes);
       // The next one reads it, and so writes none.
       final earlier = DateTime.now().subtract(const Duration(hours: 1));
       file.setLastModifiedSync(earlier);
       final written = file.lastModifiedSync();
-      await compiles();
+      compiles();
       expect(file.lastModifiedSync(), written);
     }
   });
-}
 
-void _directory() {
   test('is not needed', () async {
     final file = _write('file', '');
     for (final directory in [file, '$file/below']) {
-      expect(await _said(_kept(directory)), 'hello');
+      expect(_said(_kept(directory)), 'hello');
     }
     expect(File(file).lengthSync(), 0);
     for (final environment in [
@@ -167,18 +84,20 @@ void _directory() {
       expect(unpackLibraries(_packed, environment: environment).cache, isNull);
     }
   });
+}
 
+void _sharing() {
   test('serves compilations that start together', () async {
-    final path = _write('main.dart', 'const said = "hello";');
+    final path = _withPackage('');
     final directory = '${_work.path}/cache', text = _packed;
     await [
       for (var i = 0; i < 4; i++)
-        Isolate.run(() async {
+        Isolate.run(() {
           final libraries = unpackLibraries(
             text,
             environment: {'DARTC_CACHE': directory},
           );
-          await (await Program.load(path, libraries)).close();
+          Program.load(path, libraries);
         }),
     ].wait;
     final file = Directory(directory).listSync().single as File;
@@ -198,7 +117,7 @@ void _directory() {
     for (final file in [...unused, ...others]) {
       File(file).setLastModifiedSync(longAgo);
     }
-    await _said(_kept(directory));
+    _said(_kept(directory));
     for (final file in unused) {
       expect(File(file).existsSync(), isFalse, reason: file);
     }
@@ -211,7 +130,7 @@ void _directory() {
         .whereType<File>()
         .singleWhere((file) => file.lastModifiedSync().isAfter(longAgo));
     used.setLastModifiedSync(longAgo);
-    await _said(_kept(directory));
+    _said(_kept(directory));
     expect(used.lastModifiedSync().isAfter(longAgo), isTrue);
   });
 }
@@ -220,7 +139,7 @@ void _directory() {
 /// a function that nothing calls. Gives the path of the program.
 String _withPackage(String unused) {
   _write('used/lib/part.dart', "part of 'used.dart';\n$unused\n");
-  _write('used/lib/used.dart', "part 'part.dart';\nint used() => 1;\n");
+  _write('used/lib/used.dart', "part 'part.dart';\nconst word = 'hello';\n");
   _write(
     'app/.dart_tool/package_config.json',
     jsonEncode({
@@ -239,7 +158,7 @@ String _withPackage(String unused) {
   _write('app/lib/app.dart', "export 'package:used/used.dart';\n");
   return _write(
     'app/bin/main.dart',
-    "import 'package:app/app.dart';\nvoid main() => print(used());\n",
+    "import 'package:app/app.dart';\nconst said = word;\n",
   );
 }
 
@@ -254,18 +173,12 @@ void _packages() {
         text,
   };
 
-  test('is checked whenever its files change', () async {
+  test('is checked whenever its files change', () {
     for (final directory in ['${_work.path}/cache', '']) {
-      Future<void> loads(String unused) async {
+      void loads(String unused) {
         final path = _withPackage(unused);
-        final program = await Program.load(path, _kept(directory));
-        final MapEntry(key: library, value: units) = {
-          for (final library in program.sources.own)
-            library: program.sources.read(library),
-        }.entries.last;
-        expect('${library.uri}', 'package:used/used.dart');
-        expect(units.map((unit) => '$unit').join(), contains('int used()'));
-        await program.close();
+        final program = Program.load(path, _kept(directory));
+        expect('${program.libraries.last.uri}', 'package:used/used.dart');
       }
 
       final refuses = throwsA(
@@ -279,30 +192,29 @@ void _packages() {
         ),
       );
       for (final _ in ['first', 'again']) {
-        await expectLater(() => loads(wrong), refuses);
+        expect(() => loads(wrong), refuses);
       }
       for (final _ in ['first', 'again']) {
-        await loads(right);
+        loads(right);
       }
-      await expectLater(() => loads(wrong), refuses);
+      expect(() => loads(wrong), refuses);
     }
   });
 
-  test('is recorded without errors, but not that of the program', () async {
+  test('is recorded without errors, but not that of the program', () {
     final directory = '${_work.path}/cache';
-    Future<void> load(String unused) async =>
-        (await Program.load(_withPackage(unused), _kept(directory))).close();
+    void load(String unused) =>
+        Program.load(_withPackage(unused), _kept(directory));
 
-    await load(right);
+    load(right);
     final record = records(directory).single;
     expect(record, contains('package:used/used.dart '));
     expect(record, isNot(contains('package:app/')));
-    // The first one linked the libraries, which must not make a difference.
-    await load(right);
+    load(right);
     expect(records(directory), {record});
-    await expectLater(() => load(wrong), throwsA(isA<CompileFailure>()));
+    expect(() => load(wrong), throwsA(isA<CompileFailure>()));
     expect(records(directory), {record});
-    await load('$right\n');
+    load('$right\n');
     expect(records(directory), hasLength(2));
   });
 }

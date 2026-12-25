@@ -7,18 +7,19 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
-  late final _all = _Types.of(library.typeSystem);
-  late final _own = _all.binding(parameters, types);
-  late final _shared = _all.binding(parameters, _ownTypes(parameters, types));
+  Model get model => library.model;
+  late final _own = model.bindings.of(parameters, types);
+  late final _shared = model.bindings.of(
+    parameters,
+    ownTypes(parameters, types),
+  );
 
   /// The run-time type that [type] stands for here. A narrowed type parameter
   /// gives the narrower type.
-  DartType resolve(DartType type) => _resolved(type, _own);
+  DartType resolve(DartType type) => _own.resolve(type);
 
   /// As [resolve] for all types that have the same code as these.
-  DartType resolveShared(DartType type) => _resolved(type, _shared);
-
-  DartType _resolved(DartType type, _Binding own) => own.resolve(type);
+  DartType resolveShared(DartType type) => _shared.resolve(type);
 }
 
 /// The body of a class, for what no function encloses.
@@ -63,7 +64,7 @@ final class _Routine(
 
   static List<TypeParameterElement> _allParametersOf(Element e) => [
     if (e is LocalFunctionElement)
-      ..._parametersOf(_localOwner(e))
+      ..._parametersOf(e.owner)
     else if (e.enclosingElement case final InstanceElement owner
         when e is ConstructorElement || !_isStatic(e))
       ...owner.typeParameters,
@@ -76,11 +77,11 @@ final class _Routine(
     _ => true,
   };
 
-  late final List<DartType> shape = _shapes(parameters, types);
+  late final List<DartType> shape = shapesOf(parameters, types);
 
   /// This as its shared code sees it.
-  late final _Routine canonical = shape.contains(someType)
-      ? of(_ownTypes(parameters, types))
+  late final _Routine canonical = shape.contains(model.someType)
+      ? of(ownTypes(parameters, types))
       : this;
 
   /// The same code for other [types] of the same shape.
@@ -102,10 +103,7 @@ final class _Routine(
           switch (alias) {
             TypeAliasElement(:final typeParameters, :final aliasedType) => [
               for (final t in (aliasedType as InterfaceType).typeArguments)
-                normalize(
-                  substitute(t, typeParameters, arguments),
-                  library.typeSystem,
-                ),
+                model.normalize(substitute(t, typeParameters, arguments)),
             ],
             null => [...types, ...arguments],
           },
@@ -121,7 +119,7 @@ final class _Routine(
 
   DartType get returnType => resolve(element.returnType);
 
-  DartType typeOf(FormalParameterElement parameter) => resolve(parameter.type);
+  DartType typeOf(Parameter parameter) => resolve(parameter.type);
 
   _Routine get body => _Routine(element, types, isBody: true);
 
@@ -129,7 +127,9 @@ final class _Routine(
 
   Declaration _named() {
     final id = declarationOf(element);
-    final arguments = shape.isEmpty ? '' : '[${shape.map(_typeKey).join(',')}]';
+    final arguments = shape.isEmpty
+        ? ''
+        : '[${shape.map((t) => t.key).join(',')}]';
     final time = nth == 0 ? '' : '.$nth';
     return arguments.isEmpty && time.isEmpty && !isBody
         ? id
@@ -155,87 +155,3 @@ final class _Routine(
 
   List<_Kind?>? limits;
 }
-
-/// A name that no other type has, whichever library declares its parts. The
-/// type parameters of a function type count from the last of [bound], the
-/// innermost, because their own names do not tell types apart. So a type with no
-/// others has one name, whatever is around it.
-/// [Function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2695-L2706)
-String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) =>
-    switch (factsOf(type)) {
-      final _Facts facts when bound.isEmpty || !facts.isOpen => facts.key,
-      _ => _keyOf(type, bound),
-    };
-
-String _keyOf(DartType type, List<TypeParameterElement> bound) {
-  final suffix = type.nullabilitySuffix == .none ? '' : '?';
-  String list(Iterable<DartType> types) =>
-      types.map((t) => _typeKey(t, bound)).join(',');
-  return switch (type) {
-    InterfaceType(:final element, :final typeArguments) =>
-      '${element.name}${element.library.isInSdk ? '' : '@${element.library.uri}'}'
-          '${typeArguments.isEmpty ? '' : '<${list(typeArguments)}>'}$suffix',
-    RecordType(:final positionalFields, :final namedFields) =>
-      '(${list(positionalFields.map((f) => f.type))};'
-          '${namedFields.map((f) => '${f.name}:${_typeKey(f.type, bound)}').join(',')}'
-          ')$suffix',
-    FunctionType() => '${_functionKey(type, bound)}$suffix',
-    TypeParameterType(:final element) when bound.contains(element) =>
-      '${bound.length - 1 - bound.lastIndexOf(element)}$suffix',
-    _ => type.getDisplayString(),
-  };
-}
-
-String _functionKey(FunctionType type, List<TypeParameterElement> outer) {
-  final bound = [...outer, ...type.typeParameters];
-  final bounds = type.typeParameters.map(
-    (p) => switch (p.bound) {
-      final limit? => _typeKey(limit, bound),
-      null => 'Object?',
-    },
-  );
-  final parameters = type.formalParameters.map(
-    (p) => [
-      if (p.isNamed) p.name,
-      if (p.isRequired) '!',
-      _typeKey(p.type, bound),
-    ].join(' '),
-  );
-  return '${_typeKey(type.returnType, bound)} Function'
-      '<${bounds.join(',')}>(${parameters.join(',')})';
-}
-
-/// Whether [type] names a type parameter that no function type in it binds.
-bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
-    switch (factsOf(type)) {
-      _Facts(isOpen: false) => false,
-      _Facts() when bound.isEmpty => true,
-      _ => _namesVariable(type, bound),
-    };
-
-bool _namesVariable(DartType type, Set<TypeParameterElement> bound) =>
-    switch (type) {
-      TypeParameterType(:final element) =>
-        element != someType.element && !bound.contains(element),
-      InterfaceType(:final typeArguments) => typeArguments.any(
-        (t) => _isOpen(t, bound),
-      ),
-      RecordType(:final positionalFields, :final namedFields) => [
-        ...positionalFields,
-        ...namedFields,
-      ].any((f) => _isOpen(f.type, bound)),
-      FunctionType(
-        :final typeParameters,
-        :final formalParameters,
-        :final returnType,
-      ) =>
-        () {
-          final all = {...bound, ...typeParameters};
-          bool isOpenBound(TypeParameterElement p) =>
-              p.bound != null && _isOpen(p.bound!, all);
-          return typeParameters.any(isOpenBound) ||
-              _isOpen(returnType, all) ||
-              formalParameters.any((p) => _isOpen(p.type, all));
-        }(),
-      _ => false,
-    };

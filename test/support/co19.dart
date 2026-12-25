@@ -15,9 +15,6 @@ import 'compile.dart';
 /// whether it was built, for `tool/co19_report.dart`. One that is not supported
 /// yet gives the reason.
 void co19() {
-  final compiler = Co19Compiler();
-  tearDownAll(compiler.close);
-  String? area;
   final tests = co19Files();
   // Spread the expensive library suites across workers.
   final [index, count] = (Platform.environment['CO19_SHARD'] ?? '0/1')
@@ -28,17 +25,11 @@ void co19() {
   for (var i = index; i < tests.length; i += count) {
     final name = tests[i];
     final path = '$co19Root/$name';
-    final suite = name.substring(0, name.indexOf('/'));
     final skip = _contrary[name] ?? _outOfScope(File(path).readAsStringSync());
     test(name, () async {
-      // Release the analyzer's file graph at each top-level suite boundary.
-      if (suite != area) {
-        compiler.close();
-        area = suite;
-      }
       final lines = _errors(path);
       _report({'kind': lines == null ? 'runtime' : 'static'});
-      final build = compiler.build(path);
+      final build = buildCo19(path);
       if (lines != null) return _refused(build, lines);
       final executable = await unlessUnsupported(
         build,

@@ -129,6 +129,7 @@ final class _LibraryReader(
         if (library.askedFrom case (final other, final node)) {
           other.failAt(node, 'This is only a part of a library.');
         }
+        file.fail(0, 'This is only a part of a library.');
       }
       library.files.add(file);
       _readDirectives(library, file);
@@ -170,13 +171,14 @@ final class _LibraryReader(
         case .export:
           library.exports.add(_import(library, file, node));
         case .part:
-          final uri = _resolve(library, file, tree.leftNode(node));
-          final part = _file(uri, (file, node));
+          final name = tree.leftNode(node);
+          final uri = _resolve(library, file, name);
+          final part = _file(uri, (file, name));
           if (!_isPart(part)) {
-            file.failAt(node, "The source '$uri' is no part.");
+            file.failAt(name, "The source '$uri' is no part.");
           }
           if (!_belongs(part, library, file)) {
-            file.failAt(node, 'This is a part of another library.');
+            file.failAt(name, 'This is a part of another library.');
           }
           if (part.tree.version != library.version) {
             part.fail(0, 'The library is in another version of the language.');
@@ -217,10 +219,11 @@ final class _LibraryReader(
 
   Import _import(Library from, SourceFile file, Node node) {
     final tree = file.tree, parts = ImportParts(tree.rightPlace(node));
-    final uri = _resolve(from, file, _chosen(file, node, parts));
+    final name = _chosen(file, node, parts);
+    final uri = _resolve(from, file, name);
     final combinators = parts.combinators(tree);
     return Import(
-      library(uri)..askedFrom ??= (file, node),
+      library(uri)..askedFrom ??= (file, name),
       node: node,
       prefix: parts.prefix(tree),
       isDeferred: parts.modifiers(tree).has(.deferred),

@@ -162,7 +162,7 @@ extension on _Builder {
 }
 
 extension on LibraryMir {
-  List<DartObject> get _madeConstants => _ask(_constants.made.keys.toList);
+  List<Constant> get _madeConstants => _ask(_constants.made.keys.toList);
 
   List<(int tag, int shape)> get _messageShapes => _ask(() {
     final made = {
@@ -181,7 +181,7 @@ extension on LibraryMir {
 
   /// Whether [type] or one of its supertypes says so.
   bool _isUnsendable(InterfaceElement type) => _unsendable[type] ??=
-      _pragma(type, 'vm:isolate-unsendable') != null ||
+      _pragma(type.annotations, 'vm:isolate-unsendable') != null ||
       type.allSupertypes.any((t) => _isUnsendable(t.element));
 }
 

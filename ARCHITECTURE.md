@@ -8,11 +8,13 @@ dartc                                   command and public API
   ▼
 dartc_command                           read the request, run build hooks (dartc_hooks)
   ▼
-dartc_sources                           load, resolve and check the program with its
-  │                                     libraries (dartc_libraries)
+dartc_sources                           find the program and its libraries
+  │                                     (dartc_libraries), report its errors
+  ├─ dartc_syntax                       source → syntax trees
+  ├─ dartc_analysis                     syntax trees → declarations, types, typed bodies
   ▼
 dartc_driver                            choose what to compile, for which target
-  ├─ dartc_frontend                     resolved AST → MIR, one function at a time
+  ├─ dartc_frontend                     typed bodies → MIR, one function at a time
   ├─ dartc_optimize                     MIR → MIR, over the program and in each function
   ├─ dartc_lowering                     MIR → LIR, with the calls that it needs
   ├─ dartc_runtime                      LIR of the collector, the threads and the like
@@ -24,8 +26,8 @@ dartc_object                            sections, symbols and relocations
      dartc_linux or dartc_windows
 ```
 
-`dartc_ir` holds both representations. `dartc_ffi` describes what C sees of a
-program, and writes the header of a library. `dartc_assets` finds the libraries
+`dartc_ir` holds both representations. `dartc_ffi` describes the types of C
+and how each system passes them. `dartc_assets` finds the libraries
 of C that a program names.
 
 Start with a Dart program and what its caller can observe. For language semantics,
@@ -49,7 +51,6 @@ members, and each package declares its own dependencies. In this layout,
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds, running the tests of the Dart SDK and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
-| `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19, programs that record decisions and regressions, and tests of the command and C callers. |
 
@@ -69,7 +70,7 @@ and runs its tests is a tool.
 ## Compilation pipeline
 
 The front end constructs dartc's first executable representation directly from
-the resolved AST. Both the mid-level IR (MIR) and low-level IR (LIR) are in
+the typed bodies. Both the mid-level IR (MIR) and low-level IR (LIR) are in
 static single assignment (SSA) form. MIR expresses operations on Dart values.
 LIR makes their machine representations, control flow and calls explicit.
 
@@ -78,11 +79,10 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc` | Provides the CLI, public compiler API and interop declarations. Both hand their requests to the compiler library, which `dartc_command` answers. |
 | `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds what they ask for. `tool/build.dart` makes the standalone compiler and its shared library of it. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
-| `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
-| `dartc_analysis` | Tells what the names and types of a program mean: its libraries, what they declare, the types of that and which are subtypes. Types, names and declarations are numbers, and each type has one. Nothing uses it yet. |
-| `dartc_syntax` | Reads Dart source into flat trees, whose nodes are numbers and whose columns the garbage collector does not follow. It keeps to the grammar and stops at the first place that breaks it. Nothing uses it yet. |
-| `dartc_translation` | Translates the bodies that `dartc_analysis` has typed to function MIR. Its [model](pub/dartc_translation/lib/src/model/model.dart) gives each declaration and type of the tables one object while the translation needs it. Nothing uses it yet. |
-| `dartc_frontend` | Visits the resolved AST in the owning isolate. It hands over the MIR of all functions and the [facts of the whole program](pub/dartc_ir/lib/program.dart), which refer to nothing of the source, so the analysis can end. |
+| `dartc_sources` | Finds the sources of a program: its packages and the `dart:` libraries, which come from `dartc_libraries`. It has them read and checked, and reports every static error at its place. A standalone compiler keeps in the [cache of the user](#checked-packages) which packages have none. |
+| `dartc_syntax` | Reads Dart source into flat trees, whose nodes are numbers and whose columns the garbage collector does not follow. It keeps to the grammar and stops at the first place that breaks it. |
+| `dartc_analysis` | Tells what the names and types of a program mean: its libraries, what they declare, the types of that, and of [each body](pub/dartc_analysis/lib/src/typed_body.dart) the types and meanings of its expressions. It evaluates constants and finds the static errors. Types, names and declarations are numbers, and each type has one. |
+| `dartc_frontend` | Translates typed bodies to the MIR of functions. Its [model](pub/dartc_frontend/lib/src/model/model.dart) gives each declaration and type of the tables one object while the translation needs it. It hands over the MIR of all functions and the [facts of the whole program](pub/dartc_ir/lib/program.dart), which refer to nothing of the source, so the analysis can end. |
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. `PackedForms` turns a finished MIR function into bytes and back. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
@@ -101,7 +101,7 @@ own instructions and SSA value types.
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
 | `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `interface/`. |
-| `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
+| `dartc_ffi` | Describes the types and signatures of C, and where each ABI passes values of them. The front end says which ones the declarations of a program have, and writes C headers from those. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
 | `dartc_digest` | Computes the SHA-256 digests that name and identify what dartc writes: build IDs, the pages that a macOS signature covers, the files of a release and those of the [cache](#outlines-of-the-dart-libraries). |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
@@ -189,55 +189,48 @@ An image for macOS x64 uses pages of
 64-bit inode numbers have names of their own, such as `stat$INODE64`.
 [Mach-O machines](pub/dartc_object/lib/src/macho.dart)
 
-## Outlines of the dart: libraries
+## Reading a program
 
-Before the analyzer can resolve a program, it links the outlines of all
-libraries that the program reaches: their declarations and the types of these.
-For a small program that is nine tenths of a compilation, and the same work
-each time. So the compiler [keeps the outlines](pub/dartc_sources/lib/src/outlines.dart)
-of the `dart:` libraries in a [cache](pub/dartc_sources/lib/src/cache.dart).
+[`Program.load`](pub/dartc_sources/lib/src/program.dart) reads all libraries
+that a program reaches, with their bodies. What it knows of them is in
+[tables](pub/dartc_analysis/lib/src/program.dart) of numbers: a name, a type and
+a declaration are each a number, and what belongs to one is in typed arrays at
+that index. Two types are the same if their numbers are, and the garbage
+collector has nothing to follow in a table.
 
-- A file holds one cycle of libraries that import each other. Only the cycles
-  that a program reaches are linked, written or read.
-- `tool/build.dart` links all of them once and puts the SHA-256 digest and the
-  length of each into the compiler. They are the name of the file, and what is
-  read must have both. So a damaged or foreign file is never used, and
-  compilers with other libraries share the directory.
-- The bytes must not depend on the machine or the compiler that links. If they
-  do, each compilation links again, and a compiler built with assertions fails.
-- A file is written beside its place and then renamed. Whatever the system
-  refuses only costs the time to link. Writing also drops the files that
-  nothing has read for a month.
-- An outline has no offsets. Resolving a body parses its file, which gives
-  the places in it, and [`placeOf`](pub/dartc_sources/lib/src/session.dart)
-  parses the file of a declaration that a problem names.
-
-The compiler of a checkout, which the official `dart` runs, always links from
-source.
+- A [tree](pub/dartc_syntax/lib/src/tree.dart) keeps where each node starts, so
+  there are no tokens and no comments. A line and a column are counted when an
+  error needs them.
+- Only the headers of declarations have their types from the start. The type of
+  a variable without one, and those in a body, are found out when something asks
+  for them. [Inference](pub/dartc_analysis/lib/src/inference.dart) goes through
+  a body once and packs what it finds into one
+  [typed body](pub/dartc_analysis/lib/src/typed_body.dart), from which every
+  instance of the function is translated.
+- What the compiler builds must not depend on what is found out first. The
+  numbers of types do, so nothing orders by them.
+  [Test](pub/dartc_driver/test/reading_test.dart)
 
 ## Checked packages
 
-Parsing and resolving a body takes most of the analysis, and most programs use
-a small part of their packages. dart_style reaches 799 libraries outside the
-SDK and needs the bodies of 245. So the frontend [reads a
-library](pub/dartc_frontend/lib/src/libraries.dart) when it first needs a
-declaration of it, and `dartc_sources` resolves it then, without looking for
-errors.
-
-An error in a function that nothing calls must still refuse the program. So
-[`Sources.load`](pub/dartc_sources/lib/src/session.dart) looks for the errors
-in all of a package first, and records in the cache that there were none.
+Most programs use a small part of their packages, but an error in a function
+that nothing calls must still refuse the program. So
+[`Program.load`](pub/dartc_sources/lib/src/program.dart) looks for the errors in
+all of a package first, and records in the
+[cache](pub/dartc_sources/lib/src/cache.dart) that there were none.
 
 - The record names the compiler, by a digest of the sources of every package it
   is built from, and each library that the program reaches in the package, with
   a digest of its text and of all that it imports. Any change below it makes
   another name, and the package is checked again.
+- Its name is the SHA-256 digest and the length of its bytes, and what is read
+  must have both. So a damaged or foreign file is never used, and compilers with
+  other libraries share the directory.
+- A file is written beside its place and then renamed. Whatever the system
+  refuses only costs the time to check. Writing also drops the files that
+  nothing has read for a month.
 - The package that the program belongs to is always checked, and so is every
   package if there is no cache.
-- What the compiler builds must not depend on when a library is read. The
-  classes have their order from the import graph alone, and nothing in the
-  frontend can ask whether a library was read: to look at a declaration reads
-  it.
 
 ## Native acceptance
 
@@ -290,7 +283,7 @@ serial case and the cost including startup and join.
 
 ## From a Dart function to machine code
 
-In `step`, the resolved AST gives `x` and `y` the Dart type `int`.
+In `step`, the typed body gives `x` and `y` the Dart type `int`.
 
 ```dart
 int step(int x, int y) {
@@ -299,7 +292,7 @@ int step(int x, int y) {
 }
 ```
 
-As the front end visits the AST, an assignment to an ordinary local defines
+As the front end goes through the body, an assignment to an ordinary local defines
 an SSA value. Branches pass values to successor blocks as arguments. Here the
 parameter of `done` carries the selected value. A loop header can declare its
 parameters before the front end fills in the arguments on the back edge.
@@ -474,8 +467,8 @@ to see all functions at once, so in a large program several isolates share their
 [packed](pub/dartc_ir/lib/src/packed.dart) into a few bytes for each operation,
 with no more than the names that it refers to, and its fragments come back as
 soon as they are done. They are put in declaration order, so the program is the
-same with any number of isolates. The analyzer, its AST and mutable compiler
-state stay with their owner. [C callers](test/library_test.dart)
+same with any number of isolates. The tables of the program and mutable
+compiler state stay with their owner. [C callers](test/library_test.dart)
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
@@ -485,7 +478,7 @@ With optimization disabled, lowering copies the selected field. Neither mode
 allocates the record. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
 A function or class is built once for each
-[representation](pub/dartc_frontend/lib/src/shapes.dart) of its type arguments.
+[representation](pub/dartc_frontend/lib/src/representation.dart) of its type arguments.
 A `Box<int>` holds a raw word, and all types whose values are references share
 one body and one class. So a function that calls itself at ever larger types is
 finite. Only objects of its own representation run the code of a class, so it
@@ -1302,7 +1295,7 @@ The unused C exports, allocator and collector are absent. [Public library declar
 The [C caller](test/library/abi/caller.c) calls `math_add(40, 2)` and moves
 a `Point` by value. [The Dart caller](test/library/abi/imports.dart) looks up
 C functions and passes a pointer back to its owner. Both directions use one
-resolved [native signature](pub/dartc_ffi/lib/src/exports.dart). The generated
+resolved [native signature](pub/dartc_frontend/lib/src/native_exports.dart). The generated
 header describes the same fields and parameter types as the entry.
 [`Struct`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/struct.dart#L49-L94) and
 [`Union`](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/ffi/union.dart#L7-L51) fields view the enclosing
@@ -1343,7 +1336,7 @@ a position keeps its loops whole. It also works out an order that holds back
 functions without loops or call maps to fill such a gap, and keeps the order
 that pads less. Padding is the last resort. Text with such a loop starts on a line.
 
-For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
+For a new target, [CAbi](pub/dartc_ffi/lib/src/convention.dart)
 selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)
 supplies the loader options. The front end and
 [lowering](pub/dartc_lowering/lib/src/foreign.dart) share a

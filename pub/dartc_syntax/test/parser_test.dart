@@ -6,44 +6,11 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 import 'package:test/test.dart';
 
 import 'support/printer.dart';
-import 'support/reference.dart';
 import 'support/tokens.dart';
 
 final _names = Names();
 
 void main() {
-  test('reads all sources as another parser does', () async {
-    final libraries = await Isolate.resolvePackageUri(
-      Uri.parse('package:dartc_syntax/'),
-    );
-    final root = Directory.fromUri(libraries!.resolve('../../../'));
-    final files = [
-      for (final part in [
-        'pub/dartc_libraries/lib',
-        'pub/dartc_syntax',
-        'test',
-      ])
-        ...Directory('${root.path}$part').listSync(recursive: true),
-    ];
-    var count = 0;
-    for (final file in files.whereType<File>()) {
-      if (!file.path.endsWith('.dart')) continue;
-      final source = file.readAsStringSync();
-      final List<String> expected;
-      try {
-        expected = ordered(reference(source, file.absolute.path));
-      } on ArgumentError {
-        // What the grammar does not allow is not compared.
-        continue;
-      }
-      // The places are those of bytes here.
-      if (source.length != file.lengthSync()) continue;
-      expect(tokensOf(utf8.encode(source)), expected, reason: file.path);
-      count++;
-    }
-    expect(count, greaterThan(400));
-  });
-
   test('each node is a part of one other', () async {
     final libraries = await Isolate.resolvePackageUri(
       Uri.parse('package:dartc_syntax/'),

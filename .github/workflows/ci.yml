@@ -179,7 +179,6 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - run: dart test test/code_rules_test.dart
 
   # What no host changes: the other tests of the repository and the contract of
@@ -200,7 +199,6 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       # `scope` has run the rules of the code.
       - if: matrix.part == 0
         run: dart test --exclude-tags 'native||rules' test
@@ -274,7 +272,7 @@ jobs:
         with:
           path: build/measure/dynamorio-*
           key: dynamorio-${{ hashFiles('tool/count.dart') }}
-      - run: dart pub get && dart run patchwork apply
+      - run: dart pub get
       - id: commits
         run: |
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -289,12 +287,13 @@ jobs:
           key: >-
             gate-${{ steps.commits.outputs.base }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
       - if: github.event_name == 'pull_request' && steps.base.outputs.cache-hit != 'true'
         run: |
           git worktree add --detach ../base HEAD^1
-          (cd ../base && dart pub get && dart run patchwork apply)
+          # Compilers up to 0.8.6 are built with patched dependencies.
+          (cd ../base && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
           dart tool/gate.dart --compiler=../base --out=gate-base.json
       # Small rises that each pass add up, so what is measured is also held to
       # the latest release, once that has the gate.
@@ -315,14 +314,14 @@ jobs:
           key: >-
             gate-release-${{ steps.release.outputs.tag }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
       - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           git worktree add --detach ../release "$TAG"
-          (cd ../release && dart pub get && dart run patchwork apply)
+          (cd ../release && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
           dart tool/gate.dart --compiler=../release --out=gate-release.json
       - if: github.event_name == 'pull_request'
         run: >-
@@ -337,7 +336,7 @@ jobs:
           key: >-
             gate-${{ steps.commits.outputs.head }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
 
   # A runner of macOS or Windows is slow to get and slow to compile on. What the
@@ -363,7 +362,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - run: >-
           dart test ${{ env.SUITES }} --timeout 4x --concurrency=4
           --total-shards=2 --shard-index=${{ matrix.shard }}
@@ -398,7 +396,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       # What test/tls_test.dart watches programs with.
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       # As in `portable`, for what test/tls_test.dart runs from here.
@@ -439,7 +436,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
@@ -502,7 +498,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
