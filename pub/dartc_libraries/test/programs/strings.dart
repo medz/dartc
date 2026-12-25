@@ -35,7 +35,7 @@ void _fromCharCodes() {
   assert(String.fromCharCodes(Uint8List(0)) == '');
 }
 
-bool _throws<T>(void Function() body) {
+bool _throws<T extends Object>(void Function() body) {
   try {
     body();
   } on T {
