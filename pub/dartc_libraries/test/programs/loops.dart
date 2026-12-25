@@ -34,6 +34,9 @@ base class _Users<E>(final List<E> _held) extends ListBase<E> {
 
   @override
   void operator []=(int index, E value) => _held[index] = value;
+
+  @override
+  void add(E element) => _held.add(element);
 }
 
 /// Has an iterator of its own.
@@ -182,17 +185,12 @@ void _changes() {
     (list) => list.clear(),
   ]) {
     for (final at in [1, 2, 3]) {
-      final list = [const _Node(1), const _Node(2), const _Node(3)];
-      var met = 0;
-      try {
-        for (final node in list) {
-          met++;
-          if (node.value == at) change(list);
-        }
-        assert(false);
-      } on ConcurrentModificationError {
-        assert(met == at);
-      }
+      _isRefused([const _Node(1), const _Node(2), const _Node(3)], at, change);
+      _isRefused(
+        _Users([const _Node(1), const _Node(2), const _Node(3)]),
+        at,
+        change,
+      );
     }
   }
   final list = [const _Node(1), const _Node(2)];
@@ -216,6 +214,20 @@ void _changes() {
   for (final _ in list) {
     list.clear();
     break;
+  }
+}
+
+/// The loop ends at the element of value [at], where [change] is made.
+void _isRefused(List<_Node> list, int at, void Function(List<_Node>) change) {
+  var met = 0;
+  try {
+    for (final node in list) {
+      met++;
+      if (node.value == at) change(list);
+    }
+    assert(false);
+  } on ConcurrentModificationError {
+    assert(met == at);
   }
 }
 

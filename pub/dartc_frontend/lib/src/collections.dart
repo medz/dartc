@@ -518,8 +518,8 @@ extension on _Builder {
     final list = objects.own('_GrowableList', [element]);
     final slots = _fieldNamed(list, '_slots'), kind = slots.kind as _Storage;
     final result = _Record(2, const [], [_Value.integer, kind.item]);
-    final iterator = provider.iterableElement.getGetter('iterator')!.returnType;
-    final walked = _withArguments(iterator as InterfaceType, [type]);
+    final rest = objects.ownFunction('_restOf', [type]);
+    final walked = rest.typeOf(rest.element.formalParameters.first);
     return _defer(
       Declaration(library: 'dartc:types', name: 'next of ${kind.key}'),
       [_knownAs(walked, place.first), ...place.skip(1)],
@@ -544,8 +544,8 @@ extension on _Builder {
             );
           },
           () {
-            final rest = f._callOwn('_restOf', [type], [walked, length]);
-            return step(f._fieldOf(rest, 0).word, f._fieldOf(rest, 1));
+            final given = f._staticCall(rest, [walked, length]);
+            return step(f._fieldOf(given, 0).word, f._fieldOf(given, 1));
           },
         );
       },
