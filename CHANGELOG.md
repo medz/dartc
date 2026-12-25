@@ -12,6 +12,7 @@
 
 - **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
 - **dartc reads and checks programs with a front end of its own**, not with `package:analyzer`. It builds itself in about half the time and with less than half the memory, `dart_style` in 16% less time and with 47% less memory, and is 3.3 MB smaller. ([#716](https://github.com/medz/dartc/pull/716))
+- **dartc packs each function as soon as it is translated**, which takes a tenth of the room. Building `dart_style` takes 16% less memory and dartc itself 7% less.
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time and dartc itself 22% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 5% to 6% fewer.

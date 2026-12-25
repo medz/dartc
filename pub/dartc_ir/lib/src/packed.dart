@@ -19,6 +19,14 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
         return operations.length - 1;
       });
 
+  /// Has [change] for each operation in its place. No function is packed later.
+  void replace(MirOp Function(MirOp op) change) {
+    _places.clear();
+    for (var i = 0; i < operations.length; i++) {
+      operations[i] = change(operations[i]);
+    }
+  }
+
   /// [MirOp.form] with what only some phases look at.
   static Object _whole(MirOp op) => switch (op) {
     StaticCall(:final form, :final writes, :final classTag, :final fails) => (

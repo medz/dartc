@@ -255,7 +255,10 @@ final class LibraryMir(
 
   /// The body that has each table.
   final _tables = <TableOp<Object>, Declaration>{};
-  final _tableBodies = <Declaration, MirFunction>{};
+  final _tableBodies = <Declaration, BuiltFunction>{};
+
+  /// What the bodies are packed with.
+  final _packs = PackedForms();
 
   /// What the functions of each table take.
   final _shared = <Declaration, _Demand>{};
@@ -306,7 +309,7 @@ final class LibraryMir(
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];
-      if (!_objects.knowsAll(bodies)) {
+      if (!_objects.knowsAll(_packs.operations)) {
         throw StateError('An object has a class without members.');
       }
       // Whoever gets them decides how long they last.
@@ -315,10 +318,8 @@ final class LibraryMir(
       _tableBodies.clear();
       _settleTags();
       final facts = _facts(bodies, exports);
-      for (var i = 0; i < bodies.length; i++) {
-        bodies[i] = _settled(bodies[i]);
-      }
-      return MirProgram(facts, bodies);
+      _packs.replace(_settled);
+      return MirProgram(facts, _packs.operations, bodies);
     }
   }
 
@@ -345,7 +346,7 @@ final class LibraryMir(
         }
         if (deferred.isEmpty) return reached;
         for (final call in deferred) {
-          call.body = _complete(call);
+          call.body = _packed(_complete(call));
           next.addAll(call.body?.callees ?? const []);
         }
         deferred.clear();
@@ -362,7 +363,7 @@ final class LibraryMir(
         instance.waits = false;
         _refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
-        instance.body = _build(instance, isExported);
+        instance.body = _packed(_build(instance, isExported));
         next.addAll(_widenedAmong(reached));
       } else if (!isNew) {
         continue;
@@ -386,8 +387,18 @@ final class LibraryMir(
     return widened;
   }
 
-  MirFunction? _bodyAt(Declaration id) =>
+  BuiltFunction? _bodyAt(Declaration id) =>
       _instances[id]?.body ?? _deferred[id]?.body ?? _tableBodies[id];
+
+  /// Only what calls what is asked until the program is whole, and the rest
+  /// takes a tenth of its room like this.
+  BuiltFunction? _packed(MirFunction? body) => body == null
+      ? null
+      : BuiltFunction(
+          _packs.pack(body),
+          body.blocks.fold(0, (n, b) => n + b.definitions.length),
+          body.callees,
+        );
 
   /// Where the building of each function that was left out stopped.
   final _refusals = <Declaration, Site>{};
