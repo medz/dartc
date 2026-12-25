@@ -17,6 +17,7 @@ Future<void> main() async {
     await whole(pipe);
     await copies(home, pipe, other);
     await openFiles(pipe);
+    await signals(pipe);
     await full(pipe);
     await gone(pipe);
   } finally {
@@ -115,6 +116,22 @@ Future<void> openFiles(File pipe) async {
   assert((await reader.read(9)).isEmpty);
   assert(await reader.readByte() == -1);
   await reader.close();
+}
+
+/// A signal that the program listens to does not end the wait for a writer.
+Future<void> signals(File pipe) async {
+  final listener = ProcessSignal.sigusr1.watch().listen((_) {});
+  final reader = await pipe.open();
+  final writer = await Process.start('sh', [
+    '-c',
+    r'sleep 0.1; kill -USR1 $0; sleep 0.1; printf A > "$1"',
+    '$pid',
+    pipe.path,
+  ]);
+  assert(reader.readByteSync() == 'A'.codeUnitAt(0));
+  assert(await writer.exitCode == 0);
+  await reader.close();
+  await listener.cancel();
 }
 
 /// Other events come while a pipe has no room.

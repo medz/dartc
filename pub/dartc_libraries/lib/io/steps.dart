@@ -41,16 +41,16 @@ abstract base class _Steps<T>() extends Alarm {
   void ring() => _zone.run(_advance);
 
   void _advance() {
+    final T? result;
     try {
-      if (step() case final result?) {
-        end();
-        return _done.complete(result);
-      }
+      result = step();
     } catch (error, trace) {
       end();
       return _done.completeError(error, trace);
     }
-    set(monotonicNanoseconds() + _wait);
+    if (result == null) return set(monotonicNanoseconds() + _wait);
+    end();
+    _done.complete(result);
   }
 
   /// Looks again after a while, which grows as long as nothing happens. Few

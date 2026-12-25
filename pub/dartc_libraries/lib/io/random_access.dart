@@ -153,12 +153,13 @@ base class _OpenFile(@override final String path, final int _file)
   /// Reads as much of [count] as one call gives.
   Uint8List _read(int count) {
     final file = _free, bytes = Bytes.unset(count);
-    if (count > 0) _awaitBytes(bytes);
-    final length = _checked(
-      readFile(file, bytes, 0, count),
-      'Cannot read file',
-      path,
-    );
+    int length;
+    do {
+      if (count > 0) _awaitBytes(bytes);
+      length = readFile(file, bytes, 0, count);
+      // Another reader may have been faster.
+    } while (length == -ErrorCode.again && _canWait);
+    _checked(length, 'Cannot read file', path);
     bytes.fill(length, count, 0);
     return listOf(bytes, length) as Uint8List;
   }
@@ -333,7 +334,8 @@ base class _OpenFile(@override final String path, final int _file)
 final class _NonBlockingFile(super.path, super._file) extends _OpenFile {
   @override
   void _awaitBytes(Bytes bytes) {
-    if (_canWait && _Steps._mustWait(_file, bytes)) {
+    // A signal ends the wait too.
+    while (_canWait && _Steps._mustWait(_file, bytes)) {
       waitForFile(_file, forWriting: false);
     }
   }
