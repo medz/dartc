@@ -24,7 +24,7 @@ extension on _Numbers {
           _literal(rest) == 32 - n &&
           _unmasked(same) == x &&
           _isLow(word, {})) {
-        return _WithNumber(x, n, IntRotateRight32.new);
+        return _Other(IntRotateRight32(x, count));
       }
     }
     return null;
