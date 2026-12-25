@@ -217,12 +217,13 @@ extension on _Emitter {
     a.sse(code, d - _xmm, r - _xmm);
   }
 
-  void _multiplyHigh(int d, ValueId left, ValueId right) {
+  void _multiplyHigh(int d, MultiplyHighI64 op) {
+    final MultiplyHighI64(:left, :right) = op;
     final factor = alloc.locations[right] == const Location.inRegister(_ax)
         ? left
         : right;
     _into(_ax, factor == right ? left : right);
-    a.multiplyUnsigned(_read(factor, _other));
+    a.multiplyWide(_read(factor, _other), signed: op.signed);
     _copy(d, _dx);
   }
 

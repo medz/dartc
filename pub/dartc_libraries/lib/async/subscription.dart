@@ -265,6 +265,17 @@ base class _Subscription<T>(
   }
 }
 
+/// Whether [future] has a value, so that what waits for it can go on at once.
+bool _isDone(Future<void> future) =>
+    future is _Future<void> && future._state == _hasValue;
+
+/// Runs [finish] after [canceled], whose error belongs to who gets the result.
+Future<void> _finishing(Future<void> canceled, void Function() finish) {
+  if (!_isDone(canceled)) return canceled.whenComplete(finish);
+  finish();
+  return canceled;
+}
+
 /// Cancels [subscription] and calls [callback] once its source is done with
 /// that. Nobody else gets the error of a source that fails to end.
 void _afterCancel(
@@ -272,9 +283,7 @@ void _afterCancel(
   void Function() callback,
 ) {
   final canceled = subscription.cancel();
-  if (canceled is _Future<void> && canceled._state == _hasValue) {
-    return callback();
-  }
+  if (_isDone(canceled)) return callback();
   final zone = Zone._current;
   _watch<void>(canceled, (_) => callback(), (error) {
     callback();

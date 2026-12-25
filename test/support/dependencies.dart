@@ -213,6 +213,7 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_ffi/lib/src/convention.dart': {'Target'},
   'pub/dartc_sources/lib/src/program.dart': {'CompileFailure', 'SourceProblem'},
   'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
+  'pub/dartc_sources/test/native_fields_test.dart': {'CompileFailure'},
   'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
   'pub/dartc_frontend/lib/src/native_types.dart': {'Target'},
 };

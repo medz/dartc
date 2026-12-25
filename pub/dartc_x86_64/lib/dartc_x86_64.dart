@@ -322,7 +322,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void neg(int d, {bool narrow = false}) => _reg(0xf7, 3, d, wide: !narrow);
   void complement(int d, {bool narrow = false}) =>
       _reg(0xf7, 2, d, wide: !narrow);
-  void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
+  void multiplyWide(int m, {bool signed = false}) =>
+      _reg(0xf7, signed ? 5 : 4, m);
   void divideUnsigned(int m, {bool narrow = false}) =>
       _reg(0xf7, 6, m, wide: !narrow);
 

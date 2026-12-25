@@ -156,10 +156,7 @@ final class _Builder(
 
   /// Runs the body of [element].
   void _body() {
-    final operation = _machineOperation(element), body = element.body;
-    if (operation != null) {
-      return _exit(_as(_primitive(operation, _taken), _result));
-    }
+    final body = element.body;
     if (body.isNone || source.kind(body) == .noBody) return _bodyless(body);
     if (source.kind(body) == .expressionBody) {
       return _return(source.left(body));

@@ -26,6 +26,9 @@ const exitGroup = Declaration(library: 'linux', name: 'exitGroup');
 const mapPages = Declaration(library: 'libc', name: 'mmap');
 const discardPages = Declaration(library: 'libc', name: 'madvise');
 const protectPages = Declaration(library: 'system', name: 'protect');
+
+/// Takes back on Windows what [protectPages] gave. The addresses stay reserved.
+const retirePages = Declaration(library: 'system', name: 'retire');
 const cloneThread = Declaration(library: 'linux', name: 'clone');
 const mapWorker = Declaration(library: 'linux', name: 'mapWorker');
 const unmapWorker = Declaration(library: 'linux', name: 'unmapWorker');

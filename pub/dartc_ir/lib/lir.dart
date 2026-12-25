@@ -235,9 +235,12 @@ final class SubI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 final class MulI64(final ValueId left, final ValueId right) extends ComputeOp;
 
-/// The upper word of the unsigned product.
-final class MultiplyHighI64(final ValueId left, final ValueId right)
-    extends ComputeOp;
+/// The upper word of the product of two words, which are [signed] or not.
+final class MultiplyHighI64(
+  final ValueId left,
+  final ValueId right, {
+  final bool signed = false,
+}) extends ComputeOp;
 
 sealed class DivideI64(final ValueId left, final ValueId right)
     extends ComputeOp;

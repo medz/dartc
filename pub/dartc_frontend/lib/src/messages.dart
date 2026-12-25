@@ -195,3 +195,14 @@ int _borrowedLanes(_Kind kind, int slot) => switch (kind) {
   ),
   _ => 0,
 };
+
+/// The options of the pragma [name] in the [annotations] of something, or null
+/// if there is none.
+Constant? _pragma(List<Constant> annotations, String name) {
+  for (final a in annotations) {
+    final type = a.type;
+    if (type is! InterfaceType || type.element.name != 'pragma') continue;
+    if (a.field('name')?.text == name) return a.field('options');
+  }
+  return null;
+}

@@ -14,6 +14,8 @@ dev_dependencies:
   code_assets: ^2.2.0
   dartc:
     path: pub/dartc
+  dartc_analysis:
+    path: pub/dartc_analysis
   dartc_command:
     path: pub/dartc_command
   dartc_digest:

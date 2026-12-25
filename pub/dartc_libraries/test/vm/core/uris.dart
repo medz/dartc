@@ -178,7 +178,9 @@ void _checkComponents() {
     'https://u@h/a%252F%20b?q=x%2Fy',
   );
   expect(Uri.parse('http://u@h:8/a?b').origin, 'http://h:8');
-  expect(() => Uri.parse('ftp://h/').origin, throwsStateError);
+  for (final uri in ['ftp://h/', 'http:/a', 'http:a', 'http:?q', 'http://:8']) {
+    expect(() => Uri.parse(uri).origin, throwsStateError, reason: uri);
+  }
   expect(() => Uri.http('h/a'), throwsFormatException);
   expect('${Uri(host: 'h', path: '.')}', '//h/');
   expect(() => Uri(path: 'a', pathSegments: ['a']), throwsArgumentError);

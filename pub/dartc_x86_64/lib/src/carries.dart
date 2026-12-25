@@ -1,8 +1,8 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
-  void _multiplyBoth(ValueId low, ValueId high, MulI64 op) {
-    _multiplyHigh(_dx, op.left, op.right);
+  void _multiplyBoth(ValueId low, ValueId high, MultiplyHighI64 op) {
+    _multiplyHigh(_dx, op);
     if (alloc.locations[low] != const Location.inRegister(_dx)) {
       _write(low, _ax);
       return _write(high, _dx);
