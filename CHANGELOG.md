@@ -22,6 +22,7 @@
 - A function that ends with a call to a function value or to a member chosen by the class of the object jumps there, as it did to a function it names. It keeps no frame for such a call. Formatting with dart_style runs 2.5% fewer instructions, and dartc itself 2.9% fewer.
 - A small function that returns several values is part of its callers, as one with a single value was. A call that chooses among the classes of an object goes straight to the function where all of them turn out to have the same one.
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
+- A call of a function value builds where the compiler knows of functions that the value could be if its static type did not rule them out. An example is `f<int>(3)` after `f is T Function<T>(T)`, where `f` is one of two functions and only one is generic. dartc stopped with a `RangeError`, or with "Not supported yet" if the parameters differed.
 - On x64, a loop that converts numbers or rounds them no longer waits for the trip before at each conversion. Adding up `i / (i + 1.5) - (i * 0.5).floorToDouble()` takes a fifth of the time, and scaling the elements of a `Float32List` a quarter.
 - `round`, `roundToDouble`, `floor` and `ceil` of a double are operations of their own to dartc, and on ARM64 one instruction. On x64 they take 40% to 45% of the time.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
@@ -37,6 +38,7 @@
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
+- The result of `remainder` and `clamp` on numbers has the `int` or `double` type that its operands give it, where `y ^ (y - x.remainder(7))` was not supported.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
 - A program with `dart:io` that passes the `address` of a typed list to C no longer fails to compile.
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
