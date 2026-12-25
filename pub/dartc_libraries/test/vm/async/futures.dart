@@ -129,6 +129,9 @@ void _futures() {
     expect(result(() => Future<int>.error(1).onError<String>((e, _) => 0)), [
       1,
     ]);
+    // The result only has to fit the type that the call sees.
+    final Future<num> wide = Future<int>.error('x');
+    expect(result(() => wide.onError((_, _) => 2.5)), 2.5);
     int noArguments() => 1;
     // ignore: argument_type_not_assignable_to_error_handler
     expect(() => Future.value(1).catchError(noArguments), throwsArgumentError);

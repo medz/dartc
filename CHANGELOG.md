@@ -46,6 +46,10 @@
 
 ### Libraries
 
+- An error that `onCancel` of a stream controller throws reaches who cancels, or else the zone, as that of any future that nobody handles. It was lost where nobody waited for the cancel, as in `asFuture` after an error, and `addStream` reported it as its own. ([#624](https://github.com/medz/dartc/issues/624), [#625](https://github.com/medz/dartc/issues/625))
+- The callbacks given to `scheduleMicrotask`, `createTimer` and `createPeriodicTimer` of a `Zone` go through `run` or `runUnary` of the zone, and their errors to its handler. ([#623](https://github.com/medz/dartc/issues/623))
+- `onError` of a future takes any result that fits the static type of the future, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
+- An uncaught error whose text cannot be made, since `toString` throws, no longer ends all isolates, and `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 

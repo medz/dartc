@@ -1,0 +1,10 @@
+{
+  "why": "Callbacks of microtasks and timers run through the handlers of their zone, and an error of a cancel that nobody waits for is reported, as the documentation of dart:async says.",
+  "bytes": {
+    "dartc": 840,
+    "medium": 112
+  },
+  "instructions": {
+    "run medium": 7
+  }
+}

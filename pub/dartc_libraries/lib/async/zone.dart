@@ -126,15 +126,22 @@ final class Zone {
     }
   }
 
-  /// Runs what the event loop calls. An error leaves the loop and so ends the
-  /// program, unless something wants to know of it.
-  void _start(void Function() action) {
-    if (onUncaughtError == null) return _enter(action);
-    try {
-      _enter(action);
-    } catch (error, stackTrace) {
-      root.handleUncaughtError(error, stackTrace);
+  /// Whether a handler wants to see each timer.
+  bool get _interceptsTimers {
+    for (var at = this; at._parent != null; at = at._parent) {
+      final own = at._specification;
+      if (own?.createTimer != null || own?.createPeriodicTimer != null) {
+        return true;
+      }
     }
+    return false;
+  }
+
+  /// Runs what the event loop calls. An error in the root zone leaves the loop
+  /// and so ends the program, unless something wants to know of it.
+  void _start(void Function() action) {
+    if (identical(this, root) && onUncaughtError == null) return _enter(action);
+    runGuarded(action);
   }
 
   R _enterUnary<R, T>(R Function(T) action, T argument) {

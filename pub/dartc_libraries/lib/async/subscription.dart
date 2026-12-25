@@ -261,13 +261,20 @@ base class _Subscription<T>(
 }
 
 /// Cancels [subscription] and calls [callback] once its source is done with
-/// that.
+/// that. Nobody else gets the error of a source that fails to end.
 void _afterCancel(
   StreamSubscription<Object?> subscription,
   void Function() callback,
 ) {
   final canceled = subscription.cancel();
-  canceled is _Future<void> && canceled._state == _hasValue
-      ? callback()
-      : _watch<void>(canceled, (_) => callback(), (_) => callback());
+  if (canceled is _Future<void> && canceled._state == _hasValue) {
+    return callback();
+  }
+  final zone = subscription is _Subscription<Object?>
+      ? subscription._zone
+      : Zone._current;
+  _watch<void>(canceled, (_) => callback(), (error) {
+    callback();
+    zone.handleUncaughtError(error.error, error.stackTrace);
+  });
 }

@@ -130,10 +130,13 @@ extension FutureExtensions<T> on Future<T> {
   Future<T> onError<E extends Object>(
     FutureOr<T> Function(E error, StackTrace stackTrace) handleError, {
     bool Function(E error)? test,
-  }) => catchError(
-    (Object error, StackTrace stackTrace) =>
-        handleError(error as E, stackTrace),
-    test: (error) => error is E && (test == null || test(error)),
+  }) => then<T>(
+    // This can be the future of a subtype, which would refuse some results.
+    (value) => value,
+    onError: (Object error, StackTrace stackTrace) =>
+        error is E && (test == null || test(error))
+        ? handleError(error, stackTrace)
+        : Error.throwWithStackTrace(error, stackTrace),
   );
 
   void ignore() {

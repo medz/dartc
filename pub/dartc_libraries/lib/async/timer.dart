@@ -6,9 +6,9 @@ abstract interface class Timer {
     final zone = Zone._current;
     return zone.createTimer(
       duration,
-      identical(zone, Zone.root)
-          ? callback
-          : zone.bindCallbackGuarded(callback),
+      zone._interceptsTimers
+          ? zone.bindCallbackGuarded(callback)
+          : zone.registerCallback(callback),
     );
   }
 
@@ -16,9 +16,9 @@ abstract interface class Timer {
     final zone = Zone._current;
     return zone.createPeriodicTimer(
       duration,
-      identical(zone, Zone.root)
-          ? callback
-          : zone.bindUnaryCallbackGuarded(callback),
+      zone._interceptsTimers
+          ? zone.bindUnaryCallbackGuarded(callback)
+          : zone.registerUnaryCallback(callback),
     );
   }
 
@@ -77,7 +77,9 @@ final class _PeriodicTimer(
         ? tick + 1
         : (monotonicNanoseconds() - _start) ~/ _period;
     set(_start + (tick + 1) * _period);
-    _zone._start(() => _callback(this));
+    identical(_zone, Zone.root)
+        ? _zone._start(() => _callback(this))
+        : _zone.runUnaryGuarded(_callback, this);
   }
 }
 

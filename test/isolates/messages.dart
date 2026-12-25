@@ -330,7 +330,20 @@ Future<void> crowds() async {
   }
 }
 
+/// A copy of the object for an isolate still controls it.
+Future<void> controllers() async {
+  final copy = await sent(Isolate.current);
+  final port = ReceivePort();
+  copy.ping(port.sendPort, response: 1);
+  check(await port.first == 1, 'a copy of an isolate');
+  check(
+    copy.pauseCapability == Isolate.current.pauseCapability,
+    'the capability of a copy',
+  );
+}
+
 Future<void> main() async {
+  await controllers();
   await scalars();
   await records();
   await graphs();

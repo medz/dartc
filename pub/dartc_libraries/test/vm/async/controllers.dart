@@ -11,6 +11,7 @@ void main() {
   group('broadcasts', _broadcasts);
   group('abandoned', _abandoned);
   group('derived', _derived);
+  group('the error of a cancel', _failedCancels);
   group('subscriptions', _subscriptions);
 }
 
@@ -227,6 +228,69 @@ void _abandoned() {
         controller.stream.listen(null).cancel();
       }),
       ['cancel'],
+    );
+  });
+}
+
+/// What becomes of the error of [StreamController.onCancel].
+void _failedCancels() {
+  List<Object?> seen(
+    void Function(StreamController<int> source, void Function(Object?) log)
+    body,
+  ) => run((log) {
+    runZonedGuarded(() {
+      final source = StreamController<int>(onCancel: () => throw 'cancel');
+      body(source..add(1), log);
+    }, (error, _) => log('uncaught $error'));
+  });
+
+  test('goes to who cancels, or else to the zone', () {
+    expect(
+      seen((source, log) => source.stream.listen(log).cancel().catchError(log)),
+      ['cancel'],
+    );
+    expect(seen((source, log) => source.stream.listen(log).cancel()), [
+      'uncaught cancel',
+    ]);
+  });
+
+  test('is uncaught where the subscription cancels itself', () {
+    expect(seen((source, log) => source.stream.first.then(log)), [
+      1,
+      'uncaught cancel',
+    ]);
+    expect(
+      seen((source, log) {
+        source.addError('event');
+        source.stream
+            .listen(log)
+            .asFuture<void>()
+            .catchError((Object error) => log('caught $error'));
+      }),
+      [1, 'caught event', 'uncaught cancel'],
+    );
+    expect(
+      seen((source, log) {
+        source.close();
+        source.stream.listen(log, onDone: () => log('done'));
+      }),
+      [1, 'done', 'uncaught cancel'],
+    );
+  });
+
+  test('is not an error of addStream', () {
+    expect(
+      seen((source, log) {
+        final controller = StreamController<int>();
+        late final StreamSubscription<int> subscription;
+        subscription = controller.stream.listen(
+          (_) => subscription.cancel().catchError(log),
+        );
+        controller
+          ..addStream(source.stream).then((_) => log('added'))
+          ..done.then((_) => log('done'));
+      }),
+      ['cancel', 'added', 'done'],
     );
   });
 }
