@@ -68,12 +68,16 @@ extension on Inference {
   TypeId _local(Node node, LocalId local) {
     body.setMeaning(node, Meaning.of(.local, local.index));
     _slot = local.index;
-    final type = _flow.typeOf(local.index, _flow.declaredType(local));
+    final type = _flow.typeOf(local.index, _declaredType(node, local));
     if (_conditions[_flow.version(local.index)] case final known?) {
       _useCondition(known);
     }
     return type;
   }
+
+  TypeId _declaredType(Node node, LocalId local) =>
+      _flow.declaredType(local) ??
+      _fail(node, 'This is used before it is declared.');
 
   /// The type of the value of a declaration that belongs to no instance.
   TypeId _valueOf(Node node, DeclarationId id) {
@@ -164,6 +168,10 @@ extension on Inference {
     final type = _program.headers.thisType(id);
     return _types.kind(type) == .interface ? _types.classOf(type) : .none;
   }
+
+  /// Whether a member can be found behind the name of [id]. An alias of a type
+  /// that is no class is only a value there.
+  bool _hasStatics(DeclarationId id) => _classOf(id) != .none;
 
   /// The static member or the constructor [name] of a class or an extension.
   DeclarationId _staticIn(DeclarationId type, NameId name, Slot slot) {

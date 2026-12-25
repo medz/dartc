@@ -32,6 +32,9 @@ enum DeclarationKind() {
 
   bool get isClass => index >= classLike.index && index <= extensionType.index;
   bool get hasMembers => index >= classLike.index && index <= extension.index;
+
+  /// Whether expressions can be in it.
+  bool get hasBody => index >= function.index && index <= constant.index;
 }
 
 /// What a name can mean to one that looks it up in a class or a library.

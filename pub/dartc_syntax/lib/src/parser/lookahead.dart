@@ -3,15 +3,18 @@ part of '../parser.dart';
 /// Tells constructs apart that start alike, without reading them. A place is
 /// that of a token, and -1 tells that nothing fits.
 extension on Parser {
+  /// The place behind the type at [at], up to the first function type.
+  int _skipResultType(int at) => switch (_kindAt(at)) {
+    .voidWord => at + 1,
+    .openParen => _skipRecordType(at),
+    .functionWord when _startsParameters(at + 1) => at,
+    final kind when _namesType(kind) => _skipTypeName(at),
+    _ => -1,
+  };
+
   /// The place behind the type at [at].
   int _skipType(int at) {
-    var end = switch (_kindAt(at)) {
-      .voidWord => at + 1,
-      .openParen => _skipRecordType(at),
-      .functionWord when _startsParameters(at + 1) => at,
-      final kind when _namesType(kind) => _skipTypeName(at),
-      _ => -1,
-    };
+    var end = _skipResultType(at);
     while (end >= 0) {
       final next = _kindAt(end);
       if (next == .question && end > at) {
@@ -74,8 +77,9 @@ extension on Parser {
     var end = at;
     while (_kindAt(end) == .at) {
       end += 2;
-      while (_kindAt(end) == .period) {
-        end += 2;
+      while (_kindAt(end) == .period || _kindAt(end) == .less) {
+        end = _kindAt(end) == .less ? _skipTypeArguments(end) : end + 2;
+        if (end < 0) return -1;
       }
       if (_kindAt(end) == .openParen && _touches(end)) {
         end = _tokens.closing(end) + 1;
@@ -96,6 +100,14 @@ extension on Parser {
       if (open < 0) return -1;
     }
     return _kindAt(open) == .openParen ? _tokens.closing(open) + 1 : -1;
+  }
+
+  /// Whether the `Function` at [at] is the name of a parameter that is declared
+  /// as a function is.
+  bool _namesParameter(int at) {
+    if (_kindAt(at) != .functionWord) return false;
+    final end = _skipParameters(at + 1);
+    return end >= 0 && !_kindAt(end).isName && _kindAt(end) != .question;
   }
 
   int _skipTypeParameters(int at) {

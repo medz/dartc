@@ -42,8 +42,7 @@ extension on Inference {
       case .property || .nullProperty:
         return _property(node, left, kind);
       case .element || .nullElement:
-        final target = _receiver(left, isAware: kind == .nullElement);
-        return _index(node, target, _tree.rightNode(node));
+        return _element(node, left, isAware: kind == .nullElement);
       case .call:
         return _call(node, left, context);
       case .notNull:
@@ -110,7 +109,7 @@ extension on Inference {
   /// The type of a property that belongs to no value, or null if it belongs to
   /// one.
   TypeId? _staticProperty(Node node, Node left, NameId name) {
-    if (_namedType(left) case final type?) {
+    if (_namedType(left) case final type? when _hasStatics(type.id)) {
       return _staticValue(node, type.id, type.arguments, name);
     }
     if (_tree.kind(left) != .name) return null;
@@ -196,15 +195,22 @@ extension on Inference {
     return Member(.instance, type, id: id);
   }
 
-  TypeId _index(Node node, TypeId target, Node index) {
-    if (_extended(_tree.leftNode(node)) case final extension?) {
+  TypeId _element(Node node, Node left, {required bool isAware}) {
+    final index = _tree.rightNode(node);
+    if (_extended(left) case final extension?) {
+      if (isAware) _aware(_types.nullable(extension.type));
       final type = _extensionMember(node, extension, .indexGet, .get);
       return _applied(node, type, [index], TypeId.unknown);
     }
-    final member = _isSuper(_tree.leftNode(node))
+    final target = _receiver(left, isAware: isAware);
+    final member = _isSuper(left)
         ? _above(node, .indexGet, .get)
         : _find(node, target, .indexGet, .get);
     body.setMeaning(node, Meaning.member(member));
+    if (_types.kind(member.type) != .function) {
+      _infer(index, TypeId.unknown);
+      return member.type;
+    }
     return _applied(node, member.type, [index], TypeId.unknown);
   }
 

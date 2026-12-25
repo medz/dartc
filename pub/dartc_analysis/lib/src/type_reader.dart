@@ -75,6 +75,7 @@ final class TypeReader(
 
   /// The type parameter [name] of a function that is being read.
   VariableId? innerVariable(NameId name) {
+    if (name == .wildcard) return null;
     for (final variable in _inner.reversed) {
       if (_types.nameOf(variable) == name) return variable;
     }

@@ -77,7 +77,7 @@ extension on Inference {
     see(inside);
     _flow.now = _joined(jumps.continues, _flow.now);
     for (final update in _all(_tree.placeAt(parts, 2))) {
-      _infer(update, TypeId.unknown);
+      _inferUnused(update);
     }
     _flow.now = _flow.inheritTested(
       _joined(jumps.breaks, whenFalse).unsplit,
@@ -106,7 +106,7 @@ extension on Inference {
     }
     final wanted = isPattern
         ? _patternContext(_tree.leftNode(variable))
-        : written ?? target?.type ?? TypeId.unknown;
+        : written ?? (target == null ? TypeId.unknown : _wanted(target));
     final sequence = isAsync
         ? _program.asyncClass('Stream')
         : _program.coreClass('Iterable');
@@ -128,7 +128,10 @@ extension on Inference {
       _initialize(local, _made(item, declared), declared);
     }
     see(inside);
-    _flow.now = _flow.join(_flow.now, before).unsplit;
+    // A variable around that the loop sets can have another type where a jump
+    // leaves it.
+    final after = _flow.join(_flow.now, before);
+    _flow.now = _joined(jumps.breaks, after).unsplit;
     _flow.forgetCondition();
   }
 }

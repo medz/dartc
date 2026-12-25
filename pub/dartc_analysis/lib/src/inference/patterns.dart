@@ -58,7 +58,7 @@ extension on Inference {
         final isVariable =
             local != .none && _locals.kind(local) != .pattern ||
             local != .none && _locals.nodeOf(local) != node;
-        return isVariable ? _flow.declaredType(local) : TypeId.unknown;
+        return isVariable ? _declaredType(node, local) : TypeId.unknown;
       case .listPattern:
         final types = _tree.leftPlace(node);
         final element = types != .none
@@ -181,6 +181,7 @@ extension on Inference {
         _match(right, value);
       case .castPattern:
         final type = _reader.read(right), own = _typeOf(value);
+        body.setCoerced(pattern, type);
         _flow.now = _narrowed(_flow.now, value, type, own);
         _match(
           left,
@@ -238,7 +239,7 @@ extension on Inference {
       return _matchConstant(pattern, value);
     }
     if (_assigns) {
-      final declared = _flow.declaredType(local);
+      final declared = _declaredType(pattern, local);
       final own = _typeOf(value);
       return _flow.assign(local, _made(own, declared));
     }
@@ -348,6 +349,9 @@ extension on Inference {
     final known = types != .none
         ? _reader.readAll(types)
         : _argumentsAs(own, map);
+    if (known?.length case final count? when count != 2) {
+      _fail(pattern, 'A map has two type arguments.');
+    }
     final [key, item] = known ?? [other, other];
     body.setArguments(pattern, [key, item]);
     _require(value, _types.interface(map, [key, item]));

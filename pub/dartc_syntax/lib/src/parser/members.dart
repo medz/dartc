@@ -17,7 +17,7 @@ extension on Parser {
     final annotations = _annotations(), start = _place;
     if (_kind == .thisWord) return _annotate(_primaryBody(), annotations);
     var modifiers = _memberModifiers();
-    if (_kind == .factoryWord && _startsFactory) {
+    if (_kind == .factoryWord && !modifiers.has(.static) && _startsFactory) {
       _advance();
       modifiers |= .factory;
     }

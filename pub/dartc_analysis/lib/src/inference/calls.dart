@@ -25,12 +25,33 @@ extension on Inference {
     if (_constructorCall(node, left, arguments, context) case final type?) {
       return type;
     }
+    if (_extended(left) case final extension?) {
+      return _applied(
+        node,
+        _extensionMember(node, extension, .call, .get),
+        _all(arguments.values(_tree)),
+        context,
+        types: arguments.types(_tree),
+        declared: _calledBy(node, left),
+      );
+    }
+    if (context == TypeId.unknown && node != _unused) _requireFinished(left);
     final target = _target(left);
     final member = body.meaning(left);
     if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
       return _callNumber(node, left, target, arguments, context);
     }
     return _callValue(node, left, target, arguments, context);
+  }
+
+  /// A function whose body still is to tell what it returns can not be called
+  /// for a value where nothing else says which type that has.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L374-L386)
+  void _requireFinished(Node target) {
+    if (_tree.kind(target) != .name) return;
+    if (_unfinished.contains(_locals.meaning(target))) {
+      _fail(target, 'The type of what this returns depends on itself.');
+    }
   }
 
   /// The function that a call of [left] runs or that of another class below,
@@ -107,7 +128,7 @@ extension on Inference {
       name = _tree.leftName(left);
     } else if (kind == .property) {
       final named = _namedType(_tree.leftNode(left));
-      if (named == null) return null;
+      if (named == null || !_hasStatics(named.id)) return null;
       type = named;
       name = _tree.rightName(left);
     } else {

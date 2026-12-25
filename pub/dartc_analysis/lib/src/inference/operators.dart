@@ -30,8 +30,13 @@ extension on Inference {
       case .negate || .complement:
         return _prefixed(node, kind, left, context);
       default:
+        final name = _program.operators[kind]!;
+        if (_extended(left) case final extension?) {
+          final type = _extensionMember(node, extension, name, .get);
+          return _applied(node, type, [right], TypeId.unknown);
+        }
         final own = _infer(left, TypeId.unknown);
-        return _binary(node, own, _program.operators[kind]!, right, context);
+        return _binary(node, own, name, right, context);
     }
   }
 
@@ -156,6 +161,7 @@ extension on Inference {
       .unknown => TypeId.unknown,
       _ => _types.futureOr(context),
     };
+    if (node == _unused) _unused = operand;
     final type = _infer(operand, wanted);
     _suspend();
     return _flattened(type);
@@ -181,12 +187,16 @@ extension on Inference {
   }
 
   TypeId _prefixed(Node node, Kind kind, Node operand, TypeId context) {
+    final name = kind == .negate ? NameId.negate : _names.add('~');
+    if (_extended(operand) case final extension?) {
+      final type = _extensionMember(node, extension, name, .get);
+      return _applied(node, type, const [], context);
+    }
     // The minus of a number is a part of it.
     final isNumber =
         kind == .negate &&
         (_tree.kind(operand) == .integer || _tree.kind(operand) == .floating);
     final own = _infer(operand, isNumber ? context : TypeId.unknown);
-    final name = kind == .negate ? NameId.negate : _names.add('~');
     final member = _find(node, own, name, .get);
     body.setMeaning(node, Meaning.member(member));
     return _types.kind(member.type) == .function

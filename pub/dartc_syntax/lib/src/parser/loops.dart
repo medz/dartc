@@ -18,6 +18,12 @@ extension on Parser {
     final Place parts;
     final isIn = _take(.inWord);
     if (isIn) {
+      final isVariable = switch (_tree.kind(first)) {
+        .loopVariable || .name => true,
+        .declareFinal || .declareVar => _tree.rightNode(first).isNone,
+        _ => false,
+      };
+      if (!isVariable) _fail("Only one variable can be in front of 'in'.");
       parts = _tree.addRecord(first.index, _within(_expression).index);
     } else {
       if (isAwaiting) _fail("'in' has to be here.");

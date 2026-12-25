@@ -153,7 +153,8 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
         return slot;
       }();
 
-  TypeId declaredType(LocalId local) => _declared[local.index]!;
+  /// The type of [local], or null if it is only declared later.
+  TypeId? declaredType(LocalId local) => _declared[local.index];
 
   /// The type that a slot has here, if it is not the [declared] one.
   TypeId typeOf(int slot, TypeId declared) {

@@ -130,6 +130,9 @@ extension on Inference {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
     switch (_tree.kind(node)) {
       case .mapEntry:
+        if (elements.isMap == false) {
+          _fail(node, 'An entry can only be in a map.');
+        }
         final [key, value] = elements.wanted;
         elements.found.add([
           _aloneElement(left, key),
@@ -142,6 +145,7 @@ extension on Inference {
       case .forLoop || .forIn || .awaitForIn:
         _loop(node, (body) => _element(body, elements));
       default:
+        if (elements.isMap ?? false) _fail(node, 'A map has entries.');
         elements.found.add([_aloneElement(node, elements.wanted.single)]);
     }
   }

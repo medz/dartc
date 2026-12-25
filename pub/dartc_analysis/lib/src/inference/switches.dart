@@ -49,6 +49,9 @@ extension on Inference {
       _flow.now = missed;
       _flow.forgetCondition();
     }
+    _requireCases(node, value.type, [
+      for (final part in _all(_tree.rightPlace(node))) _tree.leftNode(part),
+    ]);
     _flow.now = (after ?? _flow.now.unreachable).unsplit;
     _missed = around;
     return types.isEmpty ? TypeId.never : _oneOf(types, context);
@@ -95,9 +98,15 @@ extension on Inference {
       jumps.breaks.add(_flow.now);
       _flow.now = hasDefault ? missed.unreachable : missed;
     }
-    if (hasDefault || _isAlwaysExhaustive(value.type)) {
-      _flow.now = _flow.now.unreachable;
+    if (!hasDefault && _isAlwaysExhaustive(value.type)) {
+      _requireCases(node, value.type, [
+        for (final member in _all(_tree.rightPlace(node)))
+          for (final head in _all(_tree.leftPlace(member)))
+            if (_tree.kind(head) == .caseHead) _tree.leftNode(head),
+      ]);
+      hasDefault = true;
     }
+    if (hasDefault) _flow.now = _flow.now.unreachable;
     final last = _flow.now.unsplitTo(start);
     _flow.now = _joined(jumps.breaks, last).unsplit;
     _jumps = jumps.around;

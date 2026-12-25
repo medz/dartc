@@ -22,13 +22,18 @@ extension on Inference {
     }
   }
 
+  void _inferUnused(Node node) {
+    _unused = node;
+    _infer(node, TypeId.unknown);
+  }
+
   void _statement(Node node) {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
     switch (_tree.kind(node)) {
       case .block:
         _statements(_tree.leftPlace(node));
       case .expressionStatement:
-        _infer(left, TypeId.unknown);
+        _inferUnused(left);
       case .empty || .noBody || .skippedBody:
         break;
       case .variables:
@@ -143,8 +148,8 @@ extension on Inference {
       final declared = written ?? _variableType(initial);
       body.setType(variable, declared);
       _flow.declare(local, declared, isInitialized: true);
-      if (isLate) continue;
       _initialize(local, initial, declared);
+      if (isLate) continue;
       _keepCondition(local, answer);
     }
   }

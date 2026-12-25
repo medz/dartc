@@ -171,6 +171,16 @@ final class Members(
     return _types.substitute(own, first, _types.arguments(above));
   }
 
+  /// The type of what a value of the extension type [type] is.
+  TypeId representationOf(TypeId type) {
+    final id = _types.classOf(type);
+    var field = DeclarationId(id.index + 1);
+    while (_declarations.kind(field) != .variable) {
+      field = DeclarationId(_declarations.endOf(field));
+    }
+    return typeIn(type, field);
+  }
+
   /// The constructor [name] of a class, or none.
   DeclarationId constructorOf(ClassId type, NameId name, Library from) =>
       _declarations.find(type, _declarations.keyOf(name, from, .create));
@@ -252,6 +262,9 @@ final class Members(
         parts.parameters(tree),
         (_, _) => _accessedAbove(id, .set),
       );
+      if (parameters.positional.length != 1 || parameters.required != 1) {
+        _declarations.fail(id, 'A setter has one parameter.');
+      }
       return parameters.positional.single;
     }
     final above = _methodAbove(id);
@@ -276,6 +289,7 @@ final class Members(
 
   bool _isInherited(DeclarationId id) =>
       _declarations.kind(_declarations.ownerOf(id)).isClass &&
+      _declarations.kind(_declarations.ownerOf(id)) != .extensionType &&
       !_declarations.isStatic(id);
 
   int _keyOf(DeclarationId id, Slot slot) => _declarations.keyOf(
@@ -381,7 +395,11 @@ final class Members(
       final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);
       final field = _declarations.find(owner, key);
       final declares = modifiers.has(Modifiers.isThis | .isFinal | .isVar);
-      if (!declares && _declarations.kind(owner) != .extensionType) return null;
+      final isPrimary = parts.modifiers(tree).has(.primary);
+      if (!declares &&
+          (!isPrimary || _declarations.kind(owner) != .extensionType)) {
+        return null;
+      }
       if (field == .none) {
         _declarations.fileOf(id).failAt(node, 'There is no such field.');
       }

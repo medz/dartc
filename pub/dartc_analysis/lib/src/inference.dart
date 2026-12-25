@@ -3,6 +3,7 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 import 'algebra.dart';
 import 'constraints.dart';
 import 'declarations.dart';
+import 'exhaustiveness.dart';
 import 'flow.dart';
 import 'ids.dart';
 import 'libraries.dart';
@@ -11,6 +12,7 @@ import 'lookup.dart';
 import 'program.dart';
 import 'rewriting.dart';
 import 'subtypes.dart';
+import 'spaces.dart';
 import 'type_reader.dart';
 import 'typed_body.dart';
 import 'types.dart';
@@ -18,6 +20,7 @@ import 'types.dart';
 part 'inference/assignments.dart';
 part 'inference/calls.dart';
 part 'inference/collections.dart';
+part 'inference/coverage.dart';
 part 'inference/expressions.dart';
 part 'inference/functions.dart';
 part 'inference/loops.dart';
@@ -57,6 +60,7 @@ final class Inference(
   final _locals = Locals();
   late final _binder = LocalBinder(_tree, _locals, source: _file.uri);
   late final _flow = Flow(_algebra, _locals);
+  late final _exhaustiveness = Exhaustiveness(_program, _library);
 
   /// The slot of the last expression, if its value is one that has a slot.
   int _slot = Flow.noSlot;
@@ -77,6 +81,13 @@ final class Inference(
 
   /// What the values of variables tell, by their numbers.
   final _conditions = <int, _Answer>{};
+
+  /// The functions around without a type for what they return, which their
+  /// bodies are to tell.
+  final _unfinished = <LocalId>{};
+
+  /// An expression whose value nobody uses.
+  Node _unused = Node.none;
 
   /// The types of what the sections of cascades around are applied to.
   final _cascades = <_Cascade>[];

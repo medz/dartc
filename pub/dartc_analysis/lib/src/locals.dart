@@ -109,7 +109,7 @@ final class LocalBinder(
 
   LocalId declare(NameId name, Node node, LocalKind kind) {
     final local = _locals._declare(name, node, kind);
-    if (name == .wildcard && kind != .function || name == .none) return local;
+    if (name == .wildcard || name == .none) return local;
     for (var i = _start; i < _scope.length; i++) {
       if (_scope[i].name == name) {
         throw ProgramFailure(

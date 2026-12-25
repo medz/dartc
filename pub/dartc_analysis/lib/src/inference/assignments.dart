@@ -27,9 +27,7 @@ extension on Inference {
     final kind = _tree.kind(node), left = _tree.leftNode(node);
     final right = _tree.rightNode(node);
     final target = _destination(left, reads: kind != .assign);
-    final wanted = target.local == .none
-        ? target.type
-        : _flow.typeOf(target.local.index, target.type);
+    final wanted = _wanted(target);
     if (kind == .assign) {
       final type = _infer(right, wanted), answer = _answer;
       final coerced = _coerce(right, type, target.type);
@@ -71,6 +69,11 @@ extension on Inference {
     return type;
   }
 
+  /// The type that is wanted of a value for [target].
+  TypeId _wanted(_Destination target) => target.local == .none
+      ? target.type
+      : _flow.typeOf(target.local.index, target.type);
+
   TypeId _made(TypeId own, TypeId wanted) =>
       _subtypes.isSubtype(own, wanted) ? own : _coerced(own, wanted);
 
@@ -102,7 +105,7 @@ extension on Inference {
       case .name:
         final local = _locals.meaning(node);
         if (local != .none) {
-          final type = _flow.declaredType(local);
+          final type = _declaredType(node, local);
           body.setWritten(node, Meaning.of(.local, local.index));
           return _Destination(before: before, type: type, local: local);
         }
@@ -191,6 +194,9 @@ extension on Inference {
 
   /// The extension that is applied by its name, or none.
   DeclarationId _extensionOf(Node node) {
+    if (_tree.kind(node) == .parenthesized) {
+      return _extensionOf(_tree.leftNode(node));
+    }
     if (_tree.kind(node) != .call) return .none;
     final id = _namedType(_tree.leftNode(node))?.id ?? DeclarationId.none;
     return _declarations.kind(id) == .extension ? id : .none;

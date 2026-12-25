@@ -24,7 +24,7 @@ extension InferenceOfMembers on Inference {
       default:
         break;
     }
-    return body;
+    return body..pack();
   }
 
   /// The type of a variable without one, by its value.
@@ -36,9 +36,10 @@ extension InferenceOfMembers on Inference {
         ? ParameterParts(_tree.rightPlace(node)).byDefault(_tree)
         : _tree.rightNode(node);
     if (value.isNone) return TypeId.dynamicType;
-    _bindAround();
+    // The default value of a parameter knows none of the others.
+    if (kind != .parameter) _bindAround();
     _binder.bind(value);
-    _declareAround();
+    if (kind != .parameter) _declareAround();
     return _variableType(_infer(value, TypeId.unknown));
   }
 

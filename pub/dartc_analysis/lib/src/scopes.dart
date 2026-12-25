@@ -35,9 +35,10 @@ final class Scopes(final Names _names, final Declarations _declarations) {
       final key = _declarations.keyOf(name, library, slot);
       final other = _given.of(library.index, key);
       if (other == id.index) return;
+      // What a library declares hides what it exports of others.
+      final own = _declarations.find(library.id, key);
+      if (own != .none && own != id) return;
       if (other != 0) {
-        // What a library declares hides what it exports of others.
-        if (_declarations.libraryOf(DeclarationId(other)) == library) return;
         final text = _names.text(name);
         library.files.first.fail(0, "Two different '$text' are exported here.");
       }

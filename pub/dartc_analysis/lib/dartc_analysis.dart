@@ -3,6 +3,7 @@ library;
 
 export 'src/algebra.dart';
 export 'src/canonical.dart';
+export 'src/checks.dart';
 export 'src/closures.dart';
 export 'src/constraints.dart';
 export 'src/declarations.dart';

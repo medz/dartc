@@ -3,6 +3,7 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 import 'algebra.dart';
 import 'declarations.dart';
 import 'declaring.dart';
+import 'exhaustiveness.dart';
 import 'headers.dart';
 import 'ids.dart';
 import 'inference.dart';
@@ -46,6 +47,7 @@ final class Program(
   );
   late final lookup = Lookup(this);
   late final promotable = Promotable(declarations);
+  late final sealed = Sealed(this);
 
   Algebra get algebra => headers.algebra;
 

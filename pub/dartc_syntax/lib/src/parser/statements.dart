@@ -4,7 +4,7 @@ extension on Parser {
   Node _statement() {
     final start = _place;
     switch (_kind) {
-      case .openBrace:
+      case .openBrace when !_startsPatternAssignment:
         return _block();
       case .semicolon:
         return _literal(.empty);
@@ -95,7 +95,7 @@ extension on Parser {
         break;
     }
     final end = _skipType(_at);
-    if (end >= 0 && _kindAt(end).isName && _kindAt(end) != .asWord) {
+    if (end >= 0 && _kindAt(end).isName) {
       final isDeclared = switch (_kindAt(end + 1)) {
         .assign => !_assignsInCondition(end),
         .semicolon || .comma || .inWord => true,

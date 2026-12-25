@@ -62,7 +62,15 @@ final class TypedBody() {
   final _meanings = NodeColumn();
   final _written = NodeColumn();
   final _arguments = NodeColumn();
-  final _lists = Lists();
+  final _lists = Lists(16);
+
+  /// Gives back the room that is not used, when all is found out.
+  void pack() {
+    for (final column in [_types, _coerced, _meanings, _written, _arguments]) {
+      column.pack();
+    }
+    _lists.pack();
+  }
 
   /// The type of an expression, or of the value that a pattern matches.
   TypeId type(Node node) => TypeId(_types[node]);

@@ -61,7 +61,7 @@ extension on Inference {
                 _types.variable(VariableId(first!.index + i)),
             ]),
           );
-    var type = _functionType(node, parts, shape);
+    var type = _functionType(node, parts, shape, first);
     if (first != null) {
       type = _types.generalize(type, first, count);
       _reader.leave(count);
@@ -69,7 +69,12 @@ extension on Inference {
     return type;
   }
 
-  TypeId _functionType(Node node, FunctionParts parts, FunctionShape? shape) {
+  TypeId _functionType(
+    Node node,
+    FunctionParts parts,
+    FunctionShape? shape,
+    VariableId? first,
+  ) {
     final list = parts.parameters(_tree), result = parts.result(_tree);
     final parameters = _reader.readParameters(
       list,
@@ -86,7 +91,13 @@ extension on Inference {
     final local = _locals.meaning(node);
     if (local != .none) {
       // It can call itself.
-      _declareFunction(local, typeWith(written ?? TypeId.dynamicType), parts);
+      _declareFunction(
+        local,
+        typeWith(written ?? TypeId.dynamicType),
+        parts,
+        first,
+      );
+      if (written == null) _unfinished.add(local);
     }
     final returned = _later(node, (suspending) {
       _parameterDefaults(list, parameters.positional, parameters.named);
@@ -98,19 +109,21 @@ extension on Inference {
       );
     });
     final type = typeWith(written ?? returned);
-    if (local != .none) _declareFunction(local, type, parts);
+    if (local != .none) {
+      _unfinished.remove(local);
+      _declareFunction(local, type, parts, first);
+    }
     return type;
   }
 
-  void _declareFunction(LocalId local, TypeId type, FunctionParts parts) {
-    final types = parts.typeParameters(_tree), count = _tree.count(types);
-    var own = type;
-    if (count > 0) {
-      final first = _reader.innerVariable(
-        _tree.leftName(_tree.itemNode(types, 0)),
-      );
-      own = _types.generalize(type, first!, count);
-    }
+  void _declareFunction(
+    LocalId local,
+    TypeId type,
+    FunctionParts parts,
+    VariableId? first,
+  ) {
+    final count = _tree.count(parts.typeParameters(_tree));
+    final own = first == null ? type : _types.generalize(type, first, count);
     _flow.declare(local, own, isInitialized: true);
   }
 

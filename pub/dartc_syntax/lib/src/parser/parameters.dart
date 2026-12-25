@@ -50,7 +50,11 @@ extension on Parser {
       modifiers |= .isVar;
     }
     var type = Node.none;
-    if (ofType || _startsParameterType) type = _type();
+    if (ofType) {
+      type = _type();
+    } else if (_startsParameterType) {
+      type = _type(declared: true);
+    }
     if (_kind == .thisWord || _kind == .superWord) {
       modifiers |= _kind == .thisWord ? .isThis : .isSuper;
       _advance();
@@ -70,7 +74,9 @@ extension on Parser {
     final end = _skipType(_at);
     if (end < 0) return false;
     final next = _kindAt(end);
-    return next.isName || next == .thisWord || next == .superWord;
+    if (next.isName || next == .thisWord || next == .superWord) return true;
+    final result = _skipResultType(_at);
+    return result > _at && _namesParameter(result);
   }
 
   /// The type of a parameter that is declared as a function is.
