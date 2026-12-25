@@ -81,7 +81,7 @@ final class _Collector(
     full.add(
       StoreWord(heap, full.add(SubI64(full.number(3), prior)), .word, _epoch),
     );
-    _clear(full, lowStart, bottom, walk);
+    _clear(full, lowStart, size, walk);
     full.add(StoreWord(heap, full.number(0), .word, _old));
     if (reuse) full.add(StoreWord(heap, full.number(0), .word, _untraced));
     // Marking everything from the roots needs no remembered objects.
@@ -214,7 +214,7 @@ final class _Collector(
       _clear(
         sized,
         sized.offset(start, _reserve),
-        sized.offset(start, _reserve + _indexBytes),
+        sized.number(_indexBytes),
         finish,
       );
     }
@@ -249,6 +249,7 @@ final class _Collector(
     ValueId youngOnly,
   ) {
     final needs = f.block(2), full = f.block(), calm = f.block();
+    final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
     final used = b.distance(b.add(LoadWord(heap, .word, _idle)), current);
     final granted = b.add(
@@ -268,24 +269,34 @@ final class _Collector(
         used,
       ),
     );
-    final no = b.number(0);
     b.end = Branch(
       b.add(SignedLessI64(used, twice)),
-      needs.edge([more, no]),
+      needs.edge([more, b.number(0)]),
       full.edge(),
     );
-    full.end = Branch(youngOnly, next.edge([used, no]), calm.edge());
+    stay.end = Jump(next.edge([used, stay.number(0)]));
+    full.end = Branch(youngOnly, stay.edge(), calm.edge());
     final last = calm.add(LoadWord(heap, .word, _needed));
     final least = calm.smaller(last, calm.scaled(largest, 16));
-    final early = calm.add(SignedLessI64(calm.distance(last, granted), least));
-    // Reading the marks costs as much as the whole arena is wide.
-    final few = calm.larger(twice, calm.shiftedRight(current, 3));
-    final large = calm.add(SignedLessI64(used, calm.scaled(few, 2)));
     calm.end = Branch(
-      calm.add(OrI64(early, large)),
-      next.edge([used, no]),
-      needs.edge([calm.chunks(few), calm.number(1)]),
+      calm.add(SignedLessI64(calm.distance(last, granted), least)),
+      stay.edge(),
+      settled.edge(),
     );
+    // To read the marks takes the longer the larger the arena is.
+    final few = settled.larger(
+      twice,
+      settled.start(settled.shiftedRight(current, 3)),
+    );
+    settled.end = Branch(
+      settled.add(SignedLessI64(used, settled.scaled(few, 2))),
+      stay.edge(),
+      fewer.edge(),
+    );
+    // The peak may have left many remembered objects on the work stack. It is
+    // empty now, and had room for a word for the smallest object.
+    _discard(fewer, pages, bottom, fewer.shiftedRight(current, 1));
+    fewer.end = Jump(needs.edge([few, fewer.number(1)]));
     needs.add(StoreWord(heap, granted, .word, _needed));
     needs.end = Jump(next.edge(needs.parameters));
     final [share, given] = next.parameters;
@@ -310,20 +321,21 @@ final class _Collector(
     return b.larger(b.larger(b.shiftedRight(live, 1), most), budget);
   }
 
-  /// Zeroes the words from [from] to [to], ending [at], then goes to [next].
-  void _clear(WordBlock at, ValueId from, ValueId to, WordBlock next) {
+  /// Zeroes [bytes] from [from] on, ending [at], then goes to [next].
+  void _clear(WordBlock at, ValueId from, ValueId bytes, WordBlock next) {
     if (reuse) {
       at.add(
         CallDirect(Declaration(library: 'libc', name: 'memset'), [
           from,
           at.number(0),
-          at.distance(from, to),
+          bytes,
         ]),
       );
       at.end = Jump(next.edge());
       return;
     }
-    // Both regions consist of a positive whole number of words.
+    final to = at.add(AddI64(from, bytes));
+    // The region consists of a positive whole number of words.
     final word = f.block(1);
     at.end = Jump(word.edge([from]));
     final address = word.parameters.single;
