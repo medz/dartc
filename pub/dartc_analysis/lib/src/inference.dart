@@ -72,6 +72,13 @@ final class Inference(
   Algebra get _algebra => _program.algebra;
   Subtypes get _subtypes => _algebra.subtypes;
 
+  Constraints _constraints(VariableId first, int count) => Constraints(
+    _algebra,
+    first,
+    count,
+    learnsFromBounds: _tree.version.infersFromBounds,
+  );
+
   final body = TypedBody();
   final _locals = Locals();
   late final _binder = LocalBinder(_tree, _locals, source: _file.uri);

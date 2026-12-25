@@ -171,11 +171,14 @@ extension on Parser {
   bool _startsPatternOf(Modifiers modifiers) {
     if (modifiers != .isFinal && modifiers != .isVar) return false;
     if (_startsTypedName) return false;
-    return !_kind.isName ||
+    final isPattern =
+        !_kind.isName ||
         switch (_ahead()) {
           .openParen || .period || .less => true,
           _ => false,
         };
+    if (isPattern) _since(3, 0, _place);
+    return isPattern;
   }
 
   Kind _patternKind(Modifiers modifiers) =>
@@ -222,6 +225,7 @@ extension on Parser {
   Node _caseCondition() {
     _expect(.openParen);
     final value = _within(_expression), start = _place;
+    if (_kind == .caseWord) _since(3, 0, start);
     final node = _take(.caseWord)
         ? _add(.caseCondition, start, value, _within(_guarded))
         : value;

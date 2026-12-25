@@ -3,6 +3,7 @@ part of '../parser.dart';
 extension on Parser {
   /// The members in braces of what is called [owner].
   Place _members(NameId owner) {
+    if (_kind == .semicolon) _since(3, 13, _place);
     if (_take(.semicolon)) return .none;
     _expect(.openBrace);
     final from = _items.length;
@@ -61,7 +62,7 @@ extension on Parser {
 
   /// Whether the `factory` that is next starts a constructor.
   bool get _startsFactory =>
-      _ahead() == .openParen ||
+      _ahead() == .openParen && _version.hasPrimaryConstructors ||
       _ahead().isName &&
           (_ahead(2) == .openParen ||
               _ahead(2) == .period && _ahead(4) == .openParen);
@@ -137,6 +138,7 @@ extension on Parser {
     final allowed = Modifiers.external | .isConst | .factory;
     if (!modifiers.isOnly(allowed)) _fail('No such word can be here.');
     var name = NameId.unnamed;
+    if (_kind == .newWord) _since(3, 13, start);
     if (_take(.newWord)) {
       if (_kind != .openParen) name = _name();
     } else if (_kind != .openParen) {
@@ -146,6 +148,7 @@ extension on Parser {
         name = _constructorName();
       } else if (first != owner) {
         if (!modifiers.has(.factory)) _fail('A type has to be here.', start);
+        _since(3, 13, start);
         name = first;
       }
     }
@@ -172,6 +175,7 @@ extension on Parser {
 
   /// `this : …;`, which belongs to the constructor in the header.
   Node _primaryBody() {
+    _since(3, 13, _place);
     final start = _expect(.thisWord), initializers = _initializers();
     final (:body, :modifiers) = _body(.member);
     if (modifiers != .none || _tree.kind(body) == .expressionBody) {

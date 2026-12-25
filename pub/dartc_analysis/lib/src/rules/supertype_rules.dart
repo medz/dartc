@@ -79,12 +79,13 @@ final class SupertypeRules(final Program _program) {
       case .mixin when clause == .extending:
         return 'A mixin can not be extended.';
       case .classLike when clause == .mixing && !modifiers.has(.mixin):
-        return 'This class is no mixin.';
+        if (!_isOldMixin(id, other)) return 'This class is no mixin.';
       default:
     }
     if (isOther && modifiers.has(.sealed)) {
       return 'This is sealed in another library.';
     }
+    if (_ignoresMarks(id, other)) return null;
     if (isOther && modifiers.has(.isFinal)) {
       return 'This is final in another library.';
     }
@@ -97,15 +98,45 @@ final class SupertypeRules(final Program _program) {
       ..._headers.supertypesOf(other).map(_types.classOf),
     ]) {
       if (_libraryOf(above) != _libraryOf(id) &&
-          _modifiersOf(above).has(_closed)) {
+          _modifiersOf(above).has(_closed) &&
+          !_ignoresMarks(id, above)) {
         return 'This can not be implemented in another library.';
       }
     }
     return null;
   }
 
+  bool _isOld(ClassId id) => !_libraryOf(id).version.hasClassModifiers;
+
+  /// Whether [other] comes with the language, and [id] is older than the words
+  /// that tell what others can do with it. A few could never be above others.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L983-L1008)
+  bool _ignoresMarks(ClassId id, ClassId other) =>
+      _isOld(id) && _libraryOf(other).isSystem && !_values.contains(other);
+
+  late final _values = {
+    for (final name in const ['num', 'int', 'double', 'bool', 'String', 'Null'])
+      _program.coreClass(name),
+  };
+
+  /// Whether [id] can mix in the class [other], which does not say so, since it
+  /// is from a time when no class did.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
+  bool _isOldMixin(ClassId id, ClassId other) =>
+      (_isOld(other) || _ignoresMarks(id, other)) &&
+      _headers.superclassOf(other) == _headers.objectType &&
+      _headers.mixinsOf(other).isEmpty &&
+      _declarations
+          .inside(other)
+          .every(
+            (member) =>
+                _declarations.kind(member) != .constructor ||
+                _declarations.modifiers(member).has(.factory),
+          );
+
   /// Checks that a class below a base or final one tells that, too.
   void _checkMarks(ClassId id) {
+    if (_isOld(id)) return;
     if (_declarations.kind(id) == .enumeration) return;
     if (_modifiersOf(id).has(_closed | .sealed)) return;
     for (final type in _headers.supertypesOf(id)) {

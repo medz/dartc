@@ -52,7 +52,10 @@ extension on Parser {
       case .caseWord:
         _advance();
         _colons++;
-        head = _add(.caseHead, start, _guarded());
+        final pattern = _version.hasPatterns
+            ? _guarded()
+            : _constantPattern(_expression());
+        head = _add(.caseHead, start, pattern);
         _colons--;
       case .defaultWord:
         head = _literal(.defaultHead);

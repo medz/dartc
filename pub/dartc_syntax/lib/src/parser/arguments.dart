@@ -8,7 +8,11 @@ extension on Parser {
     _allowsFunctions = true;
     _colons = 0;
     final from = _items.length;
+    var hasNames = false;
     while (_kind != .closeParen) {
+      final isNamed = _kind.isName && _ahead() == .colon;
+      if (hasNames && !isNamed) _since(2, 17, _place);
+      hasNames |= isNamed;
       _push(_argument());
       if (!_take(.comma)) break;
     }
@@ -42,6 +46,7 @@ extension on Parser {
       }
     }
     _expect(.closeParen);
+    _since(3, 0, start);
     final fields = _list(from);
     _checkFields(fields, isType: false);
     return _tree.add(.record, start, fields.index);

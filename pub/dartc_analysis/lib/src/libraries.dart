@@ -17,6 +17,10 @@ abstract interface class Sources() {
 
   Uint8List? read(Uri source);
 
+  /// The version of the language in which [source] is, unless it asks for
+  /// another one: that of the package that it belongs to.
+  LanguageVersion versionOf(Uri source);
+
   /// Whether [source] is one of a library that comes with the language.
   bool isSystem(Uri source);
 
@@ -60,6 +64,9 @@ final class Library(final Uri uri, {required final bool isSystem}) {
 
   /// The source that has the imports, and then the parts.
   final files = <SourceFile>[];
+
+  /// The version of the language that all of them are in.
+  LanguageVersion get version => files.first.tree.version;
   final imports = <Import>[];
   final exports = <Import>[];
 
@@ -141,7 +148,12 @@ final class _LibraryReader(
     }
     final tree = Tree();
     try {
-      final unit = _parser.parse(tree, source, skipsBodies: _skipsBodies(uri));
+      final unit = _parser.parse(
+        tree,
+        source,
+        version: _sources.versionOf(uri),
+        skipsBodies: _skipsBodies(uri),
+      );
       return SourceFile(uri, tree, unit);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
@@ -165,6 +177,9 @@ final class _LibraryReader(
           }
           if (!_belongs(part, library, file)) {
             file.failAt(node, 'This is a part of another library.');
+          }
+          if (part.tree.version != library.version) {
+            part.fail(0, 'The library is in another version of the language.');
           }
           library.files.add(part);
         default:

@@ -92,7 +92,7 @@ extension on Inference {
     }
     final (first, count) = _program.headers.variablesOf(type);
     final (own, variables) = _program.renewed(type);
-    final constraints = Constraints(_algebra, own, count);
+    final constraints = _constraints(own, count);
     if (context != TypeId.unknown) {
       constraints.match(_types.interface(type, variables), context);
     }

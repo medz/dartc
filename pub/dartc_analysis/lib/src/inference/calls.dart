@@ -353,7 +353,7 @@ extension on Inference {
     final (first, variables) = _program.opened(type);
     final count = variables.length;
     final shape = _types.shapeOf(_types.instantiate(type, variables));
-    final constraints = Constraints(_algebra, first, count);
+    final constraints = _constraints(first, count);
     // Anything is dynamic, so that tells nothing.
     if (context != TypeId.unknown && context != TypeId.dynamicType) {
       constraints.match(shape.result, context);
@@ -362,9 +362,10 @@ extension on Inference {
     final values = _pairs(node, arguments, shape);
     TypeId inPart(TypeId type) => _types.substitute(type, first, solution);
 
-    final stages = values.any((value) => value.isFunction)
-        ? _stagesOf(values, first, count)
-        : [values];
+    final hasStages =
+        _tree.version.hasHorizontalInference &&
+        values.any((value) => value.isFunction);
+    final stages = hasStages ? _stagesOf(values, first, count) : [values];
     for (final (index, stage) in stages.indexed) {
       if (index > 0) solution = constraints.solveInPart(solution);
       for (final areFunctions in const [false, true]) {

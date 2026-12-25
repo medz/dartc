@@ -77,6 +77,7 @@ extension on Parser {
 
   Node _shorthand() {
     final start = _expect(.period);
+    _since(3, 10, start);
     return _tree.add(.shorthand, start, _constructorName().index);
   }
 
@@ -125,7 +126,7 @@ extension on Parser {
         _push(_literal(.thisExpression));
       } else {
         // The name ends where the text behind it starts.
-        final name = _names.find(_tree.source, _place, _tokens.start(_at + 1));
+        final name = _nameFrom(_place, _tokens.start(_at + 1));
         _push(_tree.add(.name, _place, name.index));
         _advance();
       }
@@ -185,6 +186,7 @@ extension on Parser {
 
   Node _switchExpression() {
     final start = _expect(.switchWord), value = _condition();
+    _since(3, 0, start);
     _expect(.openBrace);
     final colons = _colons, allowsFunctions = _allowsFunctions;
     _colons = 0;

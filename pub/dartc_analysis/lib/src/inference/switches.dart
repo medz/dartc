@@ -51,9 +51,10 @@ extension on Inference {
       _flow.now = missed;
       _flow.forgetCondition();
     }
-    _requireCases(node, value.type, [
+    final cases = [
       for (final part in _all(_tree.rightPlace(node))) _tree.leftNode(part),
-    ]);
+    ];
+    if (!_haveAll(value.type, cases)) _failUncovered(node);
     _flow.now = (after ?? _flow.now.unreachable).unsplit;
     _missed = around;
     return types.isEmpty ? TypeId.never : _oneOf(types, context);
@@ -104,12 +105,13 @@ extension on Inference {
     }
     if (!hasDefault &&
         _isAlwaysExhaustive(_exhaustiveness.erased(value.type))) {
-      _requireCases(node, value.type, [
+      hasDefault = _haveAll(value.type, [
         for (final member in _all(_tree.rightPlace(node)))
           for (final head in _all(_tree.leftPlace(member)))
             if (_tree.kind(head) == .caseHead) _tree.leftNode(head),
       ]);
-      hasDefault = true;
+      // Before there were patterns, the others were only passed by.
+      if (!hasDefault && _tree.version.hasPatterns) _failUncovered(node);
     }
     if (hasDefault) _flow.now = _flow.now.unreachable;
     final last = _flow.now.unsplitTo(start);

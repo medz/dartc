@@ -76,6 +76,12 @@ final class ConstructorRules(final Program _program) {
       _declarations.fail(id, 'An extension has no constructors.');
     }
     final own = ConstructorSource(_program, id);
+    if (_declarations.kind(owner) == .enumeration &&
+        own.isGenerative &&
+        !own.modifiers.has(.isConst) &&
+        !own.file.tree.version.hasPrimaryConstructors) {
+      _declarations.fail(id, 'A constructor of an enum is constant.');
+    }
     _checkBody(own);
     _checkParameters(own);
     final initialized = own.isGenerative && own.forwarded.isNone

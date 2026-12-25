@@ -41,6 +41,7 @@ extension on Parser {
     switch (_kind) {
       case .libraryWord:
         _advance();
+        if (_kind == .semicolon) _since(2, 19, start);
         final name = _kind == .semicolon ? NameId.none : _periodName();
         node = _tree.add(.library, start, name.index);
       case .partWord:

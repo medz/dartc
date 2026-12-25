@@ -14,8 +14,11 @@ final class Constraints(
 
   /// The first of the type parameters to be solved, and how many they are.
   final VariableId _first,
-  final int _count,
-) {
+  final int _count, {
+
+  /// Whether the bound of one type parameter tells something of another one.
+  final bool _learnsFromBounds = true,
+}) {
   Types get _types => _algebra.types;
   Subtypes get _subtypes => _algebra.subtypes;
   Closures get _closures => _algebra.closures;
@@ -261,7 +264,9 @@ final class Constraints(
   TypeId? _boundInstead(int index, List<TypeId> solution) {
     final (:lower, :upper) = _merged(index);
     if (lower != TypeId.unknown) {
-      if (match(lower, _boundOf(index))) return null;
+      final length = _log.length, fits = match(lower, _boundOf(index));
+      if (!_learnsFromBounds) _log.length = length;
+      if (fits) return null;
     } else if (upper == TypeId.unknown) {
       // The bound alone says nothing that the defaults do not.
       return null;

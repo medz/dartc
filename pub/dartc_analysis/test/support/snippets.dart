@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc_analysis/dartc_analysis.dart';
+import 'package:dartc_syntax/dartc_syntax.dart';
 import 'package:test/test.dart';
 
 import 'disk.dart';
@@ -19,6 +20,9 @@ final class _Snippet(final Sources _others, final Uri _uri, final String _code)
   @override
   Uint8List? read(Uri source) =>
       source == _uri ? utf8.encode(_code) : _others.read(source);
+
+  @override
+  LanguageVersion versionOf(Uri source) => _others.versionOf(source);
 
   @override
   bool isSystem(Uri source) => _others.isSystem(source);

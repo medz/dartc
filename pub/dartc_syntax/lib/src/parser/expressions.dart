@@ -7,6 +7,7 @@ extension on Parser {
       return _add(.throwing, start, _expression(cascades: cascades));
     }
     if (_startsPatternAssignment) {
+      _since(3, 0, _place);
       final pattern = _pattern(), start = _expect(.assign);
       final value = _expression(cascades: cascades);
       return _add(.assignPattern, start, pattern, value);
@@ -47,10 +48,11 @@ extension on Parser {
     while (true) {
       final level = _level;
       if (level == .none || level.index < lowest) return node;
-      // The grammar has no `a < b as T` without parentheses, but published
-      // packages have it, and it means only one thing.
+      // The grammar has neither `a < b as T` nor `a as T < b` without
+      // parentheses, but published packages have them, and each means only
+      // one thing.
       final isTyped = _kind == .asWord || _kind == .isWord;
-      final canFollow = isTyped && !wasTyped && level.index == limit;
+      final canFollow = isTyped != wasTyped && level.index == limit;
       if (level.index >= limit && !canFollow) {
         _fail('This operator needs parentheses around what is in front of it.');
       }
@@ -128,6 +130,7 @@ extension on Parser {
           node = _call(node, .none);
         case .less when _startsTypeArguments:
           final types = _typeArguments();
+          if (_kind != .openParen && _kind != .period) _since(2, 15, start);
           node = _kind == .openParen
               ? _call(node, types)
               : _tree.add(.instantiate, start, node.index, types.index);

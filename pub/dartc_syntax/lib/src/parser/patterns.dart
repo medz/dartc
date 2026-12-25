@@ -126,9 +126,15 @@ extension on Parser {
     if (_kind == .whenWord || _kind == .asWord) {
       _fail('A variable in a pattern cannot have this name.');
     }
-    final name = _name();
+    final name = _patternName();
     final parts = _tree.addRecord(modifiers.bits, type.index);
     return _tree.add(.variablePattern, start, name.index, parts.index);
+  }
+
+  /// A name in a pattern, where `_` is a wildcard in every version.
+  NameId _patternName() {
+    final name = _name();
+    return name == .underscore ? .wildcard : name;
   }
 
   Node _namedPattern() {
@@ -139,7 +145,7 @@ extension on Parser {
       return _tree.add(.objectPattern, start, type.index, _fields().index);
     }
     if (_ahead() != .period) {
-      return _tree.add(.namePattern, start, _name().index);
+      return _tree.add(.namePattern, start, _patternName().index);
     }
     var value = _tree.add(.name, start, _name().index);
     for (var i = 0; i < 2 && _take(.period); i++) {

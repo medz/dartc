@@ -74,6 +74,7 @@ extension on Parser {
 
   Node _recordType() {
     final start = _expect(.openParen), from = _items.length;
+    _since(3, 0, start);
     while (_kind != .closeParen && _kind != .openBrace) {
       _push(_typeField(.none));
       if (!_take(.comma)) break;

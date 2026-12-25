@@ -10,3 +10,4 @@ export 'src/parts.dart';
 export 'src/scanner.dart' show Tokens;
 export 'src/token.dart';
 export 'src/tree.dart';
+export 'src/version.dart';

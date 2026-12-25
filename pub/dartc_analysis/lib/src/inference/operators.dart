@@ -78,7 +78,7 @@ extension on Inference {
     final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
     var present = _promoted(before, slot, nonNull, own);
     if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
-    _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
+    _flow.now = _canBeNull(own) ? before : before.unreachable;
     final other = _infer(right, context == TypeId.unknown ? own : context);
     _flow.now = _flow.join(_flow.now, present).unsplit;
     return _oneOf([nonNull, other], context);
@@ -105,6 +105,11 @@ extension on Inference {
     return _oneOf([then, otherwise], context);
   }
 
+  /// Whether a value of [type] can be null, as far as the version of the
+  /// language believes the type.
+  bool _canBeNull(TypeId type) =>
+      !_tree.version.trustsTypes || _subtypes.canBeNull(type);
+
   bool _isNullLiteral(Node node) => switch (_tree.kind(node)) {
     .nullLiteral => true,
     .parenthesized => _isNullLiteral(_tree.leftNode(node)),
@@ -127,8 +132,8 @@ extension on Inference {
     final isOtherNull = _subtypes.isAlwaysNull(other);
     if (isNull && isOtherNull) {
       _flow.setCondition(after, after.unreachable);
-    } else if (isNull && !_subtypes.canBeNull(other) ||
-        isOtherNull && !_subtypes.canBeNull(own)) {
+    } else if (isNull && !_canBeNull(other) ||
+        isOtherNull && !_canBeNull(own)) {
       _flow.setCondition(after.unreachable, after);
     } else if (_isNullLiteral(left)) {
       final some = _promoted(after, otherSlot, _subtypes.nonNull(other), other);

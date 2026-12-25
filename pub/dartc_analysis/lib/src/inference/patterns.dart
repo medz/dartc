@@ -322,7 +322,7 @@ extension on Inference {
     _flow.now = before;
     if (_subtypes.isNull(type)) {
       _miss(_narrowed(before, value, _subtypes.nonNull(own), own));
-      if (!_subtypes.canBeNull(own)) _flow.now = before.unreachable;
+      if (!_canBeNull(own)) _flow.now = before.unreachable;
     } else {
       _miss(before);
     }
@@ -356,7 +356,7 @@ extension on Inference {
     _flow.now = before;
     if (!isEquality || !_subtypes.isNull(type)) return _miss(before);
     final some = _narrowed(before, value, _subtypes.nonNull(own), own);
-    final isNull = _subtypes.canBeNull(own) ? before : before.unreachable;
+    final isNull = _canBeNull(own) ? before : before.unreachable;
     _miss(kind == .equalPattern ? some : isNull);
     _flow.now = kind == .equalPattern ? isNull : some;
   }
@@ -485,7 +485,7 @@ extension on Inference {
     final (_, count) = headers.variablesOf(id);
     if (id == .none || count == 0) return written;
     final (first, variables) = _program.renewed(id);
-    final constraints = Constraints(_algebra, first, count);
+    final constraints = _constraints(first, count);
     constraints.match(headers.typeOf(id, variables), matched);
     final arguments = constraints.solve(List.filled(count, TypeId.unknown));
     return headers.typeOf(id, arguments);

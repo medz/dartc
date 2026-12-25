@@ -40,7 +40,7 @@ extension on Inference {
       final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
       var present = _promoted(before, slot, nonNull, own);
       if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
-      _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
+      _flow.now = _canBeNull(own) ? before : before.unreachable;
       final type = _coerce(right, _infer(right, wanted), target.type);
       _write(target, type);
       _flow.now = _flow.join(_flow.now, present).unsplit;

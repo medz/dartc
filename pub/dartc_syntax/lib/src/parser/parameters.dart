@@ -45,8 +45,9 @@ extension on Parser {
       modifiers |= .covariant;
     }
     if (_take(.finalWord)) {
-      modifiers |= .isFinal;
-    } else if (_take(.varWord)) {
+      // Where this declares no field, it only tells that nothing sets it.
+      modifiers |= _version.hasPrimaryConstructors ? .isFinal : .isConst;
+    } else if (_take(.varWord) && _version.hasPrimaryConstructors) {
       modifiers |= .isVar;
     }
     var type = Node.none;
@@ -56,6 +57,7 @@ extension on Parser {
       type = _type(declared: true);
     }
     if (_kind == .thisWord || _kind == .superWord) {
+      if (_kind == .superWord) _since(2, 17, _place);
       modifiers |= _kind == .thisWord ? .isThis : .isSuper;
       _advance();
       _expect(.period);
@@ -63,8 +65,15 @@ extension on Parser {
     final start = _place;
     final isNameless = ofType && group != .named && !_kind.isName;
     final name = isNameless ? NameId.none : _name();
+    if (group == .named && modifiers.has(.isThis) && _names.isPrivate(name)) {
+      _since(3, 12, start);
+    }
     if (!ofType && _startsParameters(_at)) type = _parameterFunction(type);
-    final value = group != .none && _take(.assign) ? _expression() : Node.none;
+    final hasDefault =
+        group != .none &&
+        (_take(.assign) ||
+            group == .named && _version.hasColonDefaults && _take(.colon));
+    final value = hasDefault ? _expression() : Node.none;
     final parts = _tree.addRecord(modifiers.bits, type.index, value.index);
     final node = _tree.add(.parameter, start, name.index, parts.index);
     return _annotate(node, annotations);
@@ -95,6 +104,8 @@ extension on Parser {
       final start = _place;
       _advance();
       final constructor = _constructor();
+      final hasTypes = _kindAt(_at - 1) == .greater;
+      if (hasTypes) _since(2, 14, start);
       if (_kind == .openParen && _touches(_at)) {
         final arguments = _arguments(.none);
         _push(

@@ -3,23 +3,49 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc_analysis/dartc_analysis.dart';
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+final class _Package(
+  final String name,
+  final Uri root,
+  final Uri libraries,
+  final LanguageVersion version,
+) {
+  factory read(Uri file, Map<Object?, Object?> package) {
+    final root = file.resolve('${package['rootUri']}/');
+    final version = '${package['languageVersion']}'.split('.').map(int.parse);
+    return _Package(
+      '${package['name']}',
+      root,
+      root.resolve('${package['packageUri']}'),
+      .new(version.first, version.last),
+    );
+  }
+}
 
 /// Sources on the disk. The libraries of the language are those of the
 /// repository [checkout].
-final class DiskSources(final Uri checkout) implements Sources {
+final class DiskSources(final Uri checkout, {Uri? program}) implements Sources {
+  /// Where the packages of the program are told.
+  final Uri _program = program ?? checkout;
   late final Uri libraries = checkout.resolve('pub/dartc_libraries/lib/');
 
-  /// The places of packages by their names.
-  late final Map<String, Uri> _packages = () {
-    final file = checkout.resolve('.dart_tool/package_config.json');
-    final config = jsonDecode(File.fromUri(file).readAsStringSync());
-    return {
-      for (final package in (config as Map)['packages'] as List)
-        package['name'] as String: file
-            .resolve('${package['rootUri']}/')
-            .resolve('${package['packageUri']}'),
-    };
-  }();
+  late final _own = _packagesOf(checkout);
+  late final _others = _program == checkout ? _own : _packagesOf(_program);
+  late final _packages = [..._others, ..._own]
+    ..sort((a, b) => '${b.root}'.length - '${a.root}'.length);
+  late final _byName = {
+    for (final one in [..._own, ..._others]) one.name: one.libraries,
+  };
+
+  static List<_Package> _packagesOf(Uri program) {
+    final file = program.resolve('.dart_tool/package_config.json');
+    final config = jsonDecode(File.fromUri(file).readAsStringSync()) as Map;
+    return [
+      for (final package in config['packages'] as List)
+        _Package.read(file, package as Map),
+    ];
+  }
 
   @override
   late final Uri core = libraries.resolve('core/core.dart');
@@ -33,13 +59,23 @@ final class DiskSources(final Uri checkout) implements Sources {
     }
     if (!parsed.isScheme('package')) return from.resolveUri(parsed);
     final [package, ...rest] = parsed.pathSegments;
-    return _packages[package]!.resolve(rest.join('/'));
+    return _byName[package]!.resolve(rest.join('/'));
   }
 
   @override
   Uint8List? read(Uri source) {
     final file = File.fromUri(source);
     return file.existsSync() ? file.readAsBytesSync() : null;
+  }
+
+  @override
+  LanguageVersion versionOf(Uri source) {
+    if (isSystem(source)) return .latest;
+    final name = '$source';
+    for (final package in _packages) {
+      if (name.startsWith('${package.root}')) return package.version;
+    }
+    return .latest;
   }
 
   @override

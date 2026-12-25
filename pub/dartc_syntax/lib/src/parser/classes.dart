@@ -50,6 +50,7 @@ extension on Parser {
         _ => .abstract,
       };
       if (!modifiers.isOnly(before)) _fail('This word can not be here.');
+      if (next != .abstract) _since(3, 0, _place);
       modifiers |= next;
       _advance();
     }
@@ -83,7 +84,7 @@ extension on Parser {
 
   /// The name of a class with its type parameters and, if it has one in its
   /// header, its constructor.
-  _Header _header(Modifiers modifiers) {
+  _Header _header(Modifiers modifiers, {bool isExtensionType = false}) {
     final isConst = _take(.constWord);
     final start = _place;
     // The core library declares a class with this name.
@@ -92,8 +93,10 @@ extension on Parser {
     var primary = Node.none;
     if (isConst || _kind == .period || _kind == .openParen) {
       final place = _place;
+      if (!isExtensionType) _since(3, 13, place);
       final constructor = _take(.period) ? _constructorName() : NameId.unnamed;
       final parameters = _parameters();
+      if (isExtensionType && !_isPlain(parameters)) _since(3, 13, place);
       final parts = _tree.addAll([
         (isConst ? Modifiers.primary | .isConst : Modifiers.primary).bits,
         parameters.index,
@@ -104,6 +107,14 @@ extension on Parser {
       primary = _tree.add(.constructor, place, constructor.index, parts.index);
     }
     return (start: start, name: name, types: types, primary: primary);
+  }
+
+  /// Whether there is one parameter in [list], with nothing special about it
+  /// and no comma behind.
+  bool _isPlain(Place list) {
+    if (_tree.count(list) != 1 || _kindAt(_at - 2) == .comma) return false;
+    final parts = ParameterParts(_tree.rightPlace(_tree.itemNode(list, 0)));
+    return parts.modifiers(_tree) == .none;
   }
 
   Node _ofHeader(Kind kind, _Header header, Place parts) =>
@@ -148,8 +159,9 @@ extension on Parser {
   Node _extension() {
     final start = _expect(.extensionWord);
     if (_kind == .identifier && _nameAt(_at) == .type && _startsExtensionType) {
+      _since(3, 3, start);
       _advance();
-      final header = _header(.none);
+      final header = _header(.none, isExtensionType: true);
       final parts = _classParts(
         header,
         interfaces: _types(.implementsWord),
@@ -181,7 +193,10 @@ extension on Parser {
   Node _enumeration() {
     _expect(.enumWord);
     final header = _header(.none);
+    final place = _place;
     final mixins = _types(.withWord), interfaces = _types(.implementsWord);
+    final hasMore = header.types != .none || _place != place;
+    if (hasMore) _since(2, 17, header.start);
     final from = _items.length;
     var constants = Place.none, members = Place.none;
     if (_kind != .semicolon) {
@@ -191,6 +206,7 @@ extension on Parser {
         if (!_take(.comma)) break;
       }
       constants = _list(from);
+      if (_kind == .semicolon) _since(2, 17, _place);
       if (_take(.semicolon)) {
         while (_kind != .closeBrace) {
           _push(_member(header.name));
@@ -214,6 +230,9 @@ extension on Parser {
     final annotations = _annotations(), start = _place, name = _name();
     final types = _typeArguments();
     final constructor = _take(.period) ? _constructorName() : NameId.none;
+    if (_kind == .less || _kind == .period || _kind == .openParen) {
+      _since(2, 17, _place);
+    }
     final needsArguments = types != .none || constructor != .none;
     final arguments = _kind == .openParen || needsArguments
         ? _arguments(types)

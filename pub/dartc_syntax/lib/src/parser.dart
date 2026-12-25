@@ -7,6 +7,7 @@ import 'names.dart';
 import 'scanner.dart';
 import 'token.dart';
 import 'tree.dart';
+import 'version.dart';
 
 part 'parser/arguments.dart';
 part 'parser/bodies.dart';
@@ -40,6 +41,7 @@ final class Parser(final Names _names) {
   final _items = <int>[];
 
   bool _skipsBodies = false;
+  LanguageVersion _version = .latest;
 
   /// Whether the body around is asynchronous, where `await` is no name, or a
   /// generator, where `yield` is none.
@@ -57,11 +59,22 @@ final class Parser(final Names _names) {
   /// The conditional expressions around whose colon is still to come.
   int _colons = 0;
 
-  /// Reads a whole [source], which is UTF-8, into [tree]. With [skipsBodies],
-  /// the bodies of its functions are only places, for [parseBody].
-  Node parse(Tree tree, Uint8List source, {bool skipsBodies = false}) {
+  /// Reads a whole [source], which is UTF-8, into [tree]. It is in the given
+  /// [version] of the language unless it asks for another one. With
+  /// [skipsBodies], the bodies of its functions are only places, for
+  /// [parseBody].
+  Node parse(
+    Tree tree,
+    Uint8List source, {
+    LanguageVersion version = .latest,
+    bool skipsBodies = false,
+  }) {
     _skipsBodies = skipsBodies;
     _start(tree, source, 0, source.length);
+    _version = tree.version = .of(source, _place) ?? version;
+    if (!_version.hasNullSafety) {
+      _fail('This is in a version of the language without null safety.');
+    }
     return _unit();
   }
 
@@ -69,6 +82,7 @@ final class Parser(final Names _names) {
   Node parseBody(Tree tree, Uint8List source, int start, int end) {
     _skipsBodies = false;
     _start(tree, source, start, end);
+    _version = tree.version;
     return _body(.member).body;
   }
 
@@ -113,10 +127,23 @@ final class Parser(final Names _names) {
   Never _fail(String message, [int? place]) =>
       throw SyntaxFailure(place ?? _place, message);
 
+  /// Fails if the source is in an older version of the language than the one
+  /// that brought what starts at [place].
+  void _since(int major, int minor, int place) {
+    if (_version < LanguageVersion(major, minor)) {
+      _fail('This needs version $major.$minor of the language.', place);
+    }
+  }
+
   /// The name of the token [at].
   NameId _nameAt(int at) {
     final source = _tree.source, start = _tokens.start(at);
-    return _names.find(source, start, nameEnd(source, start));
+    return _nameFrom(start, nameEnd(source, start));
+  }
+
+  NameId _nameFrom(int start, int end) {
+    final name = _names.find(_tree.source, start, end);
+    return name == .wildcard && !_version.hasWildcards ? .underscore : name;
   }
 
   NameId _name() {
@@ -140,7 +167,10 @@ final class Parser(final Names _names) {
   }
 
   /// A name, or `new` for the constructor without one.
-  NameId _constructorName() => _take(.newWord) ? .unnamed : _name();
+  NameId _constructorName() {
+    if (_kind == .newWord) _since(2, 15, _place);
+    return _take(.newWord) ? .unnamed : _name();
+  }
 
   /// Whether the token [at] follows the one before without anything between.
   bool _touches(int at) {

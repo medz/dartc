@@ -17,6 +17,10 @@ extension type const NameId(int index) {
   /// What a value is called by that is no function.
   static const call = NameId(7);
 
+  /// The same text where it is a name as any other, in an older version of the
+  /// language.
+  static const underscore = NameId(8);
+
   static const _known = ['', 'new', 'type', 'unary-', '[]', '[]=', '_', 'call'];
 }
 
@@ -26,6 +30,8 @@ final class Names() {
     for (final text in NameId._known) {
       add(text);
     }
+    // Only its number is another one.
+    _append(.fromList('_'.codeUnits), 0, 1);
   }
 
   /// The bytes of all names in a row, and where each of them starts there.

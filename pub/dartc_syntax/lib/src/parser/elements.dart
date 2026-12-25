@@ -45,6 +45,7 @@ extension on Parser {
 
   Node _nullAware() {
     final start = _place;
+    if (_kind == .question) _since(3, 8, start);
     return _take(.question)
         ? _add(.nullAware, start, _expression())
         : _expression();

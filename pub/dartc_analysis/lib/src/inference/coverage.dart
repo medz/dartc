@@ -3,17 +3,18 @@ part of '../inference.dart';
 /// Tells which values patterns match, by the types that were found for them.
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L376-L600)
 extension on Inference {
-  /// Requires that one of the [cases] matches, whatever the value of [type]
-  /// is. One with a guard does not count.
-  void _requireCases(Node node, TypeId type, List<Node> cases) {
+  /// Whether one of the [cases] matches, whatever the value of [type] is. One
+  /// with a guard does not count.
+  bool _haveAll(TypeId type, List<Node> cases) {
     final spaces = [
       for (final own in cases)
         if (_tree.kind(own) != .guarded) ..._spacesOf(own),
     ];
-    if (!_exhaustiveness.isCovered(type, spaces)) {
-      _fail(node, 'No case matches some of the values.');
-    }
+    return _exhaustiveness.isCovered(type, spaces);
   }
+
+  Never _failUncovered(Node node) =>
+      _fail(node, 'No case matches some of the values.');
 
   List<Space> _spacesOf(Node pattern) {
     final left = _tree.leftNode(pattern), right = _tree.rightNode(pattern);

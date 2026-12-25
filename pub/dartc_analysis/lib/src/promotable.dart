@@ -17,7 +17,8 @@ final class Promotable(final Program _program) {
   bool contains(DeclarationId id) {
     if (_declarations.kind(id) != .variable) return false;
     final library = _declarations.libraryOf(id), name = _declarations.name(id);
-    return _isFixed(id) &&
+    return library.version.hasFieldPromotion &&
+        _isFixed(id) &&
         !_declarations.isStatic(id) &&
         _declarations.names.isPrivate(name) &&
         !(_spoilt[library] ??= _spoiltIn(library)).contains(name);

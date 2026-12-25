@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'kind.dart';
 import 'modifiers.dart';
 import 'names.dart';
+import 'version.dart';
 
 /// The number of a node in a [Tree].
 extension type const Node(int index) {
@@ -31,6 +32,9 @@ final class Tree() {
 
   /// Nodes and the places of their annotations, in order.
   final _annotated = <int>[];
+
+  /// The version of the language that the source is in.
+  LanguageVersion version = .latest;
 
   Uint8List get source => _source;
   int get length => _length;

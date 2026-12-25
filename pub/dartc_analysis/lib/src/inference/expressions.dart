@@ -155,7 +155,7 @@ extension _Expressions on Inference {
   ) {
     final (first, variables) = _program.opened(type);
     final count = variables.length;
-    final constraints = Constraints(_algebra, first, count);
+    final constraints = _constraints(first, count);
     final open = _types.instantiate(type, variables);
     if (!constraints.match(open, wanted.type)) return null;
     final arguments = constraints.solve(List.filled(count, TypeId.unknown));
