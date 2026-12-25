@@ -72,6 +72,16 @@ void main() {
     );
   });
 
+  _refusals();
+
+  test('a file that is no zone file is none', () {
+    final (bytes, length) = readSystemFile('/etc/hosts')!;
+    expect(ZoneFile.parse(bytes, length), isNull);
+    expect(readSystemFile('/no/such/file'), isNull);
+  });
+}
+
+void _refusals() {
   test('text that is not of POSIX describes no zone', () {
     expect(
       ZoneRule.parse('AAA+1:02:03BBB-4,59/25,300/-1:30')!
@@ -96,11 +106,5 @@ void main() {
     ]) {
       expect(ZoneRule.parse(text), isNull, reason: text);
     }
-  });
-
-  test('a file that is no zone file is none', () {
-    final (bytes, length) = readSystemFile('/etc/hosts')!;
-    expect(ZoneFile.parse(bytes, length), isNull);
-    expect(readSystemFile('/no/such/file'), isNull);
   });
 }
