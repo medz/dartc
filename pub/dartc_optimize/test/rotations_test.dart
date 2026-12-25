@@ -41,29 +41,32 @@ Iterable<MirOp> _operations(MirFunction f) => [
       if (op is! IntLiteral) op,
 ];
 
-void main() {
-  test('two shifts of a word of 32 bits are a rotation', () {
-    for (final operations in [_joined(), _joined(part: -1, all: _low)]) {
-      final rotation = operations.single as IntRotateRight32;
-      expect(rotation.left, v(0));
-    }
-  });
+/// Two words shifted right by seven as lanes, then masked.
+MirFunction _maskedLanes(LaneShift shift, int lower, int upper, bool isFirst) =>
+    MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), JoinedHalves(v(0), v(1))),
+          (v(3), IntLiteral(7)),
+          (v(4), ShiftedLanes(shift, v(2), v(3))),
+          (v(5), IntLiteral(lower)),
+          (v(6), IntLiteral(upper)),
+          (v(7), JoinedHalves(v(5), v(6))),
+          (
+            v(8),
+            isFirst
+                ? LanesArithmetic(.and, .word, v(7), v(4))
+                : LanesArithmetic(.and, .word, v(4), v(7)),
+          ),
+          (v(9), HalfOf(v(8), 0)),
+        ],
+        Return(v(9)),
+      ),
+    ]).optimize();
 
-  test('other shifts stay', () {
-    for (final operations in [
-      // The bits from the high half would move into the low one.
-      _joined(source: -1),
-      _joined(source: 0x1ffffffff),
-      // The left part has bits in the high half.
-      _joined(part: -1),
-      _joined(left: 24),
-      _joined(right: 32, left: 0),
-      _joined(right: 40, left: -8),
-    ]) {
-      expect(operations.whereType<IntRotateRight32>(), isEmpty);
-    }
-  });
-
+void _masks() {
   test('a mask of the bits that a shift moves makes it an unsigned one', () {
     Iterable<MirOp> shifted(int mask) => _operations(
       MirFunction(_name, [
@@ -88,32 +91,9 @@ void main() {
   });
 
   test('so does a mask of four lanes', () {
-    MirFunction shifted(LaneShift shift, int lower, int upper, bool isFirst) =>
-        MirFunction(_name, [
-          BasicBlock(
-            b(0),
-            [v(0), v(1)],
-            [
-              (v(2), JoinedHalves(v(0), v(1))),
-              (v(3), IntLiteral(7)),
-              (v(4), ShiftedLanes(shift, v(2), v(3))),
-              (v(5), IntLiteral(lower)),
-              (v(6), IntLiteral(upper)),
-              (v(7), JoinedHalves(v(5), v(6))),
-              (
-                v(8),
-                isFirst
-                    ? LanesArithmetic(.and, .word, v(7), v(4))
-                    : LanesArithmetic(.and, .word, v(4), v(7)),
-              ),
-              (v(9), HalfOf(v(8), 0)),
-            ],
-            Return(v(9)),
-          ),
-        ]).optimize();
     const lane = (1 << 25) - 1, half = lane << 32 | lane;
     for (final isFirst in [false, true]) {
-      final ops = _operations(shifted(.rightSigned, half, half, isFirst));
+      final ops = _operations(_maskedLanes(.rightSigned, half, half, isFirst));
       expect(ops.whereType<ShiftedLanes>().single.shift, LaneShift.right);
       expect(ops.whereType<LanesArithmetic>(), isEmpty);
     }
@@ -122,9 +102,35 @@ void main() {
       (LaneShift.rightSigned, half - 1),
       (LaneShift.rightSigned, lane),
     ]) {
-      final ops = _operations(shifted(shift, half, upper, false));
+      final ops = _operations(_maskedLanes(shift, half, upper, false));
       expect(ops.whereType<ShiftedLanes>().single.shift, shift);
       expect(ops.whereType<LanesArithmetic>(), hasLength(1));
+    }
+  });
+}
+
+void main() {
+  _masks();
+
+  test('two shifts of a word of 32 bits are a rotation', () {
+    for (final operations in [_joined(), _joined(part: -1, all: _low)]) {
+      final rotation = operations.single as IntRotateRight32;
+      expect(rotation.left, v(0));
+    }
+  });
+
+  test('other shifts stay', () {
+    for (final operations in [
+      // The bits from the high half would move into the low one.
+      _joined(source: -1),
+      _joined(source: 0x1ffffffff),
+      // The left part has bits in the high half.
+      _joined(part: -1),
+      _joined(left: 24),
+      _joined(right: 32, left: 0),
+      _joined(right: 40, left: -8),
+    ]) {
+      expect(operations.whereType<IntRotateRight32>(), isEmpty);
     }
   });
 
