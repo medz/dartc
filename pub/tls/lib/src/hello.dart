@@ -41,8 +41,10 @@ final class ClientHello(
   /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#appendix-E.4)
   final _session = randomBytes(random, 32);
 
-  /// What the server may answer to, by the numbers of extensions.
-  late final offered = {
+  /// What the server may answer to, by the numbers of extensions. It may ask
+  /// for a cookie without an offer.
+  late final _offered = {
+    Extension.cookie,
     if (domain != null) Extension.serverName,
     Extension.supportedGroups,
     Extension.signatureAlgorithms,
@@ -118,16 +120,18 @@ final class ClientHello(
   /// one and are [allowed] in that message.
   void check(Map<int, Uint8List> extensions, Set<int> allowed) {
     for (final type in extensions.keys) {
-      if (allowed.contains(type)) continue;
-      throw offered.contains(type)
-          ? const TlsFailure(
-              .illegalParameter,
-              'The server says something at the wrong time.',
-            )
-          : const TlsFailure(
-              .unsupportedExtension,
-              'The server answers what nobody asked.',
-            );
+      if (!_offered.contains(type)) {
+        throw const TlsFailure(
+          .unsupportedExtension,
+          'The server answers what nobody asked.',
+        );
+      }
+      if (!allowed.contains(type)) {
+        throw const TlsFailure(
+          .illegalParameter,
+          'The server says something at the wrong time.',
+        );
+      }
     }
   }
 }

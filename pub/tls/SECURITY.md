@@ -41,6 +41,21 @@ Keys are overwritten after use. In a program that dartc compiles, that removes
 them. The Dart VM moves objects, and may leave a copy behind. Neither promises
 anything about registers, the stack or what the system writes to disk.
 
+## Connections
+
+- No text of the server is shown, and nothing but alerts is sent, before the
+  server has proved that it has the key of its certificate, and the caller has
+  said that this is the server that was meant.
+- What the client cannot accept ends the connection with an alert. After that, no
+  text is shown and none is sent.
+- The end of the network without a word of the server is a failure, since
+  somebody may have cut the connection.
+- A message has at most 128 KiB, and a server can say at most 32 things in a row
+  that lead nowhere, so it cannot fill the memory or keep the client busy.
+- Each key protects at most 2^23 records.
+- The lengths of records tell how much is sent, since nothing pads them.
+- `keyLog` gives the secrets of a connection away. It is for finding errors.
+
 ## Certificates
 
 A server chooses the bytes of its certificate, so nothing trusts them before a

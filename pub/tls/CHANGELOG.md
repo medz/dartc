@@ -3,6 +3,7 @@
 - Certificates of servers: reading them, the path to a root, the names and their
   limits, and the roots of Linux and Android.
 - The records of TLS 1.3 and 1.2, and the keys that they come from.
+- The client of TLS 1.3, which leaves the network to its caller.
 
 ## 0.0.0-dev.2
 
