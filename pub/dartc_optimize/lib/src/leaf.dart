@@ -135,6 +135,35 @@ final class _Leaf(final MirFunction body) {
     return _room <= _callRoom + 3 + 2 * kept.length;
   }
 
+  /// Whether [caller] has no frame unless the body takes the place of [call]:
+  /// it ends with every call that usually runs, and the body calls something.
+  /// All ways through [caller] would then make a frame.
+  bool needsFrameIn(MirFunction caller, ValueId call) {
+    if (_usual.isEmpty || caller.blocks.length == 1) return false;
+    bool computes((ValueId, MirOp) d) =>
+        d.$2 is! IntLiteral && d.$2 is! NullLiteral;
+    bool returns(Transfer end) => switch (end) {
+      Return() => true,
+      Jump(:final edge) => switch (caller.blockTable[edge.block]!) {
+        BasicBlock(:final definitions, end: Return()) => !definitions.any(
+          computes,
+        ),
+        _ => false,
+      },
+      _ => false,
+    };
+    return caller.blocks.where((b) => !b.cold).every((b) {
+      final last = returns(b.end)
+          ? b.definitions.where(computes).lastOrNull?.$1
+          : null;
+      return b.definitions.every(
+        (d) =>
+            d.$1 == last ||
+            d.$1 != call && !d.$2.effects.calls && !d.$2.effects.collects,
+      );
+    });
+  }
+
   List<(ValueId, MirOp)> get calling => _usual;
 
   /// The operations that end the body with what they give. Calls among them

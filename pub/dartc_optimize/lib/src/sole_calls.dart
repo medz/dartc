@@ -16,7 +16,7 @@ extension SoleCalls on LeafInliner {
 
   /// Moves the functions into [body] that nothing else calls. This comes last,
   /// as a call can become the only one after others moved or went away, and as
-  /// no function takes in [body] any more, whatever its size.
+  /// no function takes in [body] any more.
   MirFunction inlineSole(MirFunction body, {required int maxValues}) {
     final named = _named(body);
     final next = _inline(
@@ -28,17 +28,19 @@ extension SoleCalls on LeafInliner {
     return identical(next, named) ? body : next;
   }
 
-  bool _callsAlone(BasicBlock<MirOp> block) => block.definitions.any(
-    (d) => switch (d.$2) {
-      final StaticCall call
-          when _uses[call.target] == 1 && !block.catches(d.$1) =>
-        switch (_leaf(call.target)) {
-          final callee? => _movable(call, callee),
-          null => false,
+  bool _callsAlone(BasicBlock<MirOp> block) =>
+      !block.cold &&
+      block.definitions.any(
+        (d) => switch (d.$2) {
+          final StaticCall call
+              when _uses[call.target] == 1 && !block.catches(d.$1) =>
+            switch (_leaf(call.target)) {
+              final callee? => _movable(call, callee),
+              null => false,
+            },
+          _ => false,
         },
-      _ => false,
-    },
-  );
+      );
 }
 
 /// Whether a target can have two bodies for [body], as fused products are not

@@ -324,11 +324,12 @@ final class LeafInliner(
         if (callee == null || values + callee.body.valueLimit > maxValues) {
           continue;
         }
-        if (!callee.brief) {
+        if (guarded == null || !guarded.brief) {
           if (_busy.hasGrown(op.target)) continue;
           if (guarded == null || !repeated.contains(block.id)) {
             final more = max(1, callee.growth);
             if (!callee.light || more > room) continue;
+            if (callee.needsFrameIn(function, id)) continue;
             room -= more;
             _busy.grow(function);
           }
@@ -415,9 +416,6 @@ final class LeafInliner(
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     late final wraps = _wraps(function), multiplies = _multiplies(function);
-    late final loops = function.dominators.loops.values;
-    bool looped(BasicBlock<MirOp> block) =>
-        loops.any((l) => l.contains(block.id));
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -433,12 +431,12 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        // What rarely runs stays out of the bodies that callers take, and out
-        // of loops, which need the registers.
+        // What rarely runs stays out of the bodies that callers take.
         final moves =
             !expose &&
             _movable(op, callee) &&
-            (isLast ? !block.cold || !looped(block) : !block.cold && !wraps) &&
+            !block.cold &&
+            (isLast ? !callee.needsFrameIn(function, id) : !wraps) &&
             (!callee.multiplies || multiplies);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];

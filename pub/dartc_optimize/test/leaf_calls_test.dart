@@ -305,12 +305,14 @@ bool _staysWith(int callers, {required int more}) {
       .contains(callee.declaration);
 }
 
-/// What is left of a function that calls `sole`, which nothing else does, where
-/// that [rarely] runs and is in a loop if it [repeats].
-MirFunction _alone({
+/// Whether `sole`, which has only one call and calls others itself, moves
+/// there. The call [rarely] runs, `sole` [multiplies] doubles, or the call
+/// [ends] a caller that needs no frame, or one that needs it for [more].
+bool _moves({
   bool rarely = false,
-  bool repeats = false,
   bool multiplies = false,
+  bool ends = false,
+  bool more = false,
 }) {
   final sole = _body(
     'sole',
@@ -326,30 +328,34 @@ MirFunction _alone({
     ],
   );
   final caller = MirFunction(_id('caller'), [
-    BasicBlock(_b(0), [_v(0)], const [], Jump(Edge(_b(1), [_v(0)]))),
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        if (more) (_v(1), StaticCall(_id('inner'), [_v(0)])),
+        (_v(2), IntLess(_v(0), _v(0))),
+      ],
+      Branch(_v(2), Edge(_b(1)), Edge(_b(2))),
+    ),
     BasicBlock(
       _b(1),
-      [_v(1)],
-      [(_v(2), IntLess(_v(1), _v(0)))],
-      Branch(_v(2), Edge(_b(2)), Edge(_b(3))),
-    ),
-    BasicBlock(
-      _b(2),
       const [],
       [
-        (_v(3), StaticCall(sole.declaration, [_v(1)])),
-        (_v(4), IntAdd(_v(3), _v(1))),
+        (_v(3), StaticCall(sole.declaration, [_v(0)])),
+        if (!ends) (_v(4), IntAdd(_v(3), _v(0))),
       ],
-      repeats ? Jump(Edge(_b(1), [_v(4)])) : Return(_v(4)),
+      Return(_v(ends ? 3 : 4)),
       cold: rarely,
     ),
-    BasicBlock(_b(3), const [], const [], Return(_v(1))),
+    BasicBlock(_b(2), const [], const [], Return(_v(0))),
   ]);
   final inliner = LeafInliner({
     for (final f in [sole, caller]) f.declaration: f,
   });
-  expect(inliner.hasSoleCall(caller), isTrue);
-  return inliner.inlineSole(caller, maxValues: 100);
+  return !inliner
+      .inlineSole(caller, maxValues: 100)
+      .callees
+      .contains(sole.declaration);
 }
 
 void main() {
@@ -363,14 +369,13 @@ void main() {
   });
 
   test('a function moves to its only call', () {
-    bool moves(MirFunction left) => !left.callees.contains(_id('sole'));
-    expect(moves(_alone()), isTrue);
-    expect(moves(_alone(repeats: true)), isTrue);
-    expect(moves(_alone(rarely: true)), isTrue);
-    // A loop keeps its registers.
-    expect(moves(_alone(rarely: true, repeats: true)), isFalse);
+    expect(_moves(), isTrue);
+    expect(_moves(rarely: true), isFalse);
     // The caller would get two bodies.
-    expect(moves(_alone(multiplies: true)), isFalse);
+    expect(_moves(multiplies: true), isFalse);
+    // The other way would get a frame, unless it has one.
+    expect(_moves(ends: true), isFalse);
+    expect(_moves(ends: true, more: true), isTrue);
   });
 
   test('a loop takes in a small function with all that it calls', () {

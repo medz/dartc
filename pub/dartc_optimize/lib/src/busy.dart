@@ -6,9 +6,10 @@ part of '../dartc_optimize.dart';
 final class _BusyFunctions(final Map<Declaration, int> _callers) {
   final _grown = <Declaration>{};
 
-  /// How many operations [function] can take in.
-  int roomIn(MirFunction function) =>
-      (_callers[function.declaration] ?? 0) ~/ _callersForEach;
+  /// How many operations [function] can take in, which it does once.
+  int roomIn(MirFunction function) => hasGrown(function.declaration)
+      ? 0
+      : (_callers[function.declaration] ?? 0) ~/ _callersForEach;
 
   /// The callers that each of them needs.
   static const _callersForEach = 4;
