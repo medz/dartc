@@ -8,6 +8,8 @@ Future<void> main() async {
   exitCode = 1;
   await levels();
   await interfaces();
+  await sourcePorts();
+  await numbers();
   await files();
   exitCode = 0;
 }
@@ -56,6 +58,47 @@ Future<void> interfaces() async {
       await socket.firstWhere((event) => event == .read);
       assert('${socket.receive()?.data}' == '[1, 2]');
       socket.close();
+    }
+  }
+}
+
+/// The local port can be chosen for each kind of address that the host has.
+Future<void> sourcePorts() async {
+  final all = await NetworkInterface.list(includeLoopback: true);
+  final own = [for (final interface in all) ...interface.addresses];
+  for (final host in [
+    InternetAddress.loopbackIPv4,
+    InternetAddress.loopbackIPv6,
+  ]) {
+    if (!own.contains(host)) continue;
+    final server = await ServerSocket.bind(host, 0);
+    server.listen((socket) => socket.destroy());
+    final free = await ServerSocket.bind(host, 0);
+    final port = free.port;
+    await free.close();
+    final socket = await Socket.connect(host, server.port, sourcePort: port);
+    assert(socket.port == port && socket.address == host);
+    socket.destroy();
+    await server.close();
+  }
+}
+
+/// What ends in a number is no name, so that no server is asked. Its answer
+/// would take longer.
+Future<void> numbers() async {
+  for (final text in [
+    '0177.0.0.1',
+    '127.1',
+    '2130706433',
+    '0x7f.1.',
+    '1.0XA',
+  ]) {
+    final watch = Stopwatch()..start();
+    try {
+      await InternetAddress.lookup(text);
+      assert(false, text);
+    } on SocketException {
+      assert(watch.elapsedMilliseconds < 100);
     }
   }
 }

@@ -17,13 +17,12 @@ extension on _Builder {
     if (_proves(value, type)) return _literal(1);
     // Null has the type FutureOr<Object?>, whatever the argument was.
     if (!type.isDartAsyncFutureOr) type = _unproven(value.type, type);
-    if (_isOpen(type)) return _hasOpenType(value, type);
-    final provider = library.typeProvider;
-    bool fits(DartType own) => library.typeSystem.isBelow(own, type);
+    if (type.isOpen) return _hasOpenType(value, type);
+    bool fits(DartType own) => model.isSubtypeOf(own, type);
     // Not both null and the rest have the type, or it would be assignable.
     ValueId orNull(DartType present) {
       final absent = _define(IsNull(value.word));
-      if (fits(provider.nullType)) return absent;
+      if (fits(model.nullType)) return absent;
       return fits(present) ? _define(_isZero(absent)) : _literal(0);
     }
 
@@ -34,14 +33,14 @@ extension on _Builder {
         return _isInstance(value, kind, type);
       case _Numbers():
         return _anyOf(value.lanes.first, {
-          if (kind.none) _Numbers.nullLane: fits(provider.nullType),
-          if (kind.integer) _Numbers.integerLane: fits(provider.intType),
-          if (kind.floating) _Numbers.floatingLane: fits(provider.doubleType),
+          if (kind.none) _Numbers.nullLane: fits(model.nullType),
+          if (kind.integer) _Numbers.integerLane: fits(model.intType),
+          if (kind.floating) _Numbers.floatingLane: fits(model.doubleType),
         });
       case _Value.optionalString:
-        return orNull(provider.stringType);
+        return orNull(model.stringType);
       case _Value.optionalBoolean:
-        return orNull(provider.boolType);
+        return orNull(model.boolType);
       case _Record():
         return _isRecord(value, kind, type);
       case _Functions():
@@ -56,13 +55,13 @@ extension on _Builder {
 
   /// Whether [value] is an instance of [type], which only a run tells.
   ValueId _hasOpenType(_Typed value, DartType type) {
-    final kind = value.kind, system = library.typeSystem;
+    final kind = value.kind;
     ValueId takesNull() =>
         _typeCall('_acceptsNull', [_typeOfWord(_typeWord(type))]);
     if (kind == _Value.nullValue) return takesNull();
     if (value.type case final own?
         when _admitsNull(kind) &&
-            system.isBelow(system.promoteToNonNull(own), type)) {
+            model.isSubtypeOf(model.promoteToNonNull(own), type)) {
       return _choose(
         _isNull(value)!,
         () => _boolean(takesNull()),
@@ -88,140 +87,26 @@ extension on _Builder {
         : _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
   }
 
-  /// Whether [value], an object or a general word, has the type [wanted]. A
-  /// general word takes more to test, so all such tests share a function.
-  ValueId _isOfType(_Typed value, _Typed wanted) {
-    sources._testsTypes = true;
-    return (value.kind == _Value.managed
-            ? _defer(
-                Declaration(library: 'dartc:types', name: 'any is of a type'),
-                [value, wanted],
-                _Value.boolean,
-                (f, words) => f._isCoveredBy(words.first, words.last),
-              )
-            : _isCoveredBy(value, wanted))
-        .word;
-  }
-
-  /// The tag of [value] mostly is one that the type [wanted] covers, and only
-  /// another one needs its own type.
-  _Typed _isCoveredBy(_Typed value, _Typed wanted) {
-    final [first, count] = [
-      for (final slot in sources._coverage)
-        _define(ReadField(wanted.word, slot)),
-    ];
-    final tag = value.kind == _Value.managed
-        ? ValueTag(value.word, _tags)
-        : ClassTag(value.word);
-    final at = _define(IntSubtract(_define(tag), first));
-    return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
-      _current.cold = true;
-      return _defer(
-        Declaration(
-          library: 'dartc:types',
-          name: '${value.kind.key} has another type',
-        ),
-        [value, wanted],
-        _Value.boolean,
-        (f, words) {
-          final [value, wanted] = words;
-          if (value.kind == _Value.managed) {
-            f._exitForRecord(value, wanted);
-            f._exitForObject(value, wanted);
-          }
-          return f._hasOwnType(value, wanted);
-        },
-      );
-    });
-  }
-
-  /// Whether the type that [value] has is a subtype of [wanted].
-  _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(
-    _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
-  );
-
-  /// Leaves with whether [value] has the type [wanted] if it is an object and a
-  /// table has the types of all. If both have the same class, this compares the
-  /// type arguments that the object holds and makes no type of them.
-  void _exitForObject(_Typed value, _Typed wanted) {
-    final types = {for (final c in _covered()) c: sources._typeOf(c)};
-    final table = _typeTable(types);
-    if (table == null || !types.values.any(_isOpen)) return;
-    final object = value.word;
-    final tags = {for (final c in types.keys) c.tag};
-    final isObject = _matchTags(
-      _presentTags,
-      () => _define(ValueTag(object, _tags)),
-      tags,
-    );
-    _onTrue(isObject.word, () {
-      final own = _typeAt(table, object), fields = _typeFields(object);
-      _exit(_boolean(_typeCall('_isSubtypeWithin', [own, fields, wanted])));
-    });
-  }
-
-  /// Leaves with whether [value] has the type [wanted] if it is a record. Each
-  /// field has to have its own type if that is one of records with this shape.
-  void _exitForRecord(_Typed value, _Typed wanted) {
-    final boxes = sources._madeBoxes;
-    final tag = _define(ValueTag(value.word, _tags));
-    _onTag(tag, [for (final box in boxes) box.tag], () {
-      _exit(
-        _perBox(
-          value.word,
-          boxes,
-          (record, box) => _choose(
-            _typeCall('_hasForm', [wanted, _recordForm(box.kind)]),
-            () => _hasFields(record, wanted, 0),
-            () => _hasOwnType(value, wanted),
-          ),
-        ),
-      );
-    });
-  }
-
-  /// Whether the fields of [record] from [first] on have the arguments of
-  /// [type].
-  _Typed _hasFields(_Typed record, _Typed type, int first) {
-    if (first == (record.kind as _Record).fields.length) return _flag(true);
-    final own = _callOwn('_argumentAt', const [], [
-      type,
-      _integer(_literal(first)),
-    ]);
-    final field = _fieldOf(record, first);
-    return _choose(
-      field.kind == _Value.managed
-          ? _isOfType(field, own)
-          : _typeCall('_isSubtype', [_runtimeType(field), own]),
-      () => _hasFields(record, type, first + 1),
-      () => _flag(false),
-    );
-  }
-
   /// [type] with Object? for each argument that every instance of its class
   /// with the static type [own] has.
   DartType _unproven(DartType? own, DartType type) {
     if (own is! InterfaceType || type is! InterfaceType) return type;
     final given = type.element.thisType.asInstanceOf(own.element);
     if (given == null) return type;
-    final system = library.typeSystem;
     bool isProven(int i) => given.typeArguments.indexed.any(
       (g) =>
-          g.$2.element == type.element.typeParameters[i] &&
-          system.isBelow(own.typeArguments[g.$1], type.typeArguments[i]),
+          g.$2 == type.element.typeParameters[i].type &&
+          model.isSubtypeOf(own.typeArguments[g.$1], type.typeArguments[i]),
     );
-    return type.element.instantiate(
-      typeArguments: [
-        for (final (i, t) in type.typeArguments.indexed)
-          isProven(i) ? library.typeProvider.objectQuestionType : t,
-      ],
-      nullabilitySuffix: type.nullabilitySuffix,
-    );
+    return type.withArguments([
+      for (final (i, t) in type.typeArguments.indexed)
+        isProven(i) ? model.objectQuestionType : t,
+    ]);
   }
 
   /// Whether an instance of the closed type [own] can have the type [type].
   bool _canHave(DartType own, DartType type) =>
-      library.typeSystem.isBelow(own, sources._closureOf(type));
+      model.isSubtypeOf(own, type.closure);
 
   /// Tells whether an instance of a class has [type]: no, yes, or as the types
   /// that it holds tell, which are those of that class.
@@ -231,9 +116,9 @@ extension on _Builder {
       final ways = _waysOf(type).map(_instanceAnswers).toList();
       partly = (c) => ways.any((answer) => answer(c) != false) ? c : false;
     } else if (type is InterfaceType) {
-      final shape = _staticShape(type), isOpen = _isOpen(type);
+      final shape = type.staticShape, isOpen = type.isOpen;
       partly = (c) =>
-          _hasShape(c.shape, shape) && (isOpen || _isOpen(sources._typeOf(c)))
+          hasShape(c.shape, shape) && (isOpen || sources._typeOf(c).isOpen)
           ? c
           : false;
     } else {
@@ -245,7 +130,7 @@ extension on _Builder {
   /// What a value can be to have the [type], which is a FutureOr.
   List<DartType> _waysOf(DartType type) {
     final own = (type as InterfaceType).typeArguments.single;
-    return [own, library.typeProvider.futureType(own)];
+    return [own, model.futureType(own)];
   }
 
   /// Whether the object, an instance of [c], has the arguments of [type].
@@ -262,7 +147,7 @@ extension on _Builder {
     final own = sources._typeOf(c).asInstanceOf(type.element)!.typeArguments;
     ValueId? all;
     for (final (i, wanted) in type.typeArguments.indexed) {
-      if (library.typeSystem.isBelow(own[i], wanted)) continue;
+      if (model.isSubtypeOf(own[i], wanted)) continue;
       final given = _viewing(c, object, () => _typeWord(own[i]));
       final test = _isSubtypeWord(given, wanted);
       all = all == null ? test : _define(IntAnd(all, test));
@@ -275,7 +160,7 @@ extension on _Builder {
     if (kind.nullable) {
       return _choose(
         _define(IsNull(value.word)),
-        () => _flag(library.typeSystem.isNullable(type)),
+        () => _flag(model.isNullable(type)),
         () => _boolean(_isFunction(value, kind.nonNull, type)),
       ).word;
     }
@@ -287,13 +172,13 @@ extension on _Builder {
     }
     if (type is! FunctionType && !type.isDartCoreFunction) return _literal(0);
     ValueId matches(_Builder f, ValueId object, DartType type) {
-      final targets = f._targetsOf(kind), system = library.typeSystem;
-      final isOpen = _isOpen(type), canBe = sources._instancesOf(type);
+      final targets = f._targetsOf(kind);
+      final isOpen = type.isOpen, canBe = instancesOf(type);
       Object answer(_Target t) {
         final own = f._typeOfTarget(t);
-        return system.isBelow(own, type)
+        return model.isSubtypeOf(own, type)
             ? true
-            : (isOpen || _isOpen(own)) && canBe(own)
+            : (isOpen || own.isOpen) && canBe(own)
             ? t
             : false;
       }
@@ -323,7 +208,7 @@ extension on _Builder {
       [type],
       (types) => Declaration(
         library: 'dartc:types',
-        name: '${kind.key} is ${_typeKey(types.single)}',
+        name: '${kind.key} is ${types.single.key}',
       ),
       [value],
       _Value.boolean,
@@ -336,7 +221,7 @@ extension on _Builder {
   /// function that is built when all are.
   ValueId _isInstance(_Typed value, _Instances kind, DartType type) {
     if (!_sharesValues(kind, _declared(type))) {
-      return kind.nullable && library.typeSystem.isNullable(type)
+      return kind.nullable && model.isNullable(type)
           ? _define(IsNull(value.word))
           : _literal(0);
     }
@@ -345,7 +230,7 @@ extension on _Builder {
         [type],
         (types) => Declaration(
           library: 'dartc:types',
-          name: '${kind.key} is ${_typeKey(types.single)}',
+          name: '${kind.key} is ${types.single.key}',
         ),
         [value],
         _Value.boolean,
@@ -373,7 +258,7 @@ extension on _Builder {
     }
 
     if (!kind.nullable) return matches();
-    final none = library.typeSystem.isNullable(type);
+    final none = model.isNullable(type);
     return _choose(
       _define(IsNull(value.word)),
       () => _flag(none),
@@ -390,8 +275,7 @@ extension on _Builder {
     Map<int, bool> known,
   ) {
     final tag = _define(ClassTag(value.word));
-    final system = library.typeSystem;
-    final top = library.typeProvider.objectQuestionType;
+    final top = model.objectQuestionType;
     return _choose(
       _anyOf(tag, {
         ...known.map((tag, _) => MapEntry(tag, false)),
@@ -400,7 +284,7 @@ extension on _Builder {
       () => _boolean(
         [
           for (final (i, wanted) in type.typeArguments.indexed)
-            if (!system.isBelow(top, wanted))
+            if (!model.isSubtypeOf(top, wanted))
               _isSubtypeWord(
                 _argumentWord(
                   .of(_Instances(asked), value.word),
@@ -474,7 +358,7 @@ extension on _Builder {
     final word = value.word;
     if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(word))));
     if (type is RecordType) return _isBoxed(word, type);
-    if (_isOpen(type) &&
+    if (type.isOpen &&
         (type is TypeParameterType || type.isDartAsyncFutureOr)) {
       final own = _runtimeType(.of(_Value.managed, word), isShown: false);
       return _isSubtypeWord(own.word, type);
@@ -488,7 +372,7 @@ extension on _Builder {
       final self = _Typed.of(_Value.managed, word);
       return [
         // Its null can be its own.
-        if (library.typeSystem.isNullable(type)) _define(IsNull(word)),
+        if (model.isNullable(type)) _define(IsNull(word)),
         for (final t in _waysOf(type)) _hasType(self, t),
       ].reduce((a, b) => _define(IntOr(a, b)));
     }
@@ -499,10 +383,8 @@ extension on _Builder {
     }
     return _deferFor(
       [type],
-      (types) => Declaration(
-        library: 'dartc:types',
-        name: 'is ${_typeKey(types.single)}',
-      ),
+      (types) =>
+          Declaration(library: 'dartc:types', name: 'is ${types.single.key}'),
       [.of(_Value.managed, word)],
       _Value.boolean,
       (f, words, types) => f._boolean(
@@ -518,12 +400,13 @@ extension on _Builder {
   }
 
   InterfaceType _plain(InterfaceType type) =>
-      library.typeSystem.promoteToNonNull(_staticShape(type)) as InterfaceType;
+      model.promoteToNonNull(type.staticShape) as InterfaceType;
 
   /// The class tag of a general word. Only null, an int and a bool are no
   /// objects, which have theirs in memory.
   ValueId _tagOf(_Typed value) {
-    final types = library.typeProvider, own = value.type?.extensionTypeErasure;
+    final types = model;
+    final own = value.type == null ? null : types.erased(value.type!);
     final isObject =
         own != null &&
         ![
@@ -537,19 +420,19 @@ extension on _Builder {
   }
 
   ValueId _isOneOf(_Typed value, DartType type, List<_Class> classes) {
-    final provider = library.typeProvider, tags = _tags;
-    bool fits(DartType source) => library.typeSystem.isBelow(source, type);
+    final tags = _tags;
+    bool fits(DartType source) => model.isSubtypeOf(source, type);
     final functions = [
       for (final t in closures.within(type)) (t.tag, _typeOfTarget(t)),
     ];
     final answer = _instanceAnswers(type);
     final answers = [for (final c in classes) (c.tag, answer(c))];
     final accepted = [
-      if (fits(provider.nullType)) tags.none,
-      if (fits(provider.intType)) tags.integer,
-      if (fits(provider.doubleType)) tags.floating,
-      if (fits(provider.boolType)) tags.boolean,
-      if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
+      if (fits(model.nullType)) tags.none,
+      if (fits(model.intType)) tags.integer,
+      if (fits(model.doubleType)) tags.floating,
+      if (fits(model.boolType)) tags.boolean,
+      if (fits(model.stringType)) ...[tags.narrow, tags.wide],
       if (type.isDartCoreRecord)
         for (final box in sources._madeBoxes) box.tag,
       for (final (tag, own) in functions)
@@ -559,28 +442,32 @@ extension on _Builder {
     ];
     final asked = [
       for (final (own, tag) in [
-        (provider.intType, tags.integer),
-        (provider.doubleType, tags.floating),
-        (provider.boolType, tags.boolean),
-        (provider.stringType, tags.narrow),
-        (provider.stringType, tags.wide),
+        (model.intType, tags.integer),
+        (model.doubleType, tags.floating),
+        (model.boolType, tags.boolean),
+        (model.stringType, tags.narrow),
+        (model.stringType, tags.wide),
       ])
-        if (_isOpen(type) && !fits(own) && _canHave(own, type)) tag,
+        if (type.isOpen && !fits(own) && _canHave(own, type)) tag,
       for (final (tag, own) in functions)
-        if (!fits(own) && (_isOpen(own) || _isOpen(type))) tag,
+        if (!fits(own) && (own.isOpen || type.isOpen)) tag,
       for (final (tag, answer) in answers)
         if (answer is _Class) tag,
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
     final tag = _tagOf(value);
-    // A function that is never a general word leaves its tag free here.
+    // A function that is never a general word leaves its tag free here, and so
+    // does a class without objects, if this is built again once it has any.
+    final unused = sources._asked == null ? const <int>{} : objects.unused;
     ValueId isAmong(List<int> tags) => _isWithin(
       tag,
       sources._ask(() {
         final general = {for (final t in closures.opened) t.tag};
         return sources._tags.ranges(
           tags,
-          (tag) => _Tags.isFunction(tag) && !general.contains(tag),
+          (tag) => _Tags.isFunction(tag)
+              ? !general.contains(tag)
+              : unused.contains(tag),
         );
       }),
     );

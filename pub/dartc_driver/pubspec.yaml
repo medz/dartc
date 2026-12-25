@@ -7,7 +7,6 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  analyzer: 14.7.0
   dartc:
     path: ../dartc
   dartc_aarch64:
@@ -48,4 +47,6 @@ dependencies:
     path: ../dartc_x86_64
 
 dev_dependencies:
+  dartc_analysis:
+    path: ../dartc_analysis
   test: ^1.33.0

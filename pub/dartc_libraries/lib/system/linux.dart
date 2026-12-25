@@ -32,6 +32,7 @@ abstract final class _Call() {
   static int get seek => isArm64 ? 62 : 8;
   static int get truncate => isArm64 ? 46 : 77;
   static int get synchronize => isArm64 ? 82 : 74;
+  static int get synchronizePart => isArm64 ? 84 : 277;
   static int get control => isArm64 ? 25 : 72;
   static int get deviceControl => isArm64 ? 29 : 16;
   static int get status => isArm64 ? 80 : 5;

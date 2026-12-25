@@ -1,0 +1,7 @@
+{
+  "why": "contains, every, indexOf and indexWhere of a usual list read it themselves, where each element took two calls. Building medium again executes 1.1% fewer instructions, and dartc is 3,068 bytes smaller. A program that uses them on several kinds of collections has the bodies for lists beside the general ones.",
+  "bytes": {
+    "dart_style": 264,
+    "medium": 32
+  }
+}

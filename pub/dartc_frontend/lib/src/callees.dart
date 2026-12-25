@@ -6,7 +6,7 @@ extension on LibraryMir {
   /// it can be called. One that is only kept is called through its type later,
   /// so knowing it here would only make copies of the body.
   bool _isCalled(FormalParameterElement p) {
-    final base = p.baseElement;
+    final base = p;
     if (_called[base] case final known?) return known;
     final owner = base.enclosingElement;
     // A function that only its type names is not known here either.
@@ -17,26 +17,18 @@ extension on LibraryMir {
   }
 
   bool _mayCall(ExecutableElement owner, FormalParameterElement p) {
-    final calls = _ParameterCalls(p, this);
     if (owner is ConstructorElement) {
-      if (p is SuperFormalParameterElement) {
-        final next = p.superConstructorParameter;
-        if (next != null && _isCalled(next)) return true;
-      }
+      if (p.above case final above? when _isCalled(above)) return true;
       if (owner.redirectedConstructor case final next?) {
         final i = owner.formalParameters.indexOf(p);
         return p.isNamed || _isCalled(next.formalParameters[i]);
       }
-      final source = _declarations.constructors[owner];
-      for (final init in source?.initializers ?? const []) {
-        init.accept(calls);
-      }
-      source?.body?.accept(calls);
-      return calls.found;
+    } else if (owner.body.isNone) {
+      return true;
     }
-    final body = _bodyOf(owner);
-    if (body == null) return true;
-    body.accept(calls);
+    final calls = _ParameterCalls(p, this, owner.source);
+    if (owner is ConstructorElement) owner.initializers.forEach(calls.see);
+    if (!owner.body.isNone) calls.see(owner.body);
     return calls.found;
   }
 }
@@ -45,37 +37,58 @@ extension on LibraryMir {
 final class _ParameterCalls(
   final FormalParameterElement _parameter,
   final LibraryMir _sources,
-) extends RecursiveAstVisitor<void> {
+  final Source source,
+) {
   bool found = false;
 
-  bool _isIt(Expression? e) => switch (e?.unParenthesized) {
-    SimpleIdentifier(:final element) => element == _parameter,
-    PostfixExpression(:final operand) => _isIt(operand),
-    AsExpression(:final expression) => _isIt(expression),
+  bool _isIt(Node node) => switch (source.kind(node)) {
+    .name => source.localAt(node) == _parameter,
+    .parenthesized || .asType || .notNull => _isIt(source.left(node)),
+    .incrementAfter || .decrementAfter => _isIt(source.left(node)),
     _ => false,
   };
 
-  @override
-  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
-    found |= _isIt(node.function);
-    super.visitFunctionExpressionInvocation(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    found |= _isIt(node.realTarget) || _isIt(node.methodName);
-    super.visitMethodInvocation(node);
-  }
-
-  @override
-  void visitArgumentList(ArgumentList node) {
-    for (final a in node.arguments) {
-      final value = a.argumentExpression;
-      if (!found && _isIt(value)) {
-        final taken = value.correspondingParameter;
-        found = taken != null && _sources._isCalled(taken);
-      }
+  void see(Node node) {
+    final kind = source.kind(node), left = source.left(node);
+    if (kind == .call) {
+      found |=
+          _isIt(left) ||
+          (source.kind(left) == .property ||
+                  source.kind(left) == .nullProperty) &&
+              source.meant(left) is! GetterElement &&
+              _isIt(source.left(left));
     }
-    super.visitArgumentList(node);
+    if (!found && (kind == .call || kind == .create)) _passed(node);
+    if (!found && (kind == .superInitializer || kind == .thisInitializer)) {
+      _passed(node);
+    }
+    if (!found) eachPart(source.tree, node, see);
+  }
+
+  /// Looks at what the call [node] passes the parameter on to. One that goes on
+  /// by its name counts as kept.
+  void _passed(Node node) {
+    final values = source.values(node);
+    if (!values.any(_isIt)) return;
+    final others = _calleeOf(node)?.formalParameters.where((p) => !p.isNamed);
+    if (others == null) return;
+    final positional = values.where((v) => source.kind(v) != .named);
+    for (final (i, value) in positional.indexed) {
+      final taken = _isIt(value) ? others.elementAtOrNull(i) : null;
+      if (taken != null && _sources._isCalled(taken)) found = true;
+    }
+  }
+
+  ExecutableElement? _calleeOf(Node node) {
+    if (source.isCreation(node)) {
+      return source.constructor(
+        node,
+        source.model.promoteToNonNull(source.type(node)) as InterfaceType,
+      );
+    }
+    final e =
+        source.meant(node) ??
+        (source.kind(node) == .call ? source.meant(source.left(node)) : null);
+    return e is ExecutableElement && e is! PropertyAccessorElement ? e : null;
   }
 }

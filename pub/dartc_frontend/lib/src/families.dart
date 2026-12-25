@@ -5,7 +5,7 @@ part of '../dartc_frontend.dart';
 /// kind alone would. The classes of objects are one kind.
 extension on _Builder {
   List<_Target> get _anyFunctions =>
-      _targetsOf(_Functions(const [], type: library.typeProvider.functionType));
+      _targetsOf(_Functions(const [], type: model.functionClass));
 
   /// The tags of all kinds that the program makes general. A test which of
   /// them a value is can go over any other tag, so it takes few comparisons.
@@ -28,7 +28,7 @@ extension on _Builder {
     bool byShape = false,
   }) {
     final tags = _tags, scalars = sources._scalars;
-    final types = library.typeProvider;
+    final types = model;
     final isObject =
         admits != null &&
         ![
@@ -73,7 +73,7 @@ extension on _Builder {
     final boxes = sources._boxesByTag(byShape: byShape);
     on(
       [for (final (tag, _) in boxes) tag],
-      objects.core(types.recordType),
+      objects.core(types.recordClass),
       () => _selectByTag(boxes, () => tag, (own, _, _) {
         final record = own.length == 1
             ? _fieldsIn(value, own.single)
@@ -85,7 +85,7 @@ extension on _Builder {
     final functions = _anyFunctions;
     on(
       [for (final t in functions) t.tag],
-      objects.core(types.functionType),
+      objects.core(types.functionClass),
       () => each(.of(_Functions(functions), value)),
     );
     // Nothing but null is left.
@@ -107,13 +107,8 @@ extension on _Builder {
     message,
     args,
     _declared(result),
-    (f, single, args, message) => f._send(
-      single,
-      message,
-      args,
-      f.library.typeProvider.voidType,
-      held: _declared(result),
-    ),
+    (f, single, args, message) =>
+        f._send(single, message, args, model.voidType, held: _declared(result)),
     admits: (c) => c.member(message) != null,
   );
 
@@ -193,7 +188,9 @@ extension on _Builder {
       ?element?.returnType,
       ...?element?.formalParameters.map((p) => p.type),
     ];
-    return types.any((t) => _isPrimitive(t.element)) ? null : member;
+    return types.any((t) => t is InterfaceType && _isPrimitive(t.element))
+        ? null
+        : member;
   }
 
   /// Neighbours among [classes] that answer [message] with the same members
@@ -279,7 +276,8 @@ extension on _Builder {
   }
 
   _Routine _withBounds(_Routine routine) {
-    final bounds = boundsOf(routine.ownParameters, library.typeSystem);
+    if (routine.ownParameters.isEmpty) return routine;
+    final bounds = boundsOf(routine.alias ?? routine.element);
     return routine.instantiate([for (final b in bounds) routine.resolve(b)]);
   }
 
@@ -289,7 +287,7 @@ extension on _Builder {
       : _property(
           receiver,
           null,
-          getter.routine.element.name!,
+          getter.routine.element.name,
           getter.routine.element,
         );
 
@@ -309,7 +307,7 @@ extension on _Builder {
     final [other] = operands;
     return switch (method.name) {
       '==' => _boolean(_equality(receiver, other)),
-      final op => _operate(method, op!, receiver, other),
+      final op => _operate(method, op, receiver, other),
     };
   }
 

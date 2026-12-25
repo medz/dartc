@@ -5,25 +5,30 @@ library;
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart'
-    hide Declaration, NullLiteral, StringLiteral, FunctionReference;
-import 'package:analyzer/dart/ast/ast.dart'
-    as ast
-    show FunctionReference, NullLiteral, StringLiteral;
-import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/dart/constant/value.dart' show DartObject;
-import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/dart/element/type.dart';
-import 'package:analyzer/dart/element/type_provider.dart';
-import 'package:analyzer/dart/element/type_system.dart';
+import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
-import 'package:dartc_sources/types.dart';
+import 'package:dartc_syntax/dartc_syntax.dart';
 
-part 'src/facts.dart';
+import 'src/model/constant.dart';
+import 'src/model/elements.dart';
+import 'src/model/functions.dart';
+import 'src/model/model.dart';
+import 'src/model/shapes.dart';
+import 'src/model/source.dart';
+import 'src/model/type_text.dart';
+import 'src/model/types.dart';
+
+export 'src/model/elements.dart';
+export 'src/model/model.dart' show Model;
+export 'src/model/types.dart';
+export 'src/native_exports.dart';
+export 'src/native_header.dart';
+export 'src/native_signatures.dart' show lookupSignature;
+export 'src/native_types.dart';
+
 part 'src/instances.dart';
-part 'src/known_flags.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';
@@ -49,7 +54,6 @@ part 'src/late.dart';
 part 'src/extensions.dart';
 part 'src/bindings.dart';
 part 'src/routines.dart';
-part 'src/shapes.dart';
 part 'src/reified.dart';
 part 'src/covariance.dart';
 part 'src/classes.dart';
@@ -66,19 +70,21 @@ part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/open_calls.dart';
 part 'src/function_apply.dart';
-part 'src/handover.dart';
 part 'src/messages.dart';
 part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
 part 'src/features.dart';
+part 'src/handover.dart';
+part 'src/known_flags.dart';
 part 'src/interfaces.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/traces.dart';
+part 'src/covered_types.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
 part 'src/boxes.dart';
@@ -92,21 +98,19 @@ part 'src/asserts.dart';
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
   if (element is LocalFunctionElement) {
-    final owner = _localOwner(element);
+    final owner = element.owner;
     final parent = declarationOf(
       owner is PropertyInducingElement
-          ? owner.getter!
+          ? owner.getter
           : owner as ExecutableElement,
     );
-    // A standalone dartc has the libraries without documentation, which leaves
-    // code on its lines.
-    final fragment = element.firstFragment;
-    final place = fragment.libraryFragment.lineInfo.getLocation(
-      fragment.offset,
+    final (line, column) = element.model.lineOf(
+      element.source.file,
+      element.offset,
     );
     return Declaration(
       library: parent.library,
-      name: '${parent.name}.closure@${place.lineNumber}:${place.columnNumber}',
+      name: '${parent.name}.closure@$line:$column',
     );
   }
   final member = switch (element) {
@@ -120,7 +124,7 @@ Declaration declarationOf(ExecutableElement element) {
     library: '${element.library.uri}',
     name: switch (element.enclosingElement) {
       final InterfaceElement owner when element is! ConstructorElement =>
-        '${owner.displayName}.$member',
+        '${owner.name}.$member',
       ExtensionElement(:final library) && final owner =>
         'extension${library.extensions.indexOf(owner)}.$member',
       _ => member,
@@ -134,7 +138,7 @@ bool _hasReceiver(ExecutableElement e) =>
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
-  final LibrarySources sources, {
+  final LibrarySources libraries, {
 
   /// What the program is compiled for.
   required final ({bool isDarwin, bool isMobile, bool isWindows, bool isArm64})
@@ -145,13 +149,16 @@ final class LibraryMir(
 
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
+
+  /// How errors name the place at an offset of a source.
+  required final Position Function(SourceFile source, int offset) positionAt,
 }) {
   final _DeferredParts? _features = splits
       ? _DeferredParts(entry!.library)
       : null;
 
   /// How each type is held.
-  final _kinds = <_Facts, _Kind?>{};
+  final _kinds = <DartType, _Kind?>{};
 
   /// The functions asked for whose code is missing or out of date.
   final _waiting = <_Instance>[];
@@ -192,7 +199,7 @@ final class LibraryMir(
   final _constants = _Constants();
 
   /// The variable of each deferred import, by its prefix.
-  final _imports = <PrefixElement, Declaration>{};
+  final _imports = <(LibraryElement, String), Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
 
@@ -383,13 +390,13 @@ final class LibraryMir(
       _instances[id]?.body ?? _deferred[id]?.body ?? _tableBodies[id];
 
   /// Where the building of each function that was left out stopped.
-  final _refusals = <Declaration, AstNode>{};
+  final _refusals = <Declaration, Site>{};
 
   /// The functions whose parameters and results are all numbers or booleans.
   final _scalarFunctions = <Declaration>{};
 
   /// Where the program first asked for each declaration that it uses.
-  final uses = <Declaration, AstNode>{};
+  final uses = <Declaration, Site>{};
 
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, InstanceEdges>{};
@@ -413,11 +420,12 @@ final class LibraryMir(
   /// null or without.
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
-    // The tag of a word that is no address is computed from these.
+    // The lowest bit of a word that is no address adds to the tag of a bool.
+    // Those of int and double follow each other, so one range has all numbers.
     const GeneralTags tags = (
       none: 0,
-      integer: 1,
-      boolean: 2,
+      boolean: 1,
+      integer: 2,
       floating: 3,
       narrow: 4,
       wide: 5,
@@ -432,14 +440,10 @@ final class LibraryMir(
   late final _references = _tags.take();
   late final _words = _tags.take();
 
-  late final _library = sources.own.first;
-  late final _system = _library.typeSystem;
-  late final _provider = _library.typeProvider;
-  late final _types = _Types.of(_system);
+  late final Model model = libraries.own.first.model;
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
-  late final _declarations = _Declarations(sources);
   late final _arguments = _Arguments(this);
   late final _failures = _Failures(this);
 
@@ -490,8 +494,7 @@ final class LibraryMir(
     _building = instance;
     MirFunction function;
     try {
-      if (element
-          case PropertyAccessorElement(isOriginVariable: true, :final variable)
+      if (element case PropertyAccessorElement(:final variable?)
           when _nonlocal(variable) || variable.isLate) {
         return builder.accessor(id, types, variable);
       }
@@ -501,28 +504,21 @@ final class LibraryMir(
             ? builder.constructorBody(id, types)
             : builder.constructor(id, types);
       } else {
-        final body = _bodyOf(element);
-        if (body == null) return null;
         if (!exported && !_canBuild(routine, id)) {
-          _refusals[id] = body.parent!;
+          _refusals[id] = (source: element.source, node: element.body);
           return null;
         }
-        function = switch (body) {
-          FunctionBody(isAsynchronous: true, isGenerator: true) =>
-            builder.asynchronousGenerator(body, id, types),
-          FunctionBody(isAsynchronous: true) => builder.asynchronous(
-            body,
-            id,
-            types,
-          ),
-          FunctionBody(isGenerator: true) => builder.generator(body, id, types),
-          _ => builder.build(body, id, types),
+        function = switch ((element.isAsynchronous, element.isGenerator)) {
+          (true, true) => builder.asynchronousGenerator(id, types),
+          (true, false) => builder.asynchronous(id, types),
+          (false, true) => builder.generator(id, types),
+          (false, false) => builder.build(id, types),
         };
       }
     } on _Abrupt {
       function = builder._finish(id);
     } on _OutsideSlice {
-      if (builder.at case final at?) _refusals[id] = at;
+      if (builder.site case final site?) _refusals[id] = site;
       return null;
     } finally {
       _building = null;
@@ -543,17 +539,17 @@ final class LibraryMir(
     final main when _commandSignature(main) => declarationOf(main),
     _ => Declaration(library: 'dartc:runtime', name: 'main'),
   };
-
-  /// All the code of a function, method or factory. A generative constructor
-  /// has none here, since it also runs initializers and a superconstructor.
-  FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
-    LocalFunctionElement() => _closures.literals[e]?.body,
-    ConstructorElement() =>
-      e.isFactory ? _declarations.constructors[e]?.body : null,
-    _ when e.enclosingElement is InstanceElement =>
-      _declarations.methods[e]?.body,
-    _ => _declarations.functions[e]?.functionExpression.body,
-  };
 }
 
 final class const _OutsideSlice() implements Exception;
+
+/// A place in the sources of a program.
+typedef Site = ({Source source, Node node});
+
+extension SiteOffset on Site {
+  /// Where its text starts, in bytes from the start of the source.
+  int get offset => startOf(source.tree, node);
+}
+
+/// Where something is, as errors name it.
+typedef Position = ({String path, int line, int column});

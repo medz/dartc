@@ -33,7 +33,8 @@ const _rootBytes = 64;
 
 /// A smaller heap is not worth the threads. The bytes of the live objects in a
 /// larger one than half of all could need more places on the work stack than
-/// there are, as objects wait there once for each reference to them.
+/// there are, as objects wait there once for each reference to them. On Windows
+/// it is a quarter, so that those places stay apart from the other tables.
 const _sharedHeapBytes = 1 << 23;
 
 /// What the threads of one trace share, on the stack of the first of them. The
@@ -44,8 +45,8 @@ const _self = 0, _traceLock = 8, _tracing = 16, _traced = 24, _tracers = 32;
 /// The places of a thread's own work stack, and how many it takes at a time.
 const _ownPlaces = 256, _takenPlaces = 128;
 
-/// Half of the stack that macOS gives a thread has room for these.
-const _mostPlaces = 1 << 15;
+/// Half of the stack that the system gives a thread has room for these.
+int _mostPlaces(Host host) => host == .windows ? 1 << 14 : 1 << 15;
 
 /// How often a thread without work looks for some before it ends.
 const _looks = 1 << 15;
@@ -86,6 +87,7 @@ List<LirFunction> _sharedTracing(
 final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
   final f = WordBuilder(_shareTrace);
   late final bool _kernel = threads.host == .linux;
+  late final bool _commits = threads.host == .windows;
 
   LirFunction build() {
     final start = f.block(1), count = f.block(), alone = f.block();
@@ -100,7 +102,7 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
       start.add(
         UnsignedLessI64(
           start.offset(size, -_sharedHeapBytes),
-          start.number(_reserve ~/ 2 - _sharedHeapBytes),
+          start.number(_reserve ~/ (_commits ? 4 : 2) - _sharedHeapBytes),
         ),
       ),
       count.edge(),
@@ -128,6 +130,22 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
       );
       claimed = next;
     }
+    (ValueId, ValueId)? added;
+    if (_commits) {
+      // The stack has memory for each object, but not for each reference.
+      final half = claimed.shiftedRight(size, 1);
+      final more = claimed.offset(claimed.sum(base, half), _work);
+      added = (more, half);
+      final refused = f.block()..cold = true, given = f.block();
+      claimed.end = Branch(
+        claimed.call(protectPages, [more, half, claimed.number(3)]),
+        refused.edge(),
+        given.edge(),
+      );
+      if (owner != null) refused.add(ReleaseWord(owner, zero));
+      refused.end = Jump(alone.edge());
+      claimed = given;
+    }
     final launch = _uncolored(claimed, claimed.offset(base, _work), top);
     launch.write(heap, _workTop, top);
     final control = launch.add(StackSpace(_tracers + (_mostTracers - 1) * 8));
@@ -136,6 +154,9 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     launch.write(control, _tracing, zero);
     launch.write(control, _traced, heap);
     final done = _run(launch, control, width);
+    if (added case (final more, final bytes)) {
+      done.call(retirePages, [more, bytes]);
+    }
     if (owner != null) done.add(ReleaseWord(owner, zero));
     done.end = Return(done.number(1));
     return f.finish();

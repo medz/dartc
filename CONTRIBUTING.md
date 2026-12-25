@@ -24,13 +24,11 @@ git clone https://github.com/medz/dartc.git
 cd dartc
 git submodule update --init third_party/language third_party/co19
 dart pub get
-dart run patchwork apply
 ```
 
 On Linux, `test/tls_test.dart` also needs `valgrind`.
 
-Run the last two commands again whenever dependencies change. `patchwork`
-applies the analyzer patch in `patches/`.
+Run the last command again whenever dependencies change.
 
 | Command | What it does |
 | --- | --- |
@@ -128,8 +126,9 @@ of the latest stable release and runs them, and this repository holds no copy.
 
 The [SDK tests](.github/workflows/sdk-tests.yml) workflow looks for a new
 release once a day and runs the tests that changed. A change to a library on
-`main` runs the tests of that library. Before a minor or major release, all of
-them run on the release branch by hand.
+`main` runs the tests of that library, and those that failed last and have an
+issue. Before a minor or major release, all of them run on the release branch by
+hand.
 
 A failure that the official `dart` shares on the same host counts for neither
 side. Any other gets an issue with the label `needs verdict`. To judge it, find

@@ -9,7 +9,6 @@ import 'support/compile.dart';
 
 // See language/README.md for the caller, rule and allowed choices in each case.
 void main() {
-  setUpAll(setUpFixtures);
   for (final optimize in [true, false]) {
     group('MIR optimization $optimize', () {
       test('fields, throws, casts and record identity', () async {

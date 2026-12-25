@@ -17,53 +17,44 @@ final class _Assumption(
   bool holds = true;
 
   /// Whether this still holds where an object has the [argument].
-  bool allows(_Facts argument) =>
-      !variable.library!.typeSystem.isBelow(argument.least, limit) ||
-      admits(argument);
+  bool allows(DartType argument) =>
+      !limit.model.isSubtypeOf(argument.least, limit) || admits(argument);
 
   /// As [allows] for an [argument] below the [limit].
-  bool admits(_Facts argument) =>
+  bool admits(DartType argument) =>
       !argument.isOpen &&
-      variable.library!.typeSystem.isBelow(
-        own,
-        substitute(type, [variable], [argument.type]),
-      );
+      own.model.isSubtypeOf(own, substitute(type, [variable], [argument]));
 }
 
 /// What the objects of the program have for their type arguments.
 final class _Arguments(final LibraryMir sources) {
   this {
-    final provider = sources._provider;
-    for (final core in [
-      provider.stringType,
-      provider.intType,
-      provider.doubleType,
-    ]) {
+    for (final core in [model.stringType, model.intType, model.doubleType]) {
       declare(core);
     }
   }
 
-  late final _types = _Types.of(sources._system);
+  Model get model => sources.model;
 
   /// What stands for a type parameter in shared code, which can become an
   /// argument of any class.
-  final _shared = <_Facts>{};
-  final _sharedList = <_Facts>[];
+  final _shared = <DartType>{};
+  final _sharedList = <DartType>[];
 
   /// What the declarations of the created classes say themselves.
-  final _declared = <TypeParameterElement, Set<_Facts>>{};
+  final _declared = <TypeParameterElement, Set<DartType>>{};
 
   final _assumptions =
-      <(TypeParameterElement, _Facts, _Facts, _Facts), _Assumption>{};
+      <(TypeParameterElement, DartType, DartType, DartType), _Assumption>{};
 
   /// By the parameter that they are about.
   final _about = <TypeParameterElement, List<_Assumption>>{};
 
   /// By their limit.
-  final _limited = <_Facts, List<_Assumption>>{};
+  final _limited = <DartType, List<_Assumption>>{};
 
   /// The types below each limit among the first `count` of [_sharedList].
-  final _below = <_Facts, ({int count, List<_Facts> types})>{};
+  final _below = <DartType, ({int count, List<DartType> types})>{};
 
   /// Whether [unit] can rely on the described [_Assumption].
   bool assume(
@@ -73,34 +64,36 @@ final class _Arguments(final LibraryMir sources) {
     DartType own,
     DartType type,
   ) {
-    final key = (variable, _types.at(limit), _types.at(own), _types.at(type));
+    final key = (variable, limit, own, type);
     final assumption = _assumptions[key] ??= _assume(key);
     if (assumption.holds) assumption.users.add(unit);
     return assumption.holds;
   }
 
-  List<_Facts> _sharedBelow(_Facts limit) {
-    final last = _below[limit] ?? (count: 0, types: const <_Facts>[]);
+  List<DartType> _sharedBelow(DartType limit) {
+    final last = _below[limit] ?? (count: 0, types: const <DartType>[]);
     if (last.count == _sharedList.length) return last.types;
-    final types = last.types.isEmpty ? <_Facts>[] : last.types;
+    final types = last.types.isEmpty ? <DartType>[] : last.types;
     for (var i = last.count; i < _sharedList.length; i++) {
       final t = _sharedList[i];
-      if (_types.system.isSubtypeOf(t.least, limit.type)) types.add(t);
+      if (model.isSubtypeOf(t.least, limit)) types.add(t);
     }
     _below[limit] = (count: _sharedList.length, types: types);
     return types;
   }
 
-  _Assumption _assume((TypeParameterElement, _Facts, _Facts, _Facts) key) {
+  _Assumption _assume(
+    (TypeParameterElement, DartType, DartType, DartType) key,
+  ) {
     final (variable, limit, own, type) = key;
     final about = _about[variable] ??= [];
-    final result = _Assumption(variable, limit.type, own.type, type.type, (
+    final result = _Assumption(variable, limit, own, type, (
       _order[variable] ??= _order.length,
       _count++,
     ));
     result.holds =
         _sharedBelow(limit).every(result.admits) &&
-        (_declared[variable] ?? const <_Facts>{}).every(result.allows);
+        (_declared[variable] ?? const <DartType>{}).every(result.allows);
     if (result.holds) {
       about.add(result);
       (_limited[limit] ??= []).add(result);
@@ -114,13 +107,13 @@ final class _Arguments(final LibraryMir sources) {
   /// Takes note of what [types] stand for in shared code.
   void share(Iterable<DartType> types) {
     for (final t in types) {
-      if (_isExact(t) || _isVariable(t)) continue;
-      final facts = _types.at(t);
+      if (isExact(t) || _isVariable(t)) continue;
+      final facts = t;
       if (!_shared.add(facts)) continue;
       _sharedList.add(facts);
       _deny([
         for (final MapEntry(key: limit, value: about) in _limited.entries)
-          if (_types.system.isSubtypeOf(facts.least, limit.type))
+          if (model.isSubtypeOf(facts.least, limit))
             for (final a in about)
               if (a.holds && !a.admits(facts)) a,
       ]);
@@ -133,7 +126,7 @@ final class _Arguments(final LibraryMir sources) {
       for (final (i, argument) in t.typeArguments.indexed) {
         final variable = t.element.typeParameters[i];
         if (_isVariable(argument)) continue;
-        final facts = _types.at(argument);
+        final facts = argument;
         if (!(_declared[variable] ??= {}).add(facts)) continue;
         _deny([
           for (final a in _about[variable] ?? const <_Assumption>[])
@@ -144,7 +137,7 @@ final class _Arguments(final LibraryMir sources) {
   }
 
   static bool _isVariable(DartType type) =>
-      type is TypeParameterType && type.nullabilitySuffix == .none;
+      type is TypeParameterType && !type.isNullable;
 
   /// Has what relies on [assumptions] built again.
   void _deny(List<_Assumption> assumptions) {
@@ -159,7 +152,7 @@ final class _Arguments(final LibraryMir sources) {
       sources._rebuild(a.users);
       a.users.clear();
       _about[a.variable]!.remove(a);
-      _limited[_types.at(a.limit)]!.remove(a);
+      _limited[a.limit]!.remove(a);
     }
   }
 }
@@ -172,12 +165,12 @@ extension on _Builder {
   bool _isProven(_Typed receiver, _Message message, List<_Argument> args) {
     final (:access, :name, library: from, :types, isOwn: _) = message;
     final type = receiver.type;
-    if (args.isEmpty || type is! InterfaceType || _isOpen(type)) return false;
-    final e = type.element
-        .getInterfaceMember(
-          .forLibrary(from, access == .setter ? '$name=' : name),
-        )
-        ?.baseElement;
+    if (args.isEmpty || type is! InterfaceType || type.isOpen) return false;
+    final e = type.element.getInterfaceMember(
+      from,
+      name,
+      isSetter: access == .setter,
+    );
     if (e == null || e is GetterElement) return false;
     final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
     final slots = _argumentSlots(e, args.map((a) => a.name));
@@ -203,14 +196,14 @@ extension on _Builder {
   /// Whether [value], which has the [type] that a member of [owner] requires,
   /// has it for all type arguments that the object can have.
   bool _isTaken(_Typed value, DartType type, InterfaceType owner) {
-    final named = variablesOf(type), system = library.typeSystem;
+    final named = type.variables;
     if (named.isEmpty) return true;
     final own =
         _coreType(value.kind) ??
         (_admitsNull(value.kind) || value.type == null
             ? value.type
-            : system.promoteToNonNull(value.type!));
-    if (named.length > 1 || own == null || _isOpen(own)) return false;
+            : model.promoteToNonNull(value.type!));
+    if (named.length > 1 || own == null || own.isOpen) return false;
     final i = owner.element.typeParameters.indexOf(named.single);
     return i >= 0 &&
         sources._arguments.assume(

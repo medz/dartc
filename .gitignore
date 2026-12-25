@@ -1,15 +1,12 @@
 .DS_Store
 .dart_tool
-/.patchwork/
 
 build
 # Ignore release libraries in both layouts.
 /native/
 /pub/dartc/native/
 
-# Patchwork points the analyzer at its patched copy through both.
 pubspec.lock
-/pubspec_overrides.yaml
 
 # Local assistant and editor settings.
 /.agents/
