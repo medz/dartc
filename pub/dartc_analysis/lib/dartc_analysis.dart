@@ -2,6 +2,7 @@
 library;
 
 export 'src/algebra.dart';
+export 'src/annotations.dart';
 export 'src/canonical.dart';
 export 'src/checks.dart';
 export 'src/constants/constant_expressions.dart';

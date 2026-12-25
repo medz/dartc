@@ -1,6 +1,7 @@
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'algebra.dart';
+import 'annotations.dart';
 import 'bounds.dart';
 import 'constants/constant_values.dart';
 import 'declarations.dart';
@@ -54,6 +55,7 @@ final class Program(
   late final promotable = Promotable(this);
   late final sealed = Sealed(this);
   late final constants = ConstantValues(this);
+  late final annotations = Annotations(this);
 
   Algebra get algebra => headers.algebra;
 

@@ -364,51 +364,19 @@ final class Model(final Program program) {
   final _annotations = <DeclarationId, List<Constant>>{};
 
   /// The annotations in front of [id].
-  List<Constant> annotationsOf(DeclarationId id) => _annotations[id] ??= () {
-    if (id.isNone) return const <Constant>[];
-    final file = declarations.fileOf(id), tree = file.tree;
-    if (!tree.hasAnnotations) return const <Constant>[];
-    var node = declarations.nodeOf(id);
-    if (tree.kind(node) == .variable) node = _listOf(tree, node);
-    return annotationsIn(file, declarations.ownerOf(id), node);
-  }();
+  List<Constant> annotationsOf(DeclarationId id) => _annotations[id] ??= [
+    for (final value in program.annotations.of(id)) constant(value),
+  ];
 
   /// The annotations in front of [node], which is directly in [owner].
   List<Constant> annotationsIn(
     SourceFile file,
     DeclarationId owner,
     Node node,
-  ) {
-    final tree = file.tree, list = tree.annotations(node);
-    if (list == .none) return const [];
-    final body = Inference(
-      program,
-      owner,
-      source: file,
-    ).inferAnnotations([list]);
-    final expressions = ConstantExpressions(
-      program.constants,
-      owner,
-      body,
-      source: file,
-    );
-    return [
-      for (var i = 0; i < tree.count(list); i++)
-        constant(expressions.inContext(tree.itemNode(list, i))),
-    ];
-  }
-
-  /// What declares [variable] together with those beside it.
-  Node _listOf(Tree tree, Node variable) {
-    for (var i = variable.index + 1; ; i++) {
-      final node = Node(i);
-      if (tree.kind(node) != .variables) continue;
-      final list = tree.rightPlace(node);
-      for (var j = 0; j < tree.count(list); j++) {
-        if (tree.itemNode(list, j) == variable) return node;
-      }
-    }
-  }
+  ) => [
+    for (final value in program.annotations.before(file, owner, node))
+      constant(value),
+  ];
 
   final _constants = <ConstantId, Constant>{};
 

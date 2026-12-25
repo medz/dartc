@@ -11,6 +11,7 @@ import 'rules/declaration_rules.dart';
 import 'rules/extension_type_rules.dart';
 import 'rules/library_rules.dart';
 import 'rules/member_rules.dart';
+import 'rules/native_rules.dart';
 import 'rules/supertype_rules.dart';
 
 /// Finds what the language does not allow in whole libraries.
@@ -24,6 +25,7 @@ final class Checks(final Program _program) {
   late final _extensionTypes = ExtensionTypeRules(_program);
   late final _libraries = LibraryRules(_program);
   late final _members = MemberRules(_program);
+  late final _natives = NativeRules(_program);
 
   /// The failures in [library], at most one for each declaration.
   List<ProgramFailure> failuresIn(Library library) {
@@ -49,6 +51,7 @@ final class Checks(final Program _program) {
       if (_declarations.kind(id).isClass) {
         _supertypes.check(ClassId(id.index));
         _constructors.checkClass(ClassId(id.index));
+        _natives.check(ClassId(id.index));
         if (_declarations.kind(id) == .extensionType) {
           _extensionTypes.check(ClassId(id.index));
         }

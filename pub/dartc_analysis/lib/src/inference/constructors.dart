@@ -107,6 +107,9 @@ extension on Inference {
     if (_declarations.kind(owner) == .enumeration) {
       _fail(node, 'An enum has no other values.');
     }
+    if (_program.headers.isInMemoryOfC(ClassId(owner.index))) {
+      _fail(node, 'Only the memory of C has instances of this class.');
+    }
   }
 
   /// The `this` parts in the body of a class whose header is a constructor.

@@ -305,6 +305,21 @@ final class Headers(
   // Supertypes.
 
   TypeId superclassOf(ClassId id) => TypeId(_superclasses[id.index]);
+
+  /// Whether objects of the class [id] are in the memory of C, as they are
+  /// structs or unions.
+  bool isInMemoryOfC(ClassId id) =>
+      const {'Struct', 'Union'}.contains(foreignName(superclassOf(id)));
+
+  /// How `dart:ffi` calls the class of [type], if it is one of those.
+  String? foreignName(TypeId type) {
+    if (_types.kind(type) != .interface) return null;
+    final id = _types.classOf(type);
+    return '${_declarations.libraryOf(id).uri}' == 'dart:ffi'
+        ? _names.text(_declarations.name(id))
+        : null;
+  }
+
   List<TypeId> mixinsOf(ClassId id) =>
       _lists.all(_mixins[id.index]) as List<TypeId>;
 
