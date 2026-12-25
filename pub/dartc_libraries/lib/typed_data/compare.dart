@@ -12,8 +12,8 @@ bool _equalRanges(_View list, int start, int end, _View other, int otherStart) {
   final size = list.elementSizeInBytes;
   final a = list._bytes;
   final b = other._bytes;
-  final atA = list.offsetInBytes + start * size;
-  final atB = other.offsetInBytes + otherStart * size;
+  final atA = start * size;
+  final atB = otherStart * size;
   final bytes = (end - start) * size;
   var i = 0;
   for (; i + 8 <= bytes; i += 8) {

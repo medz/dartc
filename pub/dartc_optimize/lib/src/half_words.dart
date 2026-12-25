@@ -36,7 +36,8 @@ extension on _Numbers {
   };
 
   /// Whether the high half of [v] is zero, if that of each in [assumed] is. A
-  /// parameter holds what its edges give, where a loop assumes what it shows.
+  /// parameter holds what its edges give, where a loop assumes what it shows. No
+  /// edge leads to the entry, whose parameters callers give.
   bool _isLow(ValueId v, Set<ValueId> assumed) =>
       !assumed.add(v) ||
       switch (_graph.ops[v]) {

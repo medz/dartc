@@ -22,6 +22,7 @@ Set<Declaration> _wordResults(
     IntOr() ||
     IntXor() ||
     IntShiftRight() ||
+    IntRotateRight32() ||
     IntShiftLeft() ||
     IntModulo() ||
     IntLess() ||

@@ -4,6 +4,12 @@ part of 'views.dart';
 final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
   int get lengthInBytes => _bytes.length;
 
+  /// The bytes of a view from [offset] on.
+  Bytes _from(int offset) => _bytes.from(offset);
+
+  /// How many of its [length] elements a view can write, or -1.
+  int _writable(int length) => _readOnly ? -1 : length;
+
   Uint8List asUint8List([int offsetInBytes = 0, int? length]) =>
       _Uint8List.of(this, offsetInBytes, _elements(offsetInBytes, length, 1));
 
@@ -69,7 +75,9 @@ final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
   /// when asked.
   @override
   bool operator ==(Object other) =>
-      other is ByteBuffer && identical(_bytes, other._bytes);
+      other is ByteBuffer &&
+      addressOf(_bytes) == addressOf(other._bytes) &&
+      lengthInBytes == other.lengthInBytes;
 
   @override
   int get hashCode => addressOf(_bytes);
@@ -105,7 +113,8 @@ abstract final class TypedData() {
   ByteBuffer get buffer;
 }
 
-/// The bytes from [offsetInBytes] on that hold [_length] elements.
+/// The bytes from [offsetInBytes] on that hold [_length] elements. [_bytes]
+/// begins with the first of these, so that an access adds only its index.
 ///
 /// Reads compare an index with [_length] and writes with [_writable], which is
 /// negative for a read-only view, so that neither needs another check.
@@ -121,7 +130,7 @@ abstract base class _View(
   bool get _readOnly => _writable < 0;
 
   @override
-  ByteBuffer get buffer => ByteBuffer._(_bytes, _readOnly);
+  ByteBuffer get buffer => ByteBuffer._(_bytes.from(-offsetInBytes), _readOnly);
 }
 
 /// New zeroed memory for [length] elements of [size] bytes.

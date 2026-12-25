@@ -37,6 +37,10 @@ const _isTransferable = 4;
 /// Instead of a note: the object is an [Alarm].
 const _isAlarm = -1;
 
+/// Instead of a note: the object is a [TypedData], whose address is that of its
+/// first element.
+const _isView = -2;
+
 int _aligned(int bytes) => (bytes + 7) & -8;
 
 // What is the same for all objects of a class takes one of a few places by its
@@ -119,6 +123,7 @@ final class _Copier(final Object? _root) {
         Rehashed() => _isTable,
         _Transferable() => _isTransferable,
         Alarm() => _isAlarm,
+        TypedData() => _isView,
         _ => 0,
       });
   }
@@ -226,10 +231,13 @@ final class _Copier(final Object? _root) {
     // What the collector knows of the object stays here. Until its references
     // are followed the copy tells where its layout is.
     _copies.set64(at, loadUint32(address) | offset << 32);
+    final before = note == _isView
+        ? (valueOf(address) as TypedData).offsetInBytes
+        : 0;
     for (var words = shape & -2; words != 0; words &= words - 1) {
-      _borrow(at + trailingZeros(words) * _wordBytes);
+      _borrow(at + trailingZeros(words) * _wordBytes, before);
     }
-    if (note == 0) return;
+    if (note == 0 || note == _isView) return;
     if (note == _isAlarm) {
       // It is set only here, so its links, the first three fields, stay here.
       for (var i = 1; i <= 3; i++) {
@@ -247,10 +255,10 @@ final class _Copier(final Object? _root) {
 
   /// The three words at [at] are an address, a length and the object that has
   /// the bytes. The address becomes a place in its copy. Bytes that are in no
-  /// object get one.
-  void _borrow(int at) {
+  /// object get one, with the [before] bytes that lie ahead of the address.
+  void _borrow(int at, int before) {
     final address = _copies.getInt64(at);
-    final length = _copies.getInt64(at + _wordBytes);
+    final length = before + _copies.getInt64(at + _wordBytes);
     final owner = _copies.getInt64(at + 2 * _wordBytes);
     final isOwned = isAllocated(owner);
     if (length == 0 && !isOwned) return;
@@ -258,9 +266,9 @@ final class _Copier(final Object? _root) {
     if (isOwned && address >= owner && address <= owner + objectSize(owner)) {
       place = _placeOf(owner) + address - owner;
     } else {
-      final bytes = _addBytes(address, length);
+      final bytes = _addBytes(address - before, length);
       _copies.set64(at + 2 * _wordBytes, bytes + _isCopy);
-      place = bytes + _elementsStart;
+      place = bytes + _elementsStart + before;
     }
     _copies.set64(at, place);
     _notes.add(at - _objectsStart + _isAddress);

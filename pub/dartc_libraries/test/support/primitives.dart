@@ -51,7 +51,16 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   factory at(int address, int length, [Object? owner]) =>
       Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
-  factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
+  factory over(Uint8List list) => Bytes._(0, list);
+
+  Bytes from(int offset) => Bytes._(
+    _address + offset,
+    Uint8List.sublistView(
+      _bytes.buffer.asUint8List(),
+      _bytes.offsetInBytes + offset,
+      _bytes.offsetInBytes + length,
+    ),
+  );
 
   Uint8List list(int length) => Uint8List.sublistView(_bytes, 0, length);
 
@@ -271,9 +280,13 @@ double doubleFromBits(int bits) => (_number..set64(0, bits)).getFloat64(0);
 int singleBits(double value) => (_number..setFloat32(0, value)).getUint32(0);
 double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 
-int truncated(double value) => value.isNaN
-    ? 0
-    : value.clamp(-double.maxFinite, double.maxFinite).truncate();
+int truncated(double value) => _finite(value).truncate();
+int floored(double value) => _finite(value).floor();
+int ceiled(double value) => _finite(value).ceil();
+int rounded(double value) => _finite(value).round();
+
+double _finite(double value) =>
+    value.isNaN ? 0 : value.clamp(-double.maxFinite, double.maxFinite);
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
 
