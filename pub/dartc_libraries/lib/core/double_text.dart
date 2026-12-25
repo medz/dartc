@@ -63,7 +63,7 @@ const _hiddenBit = 0x10000000000000;
 int _roundToOdd(int high, int low, int factor) {
   final carry = multiplyHigh(low, factor);
   final dropped = high * factor + carry;
-  final result = multiplyHigh(high, factor) + _carried(dropped, carry);
+  final result = multiplyHigh(high, factor) + carryOf(dropped, carry);
   // The power is up to one too large, which can add one to what is dropped.
   return dropped & -2 != 0 ? result | 1 : result;
 }
