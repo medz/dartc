@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.changed.outputs.code }}
+      tls: ${{ steps.changed.outputs.tls }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
       targets: ${{ steps.changed.outputs.targets }}
@@ -40,11 +41,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           code=true
+          tls=true
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
             test -n "$changed" || code=false
+            grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
             both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
@@ -60,6 +63,7 @@ jobs:
           fi
           {
             echo "code=$code"
+            echo "tls=$tls"
             echo "macos=$macos"
             echo "windows=$windows"
             echo "targets=$(jq -cn "$macos + $windows")"
@@ -81,11 +85,24 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply
       - run: dart test --exclude-tags native test
+      # The vectors of other projects that the tests of pub/tls fetch, at the
+      # commit and with the digests that these files name. The tests check every
+      # file that they read, also one from here, so an older set may serve too.
+      - if: needs.scope.outputs.tls == 'true'
+        uses: actions/cache@v4
+        with:
+          path: pub/tls/.dart_tool/wycheproof
+          key: &vectors wycheproof-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          restore-keys: wycheproof-
+      # On the Dart VM, pub/tls depends on nothing else here.
       - if: needs.scope.outputs.code == 'true'
+        env:
+          TLS: ${{ needs.scope.outputs.tls }}
         run: |
           failed=0
           for package in pub/*/ fuzz/; do
             test -d "$package/test" || continue
+            test "$package" != pub/tls/ || test "$TLS" = true || continue
             echo "::group::$package"
             (cd "$package" && dart test --exclude-tags native) || failed=1
             echo '::endgroup::'
@@ -243,8 +260,15 @@ jobs:
       - run: dart run patchwork apply
       # What test/tls_test.dart watches programs with.
       - run: sudo apt-get update && sudo apt-get install -y valgrind
+      # As in `portable`, for what test/tls_test.dart runs from here.
+      - uses: actions/cache@v4
+        with:
+          path: .dart_tool/wycheproof
+          key: *vectors
+          restore-keys: wycheproof-
       # How fast a runner is says nothing about the compiler.
       - run: dart test --tags native --timeout 4x test pub/dartc_command
+      - run: cd fuzz && dart test --tags native
 
   macos:
     needs: [scope, prepare]
@@ -278,6 +302,12 @@ jobs:
         run: |
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+      # As in `portable`, for what test/tls_test.dart runs from here.
+      - uses: actions/cache@v4
+        with:
+          path: .dart_tool/wycheproof
+          key: *vectors
+          restore-keys: wycheproof-
       # One file for each of the three processors of the ARM64 runner. The
       # default is half.
       - run: >-

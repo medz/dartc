@@ -1,0 +1,6 @@
+{
+  "why": "The digest that dartc keeps its cache by covers only the packages of the compiler and lies outside what is compressed, so a change to another package leaves dartc byte for byte as it is. Only dartc grows.",
+  "bytes": {
+    "dartc": 280
+  }
+}

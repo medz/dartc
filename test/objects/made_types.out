@@ -1,0 +1,59 @@
+List<int>
+int?
+FutureOr<int>
+FutureOr<int>?
+FutureOr<int>?
+FutureOr<int?>
+Map<int, List<int?>>
+List<(int, int)>
+(int, int, {int? last})
+(int, [int?]) => int
+<T0 extends int>(T0) => int
+List<Object>
+Object?
+Object
+Object?
+Object?
+Object?
+Map<Object, List<Object?>>
+List<(Object, int)>
+(Object, Object, {Object? last})
+(Object, [Object?]) => Object
+<T0 extends Object>(T0) => Object
+List<Null>
+Null
+Future<Null>?
+Future<Null>?
+Future<Null>?
+Future<Null>?
+Map<Null, List<Null>>
+List<(Null, int)>
+(Null, Null, {Null last})
+(Null, [Null]) => Null
+<T0 extends Null>(T0) => Null
+List<Never>
+Null
+Future<Never>
+Future<Never>?
+Future<Never>?
+Future<Null>?
+Map<Never, List<Null>>
+List<(Never, int)>
+(Never, Never, {Null last})
+(Never, [Null]) => Never
+<T0 extends Never>(Never) => Never
+List<FutureOr<String?>>
+FutureOr<String?>
+FutureOr<FutureOr<String?>>
+FutureOr<FutureOr<String?>>
+FutureOr<FutureOr<String?>>
+FutureOr<FutureOr<String?>>
+Map<FutureOr<String?>, List<FutureOr<String?>>>
+List<(FutureOr<String?>, int)>
+(FutureOr<String?>, FutureOr<String?>, {FutureOr<String?> last})
+(FutureOr<String?>, [FutureOr<String?>]) => FutureOr<String?>
+<T0 extends FutureOr<String?>>(T0) => FutureOr<String?>
+300 300 300 300
+300
+[true, false, true, true, true, false, true, false, true, false, true, true, false]
+[true, false, true, true, true, false, true, false, true, false, true, true, false]

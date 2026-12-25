@@ -40,7 +40,10 @@ extension on _Builder {
       values,
       result,
       (f, words, types) {
-        final (:own, :general) = f._takers(kind, args, checks: checks);
+        final callees = dynamicCall
+            ? f._targetsOf(kind)
+            : f._callees(kind, args, types.length, checks: checks);
+        final (:own, :general) = f._takers(callees, args);
         _Typed callGeneral() => f._callOpen(
           words.first,
           [
@@ -84,50 +87,64 @@ extension on _Builder {
   static bool _isSpread(_Kind kind) =>
       kind.lanes.length > 1 && _representable(kind);
 
-  /// The functions of [kind] that a call with [args] can reach. If many take
-  /// one that is spread as a general word, they are `general`: that word is
-  /// made once and the choice among them serves other calls too.
-  ({List<_Target> own, List<_Target> general}) _takers(
+  /// The functions of [kind] that a call with [args] and [count] type arguments
+  /// can reach, as the static type of the function says how many of both they
+  /// take. Each argument also fits if the call needs no [checks].
+  /// [Function subtypes](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L228-L250)
+  List<_Target> _callees(
     _Functions kind,
-    List<_Argument> args, {
+    List<_Argument> args,
+    int count, {
     required bool checks,
   }) {
+    bool takes(_Target t) => switch (_takenKinds(t, args)) {
+      final kinds? =>
+        checks ||
+            args.indexed.every((a) => _fits(a.$2.value.kind, kinds[a.$1])),
+      null => false,
+    };
+    return [
+      for (final t in _targetsOf(kind))
+        if (t.routine.ownParameters.length == count && takes(t)) t,
+    ];
+  }
+
+  /// Splits the [targets] of a call. If many take one of [args] that is spread
+  /// as a general word, they are `general`: that word is made once and the
+  /// choice among them serves other calls too.
+  ({List<_Target> own, List<_Target> general}) _takers(
+    List<_Target> targets,
+    List<_Argument> args,
+  ) {
+    final spread = {
+      for (final (i, a) in args.indexed)
+        if (_isSpread(a.value.kind)) i,
+    };
     final own = <_Target>[], general = <_Target>[];
-    for (final t in _targetsOf(kind)) {
-      final taken = _takenKinds(t, args);
-      if (taken == null) {
-        own.add(t);
-        continue;
-      }
-      final pairs = [
-        for (final (i, a) in args.indexed) (a.value.kind, taken[i]),
-      ];
-      if (!checks && !pairs.every((p) => _fits(p.$1, p.$2))) continue;
-      final isGeneral = pairs.any(
-        (p) => _isSpread(p.$1) && p.$2 == _Value.managed,
-      );
+    for (final t in targets) {
+      final taken = spread.isEmpty ? null : _takenKinds(t, args);
+      final isGeneral =
+          taken != null && spread.any((i) => taken[i] == _Value.managed);
       (isGeneral ? general : own).add(t);
     }
     return general.length > _few
         ? (own: own, general: general)
-        : (
-            own: [...own, ...general]..sort((a, b) => a.tag.compareTo(b.tag)),
-            general: const [],
-          );
+        : (own: targets, general: const []);
   }
 
-  /// How [target] takes each of [args], or null if its type does not tell.
-  List<_Kind?>? _takenKinds(_Target target, List<_Argument> args) =>
-      switch (target.type) {
-        FunctionType(:final formalParameters)
-            when _argumentSlots(target.element, args.map((a) => a.name)) !=
-                null =>
-          [
-            for (final p in _parametersFor(args, formalParameters))
-              sources._declared(sources._closureOf(p.type)),
-          ],
-        _ => null,
-      };
+  /// How [target] takes each of [args], or null if it takes others. Only the
+  /// type of a function of C tells its parameters.
+  List<_Kind?>? _takenKinds(_Target target, List<_Argument> args) {
+    final parameters = (target.type as FunctionType).formalParameters;
+    final names = args.map((a) => a.name);
+    if (_argumentSlots(target.element, names, parameters: parameters) == null) {
+      return null;
+    }
+    return [
+      for (final p in _parametersFor(args, parameters))
+        sources._declared(sources._closureOf(p.type)),
+    ];
+  }
 
   /// Whether a value held as [own] can be one that is held as [taken].
   bool _fits(_Kind own, _Kind? taken) => switch ((own, taken)) {

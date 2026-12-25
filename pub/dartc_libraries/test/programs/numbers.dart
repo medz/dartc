@@ -10,6 +10,7 @@ void main() {
   _hashes();
   _booleans();
   _integers();
+  _staticTypes(int.parse('27'), int.parse('127'));
 }
 
 /// Texts of an int on both sides of the 18 digits that are read in one loop.
@@ -228,4 +229,27 @@ bool _throws<T extends Object>(Object? Function() action) {
     return true;
   }
   return false;
+}
+
+/// `remainder` and `clamp` declare `num`, and the types of their operands can
+/// narrow a call to `int` or `double`, as for the arithmetic operators.
+void _staticTypes<T extends int>(T x, int y) {
+  assert(y ^ (y - x.remainder(7)) == 6);
+  assert(y ^ (y - x.clamp(1, 9)) == (127 ^ 118));
+  assert(x.remainder(7).bitLength == 3 && x.clamp(1, 9).bitLength == 4);
+  assert(x.remainder(x.remainder(5)).isOdd);
+  final some = int.tryParse('$x');
+  assert(some?.remainder(5).isEven == true);
+  assert(some?.clamp(0, y).isOdd == true);
+
+  final half = x / 2;
+  final num mixed = x;
+  double z = x.remainder(half);
+  assert(z == 0 && half.remainder(x) == 13.5);
+  z = half.clamp(0.0, 1.0);
+  assert(-z == -1);
+  assert(x.remainder(mixed) + mixed.remainder(x) == 0);
+  assert(x.clamp(0, half) == 13.5 && mixed.clamp(x, x) == 27);
+  assert((x + 1).isEven && (x - 1).isEven && (x * 2).isEven);
+  assert((x % 4).bitLength == 2 && (x + half).floorToDouble() == 40);
 }

@@ -6,7 +6,7 @@ base mixin _Lanes<E, L extends TypedDataList<E>> on _Elements<E, L> {
   List<E> operator +(List<E> other) {
     if (other is! L) return [...this, ...other];
     final count = length + other.length;
-    final List<E> sum = _over(Bytes(count * 16), 0, count, count);
+    final List<E> sum = _over(Bytes(count * 16), 0, count);
     return sum
       ..setRange(0, length, this)
       ..setRange(length, count, other);
@@ -15,8 +15,7 @@ base mixin _Lanes<E, L extends TypedDataList<E>> on _Elements<E, L> {
 
 /// A list of [Float32x4] values.
 abstract final class Float32x4List implements TypedDataList<Float32x4> {
-  factory(int length) =>
-      _Float32x4List(_allocate(length, 16), 0, length, length);
+  factory(int length) => _Float32x4List(_allocate(length, 16), 0, length);
 
   factory fromList(List<Float32x4> elements) =>
       Float32x4List(elements.length)..setRange(0, elements.length, elements);
@@ -37,19 +36,15 @@ abstract final class Float32x4List implements TypedDataList<Float32x4> {
   Float32x4List sublist(int start, [int? end]);
 }
 
-final class _Float32x4List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Float32x4List(super._bytes, super._start, super._length)
+    extends _View
     with
         ListBase<Float32x4>,
         _Elements<Float32x4, Float32x4List>,
         _Lanes<Float32x4, Float32x4List>
     implements Float32x4List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 16;
@@ -62,8 +57,8 @@ final class _Float32x4List(
       _bytes.setLanes(index * 16, value._halves);
 
   @override
-  Float32x4List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Float32x4List(bytes, offset, length, writable);
+  Float32x4List _over(Bytes bytes, int start, int length) =>
+      _Float32x4List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Float32x4List;
@@ -71,7 +66,7 @@ final class _Float32x4List(
 
 /// A list of [Int32x4] values.
 abstract final class Int32x4List implements TypedDataList<Int32x4> {
-  factory(int length) => _Int32x4List(_allocate(length, 16), 0, length, length);
+  factory(int length) => _Int32x4List(_allocate(length, 16), 0, length);
 
   factory fromList(List<Int32x4> elements) =>
       Int32x4List(elements.length)..setRange(0, elements.length, elements);
@@ -92,19 +87,15 @@ abstract final class Int32x4List implements TypedDataList<Int32x4> {
   Int32x4List sublist(int start, [int? end]);
 }
 
-final class _Int32x4List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Int32x4List(super._bytes, super._start, super._length)
+    extends _View
     with
         ListBase<Int32x4>,
         _Elements<Int32x4, Int32x4List>,
         _Lanes<Int32x4, Int32x4List>
     implements Int32x4List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 16;
@@ -117,8 +108,8 @@ final class _Int32x4List(
       _bytes.setLanes(index * 16, value._halves);
 
   @override
-  Int32x4List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Int32x4List(bytes, offset, length, writable);
+  Int32x4List _over(Bytes bytes, int start, int length) =>
+      _Int32x4List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Int32x4List;
@@ -126,8 +117,7 @@ final class _Int32x4List(
 
 /// A list of [Float64x2] values.
 abstract final class Float64x2List implements TypedDataList<Float64x2> {
-  factory(int length) =>
-      _Float64x2List(_allocate(length, 16), 0, length, length);
+  factory(int length) => _Float64x2List(_allocate(length, 16), 0, length);
 
   factory fromList(List<Float64x2> elements) =>
       Float64x2List(elements.length)..setRange(0, elements.length, elements);
@@ -148,19 +138,15 @@ abstract final class Float64x2List implements TypedDataList<Float64x2> {
   Float64x2List sublist(int start, [int? end]);
 }
 
-final class _Float64x2List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Float64x2List(super._bytes, super._start, super._length)
+    extends _View
     with
         ListBase<Float64x2>,
         _Elements<Float64x2, Float64x2List>,
         _Lanes<Float64x2, Float64x2List>
     implements Float64x2List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 16;
@@ -173,8 +159,8 @@ final class _Float64x2List(
       _bytes.setLanes(index * 16, value._halves);
 
   @override
-  Float64x2List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Float64x2List(bytes, offset, length, writable);
+  Float64x2List _over(Bytes bytes, int start, int length) =>
+      _Float64x2List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Float64x2List;
