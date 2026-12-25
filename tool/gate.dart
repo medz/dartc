@@ -33,7 +33,7 @@ taskset.''';
 /// another: the reason in `why`, and by how much each value may grow.
 const _accepted = 'bench/gate/accepted';
 
-/// The limits of [checkout], as [limitsOf] takes them.
+/// The limits of [checkout], as [Limits.of] takes them.
 Object? _readLimits(Directory checkout) {
   final file = File('${checkout.path}/$limitsFile');
   return file.existsSync() ? jsonDecode(file.readAsStringSync()) : null;
@@ -77,6 +77,7 @@ Future<void> main(List<String> arguments) async {
   }
   _report(tableOf(before, result));
   if (before == null) return;
+  _reportFixes(before, result);
   final (:failures, :moves) = judge(before, result, read(option('release')));
   if (failures.isEmpty) return;
   _report('\n${failures.join('\n')}');
@@ -87,6 +88,19 @@ Future<void> main(List<String> arguments) async {
     '$_accepted/<name of the change>.json:'
     '\n\n```json\n${_encode({'why': '<the reason>', ...moves})}\n```',
   );
+}
+
+/// Lists what [after] fixes that [before] does not and that may pass a limit.
+void _reportFixes(Map<String, Object?> before, Map<String, Object?> after) {
+  final former = before['accepted'] as Map<String, Object?>;
+  for (final MapEntry(:key, :value)
+      in (after['accepted'] as Map<String, Object?>).entries) {
+    if (value case {'fixes': final String what} when !former.containsKey(key)) {
+      _report(
+        '\n$key may pass the limits for $what: ${valuesOf(value, 'bytes')}',
+      );
+    }
+  }
 }
 
 /// What the gate measures of the commit [revision], from [cache] when it

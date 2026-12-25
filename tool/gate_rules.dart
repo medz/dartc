@@ -60,32 +60,28 @@ String tableOf(Map<String, Object?>? before, Map<String, Object?> after) {
   return rows.join('\n');
 }
 
-/// How large each name of `bytes` may be: what bench/gate/limits.json says.
-typedef Limits = Map<String, SizeLimit>;
-
 /// The most bytes that a file may have. Half of what it lost since it had
 /// [start] bytes, when it had the [lowest], is taken off for good.
 ///
-/// A [loan] is room for growth that was agreed on before the limits were set.
-/// Of it, [owed] bytes were in use when main was last looked at. What main
-/// loses of these is paid back and not lent again.
+/// A [loan] is room for growth that was agreed on before the limits were set,
+/// or that a fix needed. Of it, [owed] bytes were in use when main was last
+/// looked at. What main loses of these is paid back and not lent again.
 final class const SizeLimit(
   final int start,
   final int lowest, {
   final int loan = 0,
   final int owed = 0,
 }) {
-  int get _own => (start + lowest) ~/ 2;
+  int get bytes => (start + lowest) ~/ 2 + loan;
 
-  int get bytes => _own + loan;
-
-  /// The limit once main has [size] bytes.
-  SizeLimit after(int size) {
+  /// The limit once main has [size] bytes, of which fixes that were not counted
+  /// yet added up to [fixes]. They are lent only what they do not find room for.
+  SizeLimit after(int size, {int fixes = 0}) {
+    final lent = loan + (size - bytes).clamp(0, fixes);
     final least = size < lowest ? size : lowest;
-    final over = size - (start + least) ~/ 2;
-    final owes = over < 0 ? 0 : (over < loan ? over : loan);
+    final owes = (size - (start + least) ~/ 2).clamp(0, lent);
     final paid = owes < owed ? owed - owes : 0;
-    return SizeLimit(start, least, loan: loan - paid, owed: owes);
+    return SizeLimit(start, least, loan: lent - paid, owed: owes);
   }
 
   factory fromJson(Map<String, Object?> json) => SizeLimit(
@@ -102,21 +98,56 @@ final class const SizeLimit(
   };
 }
 
-/// The limits in [json], which is null where there are none yet.
-Limits limitsOf(Object? json) => {
-  if (json case final Map<String, Object?> json)
-    for (final MapEntry(:key, :value) in json.entries)
-      key: SizeLimit.fromJson(value as Map<String, Object?>),
-};
+/// What bench/gate/limits.json says: the limit of each name of `bytes`, and the
+/// files of accepted rises whose fixes are in the loans already.
+final class const Limits(
+  final Map<String, SizeLimit> bytes, [
+  final List<String> counted = const [],
+]) {
+  /// The limits in [json], which is null where there are none yet.
+  factory of(Object? json) => json is! Map<String, Object?>
+      ? const Limits({})
+      : Limits({
+          for (final MapEntry(:key, :value)
+              in (json['bytes'] as Map<String, Object?>).entries)
+            key: SizeLimit.fromJson(value as Map<String, Object?>),
+        }, (json['counted'] as List<Object?>).cast());
 
-/// The limits after main was measured to have [sizes]. A file that is new
-/// starts at its size, and one that is gone has no limit.
-Limits lowered(Limits limits, Values sizes) => {
-  for (final name in sizes.keys.toList()..sort())
-    name:
-        limits[name]?.after(sizes[name]!) ??
-        SizeLimit(sizes[name]!, sizes[name]!),
-};
+  Map<String, Object?> toJson() => {'bytes': bytes, 'counted': counted};
+
+  /// The files of [accepted] that name what they fix and are not counted yet.
+  Map<String, Object?> _fixes(Map<String, Object?> accepted) => {
+    for (final MapEntry(:key, :value) in accepted.entries)
+      if (value case {'fixes': String _} when !counted.contains(key))
+        key: value,
+  };
+
+  /// How much [accepted] rises that fix something add to the limit of [name].
+  int fixesOf(Map<String, Object?> accepted, String name) =>
+      _fixes(accepted).values
+          .fold(0, (sum, entry) => sum + (valuesOf(entry, 'bytes')[name] ?? 0));
+
+  /// The limits after main was [measured]. A file that is new starts at its
+  /// size, and one that is gone has no limit.
+  Limits after(Map<String, Object?> measured) {
+    final accepted = measured['accepted'] as Map<String, Object?>;
+    final sizes = valuesOf(measured, 'bytes');
+    return Limits(
+      {
+        for (final name in sizes.keys.toList()..sort())
+          name: switch ((bytes[name], sizes[name]!)) {
+            (null, final size) => SizeLimit(size, size),
+            (final limit?, final size) => limit.after(
+              size,
+              fixes: fixesOf(accepted, name),
+            ),
+          },
+      },
+      [...counted.where(accepted.containsKey), ..._fixes(accepted).keys]
+        ..sort(),
+    );
+  }
+}
 
 /// What the files of [after] that [since] does not have, or has otherwise,
 /// allow [name] of [kind] to grow.
@@ -176,35 +207,48 @@ String _otherPart(
       '${now < was ? '${was - now} less' : '${now - was} more'}.';
 }
 
-/// Which limits [after] raises over [before], and which sizes it raises over
-/// their limit.
+/// Whether [after] changes the limits of [before] other than by taking some out.
+bool _editsLimits(Limits before, Limits after) =>
+    jsonEncode(before.counted) != jsonEncode(after.counted) ||
+    after.bytes.entries.any(
+      (e) => jsonEncode(e.value) != jsonEncode(before.bytes[e.key]),
+    );
+
+/// Which sizes [after] raises over their limit, and whether it edits limits.
 List<String> _overLimits(
   Map<String, Object?> before,
   Map<String, Object?> after,
 ) {
-  final limits = limitsOf(after['limits']);
+  final limits = Limits.of(after['limits']);
+  final accepted = after['accepted'] as Map<String, Object?>;
   final old = valuesOf(before, 'bytes'), now = valuesOf(after, 'bytes');
-  return [
-    for (final MapEntry(key: name, value: SizeLimit(bytes: was)) in limitsOf(
-      before['limits'],
-    ).entries)
-      if (limits[name] case SizeLimit(:final bytes) when bytes > was)
-        '- limit of $name: $bytes, ${bytes - was} more than in the commit it '
-            'joins. A limit only falls.',
-    for (final MapEntry(key: name, value: SizeLimit(bytes: most))
-        in limits.entries)
-      if ((old[name], now[name]) case (final was?, final size?)
-          when size > was && size > most)
-        '- bytes of $name: $size, ${size - most} more than its limit of $most. '
-            'No accepted rise lifts it: make $name smaller by as much in the '
-            'same change.',
-  ];
+  final failures = <String>[];
+  if (before['limits'] != null &&
+      _editsLimits(Limits.of(before['limits']), limits)) {
+    failures.add(
+      '- bench/gate/limits.json: only the daily run on main sets limits. A '
+      'change may take one out.',
+    );
+  }
+  for (final MapEntry(key: name, value: limit) in limits.bytes.entries) {
+    final fixes = limits.fixesOf(accepted, name);
+    final most = limit.bytes + fixes;
+    final was = old[name], size = now[name];
+    if (was == null || size == null || size <= was || size <= most) continue;
+    failures.add(
+      '- bytes of $name: $size, ${size - most} more than its limit of $most'
+      '${fixes > 0 ? ', of which $fixes is for fixes' : ''}. Make $name smaller '
+      'by as much in the same change. Only a rise that `fixes` an issue or '
+      'follows a clause of the language may pass a limit.',
+    );
+  }
+  return failures;
 }
 
 /// Why [after] may not follow [before], and what a file of accepted rises would
 /// have to say. Only a file that the commit adds or changes allows anything to
-/// it. Since [release], every file added or changed counts. No file lets a size
-/// pass its limit, and no commit raises a limit.
+/// it. Since [release], every file added or changed counts. Only a file that
+/// names what it fixes lets a size pass its limit.
 ({List<String> failures, Map<String, Map<String, int>> moves}) judge(
   Map<String, Object?> before,
   Map<String, Object?> after,

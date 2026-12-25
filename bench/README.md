@@ -90,10 +90,20 @@ other half as room. Only that run writes the file. A file that has no limit yet
 gets its size as one. If a program of the gate is itself changed, take its limit
 out, and the next run sets a new one.
 
-A `loan` in that file is room for growth that was agreed on before there were
-limits: 62,000 bytes of the compiler and 112 of `class_types`. `owed` is what
-main uses of it. What main loses of that is paid back: the loan falls by as much
-and is not lent again.
+Correct behavior may cost bytes. A rise that corrects a defect, or that a clause
+of the language asks for, passes a limit if its file of accepted rises names the
+issue or the clause:
+
+```json
+{"why": "…", "fixes": "#719", "bytes": {"dartc": 900}}
+```
+
+Making a program faster is no such reason. The gate lists these rises, and the
+daily run adds what the limit had no room for to its `loan`. `owed` is what main
+uses of a loan. What main loses of that is paid back: the loan falls by as much
+and is not lent again. The first loans are for growth that was agreed on before
+there were limits: 62,000 bytes of the compiler, 12,064 of `dart_style` and 112
+of `class_types`.
 
 To judge a change before CI does, compare it with the commit it joins:
 

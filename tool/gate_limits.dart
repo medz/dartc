@@ -21,8 +21,8 @@ void main(List<String> arguments) {
   }
   final measured = jsonDecode(File(arguments.single).readAsStringSync());
   final file = File(limitsFile);
-  final limits = limitsOf(jsonDecode(file.readAsStringSync()));
-  final next = lowered(limits, valuesOf(measured, 'bytes'));
+  final limits = Limits.of(jsonDecode(file.readAsStringSync()));
+  final next = limits.after(measured as Map<String, Object?>);
   const encoder = JsonEncoder.withIndent('  ');
   file.writeAsStringSync('${encoder.convert(next)}\n');
 }

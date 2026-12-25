@@ -1,10 +1,12 @@
 /// Tests what tool/gate.dart lets pass.
 library;
 
+import 'dart:convert';
+
 import 'package:test/test.dart';
 
 import '../tool/gate.dart' as gate;
-import '../tool/gate_rules.dart' show SizeLimit, limitsOf, lowered;
+import '../tool/gate_rules.dart' show Limits, SizeLimit;
 
 /// What the gate measures of a program that runs [code] instructions besides
 /// the [frames] that find its frames.
@@ -132,13 +134,16 @@ void main() {
       int size,
       SizeLimit limit, {
       int accepted = 0,
+      String? fixes,
+      List<String> counted = const [],
     }) => {
       'bytes': {'dartc': size},
-      'limits': {'dartc': limit.toJson()},
+      'limits': jsonDecode(jsonEncode(Limits({'dartc': limit}, counted))),
       'accepted': {
         if (accepted > 0)
           'reason.json': {
             'why': 'It pays.',
+            'fixes': ?fixes,
             'bytes': {'dartc': accepted},
           },
       },
@@ -173,12 +178,51 @@ void main() {
       }
     });
 
-    test('may not be raised', () {
+    test('is set by main alone', () {
       final before = compiler(1000, limit);
-      const raised = SizeLimit(1000, 1000, loan: 51);
+      for (final edited in [
+        compiler(1000, const SizeLimit(1000, 1000, loan: 51)),
+        compiler(1000, limit, counted: ['reason.json']),
+      ]) {
+        expect(
+          gate.judge(before, edited, null).failures.single,
+          startsWith('- bench/gate/limits.json: only the daily run'),
+        );
+      }
+      final without = {
+        ...before,
+        'limits': {'bytes': <String, Object?>{}, 'counted': <Object?>[]},
+      };
+      expect(gate.judge(before, without, null).failures, isEmpty);
+    });
+
+    test('gives way to a fix, which is then owed', () {
+      final before = compiler(1040, limit);
+      final after = compiler(1070, limit, accepted: 30, fixes: '#1');
+      expect(gate.judge(before, after, null).failures, isEmpty);
       expect(
-        gate.judge(before, compiler(1000, raised), null).failures.single,
-        startsWith('- limit of dartc: 1051, 1 more '),
+        gate
+            .judge(
+              before,
+              compiler(1081, limit, accepted: 30, fixes: '#1'),
+              null,
+            )
+            .failures,
+        hasLength(2),
+      );
+      // The limit had room for ten of its bytes.
+      final next = Limits.of(after['limits']).after(after);
+      expect(next.bytes['dartc']!.toJson(), {
+        'start': 1000,
+        'lowest': 1000,
+        'loan': 70,
+        'owed': 70,
+      });
+      expect(next.counted, ['reason.json']);
+      expect(
+        jsonEncode(next.after(after)),
+        jsonEncode(next),
+        reason: 'It counts once.',
       );
     });
 
@@ -214,13 +258,16 @@ void main() {
     });
 
     test('is that of the files that main has', () {
-      final limits = limitsOf({
-        'gone': {'start': 10, 'lowest': 10},
-        'kept': {'start': 20, 'lowest': 20},
+      const limits = Limits({
+        'gone': SizeLimit(10, 10),
+        'kept': SizeLimit(20, 20),
       });
-      final next = lowered(limits, {'kept': 20, 'new': 30});
-      expect(next.keys, ['kept', 'new']);
-      expect(next['new']!.bytes, 30);
+      final next = limits.after({
+        'bytes': {'new': 30, 'kept': 20},
+        'accepted': <String, Object?>{},
+      });
+      expect(next.bytes.keys, ['kept', 'new']);
+      expect(next.bytes['new']!.bytes, 30);
     });
   });
 }
