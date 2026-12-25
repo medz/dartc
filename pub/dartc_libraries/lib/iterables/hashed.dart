@@ -112,7 +112,7 @@ base class HashedMap<K, V>(super.keying)
     if (index < 0) return null;
     final value = _values[index];
     _values.clear(index, index + 1);
-    shrink();
+    if (count == 0) removeAllKeys();
     return value;
   }
 
@@ -240,11 +240,7 @@ base class HashedSet<E>(super.keying)
   }
 
   @override
-  bool remove(Object? value) {
-    if (removeKey(value) < 0) return false;
-    shrink();
-    return true;
-  }
+  bool remove(Object? value) => removeKey(value) >= 0;
 
   @override
   void removeWhere(bool Function(E element) test) =>

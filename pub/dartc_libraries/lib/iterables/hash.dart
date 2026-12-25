@@ -103,6 +103,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Tells an iterator that the keys changed.
   int _changes = 0;
 
+  /// The least room for keys.
+  static const _few = 4;
+
   int get count => _used - _gone;
 
   /// The number of indices in use, some of which may be of removed keys.
@@ -205,7 +208,8 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     return index;
   }
 
-  /// Makes room in this empty table for [count] keys and no others.
+  /// Makes room in this empty table for [count] keys, at least one, and no
+  /// others.
   void fit(int count) => _rebuild(Storage<K>(count), 0);
 
   /// Makes room for [count] more keys.
@@ -217,7 +221,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// The keys without gaps and with room for [least] or more.
   Storage<K> _packKeys(int least) =>
-      pack(_keys, least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63));
+      pack(_keys, least <= _few ? _few : 1 << ((least - 1).bitLength & 63));
 
   /// Replaces the keys by the first [used] of [keys], which are those of this
   /// table and may be a new one behind them.
@@ -281,20 +285,20 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       enterAgain();
       return removeKey(key);
     }
-    final cells = _cells;
-    if (index == _used - 1 && _removed == null) {
-      // The table can become as it was before it had this key.
-      if (cells != null && cells.getUint32((cell + 1 & _mask) << 2) == 0) {
-        cells.set32(cell << 2, 0);
-        _keys.clear(index, index + 1);
-        _used = index;
-        _changes++;
-        return index;
-      }
+    final cells = _cells!;
+    _keys.clear(index, index + 1);
+    _changes++;
+    if (index == _used - 1 &&
+        _removed == null &&
+        cells.getUint32((cell + 1 & _mask) << 2) == 0) {
+      // The table becomes as it was before it had this key.
+      cells.set32(cell << 2, 0);
+      _used = index;
+    } else {
+      // No entry has the number zero, and the cell is not free.
+      cells.set32(cell << 2, -_mask - 1);
+      _mark(index);
     }
-    // No entry has the number zero, and the cell is not free.
-    cells?.set32(cell << 2, -_mask - 1);
-    _mark(index);
     return index;
   }
 
@@ -302,9 +306,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final removed = _removed ??= Bytes((_keys.length >> 3) + 1);
     final at = index >> 3;
     removed.set8(at, removed.getUint8(at) | 1 << (index & 7));
-    _keys.clear(index, index + 1);
     _gone++;
-    _changes++;
   }
 
   /// Removes the keys whose index satisfies [test].
@@ -325,16 +327,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     if (_gone > before) _rebuild(_packKeys(count), count);
   }
 
-  /// Gives back the memory of a table without keys, unless it is so little that
-  /// the next key can have it.
-  void shrink() {
-    if (count == 0 && capacity > 4) removeAllKeys();
-  }
-
+  /// Removes all keys and gives back their memory, unless it is so little that
+  /// the next keys can have it.
   void removeAllKeys() {
-    if (capacity == 0) return;
+    if (count == 0 && capacity <= _few) return;
     _used = _gone = 0;
-    fit(0);
+    enterAgain();
   }
 
   int get changes => _changes;
