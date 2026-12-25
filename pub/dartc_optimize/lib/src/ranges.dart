@@ -2,10 +2,16 @@ part of '../dartc_optimize.dart';
 
 /// Removes tests of integers that every path to them has already decided,
 /// such as the index checks of a loop that counts up to a length. A quotient
-/// that needs no rounding toward zero becomes a shift.
+/// that needs no rounding toward zero becomes a shift, and a shift whose
+/// distance is below the width of a word takes only the low bits of that, which
+/// is what a shift of the target does.
 MirFunction _decideRanges(MirFunction body) {
   bool compares(MirOp op) =>
-      op is IntBelow || op is IntLess || op is IntQuotient;
+      op is IntBelow ||
+      op is IntLess ||
+      op is IntQuotient ||
+      op is IntShiftLeft ||
+      op is IntShiftRight;
   if (body.blocks.length < 3 ||
       !body.blocks.any((b) => b.definitions.any((d) => compares(d.$2)))) {
     return body;
@@ -22,7 +28,14 @@ MirFunction _decideRanges(MirFunction body) {
       for (final (id, op) in b.definitions)
         if (op is IntQuotient) id: ?ranges._shifts(b.id, op),
   };
-  if (ends.isEmpty && shifts.isEmpty) return body;
+  final short = {
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions)
+        if (op case IntShiftLeft(:final right) || IntShiftRight(:final right)
+            when ranges._isShort(b.id, right))
+          id,
+  };
+  if (ends.isEmpty && shifts.isEmpty && short.isEmpty) return body;
   var next = body.valueLimit;
   final live = _reachable([
     for (final b in body.blocks)
@@ -32,6 +45,13 @@ MirFunction _decideRanges(MirFunction body) {
             if (shifts[id] case final distance?) ...[
               (ValueId(next), IntLiteral(distance)),
               (id, IntShiftRight((op as IntQuotient).left, ValueId(next++))),
+            ] else if (short.contains(id)) ...[
+              (ValueId(next++), IntLiteral(63)),
+              (
+                ValueId(next++),
+                IntAnd((op as BinaryWord).right, ValueId(next - 2)),
+              ),
+              (id, _shiftBy(op, ValueId(next - 1))),
             ] else
               (id, op),
         ],
@@ -40,6 +60,15 @@ MirFunction _decideRanges(MirFunction body) {
   ]);
   return body.withBlocks(pruneScalars(live));
 }
+
+MirOp _shiftBy(MirOp shift, ValueId count) => switch (shift) {
+  IntShiftRight(:final left, :final signed) => IntShiftRight(
+    left,
+    count,
+    signed: signed,
+  ),
+  _ => IntShiftLeft((shift as IntShiftLeft).left, count),
+};
 
 /// Drop scalars that nothing uses. Returns, branches and arguments
 /// on every outgoing edge are uses, including those on back edges. A scalar
@@ -242,6 +271,13 @@ final class _Ranges(final MirFunction _body) {
         : null;
   }
 
+  /// Whether [count] is not a number or masked, and shown to be below 64.
+  bool _isShort(BlockId block, ValueId count) {
+    if (_graph.ops[count] case IntLiteral() || IntAnd()) return false;
+    final at = _Point(block, .start);
+    return _natural(count, at) && _atMost(count, null, 63, at);
+  }
+
   bool? _decides(BlockId block, ValueId condition) {
     final at = _Point(block, .end);
     switch (_graph.ops[condition]) {
@@ -435,6 +471,15 @@ final class _Ranges(final MirFunction _body) {
             (_through(left, 0, claim, distance) ||
                 _through(right, 0, claim, distance));
       case IntSubtract(:final left, :final right):
+        if (_literal(left) case final n? when base == null && n >= 0) {
+          // What is left of a number after a natural one is still a word.
+          final rest = _difference(n, distance);
+          return rest != null &&
+              _natural(right, at) &&
+              (above
+                  ? _atMost(right, null, rest, at)
+                  : _atLeast(right, null, rest, at));
+        }
         if (!_natural(right, at)) return false;
         return above
             ? _atMost(right, left, 0, at) && within(0, 0)
@@ -469,6 +514,8 @@ final class _Ranges(final MirFunction _body) {
         return within(0, 1);
       case ReadByte():
         return within(0, 255);
+      case BitCount():
+        return within(0, 64);
       case IntRotateRight32():
         return within(0, _low);
       case StringLength() || ElementCount():
