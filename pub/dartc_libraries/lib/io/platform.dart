@@ -23,13 +23,19 @@ abstract final class Platform() {
       '${const String.fromEnvironment('dart.version')}'
       ' on "${operatingSystem}_${system.isArm64 ? 'arm64' : 'x64'}"';
 
-  static final bool isLinux =
+  // Each is a constant of the target, so what a program does only on other
+  // systems is not in it.
+  static bool get isLinux =>
       !system.isDarwin && !system.isMobile && !system.isWindows;
-  static final bool isMacOS = system.isDarwin && !system.isMobile;
-  static bool isWindows = system.isWindows;
-  static final bool isAndroid = !system.isDarwin && system.isMobile;
-  static final bool isIOS = system.isDarwin && system.isMobile;
-  static final bool isFuchsia = false;
+  static bool get isMacOS => system.isDarwin && !system.isMobile;
+  static bool get isWindows => system.isWindows;
+  static bool get isAndroid => !system.isDarwin && system.isMobile;
+  static bool get isIOS => system.isDarwin && system.isMobile;
+  static bool get isFuchsia => false;
+
+  // The interface has it, although nobody can change the system.
+  static set isWindows(bool value) =>
+      throw UnsupportedError('A program cannot change its system');
 
   /// The language and region of the user, such as `en_US.UTF-8`.
   static String get localeName {
@@ -64,10 +70,27 @@ abstract final class Platform() {
 /// Variables whose names have no case. The map has them in capitals.
 final class _WindowsVariables(final Map<String, String> _values)
     extends UnmodifiableMapBase<String, String> {
+  // `contains` of the keys is as `containsKey`, which `Map.keys` says it is.
   @override
-  Iterable<String> get keys => _values.keys;
+  Iterable<String> get keys => _WindowsNames(this);
 
   @override
   String? operator [](Object? key) =>
       key is String ? _values[key.toUpperCase()] : null;
+
+  @override
+  bool containsKey(Object? key) =>
+      key is String && _values.containsKey(key.toUpperCase());
+}
+
+final class _WindowsNames(final _WindowsVariables _variables)
+    extends Iterable<String> {
+  @override
+  Iterator<String> get iterator => _variables._values.keys.iterator;
+
+  @override
+  int get length => _variables._values.length;
+
+  @override
+  bool contains(Object? element) => _variables.containsKey(element);
 }

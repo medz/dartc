@@ -2,8 +2,12 @@
 /// entries reach, and [writeNativeLibrary] and [CommandImage] give the files.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
+import 'dart:io' show Platform;
+import 'dart:isolate' show Isolate, ReceivePort, SendPort;
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
@@ -77,6 +81,7 @@ part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/emission.dart';
 part 'src/traces.dart';
 
 /// The symbols of the declarations of the program that was selected last, from

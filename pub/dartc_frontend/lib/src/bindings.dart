@@ -94,6 +94,7 @@ extension on _Builder {
     if (get.variable case final constant when constant.isConst) {
       return _constant(constant.computeConstantValue());
     }
+    if (sources._flagOf(get) case final known?) return _flag(known);
     if (_isPrimitive(get)) return _primitive(get.name!, const []);
     if (_isNative(get)) return _externalVariable(get);
     return switch (_startsBound(get)) {
