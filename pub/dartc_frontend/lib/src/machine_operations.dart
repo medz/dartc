@@ -1,24 +1,16 @@
 part of '../dartc_frontend.dart';
 
-/// The operations of the machine that a function of any package can name with
+/// The operations of the machine that a function of `package:tls` can name with
 /// `@pragma('dartc:machine', name)`. They have the names of the functions of the
-/// core libraries that they are, and take two ints and give one.
-const _machineOperations = {'multiplyHigh', 'carryOf'};
+/// core libraries that they are.
+const _machineOperations = {'multiplyHigh'};
 
 /// The operation that gives what [function] returns. Its body says the same in
-/// Dart for a compiler that does not know the name, so one that is unknown or
-/// has other parameters here means nothing.
+/// Dart for other compilers, and for a dartc that does not know the name.
 String? _machineOperation(ExecutableElement function) {
-  if (!function.isStatic) return null;
+  if (!'${function.library.uri}'.startsWith('package:tls/')) return null;
   final name = _pragma(function, 'dartc:machine')?.toStringValue();
-  if (!_machineOperations.contains(name)) return null;
-  final result = function.returnType, parameters = function.formalParameters;
-  return result.isDartCoreInt &&
-          result.nullabilitySuffix == .none &&
-          parameters.length == 2 &&
-          parameters.every((p) => p.type == result)
-      ? name
-      : null;
+  return _machineOperations.contains(name) ? name : null;
 }
 
 /// The options of the pragma [name] at [element], or null if there is none.
