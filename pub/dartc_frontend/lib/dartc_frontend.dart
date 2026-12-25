@@ -87,6 +87,7 @@ part 'src/traces.dart';
 part 'src/covered_types.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
+part 'src/any_record.dart';
 part 'src/boxes.dart';
 part 'src/patterns.dart';
 part 'src/streams.dart';

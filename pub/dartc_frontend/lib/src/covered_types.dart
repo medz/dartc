@@ -105,12 +105,28 @@ extension on _Builder {
     final boxes = sources._madeBoxes;
     final tag = _define(ValueTag(value.word, _tags));
     _onTag(tag, [for (final box in boxes) box.tag], () {
+      if (_sharesRecords) {
+        final form = _as(
+          _anyForm(value),
+          objects.own('_TypeForm', const []).kind,
+        );
+        return _exit(
+          _choose(
+            _typeCall('_hasForm', [wanted, form]),
+            () => _callOwn('_fieldsHave', const [], [value, wanted]),
+            () => _hasOwnType(value, wanted),
+          ),
+        );
+      }
       _exit(
         _perBox(
           value.word,
           boxes,
           (record, box) => _choose(
-            _typeCall('_hasForm', [wanted, _recordForm(box.kind)]),
+            _typeCall('_hasForm', [
+              wanted,
+              _formObject(sources._formOf(box.kind)),
+            ]),
             () => _hasFields(record, wanted, 0),
             () => _hasOwnType(value, wanted),
           ),

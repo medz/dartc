@@ -116,11 +116,15 @@ extension on _Builder {
       sources._typeKind,
       (f, words) {
         final ways = f.sources._ask(f.sources._typesShown.toList);
+        final shown = ways.length == 1 ? f._flag(ways.single) : words.last;
         f._perFamily(
           words.first.word,
           (single) => ways.length == 1
               ? f._runtimeType(single, isShown: ways.single)
               : f._anyRuntimeType(single, words.last),
+          record: f._sharesRecords
+              ? () => f._callOwn('_recordType', const [], [words.first, shown])
+              : null,
         );
         return null;
       },
@@ -313,22 +317,26 @@ extension on _Builder {
     });
   }
 
-  /// What the types of all records with the shape of [kind] have in common.
-  _Typed _recordForm(_Record kind) {
-    final shape = model.recordType(
-      List.filled(kind.positional, model.objectType),
-      {for (final name in kind.names) name: model.objectType},
-    );
-    final form = sources._shapedType(shape, const []).form;
-    return _object(form, objects.own('_TypeForm', const []));
-  }
+  _Typed _formObject(_Word form) =>
+      _object(form, objects.own('_TypeForm', const []));
 
   /// A record has the types of its fields, which [typeOf] gives.
   _Typed _recordType(
     _Typed value,
     _Record kind,
     _Typed Function(_Typed field) typeOf,
-  ) => _madeType(_recordForm(kind), [
+  ) => _madeType(_formObject(sources._formOf(kind)), [
     for (final (i, _) in kind.fields.indexed) typeOf(_fieldOf(value, i)),
   ]);
+}
+
+extension on LibraryMir {
+  /// What the types of all records with the shape of [kind] have in common.
+  _Word _formOf(_Record kind) {
+    final shape = model.recordType(
+      List.filled(kind.positional, model.objectType),
+      {for (final name in kind.names) name: model.objectType},
+    );
+    return _shapedType(shape, const []).form;
+  }
 }
