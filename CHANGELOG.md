@@ -13,6 +13,7 @@
 - **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
 - **dartc writes machine code on several processors.** On four of them, building `dart_style` takes 10% less time and dartc itself 14% less.
+- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 5% to 6% fewer.
 - **The collector marks with several threads** on Linux and macOS, for heaps of 8 MB or more. Formatting a large file with dart_style takes 27% less time on four processors.
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
 - **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.

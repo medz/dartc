@@ -168,17 +168,20 @@ final class _Decided(final MirFunction _body) {
 
   void _lead(BasicBlock<MirOp> test, ValueId condition, Edge yes, Edge no) {
     if (_isHeader(_body, test)) return;
-    final before = {..._graph.incoming[test.id]!};
-    final decided = <(BlockId, Edge), Edge>{
-      for (final b in before)
-        // Nothing but a caught call may enter its handler.
-        if (b.end is! Catch)
-          for (final edge in b.end.edges)
-            if (edge.block == test.id)
-              if (_holds(test, condition, b, edge) case final holds?)
-                (b.id, edge): holds ? yes : no,
-    };
-    if (decided.isEmpty) return;
+    final before = _graph.incoming[test.id]!;
+    final comparison = _comparisonOf(_graph, condition);
+    Map<(BlockId, Edge), Edge>? decided;
+    for (final b in before) {
+      // Nothing but a caught call may enter its handler.
+      if (b.end is Catch) continue;
+      for (final edge in b.end.edges) {
+        if (edge.block != test.id) continue;
+        if (_holds(test, condition, comparison, b, edge) case final holds?) {
+          (decided ??= {})[(b.id, edge)] = holds ? yes : no;
+        }
+      }
+    }
+    if (decided == null) return;
     final arms = {yes.block, no.block};
     final (:kept, :sunk, :read) = _sink(test, arms);
     if (kept.any((d) => d.$2 is! ScalarOp)) return;
@@ -187,7 +190,7 @@ final class _Decided(final MirFunction _body) {
       ...arms,
       ...sunk.keys,
       for (final b in before)
-        if (b.end.edges.any((e) => decided.containsKey((b.id, e)))) b.id,
+        if (b.end.edges.any((e) => decided!.containsKey((b.id, e)))) b.id,
     };
     if (changed.any(_touched.contains)) return;
     final own = {for (final (v, _) in kept) v};
@@ -297,10 +300,10 @@ final class _Decided(final MirFunction _body) {
   bool? _holds(
     BasicBlock<MirOp> test,
     ValueId condition,
+    Object comparison,
     BasicBlock<MirOp> before,
     Edge edge,
   ) {
-    final comparison = _comparisonOf(_graph, condition);
     if (before.end case Branch(condition: final earlier, :final yes, :final no)
         when yes.block != no.block &&
             _comparisonOf(_graph, earlier) == comparison) {
@@ -366,14 +369,19 @@ int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
 };
 
 /// The word [v] behind the definitions of [test] on the way through [edge].
-int? _knownOn(Edge edge, _LoopGraph graph, BasicBlock<MirOp> test, ValueId v) =>
-    _known(
-      graph,
-      test,
-      v,
-      {},
-      given: Map.fromIterables(test.parameters, edge.arguments),
-    );
+int? _knownOn(Edge edge, _LoopGraph graph, BasicBlock<MirOp> test, ValueId v) {
+  if (test.definitions.isEmpty) {
+    final at = test.parameters.indexOf(v);
+    return _literalOf(graph, at < 0 ? v : edge.arguments[at]);
+  }
+  return _known(
+    graph,
+    test,
+    v,
+    {},
+    given: Map.fromIterables(test.parameters, edge.arguments),
+  );
+}
 
 /// The word [v] behind the definitions of [test], if [known], literals and
 /// the arguments [given] for parameters tell. [known] learns what they define.

@@ -62,33 +62,31 @@ extension on RegisterAllocation {
     final runs = _countRuns();
     for (final block in function.blocks) {
       final times = runs[block.id.index];
-      void count(ValueId v, {required bool alone}) =>
-          accesses[v.index] += alone ? 2 * times : times;
+      void once(ValueId v) => accesses[v.index] += times;
+      void twice(ValueId v) => accesses[v.index] += 2 * times;
       for (final (id, op) in block.definitions) {
         if (!needed(id, op)) continue;
-        count(id, alone: op is! CopyI64 && op is! CallOp);
+        op is CopyI64 || op is CallOp ? once(id) : twice(id);
         for (final input in op.inputs) {
-          final alone = !registers.readsSlot(op, input);
-          for (final v in _read(input)) {
-            count(v, alone: alone);
-          }
+          _forEachRead(input, registers.readsSlot(op, input) ? once : twice);
         }
       }
-      final end = switch (block.end) {
-        Branch(:final condition) => _read(condition),
-        Return(:final inputs) => inputs.expand(_read),
-        Jump() || Catch() || Stop() || Unreachable() => const <ValueId>[],
-      };
-      for (final v in end) {
-        count(v, alone: false);
+      switch (block.end) {
+        case Branch(:final condition):
+          _forEachRead(condition, once);
+        case Return(:final inputs):
+          for (final input in inputs) {
+            _forEachRead(input, once);
+          }
+        case Jump() || Catch() || Stop() || Unreachable():
+          break;
       }
       for (final edge in block.end.edges) {
         for (final (i, v) in edge.arguments.indexed) {
           final parameter = blockParameters[edge.block]![i];
           if (v == parameter) continue;
-          for (final v in [parameter, ..._read(v)]) {
-            count(v, alone: false);
-          }
+          once(parameter);
+          _forEachRead(v, once);
         }
       }
     }
@@ -232,7 +230,7 @@ final class _Crowds(
     for (final edge in block.end.edges) {
       _plan._liveIn[edge.block]!.forEach(enter);
     }
-    _plan._transferReads(block.end).forEach(enter);
+    _plan._readAtEnd(block.end, enter);
     for (var i = definitions.length - 1; i >= 0; i--) {
       final (id, op) = definitions[i];
       final needed = _plan.needed(id, op);
@@ -243,7 +241,7 @@ final class _Crowds(
       leave(id);
       if (!needed) continue;
       for (final input in op.inputs) {
-        _plan._read(input).forEach(enter);
+        _plan._forEachRead(input, enter);
       }
       final position = _plan._start[block.id.index] + 1 + 2 * i;
       if (_divides.contains(position)) mark(taken: 2);
