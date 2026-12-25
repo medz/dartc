@@ -24,6 +24,7 @@
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
 - Two shifts that turn a word of 32 bits, such as `x >>> 7 | x << 25 & 0xffffffff`, are one instruction where the high half of `x` is known to be zero. SHA-256 of `package:crypto` runs 12% fewer instructions on x64 and 15% fewer on ARM64, and one that is a single class 20% and 23% fewer.
+- A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
 
 ### Libraries
