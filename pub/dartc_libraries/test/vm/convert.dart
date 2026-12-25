@@ -178,7 +178,17 @@ void _checkBase64() {
   ]) {
     expect(() => base64.decode(wrong), throwsFormatException, reason: wrong);
   }
-  final encoded = base64.encode(bytes.sublist(0, 14));
+  _checkBase64Decoding(bytes.sublist(0, 14));
+
+  expect(base64.normalize('-_%2BA'), '+/+A');
+  expect(base64.normalize('AA%3d%3D'), 'AA==');
+  expect(base64.normalize('x_AA*', 1, 4), 'x/AA=*');
+  expect(() => base64.normalize('AA='), throwsFormatException);
+}
+
+/// Decodes [bytes] cut anywhere, and names the character that is none.
+void _checkBase64Decoding(Uint8List bytes) {
+  final encoded = base64.encode(bytes);
   for (var i = 0; i <= encoded.length; i++) {
     for (var j = i; j <= encoded.length; j++) {
       final results = <int>[];
@@ -191,7 +201,7 @@ void _checkBase64() {
         ..add(encoded.substring(i, j))
         ..add(encoded.substring(j))
         ..close();
-      expect(results, bytes.sublist(0, 14));
+      expect(results, bytes);
     }
   }
   // The character that is none is named, in a whole group and in the last one.
@@ -212,11 +222,6 @@ void _checkBase64() {
     );
   }
   expect(base64.decoder.convert('*Zm9v*', 1, 5), 'foo'.codeUnits);
-
-  expect(base64.normalize('-_%2BA'), '+/+A');
-  expect(base64.normalize('AA%3d%3D'), 'AA==');
-  expect(base64.normalize('x_AA*', 1, 4), 'x/AA=*');
-  expect(() => base64.normalize('AA='), throwsFormatException);
 }
 
 void _checkJsonText() {
