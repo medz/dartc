@@ -60,6 +60,64 @@ String tableOf(Map<String, Object?>? before, Map<String, Object?> after) {
   return rows.join('\n');
 }
 
+/// How large each name of `bytes` may be: what bench/gate/limits.json says.
+typedef Limits = Map<String, SizeLimit>;
+
+/// The most bytes that a file may have. Half of what it lost since it had
+/// [start] bytes, when it had the [lowest], is taken off for good.
+///
+/// A [loan] is room for growth that was agreed on before the limits were set.
+/// Of it, [owed] bytes were in use when main was last looked at. What main
+/// loses of these is paid back and not lent again.
+final class const SizeLimit(
+  final int start,
+  final int lowest, {
+  final int loan = 0,
+  final int owed = 0,
+}) {
+  int get _own => (start + lowest) ~/ 2;
+
+  int get bytes => _own + loan;
+
+  /// The limit once main has [size] bytes.
+  SizeLimit after(int size) {
+    final least = size < lowest ? size : lowest;
+    final over = size - (start + least) ~/ 2;
+    final owes = over < 0 ? 0 : (over < loan ? over : loan);
+    final paid = owes < owed ? owed - owes : 0;
+    return SizeLimit(start, least, loan: loan - paid, owed: owes);
+  }
+
+  factory fromJson(Map<String, Object?> json) => SizeLimit(
+    json['start'] as int,
+    json['lowest'] as int,
+    loan: json['loan'] as int? ?? 0,
+    owed: json['owed'] as int? ?? 0,
+  );
+
+  Map<String, int> toJson() => {
+    'start': start,
+    'lowest': lowest,
+    if (loan > 0) ...{'loan': loan, 'owed': owed},
+  };
+}
+
+/// The limits in [json], which is null where there are none yet.
+Limits limitsOf(Object? json) => {
+  if (json case final Map<String, Object?> json)
+    for (final MapEntry(:key, :value) in json.entries)
+      key: SizeLimit.fromJson(value as Map<String, Object?>),
+};
+
+/// The limits after main was measured to have [sizes]. A file that is new
+/// starts at its size, and one that is gone has no limit.
+Limits lowered(Limits limits, Values sizes) => {
+  for (final name in sizes.keys.toList()..sort())
+    name:
+        limits[name]?.after(sizes[name]!) ??
+        SizeLimit(sizes[name]!, sizes[name]!),
+};
+
 /// What the files of [after] that [since] does not have, or has otherwise,
 /// allow [name] of [kind] to grow.
 int _allowed(
@@ -118,15 +176,41 @@ String _otherPart(
       '${now < was ? '${was - now} less' : '${now - was} more'}.';
 }
 
+/// Which limits [after] raises over [before], and which sizes it raises over
+/// their limit.
+List<String> _overLimits(
+  Map<String, Object?> before,
+  Map<String, Object?> after,
+) {
+  final limits = limitsOf(after['limits']);
+  final old = valuesOf(before, 'bytes'), now = valuesOf(after, 'bytes');
+  return [
+    for (final MapEntry(key: name, value: SizeLimit(bytes: was)) in limitsOf(
+      before['limits'],
+    ).entries)
+      if (limits[name] case SizeLimit(:final bytes) when bytes > was)
+        '- limit of $name: $bytes, ${bytes - was} more than in the commit it '
+            'joins. A limit only falls.',
+    for (final MapEntry(key: name, value: SizeLimit(bytes: most))
+        in limits.entries)
+      if ((old[name], now[name]) case (final was?, final size?)
+          when size > was && size > most)
+        '- bytes of $name: $size, ${size - most} more than its limit of $most. '
+            'No accepted rise lifts it: make $name smaller by as much in the '
+            'same change.',
+  ];
+}
+
 /// Why [after] may not follow [before], and what a file of accepted rises would
 /// have to say. Only a file that the commit adds or changes allows anything to
-/// it. Since [release], every file added or changed counts.
+/// it. Since [release], every file added or changed counts. No file lets a size
+/// pass its limit, and no commit raises a limit.
 ({List<String> failures, Map<String, Map<String, int>> moves}) judge(
   Map<String, Object?> before,
   Map<String, Object?> after,
   Map<String, Object?>? release,
 ) {
-  final failures = <String>[];
+  final failures = _overLimits(before, after);
   final moves = <String, Map<String, int>>{};
   for (final kind in [
     'bytes',

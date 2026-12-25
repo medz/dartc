@@ -1,0 +1,62 @@
+{
+  "class_types": {
+    "start": 31400,
+    "lowest": 31400,
+    "loan": 112,
+    "owed": 0
+  },
+  "dart_style": {
+    "start": 2007428,
+    "lowest": 2007428
+  },
+  "dartc": {
+    "start": 6049652,
+    "lowest": 6049652,
+    "loan": 62000,
+    "owed": 0
+  },
+  "hello": {
+    "start": 1344,
+    "lowest": 1344
+  },
+  "kept": {
+    "start": 4488,
+    "lowest": 4488
+  },
+  "lists": {
+    "start": 1888,
+    "lowest": 1888
+  },
+  "medium": {
+    "start": 59336,
+    "lowest": 59336
+  },
+  "record_list": {
+    "start": 21792,
+    "lowest": 21792
+  },
+  "record_map": {
+    "start": 10168,
+    "lowest": 10168
+  },
+  "record_set": {
+    "start": 22080,
+    "lowest": 22080
+  },
+  "record_sum": {
+    "start": 24400,
+    "lowest": 24400
+  },
+  "sieve": {
+    "start": 2448,
+    "lowest": 2448
+  },
+  "sum": {
+    "start": 24400,
+    "lowest": 24400
+  },
+  "trees": {
+    "start": 4680,
+    "lowest": 4680
+  }
+}

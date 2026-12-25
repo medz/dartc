@@ -81,6 +81,20 @@ the files added since the release allow: more bytes than that at all, or a
 count more than 0.5% above it, or frame lookups that add more than 3% to the
 program. Each release is measured once and becomes the new start.
 
+Accepted rises add up too, so `gate/limits.json` holds the most bytes that the
+compiler and each program may have. A change that makes one larger than its
+limit fails, whatever it accepts: it has to take out as much as it adds. A
+limit starts at the size of commit 38fed539 and only falls. Once a day CI takes
+off half of what main lost since the `lowest` size it had before, and keeps the
+other half as room. Only that run writes the file. A file that has no limit yet
+gets its size as one. If a program of the gate is itself changed, take its limit
+out, and the next run sets a new one.
+
+A `loan` in that file is room for growth that was agreed on before there were
+limits: 62,000 bytes of the compiler and 112 of `class_types`. `owed` is what
+main uses of it. What main loses of that is paid back: the loan falls by as much
+and is not lent again.
+
 To judge a change before CI does, compare it with the commit it joins:
 
 ```sh

@@ -4,6 +4,7 @@ library;
 import 'package:test/test.dart';
 
 import '../tool/gate.dart' as gate;
+import '../tool/gate_rules.dart' show SizeLimit, limitsOf, lowered;
 
 /// What the gate measures of a program that runs [code] instructions besides
 /// the [frames] that find its frames.
@@ -124,5 +125,102 @@ void main() {
       gate.judge(before, large(2300000, 48097), null).failures.single,
       startsWith('- empty table places of dart_style: 48097, 4097 more '),
     );
+  });
+
+  group('a limit of bytes', () {
+    Map<String, Object?> compiler(
+      int size,
+      SizeLimit limit, {
+      int accepted = 0,
+    }) => {
+      'bytes': {'dartc': size},
+      'limits': {'dartc': limit.toJson()},
+      'accepted': {
+        if (accepted > 0)
+          'reason.json': {
+            'why': 'It pays.',
+            'bytes': {'dartc': accepted},
+          },
+      },
+    };
+    const limit = SizeLimit(1000, 1000, loan: 50);
+
+    test('holds against accepted rises', () {
+      final before = compiler(1000, limit);
+      expect(
+        gate.judge(before, compiler(1050, limit, accepted: 50), null).failures,
+        isEmpty,
+      );
+      final (:failures, :moves) = gate.judge(
+        before,
+        compiler(1051, limit, accepted: 51),
+        null,
+      );
+      expect(
+        failures.single,
+        startsWith('- bytes of dartc: 1051, 1 more than its limit of 1050.'),
+      );
+      expect(moves, isEmpty);
+    });
+
+    test('lets pass what does not grow', () {
+      final before = compiler(1100, limit);
+      for (final size in [1100, 1090]) {
+        expect(
+          gate.judge(before, compiler(size, limit), null).failures,
+          isEmpty,
+        );
+      }
+    });
+
+    test('may not be raised', () {
+      final before = compiler(1000, limit);
+      const raised = SizeLimit(1000, 1000, loan: 51);
+      expect(
+        gate.judge(before, compiler(1000, raised), null).failures.single,
+        startsWith('- limit of dartc: 1051, 1 more '),
+      );
+    });
+
+    test('falls by half of what main lost, once', () {
+      var limit = const SizeLimit(1000, 1000);
+      for (final (size, bytes) in [
+        (1000, 1000),
+        (900, 950),
+        (900, 950),
+        (940, 950),
+        (900, 950),
+        (800, 900),
+      ]) {
+        limit = limit.after(size);
+        expect(limit.bytes, bytes, reason: 'at $size');
+      }
+    });
+
+    test('lends once', () {
+      var limit = const SizeLimit(1000, 1000, loan: 50);
+      for (final (size, bytes) in [
+        (1000, 1050),
+        (1030, 1050),
+        (1020, 1040),
+        (1040, 1040),
+        (1000, 1000),
+        (1000, 1000),
+      ]) {
+        limit = limit.after(size);
+        expect(limit.bytes, bytes, reason: 'at $size');
+      }
+      expect(limit.toJson(), {'start': 1000, 'lowest': 1000});
+    });
+
+    test('is that of the files that main has', () {
+      final limits = limitsOf({
+        'gone': {'start': 10, 'lowest': 10},
+        'kept': {'start': 20, 'lowest': 20},
+      });
+      final next = lowered(limits, {'kept': 20, 'new': 30});
+      expect(next.keys, ['kept', 'new']);
+      expect(next['new']!.bytes, 30);
+    });
   });
 }
