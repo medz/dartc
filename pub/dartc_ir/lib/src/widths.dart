@@ -11,10 +11,12 @@ enum AccessWidth(final int bytes) {
 const laneBytes = 16;
 
 /// What is done to each lane of sixteen bytes. Lanes that are floating have 32 or
-/// 64 bits, and each result is rounded to that.
+/// 64 bits, and each result is rounded to that. A product keeps its low bits and
+/// is of lanes of 16 or 32 bits.
 enum LaneArithmetic() {
   add,
   subtract,
+  multiply,
   and,
   or,
   xor,

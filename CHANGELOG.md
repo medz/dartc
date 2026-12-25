@@ -24,6 +24,7 @@
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
 - On x64, a loop that converts numbers or rounds them no longer waits for the trip before at each conversion. Adding up `i / (i + 1.5) - (i * 0.5).floorToDouble()` takes a fifth of the time, and scaling the elements of a `Float32List` a quarter.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
+- Loops over typed data that shift or multiply elements of up to 32 bits, or compute with those of a `Float32List`, take several elements at once. Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less, and multiplying the elements of an `Int32List` less than half.
 - Two shifts that turn a word of 32 bits, such as `x >>> 7 | x << 25 & 0xffffffff`, are one instruction where the high half of `x` is known to be zero. SHA-256 of `package:crypto` runs 12% fewer instructions on x64 and 15% fewer on ARM64, and one that is a single class 20% and 23% fewer.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
