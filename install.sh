@@ -75,8 +75,15 @@ add_to_path() {
     zsh) file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     bash)
       file="$HOME/.bashrc"
-      # A terminal on macOS starts a login shell.
-      [ "$(uname -s)" != Darwin ] || file="$HOME/.bash_profile"
+      # A terminal on macOS starts a login shell, which reads the first of
+      # these that there is. A new one would hide one that comes after it.
+      if [ "$(uname -s)" = Darwin ]; then
+        for file in "$HOME/.bash_profile" "$HOME/.bash_login" \
+          "$HOME/.profile"; do
+          [ ! -e "$file" ] || break
+        done
+        [ -e "$file" ] || file="$HOME/.bash_profile"
+      fi
       ;;
     fish)
       file="$HOME/.config/fish/config.fish"
