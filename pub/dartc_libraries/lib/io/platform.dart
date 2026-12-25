@@ -18,10 +18,9 @@ abstract final class Platform() {
   static final String operatingSystemVersion = systemVersion();
   static final String localHostname = hostName();
 
-  /// The version of the language and of the libraries, and what `dart:ffi`
-  /// calls the machine.
+  /// The version of the language, and what `dart:ffi` calls the machine.
   static final String version =
-      '${const String.fromEnvironment('dart.version', defaultValue: '3.14.0')}'
+      '${const String.fromEnvironment('dart.version')}'
       ' on "${operatingSystem}_${system.isArm64 ? 'arm64' : 'x64'}"';
 
   static final bool isLinux =
