@@ -2,8 +2,8 @@
 
 > [!WARNING]
 > This is a development preview. It cannot open a connection: there is no
-> handshake, no check of certificates and no public library yet. **Nobody
-> outside the project has audited this code.** Do not protect anything with it.
+> handshake and no public library yet. **Nobody outside the project has audited
+> this code.** Do not protect anything with it.
 
 The package is to be TLS 1.3 and 1.2 for Dart programs, in Dart alone. It loads
 no library of the system, so a program will behave the same everywhere. It is
@@ -25,14 +25,23 @@ So far it holds the algorithms that TLS needs:
 They are not public. They exist for TLS, and are no library of cryptography for
 other uses.
 
+It also decides whether the certificate of a server is to be trusted, in
+`src/trust.dart`. That follows [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)
+for the chain and [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525) for the name
+of the server. The caller brings the roots. `src/system_roots.dart` reads those
+of Linux and Android.
+
 [SECURITY.md](SECURITY.md) says what the code promises about secrets.
 
 ## Tests
 
-`dart test` runs the vectors of the standards and those of
-[Wycheproof](https://github.com/C2SP/wycheproof), which the first run fetches at
-a fixed commit. `test/tls_test.dart` at the root of the repository compiles the
-same tests with dartc, and watches the compiled algorithms use secrets.
+`dart test` runs the vectors of the standards, those of
+[Wycheproof](https://github.com/C2SP/wycheproof), and the chains of
+[x509-limbo](https://github.com/C2SP/x509-limbo). The first run fetches the last
+two, each at a fixed commit. `test/limbo_test.dart` lists the chains that are
+judged otherwise here, and why. `test/tls_test.dart` at the root of the
+repository compiles the same tests with dartc, and watches the compiled
+algorithms use secrets.
 
 [`benchmark/speed.dart`](benchmark/speed.dart) prints how fast each algorithm
 is. Compile it with either compiler, and compare with `openssl speed`.

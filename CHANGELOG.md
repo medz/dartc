@@ -45,6 +45,7 @@
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 - On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
 - What a throw looks up to leave a function takes a byte less for each run of functions that it leaves in the same way. dart_style takes 3 KB less.
+- Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
 - The code of a generic class knows that it runs only for objects of its own kind. That of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`. dart_style takes 1.7 KB less.
 
 ### Libraries

@@ -1,0 +1,92 @@
+CreationLocation.column: get int
+CreationLocation.file: get String
+CreationLocation.line: get int
+CreationLocation.name: get String?
+CreationLocation.of: static CreationLocation? (Object?)
+CreationLocation.toJsonMap: Map<String, Object?> ()
+CreationLocation: final class
+Flow.begin: static Flow ({int? id})
+Flow.end: static Flow (int)
+Flow.id: get int
+Flow.step: static Flow (int)
+Flow: final class
+NativeRuntime.buildId: static get String?
+NativeRuntime.stopStreamingTimeline: static void ()
+NativeRuntime.streamTimelineTo: static void (TimelineRecorder, {Duration samplingInterval = Duration, List<TimelineStream> streams = List<TimelineStream>, String? path, bool enableProfiler = false})
+NativeRuntime.writeHeapSnapshotToFile: static void (String)
+NativeRuntime: final class
+Service.controlWebServer: static Future<ServiceProtocolInfo> ({bool enable = false, bool? silenceOutput})
+Service.getInfo: static Future<ServiceProtocolInfo> ()
+Service.getIsolateID: static String? (Isolate)
+Service.getIsolateId: static String? (Isolate)
+Service.getObjectId: static String? (Object)
+Service.new: Service ()
+Service: final class
+ServiceExtensionHandler: typedef Future<ServiceExtensionResponse> Function(String, Map<String, String>)
+ServiceExtensionResponse.error: ServiceExtensionResponse (int, String)
+ServiceExtensionResponse.errorCode: get int?
+ServiceExtensionResponse.errorDetail: get String?
+ServiceExtensionResponse.extensionError: static get int = -32000
+ServiceExtensionResponse.extensionErrorMax: static get int = -32000
+ServiceExtensionResponse.extensionErrorMin: static get int = -32016
+ServiceExtensionResponse.invalidParams: static get int = -32602
+ServiceExtensionResponse.isError: bool ()
+ServiceExtensionResponse.result: ServiceExtensionResponse (String)
+ServiceExtensionResponse.result: get String?
+ServiceExtensionResponse: final class
+ServiceProtocolInfo.majorVersion: get int
+ServiceProtocolInfo.minorVersion: get int
+ServiceProtocolInfo.new: ServiceProtocolInfo (Uri?)
+ServiceProtocolInfo.serverUri: get Uri?
+ServiceProtocolInfo.serverWebSocketUri: get Uri?
+ServiceProtocolInfo: final class
+Timeline.finishSync: static void ()
+Timeline.instantSync: static void (String, {Map<dynamic, dynamic>? arguments})
+Timeline.now: static get int
+Timeline.startSync: static void (String, {Flow? flow, Map<dynamic, dynamic>? arguments})
+Timeline.timeSync: static T <T>(String, T Function(), {Flow? flow, Map<dynamic, dynamic>? arguments})
+Timeline: final class
+TimelineAsyncFunction: typedef Future<dynamic> Function()
+TimelineRecorder.chrome: static get TimelineRecorder = TimelineRecorder
+TimelineRecorder.new: const TimelineRecorder ()
+TimelineRecorder.perfetto: static get TimelineRecorder = TimelineRecorder
+TimelineRecorder.systrace: static get TimelineRecorder = TimelineRecorder
+TimelineRecorder.values: static get List<TimelineRecorder> = List<TimelineRecorder>
+TimelineRecorder: enum is Enum
+TimelineStream.api: static get TimelineStream = TimelineStream
+TimelineStream.compiler: static get TimelineStream = TimelineStream
+TimelineStream.compilerVerbose: static get TimelineStream = TimelineStream
+TimelineStream.dart: static get TimelineStream = TimelineStream
+TimelineStream.debugger: static get TimelineStream = TimelineStream
+TimelineStream.embedder: static get TimelineStream = TimelineStream
+TimelineStream.gc: static get TimelineStream = TimelineStream
+TimelineStream.isolate: static get TimelineStream = TimelineStream
+TimelineStream.microtask: static get TimelineStream = TimelineStream
+TimelineStream.new: const TimelineStream ()
+TimelineStream.values: static get List<TimelineStream> = List<TimelineStream>
+TimelineStream.vm: static get TimelineStream = TimelineStream
+TimelineStream: enum is Enum
+TimelineSyncFunction: typedef<T> T Function()
+TimelineTask.finish: void ({Map<dynamic, dynamic>? arguments})
+TimelineTask.instant: void (String, {Map<dynamic, dynamic>? arguments})
+TimelineTask.new: TimelineTask ({String? filterKey, TimelineTask? parent})
+TimelineTask.pass: int ()
+TimelineTask.start: void (String, {Map<dynamic, dynamic>? arguments})
+TimelineTask.withTaskId: TimelineTask (int, {String? filterKey})
+TimelineTask: final class
+UserTag.defaultTag: static get UserTag
+UserTag.label: get String
+UserTag.makeCurrent: UserTag ()
+UserTag.maxUserTags: static get int = 64
+UserTag.new: factory UserTag (String)
+UserTag: final class
+addHttpClientProfilingData: static void (Map<String, dynamic>)
+debugger: static bool ({String? message, bool when = true})
+extensionStreamHasListener: static get bool
+getCurrentTag: static UserTag ()
+getHttpClientProfilingData: static List<Map<String, dynamic>> ()
+inspect: static Object? (Object?)
+log: static void (String, {DateTime? time, Object? error, StackTrace? stackTrace, String name = '', Zone? zone, int level = 0, int? sequenceNumber})
+postEvent: static void (String, Map<dynamic, dynamic>, {String stream = 'Extension'})
+reachabilityBarrier: static get int
+registerExtension: static void (String, Future<ServiceExtensionResponse> Function(String, Map<String, String>))
