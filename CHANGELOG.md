@@ -34,6 +34,8 @@
 - A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
 - A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
 - A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
+- Whether an object is a usual list, which each for-in loop over a `List` and many methods ask, takes one comparison, where it took up to five. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.
+- The class of a value that can be an `int`, a `bool` or an object takes one instruction less to find, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes.
 - The table that tells the collector where the references of each frame are takes less room, as what most frames share comes first in it. Programs take up to 0.2% fewer bytes.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
@@ -51,6 +53,7 @@
 - On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
 - What a throw looks up to leave a function takes a byte less for each run of functions that it leaves in the same way. dart_style takes 3 KB less.
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
 
 ### 🌍 Platforms
 
