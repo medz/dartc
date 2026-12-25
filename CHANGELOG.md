@@ -59,6 +59,20 @@
 - **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
 - **`RawDatagramSocket.bind` takes an IPv6 address on Windows**, where it failed for each of them with error 10022.
 - **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
+- **Pipes and large files no longer stop a program** that uses the methods of `File` and `RandomAccessFile` that return a future. One that wrote a pipe with a name and then read it waited for ever, and to read 200 MB held up timers and connections for 80 ms, now 2 ms at a time. `flush` still waits for the device. ([#617](https://github.com/medz/dartc/issues/617), [#648](https://github.com/medz/dartc/issues/648))
+- **On macOS, what a program reads from a pipe with a name ends** when the last writer leaves, the standard input too. A program started with `< pipe` never saw the end of it.
+- **`File.writeAsString`, `writeAsBytes` and `openWrite` open the file for writing alone.** A pipe without a reader took what they wrote and lost it.
+- **HTTP bodies of the wrong length fail once**, where the program hears of it. A second error reached nobody and could end a server. The other side sees that a short body was cut off. ([#613](https://github.com/medz/dartc/issues/613), [#614](https://github.com/medz/dartc/issues/614))
+- **`HttpResponse.done` and `close` complete when the client goes away.** They never did. ([#615](https://github.com/medz/dartc/issues/615))
+- **`request.pipe(response)` sends the whole body back.** It sent none.
+- **The head of an HTTP message goes out at the first write**, within a millisecond, as the documentation says. It waited for 8 KB, a `flush` or the end.
+- **An error that `badCertificateCallback` throws is that of the connection.** It was uncaught, and the connection never completed. ([#620](https://github.com/medz/dartc/issues/620))
+- **A `Socket` given to `SecureSocket.secure` or `secureServer` takes no more data.** What went to it could go around the encryption. ([#621](https://github.com/medz/dartc/issues/621))
+- **A secure socket closed just after the other side did ends without an error** if it sent and has everything. ([#622](https://github.com/medz/dartc/issues/622))
+- **Futures that a `whenComplete` action returns keep their error in an error zone**, as `runZonedGuarded` makes one, and so do those of another kind that `then` gets. The future that waited for them never completed.
+- **`Timer.periodic` with a period of zero lets other timers go off.** They waited for ever.
+- **`Process` finds a program in the `PATH` of its `environment` argument** on Linux. It looked at that of the calling program. ([#661](https://github.com/medz/dartc/issues/661))
+- **`Socket.remoteAddress` throws once the socket is closed**, `InterfaceAddress.broadcast` is null for IPv6 alone, a class that extends `FileSystemEntity` inherits `delete`, and `HttpClient` throws an `HttpException` for a proxy configuration that names nothing. ([#627](https://github.com/medz/dartc/issues/627), [#628](https://github.com/medz/dartc/issues/628), [#626](https://github.com/medz/dartc/issues/626), [#616](https://github.com/medz/dartc/issues/616))
 
 ### 🚧 Known issues
 

@@ -109,9 +109,9 @@ FileSystemException _failure(int code, String message, String path) {
       : FileSystemException(message, path, error);
 }
 
-/// Runs [operation] in an event of its own, since the system calls for files do
-/// not wait for others.
-Future<T> _later<T>(T Function() operation) => Future(operation);
+/// Runs [operation] in an event of its own, since the system calls for files of a
+/// file system do not wait for others.
+Future<T> _later<T>(FutureOr<T> Function() operation) => Future(operation);
 
 /// The low eight bits of each number from [start] to [end].
 Uint8List _bytesFrom(List<int> data, int start, int end) => data is Uint8List

@@ -1,0 +1,7 @@
+{
+  "why": "The methods of File and RandomAccessFile that return a future let the program go on: they wait for a pipe by looking again, and move large files in parts. Only programs with these methods grow. Most of the compiler's growth is the source of the library that it holds.",
+  "bytes": {
+    "dart_style": 3348,
+    "dartc": 3456
+  }
+}

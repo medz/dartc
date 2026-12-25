@@ -24,12 +24,11 @@ int sendSignal(int process, int signal) => isDarwin
     : systemCall(_Call.kill, process, signal);
 
 /// The program as the system finds it for [name]: a name without a slash is in
-/// one of the directories of `PATH`. Null if there is none. Windows looks for
-/// it when it starts.
-String? findProgram(String name) {
+/// one of the [directories], which are like a `PATH`. Null if there is none.
+/// Windows looks for it when it starts.
+String? findProgram(String name, String? directories) {
   if (isWindows || name.contains('/')) return name;
-  final directories = environment['PATH'] ?? '/usr/bin:/bin';
-  for (final directory in directories.split(':')) {
+  for (final directory in (directories ?? '/usr/bin:/bin').split(':')) {
     final path = directory.isEmpty ? name : '$directory/$name';
     const forAnyone = 0x49;
     final status = FileStatus.ofPath(toCString(path), followsLinks: true);
