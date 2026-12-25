@@ -8,8 +8,10 @@ Uint8List x25519PublicKey(Uint8List key) =>
     _multiple(key, Uint8List(32)..[0] = 9);
 
 /// The secret that the private [key] shares with the public key [peer], or null
-/// if [peer] is one of the few that share the same secret with everybody.
+/// if [peer] has no 32 bytes, or is one of the few that share the same secret
+/// with everybody.
 Uint8List? x25519Secret(Uint8List key, Uint8List peer) {
+  if (peer.length != 32) return null;
   final secret = _multiple(key, peer);
   var bits = 0;
   for (final byte in secret) {
@@ -31,7 +33,7 @@ _Number _number(int value) => Int64List(10)..[0] = value;
 /// The first coordinate of [key] times the point with the first coordinate
 /// [point].
 Uint8List _multiple(Uint8List key, Uint8List point) {
-  assert(key.length == 32 && point.length == 32);
+  if (key.length != 32) throw ArgumentError('A key has 32 bytes.');
   final scalar = Uint8List.fromList(key);
   scalar[0] &= 248;
   scalar[31] = scalar[31] & 127 | 64;
