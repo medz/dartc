@@ -358,6 +358,7 @@ extension on _Builder {
       'instanceText' => _instanceTextOf(args.single),
       'typeText' => _describedText(args.single),
       'hasGenericFunctions' => _hasGenericFunctions(),
+      'hasFutureOr' => _hasFutureOr(),
       'isNarrow' => _boolean(_isNarrow(args.single.word)),
       'textBytes' => _integer(_define(ReadField(args.single.word, 1))),
       'narrowUnitAt' => _integer(

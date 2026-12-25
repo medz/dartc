@@ -476,7 +476,9 @@ reads its own elements without asking which list it is. Where reachable code ask
 [objects](pub/dartc_frontend/lib/src/reified.dart) hold it and calls pass it as
 a word more. A program that never asks has none of these words. The word is the
 address of a type, and equal types have the same address where the compiler
-knows them. A test compares the addresses before it calls the
+knows them. Types that a program makes mostly have too: each isolate finds the
+last ones by their hash codes before it makes another, so the many objects of
+one type share it. A test compares the addresses before it calls the
 [subtype relation](pub/dartc_libraries/lib/core/type.dart), and tests only what
 the static type leaves open. A
 [constructor](pub/dartc_frontend/lib/src/constructors.dart) evaluates every

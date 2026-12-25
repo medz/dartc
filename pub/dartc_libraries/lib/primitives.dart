@@ -325,6 +325,9 @@ external String typeText(Object type);
 /// Whether the program names the type of a generic function.
 external bool hasGenericFunctions();
 
+/// Whether the program names a type with FutureOr.
+external bool hasFutureOr();
+
 /// A reference that does not keep [target] alive. The collector clears it.
 final class WeakSlot<T extends Object> {
   external factory(T target);
