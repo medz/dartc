@@ -102,6 +102,9 @@ DR_EXPORT void dr_client_main(client_id_t id, int argc, const char *argv[]) {
 
 /// A ready DynamoRIO and its client.
 final class Counter._(final String _run, final String _library) {
+  static final _processors = _permitted();
+  static var _counts = 0;
+
   /// Uses the DynamoRIO of `DYNAMORIO_HOME`, or fetches it into [cache], and
   /// builds the client there with gcc.
   static Future<Counter> prepare(Directory cache) async {
@@ -137,7 +140,7 @@ final class Counter._(final String _run, final String _library) {
     return Counter._('$home/bin64/drrun', library);
   }
 
-  /// The instructions that [command] executes, in an environment of only
+  /// The instructions that [command] executes on one processor, in an environment of only
   /// [environment], by the offset in the program of each block. The counts go
   /// through the file [output].
   Future<List<(int, int)>> count(
@@ -147,7 +150,11 @@ final class Counter._(final String _run, final String _library) {
   }) async {
     final report = File(output);
     if (report.existsSync()) report.deleteSync();
-    await _do(_run, [
+    await _do('taskset', [
+      // Threads would wait for each other, for longer the busier the host is.
+      '-c',
+      '${_processors[_counts++ % _processors.length]}',
+      _run,
       // Blocks as they are in the program: traces only slow a short run, and
       // a jump that is followed would not be counted.
       '-disable_traces',
@@ -167,6 +174,20 @@ final class Counter._(final String _run, final String _library) {
           (int.parse(offset), int.parse(count)),
     ];
   }
+}
+
+/// The processors that this process may use.
+List<int> _permitted() {
+  final list = File('/proc/self/status')
+      .readAsLinesSync()
+      .firstWhere((line) => line.startsWith('Cpus_allowed_list:'))
+      .split(':')
+      .last;
+  return [
+    for (final range in list.trim().split(','))
+      if (range.split('-').map(int.parse).toList() case final ends)
+        for (var i = ends.first; i <= ends.last; i++) i,
+  ];
 }
 
 Future<void> _fetch(String home) async {

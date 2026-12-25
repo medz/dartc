@@ -116,6 +116,8 @@ ValueId _endingAt(WordBlock b, ValueId marks, ValueId at) => b.add(
 /// second word of them on, which leaves the header its own. No other granule
 /// gets a mark: that would shorten a wide span, which has been handed out by
 /// its bounds, to a narrow one, which the search by marks takes for unused.
+/// And threads that trace together take the first mark of an object for a sign
+/// that another of them has it.
 LirFunction _releaseArray(_Features features) {
   final f = WordBuilder(releaseStorage);
   final entry = f.block(1), done = f.block();
