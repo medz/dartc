@@ -4,6 +4,7 @@
 - X25519.
 - AES-128-GCM and AES-256-GCM.
 - P-256 for keys and signatures, and P-384 for signatures.
+- RSA signatures of PKCS #1 v1.5 and PSS.
 
 ## 0.0.0-dev.1
 
