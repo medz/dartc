@@ -339,6 +339,7 @@ typedef _Pool = ({
   required _Split? split,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
+  MarkingThreads? tracers,
 }) {
   final (:fragments, :imports) = code;
   final first = fragments.first;
@@ -380,6 +381,7 @@ typedef _Pool = ({
     isolated: isolated,
     privateFunctions: private..remove(start),
     split: split,
+    tracers: tracers,
   );
   final object = _linkable(
     target,

@@ -56,7 +56,7 @@ sealed class RecordOp() extends MirOp {
 
   @override
   Object get form => switch (this) {
-    ConstructRecord() => ConstructRecord,
+    ConstructRecord(:final fields) => (ConstructRecord, fields.length),
     ProjectRecord(:final index) => (ProjectRecord, index),
   };
 
