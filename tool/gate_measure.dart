@@ -149,7 +149,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     File(_script).writeAsStringSync(_allocations);
     // Counts do not move with what else runs, so all of them run side by side.
     await _sideBySide([
-      _buildLarge,
+      _buildLargeTwice,
       for (final program in _programs()) () => _measureProgram(program),
       for (final name in _built) () => _measureBuild(name, heap),
     ]);
@@ -254,6 +254,18 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       _formatter,
     ]);
     fileBytes['dart_style'] = File(_formatter).lengthSync();
+  }
+
+  /// Fails unless one processor gives the large program byte for byte as all
+  /// of them do, which share its code among isolates.
+  Future<void> _buildLargeTwice() async {
+    await _buildLarge();
+    const alone = '$_formatter-alone';
+    await output([
+      ...['taskset', '--cpu-list', '0'],
+      ...[File(_dartc).absolute.path, _source, '-o', alone],
+    ]);
+    await output(['cmp', _formatter, alone]);
   }
 
   /// Runs [command], keeps how long it takes and the peak of its memory, and
