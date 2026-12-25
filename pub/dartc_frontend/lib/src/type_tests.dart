@@ -124,8 +124,15 @@ extension on _Builder {
         _Value.boolean,
         (f, words) {
           final [value, wanted] = words;
-          if (value.kind == _Value.managed) f._exitForRecord(value, wanted);
-          return f._hasOwnType(value, wanted);
+          if (value.kind != _Value.managed) return f._hasOwnType(value, wanted);
+          return f._choose(
+            f._isNull(value)!,
+            () => f._boolean(f._typeCall('_acceptsNull', [wanted])),
+            () {
+              f._exitForRecord(value, wanted);
+              return f._hasOwnType(value, wanted);
+            },
+          );
         },
       );
     });

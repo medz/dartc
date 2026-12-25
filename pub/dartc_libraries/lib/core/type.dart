@@ -73,17 +73,10 @@ final class _RuntimeType implements Type {
 
   /// The first tag, and how many there are from it on, whose values the
   /// compiler knows to have the type. Others can have it as well.
-  final int _first;
-  final int _classes;
+  int _first = 0;
+  int _classes = 0;
 
-  const _RuntimeType(
-    this._form,
-    this._arguments,
-    this._isNullable,
-    this.hashCode, [
-    this._first = 0,
-    this._classes = 0,
-  ]);
+  _RuntimeType(this._form, this._arguments, this._isNullable, this.hashCode);
 
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -134,11 +127,15 @@ _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
   return _RuntimeType(form, arguments, isNullable, hash);
 }
 
+/// [type] or null. Values that are known to have [type] have this too. The type
+/// from [_madeType] is a new one, because [type] is in its normal form.
 _RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)
     ? type
     : type._form._sort == .bottom
     ? type._form._supertypes[0]
-    : _madeType(type._form, type._arguments, true);
+    : (_madeType(type._form, type._arguments, true)
+        .._first = type._first
+        .._classes = type._classes);
 
 /// [type] with [arguments] for the type parameters that it names.
 _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
