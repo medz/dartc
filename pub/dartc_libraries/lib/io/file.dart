@@ -337,9 +337,16 @@ final class _File(super.path, super._name) extends _Entity implements File {
       throw ArgumentError.value(mode, 'mode', 'Does not write');
     }
     return IOSink(
-      _Output(_Opening(this, mode._withoutReading, (file) => file).start, path),
+      _Output(_Opening(this, mode._withoutReading, _writable).start, path),
       encoding: encoding,
     );
+  }
+
+  /// [file] once its reader can leave without the end of the program. On Linux
+  /// that holds for each program that waits for files.
+  static int _writable(int file) {
+    if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
+    return file;
   }
 
   @override

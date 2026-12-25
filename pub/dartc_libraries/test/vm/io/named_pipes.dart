@@ -18,6 +18,7 @@ Future<void> main() async {
     await copies(home, pipe, other);
     await openFiles(pipe);
     await full(pipe);
+    await gone(pipe);
   } finally {
     home.deleteSync(recursive: true);
   }
@@ -86,6 +87,7 @@ Future<void> openFiles(File pipe) async {
     length += (await reader.read(1 << 20)).length;
   }
   await many;
+  assert(reader.readSync(0).isEmpty);
   await writer.close();
   assert((await reader.read(9)).isEmpty);
   assert(await reader.readByte() == -1);
@@ -110,4 +112,27 @@ Future<void> full(File pipe) async {
   await closed;
   await written;
   await reader.close();
+}
+
+/// A reader that leaves is an error of the writer.
+Future<void> gone(File pipe) async {
+  Future<bool> fails(Future<void> Function() write) async {
+    final reader = pipe.open();
+    final written = write().then(
+      (_) => false,
+      onError: (Object error) => error is FileSystemException,
+    );
+    await (await reader).read(1);
+    await (await reader).close();
+    return written;
+  }
+
+  assert(await fails(() => pipe.writeAsString(long)));
+  assert(
+    await fails(() async {
+      final sink = pipe.openWrite()..write(long);
+      sink.done.ignore();
+      await sink.close();
+    }),
+  );
 }

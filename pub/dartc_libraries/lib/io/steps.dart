@@ -14,6 +14,9 @@ bool _canWaitFor(int file) =>
 abstract base class _Steps<T>() extends Alarm {
   final _done = Completer<T>();
 
+  /// Where an [Encoding] of the program runs and errors are told.
+  final _zone = Zone.current;
+
   /// Nanoseconds until the next step.
   var _wait = 0;
 
@@ -29,7 +32,9 @@ abstract base class _Steps<T>() extends Alarm {
   void end();
 
   @override
-  void ring() {
+  void ring() => _zone.run(_advance);
+
+  void _advance() {
     try {
       if (step() case final result?) {
         end();

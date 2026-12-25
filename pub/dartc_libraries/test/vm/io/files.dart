@@ -13,6 +13,7 @@ Future<void> main() async {
     renaming(home);
     copies(home);
     await pieces(home);
+    await zones(home);
     await failures(home);
     await overrides(home);
     await pipes();
@@ -256,6 +257,41 @@ Future<void> pieces(Directory home) async {
   }
   file.deleteSync();
   copy.deleteSync();
+}
+
+/// The encoding and the errors belong to the zone of the caller.
+Future<void> zones(Directory home) async {
+  final file = File('${home.path}/zone')..writeAsStringSync('text');
+  await runZoned(
+    () async {
+      assert(await file.readAsString(encoding: const _Zoned()) == 'zone');
+      try {
+        await File('${file.path}/none').readAsString();
+        assert(false);
+      } on FormatException {
+        // As the zone wants it.
+      }
+    },
+    zoneValues: {#text: 'zone'},
+    zoneSpecification: ZoneSpecification(
+      errorCallback: (_, _, _, error, trace) =>
+          AsyncError(const FormatException(), trace),
+    ),
+  );
+}
+
+final class const _Zoned() extends Encoding {
+  @override
+  String get name => 'zoned';
+  @override
+  Converter<String, List<int>> get encoder => utf8.encoder;
+  @override
+  Converter<List<int>, String> get decoder => const _ZoneText();
+}
+
+final class const _ZoneText() extends Converter<List<int>, String> {
+  @override
+  String convert(List<int> input) => Zone.current[#text] as String;
 }
 
 Future<void> pipes() async {

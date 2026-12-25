@@ -152,7 +152,7 @@ base class _OpenFile(@override final String path, final int _file)
   /// Reads as much of [count] as one call gives.
   Uint8List _read(int count) {
     final file = _free, bytes = Bytes.unset(count);
-    _awaitBytes();
+    if (count > 0) _awaitBytes();
     final length = _checked(
       readFile(file, bytes, 0, count),
       'Cannot read file',
