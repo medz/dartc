@@ -164,8 +164,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
 
   Iterator<E> get iterator => _ListIterator<E>(this);
 
-  /// Elements that are in a [_List] move as a block. The ranges can only
-  /// overlap in one.
+  /// Elements that are in a [_List] move as a block.
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
     RangeError.checkValidRange(start, end, _length);
     RangeError.checkNotNegative(skipCount, 'skipCount');
@@ -180,7 +179,10 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
     if (iterable is _List<E>) {
       return _slots.copy(start, iterable._slots, skipCount, count);
     }
-    for (var i = 0; i < count; i++) {
+    // A view of this list can overlap with the range too.
+    final step = skipCount < start ? -1 : 1;
+    var i = step < 0 ? count - 1 : 0;
+    for (var left = count; left > 0; left--, i += step) {
       this[start + i] = iterable[skipCount + i];
     }
   }
