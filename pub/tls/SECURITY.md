@@ -1,0 +1,35 @@
+# What this package promises about secrets
+
+Nobody outside the project has audited this code. Report a vulnerability as the
+[security policy](../../SECURITY.md) of the repository says.
+
+## Time
+
+How long the code runs, and which memory it uses, must not tell what a key or
+another secret is. The code is written for that:
+
+- A secret is added, subtracted, multiplied, shifted by a known distance and
+  combined bit by bit. It is never compared, never an index, never divided and
+  never the distance of a shift.
+- Secrets are in lists of a fixed type and size, such as `Uint32List`.
+- A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
+  holds without an object of its own. SHA-384 and SHA-512 are the exception.
+  Their words have 64 bits.
+
+What that is worth depends on the compiler:
+
+- **dartc**: checked for each change, on Linux x64 and ARM64. A program computes
+  with each of several secrets, and every instruction it executes, and every
+  address it reads or writes, must be the same from its start to its end. No
+  division may take a secret. The check covers those secrets and that program,
+  so it is evidence, not a proof.
+- **The Dart SDK**: not checked. The Dart VM compiles a function again while it
+  runs, may turn a mask into a branch, and may allocate an object for a number
+  beyond 2^62. Where it compresses pointers, that limit is 2^30.
+- Processors with 32 bits are out of scope.
+
+## Memory
+
+Keys are overwritten after use. In a program that dartc compiles, that removes
+them. The Dart VM moves objects, and may leave a copy behind. Neither promises
+anything about registers, the stack or what the system writes to disk.
