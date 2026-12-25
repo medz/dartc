@@ -215,7 +215,7 @@ String? _outOfScope(String source) {
     r'^// SharedOptions=.*--enable-experiment',
     multiLine: true,
   ).hasMatch(source)) {
-    return 'needs an experiment that Dart 3.14 does not have';
+    return 'needs an experiment, which is no part of the language';
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
