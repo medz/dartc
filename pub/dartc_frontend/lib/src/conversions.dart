@@ -313,7 +313,14 @@ extension on _Builder {
   }
 
   /// A source promotion can narrow dispatch, never change a word.
-  _Instances _promoted(_Instances original, DartType type) {
+  _Instances _promoted(_Instances original, DartType type) =>
+      original.promoted[_Types.of(library.typeSystem)
+          .at(type)] ??= _madePromoted(
+        original,
+        type,
+      );
+
+  _Instances _madePromoted(_Instances original, DartType type) {
     final system = library.typeSystem;
     final nullable = original.nullable && !system.isNonNullable(type);
     while (type is TypeParameterType) {
@@ -348,8 +355,7 @@ extension on _Builder {
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
     type = scope.resolve(type);
     final kind = value.kind, own = value.type ?? source;
-    if (own != null &&
-            library.typeSystem.isSubtypeOf(scope.resolve(own), type) ||
+    if (own != null && library.typeSystem.isBelow(scope.resolve(own), type) ||
         _proves(value, type)) {
       return value;
     }
@@ -416,10 +422,7 @@ extension on _Builder {
     final own = value.type, system = library.typeSystem;
     if (own == null) return false;
     final canBeNull = value.kind == _Value.nullValue || _admitsNull(value.kind);
-    return system.isSubtypeOf(
-      canBeNull ? own : system.promoteToNonNull(own),
-      type,
-    );
+    return system.isBelow(canBeNull ? own : system.promoteToNonNull(own), type);
   }
 
   bool _admitsNull(_Kind kind) => switch (kind) {
@@ -436,7 +439,7 @@ extension on _Builder {
   bool _assignable(DartType type, _Kind actual) {
     type = scope.resolve(type);
     final system = library.typeSystem;
-    bool fits(DartType own) => system.isSubtypeOf(own, type);
+    bool fits(DartType own) => system.isBelow(own, type);
     final nullable = fits(library.typeProvider.nullType);
     return switch (actual) {
       _Memory(type: final own, nullable: final none) =>
@@ -481,7 +484,7 @@ extension on _Builder {
       return _canHave(kind, held);
     }
     final provider = library.typeProvider;
-    bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
+    bool fits(DartType own) => library.typeSystem.isBelow(own, type);
     return switch (kind) {
       _Record() => type is RecordType || fits(provider.recordType),
       _Numbers(:final integer, :final floating) =>

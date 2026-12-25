@@ -324,13 +324,13 @@ extension on _Builder {
     final type = clause.exceptionType?.type;
     final every =
         type == null ||
-        library.typeSystem.isSubtypeOf(library.typeProvider.objectType, type);
+        library.typeSystem.isBelow(library.typeProvider.objectType, type);
     final _Paths accepted = [], unknown = [];
     final others = <_Thrown>[];
     for (final (block, values, failure) in thrown) {
       if (every ||
           failure != null &&
-              library.typeSystem.isSubtypeOf(
+              library.typeSystem.isBelow(
                 sources._failures.of(failure, library).type,
                 type,
               )) {
