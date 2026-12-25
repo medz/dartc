@@ -75,6 +75,7 @@ part 'socket_events.dart';
 part 'socket_messages.dart';
 part 'sockets.dart';
 part 'stdio.dart';
+part 'steps.dart';
 part 'synchronous_socket.dart';
 part 'system_encoding.dart';
 part 'web_socket.dart';

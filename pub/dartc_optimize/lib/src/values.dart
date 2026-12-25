@@ -30,6 +30,11 @@ final class _WithNumber(
 
 final class _Other(final MirOp op) extends _Simpler;
 
+/// Where a value is computed, and the next place that computes the same.
+final class _Made(final BlockId block, final ValueId value) {
+  _Made? next;
+}
+
 final class _Numbers(final MirFunction _body) {
   late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
@@ -38,7 +43,7 @@ final class _Numbers(final MirFunction _body) {
 
   /// The parameters that are literals.
   final _literals = <ValueId, MirOp>{};
-  final _first = <_Expression, List<(BlockId, ValueId)>>{};
+  final _first = <_Expression, _Made>{};
 
   /// A comparison that an earlier block has made. It is made again, since a
   /// branch keeps the flags and not the result.
@@ -49,8 +54,10 @@ final class _Numbers(final MirFunction _body) {
 
   /// Whether a value is other than zero in the blocks that each block dominates.
   final _truth = <ValueId, List<(BlockId, bool)>>{};
-  final _definitions = <BlockId, List<(ValueId, MirOp)>>{};
-  final _ends = <BlockId, Transfer>{};
+  late final _definitions = BlockTable<List<(ValueId, MirOp)>>(
+    _body.blockLimit,
+  );
+  final _ends = BlockTable<Transfer>();
   late var _next = _body.valueLimit;
   late BlockId _block;
   var changed = false;
@@ -67,49 +74,83 @@ final class _Numbers(final MirFunction _body) {
   /// counter of a loop and the length of a list that it fills. All of them
   /// count as equal until an edge gives two of them values that are not.
   void _unite() {
-    final groups = {
+    final joins = [
       for (final b in _body.blocks.skip(1))
         if (b.parameters.length > 1)
-          for (final p in b.parameters)
-            if (_graph.arguments.containsKey(p)) p: b.id.index,
-    };
-    if (groups.isEmpty) return;
-    Object operand(ValueId v) =>
-        groups[v] ??
-        switch (_graph.ops[v]) {
-          IntLiteral(:final form) || NullLiteral(:final form) => form,
-          _ => (v,),
-        };
-    Object given(ValueId v) => switch (_graph.ops[v]) {
-      BinaryWord(:final form, :final left, :final right) => (
-        form,
-        operand(left),
-        operand(right),
-      ),
-      _ => operand(v),
-    };
-    for (var count = 0; ;) {
-      final next = <(int, Object?), int>{};
-      int numbered(int group, Object? value) =>
-          next.putIfAbsent((group, value), () => next.length);
-      final split = {
-        for (final MapEntry(key: p, value: group) in groups.entries)
-          p: _graph.arguments[p]!
-              .map(given)
-              .fold(numbered(group, null), numbered),
-      };
-      groups.addAll(split);
-      final now = split.values.toSet().length;
-      if (now == count) break;
-      count = now;
+          b.parameters.where(_graph.arguments.containsKey).toList(),
+    ];
+    if (joins.isEmpty) return;
+    // Each parameter leads to the first one that counts as equal.
+    final first = ValueTable<ValueId>(_body.valueLimit);
+    for (final join in joins) {
+      for (final p in join) {
+        first[p] = join.first;
+      }
     }
-    final first = <int, ValueId>{};
-    groups.forEach((p, group) {
-      final same = first.putIfAbsent(group, () => p);
-      if (same == p) return;
-      _names[p] = same;
-      changed = true;
-    });
+    for (var splits = true; splits;) {
+      splits = false;
+      final next = [for (final join in joins) _split(join, first)];
+      for (final (i, join) in joins.indexed) {
+        for (final (j, p) in join.indexed) {
+          if (first[p] == next[i][j]) continue;
+          first[p] = next[i][j];
+          splits = true;
+        }
+      }
+    }
+    for (final join in joins) {
+      for (final p in join) {
+        if (first[p] == p) continue;
+        _names[p] = first[p]!;
+        changed = true;
+      }
+    }
+  }
+
+  /// The first of the parameters in [join] that is still equal to each, as far
+  /// as [first] tells of what the edges give them.
+  List<ValueId> _split(List<ValueId> join, ValueTable<ValueId> first) {
+    final next = <ValueId>[];
+    for (final p in join) {
+      var same = p;
+      for (var i = 0; i < next.length; i++) {
+        final q = join[i];
+        if (next[i] == q && first[p] == first[q] && _getEqual(p, q, first)) {
+          same = q;
+          break;
+        }
+      }
+      next.add(same);
+    }
+    return next;
+  }
+
+  bool _getEqual(ValueId p, ValueId q, ValueTable<ValueId> first) {
+    final a = _graph.arguments[p]!, b = _graph.arguments[q]!;
+    for (var i = 0; i < a.length; i++) {
+      final v = a[i], w = b[i];
+      if (_isEqual(v, w, first)) continue;
+      switch ((_graph.ops[v], _graph.ops[w])) {
+        case (final BinaryWord x, final BinaryWord y)
+            when x.form == y.form &&
+                _isEqual(x.left, y.left, first) &&
+                _isEqual(x.right, y.right, first):
+          continue;
+        default:
+          return false;
+      }
+    }
+    return true;
+  }
+
+  bool _isEqual(ValueId v, ValueId w, ValueTable<ValueId> first) {
+    if (v == w) return true;
+    if (first[v] case final a?) return a == first[w];
+    return switch ((_graph.ops[v], _graph.ops[w])) {
+      (IntLiteral(value: final a), IntLiteral(value: final b)) => a == b,
+      (NullLiteral(), NullLiteral()) => true,
+      _ => false,
+    };
   }
 
   /// A parameter that every edge gives the same value is that value. If each
@@ -120,12 +161,10 @@ final class _Numbers(final MirFunction _body) {
       for (final b in _body.blocks.skip(1)) {
         for (final p in b.parameters) {
           if (_names.containsKey(p) || _literals.containsKey(p)) continue;
-          final sources = {
-            for (final v in _graph.arguments[p] ?? const <ValueId>[]) _use(v),
-          }..remove(p);
-          if (sources.length == 1) {
-            _names[p] = sources.single;
-          } else if (_sameLiteral(sources) case final literal?) {
+          final passed = _graph.arguments[p] ?? const [];
+          if (_onlySource(p, passed) case final source?) {
+            _names[p] = source;
+          } else if (_sameLiteral(p, passed) case final literal?) {
             _literals[p] = literal;
           } else {
             continue;
@@ -136,13 +175,33 @@ final class _Numbers(final MirFunction _body) {
     }
   }
 
-  MirOp? _sameLiteral(Set<ValueId> values) {
-    final ops = [for (final v in values) _literals[v] ?? _graph.ops[v]];
-    final first = ops.firstOrNull;
-    return (first is IntLiteral || first is NullLiteral) &&
-            ops.every((op) => op?.form == first!.form)
-        ? first
-        : null;
+  /// The value that all of [passed] are, but for [p] itself.
+  ValueId? _onlySource(ValueId p, List<ValueId> passed) {
+    ValueId? only;
+    for (var i = 0; i < passed.length; i++) {
+      final v = _use(passed[i]);
+      if (v == p || v == only) continue;
+      if (only != null) return null;
+      only = v;
+    }
+    return only;
+  }
+
+  /// The literal that all of [passed] are, but for [p] itself.
+  MirOp? _sameLiteral(ValueId p, List<ValueId> passed) {
+    MirOp? first;
+    for (var i = 0; i < passed.length; i++) {
+      final v = _use(passed[i]);
+      if (v == p) continue;
+      final op = _literals[v] ?? _graph.ops[v];
+      if (op is! IntLiteral && op is! NullLiteral) return null;
+      if (first == null) {
+        first = op;
+      } else if (first.form != op!.form) {
+        return null;
+      }
+    }
+    return first;
   }
 
   ValueId _use(ValueId v) {
@@ -272,19 +331,25 @@ final class _Numbers(final MirFunction _body) {
         break;
     }
     if (_expression(op) case final expression?) {
-      final equal = _first[expression] ??= [];
-      for (final (above, value) in equal) {
-        if (!_dominators.dominates(above, _block)) continue;
-        if (above != _block && _isBit(op)) {
-          _tests[v] = value;
-          break;
-        } else {
-          _names[v] = value;
-          changed = true;
-          return;
+      final made = _Made(_block, v);
+      var last = _first.putIfAbsent(expression, () => made);
+      for (_Made? equal = last; equal != null && equal != made;) {
+        if (_dominators.dominates(equal.block, _block)) {
+          if (equal.block != _block && _isBit(op)) {
+            _tests[v] = equal.value;
+            break;
+          } else {
+            _names[v] = equal.value;
+            changed = true;
+            return;
+          }
         }
+        equal = (last = equal).next;
       }
-      equal.add((_block, v));
+      for (var next = last.next; next != null; next = next.next) {
+        last = next;
+      }
+      if (last != made) last.next = made;
     }
     _ops[v] = op;
     definitions.add((v, op));
@@ -476,23 +541,37 @@ final class _Numbers(final MirFunction _body) {
       !_names.containsKey(parameter) && !_literals.containsKey(parameter);
 
   MirFunction result() {
-    final kept = {
-      for (final b in _body.blocks)
-        b.id: [for (final p in b.parameters) _isKept(p)],
-    };
-    Transfer renamed(Transfer end) => mapTransfer(end, _use).mapEdges(
-      (e) => Edge(e.block, [
-        for (final (i, v) in e.arguments.indexed)
-          if (kept[e.block]![i]) v,
-      ]),
-    );
+    final kept = BlockTable<List<bool>>();
+    for (final b in _body.blocks) {
+      if (!b.parameters.every(_isKept)) {
+        kept[b.id] = [for (final p in b.parameters) _isKept(p)];
+      }
+    }
+    Transfer renamed(Transfer end) {
+      final next = mapTransfer(end, _use);
+      if (!next.edges.any((e) => kept[e.block] != null)) return next;
+      return next.mapEdges(
+        (e) => switch (kept[e.block]) {
+          final kept? => Edge(e.block, [
+            for (final (i, v) in e.arguments.indexed)
+              if (kept[i]) v,
+          ]),
+          null => e,
+        },
+      );
+    }
+
     final blocks = _reachable([
       for (final b in _body.blocks)
         if (_definitions[b.id] case final definitions?)
           b.changed(
             parameters: b.parameters.where(_isKept),
             definitions: [
-              for (final (v, op) in definitions) (v, op.withInputs(_use)),
+              for (final d in definitions)
+                switch (d.$2.withInputs(_use)) {
+                  final op when identical(op, d.$2) => d,
+                  final op => (d.$1, op),
+                },
             ],
             end: renamed(_ends[b.id] ?? b.end),
           ),
