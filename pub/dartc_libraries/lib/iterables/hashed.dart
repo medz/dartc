@@ -38,17 +38,17 @@ base class HashedMap<K, V>(super.keying)
   @override
   bool get isEmpty => count == 0;
   @override
-  bool containsKey(Object? key) => indexOfAny(key) >= 0;
+  bool containsKey(Object? key) => _find(key).index >= 0;
 
   @override
   V? operator [](Object? key) {
-    final index = indexOfAny(key);
+    final index = _find(key).index;
     return index < 0 ? null : _values[index];
   }
 
   @override
   void operator []=(K key, V value) {
-    final place = _find(key);
+    final place = _find(key, adds: true);
     // Adding a key may replace the storage of the values.
     final at = place.index < 0 ? _addNew(key, place) : place.index;
     _values[at] = value;
@@ -56,7 +56,7 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   V putIfAbsent(K key, V Function() ifAbsent) {
-    final place = _find(key), changes = this.changes;
+    final place = _find(key, adds: true), changes = this.changes;
     if (place.index >= 0) return _values[place.index];
     final value = ifAbsent();
     if (changes != this.changes) return this[key] = value;
@@ -66,7 +66,7 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
-    final index = _find(key).index;
+    final index = _find(key, adds: true).index;
     if (index < 0) {
       if (ifAbsent == null) throw absentKey(key);
       return this[key] = ifAbsent();
@@ -152,7 +152,7 @@ final class _HashKeys<K>(final HashTable<K> _table)
   @override
   bool get isEmpty => length == 0;
   @override
-  bool contains(Object? element) => _table.indexOfAny(element) >= 0;
+  bool contains(Object? element) => _table._find(element).index >= 0;
 }
 
 final class _HashValues<V>(final HashedMap<Object?, V> _map)
@@ -211,17 +211,17 @@ base class HashedSet<E>(super.keying)
   Iterator<E> get iterator => HashIterator<E>(this, keySlots);
 
   @override
-  bool contains(Object? element) => indexOfAny(element) >= 0;
+  bool contains(Object? element) => _find(element).index >= 0;
 
   @override
   E? lookup(Object? element) {
-    final index = indexOfAny(element);
+    final index = _find(element).index;
     return index < 0 ? null : keySlots[index];
   }
 
   @override
   bool add(E value) {
-    final place = _find(value);
+    final place = _find(value, adds: true);
     if (place.index >= 0) return false;
     _addNew(value, place);
     return true;
