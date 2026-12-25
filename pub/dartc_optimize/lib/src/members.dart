@@ -2,7 +2,7 @@ part of '../dartc_optimize.dart';
 
 extension MemberCalls on LeafInliner {
   /// Expose field and binding accesses before placement. A single caller
-  /// can retain an argument returned to it, or carry state around a loop.
+  /// can retain an argument returned to it.
   /// No call into unanalyzed code or lazy initializer is eligible.
   Map<Declaration, MirFunction> inlineMembers({
     required int maxValues,
@@ -66,7 +66,7 @@ extension MemberCalls on LeafInliner {
       final shared = expanded.callees.any(reads.contains)
           ? _reuseReads(expanded, reads)
           : expanded;
-      result[id] = accesses ? _carryBindings(shared, maxValues) : shared;
+      result[id] = shared;
       if (order.contains(id)) {
         ready[id] = _Leaf(shared);
         if (_projection(shared)) reads.add(id);
@@ -209,73 +209,6 @@ MirFunction _splice(MirFunction body, Map<ValueId, MirFunction> calls) {
     emit(mapTransfer(b.end, (v) => v, (target) => starts[target]!));
   }
   return body.withBlocks(blocks);
-}
-
-/// Carry the last store across a loop with no call or other observer.
-/// Move only the first raw load. The initial word is always readable, and
-/// stores still happen on exactly the original paths, even at zero trips.
-MirFunction _carryBindings(MirFunction body, int maxValues) {
-  if (body.bindingWords.isEmpty) return body;
-  final graph = _LoopGraph(body);
-  final changed = <BlockId, BasicBlock<MirOp>>{};
-  var next = body.valueLimit;
-  for (final step in body.blocks) {
-    if (step.end case Jump(edge: final back)
-        when back.block.index < step.id.index &&
-            graph.incoming[step.id]?.length == 1) {
-      final head = graph.blocks[back.block]!;
-      if (head.end is! Branch ||
-          graph.incoming[step.id]!.single != head ||
-          !head.definitions.every((d) => d.$2 is ScalarOp)) {
-        continue;
-      }
-      final entries = graph.incoming[head.id]!;
-      if (entries.length != 2) continue;
-      final before = entries.firstWhere((b) => b != step);
-      if (before.end is! Jump || before.id.index >= head.id.index) continue;
-      final entry = (before.end as Jump).edge;
-      final loads = <BindingWord, ValueId>{}, stores = <BindingWord, ValueId>{};
-      for (final (id, op) in step.definitions) {
-        if (op is WriteBinding) {
-          stores[op.word] = op.value;
-        } else if (op is ReadBinding) {
-          if (!stores.containsKey(op.word)) {
-            loads.putIfAbsent(op.word, () => id);
-          }
-        } else if (op is! ScalarOp) {
-          loads.clear();
-          break;
-        }
-      }
-      loads.removeWhere((word, _) => !stores.containsKey(word));
-      if (loads.isEmpty || next + loads.length > maxValues) continue;
-      final start = [
-        for (final word in loads.keys) (ValueId(next++), ReadBinding(word)),
-      ];
-      final moved = loads.values.toSet();
-      changed[before.id] = before.changed(
-        definitions: [...before.definitions, ...start],
-        end: Jump(
-          Edge(head.id, [...entry.arguments, for (final d in start) d.$1]),
-        ),
-      );
-      changed[head.id] = head.changed(
-        parameters: [...head.parameters, ...moved],
-      );
-      changed[step.id] = step.changed(
-        definitions: step.definitions.where((d) => !moved.contains(d.$1)),
-        end: Jump(
-          Edge(head.id, [
-            ...back.arguments,
-            for (final w in loads.keys) stores[w]!,
-          ]),
-        ),
-      );
-    }
-  }
-  return changed.isEmpty
-      ? body
-      : body.withBlocks([for (final b in body.blocks) changed[b.id] ?? b]);
 }
 
 /// Only a receiver's tag and scalar fields are stable across collection.

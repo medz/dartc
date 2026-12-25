@@ -20,12 +20,7 @@ SumRange? sumRange(
   return sum == null ? null : (body: sum.range(name), seed: sum.seed);
 }
 
-// Recognize the recurrence once. A use of the last term needs no range loop.
-typedef _Sum = ({
-  int? seed,
-  (int, int)? term,
-  MirFunction Function(Declaration) range,
-});
+typedef _Sum = ({int? seed, MirFunction Function(Declaration) range});
 
 _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
   if (body.signature.returnsDouble || body.signature.doubles.isNotEmpty) {
@@ -82,9 +77,7 @@ _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
     work,
   );
   if (term == null) return null;
-  final parameter = header.parameters.indexOf(term);
   return (
-    term: parameter < 0 ? null : (counter, parameter),
     seed: tail ? changed : null,
     range: (name) => _rangeLoop(
       name,
@@ -259,86 +252,4 @@ bool _returnsSum(BlockTable<BasicBlock<MirOp>> blocks, Edge edge) {
         return false;
     }
   }
-}
-
-// A difference of adjacent sums with equal seeds and invariant arguments
-// is its last term when the larger upper limit is positive.
-(int, _Leaf)? _difference(MirFunction f, Map<Declaration, MirFunction> bodies) {
-  final block = f.blocks.single;
-  final ds = block.definitions;
-  late final ops = f.operations;
-  for (final (id, op) in ds) {
-    if (op is! IntSubtract) continue;
-    final a = ops[op.left], b = ops[op.right];
-    if (a is! StaticCall || b is! StaticCall || a.target != b.target) continue;
-    final target = bodies[a.target];
-    if (target == null ||
-        target.signature.returnsLanes ||
-        target.signature.returnsReference ||
-        target.signature.references.isNotEmpty) {
-      continue;
-    }
-    final term = _sum(target, const {})?.term;
-    if (term == null) continue;
-    final (counter, addend) = term;
-    final hi = a.arguments[counter], lo = b.arguments[counter];
-    final input = f.parameters.indexOf(hi), before = ops[lo];
-    if (input < 0 ||
-        before is! IntSubtract ||
-        before.left != hi ||
-        !_literalIs(ops[before.right], 1)) {
-      continue;
-    }
-    bool agrees(int i) {
-      if (i == counter || a.arguments[i] == b.arguments[i]) return true;
-      final x = ops[a.arguments[i]];
-      return x is IntLiteral && _literalIs(ops[b.arguments[i]], x.value);
-    }
-
-    if (!a.arguments.asMap().keys.every(agrees)) continue;
-
-    ValueId use(ValueId v) => v == id ? a.arguments[addend] : v;
-    final value = use((block.end as Return).value);
-    final live = {value}, keep = <(ValueId, MirOp)>[];
-    for (final (v, inner) in ds.reversed) {
-      if ((op.left == v || op.right == v) && !live.contains(v)) continue;
-      if (inner is! ScalarOp) return null;
-      if (!live.contains(v)) continue;
-      final next = inner.withInputs(use);
-      live.addAll(next.inputs);
-      keep.add((v, next));
-    }
-    return (
-      input,
-      _Leaf(
-        f.withBlocks([
-          BasicBlock(block.id, block.parameters, keep.reversed, Return(value)),
-        ]),
-      ),
-    );
-  }
-  return null;
-}
-
-// Closed intervals in the nonnegative signed half of the word.
-Map<ValueId, (int, int)> _bounds(MirFunction f) {
-  final known = <ValueId, (int, int)>{};
-  for (final block in f.blocks) {
-    for (final (id, op) in block.definitions) {
-      switch (op) {
-        case IntLiteral(:final value) when value >= 0:
-          known[id] = (value, value);
-        case IntAnd(:final right):
-          if (known[right] case (_, final n)) known[id] = (0, n);
-        case IntAdd(:final left, :final right):
-          if ((known[left], known[right])
-              case ((final l, final h), (final a, final b)) when h + b >= 0) {
-            known[id] = (l + a, h + b);
-          }
-        default:
-          break;
-      }
-    }
-  }
-  return known;
 }

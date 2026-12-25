@@ -320,3 +320,56 @@ int? _commonShift(MirFunction body, BasicBlock<MirOp> step, ValueId n) {
   }
   return calls < 2 ? null : delta;
 }
+
+/// What a block writes into the instance [made] of a chain, where it has
+/// [index].
+final class _ChainNode(final ValueId made, final ValueId index) {
+  final constants = <ValueId, int>{};
+  int? _tag, _link;
+  late final List<int?> _words;
+
+  /// Whether the definition of [id] is a constant, makes the instance or
+  /// writes a field: once the [rest] of the chain, else its index or a constant.
+  bool takes(ValueId id, MirOp op, {required ValueId? rest}) {
+    switch (op) {
+      case IntLiteral(:final value):
+        constants[id] = value;
+      case NullLiteral():
+        constants[id] = 0;
+      case NewInstance(
+            :final classTag?,
+            :final fields,
+            storage: != InstanceStorage.frame,
+          )
+          when id == made:
+        _tag = classTag;
+        _words = List.filled(fields, 0);
+      case WriteField(
+            :final receiver,
+            :final field,
+            :final value,
+            :final reference,
+          )
+          when receiver == made && _tag != null && field != _link:
+        if (value == rest && reference && _link == null) {
+          _link = field;
+        } else if (value == index && !reference) {
+          _words[field] = null;
+        } else if (constants[value] case final word?
+            when !reference || word == 0) {
+          _words[field] = word;
+        } else {
+          return false;
+        }
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// The chain of [length] such instances, if they are linked.
+  NewChain? chain(ValueId length) => switch ((_tag, _link)) {
+    (final tag?, final link?) => NewChain(length, tag, link, _words),
+    _ => null,
+  };
+}
