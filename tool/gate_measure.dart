@@ -49,7 +49,9 @@ gdb.execute('set startup-with-shell off')
 gdb.execute('unset environment')
 gdb.execute('starti')
 with open('/proc/%d/maps' % gdb.selected_inferior().pid) as maps:
-    base = int(maps.readline().split('-')[0], 16)
+    # The kernel may map its own pages below those of a program.
+    base = next(int(l.split('-')[0], 16) for l in maps
+                if l.rstrip().endswith('/dartc'))
 total = 0
 
 def add():
