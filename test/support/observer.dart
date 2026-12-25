@@ -27,7 +27,7 @@ final class Observer._(
   }
 
   /// Expects that [program] prints [output] and shares its work with a helper,
-  /// unless it is [serial].
+  /// unless it is [serial]. It joins [joins] helpers in all, or [least] or more.
   Future<void> call(
     String program,
     String output, {
@@ -37,6 +37,7 @@ final class Observer._(
     int cpus = 2,
     String? online,
     int? joins,
+    int? least,
     int? failsAt,
     Object? load,
     bool lag = false,
@@ -68,7 +69,10 @@ final class Observer._(
       // Distinct OS threads each did work. Timing the overlap belongs in bench.
       final lines = LineSplitter.split(result.stderr).toList();
       if (failsAt != null) expect(lines.remove('create failed'), isTrue);
-      expect(lines, hasLength(joins ?? 1));
+      expect(
+        lines,
+        hasLength(least == null ? joins ?? 1 : greaterThanOrEqualTo(least)),
+      );
       expect(
         lines,
         everyElement(matches(r'^joined [1-9]\d* [1-9]\d* [1-9]\d*$')),

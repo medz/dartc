@@ -1,0 +1,6 @@
+{
+  "why": "A case after one for null may promote a variable from the type that the switch read it with, so package:sqlite3 builds. Only dartc grows, by the check.",
+  "bytes": {
+    "dartc": 320
+  }
+}

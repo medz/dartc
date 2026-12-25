@@ -1,4 +1,7 @@
-## Unreleased
+## 0.0.0-dev.2
+
+All algorithms of the first version. There is still no public library and no
+handshake, and nobody outside the project has audited it.
 
 - ChaCha20-Poly1305.
 - X25519.
