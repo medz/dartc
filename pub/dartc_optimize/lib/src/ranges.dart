@@ -58,10 +58,10 @@ MirFunction _decideRanges(MirFunction body) {
   return body.withBlocks(pruneScalars(live));
 }
 
-/// Drop scalars that nothing uses. Returns, branches and arguments
-/// on every outgoing edge are uses, including those on back edges. A scalar
-/// never leads back to itself, so one that is unused starts with one that
-/// nothing reads.
+/// Drops scalars and reads of memory that nothing uses. Returns, branches and
+/// arguments on every outgoing edge are uses, including those on back edges.
+/// Neither a scalar nor a read leads back to itself, so one that is unused
+/// starts with one that nothing reads.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   var limit = 0;
   for (final b in blocks) {
@@ -82,7 +82,7 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   }
   bool unused((ValueId, MirOp) definition) =>
       reads[definition.$1.index] == 0 &&
-      (definition.$2 is ScalarOp || definition.$2 is RecordOp);
+      (definition.$2 is RecordOp || _onlyReads(definition.$2.effects));
   final pending = [
     for (final b in blocks)
       for (final d in b.definitions)
@@ -110,6 +110,14 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
           : b,
   ];
 }
+
+/// Whether an operation with [effects] does nothing but give a value.
+bool _onlyReads(Effects effects) =>
+    effects.result == .value &&
+    effects.writes.isEmpty &&
+    effects.allocates.isEmpty &&
+    !effects.calls &&
+    !effects.collects;
 
 const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
 
