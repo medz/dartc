@@ -87,15 +87,15 @@ final class _Known._(
   void pass(MirOp op, _Loops loops) {
     final Effects(:calls, :writes) = op.effects;
     if (_facts.isEmpty || !calls && writes.isEmpty) return;
-    final changes = _Changes(loops)..add(op);
-    if (changes._fields) {
+    if (calls && (op is! StaticCall || op.writes == null)) {
       _facts = {};
       _isShared = false;
       _owned.clear();
-    } else {
-      for (final kind in changes.kinds) {
-        _filter(kind, (place, _) => changes.keeps(place));
-      }
+      return;
+    }
+    final changes = _Changes(loops)..add(op);
+    for (final kind in changes.kinds) {
+      _filter(kind, (place, _) => changes.keeps(place));
     }
   }
 

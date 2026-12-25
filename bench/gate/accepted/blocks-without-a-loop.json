@@ -1,0 +1,6 @@
+{
+  "why": "dartc no longer makes a list for every block to find the loops of a function, and takes what the only block before knows as it is. It allocates 1.3% less to build medium and runs 0.3% to 0.7% fewer instructions, for some more code. No program changes.",
+  "bytes": {
+    "dartc": 300
+  }
+}
