@@ -154,7 +154,7 @@ Future<void> positions(Directory home) async {
 /// A long file reaches the device in parts, a short one at once.
 Future<void> flushes(Directory home) async {
   final path = '${home.path}/flushed';
-  for (final length in const [0, 1, 5000001]) {
+  for (final length in const [0, 1, 9000001]) {
     final bytes = Uint8List(length)..fillRange(0, length, 7);
     final file = await File(path).writeAsBytes(bytes, flush: true);
     assert(file.lengthSync() == length);

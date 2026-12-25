@@ -124,15 +124,16 @@ int synchronizeFile(int file) => _retried(
       : systemCall(_Call.synchronize, file),
 );
 
-/// Waits until the device has [count] bytes of [file] from [at] on, while the
-/// same number after them starts its way there. Only [synchronizeFile] brings
-/// the size and place of them there too. An error is told once, so that the
-/// latter may not know of it. Only Linux has this.
+/// Waits until the device has [count] bytes of [file] from [at] on, while
+/// twice as many after them start their way there, so that it never runs out
+/// of work. Only [synchronizeFile] brings the size and place of them there too.
+/// An error is told once, so that the latter may not know of it. Only Linux has
+/// this.
 int synchronizePart(int file, int at, int count) {
   if (isDarwin || isWindows) return 0;
   const start = 2;
   const startAndWait = 7;
-  systemCall(_Call.synchronizePart, file, at + count, count, start);
+  systemCall(_Call.synchronizePart, file, at + count, 2 * count, start);
   return _retried(
     () => systemCall(_Call.synchronizePart, file, at, count, startAndWait),
   );

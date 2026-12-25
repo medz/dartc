@@ -196,7 +196,8 @@ abstract base class _Steps<T>() extends Alarm {
   /// there.
   bool _flush(int file, String path) {
     const message = 'Cannot flush file';
-    const piece = 2 * _pieceSize;
+    // Smaller ones take longer in all: 2 MB at a time a fifth more.
+    const piece = 8 * _pieceSize;
     const longest = 1000000;
     if (!system.isDarwin && !system.isWindows) {
       final (at, end) = _toFlush ?? (0, FileStatus.ofFile(file)!.size);
