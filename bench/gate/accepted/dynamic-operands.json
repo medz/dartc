@@ -1,0 +1,6 @@
+{
+  "why": "The operators of int and bool that are operations check their operand where the receiver is dynamic. They computed with the address of an object, or crashed. Only the compiler grows.",
+  "bytes": {
+    "dartc": 72
+  }
+}
