@@ -22,6 +22,7 @@ List<int> _bytes(void Function(X64Assembler) body) {
 }
 
 void main() {
+  _testMasks();
   test('a small number joins a word without a register of its own', () {
     for (final (alu, op) in [
       (Alu.or, (ValueId x, ValueId n) => OrI64(x, n)),
@@ -94,5 +95,57 @@ void main() {
     final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
     final increment = [0x48, 0xff, 0xc0];
     expect(code.join(' '), contains(increment.join(' ')));
+  });
+}
+
+void _testMasks() {
+  test('arithmetic under a mask of 32 bits takes 32 bits', () {
+    final code = _code((b, x) {
+      final sum = b.add(AddI64(x, x)), mask = b.number(0xffffffff);
+      return b.add(AndI64(sum, mask));
+    });
+    expect(
+      code,
+      _bytes((a) {
+        a.lea(_rax, const Memory(_rdi, index: _rdi), narrow: true);
+      }),
+    );
+  });
+
+  test('a mask is a move where nothing computes the word', () {
+    final code = _code((b, x) => b.add(AndI64(x, b.number(0xffffffff))));
+    expect(code, _bytes((a) => a.extend32(_rax, _rdi, signed: false)));
+  });
+
+  test('a mask stays where something reads the whole word under it', () {
+    final code = _code((b, x) {
+      final sum = b.add(AddI64(x, x)), mask = b.number(0xffffffff);
+      final low = b.add(AndI64(sum, mask));
+      return b.add(ShiftRightByI64(sum, low, signed: false));
+    });
+    expect(
+      code.join(' '),
+      contains(
+        _bytes((a) => a.lea(_rax, const Memory(_rdi, index: _rdi)))
+            .take(4)
+            .join(' '),
+      ),
+    );
+  });
+
+  test('a mask between two sums goes', () {
+    final code = _code((b, x) {
+      final mask = b.number(0xffffffff);
+      final low = b.add(AndI64(b.add(AddI64(x, x)), mask));
+      return b.add(AndI64(b.add(AddI64(low, x)), mask));
+    });
+    expect(
+      code,
+      _bytes((a) {
+        a
+          ..lea(_rax, const Memory(_rdi, index: _rdi), narrow: true)
+          ..binary(.add, _rax, _rdi, narrow: true);
+      }),
+    );
   });
 }

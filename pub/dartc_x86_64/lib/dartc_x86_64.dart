@@ -317,8 +317,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void setCarry() => _byte(0xf9);
   void testBit(int m, int index) => _reg(0x0fa3, index, m);
   void setBit(int d, int index) => _reg(0x0fab, index, d);
-  void neg(int d) => _reg(0xf7, 3, d);
-  void complement(int d) => _reg(0xf7, 2, d);
+  void neg(int d, {bool narrow = false}) => _reg(0xf7, 3, d, wide: !narrow);
+  void complement(int d, {bool narrow = false}) =>
+      _reg(0xf7, 2, d, wide: !narrow);
   void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
   void divideUnsigned(int m, {bool narrow = false}) =>
       _reg(0xf7, 6, m, wide: !narrow);
@@ -332,7 +333,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void imul(int d, int m, {bool narrow = false}) =>
       _reg(0x0faf, d, m, wide: !narrow);
-  void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
+  void multiplyAt(int d, Memory m, {bool narrow = false}) =>
+      _memory(0x0faf, d, m, wide: !narrow);
   void imulImmediate(int d, int m, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final before = offset;
