@@ -9,6 +9,18 @@ import 'dart:io';
 
 const _repository = 'https://github.com/medz/dartc';
 
+/// The headings of a section of CHANGELOG.md, in their order.
+const groups = [
+  '⚠️ Breaking changes',
+  '🌍 Platforms',
+  '✨ New',
+  '⚡ Speed',
+  '📦 Size',
+  '🧠 Memory',
+  '🐛 Fixes',
+  '🚧 Known issues',
+];
+
 const _targets = [
   ('🍎 macOS', 'Apple silicon', 'macos_arm64'),
   ('🍎 macOS', 'Intel', 'macos_x64'),

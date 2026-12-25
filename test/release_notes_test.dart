@@ -60,14 +60,9 @@ void main() {
     expect(notes, endsWith('/compare/v1.1.0...v1.2.0)'));
   });
 
-  test('the newest changes are under the groups of CONTRIBUTING.md', () {
+  test('the newest changes are under known groups, in order', () {
     final changelog = File('CHANGELOG.md').readAsStringSync();
     final newest = changelog.split(RegExp('^## ', multiLine: true))[1];
-    final groups = RegExp(
-      r'^ *`### ([^`]+)`|[ ,d]`### ([^`]+)`',
-      multiLine: true,
-    ).allMatches(File('CONTRIBUTING.md').readAsStringSync());
-    final known = [for (final group in groups) group[1] ?? group[2]!];
     final used = [
       for (final heading in RegExp(
         r'^### (.*)$',
@@ -75,6 +70,6 @@ void main() {
       ).allMatches(newest))
         heading[1]!,
     ];
-    expect(used, known.where(used.contains));
+    expect(used, groups.where(used.contains));
   });
 }
