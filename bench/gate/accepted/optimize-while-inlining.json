@@ -1,0 +1,6 @@
+{
+  "why": "Other isolates start on a level of functions while the first one still inlines in the rest of it, and small levels go to them too. Building dartc takes 7% less time on four processors. The bytes hold what sends the functions as they come and takes them back in order.",
+  "bytes": {
+    "dartc": 1720
+  }
+}

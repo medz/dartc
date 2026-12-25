@@ -474,7 +474,9 @@ Functions are [optimized](pub/dartc_driver/lib/src/optimizing.dart) by levels,
 each after those that it calls. All of a level see the same bodies, and a level
 changes them only at its end. The isolate of the compiler inlines, since that
 needs the whole program. What a function tells alone it can leave to other
-isolates, which know nothing of the program and take little memory.
+isolates, which know nothing of the program and take little memory. They work on
+the first functions of a level while it still inlines in the others, and on the
+last ones while it finishes the first.
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
