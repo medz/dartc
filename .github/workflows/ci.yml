@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     paths-ignore: ['**.md']
@@ -20,26 +21,42 @@ permissions:
 concurrency:
   group: >-
     ci-${{ (github.event_name == 'workflow_dispatch' ||
-    github.event_name == 'schedule') && github.run_id || github.ref }}
+    github.event_name == 'schedule' ||
+    github.event.action == 'labeled' && github.event.label.name != 'ci:full')
+    && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request runs the native suites on Linux x64, and on Linux ARM64,
-  # macOS or Windows only if it changes what differs there: the backends, what
-  # binds a program to its system, or that system's own code. Documents and
-  # workflows alone run no native suite. The rules of the code run here, first,
-  # so that a change that breaks one starts no other job. What was tested is not
-  # tested again in full: a push to main is held to the rules for macOS and
-  # Windows for what it changes since the last commit that passed, and a release
-  # branch, run by hand, for what it changes since the release before it. Every
-  # host runs every suite once a day, and for any other run by hand.
+  # What runs follows from what changed and from how the commit comes.
+  #
+  # Runners are few for the pull requests there are, so a pull request runs the
+  # quick checks: the rules of the code and `portable`. It runs the rest once it
+  # is labelled ci:full, or as a batch: a branch ci/batch-* of this repository
+  # that holds several pull requests, which are tested once and then merged.
+  #
+  # The rest is the native suites on Linux x64, and on Linux ARM64, macOS or
+  # Windows only if the change touches what differs there, and the gate.
+  # Documents, install scripts and what writes release notes run none of it, and
+  # a change to pub/tls alone, which the compiler does not depend on, runs only
+  # its native test.
+  #
+  # A push to main whose tree a batch passed runs only the gate, which keeps the
+  # measure that pull requests start from. Otherwise it is held to these rules
+  # for what it changes since the last commit that passed, and a release branch,
+  # run by hand, for what it changes since the release before it. Every host
+  # runs every suite once a day, and for any other run by hand.
   scope:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
     outputs:
       code: ${{ steps.changed.outputs.code }}
+      native: ${{ steps.changed.outputs.native }}
+      gate: ${{ steps.changed.outputs.gate }}
+      tested: ${{ steps.changed.outputs.tested }}
+      shards: ${{ steps.changed.outputs.shards }}
       tls: ${{ steps.changed.outputs.tls }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
@@ -55,10 +72,17 @@ jobs:
       - id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
         run: |
           code=true
+          native=true
+          gate=true
           tls=true
+          shards='[0,1,2]'
+          tested=false
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
           suites=
@@ -68,24 +92,45 @@ jobs:
               -f branch=main -f event="$1" -f status=success -F per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty'
           }
+          # Whether a batch of this repository passed with this very tree.
+          tested() {
+            local tree sha
+            tree="$(git rev-parse 'HEAD^{tree}')"
+            for sha in $(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f status=success -F per_page=50 \
+              --jq '.workflow_runs[] | select((.head_branch | startswith("ci/batch-")) and .head_repository.full_name == env.GITHUB_REPOSITORY) | .head_sha'); do
+              if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$sha" --jq .tree.sha)" = "$tree" ]; then
+                return 0
+              fi
+            done
+            return 1
+          }
           if [[ "$GITHUB_REF_NAME" == release/* ]]; then
             BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
             BASE="$(passed push)"
           elif [ "$GITHUB_EVENT_NAME" = schedule ] &&
             [ "$(passed schedule)" = "$GITHUB_SHA" ]; then
-            code=false tls=false macos='[]' windows='[]'
+            code=false native=false gate=false tls=false
+            macos='[]' windows='[]'
           fi
           if [ -n "$BASE" ]; then
             # The shared suites are left to Linux.
             suites='--exclude-tags shared'
-            changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
+            # What no suite reads: documents, the workflows, how dartc is
+            # installed and released, and the settings of other services.
+            changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github' \
+              ':!LICENSE' ':!.gitignore' ':!.gitattributes' ':!.coderabbit.yaml' \
+              ':!install.sh' ':!install.ps1' ':!tool/release_notes.dart' \
+              ':!test/release_notes_test.dart' ':!bench/gate/accepted')"
             # main always has its Linux suites and the gate, whose measure its
             # pull requests start from.
             # This file says what runs, so a change to it runs the Linux suites.
             test -n "$changed" || test "$GITHUB_EVENT_NAME" = push ||
               ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ||
-              code=false
+              code=false native=false gate=false
+            # A change to what the gate allows is for the gate to judge.
+            git diff --quiet "$BASE" HEAD -- bench/gate/accepted || gate=true
             grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
@@ -111,8 +156,23 @@ jobs:
             ! grep -qE "^($arm)" <<< "$changed"; then
             linux='["ubuntu-24.04"]'
           fi
+          if [ -n "$BASE" ] && [ -n "$changed" ] &&
+            ! grep -qvE '^(pub/tls/|test/tls)' <<< "$changed" &&
+            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate/accepted; then
+            shards='[0]' gate=false
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && tested; then
+            tested=true code=false native=false tls=false macos='[]' windows='[]'
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$FULL_LABEL" != true ] &&
+            ! { [[ "$HEAD_REF" == ci/batch-* ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
+            native=false gate=false macos='[]' windows='[]'
+          fi
           {
             echo "code=$code"
+            echo "native=$native"
+            echo "gate=$gate"
+            echo "tested=$tested"
+            echo "shards=$shards"
             echo "tls=$tls"
             echo "macos=$macos"
             echo "windows=$windows"
@@ -130,6 +190,7 @@ jobs:
   # each package, which builds nothing that runs here or says so with `native`.
   portable:
     needs: scope
+    if: needs.scope.outputs.tested != 'true'
     # The two packages that take the longest go with the tests of the repository.
     strategy:
       fail-fast: false
@@ -181,7 +242,7 @@ jobs:
   # may not rise, without a recorded reason. See bench/README.md.
   gate:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.gate == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -307,12 +368,12 @@ jobs:
   # Linux runners are many, so they compile what they run, each a third.
   native:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: needs.scope.outputs.native == 'true'
     strategy:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(needs.scope.outputs.linux) }}
-        shard: [0, 1, 2]
+        shard: ${{ fromJSON(needs.scope.outputs.shards) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -330,11 +391,15 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       # How fast a runner is says nothing about the compiler.
-      - run: >-
+      # One shard stands for a change to pub/tls alone.
+      - if: needs.scope.outputs.shards != '[0]'
+        run: >-
           dart test --tags native --timeout 4x
           --total-shards=3 --shard-index=${{ matrix.shard }}
           test pub/dartc_command
-      - if: matrix.shard == 0
+      - if: needs.scope.outputs.shards == '[0]'
+        run: dart test --tags native --timeout 4x test/tls_test.dart
+      - if: matrix.shard == 0 && needs.scope.outputs.shards != '[0]'
         run: cd fuzz && dart test --tags native
 
   macos:
