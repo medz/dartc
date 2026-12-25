@@ -1,0 +1,23 @@
+text 1, 11, given 1, (1, once), 6
+text 2, 21, given 2, (2, once), 7
+wide 2.5
+text 3, 31, given 3, (3, once), 8
+wide 2.5
+last
+text 4, 41, given 4, (4, once), 9
+upper text 4 41, 3.0
+text 5, 51, given 5, (5, once), 10
+upper text 5 51, 3.5
+wide 2.5
+text 6, 61, given 6, (6, once), 11
+upper text 6 61, 4.0
+[7] 7 7
+[0.5] 0.5 0.5
+[true] true true
+[text] text text
+named alone 3
+named mixed 3
+12 34 between 1
+no 1
+no 2
+4 text 9 2.5
