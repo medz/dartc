@@ -1,0 +1,156 @@
+[null, null, null]
+[null, 1, null]
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+[null, 1, null]
+[null, 1.5, null]
+text is refused
+shape is refused
+square is refused
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+[null, text, null]
+shape is refused
+square is refused
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+[null, shape, null]
+[null, square, null]
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+[null, square, null]
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+[null, box of 1, null]
+box of text is refused
+[null, box of 2, null]
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+[null, box of 1, null]
+[null, box of text, null]
+[null, box of 2, null]
+[null, box of text, null]
+box of null is refused
+(1, null) is refused
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+[null, (1, null), null]
+[1] is refused
+[null, null, null]
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[null, [1], null]
+[null, null, null]
+[null, 1, null]
+[null, 1.5, null]
+[null, text, null]
+[null, shape, null]
+[null, square, null]
+[null, box of 1, null]
+[null, box of text, null]
+[null, box of 2, null]
+[null, box of text, null]
+[null, box of null, null]
+[null, (1, null), null]
+[null, [1], null]
+null is refused
+1 is refused
+1.5 is refused
+text is refused
+[shape, shape]
+[shape, square]
+box of 1 is refused
+box of text is refused
+box of 2 is refused
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
+null is refused
+1 is refused
+1.5 is refused
+text is refused
+shape is refused
+square is refused
+[box of 0, box of 1]
+box of text is refused
+[box of 0, box of 2]
+box of text is refused
+box of null is refused
+(1, null) is refused
+[1] is refused
