@@ -1,0 +1,9 @@
+{
+  "why": "int.parse reads up to 18 decimal digits in one loop, in less than half the time. Only programs that parse an int grow, by that loop; the compiler is one of them.",
+  "bytes": {
+    "sum": 128,
+    "record_sum": 128,
+    "dart_style": 256,
+    "dartc": 2048
+  }
+}
