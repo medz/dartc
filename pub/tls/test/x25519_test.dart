@@ -50,6 +50,14 @@ void main() {
     expect(hexOf(x25519Secret(bob, a)!), secret);
   });
 
+  test('a key has 32 bytes', () {
+    final key = Uint8List(32);
+    for (final length in [0, 31, 33]) {
+      expect(x25519Secret(key, Uint8List(length)), isNull);
+      expect(() => x25519PublicKey(Uint8List(length)), throwsArgumentError);
+    }
+  });
+
   // https://www.rfc-editor.org/rfc/rfc7748#section-5.2
   test('a result is the key for the next one', () {
     var key = Uint8List(32)..[0] = 9, point = key;
