@@ -18,7 +18,11 @@ sealed class TextOp() extends MirOp {
     IntToString() => IntToString,
     IntegerText() => this,
     StringLength(:final wideTag) => (StringLength, wideTag),
-    JoinStrings(:final tags) => (JoinStrings, tags),
+    JoinStrings(:final values, :final tags) => (
+      JoinStrings,
+      tags,
+      values.length,
+    ),
     WriteString(:final error) => (WriteString, error),
   };
 
