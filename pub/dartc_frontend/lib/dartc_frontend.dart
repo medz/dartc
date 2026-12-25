@@ -275,6 +275,9 @@ final class LibraryMir(
   /// The function being built.
   _Unit? _building;
 
+  /// Whether the types that code asks for of any value are shown.
+  final _typesShown = <bool>{};
+
   /// The constant objects whose shape does not tell their type.
   final _constantInstances =
       <({String symbol, int size, _Reified owner, List<DartType> types})>[];

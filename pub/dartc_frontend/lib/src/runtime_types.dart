@@ -88,7 +88,10 @@ extension on _Builder {
         record,
         (field) => _runtimeType(field, isShown: isShown),
       ),
-      _ => _anyRuntimeType(value, _flag(isShown)),
+      _ => () {
+        sources._typesShown.add(isShown);
+        return _anyRuntimeType(value, _flag(isShown));
+      }(),
     };
   }
 
@@ -112,9 +115,12 @@ extension on _Builder {
       [_toGeneral(value), isShown],
       sources._typeKind,
       (f, words) {
+        final ways = f.sources._ask(f.sources._typesShown.toList);
         f._perFamily(
           words.first.word,
-          (single) => f._anyRuntimeType(single, words.last),
+          (single) => ways.length == 1
+              ? f._runtimeType(single, isShown: ways.single)
+              : f._anyRuntimeType(single, words.last),
         );
         return null;
       },
