@@ -1,0 +1,6 @@
+{
+  "why": "With OpenSSL, a client that may accept an untrusted server now decides before it sends its certificate, which RFC 8446 wants sent only to a server that it authenticated. An HTTPS client grows by less than 128 bytes on linux-x64 and dartc by 24. Programs without TLS stay as they are.",
+  "bytes": {
+    "dartc": 24
+  }
+}

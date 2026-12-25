@@ -108,7 +108,7 @@ void main() {
         ], exe);
         await expectResult(exe, (
           exitCode: 0,
-          stdout: '41\n44\n-89\n-769\n14\n',
+          stdout: '41\n44\n-89\n-769\n-769\n14\n',
           stderr: '',
         ), workingDirectory: work);
       },

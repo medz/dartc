@@ -32,6 +32,7 @@ int _returns(LirFunction f) => f.blocks.where((b) => b.end is Return).length;
 
 void main() {
   group('the last calls', _lastCalls);
+  group('the last calls of a value', _lastCallsOfValues);
   group('the part with a frame', _framedParts);
 }
 
@@ -69,6 +70,60 @@ void _lastCalls() {
       BasicBlock(b(1), [v(2)], [], Return(v(2), [v(0)])),
     ]);
     expect(pair['f']!.blocks, hasLength(2));
+  });
+}
+
+void _lastCallsOfValues() {
+  test('need no frame either', () {
+    final parts = _partsOf([
+      BasicBlock(b(0), [v(0), v(1)], [], Branch(v(1), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [
+        (v(2), CallAddress(v(0), [v(1)], abi: const CallSignature())),
+      ], Jump(Edge(b(3), [v(2)]))),
+      BasicBlock(b(2), [], [
+        (v(3), CallDirect(_another, [v(1)])),
+      ], Jump(Edge(b(3), [v(3)]))),
+      BasicBlock(b(3), [v(4)], [], Return(v(4))),
+    ]);
+    expect(parts.keys, ['f']);
+    expect(_returns(parts['f']!), 2);
+    expect(RegisterAllocation(parts['f']!, bank).needsFrame, isFalse);
+  });
+
+  test('need one if C takes words from it or a function is between', () {
+    CallAddress call({bool variadic = false, Declaration? through}) =>
+        CallAddress(
+          v(0),
+          [v(1)],
+          abi: const CallSignature(),
+          variadic: variadic,
+          through: through,
+        );
+    for (final (op, inFrame, isLast) in [
+      (call(), false, true),
+      (call(), true, false),
+      (call(variadic: true), false, false),
+      (call(through: _other), false, false),
+    ]) {
+      final allocation = RegisterAllocation(
+        LirFunction(const Declaration(library: 'test', name: 'f'), [
+          BasicBlock(
+            b(0),
+            [v(0), v(1)],
+            [
+              if (inFrame) ...[
+                (v(3), StackArguments(outgoing: 16)),
+                (v(4), StoreWord(v(3), v(1), .word)),
+              ],
+              (v(2), op),
+            ],
+            Return(v(2)),
+          ),
+        ]),
+        bank,
+      );
+      expect(allocation.tailCalls, isLast ? {v(2)} : isEmpty);
+    }
   });
 }
 

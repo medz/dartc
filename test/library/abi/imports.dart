@@ -2,6 +2,26 @@ import 'dart:ffi';
 
 import 'types.dart';
 
+typedef Overflowing = int Function(
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+  int,
+  Stamp,
+  int,
+  Point,
+);
+
+/// Only this frame has the words on the stack, so it lasts until C is done.
+@pragma('vm:never-inline')
+int overflowLast(Overflowing f, int n, Stamp s, Point p) =>
+    f(n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, 250, s, -1000, p);
+
 void main() {
   final lib = DynamicLibrary.open('./fixture');
   final borrow = lib
@@ -55,29 +75,17 @@ void main() {
         Int64 Function(Stamp, Floats, Float),
         int Function(Stamp, Floats, double)
       >('inspect');
-  final overflow = lib
-      .lookupFunction<
-        Overflow,
-        int Function(
-          int,
-          int,
-          int,
-          int,
-          int,
-          int,
-          int,
-          int,
-          int,
-          Stamp,
-          int,
-          Point,
-        )
-      >('overflow');
+  final overflow = lib.lookupFunction<Overflow, Overflowing>('overflow');
   final s = stamp(250, 100);
   s.value += 201;
   final f = floats(1.5, -7.5, 5.0);
   print(inspect(s, f, getY(f)));
   print(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, s, -1000, p));
+  final leaf = lib.lookupFunction<Overflow, Overflowing>(
+    'overflow',
+    isLeaf: true,
+  );
+  print(overflowLast(leaf, 1, s, p));
   var current = q;
   for (var i = 1; i <= 3; i++) {
     current = move(current, i);
