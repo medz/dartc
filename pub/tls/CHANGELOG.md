@@ -1,10 +1,19 @@
-## Unreleased
+## 0.0.0-dev.3
+
+The first version that opens connections. Nobody outside the project has audited
+it, so do not protect anything with it. There is no server, no resumption, no
+early data and no certificate of the client. It was tried with real servers on
+Linux, macOS and Windows, but not on Android and iOS. Programs that dartc
+compiles still use the TLS of the system, unless they ask for this one.
 
 - Certificates of servers: reading them, the path to a root, the names and their
   limits, and the roots of Linux and Android.
 - The records of TLS 1.3 and 1.2, and the keys that they come from.
 - The client of TLS 1.3 and 1.2: `package:tls/tls.dart` leaves the network to its
   caller, and `package:tls/io.dart` has `TlsSocket`, which is a `Socket`.
+- Without other roots, macOS, iOS and Windows decide whom to trust.
+- Without instructions for AES, a download takes several times as long as with
+  OpenSSL, and longest from a server that only has AES-GCM.
 - With dartc, X25519, P-256 and RSA take half to a third of the time, and P-384
   a fifth to a third less. With the Dart SDK, the curves of NIST and RSA are
   faster too, but X25519 can take a fifth longer.

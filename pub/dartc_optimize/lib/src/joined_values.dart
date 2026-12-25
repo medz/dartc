@@ -22,8 +22,8 @@ final class _JoinedValues(final MirFunction _body) {
     if (b.parameters.isEmpty || ways == null || ways.length < 2) return;
     if (!ways.every((w) => w.end is Jump && w.id.index < b.id.index)) return;
     final kept = <ValueId>[], computed = <ValueId, (ValueId, MirOp)>{};
-    for (final (i, p) in b.parameters.indexed) {
-      final values = [for (final w in ways) w.end.edges.single.arguments[i]];
+    for (final p in b.parameters) {
+      final values = _body.arguments[p]!;
       if (_areAlike(ways, values)) {
         _move(values, p, computed);
       } else {

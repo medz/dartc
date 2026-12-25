@@ -179,11 +179,6 @@ final class _Objects(final LibraryMir sources) {
 
   late final _within = _ClassesWithin();
 
-  /// Where the objects of [kind], which share an implementation, have [f].
-  _Field place(_Instances kind, _FieldOf f) =>
-      (kind.classes.firstOrNull ?? at(kind.types.single)).fields[f] ??
-      (throw const _OutsideSlice());
-
   /// The classes that a value of [kind] can have.
   List<_Class> all(_Instances kind) => kind.types.isEmpty
       ? kind.classes
