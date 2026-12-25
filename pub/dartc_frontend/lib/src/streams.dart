@@ -34,7 +34,7 @@ extension on _Builder {
         generator = _generator!;
     if (node.star == null) {
       final value = _evaluated(node.expression, type);
-      _callOwn('_yield', element, [generator, value]);
+      _callOwn('_yieldValue', element, [generator, value]);
       _define(Suspend(_null.word));
     } else {
       final source = _expression(node.expression);
