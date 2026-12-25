@@ -7,11 +7,7 @@ part of '../dartc_optimize.dart';
 /// is what a shift of the target does.
 MirFunction _decideRanges(MirFunction body) {
   bool compares(MirOp op) =>
-      op is IntBelow ||
-      op is IntLess ||
-      op is IntQuotient ||
-      op is IntShiftLeft ||
-      op is IntShiftRight;
+      op is IntBelow || op is IntLess || op is IntQuotient;
   if (body.blocks.length < 3 ||
       !body.blocks.any((b) => b.definitions.any((d) => compares(d.$2)))) {
     return body;
@@ -23,52 +19,44 @@ MirFunction _decideRanges(MirFunction body) {
         if (ranges._decides(b.id, end.condition) case final holds?)
           b.id: Jump(holds ? end.yes : end.no),
   };
+  var next = body.valueLimit;
+  List<(ValueId, MirOp)>? shifted(BlockId block, ValueId id, MirOp op) {
+    switch (op) {
+      case IntQuotient(:final left):
+        if (ranges._shifts(block, op) case final distance?) {
+          final by = ValueId(next++);
+          return [(by, IntLiteral(distance)), (id, IntShiftRight(left, by))];
+        }
+      case IntShiftLeft(:final right) || IntShiftRight(:final right)
+          when ranges._isShort(block, right):
+        final bits = ValueId(next++), by = ValueId(next++);
+        return [
+          (bits, IntLiteral(63)),
+          (by, IntAnd(right, bits)),
+          (id, op.withInputs((v) => v == right ? by : v)),
+        ];
+      default:
+    }
+    return null;
+  }
+
   final shifts = {
     for (final b in body.blocks)
-      for (final (id, op) in b.definitions)
-        if (op is IntQuotient) id: ?ranges._shifts(b.id, op),
+      for (final (id, op) in b.definitions) id: ?shifted(b.id, id, op),
   };
-  final short = {
-    for (final b in body.blocks)
-      for (final (id, op) in b.definitions)
-        if (op case IntShiftLeft(:final right) || IntShiftRight(:final right)
-            when ranges._isShort(b.id, right))
-          id,
-  };
-  if (ends.isEmpty && shifts.isEmpty && short.isEmpty) return body;
-  var next = body.valueLimit;
+  if (ends.isEmpty && shifts.isEmpty) return body;
   final live = _reachable([
     for (final b in body.blocks)
       b.changed(
         definitions: [
-          for (final (id, op) in b.definitions)
-            if (shifts[id] case final distance?) ...[
-              (ValueId(next), IntLiteral(distance)),
-              (id, IntShiftRight((op as IntQuotient).left, ValueId(next++))),
-            ] else if (short.contains(id)) ...[
-              (ValueId(next++), IntLiteral(63)),
-              (
-                ValueId(next++),
-                IntAnd((op as BinaryWord).right, ValueId(next - 2)),
-              ),
-              (id, _shiftBy(op, ValueId(next - 1))),
-            ] else
-              (id, op),
+          for (final d in b.definitions)
+            if (shifts[d.$1] case final ops?) ...ops else d,
         ],
         end: ends[b.id] ?? b.end,
       ),
   ]);
   return body.withBlocks(pruneScalars(live));
 }
-
-MirOp _shiftBy(MirOp shift, ValueId count) => switch (shift) {
-  IntShiftRight(:final left, :final signed) => IntShiftRight(
-    left,
-    count,
-    signed: signed,
-  ),
-  _ => IntShiftLeft((shift as IntShiftLeft).left, count),
-};
 
 /// Drop scalars that nothing uses. Returns, branches and arguments
 /// on every outgoing edge are uses, including those on back edges. A scalar
