@@ -566,7 +566,7 @@ void main() {
 /// A program that checks all that objects with this many [fields] lead to.
 String _wide(int fields) {
   String each(String Function(int) line) =>
-      Iterable.generate(fields, line).join('\n');
+      List.generate(fields, line).join('\n');
   return '''
 final class Leaf(final int id) {
   int check(Object? holds) => identical(holds, this) && next is Wide

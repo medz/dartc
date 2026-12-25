@@ -191,7 +191,7 @@ final class HeapPlan(
     FeatureSpace? modules,
     MarkingThreads? threads,
   }) {
-    if (!indexed) threads = null;
+    if (!indexed || _tracerPlaces(this) > _mostPlaces) threads = null;
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [

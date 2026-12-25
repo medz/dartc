@@ -44,6 +44,9 @@ const _self = 0, _traceLock = 8, _tracing = 16, _traced = 24, _tracers = 32;
 /// The places of a thread's own work stack, and how many it takes at a time.
 const _ownPlaces = 256, _takenPlaces = 128;
 
+/// Half of the stack that macOS gives a thread has room for these.
+const _mostPlaces = 1 << 15;
+
 /// How often a thread without work looks for some before it ends.
 const _looks = 1 << 15;
 
@@ -53,16 +56,22 @@ const _ahead = 16;
 /// The elements of a longer array than this many bytes are cut in halves.
 const _longArray = 4096;
 
+/// The places that the work stack of a thread needs.
+///
+/// It is halved before each object, which then adds all that it refers to. So
+/// wide objects one after another take it to twice what one of them has. An
+/// array adds two places each time that it is cut in halves.
+int _tracerPlaces(HeapPlan plan) {
+  final most = plan.layouts.fold(0, (n, l) => max(n, l.references.length));
+  return _ownPlaces + 2 * most + 48;
+}
+
 List<LirFunction> _sharedTracing(
   HeapPlan plan,
   _Features features,
   MarkingThreads threads,
 ) {
-  // A stack is halved before each object, which then adds all that it refers to.
-  // So wide objects one after another take it to twice what one of them has. An
-  // array adds two places each time that it is cut in halves.
-  final most = plan.layouts.fold(0, (n, l) => max(n, l.references.length));
-  final places = _ownPlaces + 2 * most + 48;
+  final places = _tracerPlaces(plan);
   return [
     _Sharing(threads, (places * 8 + (3 << 12) - 1) & -(1 << 12)).build(),
     if (threads.hasRivals) _claimStack(_traceClaim, places * 8 + (1 << 12)),
