@@ -405,19 +405,15 @@ extension on _Emitter {
     }
     final narrow = _narrow.contains(result);
     if (op is ShiftLeftI64 && _isBit(op)) {
-      final (value, turns) = switch (use) {
-        OrI64(:final left, :final right) when left == id || right == id => (
-          left == id ? right : left,
-          false,
-        ),
-        XorI64(:final left, :final right) when left == id || right == id => (
-          left == id ? right : left,
-          true,
-        ),
-        _ => (null, false),
-      };
-      if (value == null || alloc.doubles.contains(result)) return false;
-      _withBit(d, value, op.right, turns: turns);
+      if (alloc.doubles.contains(result)) return false;
+      switch (use) {
+        case OrI64(:final left, :final right) when left == id || right == id:
+          _withBit(d, left == id ? right : left, op.right, turns: false);
+        case XorI64(:final left, :final right) when left == id || right == id:
+          _withBit(d, left == id ? right : left, op.right, turns: true);
+        default:
+          return false;
+      }
     } else if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
