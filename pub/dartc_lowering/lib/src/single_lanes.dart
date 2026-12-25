@@ -22,25 +22,16 @@ extension on _Widening {
         if (lanes == null) break;
         return _inTrip(_add(_trip, RootLanes(lanes.id, .word32)));
       case final op?:
-        if (_signed(op) case (final value, final by, final bits)?) {
-          final lanes = _rounded(value);
-          return lanes == null ? null : _withSign(lanes, by, bits);
-        }
+        if (_signed(op, _rounded) case final lanes?) return lanes;
       case null:
     }
     final doubles = _doublesOf(v);
     if (doubles == null) return null;
-    final (low, high) = doubles;
-    return _inTrip(
-      _add(
-        _trip,
-        ShuffleLanes(
-          _add(_trip, NarrowLanes(low)),
-          _add(_trip, NarrowLanes(high)),
-          _lowHalves,
-        ),
-      ),
+    final _Doubles(:low, :high) = _halves(
+      NarrowLanes(doubles.low),
+      NarrowLanes(doubles.high),
     );
+    return _inTrip(_add(_trip, ShuffleLanes(low, high, _lowHalves)));
   }
 
   /// The singles that [v] is without rounding.
@@ -56,72 +47,76 @@ extension on _Widening {
         if (single.getFloat32(0) != number) return null;
         return _number(single.getUint32(0));
       case final op?:
-        if (_signed(op) case (final value, final by, final bits)?) {
-          final lanes = _exact(value);
-          return lanes == null ? null : _withSign(lanes, by, bits);
-        }
+        return _signed(op, _exact);
       case null:
+        return null;
     }
-    return null;
   });
 
-  _Lanes _withSign(_Lanes lanes, LaneArithmetic by, int bits) {
-    final sign = _number(bits >>> 32).id;
-    return _inTrip(_add(_trip, BinaryLanes(by, .word32, lanes.id, sign)));
-  }
-
-  /// The number that [op] gives another sign, how, and by which bits.
-  (ValueId, LaneArithmetic, int)? _signed(WordOp op) {
+  /// What [op] does to the sign of a number, by the lanes that [of] gives for
+  /// it, or null if it does something else.
+  _Lanes? _signed(WordOp op, _Lanes? Function(ValueId) of) {
     const sign = 1 << 63;
-    return switch (op) {
+    final (value, by, bits) = switch (op) {
       AddI64(:final left, :final right) when _isNumber(right, sign) => (
         left,
-        .xor,
+        LaneArithmetic.xor,
         sign,
       ),
       AndI64(:final left, :final right) when _isNumber(right, ~sign) => (
         left,
-        .and,
+        LaneArithmetic.and,
         ~sign,
       ),
-      _ => null,
+      _ => (null, LaneArithmetic.and, 0),
     };
+    final lanes = value == null ? null : of(value);
+    if (lanes == null) return null;
+    final mask = _number(bits >>> 32).id;
+    return _inTrip(_add(_trip, BinaryLanes(by, .word32, lanes.id, mask)));
   }
 
-  /// [v] as pairs of doubles, the lower two first.
-  (ValueId, ValueId)? _doublesOf(ValueId v) => _doubles.putIfAbsent(v, () {
-    (ValueId, ValueId) both(WordOp Function(int half) of) =>
-        (_add(_trip, of(0)), _add(_trip, of(1)));
+  /// [v] as doubles, two of them in each half.
+  _Doubles? _doublesOf(ValueId v) => _doubles.putIfAbsent(v, () {
     if (_loop.linear(v)?.steps == 0) {
       final all = _repeatedDoubles[v] ??= _add(
         _ahead,
         RepeatLane(_sum(_loop.linear(v)!, _ahead), .word, floating: true),
       );
-      return (all, all);
+      return _Doubles(all, all);
     }
-    if (_exact(v) case final lanes?) {
-      return both((half) => WidenLanes(lanes.id, upper: half == 1));
+    if (_exact(v) case _Lanes(:final id)) {
+      return _halves(WidenLanes(id, upper: false), WidenLanes(id, upper: true));
     }
     switch (_loop[v]) {
       case CopyI64(:final value):
         return _doublesOf(value);
-      case BinaryF64(:final operation, :final left, :final right):
+      case BinaryF64(
+        operation: FloatArithmetic(:final lanes),
+        :final left,
+        :final right,
+      ):
         final (l, r) = (_doublesOf(left), _doublesOf(right));
         if (l == null || r == null) return null;
-        return both(
-          (half) => half == 0
-              ? BinaryLanes(operation.lanes, .word, l.$1, r.$1)
-              : BinaryLanes(operation.lanes, .word, l.$2, r.$2),
+        return _halves(
+          BinaryLanes(lanes, .word, l.low, r.low),
+          BinaryLanes(lanes, .word, l.high, r.high),
         );
       case SqrtF64(:final value):
         final from = _doublesOf(value);
         if (from == null) return null;
-        return both((half) => RootLanes(half == 0 ? from.$1 : from.$2, .word));
+        return _halves(RootLanes(from.low, .word), RootLanes(from.high, .word));
       default:
         return null;
     }
   });
+
+  _Doubles _halves(WordOp low, WordOp high) =>
+      _Doubles(_add(_trip, low), _add(_trip, high));
 }
+
+/// The lanes with the lower two of four doubles and those with the others.
+final class _Doubles(final ValueId low, final ValueId high);
 
 /// The order of lanes that joins the lower halves of two.
 const _lowHalves = 0x44;

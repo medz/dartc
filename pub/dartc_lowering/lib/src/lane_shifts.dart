@@ -63,29 +63,22 @@ extension on _Widening {
     };
   }
 
-  /// All products of two numbers in these ranges, if words have room for them.
-  _Range? _times(_Range? left, _Range? right) {
-    if (left == null || right == null) return null;
-    int bits(_Range range) {
-      final (a, b) = (range.$1.bitLength, range.$2.bitLength);
-      return a < b ? b : a;
-    }
+  /// The products of two numbers in these ranges, if those have no sign and
+  /// words have room for them.
+  _Range? _times(_Range? left, _Range? right) => switch ((left, right)) {
+    ((>= 0 && final a, final b), (>= 0 && final c, final d))
+        when b.bitLength + d.bitLength < 64 =>
+      (a * c, b * d),
+    _ => null,
+  };
 
-    if (bits(left) + bits(right) > 61) return null;
-    final all = [
-      for (final a in [left.$1, left.$2])
-        for (final b in [right.$1, right.$2]) a * b,
-    ]..sort();
-    return (all.first, all.last);
-  }
-
-  /// The sums of two numbers in these ranges.
+  /// The sums of two numbers in these ranges, if words have room for them.
   _Range? _plus(_Range? left, _Range? right) {
     if (left == null || right == null) return null;
-    const most = 1 << 61;
-    final ((a, b), (c, d)) = (left, right);
-    return [a, b, c, d].every((n) => -most <= n && n <= most)
-        ? (a + c, b + d)
-        : null;
+    final (least, most) = (left.$1 + right.$1, left.$2 + right.$2);
+    final fit = [left, right].every((r) => r.$1 >= -_large && r.$2 <= _large);
+    return fit ? (least, most) : null;
   }
 }
+
+const _large = 1 << 61;

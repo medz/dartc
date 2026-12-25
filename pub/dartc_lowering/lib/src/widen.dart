@@ -98,7 +98,7 @@ final class _Widening(
 
   /// Words that are doubles as four singles, or as two pairs of doubles.
   final _singles = <ValueId, _Lanes?>{};
-  final _doubles = <ValueId, (ValueId, ValueId)?>{};
+  final _doubles = <ValueId, _Doubles?>{};
   final _repeatedDoubles = <ValueId, ValueId>{};
 
   /// Comparisons that differ between lanes.
