@@ -1,0 +1,6 @@
+{
+  "why": "base64.decode reads the four characters of a group at once, in less than a fifth of the time. Only programs that decode base64 grow; the compiler is one of them.",
+  "bytes": {
+    "dartc": 512
+  }
+}
