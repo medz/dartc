@@ -12,6 +12,7 @@ part 'src/bodies.dart';
 part 'src/affine.dart';
 part 'src/carries.dart';
 part 'src/cells.dart';
+part 'src/checks.dart';
 part 'src/chosen.dart';
 part 'src/claims.dart';
 part 'src/constant_fields.dart';
@@ -83,7 +84,8 @@ extension MirOptimization on MirFunction {
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final turned = _walkTails(_accumulateSums(this, some: true));
-    final chosen = _separate(_testAhead(_writeBack(turned)));
+    final checked = _checkAtOnce(turned);
+    final chosen = _separate(_testAhead(_writeBack(checked)));
     final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));
     return identical(moved, this) ? this : _numberValues(moved);
   }
