@@ -16,6 +16,7 @@ import 'key_exchange.dart';
 import 'message.dart';
 import 'names.dart';
 import 'record.dart';
+import 'roots.dart';
 import 'transcript.dart';
 import 'trust.dart';
 
@@ -322,7 +323,7 @@ final class TlsClient._(
 
   /// Why the server is not to be trusted at the time [now], or null if it is,
   /// because one of [roots] vouches for its certificate.
-  TlsFailure? judge(List<Certificate> roots, {required DateTime now}) {
+  TlsFailure? judge(TlsRoots roots, {required DateTime now}) {
     final handshake = _handshake;
     if (handshake == null || state != .judging) {
       throw StateError('There is nothing to judge.');
@@ -335,7 +336,13 @@ final class TlsClient._(
         // Another path may do without it.
       }
     }
-    return judgeServer(handshake.leaf, others, roots, host: host, now: now);
+    return judgeServer(
+      handshake.leaf,
+      others,
+      roots.certificates,
+      host: host,
+      now: now,
+    );
   }
 
   /// Goes on with the connection, since this is the server that was meant.
@@ -377,9 +384,14 @@ final class TlsClient._(
       if (_hasEnded) _clear();
       return;
     }
-    const failure = TlsFailure(.userCanceled, 'The client gave up.');
-    _fail(failure, tells: false);
+    abandon();
   }
+
+  /// Gives the connection up without a word, since nobody can send it any more.
+  void abandon() => _fail(
+    const TlsFailure(.userCanceled, 'The client gave up.'),
+    tells: false,
+  );
 
   /// Takes the end of what the network brings. If the server did not say that it
   /// is the end, somebody may have cut the connection, so [read] throws once it
