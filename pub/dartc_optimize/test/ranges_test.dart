@@ -84,6 +84,10 @@ void main() {
     expect(_masks(IntShiftRight.new, 63), isTrue);
     expect(_masks(IntShiftRight.new, -1), isFalse);
   });
+  test('a word that is not zero has less than 64 zeros above its ones', () {
+    expect(_masksAbove(tested: true), isTrue);
+    expect(_masksAbove(tested: false), isFalse);
+  });
   test('one more than an index is not zero', () {
     expect(_testsNext(0), isFalse);
     expect(_testsNext(-1), isTrue);
@@ -97,6 +101,30 @@ void main() {
       [false, null, null, true],
     );
   });
+}
+
+/// Whether `x << leadingZeros(x)` needs no test of the count, after a test
+/// that x is not zero if [tested].
+bool _masksAbove({required bool tested}) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), IntLiteral(0)),
+        (v(3), WordEquals(v(tested ? 0 : 1), v(2))),
+        (v(4), IntLess(v(1), v(2))),
+      ],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(4))),
+    BasicBlock(b(2), [], [
+      (v(5), BitCount(.leadingZeros, v(0))),
+      (v(6), IntShiftLeft(v(0), v(5))),
+    ], Return(v(6))),
+  ]).optimize();
+  return f.operations.values.any((op) => op is IntAnd);
 }
 
 /// Whether a loop that counts up from [start] still tests that the next index

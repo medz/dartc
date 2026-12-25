@@ -6,11 +6,13 @@ import 'package:test/test.dart';
 
 void main() {
   test('a bit scan needs the zero result on every unguarded edge', () {
-    List<int> scan(bool join) {
+    List<int> scan(bool join, {bool turned = false}) {
       final f = WordBuilder(Declaration(library: 'test', name: 'scan')),
           e = f.block(1);
       final x = e.parameters.single, use = f.block(), zero = f.block();
-      e.end = Branch(x, use.edge(), zero.edge());
+      e.end = turned
+          ? Branch(e.add(EqualI64(x, e.number(0))), zero.edge(), use.edge())
+          : Branch(x, use.edge(), zero.edge());
       zero.end = join ? Jump(use.edge()) : Return(zero.number(73));
       use.end = Return(use.add(CountZerosI64(x, trailing: true)));
       return compileFunction(f.finish(), 'scan', (d) => d.name).code;
@@ -21,6 +23,8 @@ void main() {
     // TZCNT RAX, RDI is also BSF RAX, RDI on pre-BMI1 hosts.
     expect(scan(false), containsAllInOrder([0xf3, 0x48, 0x0f, 0xbc, 0xc7]));
     expect(scan(true), containsAllInOrder(zero));
+    expect(scan(false, turned: true), isNot(containsAllInOrder(zero)));
+    expect(scan(true, turned: true), containsAllInOrder(zero));
   });
 
   test('a power-of-two stride can consume the final use of its index', () {

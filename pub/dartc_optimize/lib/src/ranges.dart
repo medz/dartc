@@ -279,12 +279,14 @@ final class _Ranges(final MirFunction _body) {
       case IntBelow(:final left, :final right):
         return _natural(left, at) && _atMost(left, right, -1, at) ? true : null;
       default:
-        final differs =
-            _atLeast(condition, null, 1, at) ||
-            _atMost(condition, null, -1, at);
-        return differs ? true : null;
+        return _isNotZero(condition, at) ? true : null;
     }
   }
+
+  bool _isNotZero(ValueId v, _Point at) =>
+      _atLeast(v, null, 1, at) ||
+      _atMost(v, null, -1, at) ||
+      (_others[v]?.at(at) ?? const <ValueId>[]).any((o) => _literal(o) == 0);
 
   bool _natural(ValueId v, _Point at) => _atLeast(v, null, 0, at);
 
@@ -502,8 +504,8 @@ final class _Ranges(final MirFunction _body) {
         return within(0, 1);
       case ReadByte():
         return within(0, 255);
-      case BitCount():
-        return within(0, 64);
+      case BitCount(:final of, :final value):
+        return within(0, of != .ones && _isNotZero(value, at) ? 63 : 64);
       case IntRotateRight32():
         return within(0, _low);
       case StringLength() || ElementCount():
