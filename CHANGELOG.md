@@ -1,3 +1,13 @@
+## [0.8.6](https://github.com/medz/dartc/compare/v0.8.5...v0.8.6) — 2026-12-25
+
+Fixes of all versions of 0.8. The last two made programs that were built without a word go wrong: build them again.
+
+### 🐛 Fixes
+
+- **`Completer<void>().complete()` works beside other completers.** It threw a `TypeError` in a program that also has a `Completer<Object?>` or one without a type. ([#602](https://github.com/medz/dartc/pull/602))
+- **Null is no longer a `FutureOr<int>`.** A null of the static type `FutureOr<int>?` passed a test or cast to `FutureOr<int>`, and so did others whose type argument excludes null. ([#602](https://github.com/medz/dartc/pull/602))
+- **Operators on `dynamic` check their operand.** `|`, `&`, `^` and the shifts of an int, and `|`, `&` and `^` of a bool, throw a `TypeError` for an operand of another type. They computed with its address, or crashed for null or a bool. ([#603](https://github.com/medz/dartc/pull/603))
+
 ## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
 
 - A program builds that uses a function of C as an object and also calls a function value with as many arguments of types that the function of C cannot take, as `Stream.fold` does. dartc stopped with "Bad state: No element". ([#583](https://github.com/medz/dartc/issues/583))
