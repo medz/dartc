@@ -137,10 +137,13 @@ final class _Acceptor<T>(
 
   late final SocketAddress _address = localAddress(file)!;
 
+  /// An address of IPv6 that is not for all hosts takes no IPv4 whatever
+  /// `v6Only` was, and Linux then changes the option.
   bool _isAt(SocketAddress address, bool v6Only) =>
       address.port == _address.port &&
       _Address(address) == _Address(_address) &&
       (address.family != .ipv6 ||
+          _Address(address)._groups != '::' ||
           getSocketNumber(file, SocketLevel.ipv6, SocketOptionCode.onlyIpv6) ==
               (v6Only ? 1 : 0));
 
