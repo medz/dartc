@@ -10,6 +10,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+import 'src/unused.dart';
+
 export 'src/widen.dart' show LaneOrders, LoopDivision, widenLoops;
 
 part 'src/arms.dart';
@@ -236,7 +238,7 @@ final class _Lowering(
         BasicBlock(id, parameters, definitions, end, cold: true),
       );
     }
-    final blocks = _withoutUnused(
+    final blocks = withoutUnused(
       _withoutIdleRetains(
         _FrameWords(
           _carryBoth(_choices().toList(), _fresh),

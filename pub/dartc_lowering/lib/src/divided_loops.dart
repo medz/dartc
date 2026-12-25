@@ -198,11 +198,14 @@ extension on _Widening {
         ? _add(ends, ConstI64(0))
         : _total(sum, none, ends);
     const start = BlockId(0), trips = BlockId(1), end = BlockId(2);
-    final body = LirFunction(division._next, [
-      BasicBlock(start, [range], out, Jump(Edge(trips, [first, ...firsts]))),
-      _round(trips, trip, past, Edge(end)),
-      BasicBlock(end, const [], ends, Return(result)),
-    ]);
+    final body = LirFunction(
+      division._next,
+      withoutUnused([
+        BasicBlock(start, [range], out, Jump(Edge(trips, [first, ...firsts]))),
+        _round(trips, trip, past, Edge(end)),
+        BasicBlock(end, const [], ends, Return(result)),
+      ]),
+    );
     return (body, given);
   }
 }
