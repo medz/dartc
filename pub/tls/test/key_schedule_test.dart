@@ -11,50 +11,53 @@ import 'support/records.dart';
 import 'support/rfc8448.dart';
 import 'support/vectors.dart';
 
+/// Makes and reads what both sides say in RFC 8448.
+void _connection() {
+  const suite = CipherSuite.aes128;
+  final said = Sha256()
+    ..add(bytesOf(clientHello))
+    ..add(bytesOf(serverHello));
+  Uint8List transcript() => said.copy().close();
+  final peer = Uint8List.sublistView(bytesOf(serverHello), 52, 84);
+  final keys = KeySchedule(suite.hash)
+    ..mix(x25519Secret(bytesOf(clientKey), peer));
+  final client = keys.derive('c hs traffic', transcript());
+  final server = keys.derive('s hs traffic', transcript());
+
+  final flight = bytesOf(serverFlight);
+  expect(shownBy(protectionOf(suite, server), bytesOf(serverFlightRecord)), [
+    ContentType.handshake,
+    ...flight,
+  ]);
+  final last = flight.length - 36;
+  said.add(Uint8List.sublistView(flight, 0, last));
+  expect(
+    finishedOf(suite.hash, server, transcript()),
+    flight.sublist(last + 4),
+  );
+  said.add(Uint8List.sublistView(flight, last));
+  final finished = finishedOf(suite.hash, client, transcript());
+  expect('14000020${hexOf(finished)}', clientFinished);
+  final sent = protectionOf(
+    suite,
+    client,
+  ).seal(ContentType.handshake, bytesOf(clientFinished));
+  expect(hexOf(sent), clientFinishedRecord);
+
+  keys.mix();
+  final from = protectionOf(suite, keys.derive('c ap traffic', transcript()));
+  final to = protectionOf(suite, keys.derive('s ap traffic', transcript()));
+  expect(shownBy(to, bytesOf(ticketRecord)), [22, ...bytesOf(ticket)]);
+  final text = bytesOf(clientText);
+  expect(hexOf(from.seal(23, text)), clientTextRecord);
+  expect(shownBy(to, bytesOf(serverTextRecord)), [23, ...text]);
+  final close = Uint8List.fromList([1, 0]);
+  expect(hexOf(from.seal(21, close)), clientClose);
+  expect(shownBy(to, bytesOf(serverClose)), [21, ...close]);
+}
+
 void main() {
-  test('the keys of TLS 1.3 are those of RFC 8448', () {
-    const suite = CipherSuite.aes128;
-    final said = Sha256()
-      ..add(bytesOf(clientHello))
-      ..add(bytesOf(serverHello));
-    Uint8List transcript() => said.copy().close();
-    final peer = Uint8List.sublistView(bytesOf(serverHello), 52, 84);
-    final keys = KeySchedule(suite.hash)
-      ..mix(x25519Secret(bytesOf(clientKey), peer));
-    final client = keys.derive('c hs traffic', transcript());
-    final server = keys.derive('s hs traffic', transcript());
-
-    final flight = bytesOf(serverFlight);
-    expect(shownBy(protectionOf(suite, server), bytesOf(serverFlightRecord)), [
-      ContentType.handshake,
-      ...flight,
-    ]);
-    final last = flight.length - 36;
-    said.add(Uint8List.sublistView(flight, 0, last));
-    expect(
-      finishedOf(suite.hash, server, transcript()),
-      flight.sublist(last + 4),
-    );
-    said.add(Uint8List.sublistView(flight, last));
-    final finished = finishedOf(suite.hash, client, transcript());
-    expect('14000020${hexOf(finished)}', clientFinished);
-    final sent = protectionOf(
-      suite,
-      client,
-    ).seal(ContentType.handshake, bytesOf(clientFinished));
-    expect(hexOf(sent), clientFinishedRecord);
-
-    keys.mix();
-    final from = protectionOf(suite, keys.derive('c ap traffic', transcript()));
-    final to = protectionOf(suite, keys.derive('s ap traffic', transcript()));
-    expect(shownBy(to, bytesOf(ticketRecord)), [22, ...bytesOf(ticket)]);
-    final text = bytesOf(clientText);
-    expect(hexOf(from.seal(23, text)), clientTextRecord);
-    expect(shownBy(to, bytesOf(serverTextRecord)), [23, ...text]);
-    final close = Uint8List.fromList([1, 0]);
-    expect(hexOf(from.seal(21, close)), clientClose);
-    expect(shownBy(to, bytesOf(serverClose)), [21, ...close]);
-  });
+  test('the keys of TLS 1.3 are those of RFC 8448', _connection);
 
   test('a secret gives way to the next', () {
     final secret = Uint8List.fromList(List.filled(32, 7));
