@@ -30,6 +30,7 @@
 - A small loop over a `List` that can be of more than one class asks once, before it starts, whether it is a usual list, as from a literal, and then runs a copy that reads the elements itself. Finding a number in a `List<int>` takes a fifth of the time, and comparing two of them an eighth.
 - A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
+- A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
 - A method that is passed on as a function value in a loop, after a call there whose error is caught, no longer crashes the program or gives a wrong result where that call throws. All releases since 0.8.0 have this error.
 - dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
@@ -41,7 +42,7 @@
 
 ### Libraries
 
-- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes.
+- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 
 ## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
