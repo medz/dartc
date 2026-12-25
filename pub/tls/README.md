@@ -15,6 +15,7 @@ algorithms that TLS 1.3 needs:
 | AES-128-GCM, AES-256-GCM | `src/aes_gcm.dart` |
 | X25519 | `src/x25519.dart` |
 | P-256 for keys and signatures, P-384 for signatures | `src/curve.dart` |
+| RSA signatures of PKCS #1 v1.5 and PSS | `src/rsa.dart` |
 
 They are not public. They exist for TLS, and are no library of cryptography for
 other uses.

@@ -112,7 +112,7 @@ final class Curve._(
     );
     if (sum == null) return false;
     final x = n.leave(n.enter(_coordinates(sum).$1), length);
-    return _areEqual(x, r);
+    return areEqual(x, r);
   }
 
   /// Whether [key] is above zero and below the order. Only the answer is told.
@@ -131,7 +131,7 @@ final class Curve._(
     if (bytes.length != 1 + 2 * length || bytes[0] != 4) return null;
     final xBytes = bytes.sublist(1, 1 + length);
     final yBytes = bytes.sublist(1 + length);
-    if (!_isBelow(xBytes, p.bytes) || !_isBelow(yBytes, p.bytes)) return null;
+    if (!isBelow(xBytes, p.bytes) || !isBelow(yBytes, p.bytes)) return null;
     final x = p.enter(xBytes), y = p.enter(yBytes);
     // y² against (x² − 3) x + b.
     final [left, right, ...] = _steps;
@@ -431,19 +431,3 @@ Uint8List _bytes(String digits) {
 /// [number] less two, which its last byte holds.
 Uint8List _lessTwo(Uint8List number) =>
     Uint8List.fromList(number)..[number.length - 1] -= 2;
-
-/// Whether [a] is below [b] of the same length. The time tells them.
-bool _isBelow(Uint8List a, Uint8List b) {
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return a[i] < b[i];
-  }
-  return false;
-}
-
-/// Whether [a] and [b] of the same length are equal. The time tells it.
-bool _areEqual(Uint8List a, Uint8List b) {
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
-}
