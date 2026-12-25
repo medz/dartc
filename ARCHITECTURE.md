@@ -1007,6 +1007,7 @@ are and not by the names or the order of the steps:
 | --- | --- | --- |
 | [The upper 64 bits of a product](pub/dartc_optimize/lib/src/products.dart) of 128, from the products of the halves of its factors | `MUL`, or `IMUL` with signs | `UMULH`, `SMULH` |
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
+| [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
 
 A function for the upper word can look like this:
@@ -1025,6 +1026,19 @@ another order, and `>>` in place of `>>>` for the upper halves makes it the
 product of numbers with signs. What the optimizer replaces is exactly the upper
 word for all factors: a sum that could go over 64 bits on the way stays as it
 is. Code in another form is right too, and only slower.
+
+Dart compares ints with their signs. Code that needs the order without them, as
+for the carry of a sum `s` of `a` and `b`, turns the highest bit of both words
+first, with `^`, `+` or `-`:
+
+```dart
+const lowest = -0x8000000000000000;
+if (s ^ lowest < a ^ lowest) high++;
+```
+
+The libraries here use the same: `BigInt` and the text of doubles have
+[functions in plain Dart](pub/dartc_libraries/lib/core/wide.dart) for the upper
+word of a product and for carries.
 
 No package has operations that others do not. [A test](test/code_rules_test.dart)
 keeps the names of packages out of the compiler, and

@@ -10,6 +10,7 @@ import 'package:dartc_ir/ssa.dart';
 part 'src/accumulators.dart';
 part 'src/bodies.dart';
 part 'src/affine.dart';
+part 'src/carries.dart';
 part 'src/cells.dart';
 part 'src/chosen.dart';
 part 'src/claims.dart';
@@ -129,6 +130,7 @@ extension MirOptimization on MirFunction {
       _ => forward(edge),
     };
     final forwarded = <BasicBlock<MirOp>>[];
+    var nextValue = valueLimit, counts = false;
     for (final block in blocks) {
       var definitions = block.definitions;
       Transfer end = block.end;
@@ -147,6 +149,13 @@ extension MirOptimization on MirFunction {
           } else {
             end = Branch(condition, forward(yes), forward(no));
           }
+          if (_counted(end, operations, nextValue)
+              case (final jump, final sums)?) {
+            counts = true;
+            nextValue += sums.length;
+            definitions = [...definitions, ...sums];
+            end = jump;
+          }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
         case Return() || Catch() || Stop() || Unreachable():
@@ -154,7 +163,8 @@ extension MirOptimization on MirFunction {
       }
       forwarded.add(block.changed(definitions: definitions, end: end));
     }
-    return withBlocks(_reachable(forwarded));
+    final next = withBlocks(_reachable(forwarded));
+    return counts ? _joinPaths(next) : next;
   }
 }
 

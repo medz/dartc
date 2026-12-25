@@ -406,7 +406,9 @@ final class _Numbers(final MirFunction _body) {
       IntSubtract() ||
       IntXor() ||
       IntLess() ||
+      IntCarry() ||
       IntBelow() when left == right => _number(0),
+      IntLess() => _withoutSigns(op),
       IntMultiply() || IntQuotient() when b == 1 => _Same(left),
       IntMultiply() when a == 1 => _Same(right),
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _number(0),
@@ -481,7 +483,11 @@ final class _Numbers(final MirFunction _body) {
   }
 
   static bool _isBit(MirOp? op) =>
-      op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;
+      op is WordEquals ||
+      op is IntLess ||
+      op is IntCarry ||
+      op is IntBelow ||
+      op is IsNull;
 
   static int? _computed(BinaryWord op, int a, int b) => switch (op) {
     IntAdd() => a + b,
@@ -496,7 +502,7 @@ final class _Numbers(final MirFunction _body) {
     IntQuotient() when b > 0 => a ~/ b,
     IntShiftLeft() when b >= 0 => a << b,
     IntLess() => a < b ? 1 : 0,
-    IntBelow() =>
+    IntBelow() || IntCarry() =>
       a.isNegative == b.isNegative ? (a < b ? 1 : 0) : (b < 0 ? 1 : 0),
     WordEquals() => a == b ? 1 : 0,
     DoubleArithmetic(:final operation) => _floating(
