@@ -105,15 +105,7 @@ extension on _Builder {
   /// The tag of [value] mostly is one that the type [wanted] covers, and only
   /// another one needs its own type.
   _Typed _isCoveredBy(_Typed value, _Typed wanted) {
-    final [first, count] = [
-      for (final slot in sources._coverage)
-        _define(ReadField(wanted.word, slot)),
-    ];
-    final tag = value.kind == _Value.managed
-        ? ValueTag(value.word, _tags)
-        : ClassTag(value.word);
-    final at = _define(IntSubtract(_define(tag), first));
-    return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
+    return _choose(_isCovered(value, wanted), () => _flag(true), () {
       _current.cold = true;
       return _defer(
         Declaration(
@@ -124,6 +116,12 @@ extension on _Builder {
         _Value.boolean,
         (f, words) {
           final [value, wanted] = words;
+          if (f._canBeList(value.kind)) {
+            f._onTrue(
+              f._isCovered(value, wanted, isSecond: true),
+              () => f._exit(f._flag(true)),
+            );
+          }
           if (value.kind == _Value.managed) {
             f._exitForRecord(value, wanted);
             f._exitForObject(value, wanted);
@@ -133,6 +131,28 @@ extension on _Builder {
       );
     });
   }
+
+  /// Whether the tag of [value] is in the first range that [wanted] covers, or
+  /// in the second one.
+  ValueId _isCovered(_Typed value, _Typed wanted, {bool isSecond = false}) {
+    ValueId right(ValueId word, int count) =>
+        _define(IntShiftRight(word, _literal(count), signed: false));
+    ValueId low(ValueId word, int mask) =>
+        _define(IntAnd(word, _literal(mask)));
+    final [slot, last] = sources._coverage;
+    final counts = _define(ReadField(wanted.word, last));
+    final (first, count) = isSecond
+        ? (right(counts, 44), low(right(counts, 32), sources._mostMore))
+        : (_define(ReadField(wanted.word, slot)), low(counts, 0xffffffff));
+    final tag = value.kind == _Value.managed
+        ? ValueTag(value.word, _tags)
+        : ClassTag(value.word);
+    final at = _define(IntSubtract(_define(tag), first));
+    return _define(IntBelow(at, count));
+  }
+
+  bool _canBeList(_Kind kind) =>
+      kind is! _Instances || objects.all(kind).any((c) => _Tags.isList(c.tag));
 
   /// Whether the type that [value] has is a subtype of [wanted].
   _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(

@@ -85,7 +85,8 @@ final class _RuntimeType implements Type {
   final int hashCode;
 
   /// The first tag, and how many there are from it on, whose values the
-  /// compiler knows to have the type. Others can have it as well.
+  /// compiler knows to have the type. The upper half of the count tells of
+  /// another such range. Others can have it as well.
   int _first = 0;
   int _classes = 0;
 
