@@ -233,9 +233,13 @@ external double doubleFromBits(int bits);
 external int singleBits(double value);
 external double singleFromBits(int bits);
 
-/// Rounds toward zero. A result out of range is the nearest int. A NaN gives
-/// some int.
+/// The whole number that `truncateToDouble`, `floorToDouble`, `ceilToDouble` or
+/// `roundToDouble` gives. One out of range is the nearest int. A NaN gives some
+/// int.
 external int truncated(double value);
+external int floored(double value);
+external int ceiled(double value);
+external int rounded(double value);
 
 /// Whether [index] is at least zero and below [length], which is not negative.
 external bool isIndex(int index, int length);

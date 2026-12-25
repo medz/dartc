@@ -151,7 +151,10 @@ final class _Collector(
         ? b.add(SubI64(marked, b.add(LoadWord(heap, .word, _untraced))))
         : marked;
     final root = b.add(
-      F64ToSignedI64(b.add(SqrtF64(b.add(SignedI64ToF64(traced))))),
+      F64ToSignedI64(
+        .towardZero,
+        b.add(SqrtF64(b.add(SignedI64ToF64(traced)))),
+      ),
     );
     return b.larger(repeated, b.scaled(root, _rootScale));
   }

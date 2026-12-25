@@ -492,6 +492,7 @@ extension on _Builder {
       'floorToDouble' => floating(DoubleRound(.down, number())),
       'ceilToDouble' => floating(DoubleRound(.up, number())),
       'truncateToDouble' => floating(DoubleRound(.towardZero, number())),
+      'roundToDouble' => floating(DoubleRound(.nearest, number())),
       'squareRoot' => floating(DoubleSqrt(number())),
       'productSum' => floating(
         DoubleProduct(.accumulate, number(1), number(2), number()),
@@ -499,7 +500,10 @@ extension on _Builder {
       'productError' => floating(
         DoubleProduct(.residual, number(), number(1), number(2)),
       ),
-      'truncated' => _integer(_define(DoubleToInt(number()))),
+      'truncated' => _integer(_define(DoubleToInt(.towardZero, number()))),
+      'floored' => _integer(_define(DoubleToInt(.down, number()))),
+      'ceiled' => _integer(_define(DoubleToInt(.up, number()))),
+      'rounded' => _integer(_define(DoubleToInt(.nearest, number()))),
       'doubleBits' => _integer(number()),
       'doubleFromBits' => .of(_Value.floating, word()),
       'singleBits' => _integer(_define(DoubleToSingle(number()))),
