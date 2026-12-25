@@ -181,12 +181,7 @@ extension on LibraryMir {
 
   /// Whether [type] or one of its supertypes says so.
   bool _isUnsendable(InterfaceElement type) => _unsendable[type] ??=
-      type.metadata.annotations.any((a) {
-        if (a.element?.enclosingElement?.name != 'pragma') return false;
-        final value = a.computeConstantValue();
-        return value?.getField('name')?.toStringValue() ==
-            'vm:isolate-unsendable';
-      }) ||
+      _pragma(type, 'vm:isolate-unsendable') != null ||
       type.allSupertypes.any((t) => _isUnsendable(t.element));
 }
 
