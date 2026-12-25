@@ -13,7 +13,7 @@ abstract mixin class Iterable<E> {
   const factory Iterable.empty() = EmptyIterable<E>;
 
   static Iterable<T> castFrom<S, T>(Iterable<S> source) =>
-      CastIterable<S, T>(source);
+      CastIterable<T>(source);
 
   static String iterableToShortString(
     Iterable iterable, [
@@ -29,7 +29,7 @@ abstract mixin class Iterable<E> {
 
   Iterator<E> get iterator;
 
-  Iterable<R> cast<R>() => CastIterable<E, R>(this);
+  Iterable<R> cast<R>() => CastIterable<R>(this);
   Iterable<E> followedBy(Iterable<E> other) =>
       FollowedByIterable<E>(this, other);
   Iterable<T> map<T>(T Function(E e) toElement) =>
