@@ -468,7 +468,8 @@ final class LeafInliner(
         IntBelow(:final left) ||
         WordEquals(:final left) ||
         IntShiftLeft(:final left) ||
-        IntShiftRight(:final left) => [left],
+        IntShiftRight(:final left) ||
+        IntRotateRight32(:final left) => [left],
         _ => op.inputs,
       });
     }
