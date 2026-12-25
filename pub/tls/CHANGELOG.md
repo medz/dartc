@@ -3,7 +3,8 @@
 - Certificates of servers: reading them, the path to a root, the names and their
   limits, and the roots of Linux and Android.
 - The records of TLS 1.3 and 1.2, and the keys that they come from.
-- The client of TLS 1.3 and 1.2, which leaves the network to its caller.
+- The client of TLS 1.3 and 1.2: `package:tls/tls.dart` leaves the network to its
+  caller, and `package:tls/io.dart` has `TlsSocket`, which is a `Socket`.
 - With dartc, X25519, P-256 and RSA take half to a third of the time, and P-384
   a fifth to a third less. With the Dart SDK, the curves of NIST and RSA are
   faster too, but X25519 can take a fifth longer.

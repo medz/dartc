@@ -84,6 +84,7 @@ extension on _Lowering {
   }
 
   void _barrier(ValueId owner) {
+    if (!hasHeap) return;
     if (_coldSource && !_leafStore) {
       _add(remember(owner));
       return;

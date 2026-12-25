@@ -155,8 +155,18 @@ final class _TreeEntries<K, V>(final SplayTreeMap<K, V> _map)
 final class _ValueWalk<K, V>(super._tree)
     extends _NodeWalk<K, _MapNode<K, V>>
     implements Iterator<V> {
+  /// The value that the node had when it was reached.
+  V? _value;
+
   @override
-  V get current => _node == null ? null as V : _node!.value;
+  bool moveNext() {
+    final hasNode = super.moveNext();
+    _value = _node?.value;
+    return hasNode;
+  }
+
+  @override
+  V get current => _value as V;
 }
 
 final class _EntryWalk<K, V>(super._tree)

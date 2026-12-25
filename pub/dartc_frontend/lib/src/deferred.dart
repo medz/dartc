@@ -191,7 +191,7 @@ extension on LibraryMir {
     } on _Abrupt {
       // The last path ended in a throw.
     } on _OutsideSlice {
-      if (f.at case final at?) refusals[call.id] = at;
+      if (f.at case final at?) _refusals[call.id] = at;
       return null;
     } finally {
       _asked = null;

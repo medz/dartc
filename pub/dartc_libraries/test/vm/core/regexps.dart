@@ -161,11 +161,38 @@ void _checkOldSyntax() {
   _check(r'\p{L}', '', 'p{L}', ['p{L}']);
 }
 
+/// Groups that change the flags, and names for several groups.
+void _checkGroups() {
+  _check('(?i:a)b', '', 'AB Ab', ['Ab']);
+  _check('(?-i:a)b', 'i', 'AB aB', ['aB']);
+  _check('a(?i:b(?-i:c))d', '', 'aBCd aBcD aBcd', ['aBcd']);
+  _check('(?s:.)(?-s:.)', '', '\n\n\nx', ['\nx']);
+  _check(r'(?m:^b$)', '', 'a\nb\nc', ['b']);
+  _check('(?:^b\B)|(?-m:^c)|^d', 'm', 'a\nb\nc\nd', ['d']);
+  _check(r'(?ims-:A.^b)', '', 'xa\nB', ['a\nB']);
+  _check(r'(a)(?i:\1)\1', '', 'aAA aAa', ['aAa', 'a']);
+  _check(r'(?i:\b)k', 'u', '\u212ak k', ['k']);
+  _check(r'(?i:\w)\w', 'u', '\u212a\u212a \u212aa', ['\u212aa']);
+  final date = RegExp(r'(?<y>\d{4})-(?<m>\d\d)|(?<m>\d\d)/(?<y>\d{4})');
+  for (final text in ['2026-12', '12/2026']) {
+    final match = date.firstMatch(text)!;
+    expect(match.groupNames, ['y', 'm']);
+    expect([match.namedGroup('y'), match.namedGroup('m')], ['2026', '12']);
+  }
+  _check(r'(?:(?<a>x)|(?<a>y)|z)\k<a>w', '', 'xyw zw', ['zw', null, null]);
+  _check(r'(?:(?:(?<a>x)|(?<a>y)|z)\k<a>)*', '', 'xxyyz', [
+    ...['xxyyz', null, null],
+  ]);
+  _check(r'(?<=\k<a>(?:(?<a>x)|(?<a>y)))w', '', 'xyw yyw', ['w', null, 'y']);
+}
+
 void _checkErrors() {
   for (final source in [
     ...['(', ')', '[', '[b-a]', '*', 'a**', '{1}', 'a{2,1}', r'\', '(?a)'],
     ...['(?<a', '(?<a>)(?<a>)', '(?<1>)', r'(?<a>)\k<b>', r'(?<a>)\k'],
     ...['(?<=a)*', r'(?<>a)', 'x{1}{1}'],
+    ...['(?-:a)', '(?ii:a)', '(?i-i:a)', '(?i-ss:a)', '(?u:a)', '(?i)a', '(?'],
+    ...['(?<a>(?<a>))', '(?:(?<a>)|b)(?<a>)', '(?<a>)(?:b|(?<a>))'],
   ]) {
     expect(() => RegExp(source), throwsFormatException, reason: source);
   }
@@ -199,6 +226,12 @@ void _checkMembers() {
   expect(starts(RegExp('a*'), 'baac'), [0, 1, 3, 4]);
   expect(starts(RegExp('(?:)', unicode: true), '\u{1f600}a'), [0, 2, 3]);
   expect(starts(RegExp(r'\B', unicode: true), '\u{1f600}'), [0, 2]);
+  // The place inside of a character is that character.
+  final any = RegExp('.', unicode: true);
+  final inside = any.matchAsPrefix('\u{1f600}', 1)!;
+  expect((inside.start, inside.end), (0, 2));
+  expect(starts(any, 'a\u{1f600}b', 2), [1, 3]);
+  expect('a\u{1f600}b'.indexOf(any, 2), 2);
   expect(starts(RegExp('^a'), 'aaa', 1), isEmpty);
   expect(starts(RegExp('(?<=a)a'), 'aaa', 1), [1, 2]);
   expect(() => RegExp('a').allMatches('a', 2), throwsRangeError);
@@ -232,6 +265,7 @@ void main() {
   test('case', _checkCase);
   test('Unicode', _checkUnicode);
   test('old syntax', _checkOldSyntax);
+  test('groups', _checkGroups);
   test('errors', _checkErrors);
   test('members', _checkMembers);
   test('long texts', _checkLong);

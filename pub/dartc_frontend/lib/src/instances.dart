@@ -196,7 +196,6 @@ extension on LibraryMir {
 
   /// A lane can also be an address or a closure context.
   void _represent(Declaration id, _Routine routine, List<_Kind> types) {
-    signatures?[id] = types.fold(0, (n, t) => n + t.lanes.length);
     bool scalar(_Kind? type) => switch (type) {
       _Value.integer || _Value.boolean || _Value.floating => true,
       _Numbers() => true,
@@ -204,7 +203,7 @@ extension on LibraryMir {
       _ => false,
     };
     if (types.every(scalar) && scalar(_resultOf(routine))) {
-      scalarFunctions?.add(id);
+      _scalarFunctions.add(id);
     }
   }
 

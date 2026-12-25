@@ -186,6 +186,14 @@ final class GeneratedView<E>(
       _generate(IndexError.check(index, length, indexable: this));
 }
 
+/// The positions that a list has.
+final class _Positions(final List<Object?> _list) extends IndexedView<int> {
+  @override
+  int get length => _list.length;
+  @override
+  int elementAt(int index) => IndexError.check(index, length, indexable: this);
+}
+
 /// The positions of a list as the keys of a map.
 final class ListAsMap<E>(final List<E> _list)
     extends UnmodifiableMapBase<int, E>
@@ -193,7 +201,7 @@ final class ListAsMap<E>(final List<E> _list)
   @override
   int get length => _list.length;
   @override
-  Iterable<int> get keys => GeneratedView(length, (index) => index);
+  Iterable<int> get keys => _Positions(_list);
   @override
   Iterable<E> get values => IndexedRange(_list, 0, null);
   @override

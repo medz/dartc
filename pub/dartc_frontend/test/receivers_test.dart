@@ -20,7 +20,7 @@ Future<(Uri, List<MirFunction>)> _build(String source) async {
     program.sources,
     entry: program.library.entryPoint!,
   );
-  return (program.library.uri, await mir.command().toList());
+  return (program.library.uri, [...(await mir.command()).functions]);
 }
 
 /// What the front end builds for each member of the program [source], by name.
