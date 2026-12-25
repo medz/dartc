@@ -68,8 +68,9 @@ final class Handshake13(
     _own = _secret('c hs traffic', 'CLIENT_HANDSHAKE_TRAFFIC_SECRET');
     _peer = _secret('s hs traffic', 'SERVER_HANDSHAKE_TRAFFIC_SECRET');
     _channel
-      ..changeReading(protectionOf(_suite, _peer))
-      ..changeWriting(protectionOf(_suite, _own));
+      // An alert about what follows the message of the server has the new key.
+      ..changeWriting(protectionOf(_suite, _own))
+      ..changeReading(protectionOf(_suite, _peer));
   }
 
   Uint8List _secret(String label, String name) {
@@ -96,6 +97,9 @@ final class Handshake13(
         if (fields.list(1).isNotEmpty) throw _wrong;
         final wanted = fields.extensions();
         fields.close();
+        _hello.check(wanted, const {
+          Extension.signatureAlgorithms,
+        }, ignoresOthers: true);
         if (!wanted.containsKey(Extension.signatureAlgorithms)) {
           throw const TlsFailure(
             .missingExtension,

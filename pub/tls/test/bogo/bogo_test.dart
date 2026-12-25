@@ -132,17 +132,17 @@ const _differences = {
   'The version of a record says nothing (RFC 9846, 5.1).': [
     'CheckRecordVersion-TLS13',
   ],
-  'Another alert is right (RFC 9846, 4.3 and 6.2).': [
+  'Another alert is right (RFC 9846, 4.2.3, 4.3, 5 and 6.2).': [
+    // A compression, which there is none of.
+    'TLS13-HRR-InvalidCompressionMethod',
+    // What reads well and makes no sense, such as the same extension twice.
+    'DuplicateExtensionClient-TLS-TLS13',
     // An extension that is known, in a wrong message.
     'EncryptedExtensionsWithKeyShare-TLS13',
     // A certificate that is not one.
     'GarbageCertificate-Client-TLS13',
     // A record that should be protected.
     'UnencryptedEncryptedExtensions',
-  ],
-  'The standard names no alert, and another one fits.': [
-    'DuplicateExtensionClient-TLS-TLS13',
-    'TLS13-HRR-InvalidCompressionMethod',
   ],
   'The key of the certificate is refused before its signature.': [
     'Client-VerifyDefault-ECDSA_P521_SHA512-TLS13',
@@ -165,13 +165,14 @@ const _differences = {
     'SendBogusAlertType',
     'SendWarningAlerts-TLS13',
   ],
-  'No session is resumed, so nobody reads what is in a ticket.': [
+  'No session is resumed, so tickets are ignored (RFC 9846, 4.7.1).': [
     'SendEmptySessionTicket-TLS13',
     'TLS13-Client-EmptyTicketFlags',
     'TLS13-Client-NonminimalTicketFlags',
     'TLS13-DuplicateTicketEarlyDataSupport',
   ],
-  'The client has no certificate, so nobody reads which ones a server wants.': [
+  'The client has no certificate, so it ignores which ones a server wants '
+      '(RFC 9846, 4.3).': [
     'ExtensionTrailingData-CertificateAuthorities-Client-TLS-TLS13',
     'ExtensionTrailingData-SignatureAlgorithms-Client-TLS-TLS13',
     'RejectEmptyCertificateAuthorities-Client-TLS-TLS13',

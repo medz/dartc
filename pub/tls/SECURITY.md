@@ -43,15 +43,18 @@ anything about registers, the stack or what the system writes to disk.
 
 ## Connections
 
-- No text of the server is shown, and nothing but alerts is sent, before the
-  server has proved that it has the key of its certificate, and the caller has
-  said that this is the server that was meant.
+- The client only asks for a connection, and says why it gives up, before the
+  server has proved that it has the key of its certificate and the caller has
+  said that this is the server that was meant. No text of the server is shown
+  before that either.
 - What the client cannot accept ends the connection with an alert. After that, no
   text is shown and none is sent.
 - The end of the network without a word of the server is a failure, since
   somebody may have cut the connection.
-- A message has at most 128 KiB, and a server can say at most 32 things in a row
-  that lead nowhere, so it cannot fill the memory or keep the client busy.
+- A message has at most 128 KiB, so a server cannot fill the memory. It can
+  change its key, or say something else that leads nowhere, at most 32 times in a
+  row. There is no limit for tickets and empty texts, which the standard wants to
+  be ignored, and which cost the server as much.
 - Each key protects at most 2^23 records.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.

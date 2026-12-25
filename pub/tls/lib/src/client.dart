@@ -58,6 +58,9 @@ final class TlsClient._(
 
   var _state = TlsState.shaking;
   var _hasEnded = false, _isClosed = false;
+
+  /// Whether the network has nothing more.
+  var _isCut = false;
   TlsFailure? _failure;
 
   /// Starts a connection to [host], over which the client may speak one of
@@ -73,12 +76,13 @@ final class TlsClient._(
     void Function(String line)? keyLog,
     int recordsPerKey = 1 << 23,
   }) {
+    final names = [for (final name in protocols) _protocol(name)];
+    // A message of 2^16 bytes has to hold them.
+    if (names.fold(0, (sum, name) => sum + 1 + name.length) > 1 << 15) {
+      throw ArgumentError.value(protocols, 'protocols', 'too many');
+    }
     final source = random ?? Random.secure();
-    final hello = ClientHello(
-      source,
-      domain: domainOf(host),
-      protocols: [for (final name in protocols) _protocol(name)],
-    );
+    final hello = ClientHello(source, domain: domainOf(host), protocols: names);
     return TlsClient._(host, hello, source, keyLog, recordsPerKey).._greet();
   }
 
@@ -112,7 +116,10 @@ final class TlsClient._(
   };
 
   /// Takes the next [bytes] of the network, which must not change any more.
-  void add(Uint8List bytes) => _channel.add(bytes);
+  /// Nothing counts that comes after the end of the server or a failure.
+  void add(Uint8List bytes) {
+    if (!_hasEnded && _failure == null) _channel.add(bytes);
+  }
 
   /// What to send now, or null if there is nothing.
   Uint8List? takeOutput() => _channel.takeOutput();
@@ -122,7 +129,7 @@ final class TlsClient._(
   Uint8List? read() => _guard(() {
     while (_state != .judging && !_hasEnded) {
       final next = _channel.next();
-      if (next == null) return null;
+      if (next == null) return _isCut ? _miss() : null;
       final (type, content) = next;
       switch (type) {
         case ContentType.handshake:
@@ -329,12 +336,12 @@ final class TlsClient._(
     _fail(failure, tells: false);
   }
 
-  /// Takes the end of what the network brings, after all of it was read. Throws
-  /// if the server did not say that it is the end, since then somebody may have
-  /// cut the connection.
-  void finish() {
-    if (_failure case final failure?) throw failure;
-    if (_hasEnded) return;
+  /// Takes the end of what the network brings. If the server did not say that it
+  /// is the end, somebody may have cut the connection, so [read] throws once it
+  /// has given everything before.
+  void finish() => _isCut = true;
+
+  Never _miss() {
     const failure = TlsFailure(
       .closeNotify,
       'The connection ended before the server said so.',
