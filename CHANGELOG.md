@@ -1,3 +1,11 @@
+## [0.8.4](https://github.com/medz/dartc/compare/v0.8.3...v0.8.4) — 2026-12-25
+
+Fixes of what [necessarylion](https://github.com/necessarylion) reported. The first one made programs that were built without a word go wrong: build them again.
+
+- A branch or conditional expression whose arms join different numbers of strings, or make records with different numbers of fields, such as `short ? '$a$b' : '$a$b$c'`, gave the result of the first arm for both. With the arms the other way round dartc stopped with a `RangeError`. All releases since 0.8.0 have this error. ([#577](https://github.com/medz/dartc/issues/577))
+- dartc no longer stops with a `TypeError` for an `async`, `async*` or `sync*` function in a generic class or function that is used with many types. ([#576](https://github.com/medz/dartc/issues/576))
+- A variable that a `switch` has tested for `null` can be promoted to an extension type by a later case, as `package:sqlite3` does. dartc refused such programs. ([#575](https://github.com/medz/dartc/issues/575))
+
 ## [0.8.3](https://github.com/medz/dartc/compare/v0.8.2...v0.8.3) — 2026-12-25
 
 Fixes of 0.8.0 to 0.8.2. The first two made programs that were built without a word go wrong: build them again.

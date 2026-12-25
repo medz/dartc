@@ -1,6 +1,6 @@
 name: dartc
 description: A native Dart compiler written in Dart, producing standalone executables.
-version: 0.8.3
+version: 0.8.4
 repository: https://github.com/medz/dartc
 resolution: workspace
 
