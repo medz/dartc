@@ -1,3 +1,11 @@
+## [0.8.3](https://github.com/medz/dartc/compare/v0.8.2...v0.8.3) — 2026-12-25
+
+Fixes of 0.8.0 to 0.8.2.
+
+- A program whose loop catches an error of a call and later passes a method as a function value, such as `call(shape.describe)`, no longer crashes with a segmentation fault. dartc built it without a word. ([#552](https://github.com/medz/dartc/pull/552))
+- dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it. ([#548](https://github.com/medz/dartc/pull/548))
+- dartc no longer fails with "Bad state: Too many elements" for a program that imports `dart:io` and takes the `address` of a typed list.
+
 ## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
 
 - On Linux, a client with its own certificate that judges an untrusted server with `onBadCertificate` or `HttpClient.badCertificateCallback` asks before it sends that certificate. The server got it even where the callback then rejected the server. The private key was not sent. ([#521](https://github.com/medz/dartc/pull/521))
