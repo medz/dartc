@@ -23,6 +23,7 @@
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
+- **`Int32x4` and other small objects stay in registers in large functions too**, and where a list of them is read through a view. ChaCha20 over four blocks at once takes 1.05 ns for each byte in programs where it took 2.8.
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
 
 ### 📦 Size

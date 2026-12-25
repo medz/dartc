@@ -12,22 +12,24 @@ extension LocalObjects on LeafInliner {
 
   /// The body of [target], with those of the calls in it that make an object or
   /// only use the fields of one. None if there are no such calls.
-  _Leaf? _opened(Declaration target) => _opens.putIfAbsent(target, () {
+  _Leaf? _opened(Declaration target) {
+    if (_opens.containsKey(target)) return _opens[target];
+    // Functions that call each other find nothing here.
+    _opens[target] = null;
     final leaf = _leaf(target);
     if (leaf == null || leaf.loops) return null;
     final bodies = <ValueId, MirFunction>{};
     for (final block in leaf.body.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.cold || block.catches(id)) continue;
-        final inner = _leaf(op.target);
+        final inner = _making(op.target);
         if (inner == null || op.arguments.isEmpty) continue;
         if (inner.makes || inner.uses(0)) bodies[id] = inner.body;
       }
     }
-    return bodies.isEmpty
-        ? null
-        : _Leaf(_joinPaths(_moveBodies(leaf.body, bodies)));
-  });
+    if (bodies.isEmpty) return null;
+    return _opens[target] = _Leaf(_joinPaths(_moveBodies(leaf.body, bodies)));
+  }
 
   /// Puts into [function] what makes an object and what uses it, if only that
   /// keeps the object from being its fields. The bodies take the place of the
@@ -35,28 +37,38 @@ extension LocalObjects on LeafInliner {
   ///
   /// What stands here then can show another such object. [inlined] has the
   /// functions that a call before this one took, and each is taken only once,
-  /// so that the calls end.
+  /// so that the calls end. If there was no room for all, a function that calls
+  /// none can come back: each round leaves fewer calls, and [function] is
+  /// smaller once the objects are gone.
   MirFunction inlineLocals(
     MirFunction function,
     Set<Declaration> inlined, {
     required int maxValues,
   }) {
     final objects = _LocalObjects(this, function, inlined);
-    final bodies = <ValueId, MirFunction>{};
-    var values = function.valueLimit;
+    final bodies = <ValueId, _Leaf>{};
+    var values = function.valueLimit, hasRoom = true;
     for (final calls in {...objects.found.values}) {
       final size = calls.values.fold(0, (n, leaf) => n + leaf.body.valueLimit);
-      if (values + size > maxValues) continue;
+      if (values + size > maxValues) {
+        hasRoom = false;
+        continue;
+      }
       values += size;
-      bodies.addAll({for (final e in calls.entries) e.key: e.value.body});
+      bodies.addAll(calls);
     }
     if (bodies.isEmpty) return function;
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is StaticCall && bodies.containsKey(id)) inlined.add(op.target);
+        if (op is! StaticCall) continue;
+        if (bodies[id] case final leaf? when hasRoom || leaf.callsOthers) {
+          inlined.add(op.target);
+        }
       }
     }
-    return _moveBodies(function, bodies);
+    return _moveBodies(function, {
+      for (final MapEntry(:key, :value) in bodies.entries) key: value.body,
+    });
   }
 }
 
