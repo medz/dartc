@@ -9,6 +9,7 @@ Future<void> main() async {
     creation(home);
     await listing(home);
     links(home);
+    await entries(home);
     status(home);
     Directory.current = home;
     relative(home);
@@ -101,6 +102,34 @@ Future<void> listing(Directory home) async {
   assert({for (final file in many.listSync()) file.path}.length == 1500);
   assert(await many.list().length == 1500);
   await many.list().first;
+}
+
+/// What another class for the entities at a path inherits.
+final class Entry(@override final String path) extends FileSystemEntity {
+  @override
+  Future<bool> exists() async => existsSync();
+  @override
+  bool existsSync() => FileSystemEntity.typeSync(path) != .notFound;
+  @override
+  Future<FileSystemEntity> rename(String newPath) async => renameSync(newPath);
+  @override
+  FileSystemEntity renameSync(String newPath) => File(path).renameSync(newPath);
+  @override
+  FileSystemEntity get absolute => this;
+}
+
+Future<void> entries(Directory home) async {
+  final directory = Directory('${home.path}/entries')..createSync();
+  final link = Link('${home.path}/entry')..createSync(directory.path);
+  final file = File('${directory.path}/file')..createSync();
+  assert(throws<FileSystemException>(Entry(directory.path).deleteSync));
+  Entry(link.path).deleteSync();
+  assert(!link.existsSync() && file.existsSync());
+  assert((await Entry(file.path).delete()).path == file.path);
+  assert(!file.existsSync());
+  file.createSync();
+  await Entry(directory.path).delete(recursive: true);
+  assert(!directory.existsSync());
 }
 
 void links(Directory home) {
