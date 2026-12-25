@@ -131,6 +131,10 @@ Map<Declaration, LirFunction Function()> _services({
     final at = b.call(_virtualAllocate, [address, bytes, commit, access]);
     return b.add(EqualI64(at, b.number(0)));
   }),
+  retirePages: () => _wrap(retirePages, 2, (b, p) {
+    final [address, bytes] = p;
+    return b.call(_virtualFree, [address, bytes, b.number(0x4000)]);
+  }),
   discardPages: () => _wrap(discardPages, 3, (b, p) {
     final [address, bytes, _] = p;
     return b.call(_virtualDiscard, [address, bytes]);
