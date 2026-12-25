@@ -421,10 +421,6 @@ extension on _Builder {
     _Typed service(Declaration id, List<ValueId> words) =>
         _integer(_define(StaticCall(id, words)));
     return switch (name) {
-      'isDarwin' => _flag(sources.machine.isDarwin),
-      'isMobile' => _flag(sources.machine.isMobile),
-      'isWindows' => _flag(sources.machine.isWindows),
-      'isArm64' => _flag(sources.machine.isArm64),
       'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),

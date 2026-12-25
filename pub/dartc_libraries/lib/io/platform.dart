@@ -23,13 +23,19 @@ abstract final class Platform() {
       '${const String.fromEnvironment('dart.version')}'
       ' on "${operatingSystem}_${system.isArm64 ? 'arm64' : 'x64'}"';
 
-  static final bool isLinux =
+  // Each is a constant of the target, so what a program does only on other
+  // systems is not in it.
+  static bool get isLinux =>
       !system.isDarwin && !system.isMobile && !system.isWindows;
-  static final bool isMacOS = system.isDarwin && !system.isMobile;
-  static bool isWindows = system.isWindows;
-  static final bool isAndroid = !system.isDarwin && system.isMobile;
-  static final bool isIOS = system.isDarwin && system.isMobile;
-  static final bool isFuchsia = false;
+  static bool get isMacOS => system.isDarwin && !system.isMobile;
+  static bool get isWindows => system.isWindows;
+  static bool get isAndroid => !system.isDarwin && system.isMobile;
+  static bool get isIOS => system.isDarwin && system.isMobile;
+  static bool get isFuchsia => false;
+
+  // The interface has it, although nobody can change the system.
+  static set isWindows(bool value) =>
+      throw UnsupportedError('A program cannot change its system');
 
   /// The language and region of the user, such as `en_US.UTF-8`.
   static String get localeName {
