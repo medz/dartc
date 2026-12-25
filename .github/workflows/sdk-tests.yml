@@ -1,0 +1,108 @@
+# Runs the tests of the standard libraries that the latest stable Dart SDK has.
+# A test runs again when it changed there, or when its library changed here.
+name: SDK tests
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  push:
+    branches: [main]
+    paths: [pub/dartc_libraries/lib/**, tool/sdk_tests/**]
+  # On a release branch, before a minor or major release.
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Run all tests
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-tests-${{ github.ref }}
+
+jobs:
+  # Most days have no new release, and then nothing else is needed.
+  due:
+    runs-on: ubuntu-24.04
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: results.json
+          key: sdk-tests-${{ github.run_id }}
+          restore-keys: sdk-tests-
+      - id: due
+        run: |
+          due=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -f results.json ]; then
+            latest="$(git ls-remote --tags --refs https://dart.googlesource.com/sdk |
+              sed -nE 's#.*refs/tags/([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | sort -V | tail -1)"
+            if [ "$(jq -r .release results.json)" = "$latest" ]; then due=false; fi
+          fi
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: due
+    if: ${{ needs.due.outputs.due == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      # What changed since the last results is found in the history.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # The latest stable release, which is also the one whose tests run.
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart run patchwork apply
+      # Without the last results all tests run.
+      - uses: actions/cache/restore@v4
+        with:
+          path: results.json
+          key: sdk-tests-${{ github.run_id }}
+          restore-keys: sdk-tests-
+      # It exits with 1 for a failure without a verdict, which gets an issue.
+      - env:
+          ALL: ${{ inputs.all && '--all' || '' }}
+        run: |
+          dart run tool/sdk_tests.dart --results=results.json $ALL \
+            >> "$GITHUB_STEP_SUMMARY" || [ $? = 1 ]
+      - uses: actions/cache/save@v4
+        with:
+          path: results.json
+          key: sdk-tests-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-test-results
+          path: results.json
+          overwrite: true
+
+  # Only this job can write, and it runs nothing of what it reports.
+  report:
+    needs: run
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-test-results
+      - run: |
+          gh label create 'sdk test' --force --color BFD4F2 \
+            --description 'A test of the Dart SDK that dartc fails'
+          gh label create 'needs verdict' --force --color FBCA04 \
+            --description 'Whether dartc or the test is right is not decided'
+          dart tool/sdk_tests/issues.dart results.json

@@ -1,0 +1,1501 @@
+{
+  "corelib/bigint_parse_radix_test": {
+    "digest": "6c80e3e1841c16a8",
+    "failures": [
+      "FormatException: Not an integer"
+    ],
+    "verdict": "detail",
+    "reason": "BigInt.parse documents digits and a sign only, not surrounding whitespace.",
+    "basis": "https://api.dart.dev/dart-core/BigInt/parse.html"
+  },
+  "corelib/bigint_test/16": {
+    "digest": "cf927e8727e552ce",
+    "failures": [
+      "Expect.throws: Unexpected 'Instance of 'ArgumentError''"
+    ],
+    "verdict": "detail",
+    "reason": "modInverse says a missing inverse is an error, not which one.",
+    "basis": "https://api.dart.dev/dart-core/BigInt/modInverse.html"
+  },
+  "corelib/bigint_test/19": {
+    "digest": "cf927e8727e552ce",
+    "failures": [
+      "No memory for the heap."
+    ],
+    "verdict": "detail",
+    "reason": "Running out of memory is an error that cannot be caught effectively and suspends the isolate.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf"
+  },
+  "corelib/bool_from_environment_test": {
+    "digest": "3b817cf110a8000c",
+    "failures": [
+      "Expect.equals(expected: <false>, actual: <true>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Expects dart.isVM, a property of one implementation.",
+    "basis": "https://api.dart.dev/dart-core/bool/bool.fromEnvironment.html"
+  },
+  "corelib/cast_set_test": {
+    "digest": "ff9077b8a3f4e308",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "elementAt on a cast set casts the elements it skips.",
+    "basis": "https://api.dart.dev/dart-core/Set/castFrom.html",
+    "issue": 630
+  },
+  "corelib/cast_strong_test": {
+    "digest": "af77b3c2807c67bc",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "elementAt on a cast set casts the elements it skips.",
+    "basis": "https://api.dart.dev/dart-core/Set/castFrom.html",
+    "issue": 630
+  },
+  "corelib/core_runtime_types_test": {
+    "digest": "d60548c0eba638c3",
+    "failures": [
+      "Expect.throws, '1|2' fails: Did not throw"
+    ],
+    "verdict": "defect",
+    "reason": "Bit operators on dynamic operands skip the check of the argument.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf",
+    "issue": 603
+  },
+  "corelib/data_uri_test": {
+    "digest": "a35039a55f7929b5",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "upstream",
+    "reason": "An unknown charset is documented to fall back to the default.",
+    "basis": "https://api.dart.dev/dart-core/UriData/contentAsString.html"
+  },
+  "corelib/error_stack_trace1_test": {
+    "digest": "914e47df39096d7a",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "corelib/error_stack_trace2_test": {
+    "digest": "e51757f0d2293003",
+    "failures": [
+      "exit 1"
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "corelib/error_throw_with_stacktrace_test": {
+    "digest": "3e1933ebaa7b2b21",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "The platform may use StackOverflowError, but need not; an endless call that keeps nothing on the stack never overflows.",
+    "basis": "https://api.dart.dev/dart-core/StackOverflowError-class.html"
+  },
+  "corelib/errors_test": {
+    "digest": "7fa67d9d09cdba83",
+    "failures": [
+      "Expect.equals(at index 16: Expected <...Invalid argument(s) (foo): Must not be null...>, Found: <...Invalid argument (foo): Must not be null...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "corelib/expando_test": {
+    "digest": "16662ff7c112eff7",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "corelib/format_exception_test": {
+    "digest": "5b9d29ee43f5f72f",
+    "failures": [
+      "Expect.equals(at index 55: Expected <...FormatException: message (at line 9, character 187)\\n...atermelon cantaloupe watermelon cantaloupe watermelon cantaloupe watermelon\\n                           "
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "corelib/growable_list_test": {
+    "digest": "045026b081e4c05f",
+    "failures": [
+      "No memory for the heap."
+    ],
+    "verdict": "detail",
+    "reason": "Running out of memory is an error that cannot be caught effectively and suspends the isolate.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf"
+  },
+  "corelib/int_parse_with_limited_ints_test": {
+    "digest": "cca7ffe5134231f2",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "A hexadecimal literal above 2^63 is read as unsigned and then negated; the result here fits 64 bits.",
+    "basis": "https://api.dart.dev/dart-core/int/parse.html"
+  },
+  "corelib/iterable_expand_test": {
+    "digest": "8b04b1eff018db6c",
+    "failures": [
+      "Expect.isFalse(true) fails."
+    ],
+    "verdict": "detail",
+    "reason": "What an iterator does after it threw is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Iterable/expand.html"
+  },
+  "corelib/iterable_extension_test": {
+    "digest": "17adef082f75075c",
+    "failures": [
+      "NoSuchMethodError"
+    ],
+    "verdict": "defect",
+    "reason": "A value of type Never? is compiled as if it could not exist.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf",
+    "issue": 611
+  },
+  "corelib/iterable_generate_test/01": {
+    "digest": "7a4dc690b6707b67",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "The documentation asks callers for a type that allows int, not for an immediate error.",
+    "basis": "https://api.dart.dev/dart-core/Iterable/Iterable.generate.html"
+  },
+  "corelib/iterable_generate_test/none": {
+    "digest": "7a4dc690b6707b67",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "The documentation asks callers for a type that allows int, not for an immediate error.",
+    "basis": "https://api.dart.dev/dart-core/Iterable/Iterable.generate.html"
+  },
+  "corelib/iterable_take_test": {
+    "digest": "44a6cdf31c982c40",
+    "failures": [
+      "Bad state: No element"
+    ],
+    "verdict": "detail",
+    "reason": "current is unspecified before the first moveNext and may throw.",
+    "basis": "https://api.dart.dev/dart-core/Iterator/current.html"
+  },
+  "corelib/iterable_tostring_test": {
+    "digest": "15c5534464c5295a",
+    "failures": [
+      "Expect.equals(at index 47: Expected <...(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, ..., 18, xxxxxxxxxxxxxxxxxxxx)...>, Found: <...(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,"
+    ],
+    "verdict": "detail",
+    "reason": "The text for long iterables is a debugging aid.",
+    "basis": "https://api.dart.dev/dart-core/Iterable/toString.html"
+  },
+  "corelib/list_as_map_test": {
+    "digest": "691b7d85a9abe136",
+    "failures": [
+      "Expect.equals(expected: <11>, actual: <10>) fails."
+    ],
+    "verdict": "defect",
+    "reason": "The keys of List.asMap do not follow the list.",
+    "basis": "https://api.dart.dev/dart-core/List/asMap.html",
+    "issue": 631
+  },
+  "corelib/list_concurrent_modify_self_test": {
+    "digest": "1371d7abc2e53703",
+    "failures": [
+      "Expect.throws, 'testConcurrentAddSelf([1, 2, 3])' fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Changing a list while it is iterated is an error; which operations notice it is not specified.",
+    "basis": "https://api.dart.dev/dart-core/List-class.html"
+  },
+  "corelib/list_copy_range_test": {
+    "digest": "401d6b7e02c3d46e",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "List.copyRange rejects a list whose element type is a subtype.",
+    "basis": "https://api.dart.dev/dart-core/List/copyRange.html",
+    "issue": 629
+  },
+  "corelib/list_set_range_test": {
+    "digest": "97a7ecc78ae94df8",
+    "failures": [
+      "RangeError (skipCount): Invalid value: Not greater than or equal to 0: -1"
+    ],
+    "verdict": "detail",
+    "reason": "A negative skipCount with an empty range is not described.",
+    "basis": "https://api.dart.dev/dart-core/List/setRange.html"
+  },
+  "corelib/regexp/capture-3_test": {
+    "digest": "ceb95ad4febcffe5",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "The result must match; that the engine prunes branches which can never match is an optimization.",
+    "basis": "https://api.dart.dev/dart-core/RegExp-class.html"
+  },
+  "corelib/regexp/duplicate_named_capture_group_test": {
+    "digest": "41687d5c74d80a63",
+    "failures": [
+      "FormatException: Two groups are named digits (at character 34)"
+    ],
+    "verdict": "defect",
+    "reason": "Duplicate named groups and modifiers are rejected.",
+    "basis": "https://api.dart.dev/dart-core/RegExp-class.html",
+    "issue": 633
+  },
+  "corelib/regexp/group_modifier_test": {
+    "digest": "9e198ec6c5f48d69",
+    "failures": [
+      "FormatException: Not a group (at character 2)"
+    ],
+    "verdict": "defect",
+    "reason": "Duplicate named groups and modifiers are rejected.",
+    "basis": "https://api.dart.dev/dart-core/RegExp-class.html",
+    "issue": 633
+  },
+  "corelib/regexp/unicode-property-binary_test": {
+    "digest": "88fe564639917b30",
+    "failures": [
+      "FormatException: Not a property (at character 4)"
+    ],
+    "verdict": "upstream",
+    "reason": "WSpace is not a property name in ECMAScript.",
+    "basis": "https://tc39.es/ecma262/#table-binary-unicode-properties"
+  },
+  "corelib/regexp/unicode-regexp-match-index_test": {
+    "digest": "7a6c448033701b92",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "A unicode match that starts inside a surrogate pair does not step back.",
+    "basis": "https://tc39.es/ecma262/#sec-regexpbuiltinexec",
+    "issue": 634
+  },
+  "corelib/regexp/unicode-regexp-zero-length_test": {
+    "digest": "622baf00fcb0384b",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "A unicode match that starts inside a surrogate pair does not step back.",
+    "basis": "https://tc39.es/ecma262/#sec-regexpbuiltinexec",
+    "issue": 634
+  },
+  "corelib/regress_42011_test": {
+    "digest": "b7aee296459e60db",
+    "failures": [
+      "crash: ImageError: No symbol dartc:runtime.remember."
+    ],
+    "verdict": "defect",
+    "reason": "An unused write barrier makes the compiler fail.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf",
+    "issue": 610
+  },
+  "corelib/safe_to_string_test": {
+    "digest": "db5e01d705e11c0e",
+    "failures": [
+      "Expect.stringEquals(expected: <\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\">\", <\"\\x00\\x01\\x02\\x03\\x04\\x05\\x06\\x07\">) fails"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "corelib/splay_tree_test": {
+    "digest": "49262ec1a54648cf",
+    "failures": [
+      "Expect.equals(expected: <42>, actual: <2>, 'current getter not consistent: 42 -> 2') fails."
+    ],
+    "verdict": "defect",
+    "reason": "current changes when the map is updated.",
+    "basis": "https://api.dart.dev/dart-core/Iterator/current.html",
+    "issue": 632
+  },
+  "corelib/string_operator_multiply_test": {
+    "digest": "279d881a43ae5eb3",
+    "failures": [
+      "No memory for the heap."
+    ],
+    "verdict": "detail",
+    "reason": "Running out of memory is an error that cannot be caught effectively and suspends the isolate.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf"
+  },
+  "corelib/string_test": {
+    "digest": "b38ae85a6c47089b",
+    "failures": [
+      "Expect.equals(expected: <-1>, actual: <-3>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "compareTo promises the sign only.",
+    "basis": "https://api.dart.dev/dart-core/String/compareTo.html"
+  },
+  "corelib/uri_file_test": {
+    "digest": "4e5b9844eff8ec1f",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Which malformed Windows paths are rejected is not described.",
+    "basis": "https://api.dart.dev/dart-core/Uri/Uri.file.html"
+  },
+  "corelib/uri_http_test": {
+    "digest": "f8c48890ab9643e5",
+    "failures": [
+      "Expect.equals(at index 19: Expected <...http://[ff02::1%251a]>, Found: <...http://[ff02::1%251A]>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "How the escape of a zone identifier is written is not described.",
+    "basis": "https://api.dart.dev/dart-core/Uri/host.html"
+  },
+  "corelib/uri_ipv6_test": {
+    "digest": "e552dffe4ff0d39d",
+    "failures": [
+      "Expect.equals(expected: <ff02::1%251a>, actual: <ff02::1%251A>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "How the escape of a zone identifier is written is not described.",
+    "basis": "https://api.dart.dev/dart-core/Uri/host.html"
+  },
+  "corelib/uri_ipvfuture_test": {
+    "digest": "3a8bb80951cc9330",
+    "failures": [
+      "Expect.equals(expected: <[v0.0]>, actual: <v0.0>, '.host of https://me:you@[v0.0]:1234/path?query=5#now') fails."
+    ],
+    "verdict": "defect",
+    "reason": "host drops the brackets of an IPvFuture address.",
+    "basis": "https://api.dart.dev/dart-core/Uri/host.html",
+    "issue": 636
+  },
+  "corelib/uri_normalize_path_test": {
+    "digest": "54d982d33f7c243a",
+    "failures": [
+      "Expect.equals(expected: <http:/qux>, actual: <http:qux>, 'http:qux') fails."
+    ],
+    "verdict": "defect",
+    "reason": "Removing dot segments drops the slash of a path without authority.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4",
+    "issue": 635
+  },
+  "corelib/uri_normalize_test": {
+    "digest": "75f9d0fc034befe5",
+    "failures": [
+      "Expect.equals(expected: <s:/>, actual: <s:>) fails."
+    ],
+    "verdict": "defect",
+    "reason": "Removing dot segments drops the slash of a path without authority.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4",
+    "issue": 635
+  },
+  "corelib/uri_test": {
+    "digest": "d5767ff54b1dcce5",
+    "failures": [
+      "Expect.stringEquals(expected: </a/b/c/>\", <///a/b/c/>) fails"
+    ],
+    "verdict": "defect",
+    "reason": "A Uri without host is written with an empty authority.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc3986#section-5.3",
+    "issue": 637
+  },
+  "lib/async/error_stack_test": {
+    "digest": "cd367a957c5630c4",
+    "failures": [
+      "Expect.equals(expected: <Secret stack>, actual: <null>, 'Future.error') fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "lib/async/future_onerror_test": {
+    "digest": "2a028125df86d605",
+    "failures": [
+      "Expect.fail('non-native Future<int?>.error(StateError(..)) as Future<num?> matches type with no test and returns 3.14: Threw TypeError')"
+    ],
+    "verdict": "defect",
+    "reason": "onError on a future cast to a supertype rejects a valid result.",
+    "basis": "https://api.dart.dev/dart-async/FutureExtensions/onError.html",
+    "issue": 638
+  },
+  "lib/async/future_self_complete_test": {
+    "digest": "0348d30e4bf66e84",
+    "failures": [
+      "unfinished"
+    ],
+    "verdict": "detail",
+    "reason": "A future completed with itself waits for itself.",
+    "basis": "https://api.dart.dev/dart-async/Completer/complete.html"
+  },
+  "lib/async/future_test": {
+    "digest": "68b88194b0b15d01",
+    "failures": [
+      "Expect.identical(expected: <!>, actual: <null>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "How Future.wait reports an iterable that throws is not described.",
+    "basis": "https://api.dart.dev/dart-async/Future/wait.html"
+  },
+  "lib/async/futures_test": {
+    "digest": "7c43e3c1d6d7f53d",
+    "failures": [
+      "TypeError"
+    ],
+    "verdict": "defect",
+    "reason": "A Completer or FutureOr after one of void throws a TypeError.",
+    "basis": "https://api.dart.dev/dart-async/Completer-class.html",
+    "issue": 602
+  },
+  "lib/async/null_future_zone_test": {
+    "digest": "533d4995128df038",
+    "failures": [
+      "Expect.fail('Should not be called')"
+    ],
+    "verdict": "detail",
+    "reason": "The zone of the shared null future is not described.",
+    "basis": "https://api.dart.dev/dart-async/Future-class.html"
+  },
+  "lib/async/stream_controller_test": {
+    "digest": "27d58fa75f9a6bf8",
+    "failures": [
+      "Expect.fail('Unexepected error: ERROR')"
+    ],
+    "verdict": "defect",
+    "reason": "An error of the cancel also reaches addStream.",
+    "basis": "https://api.dart.dev/dart-async/StreamController/addStream.html",
+    "issue": 624
+  },
+  "lib/async/stream_iterator_test": {
+    "digest": "6a90227dd250685e",
+    "failures": [
+      "In test \"regression 43799 (1)\" Expect.deepEquals(expected: <false>, actual: <true>, '[]') fails."
+    ],
+    "verdict": "detail",
+    "reason": "Adding events inside onListen before the listener is ready is described as wrong.",
+    "basis": "https://api.dart.dev/dart-async/StreamController/StreamController.html"
+  },
+  "lib/async/stream_state_test": {
+    "digest": "63e340ab5899cc39",
+    "failures": [
+      "Unexpected event:"
+    ],
+    "verdict": "detail",
+    "reason": "The order between a close and a pause made in the same turn is not described.",
+    "basis": "https://api.dart.dev/dart-async/StreamController-class.html"
+  },
+  "lib/async/stream_subscription_as_future_test": {
+    "digest": "f6429f5810ce88f6",
+    "failures": [
+      "unfinished"
+    ],
+    "verdict": "defect",
+    "reason": "asFuture loses an error of the cancel.",
+    "basis": "https://api.dart.dev/dart-async/StreamSubscription/asFuture.html",
+    "issue": 625
+  },
+  "lib/async/stream_timeout_test": {
+    "digest": "277e17898b6a0293",
+    "failures": [
+      "In test \"stream timeout\" Expect.deepEquals(expected: <>, actual: <#0 _Timeout._expire"
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "lib/async/uncaught_error_handler_throws_test": {
+    "digest": "2c2f5bb65028ae0a",
+    "failures": [
+      "Expect.identical(expected: <Instance of 'Zone'>, actual: <Instance of 'Zone'>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Which zone runs an error handler that throws is not described.",
+    "basis": "https://api.dart.dev/dart-async/runZonedGuarded.html"
+  },
+  "lib/async/zone_error_callback_test": {
+    "digest": "40f24b3abe2e93eb",
+    "failures": [
+      "Expect.identical(expected: <SomeError(2)>, actual: <SomeError(1)>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "errorCallback is not promised for errors thrown by handleError.",
+    "basis": "https://api.dart.dev/dart-async/Zone/errorCallback.html"
+  },
+  "lib/async/zone_run_guarded_test": {
+    "digest": "c2961f9900c6a199",
+    "failures": [
+      "88"
+    ],
+    "verdict": "defect",
+    "reason": "Microtasks and timers do not go through run of their zone.",
+    "basis": "https://api.dart.dev/dart-async/Zone-class.html",
+    "issue": 623
+  },
+  "lib/async/zone_run_test": {
+    "digest": "5ffbaf41c4ad5a83",
+    "failures": [
+      "Expect.listEquals(expected: <forked.run>, actual: <run closure 3>, 'at index 9') fails."
+    ],
+    "verdict": "defect",
+    "reason": "Microtasks and timers do not go through run of their zone.",
+    "basis": "https://api.dart.dev/dart-async/Zone-class.html",
+    "issue": 623
+  },
+  "lib/collection/equality_order_test": {
+    "digest": "231ef0d3a12a9232",
+    "failures": [
+      "Expect.equals(expected: <0>, actual: <1>, 'checks on Box#3(not equal)') fails."
+    ],
+    "verdict": "detail",
+    "reason": "The operand order of == is not described.",
+    "basis": "https://api.dart.dev/dart-collection/ListBase-class.html"
+  },
+  "lib/convert/base64_test": {
+    "digest": "6e908b5b26e055b6",
+    "failures": [
+      "FormatException: Not base64 (at character 3)"
+    ],
+    "verdict": "detail",
+    "reason": "Percent-encoded padding is not described.",
+    "basis": "https://api.dart.dev/dart-convert/Base64Codec-class.html"
+  },
+  "lib/convert/json_test": {
+    "digest": "ee3fda5a7770bd96",
+    "failures": [
+      "Expect.equals(expected: <true>, actual: <false>, '-0.0: not same number type in -0') fails."
+    ],
+    "verdict": "detail",
+    "reason": "-0 may be read as a double or an int.",
+    "basis": "https://api.dart.dev/dart-convert/JsonCodec-class.html"
+  },
+  "lib/convert/utf8_test": {
+    "digest": "f9f7d222410be6eb",
+    "failures": [
+      "Expect.throws: Unexpected 'Instance of 'FormatException''"
+    ],
+    "verdict": "detail",
+    "reason": "The offset and the message of the exception are not specified.",
+    "basis": "https://api.dart.dev/dart-convert/Utf8Decoder-class.html"
+  },
+  "lib/isolate/deeply_immutable_test": {
+    "digest": "05cde26c687b44e9",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Tests a pragma of one implementation.",
+    "basis": "https://api.dart.dev/dart-isolate/SendPort/send.html"
+  },
+  "lib/isolate/fast_copy_during_initial_message_test": {
+    "digest": "be683c1ca66af6c7",
+    "failures": [
+      "Expect.identical(expected: <xyzxyz>, actual: <xyzxyz>) fails. Strings equal but not identical."
+    ],
+    "verdict": "detail",
+    "reason": "Isolates have their own memory; sharing a sent object is an optimization.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf"
+  },
+  "lib/isolate/handle_throwing_to_string_error_test": {
+    "digest": "77df76c4df5359c4",
+    "failures": [
+      "exit 1"
+    ],
+    "verdict": "defect",
+    "reason": "An error whose toString throws ends the process instead of reaching the listener.",
+    "basis": "https://api.dart.dev/dart-isolate/Isolate/addErrorListener.html",
+    "issue": 618
+  },
+  "lib/isolate/isolate_current_test": {
+    "digest": "a45860e0072be655",
+    "failures": [
+      "Invalid argument (message): An object that it leads to cannot be sent: Instance of 'Isolate'"
+    ],
+    "verdict": "defect",
+    "reason": "send refuses an Isolate.",
+    "basis": "https://api.dart.dev/dart-isolate/SendPort/send.html",
+    "issue": 619
+  },
+  "lib/isolate/isolate_run_test": {
+    "digest": "5ca2b2f145d3b78e",
+    "failures": [
+      "Expect.equals(at index 0: Expected <Computation ended without result...>, Found: <The computation ended without a result...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "lib/isolate/kill_infinite_loop_in_initializer_test": {
+    "digest": "ef281ba330590df7",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "An isolate stops earlier than before its next event only if the system has a way to.",
+    "basis": "https://api.dart.dev/dart-isolate/Isolate/kill.html"
+  },
+  "lib/isolate/large_byte_data_leak_test": {
+    "digest": "c84027c74a0125f0",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of the error is not specified.",
+    "basis": "https://api.dart.dev/dart-isolate/SendPort/send.html"
+  },
+  "lib/isolate/native_wrapper_message_test": {
+    "digest": "d6e58f768fa664ab",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:nativewrappers'."
+    ],
+    "verdict": "absent",
+    "reason": "Uses dart:nativewrappers."
+  },
+  "lib/isolate/spawn_uri_fail_test": {
+    "digest": "0aa23e85e10a8260",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "absent",
+    "reason": "Isolate.spawnUri needs a compiler at run time.",
+    "basis": "https://api.dart.dev/dart-isolate/Isolate/spawnUri.html"
+  },
+  "lib/isolate/transferable_test": {
+    "digest": "3da2d2145e3e77c3",
+    "failures": [
+      "NoSuchMethodError"
+    ],
+    "verdict": "detail",
+    "reason": "Calls length on a ByteData, which has no such member.",
+    "basis": "https://api.dart.dev/dart-typed_data/ByteData-class.html"
+  },
+  "lib/isolate/weak_property_message_2_test": {
+    "digest": "08abba8f32043bf9",
+    "failures": [
+      "Invalid argument (message): An object that it leads to cannot be sent: Instance of 'Expando<Object>'"
+    ],
+    "verdict": "detail",
+    "reason": "A UserTag cannot be sent; that an expando with a live key drops it is not described.",
+    "basis": "https://api.dart.dev/dart-isolate/SendPort/send.html"
+  },
+  "lib/isolate/weak_reference_message_2_test": {
+    "digest": "d7b9a3339b2ebdbf",
+    "failures": [
+      "Expect.isNull(actual: <[0]>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Sending a WeakReference is not described.",
+    "basis": "https://api.dart.dev/dart-isolate/SendPort/send.html"
+  },
+  "lib/math/min_max_test": {
+    "digest": "62398df58cf6a007",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Which of two equal arguments is returned is unspecified.",
+    "basis": "https://api.dart.dev/dart-math/min.html"
+  },
+  "lib/math/random_test": {
+    "digest": "16cebc36e48174f7",
+    "failures": [
+      "Expect.equals(expected: <0>, actual: <1>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The generated sequence may change between versions.",
+    "basis": "https://api.dart.dev/dart-math/Random-class.html"
+  },
+  "lib/typed_data/min_max_edge_cases_test": {
+    "digest": "52bd476ca7789919",
+    "failures": [
+      "Expect.isTrue(false, 'Float32x4 lane 0: min(-0.0, +0.0) was 0.0, expected one of [-0.0]') fails."
+    ],
+    "verdict": "detail",
+    "reason": "Results for zeros of different sign are not specified.",
+    "basis": "https://api.dart.dev/dart-typed_data/Float32x4/min.html"
+  },
+  "lib/typed_data/regression_45140_test": {
+    "digest": "155da2ed6af81619",
+    "failures": [
+      "Expect.fail('Uint8List: Unsupported operation: Cannot change the length of a fixed-length list')"
+    ],
+    "verdict": "detail",
+    "reason": "The sum of two lists may be a list of the same type, which has a fixed length.",
+    "basis": "https://api.dart.dev/dart-core/List/operator_plus.html"
+  },
+  "lib/typed_data/setRange_3_test": {
+    "digest": "c51cd9ce652820e7",
+    "failures": [
+      "Expect.equals(at index 16: Expected <...[1, 2, 3, 4, 5, 6, 7, 8]...>, Found: <...[1, 2, 3, 4, 5, 0, 0, 0]...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Copying between overlapping views of other element types has no guarantee.",
+    "basis": "https://api.dart.dev/dart-core/List/setRange.html"
+  },
+  "lib/typed_data/simd_tostring_test": {
+    "digest": "54e5d6d72cf51e4c",
+    "failures": [
+      "Expect.equals(at index 0: Expected <V128>, Found: <[1.0, 2.0, 3.0, 4.0]...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text of SIMD values is not specified.",
+    "basis": "https://api.dart.dev/dart-typed_data/Float32x4-class.html"
+  },
+  "standalone/check_null_cha_test": {
+    "digest": "58af599f3aee80ea",
+    "failures": [
+      "Expect.notEquals(unexpected: <0>, actual:<0>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/io/client_socket_exception_test": {
+    "digest": "d9717a2e4b589b5b",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "defect",
+    "reason": "The address and the ports of a closed socket do not throw.",
+    "basis": "https://api.dart.dev/dart-io/Socket/remoteAddress.html",
+    "issue": 627
+  },
+  "standalone/io/datagram_error_test": {
+    "digest": "a75dd3127ef60600",
+    "failures": [
+      "Expect.contains('Cannot bind datagram socket on non-IPv4/IPv6 address', 'SocketException: Cannot take messages (OS Error: Address already in use, errno = 98), address = /tmp/test_socket, port') fails"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/io/empty_security_context_test": {
+    "digest": "abd3c828f15216e1",
+    "failures": [
+      "CertificateException: The certificate is not trusted (OS Error: self-signed certificate in certificate chain, errno = 19)"
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/file_copy_test": {
+    "digest": "00c67f8cd8b92b61",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "defect",
+    "reason": "An asynchronous file operation blocks the event loop.",
+    "basis": "https://api.dart.dev/dart-io/File-class.html",
+    "issue": 617
+  },
+  "standalone/io/file_error2_test": {
+    "digest": "5ae0277470ea5890",
+    "failures": [
+      "No memory for the heap."
+    ],
+    "verdict": "detail",
+    "reason": "Running out of memory is an error that cannot be caught effectively and suspends the isolate.",
+    "basis": "https://spec.dart.dev/DartLangSpecDraft.pdf"
+  },
+  "standalone/io/file_error_test": {
+    "digest": "4510d98b889b57d8",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/io/file_input_stream_test": {
+    "digest": "6c695de2b7573931",
+    "failures": [
+      "RangeError (start): Invalid value: Not greater than or equal to 0: -1"
+    ],
+    "verdict": "detail",
+    "reason": "How a bad offset is reported is not described.",
+    "basis": "https://api.dart.dev/dart-io/File/openRead.html"
+  },
+  "standalone/io/file_system_watcher_test": {
+    "digest": "84b991e871fb1a6e",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "A move of the watched directory itself is reported as a move, not as a delete.",
+    "basis": "https://api.dart.dev/dart-io/FileSystemEntity/watch.html"
+  },
+  "standalone/io/http_10_test": {
+    "digest": "8fd9ecb7755f270b",
+    "failures": [
+      "Expect.equals(expected: <-1>, actual: <0>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "contentLength is -1 only when the length is not known; it is known to be 0 here.",
+    "basis": "https://api.dart.dev/dart-io/HttpRequest/contentLength.html"
+  },
+  "standalone/io/http_advanced_test": {
+    "digest": "27e9f16ea7c53e4c",
+    "failures": [
+      "Expect.equals(expected: <.example.com>, actual: <example.com>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "A leading dot in the domain of a cookie is ignored.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc6265#section-5.2.3"
+  },
+  "standalone/io/http_auth_bearer_test": {
+    "digest": "96c434a411e7aea1",
+    "failures": [
+      "asyncExpectThrows<HttpException>(): Did not throw."
+    ],
+    "verdict": "detail",
+    "reason": "How a malformed WWW-Authenticate header is reported is not described.",
+    "basis": "https://api.dart.dev/dart-io/HttpClient/authenticate.html"
+  },
+  "standalone/io/http_auth_digest_test": {
+    "digest": "33e94ff5f4728826",
+    "failures": [
+      "refused: The type of 'next' can't be inferred because it depends on itself through the cycle: next."
+    ],
+    "verdict": "upstream",
+    "reason": "The closure returns null where its inferred type does not allow it; rejecting it is required.",
+    "basis": "https://github.com/dart-lang/language/blob/main/resources/type-system/inference.md"
+  },
+  "standalone/io/http_auth_test": {
+    "digest": "81a2a829b45c758c",
+    "failures": [
+      "asyncExpectThrows<HttpException>(): Did not throw. Got: Instance of 'HttpClientResponse'"
+    ],
+    "verdict": "detail",
+    "reason": "How a malformed WWW-Authenticate header is reported is not described.",
+    "basis": "https://api.dart.dev/dart-io/HttpClient/authenticate.html"
+  },
+  "standalone/io/http_basic_test": {
+    "digest": "960413c5524bc0a9",
+    "failures": [
+      "Expect.equals(expected: <ABCDEFGHIJKLMONPQRSTUVWXYZ>, actual: <>) fails."
+    ],
+    "verdict": "defect",
+    "reason": "A body of the wrong length raises a second, uncaught error, and the peer does not see the failure.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 613
+  },
+  "standalone/io/http_big_header_test": {
+    "digest": "dfe2905efef10e04",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "No limit on the size of a header is described.",
+    "basis": "https://api.dart.dev/dart-io/HttpServer-class.html"
+  },
+  "standalone/io/http_client_connect_test": {
+    "digest": "a81ef0a3412cf7d4",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "defect",
+    "reason": "A body of the wrong length raises a second, uncaught error, and the peer does not see the failure.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 613
+  },
+  "standalone/io/http_client_exception_test": {
+    "digest": "acc0278aa0a4cc08",
+    "failures": [
+      "Expect.throws: Unexpected 'Instance of 'ArgumentError''"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/io/http_client_parser_crlfs_tolerant_test": {
+    "digest": "9e9bd900e93a28a6",
+    "failures": [
+      "Bad state: Future already completed"
+    ],
+    "verdict": "detail",
+    "reason": "How a connection that is reset while a response arrives is reported is not described.",
+    "basis": "https://api.dart.dev/dart-io/HttpClientResponse-class.html"
+  },
+  "standalone/io/http_close_test": {
+    "digest": "730e4e898584f411",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "defect",
+    "reason": "A request that fails leaves the connection open.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc9112#section-8",
+    "issue": 614
+  },
+  "standalone/io/http_connection_close_test": {
+    "digest": "a45875a006e75a66",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "defect",
+    "reason": "done of a response never completes when the client is gone.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 615
+  },
+  "standalone/io/http_connection_header_test": {
+    "digest": "901ffe2c6c681ce4",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Whether one line with several values is split into them is not described.",
+    "basis": "https://api.dart.dev/dart-io/HttpHeaders-class.html"
+  },
+  "standalone/io/http_content_length_test": {
+    "digest": "c94d9663c819170e",
+    "failures": [
+      "Expect.fail('Unexpected error HttpException: The body is longer than its Content-Length"
+    ],
+    "verdict": "defect",
+    "reason": "A body of the wrong length raises a second, uncaught error, and the peer does not see the failure.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 613
+  },
+  "standalone/io/http_cookie_date_test": {
+    "digest": "5d30fa4aa6a9baec",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/http_cookie_test": {
+    "digest": "35875ce830d535d4",
+    "failures": [
+      "Expect.throws<FormatException>: Unexpected 'Instance of 'FormatException''"
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/io/http_detach_socket_test": {
+    "digest": "13bb2f9900a4e079",
+    "failures": [
+      "Expect.equals(at index 9: Expected <...HTTP/1.1 200 OK\\r\\ncontent-length: 0\\r\\n\\r\\nTest!...>, Found: <...HTTP/1.1 400 Bad Request\\r\\ncontent-length: 0\\r\\nconnection: close\\r\\n\\r\\n...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "A request for HTTP/1.1 without Host must be answered with 400.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc9112#section-3.2"
+  },
+  "standalone/io/http_force_staggered_ipv6_lookup_test": {
+    "digest": "cb1c29804cf961d2",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "Expects IPv6 lookups in a fixed order.",
+    "basis": "https://api.dart.dev/dart-io/Socket/startConnect.html"
+  },
+  "standalone/io/http_headers_test": {
+    "digest": "c52224975be00ad6",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/http_open_method_validate_test": {
+    "digest": "bcdb0a323977011a",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "An invalid method is reported through the future.",
+    "basis": "https://api.dart.dev/dart-io/HttpClient/open.html"
+  },
+  "standalone/io/http_parser_connect_method_test": {
+    "digest": "01815b446570f675",
+    "failures": [
+      "Expect.isNull(actual: <[0]>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The headers of a CONNECT response are kept as sent.",
+    "basis": "https://api.dart.dev/dart-io/HttpClientResponse/headers.html"
+  },
+  "standalone/io/http_parser_header_add_test": {
+    "digest": "5da8c49f437dccba",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/http_parser_test": {
+    "digest": "69f333e601977d53",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/http_proxy_close_test": {
+    "digest": "8fee81d2d854a8d9",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "upstream",
+    "reason": "Expects 299 not to open the tunnel and 199 to be a final answer.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc9110#section-9.3.6"
+  },
+  "standalone/io/http_proxy_configuration_test": {
+    "digest": "1b6d3c56b03ae457",
+    "failures": [
+      "HttpException: Invalid proxy www.proxy.com:8080/index.html"
+    ],
+    "verdict": "detail",
+    "reason": "A proxy variable holds a host and a port, not a URL with a path.",
+    "basis": "https://api.dart.dev/dart-io/HttpClient/findProxyFromEnvironment.html"
+  },
+  "standalone/io/http_proxy_test": {
+    "digest": "e015acfb7ccfd813",
+    "failures": [
+      "RangeError (index): Index out of range: no indices are valid: 0"
+    ],
+    "verdict": "defect",
+    "reason": "A proxied request takes its host from the wrong place; an empty proxy text throws a RangeError.",
+    "basis": "https://api.dart.dev/dart-io/HttpClient/findProxy.html",
+    "issue": 616
+  },
+  "standalone/io/http_read_test": {
+    "digest": "121d3f6a143ba75a",
+    "failures": [
+      "HttpException: The body is shorter than its Content-Length"
+    ],
+    "verdict": "defect",
+    "reason": "A body of the wrong length raises a second, uncaught error, and the peer does not see the failure.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 613
+  },
+  "standalone/io/http_request_pipelining_test": {
+    "digest": "c82a82fe63efec2f",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "upstream",
+    "reason": "Its HTTP/1.1 requests have no Host, which must be answered with 400.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc9112#section-3.2"
+  },
+  "standalone/io/http_server_early_client_close_test": {
+    "digest": "b689299c42d68a06",
+    "failures": [
+      "timeout"
+    ],
+    "verdict": "defect",
+    "reason": "done of a response never completes when the client is gone.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/done.html",
+    "issue": 615
+  },
+  "standalone/io/http_server_response_test": {
+    "digest": "f6fa8e7410512831",
+    "failures": [
+      "Expect.equals(expected: <Instance of 'HttpResponse'>, actual: <null>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "close does not promise the response as its value.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse/close.html"
+  },
+  "standalone/io/http_server_test": {
+    "digest": "82a4e63eadead930",
+    "failures": [
+      "Expect.listEquals(expected: <195>, actual: <230>, 'at index 0') fails."
+    ],
+    "verdict": "upstream",
+    "reason": "Expects Latin-1 where no Content-Type is set; UTF-8 is documented.",
+    "basis": "https://api.dart.dev/dart-io/HttpResponse-class.html"
+  },
+  "standalone/io/http_session_test": {
+    "digest": "ed69e7e7c1005201",
+    "failures": [
+      "Expect.isNotNull(actual: null) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The session cookie is sent when the session starts; repeating it is not promised.",
+    "basis": "https://api.dart.dev/dart-io/HttpSession-class.html"
+  },
+  "standalone/io/https_bad_certificate_test": {
+    "digest": "503bc51a2ced1fe6",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/interface_address_test": {
+    "digest": "dff52b627b41fcfa",
+    "failures": [
+      "Expect.isNotNull(actual: null) fails."
+    ],
+    "verdict": "defect",
+    "reason": "broadcast is null for an IPv4 loopback address.",
+    "basis": "https://api.dart.dev/dart-io/InterfaceAddress-class.html",
+    "issue": 628
+  },
+  "standalone/io/internet_address_test": {
+    "digest": "e6a22c3140d17731",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The text says that a scope ID is wrong, in other words.",
+    "basis": "https://api.dart.dev/dart-io/InternetAddress/InternetAddress.html"
+  },
+  "standalone/io/io_override_test": {
+    "digest": "2226fe189f268abd",
+    "failures": [
+      "refused: Missing concrete implementations of 'FileSystemEntity.delete' and 'FileSystemEntity.deleteSync'."
+    ],
+    "verdict": "defect",
+    "reason": "FileSystemEntity.delete and deleteSync are abstract.",
+    "basis": "https://api.dart.dev/dart-io/FileSystemEntity/delete.html",
+    "issue": 626
+  },
+  "standalone/io/issue_39425_test": {
+    "digest": "db3b1cf5cdb7b841",
+    "failures": [
+      "Bad state: Simulated pinning verification failure"
+    ],
+    "verdict": "defect",
+    "reason": "An error thrown by onBadCertificate is uncaught and the connection never completes.",
+    "basis": "https://api.dart.dev/dart-io/SecureSocket/connect.html",
+    "issue": 620
+  },
+  "standalone/io/platform_locale_name_test": {
+    "digest": "c85e89856fddbf7e",
+    "failures": [
+      "Expect.isNotNull(actual: null, 'Platform.localeName: C does not match ([A-Za-z]{2,4}([_-][A-Za-z]{2})?)|(C\\.)') fails."
+    ],
+    "verdict": "detail",
+    "reason": "The locale of the test machine is C.",
+    "basis": "https://api.dart.dev/dart-io/Platform/localeName.html"
+  },
+  "standalone/io/raw_datagram_zero_length_test": {
+    "digest": "8e5446758be8714b",
+    "failures": [
+      "Expect.isNull(actual: <Instance of 'Datagram'>) fails."
+    ],
+    "verdict": "upstream",
+    "reason": "A datagram may be empty and is delivered.",
+    "basis": "https://api.dart.dev/dart-io/RawDatagramSocket/receive.html"
+  },
+  "standalone/io/raw_secure_server_socket_test": {
+    "digest": "aecdb8aa268994e5",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/raw_secure_socket_pause_test": {
+    "digest": "01b3fc6af4bd56ea",
+    "failures": [
+      "Unexpected event RawSocketEvent.closed"
+    ],
+    "verdict": "detail",
+    "reason": "RawSocketEvent.closed is documented; the test refuses it.",
+    "basis": "https://api.dart.dev/dart-io/RawSocketEvent/closed-constant.html"
+  },
+  "standalone/io/raw_secure_socket_ssl_read_error_test": {
+    "digest": "88f1ef297e797768",
+    "failures": [
+      "Expect.fail('expected TlsException')"
+    ],
+    "verdict": "detail",
+    "reason": "Valid data that came before the error is delivered first.",
+    "basis": "https://api.dart.dev/dart-io/RawSecureSocket-class.html"
+  },
+  "standalone/io/raw_secure_socket_test": {
+    "digest": "d8027079aaa1160b",
+    "failures": [
+      "Unexpected event RawSocketEvent.closed"
+    ],
+    "verdict": "detail",
+    "reason": "RawSocketEvent.closed is documented; the test refuses it.",
+    "basis": "https://api.dart.dev/dart-io/RawSocketEvent/closed-constant.html"
+  },
+  "standalone/io/raw_socket_test": {
+    "digest": "96ab1c489bd055fe",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "defect",
+    "reason": "The address and the ports of a closed socket do not throw.",
+    "basis": "https://api.dart.dev/dart-io/Socket/remoteAddress.html",
+    "issue": 627
+  },
+  "standalone/io/raw_synchronous_socket_test": {
+    "digest": "62c427714f350cf4",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "defect",
+    "reason": "The address and the ports of a closed socket do not throw.",
+    "basis": "https://api.dart.dev/dart-io/Socket/remoteAddress.html",
+    "issue": 627
+  },
+  "standalone/io/regress_21160_test": {
+    "digest": "67a9bd7e0e4ec180",
+    "failures": [
+      "Unexpected event RawSocketEvent.closed"
+    ],
+    "verdict": "detail",
+    "reason": "RawSocketEvent.closed is documented; the test refuses it.",
+    "basis": "https://api.dart.dev/dart-io/RawSocketEvent/closed-constant.html"
+  },
+  "standalone/io/regress_62037_test": {
+    "digest": "f18cc9db4d1fb1c8",
+    "failures": [
+      "SocketException: Cannot write to socket (OS Error: Broken pipe, errno = 32), address = 127.0.0.1, port"
+    ],
+    "verdict": "defect",
+    "reason": "close fails when the peer closed first.",
+    "basis": "https://api.dart.dev/dart-io/RawSocket/close.html",
+    "issue": 622
+  },
+  "standalone/io/regress_flutter_57125_test": {
+    "digest": "cdfbcb8df1c5e984",
+    "failures": [
+      "FileSystemException: Cannot write file (OS Error: Broken pipe, errno = 32)"
+    ],
+    "verdict": "detail",
+    "reason": "The type of the error is not specified.",
+    "basis": "https://api.dart.dev/dart-io/Process/stdin.html"
+  },
+  "standalone/io/secure_bad_certificate_test": {
+    "digest": "1ebfc7e40858f664",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/secure_builtin_roots_test": {
+    "digest": "b62f41b134bb9556",
+    "failures": [
+      "CertificateException: The certificate is not trusted (OS Error: self-signed certificate in certificate chain, errno = 19)"
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/secure_server_client_certificate_test": {
+    "digest": "817eceabca3509e1",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/secure_server_socket_test": {
+    "digest": "39a69c424420f453",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "CertificateException is documented for a certificate that cannot be verified.",
+    "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/secure_socket_alpn_test": {
+    "digest": "481d41b8b3f3d563",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The type of the error is not specified.",
+    "basis": "https://api.dart.dev/dart-io/SecurityContext/setAlpnProtocols.html"
+  },
+  "standalone/io/secure_socket_argument_test": {
+    "digest": "c338995751751f8b",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Invalid arguments are reported through the future.",
+    "basis": "https://api.dart.dev/dart-io/Socket/connect.html"
+  },
+  "standalone/io/security_context_no_private_key_test": {
+    "digest": "0b538057b8b3bdeb",
+    "failures": [
+      "Expect.throws: Unexpected 'Instance of 'TlsException''"
+    ],
+    "verdict": "detail",
+    "reason": "The type of the error is not specified.",
+    "basis": "https://api.dart.dev/dart-io/SecurityContext/usePrivateKey.html"
+  },
+  "standalone/io/socket_arguments_test": {
+    "digest": "a5a1a4d5c8aeb9aa",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Invalid arguments are reported through the future.",
+    "basis": "https://api.dart.dev/dart-io/Socket/connect.html"
+  },
+  "standalone/io/socket_connect_stacktrace_test": {
+    "digest": "c35c1e31c7a099ac",
+    "failures": [
+      "Expect.contains('main ', '#0 InternetAddress.lookup\\n#1 _Waiting._take\\n#2 _tell\\n#3 runTasks\\n#4 _Poller._handle\\n#5 main\\n') fails"
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/io/socket_upgrade_to_secure_test": {
+    "digest": "724b2163f39ba33c",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "defect",
+    "reason": "The plain socket still accepts data after secure took it.",
+    "basis": "https://api.dart.dev/dart-io/SecureSocket/secure.html",
+    "issue": 621
+  },
+  "standalone/io/web_socket_abnormal_close_test": {
+    "digest": "95f5c04cd0f0ccba",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/web_socket_compression_test": {
+    "digest": "3918e4a904929620",
+    "failures": [
+      "WebSocketException: The server chose what was not offered"
+    ],
+    "verdict": "upstream",
+    "reason": "Answers with a malformed client_max_window_bits, and expects one that was not offered.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc7692#section-7.1.2.2"
+  },
+  "standalone/io/web_socket_error_test": {
+    "digest": "93446b2aa5b5a5b7",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/web_socket_ping_test": {
+    "digest": "a7f579c18d288023",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/web_socket_protocol_processor_test": {
+    "digest": "6be80238cfd9207d",
+    "failures": [
+      "refused: Target of URI doesn't exist: 'dart:_http'."
+    ],
+    "verdict": "absent",
+    "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/web_socket_test": {
+    "digest": "e27131d4fab2c4ef",
+    "failures": [
+      "Expect.throws fails: Did not throw"
+    ],
+    "verdict": "detail",
+    "reason": "Listening again after close is not described.",
+    "basis": "https://api.dart.dev/dart-io/WebSocket-class.html"
+  },
+  "standalone/io/web_socket_typed_data_test": {
+    "digest": "8dabf2970b731a77",
+    "failures": [
+      "Expect.fail('No message expected')"
+    ],
+    "verdict": "detail",
+    "reason": "Values outside the range of a byte are not described.",
+    "basis": "https://api.dart.dev/dart-io/WebSocket/add.html"
+  },
+  "standalone/io/zlib_test": {
+    "digest": "1387c56c9c99cfb0",
+    "failures": [
+      "Expect.listEquals(list length, expected: <6>, actual: <3>) fails: Next element <4>"
+    ],
+    "verdict": "detail",
+    "reason": "Expects zlib blocks from a gzip decoder; members in the gzip format are all decoded.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc1952#section-2.2"
+  },
+  "standalone/lazy_async_stack_test": {
+    "digest": "98a51c526f664e54",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/no_such_method_error_with_invocation_test": {
+    "digest": "15908b8877f16392",
+    "failures": [
+      "Expect.isTrue(false, '07: NoSuchMethodError: Instance of 'Object' has no method 'foo' that takes (42)') fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/regress_52691_test": {
+    "digest": "0ea4c7925e502b29",
+    "failures": [
+      "Expect.equals(at index 17: Expected <...FormatException: Unterminated character class\\n[c-...>, Found: <...FormatException: A class without its end (at character 1)\\n[c-\\n^\\n...>) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The wording of errors is not specified.",
+    "basis": "https://api.dart.dev/dart-core/Error-class.html"
+  },
+  "standalone/regress_53519_test": {
+    "digest": "67df56267fa3dd6f",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/stack_trace/full1_test": {
+    "digest": "dbdc829d8f7a3613",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/stack_trace/full2_test": {
+    "digest": "434960284d7ab702",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  },
+  "standalone/stack_trace/full3_test": {
+    "digest": "4aeef3eadf9ed5f6",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "The content of a stack trace is not specified.",
+    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
+  }
+}
