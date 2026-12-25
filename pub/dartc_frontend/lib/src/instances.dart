@@ -174,7 +174,10 @@ extension on LibraryMir {
 
   /// What the types of the parameters of [called] tell of their values, or
   /// null where a call always tells the same.
-  List<_Kind?> _limitsOf(_Routine called) => _limits[called] ??= () {
+  List<_Kind?> _limitsOf(_Routine called) =>
+      called.limits ??= _limits[called] ??= _madeLimits(called);
+
+  List<_Kind?> _madeLimits(_Routine called) {
     final routine = called.canonical, e = routine.element;
     return [
       if (e is LocalFunctionElement)
@@ -185,7 +188,7 @@ extension on LibraryMir {
           in routine.isBody ? _bodyParameters(routine) : e.formalParameters)
         _declared(routine.typeOf(p)),
     ];
-  }();
+  }
 
   /// A lane can also be an address or a closure context.
   void _represent(Declaration id, _Routine routine, List<_Kind> types) {
