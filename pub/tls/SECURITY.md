@@ -16,6 +16,8 @@ another secret is. The code is written for that:
 - A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
   holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519 and the
   curves of NIST are the exceptions. Their words, or products, have 64 bits.
+  Whether the Dart VM allocates for one of these can depend on a secret, and so
+  can the time.
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
   them are public.
 
