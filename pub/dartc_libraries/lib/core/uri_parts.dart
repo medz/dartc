@@ -257,7 +257,9 @@ int _firstDots(String text, int start, int end) {
 bool _hasRoot(String path) => path.isNotEmpty && narrowUnitAt(path, 0) == 0x2f;
 
 /// [path] without `.` segments and the `..` that follow another segment. Those
-/// at the start stay if [isRelative], when nothing is known before them.
+/// at the start stay if [isRelative], when nothing is known before them. Else
+/// the slash before a `..` stays.
+/// [Remove dot segments](https://www.rfc-editor.org/rfc/rfc3986#section-5.2.4)
 String _withoutDots(String path, bool isRelative) {
   final length = path.length, root = _hasRoot(path) ? 1 : 0;
   var at = _firstDots(path, root, length);
@@ -282,6 +284,10 @@ String _withoutDots(String path, bool isRelative) {
       do {
         to--;
       } while (to > fixed && units[to - 1] != 0x2f);
+      if (to == 0 && !isRelative) {
+        units[0] = 0x2f;
+        fixed = to = 1;
+      }
     } else if (isRelative) {
       units[to] = units[to + 1] = 0x2e;
       units[to + 2] = 0x2f;
@@ -291,5 +297,5 @@ String _withoutDots(String path, bool isRelative) {
   if (to == 0) return isRelative ? './' : '';
   final result = (NarrowText(to)..copy(0, units, 0, to)).finish();
   // An empty segment at the start would make the path absolute.
-  return root == 0 && units[0] == 0x2f ? './$result' : result;
+  return isRelative && units[0] == 0x2f ? './$result' : result;
 }

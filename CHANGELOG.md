@@ -40,6 +40,10 @@
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
 - The operators `&`, `|`, `^`, `<<`, `>>` and `>>>` of an int and `&`, `|` and `^` of a bool throw a `TypeError` for an operand of another type where the left operand is `dynamic`. They took its address or its bits for a number, and an int with a bool or null crashed.
 - The result of `remainder` and `clamp` on numbers has the `int` or `double` type that its operands give it, where `y ^ (y - x.remainder(7))` was not supported.
+- A variable that takes the type `Never?` from its initializer, as from `firstOrNull` of an `Iterable<Never>`, keeps it, so extension members apply to it. It was dynamic, and each of its uses threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))
+- dartc accepts a call of a function whose value is that of a null-aware call on a `Null`, such as `() => none?.close()`. ([#612](https://github.com/medz/dartc/issues/612))
+- dartc accepts a closure in a static method or a factory constructor that writes a field of an object of the same class, such as `(value) => counter.count = value`, where it said "Not supported yet: a function with a result of type Null".
+- dartc no longer fails on a program that copies the elements of a list and allocates nothing. ([#610](https://github.com/medz/dartc/issues/610))
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
 - A test or cast of a value of the type `FutureOr<T>?` to `FutureOr<T>` tells whether `T` takes null. In functions that several types share, such as `Completer.complete`, it refused null for a `Completer<void>` once the program also had a `Completer<Object?>`, and elsewhere it took null for a `FutureOr<int>`.
@@ -80,6 +84,14 @@
 
 ### 🐛 Fixes
 
+- **An error of `onCancel` reaches who cancels, or else the zone.** It was lost where nobody waited for the cancel, as in `asFuture`, and `addStream` reported it as its own. ([#624](https://github.com/medz/dartc/issues/624), [#625](https://github.com/medz/dartc/issues/625))
+- **Zones run the callbacks that they are given.** Those of `scheduleMicrotask`, `createTimer` and `createPeriodicTimer` go through `run` or `runUnary`, once, and their errors to the handler of the zone. ([#623](https://github.com/medz/dartc/issues/623))
+- **`Future.onError` takes each result of the static type**, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
+- **An error whose `toString` throws ends only its isolate**, not the process. `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
+- **`List.copyRange` asks of each element whether the target can hold it**, not of the list. ([#629](https://github.com/medz/dartc/issues/629))
+- **Views follow what they show.** `elementAt` and `last` of a cast set or queue cast one element, the keys of `asMap()` follow the list, and an iterator over the values of a `SplayTreeMap` keeps its `current`. ([#630](https://github.com/medz/dartc/issues/630), [#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
+- **`RegExp` has two more groups of ECMAScript:** `(?i:a)` changes flags for a part of a pattern, and groups in different alternatives can share a name. A Unicode pattern that starts between the two units of a character starts with that character. ([#633](https://github.com/medz/dartc/issues/633), [#634](https://github.com/medz/dartc/issues/634))
+- **URIs without a host keep their first slash:** `s:a/..` is `s:/`. `host` keeps the brackets of an address of a version after 6, and the default port as an argument is the same as none. ([#635](https://github.com/medz/dartc/issues/635), [#636](https://github.com/medz/dartc/issues/636), [#637](https://github.com/medz/dartc/issues/637))
 - **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
 - **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
 - **Pipes and large files no longer stop a program** that uses the methods of `File` and `RandomAccessFile` that return a future. One that wrote a pipe with a name and then read it waited for ever, and to read 200 MB held up timers and connections for 80 ms, now 2 ms at a time. `flush` still waits for the device. ([#617](https://github.com/medz/dartc/issues/617), [#648](https://github.com/medz/dartc/issues/648))
@@ -99,6 +111,8 @@
 ### 🚧 Known issues
 
 - **A client `SecureSocket` on macOS** that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
+- A program that shows the parts of a date no longer carries a regular expression engine, which was over 100 KB of about 141 KB. One that only uses UTC carries no time zones either and is another 10 KB smaller. Programs for Windows that use files or directories lose the same engine, over 100 KB.
+- HTTP clients, web sockets and cookies no longer carry a regular expression engine either, nor does `Process` on Windows: each program is about 100 KB smaller.
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A program that uses `Isolate.run` or a `ReceivePort` no longer holds a way to call each of its functions that takes one argument. Only a program that gives a `RawReceivePort` a handler does.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).

@@ -210,10 +210,70 @@ bool _loopCalls(int others, {int size = 9}) {
   );
 }
 
+/// How many calls stay where `make` gives the first object of a loop, which
+/// makes the next ones itself and lets `see` have the last. If [seen], every
+/// trip lets it have one.
+int _callsAround({required bool seen}) {
+  const see = 'inner';
+  List<(ValueId, MirOp)> made(int first, ValueId value) => [
+    (_v(first), NewInstance(7, 1, storage: .heap)),
+    (_v(first + 1), WriteField(_v(first), 0, value, size: 1)),
+  ];
+  final make = MirFunction(_id('make'), [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        for (var i = 1; i < 12; i++) (_v(i), IntAdd(_v(i - 1), _v(0))),
+        ...made(12, _v(11)),
+      ],
+      Return(_v(12)),
+    ),
+  ]);
+  final loop = MirFunction(_id('loop'), [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        (_v(1), StaticCall(make.declaration, [_v(0)])),
+      ],
+      Jump(Edge(_b(1), [_v(1)])),
+    ),
+    BasicBlock(
+      _b(1),
+      [_v(2)],
+      [(_v(3), ReadField(_v(2), 0, size: 1)), (_v(4), IntLess(_v(3), _v(0)))],
+      Branch(_v(4), Edge(_b(2)), Edge(_b(3))),
+    ),
+    BasicBlock(_b(2), const [], [
+      if (seen) (_v(5), StaticCall(_id(see), [_v(2)])),
+      (_v(6), IntAdd(_v(3), _v(3))),
+      ...made(7, _v(6)),
+    ], Jump(Edge(_b(1), [_v(7)]))),
+    BasicBlock(_b(3), const [], [
+      (_v(9), StaticCall(_id(see), [_v(2)])),
+      (_v(10), StaticCall(make.declaration, [_v(9)])),
+      (_v(11), StaticCall(_id(see), [_v(10)])),
+    ], Return(_v(11))),
+  ]);
+  final inliner = LeafInliner({make.declaration: make, loop.declaration: loop});
+  return inliner
+      .inline(loop, maxValues: 1000)
+      .operations
+      .values
+      .whereType<StaticCall>()
+      .length;
+}
+
 void main() {
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
     expect(_loopCalls(40), isTrue);
+  });
+
+  test('a loop takes in what makes the object it starts with', () {
+    expect(_callsAround(seen: true), 5);
+    expect(_callsAround(seen: false), 3);
   });
 
   test('a loop calls a long function', () {

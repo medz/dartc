@@ -1,13 +1,5 @@
 part of '../dartc_frontend.dart';
 
-/// A constant's fields in layout order. A referenced constant takes the
-/// place of a raw word at final link. No entry points into the mutable heap.
-typedef ConstantData = ({
-  int tag,
-  String? text,
-  List<({int bits, String? reference})> fields,
-});
-
 typedef _Word = ({int bits, String? reference});
 
 _Word _bits(int value) => (bits: value, reference: null);

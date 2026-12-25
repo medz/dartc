@@ -1,4 +1,5 @@
-/// Types of a program with others in place of type parameters.
+/// Types of a program with others in place of type parameters, and where its
+/// declarations are.
 library;
 
 // The analyzer only substitutes the types of members publicly.
@@ -29,6 +30,8 @@ import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
     show ExtensionsExtensions;
 import 'package:analyzer/src/generated/utilities_dart.dart' show ParameterKind;
+
+export 'src/places.dart' show Place, placeAt, placeOf;
 
 /// Gives a type with each of [parameters] replaced by the one of [arguments] at
 /// the same place.

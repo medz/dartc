@@ -1,0 +1,161 @@
+/// The client against the server of OpenSSL, over sockets.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+import 'package:tls/io.dart';
+
+const _name = 'server.test';
+
+/// Where the keys and certificates of the servers are.
+late final Directory _files;
+
+/// How to make a key, by its name.
+const _keys = {
+  'p256': ['ec', '-pkeyopt', 'ec_paramgen_curve:P-256'],
+  'p384': ['ec', '-pkeyopt', 'ec_paramgen_curve:P-384'],
+  'rsa': ['rsa:2048'],
+};
+
+String _file(String key, String kind) => '${_files.path}/$key.$kind';
+
+Future<void> _makeKeys() async {
+  _files = await Directory.systemTemp.createTemp('tls');
+  for (final MapEntry(key: name, value: kind) in _keys.entries) {
+    final result = await Process.run('openssl', [
+      ...['req', '-x509', '-nodes', '-days', '2', '-newkey', ...kind],
+      ...['-subj', '/CN=$name', '-addext', 'subjectAltName=DNS:$_name'],
+      ...['-keyout', _file(name, 'key'), '-out', _file(name, 'pem')],
+    ]);
+    if (result.exitCode != 0) fail('${result.stderr}');
+  }
+}
+
+/// Starts a server that says every line backwards, and gives its port.
+Future<int> _serve(String key, List<String> options) async {
+  final server = await Process.start('openssl', [
+    ...['s_server', '-accept', '127.0.0.1:0', '-rev', '-alpn', 'h2,echo'],
+    ...['-cert', _file(key, 'pem'), '-key', _file(key, 'key'), ...options],
+  ]);
+  addTearDown(server.kill);
+  final errors = server.stderr.transform(utf8.decoder).join();
+  final port = Completer<int>();
+  server.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .listen(
+        (line) {
+          if (line.startsWith('ACCEPT') && !port.isCompleted) {
+            port.complete(int.parse(line.split(':').last));
+          }
+        },
+        onDone: () async {
+          if (!port.isCompleted) port.completeError(StateError(await errors));
+        },
+      );
+  return port.future;
+}
+
+Future<void> _talk(String key, List<String> options) async {
+  final port = await _serve(key, options);
+  final client = await TlsSocket.secure(
+    await Socket.connect('127.0.0.1', port),
+    host: _name,
+    roots: TlsRoots.pem(await File(_file(key, 'pem')).readAsString()),
+    protocols: ['echo'],
+  );
+  addTearDown(client.destroy);
+  expect(client.selectedProtocol, 'echo');
+  // More than one record.
+  final line = '${'0123456789' * 1000}abc';
+  client.write('$line\nCLOSE\n');
+  final text = await utf8.decodeStream(client);
+  expect(text, '${line.split('').reversed.join()}\n');
+}
+
+void main() {
+  setUpAll(_makeKeys);
+  tearDownAll(() => _files.delete(recursive: true));
+
+  group('TLS 1.3 with', () {
+    for (final suite in [
+      'TLS_AES_128_GCM_SHA256',
+      'TLS_AES_256_GCM_SHA384',
+      'TLS_CHACHA20_POLY1305_SHA256',
+    ]) {
+      test(suite, () => _talk('p256', ['-tls1_3', '-ciphersuites', suite]));
+    }
+    for (final key in _keys.keys) {
+      for (final group in ['X25519', 'P-256', 'P-384']) {
+        test('$key and $group', () {
+          return _talk(key, ['-tls1_3', '-groups', group]);
+        });
+      }
+    }
+  });
+
+  group('TLS 1.2 with', () {
+    for (final suite in [
+      'AES128-GCM-SHA256',
+      'AES256-GCM-SHA384',
+      'CHACHA20-POLY1305',
+    ]) {
+      for (final (key, kind) in [
+        ('p256', 'ECDSA'),
+        ('p384', 'ECDSA'),
+        ('rsa', 'RSA'),
+      ]) {
+        test('$key and $suite', () {
+          return _talk(key, ['-tls1_2', '-cipher', 'ECDHE-$kind-$suite']);
+        });
+      }
+    }
+    for (final group in ['X25519', 'P-256', 'P-384']) {
+      test(group, () => _talk('p256', ['-tls1_2', '-groups', group]));
+    }
+  });
+
+  test('HttpClient can use it', _http);
+}
+
+Future<void> _http() async {
+  final server = await HttpServer.bindSecure(
+    '127.0.0.1',
+    0,
+    SecurityContext()
+      ..useCertificateChain(_file('p256', 'pem'))
+      ..usePrivateKey(_file('p256', 'key')),
+  );
+  addTearDown(() => server.close(force: true));
+  server.listen((request) async {
+    final length = await request.fold(0, (sum, part) => sum + part.length);
+    request.response.write('$length');
+    await request.response.close();
+  });
+  final roots = TlsRoots.pem(await File(_file('p256', 'pem')).readAsString());
+  var count = 0;
+  final client = HttpClient()
+    ..connectionFactory = (url, proxyHost, proxyPort) {
+      count++;
+      return TlsSocket.startConnect(
+        url.host,
+        url.port,
+        roots: roots,
+        // The name of the certificate is another one.
+        onBadCertificate: (failure, _) => failure.alert == .badCertificate,
+      );
+    };
+  addTearDown(() => client.close(force: true));
+  for (final length in [3, 1000000]) {
+    final request = await client.postUrl(
+      Uri.parse('https://127.0.0.1:${server.port}/'),
+    );
+    request.add(List.filled(length, 7));
+    final response = await request.close();
+    expect(await utf8.decodeStream(response), '$length');
+  }
+  expect(count, 1, reason: 'The connection can be used again.');
+}

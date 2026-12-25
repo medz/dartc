@@ -72,16 +72,14 @@ extension _BindingPlan on ObjectPlan {
     }
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates, _front.layouts);
-    final lazy = _front.lazy.map(
-      (id, variable) => MapEntry(id, variable.single),
-    );
+    final lazy = _front.lazy;
     if (lazy.isEmpty) return selected;
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
     final built = lazy.keys.where(bodies.containsKey).toSet();
     final recursive = _recursive(bodies);
     for (final id in built.difference(recursive)) {
-      final init = _front.lazy[id]!;
+      final init = lazy[id]!;
       if (init.isFinal) bodies[id] = _bindOnce(bodies[id]!, init);
     }
     for (final body in bodies.values) {
@@ -94,24 +92,24 @@ extension _BindingPlan on ObjectPlan {
 
   /// An initializer that cannot read its own variable binds it only once.
   /// Otherwise the getter tests for that after the initializer.
-  MirFunction _bindOnce(
-    MirFunction body,
-    ({BindingWord given, BindingWord? single, bool isFinal}) init,
-  ) => _pruneIntegerBranches(
-    body.withBlocks([
-      body.blocks.first,
-      for (final b in body.blocks.skip(1))
-        b.changed(
-          definitions: [
-            for (final (id, op) in b.definitions)
-              (
-                id,
-                op is ReadBinding && op.word == init.given ? IntLiteral(0) : op,
-              ),
-          ],
-        ),
-    ]),
-  );
+  MirFunction _bindOnce(MirFunction body, LazyVariable init) =>
+      _pruneIntegerBranches(
+        body.withBlocks([
+          body.blocks.first,
+          for (final b in body.blocks.skip(1))
+            b.changed(
+              definitions: [
+                for (final (id, op) in b.definitions)
+                  (
+                    id,
+                    op is ReadBinding && op.word == init.given
+                        ? IntLiteral(0)
+                        : op,
+                  ),
+              ],
+            ),
+        ]),
+      );
 }
 
 Set<Declaration> _references(

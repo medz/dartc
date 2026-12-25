@@ -1,0 +1,8 @@
+/// TLS for those who carry the bytes themselves. `package:tls/io.dart` does it
+/// with the sockets of `dart:io`.
+library;
+
+export 'src/client.dart' show TlsClient;
+export 'src/failure.dart' show Alert, TlsFailure;
+export 'src/handshake.dart' show TlsState;
+export 'src/roots.dart' show TlsRoots;

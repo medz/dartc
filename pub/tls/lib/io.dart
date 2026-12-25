@@ -1,0 +1,7 @@
+/// TLS over the sockets of `dart:io`.
+library;
+
+export 'src/failure.dart' show Alert, TlsFailure;
+export 'src/roots.dart' show TlsRoots;
+export 'src/socket.dart' show BadCertificate, TlsSocket;
+export 'src/system_roots.dart' show systemRoots;
