@@ -261,17 +261,21 @@ extension on _Builder {
     held: _Value.string,
   );
 
-  /// What the toString of Object tells of any object.
+  /// What the toString of Object tells of any object. That of a value which
+  /// is no object of a class tells no more.
   _Typed _instanceTextOf(_Typed object) =>
       _defer(_instanceGeneral, [_toGeneral(object)], _Value.string, (f, words) {
-        f._perFamily(
-          words.single.word,
-          (single) => single.kind is _Instances
-              ? f._objectText(single)
-              : f._stringOf(single),
-          byShape: true,
+        final word = words.single.word, classes = f._covered();
+        final isObject = f._matchTags(
+          f._presentTags,
+          () => f._define(ValueTag(word, f._tags)),
+          {for (final c in classes) c.tag},
         );
-        return null;
+        f._onTrue(
+          isObject.word,
+          () => f._exit(f._objectText(.of(_Instances(classes), word))),
+        );
+        return .of(_Value.string, f._generalCall(_toStringGeneral, [word]));
       });
 
   void _toStringBody() => _perFamily(
