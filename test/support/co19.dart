@@ -152,6 +152,11 @@ const _contrary = {
   'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
       'expects a variable without a type, set to a value of type Null, not to '
       'be dynamic',
+  // equivalentToNull: the variable has the type Never?, so a comparison with
+  // null promotes nothing.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L753-L755
+  'TypeSystem/upper-lower-bounds/up_A10_t02.dart':
+      'expects a comparison with null to promote a variable of the type Never?',
   // Type.toString in dart:core's type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
