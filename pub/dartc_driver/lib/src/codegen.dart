@@ -380,6 +380,7 @@ final class _Codegen(
         },
         scalars: _shares ? _scalars : const {},
         home: features == null ? null : (id) => features[id],
+        tags: general,
       );
       for (final id in _calleesFirst(bodies, roots)) {
         final body = suspensions.expand(bodies[id]!);
