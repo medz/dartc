@@ -280,9 +280,13 @@ double doubleFromBits(int bits) => (_number..set64(0, bits)).getFloat64(0);
 int singleBits(double value) => (_number..setFloat32(0, value)).getUint32(0);
 double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 
-int truncated(double value) => value.isNaN
-    ? 0
-    : value.clamp(-double.maxFinite, double.maxFinite).truncate();
+int truncated(double value) => _finite(value).truncate();
+int floored(double value) => _finite(value).floor();
+int ceiled(double value) => _finite(value).ceil();
+int rounded(double value) => _finite(value).round();
+
+double _finite(double value) =>
+    value.isNaN ? 0 : value.clamp(-double.maxFinite, double.maxFinite);
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
 
