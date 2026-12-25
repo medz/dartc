@@ -6,7 +6,8 @@ abstract interface class Type {
   String toString();
 }
 
-/// Lists of one class need no dispatch.
+/// Lists of one class need no dispatch. An element that the form of a type says
+/// is there needs no check either, so most of this reads it with [_List._at].
 typedef _Types = _UnmodifiableList<_RuntimeType>;
 
 /// What a type is besides its arguments. The compiler makes one form for each
@@ -95,7 +96,7 @@ bool _isSameType(_RuntimeType a, _RuntimeType b) {
     return false;
   }
   for (var i = 0; i < a._arguments.length; i++) {
-    if (!_isSameType(a._arguments[i], b._arguments[i])) return false;
+    if (!_isSameType(a._arguments._at(i), b._arguments._at(i))) return false;
   }
   return true;
 }
@@ -104,14 +105,14 @@ bool _isSameType(_RuntimeType a, _RuntimeType b) {
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
 _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
   if (form._sort == .futureOr) {
-    final own = arguments[0];
+    final own = arguments._at(0);
     switch (own._form._sort) {
       case .top:
         return own;
       case .object:
         return isNullable ? _nullableType(own) : own;
       case .bottom || .nothing:
-        final future = _boundType(form._supertypes[0], arguments);
+        final future = _boundType(form._supertypes._at(0), arguments);
         return isNullable || own._form._sort == .nothing
             ? _nullableType(future)
             : future;
@@ -121,7 +122,7 @@ _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
   }
   var hash = isNullable ? ~form._hash : form._hash;
   for (var i = 0; i < arguments.length; i++) {
-    hash = (hash ^ arguments[i].hashCode) * 0x9e3779b97f4a7c1;
+    hash = (hash ^ arguments._at(i).hashCode) * 0x9e3779b97f4a7c1;
     hash ^= hash >>> 29;
   }
   return _RuntimeType(form, arguments, isNullable, hash);
@@ -142,13 +143,13 @@ _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
   final form = type._form;
   if (form._sort == .parameter) {
     if (form._hash < 0) return type;
-    final own = arguments[form._hash];
+    final own = arguments._at(form._hash);
     return type._isNullable ? _nullableType(own) : own;
   }
   final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
   if (own._length == 0) return type;
   for (var i = 0; i < own._length; i++) {
-    slots[i] = _boundType(own[i], arguments);
+    slots[i] = _boundType(own._at(i), arguments);
   }
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
@@ -170,7 +171,7 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
   }
   final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
   for (var i = 0; i < own._length; i++) {
-    slots[i] = _typeWithin(own[i], object);
+    slots[i] = _typeWithin(own._at(i), object);
   }
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
@@ -211,15 +212,18 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
   // A type parameter is a subtype of its bound.
   if (hasGenericFunctions() && form._sort == .parameter) {
     return identical(form, wide) ||
-        _isSubtype(form._supertypes[form._hash], b) ||
-        wide._sort == .futureOr && _isPresentSubtype(a, b._arguments[0]);
+        _isSubtype(form._supertypes._at(form._hash), b) ||
+        wide._sort == .futureOr && _isPresentSubtype(a, b._arguments._at(0));
   }
   switch (wide._sort) {
     case .top || .object:
       return true;
     case .futureOr:
-      return _isPresentSubtype(a, b._arguments[0]) ||
-          _isPresentSubtype(a, _boundType(wide._supertypes[0], b._arguments));
+      return _isPresentSubtype(a, b._arguments._at(0)) ||
+          _isPresentSubtype(
+            a,
+            _boundType(wide._supertypes._at(0), b._arguments),
+          );
     case .function when form._sort == .functionShape:
       return true;
     case .record when form._sort == .recordShape:
@@ -229,17 +233,18 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
     default:
       if (identical(form, wide)) {
         for (var i = 0; i < a._arguments.length; i++) {
-          if (!_isSubtype(a._arguments[i], b._arguments[i])) return false;
+          if (!_isSubtype(a._arguments._at(i), b._arguments._at(i)))
+            return false;
         }
         return true;
       }
       for (var i = 0; i < form._supertypes.length; i++) {
-        final type = form._supertypes[i];
+        final type = form._supertypes._at(i);
         if (identical(type._form, wide)) {
           final own = type._arguments;
           for (var j = 0; j < own.length; j++) {
-            final argument = _boundType(own[j], a._arguments);
-            if (!_isSubtype(argument, b._arguments[j])) return false;
+            final argument = _boundType(own._at(j), a._arguments);
+            if (!_isSubtype(argument, b._arguments._at(j))) return false;
           }
           return true;
         }
@@ -262,23 +267,23 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
     if (!_setBounds(parameters, a, b)) return false;
   }
   for (var i = 0; i <= other._positional; i++) {
-    final given = b._arguments[i], taken = a._arguments[i];
+    final given = b._arguments._at(i), taken = a._arguments._at(i);
     if (!(i == 0 ? _isSubtype(taken, given) : _isSubtype(given, taken))) {
       return false;
     }
   }
   var found = 0;
   for (var i = 0; i < own._names.length; i++) {
-    final at = other._names.indexOf(own._names[i]);
+    final at = other._names.indexOf(own._names._at(i));
     if (at < 0) {
-      if (own._required[i]) return false;
+      if (own._required._at(i)) return false;
       continue;
     }
     found++;
-    if (own._required[i] && !other._required[at] ||
+    if (own._required._at(i) && !other._required._at(at) ||
         !_isSubtype(
-          b._arguments[1 + other._positional + at],
-          a._arguments[1 + own._positional + i],
+          b._arguments._at(1 + other._positional + at),
+          a._arguments._at(1 + own._positional + i),
         )) {
       return false;
     }
@@ -323,7 +328,7 @@ _RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
   if (own._length == 0) return type;
   inner += form._parameters;
   for (var i = 0; i < own._length; i++) {
-    slots[i] = _openedType(own[i], parameters, inner);
+    slots[i] = _openedType(own._at(i), parameters, inner);
   }
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
@@ -335,10 +340,10 @@ bool _setBounds(_Types parameters, _RuntimeType a, _RuntimeType b) {
   final count = parameters.length, bounds = parameters[0]._form._supertypes;
   final last = a._arguments.length - count, end = b._arguments.length - count;
   for (var i = 0; i < count; i++) {
-    bounds._slots[i] = a._arguments[last + i];
+    bounds._slots[i] = a._arguments._at(last + i);
   }
   for (var i = 0; i < count; i++) {
-    final one = a._arguments[last + i], another = b._arguments[end + i];
+    final one = a._arguments._at(last + i), another = b._arguments._at(end + i);
     if (!_isSubtype(one, another) || !_isSubtype(another, one)) return false;
   }
   return true;
@@ -358,7 +363,7 @@ String _describe(_RuntimeType type, int outer) {
   var text = isClass ? '${form._name}<' : '', close = isClass ? '>' : ')';
   for (var i = end; i < types.length; i++) {
     text += '${i == end ? '<' : ', '}T${outer + i - end}';
-    final bound = types[i];
+    final bound = types._at(i);
     // This is the bound of a parameter that declares none.
     if (bound._form._sort != .object || !bound._isNullable) {
       text += ' extends ${_describe(bound, all)}';
@@ -376,14 +381,14 @@ String _describe(_RuntimeType type, int outer) {
       text += '[';
       close = '])';
     }
-    if (isNamed && form._required[i - named]) text += 'required ';
-    text += _describe(types[i], all);
-    if (isNamed) text += ' ${form._names[i - named]}';
+    if (isNamed && form._required._at(i - named)) text += 'required ';
+    text += _describe(types._at(i), all);
+    if (isNamed) text += ' ${form._names._at(i - named)}';
   }
   if (sort == .recordShape && end == 1 && named == 1) text += ',';
   text += close;
   if (!isFunction) return _orNull(text, type);
-  text += ' => ${_describe(types[0], all)}';
+  text += ' => ${_describe(types._at(0), all)}';
   return type._isNullable ? '($text)?' : text;
 }
 
