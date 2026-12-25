@@ -1,0 +1,6 @@
+{
+  "why": "Function types that are equal now have one family of tags instead of several. That leaves fewer empty places in the tables: the file of dart_style takes 64 bytes less, and dartc 360 bytes less without its empty places. The other order of the tags takes 8 more bytes of code in dart_style.",
+  "bytes": {
+    "dart_style": 8
+  }
+}
