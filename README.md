@@ -441,6 +441,16 @@ chooses a protocol for such a server or tells the keys. A side that ends its
 output while the other still sends tells that on macOS only by closing its half
 of the TCP connection.
 
+On Windows, a client with a certificate that connects with `onBadCertificate`,
+or an `HttpClient` with `badCertificateCallback`, sends that certificate before
+the callback decides, so a server that the callback rejects still gets it. Do
+not combine the two there. Trust the certificate or root of the server with
+`SecurityContext.setTrustedCertificates` instead. To learn it first, connect
+without a client certificate and check what the server shows.
+
+On macOS, a client `SecureSocket` that is closed but neither read to its end nor
+destroyed keeps the program running. Call `destroy` when nothing reads it.
+
 On Windows a server or client sends the certificates between its own and the
 root only if the system finds them. So dartc puts these into the store of the
 user for intermediate authorities, where they stay. Nobody trusts them for that.

@@ -24,6 +24,12 @@
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
 
+### Libraries
+
+- On Linux, a client with a certificate and `onBadCertificate` or `badCertificateCallback` sends the certificate only after the callback accepts the server. It sent it first. ([#521](https://github.com/medz/dartc/pull/521))
+- Pausing a `Socket` in its data callback and making it secure within the same call no longer hangs. ([#526](https://github.com/medz/dartc/pull/526))
+- Known limits of secure connections: on Windows such a client still sends its certificate before the callback decides, and on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What to do about both](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
+
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
 - Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself. ([#498](https://github.com/medz/dartc/pull/498))
