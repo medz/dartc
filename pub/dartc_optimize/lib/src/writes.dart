@@ -13,20 +13,16 @@ CallWrites? _writesOf(
       for (final (id, op) in b.definitions)
         if (op is NewInstance || op is NewArray) id,
   };
-  final fields = <(int?, int)>{}, reads = <(int?, int)>{};
+  final fields = <(int, int)>{}, reads = <(int, int)>{};
   var elements = false, repeats = true, throws = false;
-  void touch(Set<(int?, int)> places, ValueId owner, int field) {
-    if (!made.contains(owner)) places.add((parameters[owner], field));
+  void touch(Set<(int, int)> places, ValueId owner, int field) {
+    if (!made.contains(owner)) places.add((parameters[owner] ?? -1, field));
   }
 
-  void pass(
-    Set<(int?, int)> from,
-    Set<(int?, int)> to,
-    List<ValueId> arguments,
-  ) {
+  void pass(Set<(int, int)> from, Set<(int, int)> to, List<ValueId> arguments) {
     for (final (argument, field) in from) {
-      argument == null
-          ? to.add((null, field))
+      argument < 0
+          ? to.add((argument, field))
           : touch(to, arguments[argument], field);
     }
   }

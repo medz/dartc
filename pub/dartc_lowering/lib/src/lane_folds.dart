@@ -47,7 +47,7 @@ extension on _Loop {
     final others = [
       for (final (id, op) in definitions)
         if (!sum.nodes.contains(id)) ...op.inputs,
-      for (final (condition, _) in tests) condition,
+      for (final test in tests) test.condition,
     ];
     final isPrivate =
         !others.any(own.contains) && _back.where(own.contains).length == 1;

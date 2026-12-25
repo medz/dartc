@@ -142,14 +142,15 @@ final class _Decided(final MirFunction _body) {
   /// What a test and the block behind both its arms define from now on.
   final _defined = <BlockId, List<(ValueId, MirOp)>>{};
 
-  Map<Object, List<(BlockId, bool)>> _findTaken() {
-    final taken = <Object, List<(BlockId, bool)>>{};
+  Map<Object, List<_Arm>> _findTaken() {
+    final taken = <Object, List<_Arm>>{};
     for (final b in _body.blocks) {
       if (b.end case Branch(:final condition, :final yes, :final no)
           when yes.block != no.block) {
-        for (final (arm, holds) in [(yes.block, true), (no.block, false)]) {
-          if (_graph.incoming[arm]!.length == 1) {
-            (taken[_comparisonOf(_graph, condition)] ??= []).add((arm, holds));
+        for (final holds in const [true, false]) {
+          final arm = _Arm((holds ? yes : no).block, holds);
+          if (_graph.incoming[arm.block]!.length == 1) {
+            (taken[_comparisonOf(_graph, condition)] ??= []).add(arm);
           }
         }
       }
@@ -309,9 +310,8 @@ final class _Decided(final MirFunction _body) {
             _comparisonOf(_graph, earlier) == comparison) {
       return edge == yes;
     }
-    for (final (arm, holds)
-        in _taken[comparison] ?? const <(BlockId, bool)>[]) {
-      if (_dominators.dominates(arm, before.id)) return holds;
+    for (final arm in _taken[comparison] ?? const <_Arm>[]) {
+      if (_dominators.dominates(arm.block, before.id)) return arm.holds;
     }
     final word = _knownOn(edge, _graph, test, condition);
     return word == null ? null : word != 0;

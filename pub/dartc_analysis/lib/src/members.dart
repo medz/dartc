@@ -93,8 +93,7 @@ final class Members(
     final isSet = key & 3 == Slot.set.index;
     final types = [for (final (id, above) in found) typeFound(above, key, id)];
     var first = DeclarationId.none, best = TypeId.none;
-    for (final (index, (id, _)) in found.indexed) {
-      final own = types[index];
+    for (final (index, own) in types.indexed) {
       final isBest = types.every(
         (other) => isSet
             ? subtypes.isSubtype(other, own)
@@ -102,7 +101,7 @@ final class Members(
       );
       if (!isBest) continue;
       if (first == .none) {
-        first = id;
+        first = found[index].$1;
         best = own;
       } else if (own != best) {
         final merged = canonical.merge(

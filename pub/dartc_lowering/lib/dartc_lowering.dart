@@ -173,9 +173,8 @@ final class _Lowering(
   late final _strings = _stringParts(function);
   late final _digits = _joinedDigits(function);
 
-  /// The class of an object, where its header was read and the calls before
-  /// that.
-  final _tags = <ValueId, (ValueId, BlockId, int)>{};
+  /// The class of each object whose header was read.
+  final _tags = <ValueId, _ReadTag>{};
 
   /// How many calls there were behind the last one of a block.
   final _calls = <BlockId, int>{};

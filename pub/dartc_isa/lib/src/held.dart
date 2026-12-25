@@ -61,12 +61,13 @@ final class _HeldConstants(
     BlockId before,
     Set<BlockId> users,
   ) {
-    final held = <(int, bool), (ValueId, ValueId)>{};
+    // By the bits and which bank they are for.
+    final held = <(int, int), (ValueId, ValueId)>{};
     ValueId read(ValueId v, {required bool floating}) =>
         _holds(v, floating: floating)
         ? held.putIfAbsent((
             _constants[v]!,
-            floating,
+            floating ? 1 : 0,
           ), () => (ValueId(_next++), ValueId(_next++))).$2
         : v;
     for (final id in loop.where(users.contains)) {
