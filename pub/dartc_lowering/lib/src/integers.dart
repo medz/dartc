@@ -173,7 +173,11 @@ extension on _Lowering {
     IntAnd() => AndI64(left, right),
     IntOr() => OrI64(left, right),
     IntXor() => XorI64(left, right),
-    IntMultiplyHigh() => MultiplyHighI64(left, right),
+    IntMultiplyHigh(:final signed) => MultiplyHighI64(
+      left,
+      right,
+      signed: signed,
+    ),
     IntModulo() => _modulo(op, _sourceBlock),
     IntQuotient() => _truncate(left, right, _sourceBlock),
     IntShiftLeft() => switch (_bitCount(right)) {

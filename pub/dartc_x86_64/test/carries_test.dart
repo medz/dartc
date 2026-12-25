@@ -44,6 +44,17 @@ void main() {
     expect(code, isNot(contains('0f af')));
   });
 
+  test('a product of numbers with signs is IMUL', () {
+    final code = _code(2, (b, p) {
+      final [x, y] = p;
+      final low = b.add(MulI64(x, y));
+      return b.add(XorI64(low, b.add(MultiplyHighI64(x, y, signed: true))));
+    });
+    // IMUL of one operand is F7 /5.
+    expect(RegExp('48 f7 e[89a-f]').allMatches(code), hasLength(1));
+    expect(code, isNot(contains('0f af')));
+  });
+
   test('the halves of different products take one each', () {
     final code = _code(3, (b, p) {
       final [x, y, z] = p;
@@ -54,6 +65,10 @@ void main() {
     expect(code, matches('48 f7 e.'));
   });
 
+  _carries();
+}
+
+void _carries() {
   test('a sum that goes over a word adds its carry to the next', () {
     ValueId carried(WordBlock b, List<ValueId> p, {required bool left}) {
       final [x, y, high] = p;

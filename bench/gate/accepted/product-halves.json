@@ -1,0 +1,6 @@
+{
+  "why": "The optimizer finds products of 128 bits in plain Dart, for any package. It replaces an annotation that only package:tls could use. The unchanged package:xxh3 takes 35% less time for 128 bytes, and its program 544 bytes less. No program that the gate builds changes.",
+  "bytes": {
+    "dartc": 5536
+  }
+}
