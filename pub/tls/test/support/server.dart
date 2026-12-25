@@ -67,39 +67,22 @@ List<int> _sign(Uint8List content, Random random) {
   ];
 }
 
-/// The server of one connection of TLS 1.3. It trusts the client, so it reads
-/// only what it needs.
-final class Server({
-  final CipherSuite suite = .chaCha20,
-
-  /// The group that the server wants, for which it asks if the client did not
-  /// send a key.
-  final Group group = .x25519,
-
-  /// What the server puts between its messages, by the type of the one before
-  /// which it stands.
-  final Map<int, List<int>> before = const {},
-  final Map<int, List<int>> extensions = const {},
-  final List<List<int>>? certificates,
-
-  /// Changes a message before it goes out.
-  final Uint8List Function(Uint8List message)? edit,
-}) {
+/// The server of one connection. It trusts the client, so it reads only what it
+/// needs.
+abstract base class Server({required final CipherSuite suite}) {
   final _random = Random(1);
   final _said = Transcript();
   final _input = Input(), _messages = Input();
   Protection _reading = Unprotected(), _writing = Unprotected();
-  late final KeySchedule _schedule = KeySchedule(suite.hash);
-  late Uint8List _own, _peer;
 
-  /// The names of what arrived, and texts.
+  /// The types of messages that arrived, texts, and what else there was.
   final heard = <Object>[];
 
   /// Takes what the client sends, and gives the answer.
   Uint8List take(Uint8List? bytes) {
     final output = BytesBuilder();
     if (bytes != null) _input.add(bytes);
-    for (final record in _all(() => nextRecord(_input, longestText + 256))) {
+    for (final record in _all(() => nextRecord(_input, longestText + 2048))) {
       final (type, content) = record[0] == ContentType.changeCipherSpec
           ? Unprotected().open(record)
           : _reading.open(record);
@@ -116,6 +99,7 @@ final class Server({
           heard.add('alert ${content[1]}');
         default:
           heard.add('change');
+          _change();
       }
     }
     return output.takeBytes();
@@ -128,6 +112,44 @@ final class Server({
     }
   }
 
+  /// Answers [message].
+  void _hear(Uint8List message, BytesBuilder output);
+
+  /// Hears that the keys of the client change.
+  void _change() {}
+
+  /// The record of [content].
+  Uint8List send(int type, List<int> content) =>
+      _writing.seal(type, Uint8List.fromList(content));
+
+  /// The record of [message], which is part of the handshake.
+  Uint8List _say(Uint8List message) {
+    _said.add(message);
+    return send(ContentType.handshake, message);
+  }
+}
+
+/// A server of TLS 1.3.
+final class NewServer({
+  super.suite = .chaCha20,
+
+  /// The group that the server wants, for which it asks if the client did not
+  /// send a key.
+  final Group group = .x25519,
+
+  /// What the server puts between its messages, by the type of the one before
+  /// which it stands.
+  final Map<int, List<int>> before = const {},
+  final Map<int, List<int>> extensions = const {},
+  final List<List<int>>? certificates,
+
+  /// Changes a message before it goes out.
+  final Uint8List Function(Uint8List message)? edit,
+}) extends Server {
+  late final KeySchedule _schedule = KeySchedule(suite.hash);
+  late Uint8List _own, _peer;
+
+  @override
   void _hear(Uint8List hello, BytesBuilder output) {
     switch (hello[0]) {
       case MessageType.clientHello:
@@ -239,14 +261,9 @@ final class Server({
       output.add(_message(Uint8List.fromList(other)));
     }
     final edited = edit?.call(message) ?? message;
-    _said.add(edited);
-    output.add(_writing.seal(ContentType.handshake, edited));
+    output.add(_say(edited));
     return output.takeBytes();
   }
-
-  /// The record of [content].
-  Uint8List send(int type, List<int> content) =>
-      _writing.seal(type, Uint8List.fromList(content));
 
   /// Takes a new key, and asks for one of the client if [asks].
   Uint8List update({bool asks = false}) {
@@ -257,5 +274,127 @@ final class Server({
     _own = nextSecret(suite.hash, _own);
     _writing = protectionOf(suite, _own);
     return record;
+  }
+}
+
+/// A server of TLS 1.2, on P-256.
+final class OldServer({
+  super.suite = .curveChaCha20,
+
+  /// Whether the main secret follows from all that both sides said.
+  final bool isBound = true,
+
+  /// What the server says besides that.
+  final Map<int, List<int>> extensions = const {
+    Extension.renegotiation: [0],
+  },
+
+  /// Whether the server wants to know who the client is.
+  final bool asks = false,
+}) extends Server {
+  final _group = Group.p256;
+  late final _share = KeyShare(_group, _random);
+  late final Uint8List _clientRandom, _serverRandom, _secret;
+  late final Protection _nextReading, _nextWriting;
+
+  @override
+  void _hear(Uint8List hello, BytesBuilder output) {
+    final fields = FieldReader.of(hello);
+    switch (hello[0]) {
+      case MessageType.clientHello:
+        _said
+          ..add(hello)
+          ..choose(suite.hash, asksAgain: false);
+        _clientRandom = (fields..take(2)).take(32);
+        _greet().forEach(output.add);
+      case MessageType.clientKeyExchange:
+        _said.add(hello);
+        _agree(_share.secret(fields.list(1))!);
+      case MessageType.finished:
+        _said.add(hello);
+        output
+          ..add(const [20, 3, 3, 0, 1, 1])
+          ..add(_finish());
+      default:
+        _said.add(hello);
+    }
+  }
+
+  Iterable<Uint8List> _greet() sync* {
+    _serverRandom = randomBytes(_random, 32);
+    yield _say(
+      message(MessageType.serverHello, [
+        ...[3, 3],
+        ..._serverRandom,
+        0,
+        ...field(2, suite.code),
+        0,
+        ...sized(2, [
+          for (final MapEntry(:key, :value) in {
+            ...extensions,
+            if (isBound) Extension.mainSecret: const <int>[],
+          }.entries) ...[...field(2, key), ...sized(2, value)],
+        ]),
+      ]),
+    );
+    yield _say(
+      message(MessageType.certificate, sized(3, sized(3, serverCertificate))),
+    );
+    final parameters = [
+      3,
+      ...field(2, _group.code),
+      ...sized(1, _share.public),
+    ];
+    final content = [..._clientRandom, ..._serverRandom, ...parameters];
+    yield _say(
+      message(MessageType.serverKeyExchange, [
+        ...parameters,
+        ...[4, 3],
+        ...sized(2, _sign(Uint8List.fromList(content), _random)),
+      ]),
+    );
+    if (asks) {
+      yield _say(
+        message(MessageType.certificateRequest, [
+          ...sized(1, [64]),
+          ...sized(2, [4, 3]),
+          ...sized(2, []),
+        ]),
+      );
+    }
+    yield _say(message(MessageType.serverHelloDone, []));
+  }
+
+  void _agree(Uint8List shared) {
+    _secret = expand12(
+      suite.hash,
+      shared,
+      isBound ? 'extended master secret' : 'master secret',
+      isBound
+          ? _said.digest
+          : Uint8List.fromList([..._clientRandom, ..._serverRandom]),
+      48,
+    );
+    final (reading, writing) = protections12(
+      suite,
+      _secret,
+      _clientRandom,
+      _serverRandom,
+    );
+    _nextReading = reading;
+    _nextWriting = writing;
+  }
+
+  @override
+  void _change() => _reading = _nextReading;
+
+  Uint8List _finish() {
+    _writing = _nextWriting;
+    return _say(
+      message(
+        MessageType.finished,
+        expand12(suite.hash, _secret, 'server finished', _said.digest, 12),
+      ),
+    );
   }
 }

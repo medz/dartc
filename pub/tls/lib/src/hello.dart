@@ -16,11 +16,18 @@ import 'signature.dart';
 abstract final class Extension() {
   static const serverName = 0;
   static const supportedGroups = 10;
+  static const pointFormats = 11;
   static const signatureAlgorithms = 13;
   static const protocols = 16;
+
+  /// "extended_master_secret". [RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)
+  static const mainSecret = 23;
   static const supportedVersions = 43;
   static const cookie = 44;
   static const keyShare = 51;
+
+  /// [RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)
+  static const renegotiation = 0xff01;
 }
 
 const _version12 = 0x0303, _version13 = 0x0304;
@@ -34,6 +41,9 @@ final class ClientHello(
 
   /// The names of what the client may speak in the connection, the best first.
   final List<Uint8List> protocols = const [],
+
+  /// Whether a server may choose TLS 1.2.
+  final bool allowsTls12 = true,
 }) {
   final Uint8List random = randomBytes(random, 32);
 
@@ -51,6 +61,11 @@ final class ClientHello(
     if (protocols.isNotEmpty) Extension.protocols,
     Extension.supportedVersions,
     Extension.keyShare,
+    if (allowsTls12) ...{
+      Extension.pointFormats,
+      Extension.mainSecret,
+      Extension.renegotiation,
+    },
   };
 
   /// The message with a key of [share], and with the [cookie] of a server that
@@ -60,7 +75,9 @@ final class ClientHello(
       ...field(2, type),
       ...sized(2, content),
     ];
-    final suites = CipherSuite.values.where((suite) => suite.signer == null);
+    final suites = CipherSuite.values.where(
+      (suite) => allowsTls12 || suite.signer == null,
+    );
     return message(MessageType.clientHello, [
       ...field(2, _version12),
       ...random,
@@ -89,8 +106,17 @@ final class ClientHello(
           ),
         ...extension(
           Extension.supportedVersions,
-          sized(1, field(2, _version13)),
+          sized(1, [
+            ...field(2, _version13),
+            if (allowsTls12) ...field(2, _version12),
+          ]),
         ),
+        if (allowsTls12) ...[
+          // Points as they are, which is the only format left.
+          ...extension(Extension.pointFormats, sized(1, [0])),
+          ...extension(Extension.mainSecret, const []),
+          ...extension(Extension.renegotiation, sized(1, const [])),
+        ],
         if (cookie != null) ...extension(Extension.cookie, sized(2, cookie)),
         ...extension(
           Extension.keyShare,
@@ -144,65 +170,105 @@ final class ClientHello(
 
 /// What the server chose.
 final class ServerHello._(
-  /// Whether it wants another [ClientHello] before it chooses a key.
-  final bool asksAgain,
+  /// Whether it chose TLS 1.2.
+  final bool isOld,
   final CipherSuite suite,
-  final Map<int, Uint8List> _extensions,
+
+  /// What the server said at random.
+  final Uint8List random,
+  final Map<int, Uint8List> extensions,
 ) {
+  /// Whether it wants another [ClientHello] before it chooses a key.
+  bool get asksAgain => isSame(random, askAgain);
+
   /// Reads the answer [message] to [client].
   factory of(Uint8List message, ClientHello client) {
     final fields = FieldReader.of(message), version = fields.number(2);
     final random = fields.take(32), session = fields.list(1);
+    if (session.length > 32) throw malformedMessage;
     final code = fields.number(2), compression = fields.number(1);
     final extensions = fields.isEmpty
         ? <int, Uint8List>{}
         : fields.extensions();
     fields.close();
-    final chosen = extensions[Extension.supportedVersions];
-    if (chosen == null) {
+    final isOld = _isOld(version, extensions[Extension.supportedVersions]);
+    if (isOld && !client.allowsTls12) {
       throw const TlsFailure(
         .protocolVersion,
         'The server does not speak TLS 1.3.',
       );
     }
-    final reader = FieldReader(chosen);
-    if (reader.number(2) != _version13) {
-      throw const TlsFailure(
-        .illegalParameter,
-        'The server chose a version of TLS that nobody asked for.',
-      );
-    }
-    reader.close();
-    if (version != _version12) {
-      throw const TlsFailure(
-        .protocolVersion,
-        'The server mixes versions of TLS.',
-      );
-    }
     final suite = CipherSuite.values
-        .where((suite) => suite.code == code && suite.signer == null)
+        .where((suite) => suite.code == code && (suite.signer != null) == isOld)
         .firstOrNull;
+    // A server of TLS 1.2 that knows the session wants to resume it, but there
+    // is none.
     if (suite == null ||
         compression != 0 ||
-        !isSame(session, client._session)) {
+        isSame(session, client._session) == isOld) {
       throw const TlsFailure(
         .illegalParameter,
         'The server chose what nobody asked for.',
       );
     }
-    final asksAgain = isSame(random, askAgain);
-    client.check(extensions, {
-      Extension.supportedVersions,
-      Extension.keyShare,
-      if (asksAgain) Extension.cookie,
-    });
-    return ServerHello._(asksAgain, suite, extensions);
+    final answer = ServerHello._(
+      isOld,
+      suite,
+      Uint8List.fromList(random),
+      extensions,
+    );
+    if (isOld) {
+      answer._checkAge();
+    } else {
+      client.check(extensions, {
+        Extension.supportedVersions,
+        Extension.keyShare,
+        if (answer.asksAgain) Extension.cookie,
+      });
+    }
+    return answer;
+  }
+
+  /// Whether [version] is TLS 1.2, unless the extension [chosen] has a newer
+  /// one.
+  static bool _isOld(int version, Uint8List? chosen) {
+    if (version != _version12) {
+      throw const TlsFailure(
+        .protocolVersion,
+        'The server chose a version of TLS that nobody asked for.',
+      );
+    }
+    if (chosen == null) return true;
+    final reader = FieldReader(chosen), newer = reader.number(2);
+    reader.close();
+    if (newer == _version13) return false;
+    throw const TlsFailure(
+      .illegalParameter,
+      'The server chose a version of TLS that nobody asked for.',
+    );
+  }
+
+  /// Checks that nobody made a server of TLS 1.3 choose TLS 1.2.
+  void _checkAge() {
+    final end = Uint8List.sublistView(random, 24);
+    if (asksAgain) {
+      throw const TlsFailure(
+        .missingExtension,
+        'The server asks again without a version.',
+      );
+    }
+    if (isSame(end, _downgrade12) || isSame(end, _downgrade11)) {
+      throw const TlsFailure(
+        .illegalParameter,
+        'Somebody wants an older version of TLS than the server.',
+      );
+    }
   }
 
   /// The number of the group of the server, or of the one that it wants, and
   /// its part of the exchange.
   (int, Uint8List)? get share {
-    final bytes = _extensions[Extension.keyShare];
+    final bytes = extensions[Extension.keyShare];
     if (bytes == null) return null;
     final fields = FieldReader(bytes), code = fields.number(2);
     final public = asksAgain ? Uint8List(0) : fields.list(2);
@@ -212,7 +278,7 @@ final class ServerHello._(
 
   /// What the server wants to have back.
   Uint8List? get cookie {
-    final bytes = _extensions[Extension.cookie];
+    final bytes = extensions[Extension.cookie];
     if (bytes == null) return null;
     final fields = FieldReader(bytes), cookie = fields.list(2);
     fields.close();
@@ -229,3 +295,8 @@ const askAgain = [
   ...[0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e],
   ...[0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c],
 ];
+
+/// The end of what a server of TLS 1.3 says at random when it chooses TLS 1.2,
+/// or an older version.
+const _downgrade12 = [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 1];
+const _downgrade11 = [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0];

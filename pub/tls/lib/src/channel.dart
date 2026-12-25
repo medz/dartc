@@ -20,8 +20,14 @@ final class Channel() {
   /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#appendix-E.4)
   var dropsChanges = true, owesChange = false;
 
+  var _hasDropped = false;
+
   /// How much arrived since the last text of either side that led nowhere.
   var _idle = 0;
+
+  /// Whether this side has said that nothing more follows.
+  bool get isClosed => _isClosed;
+  var _isClosed = false;
 
   /// Takes what the network brought.
   void add(Uint8List bytes) => _arrived.add(bytes);
@@ -61,6 +67,7 @@ final class Channel() {
         throw unexpected;
       } else if (isChange && dropsChanges) {
         if (content.length > 1 || content[0] != 1) throw unexpected;
+        _hasDropped = true;
         countIdle();
         continue;
       }
@@ -82,6 +89,13 @@ final class Channel() {
   /// answers something that is still to be sent.
   void checkBoundary() {
     if (_messages.length > 0) throw unexpected;
+  }
+
+  /// Gives also those records that say nothing in TLS 1.3. In TLS 1.2 they say
+  /// that the keys change, and none may have come yet.
+  void expectChange() {
+    if (_hasDropped) throw unexpected;
+    dropsChanges = false;
   }
 
   /// Reads with [protection] from now on.
@@ -117,19 +131,32 @@ final class Channel() {
     _output.add(_writing.seal(ContentType.applicationData, text));
   }
 
+  /// Sends [alert], unless this side has closed.
   void sendAlert(Alert alert) {
+    if (_isClosed) return;
+    if (alert == .closeNotify) _isClosed = true;
     _payChange();
-    final level = alert == .closeNotify || alert == .userCanceled ? 1 : 2;
-    final content = Uint8List.fromList([level, alert.code]);
+    const warnings = {
+      Alert.closeNotify,
+      Alert.userCanceled,
+      Alert.noRenegotiation,
+    };
+    final content = Uint8List.fromList([
+      warnings.contains(alert) ? 1 : 2,
+      alert.code,
+    ]);
     _output.add(_writing.seal(ContentType.alert, content));
   }
+
+  /// Says that the keys change, which nothing protects.
+  void sendChange() => _output.add(
+    Uint8List.fromList([ContentType.changeCipherSpec, 3, 3, 0, 1, 1]),
+  );
 
   void _payChange() {
     if (!owesChange) return;
     owesChange = false;
-    _output.add(
-      Uint8List.fromList([ContentType.changeCipherSpec, 3, 3, 0, 1, 1]),
-    );
+    sendChange();
   }
 
   /// Overwrites the keys.
@@ -142,4 +169,9 @@ final class Channel() {
 const unexpected = TlsFailure(
   .unexpectedMessage,
   'The server sent something that has no place there.',
+);
+
+const changedHandshake = TlsFailure(
+  .decryptError,
+  'Somebody changed what both sides said.',
 );

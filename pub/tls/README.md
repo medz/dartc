@@ -30,8 +30,9 @@ for the chain and [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525) for the nam
 of the server. The caller brings the roots. `src/system_roots.dart` reads those
 of Linux and Android.
 
-`src/client.dart` is the client of TLS 1.3, as
-[RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) describes it. It does not
+`src/client.dart` is the client, of TLS 1.3 as
+[RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) describes it, and of TLS 1.2
+as [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325) recommends it. It does not
 touch the network: it takes the bytes that arrive, and gives those to send. It
 stops before it says anything to a server whose certificate nobody has judged.
 There is no resumption of sessions, no early data and no certificate of the

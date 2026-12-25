@@ -7,6 +7,7 @@ import 'package:tls/src/certificate.dart';
 import 'package:tls/src/cipher_suite.dart';
 import 'package:tls/src/client.dart';
 import 'package:tls/src/failure.dart';
+import 'package:tls/src/handshake.dart';
 import 'package:tls/src/key_exchange.dart';
 import 'package:tls/src/message.dart';
 import 'package:tls/src/record.dart';
@@ -18,7 +19,7 @@ import 'support/server.dart';
 TlsClient _client({
   List<String> protocols = const [],
   void Function(String line)? keyLog,
-  int recordsPerKey = 1 << 23,
+  int? recordsPerKey,
 }) => TlsClient(
   host: 'server.test',
   protocols: protocols,
@@ -45,8 +46,8 @@ List<int> _read(TlsClient client) => [
 ];
 
 /// An open connection.
-(TlsClient, Server) _open({int recordsPerKey = 1 << 23}) {
-  final client = _client(recordsPerKey: recordsPerKey), server = Server();
+(TlsClient, NewServer) _open({int? recordsPerKey}) {
+  final client = _client(recordsPerKey: recordsPerKey), server = NewServer();
   _talk(client, server);
   client.accept();
   _talk(client, server);
@@ -77,7 +78,8 @@ void _handshake() {
   for (final suite in suites) {
     for (final group in Group.values) {
       test('with ${suite.name} and ${group.name}', () {
-        final client = _client(), server = Server(suite: suite, group: group);
+        final client = _client(),
+            server = NewServer(suite: suite, group: group);
         _talk(client, server);
         expect(client.state, TlsState.judging);
         expect(client.certificates, [serverCertificate]);
@@ -99,7 +101,7 @@ void _handshake() {
   }
 
   test('may arrive byte by byte', () {
-    final client = _client(), server = Server();
+    final client = _client(), server = NewServer();
     for (final byte in server.take(client.takeOutput())) {
       expect(client.state, TlsState.shaking);
       client.add(Uint8List.fromList([byte]));
@@ -110,7 +112,7 @@ void _handshake() {
 
   test('chooses a protocol', () {
     final client = _client(protocols: ['h2', 'http/1.1']);
-    final server = Server(
+    final server = NewServer(
       extensions: {
         16: [0, 3, 2, ...'h2'.codeUnits],
       },
@@ -130,7 +132,7 @@ void _handshake() {
 
   test('has no certificate for a server that asks for one', () {
     final client = _client();
-    final server = Server(before: {MessageType.certificate: _request});
+    final server = NewServer(before: {MessageType.certificate: _request});
     _talk(client, server);
     client.accept();
     _talk(client, server);
@@ -140,7 +142,7 @@ void _handshake() {
 
 void _verdict() {
   test('the end of the network is no failure', () {
-    final client = _client(), server = Server();
+    final client = _client(), server = NewServer();
     client
       ..add(server.take(client.takeOutput()))
       ..add(server.send(ContentType.applicationData, [1]))
@@ -152,7 +154,7 @@ void _verdict() {
   });
 
   test('nothing is sent and no text shown', () {
-    final client = _client(), server = Server();
+    final client = _client(), server = NewServer();
     client
       ..add(server.take(client.takeOutput()))
       ..add(server.send(ContentType.applicationData, [1, 2, 3]));
@@ -171,7 +173,7 @@ void _verdict() {
   });
 
   test('a server that is not the right one learns why', () {
-    final client = _client(), server = Server();
+    final client = _client(), server = NewServer();
     _talk(client, server);
     final failure = client.judge(const [], now: _now)!;
     client.reject(failure);
@@ -182,7 +184,7 @@ void _verdict() {
   });
 
   test('the client may give up', () {
-    final client = _client(), server = Server();
+    final client = _client(), server = NewServer();
     _talk(client, server);
     client.close();
     expect(client.accept, throwsStateError);
@@ -280,7 +282,7 @@ void _keys() {
   test('can be written down', () {
     final lines = <String>[];
     final client = _client(keyLog: lines.add);
-    _talk(client, Server());
+    _talk(client, NewServer());
     expect(lines, hasLength(4));
     final random = lines.first.split(' ')[1];
     for (final (i, name) in const [
@@ -367,17 +369,20 @@ void _server() {
       MessageType.certificateVerify,
       MessageType.finished,
     ]) {
-      refuses(Server(edit: (message) => broken(message, type)), .decryptError);
+      refuses(
+        NewServer(edit: (message) => broken(message, type)),
+        .decryptError,
+      );
     }
   });
 
   test('without a certificate is refused', () {
-    refuses(Server(certificates: const []), .decodeError);
+    refuses(NewServer(certificates: const []), .decodeError);
   });
 
   test('may not say everything', () {
-    refuses(Server(extensions: {35: []}), .unsupportedExtension);
-    refuses(Server(extensions: {43: []}), .illegalParameter);
+    refuses(NewServer(extensions: {35: []}), .unsupportedExtension);
+    refuses(NewServer(extensions: {43: []}), .illegalParameter);
   });
 
   test('may ask who the client is only in the right way', () {
@@ -386,7 +391,7 @@ void _server() {
       ...sized(2, [0, 13, 0, 4, 0, 2, 4, 3, 0, 51, 0, 0]),
     ]);
     refuses(
-      Server(before: {MessageType.certificate: request}),
+      NewServer(before: {MessageType.certificate: request}),
       .illegalParameter,
     );
   });
@@ -400,7 +405,7 @@ void _damage() {
   final random = Random(3), seen = <Alert>{};
   for (var i = 0; i < 3000; i++) {
     final type = const [2, 8, 11, 13, 15, 20][random.nextInt(6)];
-    final server = Server(
+    final server = NewServer(
       before: {MessageType.certificate: _request},
       edit: (message) =>
           message[0] == type ? _damaged(message, random) : message,
