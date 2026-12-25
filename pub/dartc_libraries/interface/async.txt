@@ -1,0 +1,259 @@
+AsyncError.defaultStackTrace: static StackTrace (Object)
+AsyncError.error: get Object
+AsyncError.new: AsyncError (Object, StackTrace?)
+AsyncError.stackTrace: get StackTrace
+AsyncError: final class is Error
+Completer.complete: void ([FutureOr<T>?])
+Completer.completeError: void (Object, [StackTrace?])
+Completer.future: get Future<T>
+Completer.isCompleted: get bool
+Completer.new: factory Completer<T> ()
+Completer.sync: factory Completer<T> ()
+Completer: abstract interface class<T>
+ControllerCallback: typedef void Function()
+ControllerCancelCallback: typedef FutureOr<void> Function()
+CreatePeriodicTimerHandler: typedef Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))
+CreateTimerHandler: typedef Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())
+DeferredLoadException.new: DeferredLoadException (String)
+DeferredLoadException: final class is Exception
+ErrorCallbackHandler: typedef AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)
+EventSink.addError: void (Object, [StackTrace?])
+EventSink.new: EventSink<T> ()
+EventSink: abstract interface class<T> is Sink<T>
+ForkHandler: typedef Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)
+Future.any: static Future<T> <T>(Iterable<Future<T>>)
+Future.asStream: Stream<T> ()
+Future.catchError: Future<T> (Function, {bool Function(Object)? test})
+Future.delayed: factory Future<T> (Duration, [FutureOr<T> Function()?])
+Future.doWhile: static Future<void> (FutureOr<bool> Function())
+Future.error: factory Future<T> (Object, [StackTrace?])
+Future.forEach: static Future<void> <T>(Iterable<T>, FutureOr<dynamic> Function(T))
+Future.microtask: factory Future<T> (FutureOr<T> Function())
+Future.new: factory Future<T> (FutureOr<T> Function())
+Future.pause: static Future<void> ([Duration = Duration])
+Future.sync: factory Future<T> (FutureOr<T> Function())
+Future.syncValue: factory Future<T> (T)
+Future.then: Future<R> <R>(FutureOr<R> Function(T), {Function? onError})
+Future.timeout: Future<T> (Duration, {FutureOr<T> Function()? onTimeout})
+Future.value: factory Future<T> ([FutureOr<T>?])
+Future.wait: static Future<List<T>> <T>(Iterable<Future<T>>, {bool eagerError = false, void Function(T)? cleanUp})
+Future.whenComplete: Future<T> (FutureOr<void> Function())
+Future: abstract interface class<T>
+FutureExtensions.ignore: void ()
+FutureExtensions.onError: Future<T> <E extends Object>(FutureOr<T> Function(E, StackTrace), {bool Function(E)? test})
+FutureExtensions: extension<T> on Future<T>
+FutureIterable.wait: get Future<List<T>>
+FutureIterable: extension<T> on Iterable<Future<T>>
+FutureOr: abstract class<T>
+FutureRecord2.wait: get Future<(T1, T2)>
+FutureRecord2: extension<T1, T2> on (Future<T1>, Future<T2>)
+FutureRecord3.wait: get Future<(T1, T2, T3)>
+FutureRecord3: extension<T1, T2, T3> on (Future<T1>, Future<T2>, Future<T3>)
+FutureRecord4.wait: get Future<(T1, T2, T3, T4)>
+FutureRecord4: extension<T1, T2, T3, T4> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>)
+FutureRecord5.wait: get Future<(T1, T2, T3, T4, T5)>
+FutureRecord5: extension<T1, T2, T3, T4, T5> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>)
+FutureRecord6.wait: get Future<(T1, T2, T3, T4, T5, T6)>
+FutureRecord6: extension<T1, T2, T3, T4, T5, T6> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>)
+FutureRecord7.wait: get Future<(T1, T2, T3, T4, T5, T6, T7)>
+FutureRecord7: extension<T1, T2, T3, T4, T5, T6, T7> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>)
+FutureRecord8.wait: get Future<(T1, T2, T3, T4, T5, T6, T7, T8)>
+FutureRecord8: extension<T1, T2, T3, T4, T5, T6, T7, T8> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>, Future<T8>)
+FutureRecord9.wait: get Future<(T1, T2, T3, T4, T5, T6, T7, T8, T9)>
+FutureRecord9: extension<T1, T2, T3, T4, T5, T6, T7, T8, T9> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>, Future<T8>, Future<T9>)
+HandleUncaughtErrorHandler: typedef void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)
+MultiStreamController.addErrorSync: void (Object, [StackTrace?])
+MultiStreamController.addSync: void (T)
+MultiStreamController.closeSync: void ()
+MultiStreamController.new: MultiStreamController<T> ()
+MultiStreamController: abstract interface class<T> is EventSink<T>, Sink<T>, StreamConsumer<T>, StreamController<T>, StreamSink<T>
+ParallelWaitError.errors: get E
+ParallelWaitError.new: ParallelWaitError<V, E> (V, E, {AsyncError? defaultError, int? errorCount})
+ParallelWaitError.values: get V
+ParallelWaitError: class<V, E> is Error
+PrintHandler: typedef void Function(Zone, ZoneDelegate, Zone, String)
+RegisterBinaryCallbackHandler: typedef R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))
+RegisterCallbackHandler: typedef R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())
+RegisterUnaryCallbackHandler: typedef R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))
+RunBinaryHandler: typedef R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)
+RunHandler: typedef R Function<R>(Zone, ZoneDelegate, Zone, R Function())
+RunUnaryHandler: typedef R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)
+ScheduleMicrotaskHandler: typedef void Function(Zone, ZoneDelegate, Zone, void Function())
+Stream.any: Future<bool> (bool Function(T))
+Stream.asBroadcastStream: Stream<T> ({void Function(StreamSubscription<T>)? onCancel, void Function(StreamSubscription<T>)? onListen})
+Stream.asyncExpand: Stream<E> <E>(Stream<E>? Function(T))
+Stream.asyncMap: Stream<E> <E>(FutureOr<E> Function(T))
+Stream.cast: Stream<R> <R>()
+Stream.castFrom: static Stream<T> <S, T>(Stream<S>)
+Stream.contains: Future<bool> (Object?)
+Stream.distinct: Stream<T> ([bool Function(T, T)?])
+Stream.drain: Future<E> <E>([E?])
+Stream.elementAt: Future<T> (int)
+Stream.empty: const factory Stream<T> ({bool broadcast})
+Stream.error: factory Stream<T> (Object, [StackTrace?])
+Stream.eventTransformed: factory Stream<T> (Stream<dynamic>, EventSink<dynamic> Function(EventSink<T>))
+Stream.every: Future<bool> (bool Function(T))
+Stream.expand: Stream<S> <S>(Iterable<S> Function(T))
+Stream.first: get Future<T>
+Stream.firstWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.fold: Future<S> <S>(S, S Function(S, T))
+Stream.forEach: Future<void> (void Function(T))
+Stream.fromFuture: factory Stream<T> (Future<T>)
+Stream.fromFutures: factory Stream<T> (Iterable<Future<T>>)
+Stream.fromIterable: factory Stream<T> (Iterable<T>)
+Stream.handleError: Stream<T> (Function, {bool Function(dynamic)? test})
+Stream.isBroadcast: get bool
+Stream.isEmpty: get Future<bool>
+Stream.join: Future<String> ([String = ''])
+Stream.last: get Future<T>
+Stream.lastWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.length: get Future<int>
+Stream.listen: StreamSubscription<T> (void Function(T)?, {Function? onError, bool? cancelOnError, void Function()? onDone})
+Stream.map: Stream<S> <S>(S Function(T))
+Stream.multi: factory Stream<T> (void Function(MultiStreamController<T>), {bool isBroadcast = false})
+Stream.new: const Stream<T> ()
+Stream.periodic: factory Stream<T> (Duration, [T Function(int)?])
+Stream.pipe: Future<dynamic> (StreamConsumer<T>)
+Stream.reduce: Future<T> (T Function(T, T))
+Stream.single: get Future<T>
+Stream.singleWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.skip: Stream<T> (int)
+Stream.skipWhile: Stream<T> (bool Function(T))
+Stream.take: Stream<T> (int)
+Stream.takeWhile: Stream<T> (bool Function(T))
+Stream.timeout: Stream<T> (Duration, {void Function(EventSink<T>)? onTimeout})
+Stream.toList: Future<List<T>> ()
+Stream.toSet: Future<Set<T>> ()
+Stream.transform: Stream<S> <S>(StreamTransformer<T, S>)
+Stream.value: factory Stream<T> (T)
+Stream.where: Stream<T> (bool Function(T))
+Stream: abstract mixin class<T>
+StreamConsumer.addStream: Future<dynamic> (Stream<S>)
+StreamConsumer.close: Future<dynamic> ()
+StreamConsumer.new: StreamConsumer<S> ()
+StreamConsumer: abstract interface class<S>
+StreamController.addStream: Future<dynamic> (Stream<T>, {bool? cancelOnError})
+StreamController.broadcast: factory StreamController<T> ({bool sync = false, void Function()? onCancel, void Function()? onListen})
+StreamController.hasListener: get bool
+StreamController.isClosed: get bool
+StreamController.isPaused: get bool
+StreamController.new: factory StreamController<T> ({FutureOr<void> Function()? onCancel, bool sync = false, void Function()? onListen, void Function()? onPause, void Function()? onResume})
+StreamController.onCancel: get FutureOr<void> Function()?
+StreamController.onCancel=: set void (FutureOr<void> Function()?)
+StreamController.onListen: get void Function()?
+StreamController.onListen=: set void (void Function()?)
+StreamController.onPause: get void Function()?
+StreamController.onPause=: set void (void Function()?)
+StreamController.onResume: get void Function()?
+StreamController.onResume=: set void (void Function()?)
+StreamController.sink: get StreamSink<T>
+StreamController.stream: get Stream<T>
+StreamController: abstract interface class<T> is EventSink<T>, Sink<T>, StreamConsumer<T>, StreamSink<T>
+StreamIterator.cancel: Future<dynamic> ()
+StreamIterator.current: get T
+StreamIterator.moveNext: Future<bool> ()
+StreamIterator.new: factory StreamIterator<T> (Stream<T>)
+StreamIterator: abstract interface class<T>
+StreamSink.done: get Future<dynamic>
+StreamSink.new: StreamSink<S> ()
+StreamSink: abstract interface class<S> is EventSink<S>, Sink<S>, StreamConsumer<S>
+StreamSubscription.asFuture: Future<E> <E>([E?])
+StreamSubscription.cancel: Future<void> ()
+StreamSubscription.isPaused: get bool
+StreamSubscription.new: StreamSubscription<T> ()
+StreamSubscription.onData: void (void Function(T)?)
+StreamSubscription.onDone: void (void Function()?)
+StreamSubscription.onError: void (Function?)
+StreamSubscription.pause: void ([Future<void>?])
+StreamSubscription.resume: void ()
+StreamSubscription: abstract interface class<T>
+StreamTransformer.bind: Stream<T> (Stream<S>)
+StreamTransformer.cast: StreamTransformer<RS, RT> <RS, RT>()
+StreamTransformer.castFrom: static StreamTransformer<TS, TT> <SS, ST, TS, TT>(StreamTransformer<SS, ST>)
+StreamTransformer.fromBind: factory StreamTransformer<S, T> (Stream<T> Function(Stream<S>))
+StreamTransformer.fromHandlers: factory StreamTransformer<S, T> ({void Function(EventSink<T>)? handleDone, void Function(Object, StackTrace, EventSink<T>)? handleError, void Function(S, EventSink<T>)? handleData})
+StreamTransformer.new: const factory StreamTransformer<S, T> (StreamSubscription<T> Function(Stream<S>, bool))
+StreamTransformer: abstract interface class<S, T>
+StreamTransformerBase.new: const StreamTransformerBase<S, T> ()
+StreamTransformerBase: abstract class<S, T> is StreamTransformer<S, T>
+StreamView.new: const StreamView<T> (Stream<T>)
+StreamView: class<T> is Stream<T>
+SynchronousStreamController.new: SynchronousStreamController<T> ()
+SynchronousStreamController: abstract interface class<T> is EventSink<T>, Sink<T>, StreamConsumer<T>, StreamController<T>, StreamSink<T>
+TimeoutException.duration: get Duration?
+TimeoutException.message: get String?
+TimeoutException.new: TimeoutException (String?, [Duration?])
+TimeoutException: class is Exception
+Timer.cancel: void ()
+Timer.isActive: get bool
+Timer.new: factory Timer (Duration, void Function())
+Timer.periodic: factory Timer (Duration, void Function(Timer))
+Timer.run: static void (void Function())
+Timer.tick: get int
+Timer: abstract interface class
+Zone.[]: dynamic (Object?)
+Zone.bindBinaryCallback: R Function(T1, T2) <R, T1, T2>(R Function(T1, T2))
+Zone.bindBinaryCallbackGuarded: void Function(T1, T2) <T1, T2>(void Function(T1, T2))
+Zone.bindCallback: R Function() <R>(R Function())
+Zone.bindCallbackGuarded: void Function() (void Function())
+Zone.bindUnaryCallback: R Function(T) <R, T>(R Function(T))
+Zone.bindUnaryCallbackGuarded: void Function(T) <T>(void Function(T))
+Zone.createPeriodicTimer: Timer (Duration, void Function(Timer))
+Zone.createTimer: Timer (Duration, void Function())
+Zone.current: static get Zone
+Zone.errorCallback: AsyncError? (Object, StackTrace?)
+Zone.errorZone: get Zone
+Zone.fork: Zone ({Map<Object?, Object?>? zoneValues, ZoneSpecification? specification})
+Zone.handleUncaughtError: void (Object, StackTrace)
+Zone.inSameErrorZone: bool (Zone)
+Zone.parent: get Zone?
+Zone.print: void (String)
+Zone.registerBinaryCallback: R Function(T1, T2) <R, T1, T2>(R Function(T1, T2))
+Zone.registerCallback: R Function() <R>(R Function())
+Zone.registerUnaryCallback: R Function(T) <R, T>(R Function(T))
+Zone.root: static get Zone = Zone
+Zone.run: R <R>(R Function())
+Zone.runBinary: R <R, T1, T2>(R Function(T1, T2), T1, T2)
+Zone.runBinaryGuarded: void <T1, T2>(void Function(T1, T2), T1, T2)
+Zone.runGuarded: void (void Function())
+Zone.runUnary: R <R, T>(R Function(T), T)
+Zone.runUnaryGuarded: void <T>(void Function(T), T)
+Zone.scheduleMicrotask: void (void Function())
+Zone: final class
+ZoneBinaryCallback: typedef<R, T1, T2> R Function(T1, T2)
+ZoneCallback: typedef<R> R Function()
+ZoneDelegate.createPeriodicTimer: Timer (Zone, Duration, void Function(Timer))
+ZoneDelegate.createTimer: Timer (Zone, Duration, void Function())
+ZoneDelegate.errorCallback: AsyncError? (Zone, Object, StackTrace?)
+ZoneDelegate.fork: Zone (Zone, ZoneSpecification?, Map<dynamic, dynamic>?)
+ZoneDelegate.handleUncaughtError: void (Zone, Object, StackTrace)
+ZoneDelegate.print: void (Zone, String)
+ZoneDelegate.registerBinaryCallback: R Function(T1, T2) <R, T1, T2>(Zone, R Function(T1, T2))
+ZoneDelegate.registerCallback: R Function() <R>(Zone, R Function())
+ZoneDelegate.registerUnaryCallback: R Function(T) <R, T>(Zone, R Function(T))
+ZoneDelegate.run: R <R>(Zone, R Function())
+ZoneDelegate.runBinary: R <R, T1, T2>(Zone, R Function(T1, T2), T1, T2)
+ZoneDelegate.runUnary: R <R, T>(Zone, R Function(T), T)
+ZoneDelegate.scheduleMicrotask: void (Zone, void Function())
+ZoneDelegate: final class
+ZoneSpecification.createPeriodicTimer: get Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))?
+ZoneSpecification.createTimer: get Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())?
+ZoneSpecification.errorCallback: get AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)?
+ZoneSpecification.fork: get Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)?
+ZoneSpecification.from: ZoneSpecification (ZoneSpecification, {AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())? registerCallback, R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))? registerUnaryCallback, R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))? registerBinaryCallback, R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)? runBinary, R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)? runUnary, R Function<R>(Zone, ZoneDelegate, Zone, R Function())? run, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
+ZoneSpecification.handleUncaughtError: get void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)?
+ZoneSpecification.new: const ZoneSpecification ({AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())? registerCallback, R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))? registerUnaryCallback, R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))? registerBinaryCallback, R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)? runBinary, R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)? runUnary, R Function<R>(Zone, ZoneDelegate, Zone, R Function())? run, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
+ZoneSpecification.print: get void Function(Zone, ZoneDelegate, Zone, String)?
+ZoneSpecification.registerBinaryCallback: get R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))?
+ZoneSpecification.registerCallback: get R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())?
+ZoneSpecification.registerUnaryCallback: get R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))?
+ZoneSpecification.run: get R Function<R>(Zone, ZoneDelegate, Zone, R Function())?
+ZoneSpecification.runBinary: get R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)?
+ZoneSpecification.runUnary: get R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)?
+ZoneSpecification.scheduleMicrotask: get void Function(Zone, ZoneDelegate, Zone, void Function())?
+ZoneSpecification: final class
+ZoneUnaryCallback: typedef<R, T> R Function(T)
+runZoned: static R <R>(R Function(), {Function? onError, Map<Object?, Object?>? zoneValues, ZoneSpecification? zoneSpecification})
+runZonedGuarded: static R? <R>(R Function(), void Function(Object, StackTrace), {Map<Object?, Object?>? zoneValues, ZoneSpecification? zoneSpecification})
+scheduleMicrotask: static void (void Function())
+unawaited: static void (Future<void>?)

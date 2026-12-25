@@ -1,6 +1,6 @@
 part of '../dartc_frontend.dart';
 
-typedef _Paths = List<(_Block, List<ValueId>)>;
+typedef _Paths = List<(OpenBlock, List<ValueId>)>;
 
 /// A statement that a jump can leave, inside [outer]. A jump supplies the
 /// values of the [variables] it writes and drops what it bound after
@@ -19,7 +19,7 @@ final class _Breakable(
   final _Paths exits = [];
 
   /// The bodies of a switch that a continue can enter again.
-  ({_Block header, List<_Body> bodies})? repeated;
+  ({OpenBlock header, List<_Body> bodies})? repeated;
 }
 
 /// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
@@ -115,7 +115,7 @@ extension on _Builder {
     for (final v in variables) ..._locals[v]!.lanes,
   ];
 
-  void _enter(_Block block, List<Element> variables, List<ValueId> values) {
+  void _enter(OpenBlock block, List<Element> variables, List<ValueId> values) {
     _current = block;
     final kinds = [for (final v in variables) _locals[v]!.kind];
     for (final (i, value) in _typed(kinds, values).indexed) {
@@ -147,7 +147,7 @@ extension on _Builder {
   ) {
     final variables = _modified(node);
     final (:enters, :otherwise) = _selects(condition, clause, variables);
-    final exits = <(_Block, List<ValueId>)>[
+    final exits = <(OpenBlock, List<ValueId>)>[
       if (enters && !then()) (_current, _values(variables)),
     ];
     if (otherwise() && !other()) exits.add((_current, _values(variables)));
@@ -301,7 +301,7 @@ extension on _Builder {
     final header = _block(initial.length);
     _current.end = Jump(Edge(header.id, initial));
     _enter(header, variables, header.parameters);
-    (_Decision, _Block, List<ValueId>)? test() {
+    (_Decision, OpenBlock, List<ValueId>)? test() {
       final decision = condition();
       if (decision == null) return null;
       final values = _values(variables);

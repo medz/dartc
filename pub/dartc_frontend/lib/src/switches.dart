@@ -102,7 +102,7 @@ extension on _Builder {
     }
     final variables = _modified(node);
     final m = _Matching(variables, repeated: reads.repeated);
-    final results = <(_Block, _Typed, List<ValueId>)>[];
+    final results = <(OpenBlock, _Typed, List<ValueId>)>[];
     for (final (i, c) in node.cases.indexed) {
       final pattern = c.guardedPattern;
       if (i == node.cases.length - 1 && pattern.whenClause == null) {
@@ -356,7 +356,7 @@ extension on _Builder {
     (int, int)? domain,
   ) {
     final values = _values(variables);
-    final missed = <_Block>[];
+    final missed = <OpenBlock>[];
     void select(int from, int to, int? low, int? high) {
       final body = keys[sorted[from]]!;
       final covers =

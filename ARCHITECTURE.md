@@ -30,7 +30,8 @@ of C that a program names.
 
 Start with a Dart program and what its caller can observe. For language semantics,
 use `specification/dartLangSpec.tex` and the feature specifications in `accepted/`
-that apply to Dart 3.14. For library calls, use the public API contract. For
+that apply to the [language version](pub/dartc_sources/lib/src/standard.dart)
+of dartc. For library calls, use the public API contract. For
 native calls, use the applicable C header and target ABI. SDK output and notes
 about its VM or AOT compiler describe that implementation. [Pinned language sources](third_party/language)
 
@@ -52,13 +53,18 @@ members, and each package declares its own dependencies. In this layout,
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19, programs that record decisions and regressions, and tests of the command and C callers. |
 
-The `dart:` libraries promise what the declarations and documentation comments
-of the Dart SDK say, at the release in [`version`](pub/dartc_libraries/version)
-and the `dart-lang/sdk` commit in [`revision`](pub/dartc_libraries/revision).
-Citations link to lines of that commit. `pub/dartc_libraries` carries the SDK's
-[license](pub/dartc_libraries/LICENSE) for what it takes from there. To move to
-another release, change both files, the SDK version in CI and the links, then
-have `pub/dartc_libraries` follow what its interface test reports.
+dartc follows a version of the language, not a release of the Dart SDK.
+`StandardLibraries.language` in `dartc_sources` is the only place that names
+it. The `dart:` libraries are written for dartc. The files in
+[`interface`](pub/dartc_libraries/interface) list every public declaration that
+they promise to programs, and a test compares the libraries with them. In
+`pub/dartc_libraries`, `dart run test/interface.dart` writes them again after a
+change that is meant, so that the diff shows what programs gain or lose. With
+the directory of a Dart SDK it prints what that one declares otherwise, for
+deciding which new declarations to take. What a declaration means is in the
+public documentation of the Dart API. Citations link to one commit of
+`dart-lang/sdk` only because lines move. The Dart SDK that builds a checkout
+and runs its tests is a tool.
 
 ## Compilation pipeline
 
@@ -74,7 +80,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 
@@ -91,7 +97,7 @@ own instructions and SSA value types.
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
-| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with those of the pinned SDK. |
+| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `interface/`. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
 | `dartc_digest` | Computes the SHA-256 digests that name and identify what dartc writes: build IDs, the pages that a macOS signature covers, the files of a release and those of the [cache](#outlines-of-the-dart-libraries). |
@@ -981,6 +987,28 @@ loop within another one last if all trips jump back from one block, so that a
 trip takes one branch less. What leads back only through a rare block is outside
 of the loop for this. Edges into one block that need the same moves share
 them.
+
+### Operations of the machine in packages
+
+`package:tls` cannot import `primitives.dart`, as it also runs on other
+implementations of Dart. It names an operation at a small function instead, and
+the front end [puts the operation in place of the body](pub/dartc_frontend/lib/src/machine_operations.dart):
+
+```dart
+/// The upper 64 bits of the product of two words without signs.
+@pragma('dartc:machine', 'multiplyHigh')
+int multiplyHigh(int a, int b) {
+  final x = a & 0xffffffff, y = a >>> 32, u = b & 0xffffffff, v = b >>> 32;
+  final middle = y * u + (x * u >>> 32);
+  final other = x * v + (middle & 0xffffffff);
+  return y * v + (middle >>> 32) + (other >>> 32);
+}
+```
+
+The body is the specification. A test compares it with the operation, so the
+annotation changes how fast the function is and nothing else. It means nothing
+in any other package, where nobody compares the two, and neither does a name
+that dartc does not know.
 
 ### Native ISA contract
 
