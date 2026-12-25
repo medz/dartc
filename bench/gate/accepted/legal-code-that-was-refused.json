@@ -1,0 +1,6 @@
+{
+  "why": "A spread takes a map where nothing is known of the wanted types, and a test of a nullable type with a parameter in it promotes. Both follow the specification, and the compiler refused such programs.",
+  "bytes": {
+    "dartc": 244
+  }
+}
