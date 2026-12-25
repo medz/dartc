@@ -413,7 +413,7 @@ extension on _Builder {
 
   /// The address of [part], or zero in a program that is one whole.
   _Typed _ofFeatures(Declaration part) => _integer(
-    sources.features == null ? _literal(0) : _define(FunctionReference(part)),
+    sources._features == null ? _literal(0) : _define(FunctionReference(part)),
   );
 
   _Typed _systemPrimitive(String name, List<_Typed> args) {

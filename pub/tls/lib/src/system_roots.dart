@@ -5,21 +5,25 @@ import 'dart:io';
 
 import 'certificate.dart';
 import 'pem.dart';
+import 'roots.dart';
 
 /// Reads the roots of Linux or Android, without those that are damaged. On
 /// other systems only the system can tell whom it trusts.
 ///
 /// As for OpenSSL, `SSL_CERT_FILE` in [environment] names a file to use in
 /// place of that of the system, and `SSL_CERT_DIR` names directories,
-/// separated by colons.
-List<Certificate> systemRoots({Map<String, String>? environment}) {
+/// separated by colons. That works on every system.
+///
+/// Throws an [UnsupportedError] if there are none.
+TlsRoots systemRoots({Map<String, String>? environment}) {
   environment ??= Platform.environment;
   final file = environment['SSL_CERT_FILE'];
   final directories = environment['SSL_CERT_DIR'];
   final roots = <Certificate>[];
+  final hasFiles = Platform.isLinux || Platform.isAndroid;
   if (file != null) {
     _addFile(roots, file);
-  } else {
+  } else if (hasFiles) {
     // The file and the directories of a system hold the same.
     for (final file in _files) {
       if (_addFile(roots, file)) break;
@@ -27,12 +31,15 @@ List<Certificate> systemRoots({Map<String, String>? environment}) {
   }
   if (directories != null) {
     directories.split(':').forEach((path) => _addDirectory(roots, path));
-  } else if (roots.isEmpty && file == null) {
+  } else if (hasFiles && roots.isEmpty && file == null) {
     for (final directory in _directories) {
       if (_addDirectory(roots, directory)) break;
     }
   }
-  return roots;
+  if (roots.isEmpty) {
+    throw UnsupportedError('The system has no roots in files. Give some.');
+  }
+  return TlsRoots(roots);
 }
 
 /// Where distributions of Linux keep all roots in one file: Debian and Arch,

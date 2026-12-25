@@ -24,6 +24,7 @@ import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/program.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
@@ -34,8 +35,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
-import 'package:dartc_sources/dartc_sources.dart'
-    show Place, Program, placeAt, placeOf;
+import 'package:dartc_sources/dartc_sources.dart' show Program;
+import 'package:dartc_sources/types.dart' show placeOf;
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,
@@ -55,6 +56,8 @@ export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'src/output.dart'
     show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;
 
+export 'package:dartc_ir/program.dart' show Refusal;
+
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
@@ -72,7 +75,6 @@ part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/unwinding.dart';
 part 'src/foreign.dart';
-part 'src/front.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
 part 'src/traces.dart';
@@ -108,7 +110,7 @@ final class ObjectPlan({
 }) {
   final _functions = <Declaration, MirFunction>{};
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
-  late final _Front _front;
+  late final ProgramFacts _front;
 
   LibraryMir _frontEnd(
     LibrarySources sources,
@@ -124,27 +126,24 @@ final class ObjectPlan({
     ),
     foreign: foreign,
     entry: entry,
-    signatures: _code._signatures,
-    scalarFunctions: _code._scalars,
     checksAssertions: checksAssertions,
     splits: splits,
   );
 
-  Future<void> _accept(LibraryMir mir, Stream<MirFunction> functions) async {
-    await for (final candidate in functions) {
+  void _accept(MirProgram program) {
+    _front = program.facts;
+    for (final body in program.functions) {
+      _functions[body.declaration] = body;
+      _code._signatures?[body.declaration] = body.parameters.length;
+      _nameBody(body.declaration);
+    }
+    _functions.updateAll((_, candidate) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
-      final id = body.declaration;
-      _functions[id] = body;
-      _nameBody(id);
-    }
-    _front = _Front(mir, {
-      for (final body in _functions.values)
-        for (final id in body.callees)
-          if (_isMissing(id, _functions)) id,
+      return body;
     });
   }
 
@@ -200,8 +199,8 @@ final class ObjectPlan({
   ) async {
     final foreign = _ForeignTypes(target, _code._assets);
     final mir = _frontEnd(sources, foreign, entry);
-    await _accept(mir, mir.command());
-    if (!_functions.containsKey(mir.start!)) throw mir.unbuilt(mir.start!);
+    _accept(await mir.command());
+    if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
 
   /// Selects the reachable command or throws [Refusal] at its first unsupported declaration.
@@ -242,13 +241,11 @@ final class ObjectPlan({
   ) async {
     final foreign = _ForeignTypes(target, _code._assets);
     final mir = _frontEnd(sources, foreign);
-    await _accept(mir, mir.library({for (final e in entries) e.element}));
+    _accept(await mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw Refusal('a library without C entries');
     for (final export in entries) {
       final body = declarationOf(export.element);
-      if (!_functions.containsKey(body)) {
-        throw mir.unbuilt(body, export.element);
-      }
+      if (_front.refusals[body] case final refusal?) throw refusal;
       final id = _settling(
         body,
         Declaration(library: body.library, name: '${body.name}.entry'),

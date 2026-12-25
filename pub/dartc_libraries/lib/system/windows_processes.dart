@@ -17,12 +17,17 @@ Bytes wideText(String text) {
 /// apart. [Its rules](https://learn.microsoft.com/cpp/c-language/parsing-c-command-line-arguments)
 /// give backslashes a meaning only before a quotation mark.
 String _quotedArgument(String text) {
-  if (text.isNotEmpty && !text.contains(RegExp('[ \t\n\v"]'))) return text;
-  final escaped = text.replaceAllMapped(
-    RegExp(r'(\\*)("|$)'),
-    (match) => '${match[1]}${match[1]}${match[2] == '"' ? r'\"' : ''}',
-  );
-  return '"$escaped"';
+  if (text.isNotEmpty && !' \t\n\v"'.split('').any(text.contains)) return text;
+  return '"${text.split('"').map(_beforeQuote).join(r'\"')}"';
+}
+
+/// [part] with the backslashes at its end twice, as a quotation mark follows.
+String _beforeQuote(String part) {
+  var start = part.length;
+  while (start > 0 && part[start - 1] == r'\') {
+    start--;
+  }
+  return '$part${part.substring(start)}';
 }
 
 /// A call of the shell. It takes the text between the outer quotation marks as
@@ -32,7 +37,9 @@ String _shellCommand(String program, List<String> arguments) {
   final command = [program, ...arguments]
       .map(_quotedArgument)
       .join(' ')
-      .replaceAllMapped(RegExp('[()%!^"<>&|]'), (match) => '^${match[0]}');
+      .split('')
+      .map((unit) => '()%!^"<>&|'.contains(unit) ? '^$unit' : unit)
+      .join();
   return '"$windows\\system32\\cmd.exe" /d /s /c "$command"';
 }
 

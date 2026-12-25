@@ -47,7 +47,7 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds, running the tests of the Dart SDK and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
@@ -79,7 +79,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds what they ask for. `tool/build.dart` makes the standalone compiler and its shared library of it. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
-| `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
+| `dartc_frontend` | Visits the resolved AST in the owning isolate. It hands over the MIR of all functions and the [facts of the whole program](pub/dartc_ir/lib/program.dart), which refer to nothing of the source, so the analysis can end. |
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |

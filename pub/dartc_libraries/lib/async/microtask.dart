@@ -4,8 +4,9 @@ part of 'async.dart';
 /// runs now is done.
 void scheduleMicrotask(void Function() callback) {
   final zone = Zone._current;
+  final registered = zone.registerCallback(callback);
   zone.scheduleMicrotask(
-    identical(zone, Zone.root) ? callback : zone.bindCallbackGuarded(callback),
+    zone._interceptsMicrotasks ? zone._fromAnywhere(registered) : registered,
   );
 }
 
