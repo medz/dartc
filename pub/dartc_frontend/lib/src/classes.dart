@@ -37,13 +37,18 @@ InterfaceType? _publicType(InterfaceType type) {
 
 /// What is known of the class of a reference, and whether it can be null.
 /// Construction supplies one of [classes], a conditional takes the union, and
-/// calls carry that evidence. An instance of one of [types] can be of any
-/// class that the program turns out to create.
+/// calls carry that evidence. They are in the order of their tags. An instance
+/// of one of [types] can be of any class that the program turns out to create.
 final class _Instances(
   final List<_Class> classes, {
   final List<InterfaceType> types = const [],
   final bool nullable = false,
 }) implements _Kind {
+  this : assert(_areOrdered(classes));
+
+  static bool _areOrdered(List<_Class> classes) =>
+      classes.indexed.skip(1).every((c) => classes[c.$1 - 1].tag < c.$2.tag);
+
   @override
   List<Lane> get lanes => const [.pointer];
 
