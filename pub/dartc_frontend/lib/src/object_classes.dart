@@ -179,14 +179,7 @@ final class _Objects(final LibraryMir sources) {
 
   /// The classes whose objects can run the code that a class has for [type].
   List<_Class> _owned(InterfaceType type) =>
-      sources._ask(() => _ownClasses.of(type));
-
-  late final _ownClasses = _Within(
-    created,
-    (type) =>
-        (_Class c) => _hasOwnShape(c.shape, type as InterfaceType),
-    (c) => c.tag,
-  );
+      sources._ask(() => _within.own.of(sources._types.at(type)));
 
   /// Where the objects of [kind], which share an implementation, have [f].
   _Field place(_Instances kind, _FieldOf f) =>
@@ -214,11 +207,13 @@ final class _Objects(final LibraryMir sources) {
   }
 
   /// What can run the code that a class or mixin has for [type].
-  _Instances? receivers(InterfaceType type) => elements.contains(type.element)
-      ? _receivers[_objectShape(type)] ??= _ownKind(_shaped(_objectShape(type)))
-      : null;
+  _Instances? receivers(InterfaceType type) {
+    if (!elements.contains(type.element)) return null;
+    final shape = _objectShape(type);
+    return _receivers[sources._types.at(shape)] ??= _ownKind(_shaped(shape));
+  }
 
-  final _receivers = <InterfaceType, _Instances>{};
+  final _receivers = <_Facts, _Instances>{};
 
   _Instances _ownKind(_Instances kind) => switch (kind) {
     _Instances(types: [_], classes: []) => _Instances(
