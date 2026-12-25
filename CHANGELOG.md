@@ -31,6 +31,7 @@
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
 - **Programs with isolates no longer hold a way to call each function** that takes one argument. Only those that give a `RawReceivePort` a handler do. ([#597](https://github.com/medz/dartc/pull/597))
+- What a program does only where `Platform.isMacOS`, `Platform.isWindows` or another of these is true is no longer in the programs for other systems. A Linux program that runs an isolate only on macOS takes 648 bytes, where it took 92 KB.
 
 ### 🧠 Memory
 
