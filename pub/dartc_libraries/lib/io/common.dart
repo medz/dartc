@@ -118,10 +118,6 @@ Uint8List _bytesFrom(List<int> data, int start, int end) => data is Uint8List
     ? Uint8List.sublistView(data, start, end)
     : (Uint8List(end - start)..setRange(0, end - start, data, start));
 
-/// What [bytes] looks like to the system, with the place of the first byte.
-(Bytes, int) _memoryOf(Uint8List bytes) =>
-    (bytesOf(bytes), bytes.offsetInBytes);
-
 /// The text of the first bytes of [text].
 String _textOf((Bytes, int) text) => textOf(text.$1, 0, text.$2);
 
@@ -130,6 +126,5 @@ Bytes _toCString(Uint8List bytes) {
   if (bytes.contains(0)) {
     throw ArgumentError.value(bytes, 'rawPath', 'Contains a zero');
   }
-  final (memory, start) = _memoryOf(bytes);
-  return Bytes(bytes.length + 1)..copy(0, memory, start, bytes.length);
+  return Bytes(bytes.length + 1)..copy(0, bytesOf(bytes), 0, bytes.length);
 }
