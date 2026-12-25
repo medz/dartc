@@ -109,6 +109,13 @@ InterfaceType _madeObjectShape(InterfaceType type) => _withArguments(
   _shapes(type.element.typeParameters, type.typeArguments),
 );
 
+/// The shape that the objects whose class has the members of [type] have as
+/// one. The code of a mixin knows more than those tell.
+InterfaceType _receiverShape(InterfaceType type) => _withArguments(type, [
+  for (final (i, t) in type.typeArguments.indexed)
+    _isKept(type.element.typeParameters[i], t) ? t : someType,
+]);
+
 /// What [types] tell of the arguments of shared code: each closed type, unless
 /// a record of it has more words there than here.
 List<DartType?> _knownOf(List<DartType> types) => [
@@ -196,6 +203,16 @@ bool _fitsShape(InterfaceType own, InterfaceType wide) =>
           _isKept(base.element.typeParameters[i], t) ? t : someType,
       ], wide),
     };
+
+/// Whether an object with the shape [own] runs the code that a class has for
+/// [shape]. An argument with code of its own is the same in both.
+bool _hasOwnShape(InterfaceType own, InterfaceType shape) =>
+    _hasShape(own, shape) &&
+    own.asInstanceOf(shape.element)!.typeArguments.indexed.every((t) {
+      final (at, argument) = t;
+      final limit = shape.typeArguments[at];
+      return argument == limit || !_isExact(argument) && !_isExact(limit);
+    });
 
 /// Whether [wide] has every shape that the static type [own] has.
 bool _hasShapes(InterfaceType own, InterfaceType wide) {

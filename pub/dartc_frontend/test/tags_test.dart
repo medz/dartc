@@ -7,12 +7,17 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 const _program = '''
+import 'dart:collection';
 abstract class Shape<T> { const Shape(); String get name; }
 class Dot<T> extends Shape<T> { const Dot(); String get name => 'dot'; }
 class Line<T> extends Shape<T> { const Line(); String get name => 'line'; }
 class Ring<T> extends Shape<T> { const Ring(); String get name => 'ring'; }
 class Cube<T> extends Shape<T> { const Cube(); String get name => 'cube'; }
 class Cone<T> extends Shape<T> { const Cone(); String get name => 'cone'; }
+Object? walked(List<Object?> all) {
+  for (final one in all) return one;
+  return null;
+}
 Iterable<Object> all<T>(T value) sync* {
   yield <T>[value];
   yield () => value;
@@ -22,10 +27,17 @@ Iterable<Object> all<T>(T value) sync* {
   yield* [Dot<T>(), Line<T>(), Ring<T>(), Cube<T>(), Cone<T>()];
 }
 void main() {
+  walked(<num?>[1]);
+  walked(UnmodifiableListView(<num?>[1]));
+  walked(<bool?>[true]);
+  walked(UnmodifiableListView(<bool?>[true]));
+  walked(<Object>['a']);
+  walked(UnmodifiableListView(<Object>['a']));
   const Object kept = Dot<num>();
   for (final Object v in [...all(1), ...all('a'), ...all(1.5), kept]) {
     print(switch (v) {
       Iterable<int>() => 'ints',
+      Map() => 'map',
       Function() => 'function',
       Shape(:final name) => name,
       _ => '\$v',
@@ -39,6 +51,7 @@ void main() {
   late final Set<int> made;
   late final List<ScalarOp> numbers;
   late final List<FunctionTable> tables;
+  late final List<MirFunction> functions;
 
   setUpAll(() async {
     final dir = Directory.systemTemp.createTempSync('dartc-tags-');
@@ -60,8 +73,9 @@ void main() {
     );
     final handedOver = await mir.command();
     facts = handedOver.facts;
+    functions = handedOver.functions.toList();
     final ops = [
-      for (final f in handedOver.functions)
+      for (final f in functions)
         for (final b in f.blocks)
           for (final (_, op) in b.definitions) op,
     ];
@@ -91,5 +105,22 @@ void main() {
     };
     expect(tables, isNotEmpty);
     expect(tags, containsAll({for (final t in tables) ...t.places}));
+  });
+
+  test('one range has the lists of the libraries that hold objects', () {
+    final walk = functions.singleWhere(
+      (f) => f.declaration.name.startsWith('_startWalk[_]'),
+    );
+    final ops = walk.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect([...ops.whereType<IntBelow>()], hasLength(1));
+  });
+
+  test('one range has all generic maps', () {
+    final test = functions.singleWhere(
+      (f) => f.declaration.name.startsWith('is Map<'),
+    );
+    final ops = test.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect([...ops.whereType<IntBelow>()], hasLength(1));
+    expect(ops.whereType<WordEquals>(), isEmpty);
   });
 }
