@@ -36,7 +36,7 @@
 
 ### Libraries
 
-- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes.
+- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. An access also compares its index once, with a number in memory, where a write compared it twice.
 - On Linux, a client with a certificate and `onBadCertificate` or `badCertificateCallback` sends the certificate only after the callback accepts the server. It sent it first. ([#521](https://github.com/medz/dartc/pull/521))
 - Pausing a `Socket` in its data callback and making it secure within the same call no longer hangs. ([#526](https://github.com/medz/dartc/pull/526))
 - On Windows with TLS 1.3, a client no longer sends its certificate to a server that it rejects.
