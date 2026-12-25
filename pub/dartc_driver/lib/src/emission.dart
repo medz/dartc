@@ -173,13 +173,8 @@ final class _Emission(
   /// Finishes [bodies] in any order. A program that is too small for two
   /// isolates stays in this one.
   Stream<_Emitted> _inIsolates(Map<Declaration, MirFunction> bodies) async* {
-    final size = bodies.values.fold(
-      0,
-      (sum, body) =>
-          body.blocks.fold(sum, (sum, b) => sum + b.definitions.length),
-    );
     final count = [
-      size ~/ _isolateSize,
+      _sizeOf(bodies.values) ~/ _isolateSize,
       Platform.numberOfProcessors,
       _mostIsolates,
     ].reduce(min);

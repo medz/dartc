@@ -470,6 +470,12 @@ soon as they are done. They are put in declaration order, so the program is the
 same with any number of isolates. The tables of the program and mutable
 compiler state stay with their owner. [C callers](test/library_test.dart)
 
+Functions are [optimized](pub/dartc_driver/lib/src/optimizing.dart) by levels,
+each after those that it calls. All of a level see the same bodies, and a level
+changes them only at its end. The isolate of the compiler inlines, since that
+needs the whole program. What a function tells alone it can leave to other
+isolates, which know nothing of the program and take little memory.
+
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
 binding. In `(f(), g()).$1`, both calls stay in order and a projection reads the
