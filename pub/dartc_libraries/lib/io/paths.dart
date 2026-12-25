@@ -7,12 +7,18 @@ bool _isSeparator(String path, int at) =>
 /// How many characters of [path] name where it starts: a slash, and on Windows
 /// a drive or a server.
 int _rootOf(String path) {
+  // No regular expression, which every program with a path would carry.
   if (system.isWindows) {
     if (path.startsWith(r'\\')) {
-      final end = path.indexOf(RegExp(r'[/\\]'), 2);
-      return end < 0 ? path.length : end + 1;
+      for (var at = 2; at < path.length; at++) {
+        if (_isSeparator(path, at)) return at + 1;
+      }
+      return path.length;
     }
-    if (path.startsWith(RegExp('[a-zA-Z]:')) && _isSeparator(path, 2)) return 3;
+    if (path.length > 2 && path.startsWith(':', 1) && _isSeparator(path, 2)) {
+      final drive = path.codeUnitAt(0) | 0x20;
+      if (drive >= 0x61 && drive <= 0x7a) return 3;
+    }
   }
   return _isSeparator(path, 0) ? 1 : 0;
 }

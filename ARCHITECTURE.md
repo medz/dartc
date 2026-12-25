@@ -80,7 +80,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 
@@ -253,9 +253,10 @@ x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Add a new target to the same checks when introducing it.
 
-CI tests a pull request on Linux, and on macOS or Windows when it changes what
-differs there, as [the workflow](.github/workflows/ci.yml) lists. There it
-leaves the shared suites to Linux. A change is not tested in full again after
+CI first holds a change to the rules of the code. It tests a pull request on
+Linux x64, and on Linux ARM64, macOS or Windows when it changes what differs
+there, as [the workflow](.github/workflows/ci.yml) lists. On macOS and Windows
+it leaves the shared suites to Linux. A change is not tested in full again after
 that: `main`, one run at a time, is held to the same rules for what changed
 since its last commit that passed, and a release branch for what changed since
 the last release. Every host runs every suite once a day, where `main` has

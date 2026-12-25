@@ -94,27 +94,8 @@ abstract interface class Future<T> {
     });
   }
 
-  static Future<void> doWhile(FutureOr<bool> Function() action) {
-    final done = _Future<void>();
-    late final void Function(bool goOn) step;
-    step = Zone._current.bindUnaryCallbackGuarded((goOn) {
-      while (goOn) {
-        final Object? result;
-        try {
-          result = action();
-        } catch (error, stackTrace) {
-          return done._failLater(AsyncError(error, stackTrace));
-        }
-        if (result is Future<bool>) {
-          return _watch(result, step, done._fail);
-        }
-        goOn = result as bool;
-      }
-      done._finish(null);
-    });
-    step(true);
-    return done;
-  }
+  static Future<void> doWhile(FutureOr<bool> Function() action) =>
+      _Loop(action)._start();
 
   Future<R> then<R>(FutureOr<R> Function(T value) onValue, {Function? onError});
   Future<T> catchError(Function onError, {bool Function(Object error)? test});
@@ -211,5 +192,30 @@ final class _Wait<T>(
     error == null
         ? _result._finish([for (final value in _values!) value as T])
         : _result._failLater(error);
+  }
+}
+
+/// Calls [_action] again and again until it gives false.
+final class _Loop(final FutureOr<bool> Function() _action) {
+  final _done = _Future<void>();
+
+  /// [_run] in the zone that the loop started in, whatever completes a future.
+  late final void Function(bool) _resume = Zone._current
+      .bindUnaryCallbackGuarded(_run);
+
+  Future<void> _start() {
+    _resume(true);
+    return _done;
+  }
+
+  void _run(bool goesOn) {
+    try {
+      for (Object? last = goesOn; !identical(last, false); last = _action()) {
+        if (last is Future<bool>) return _watch(last, _resume, _done._fail);
+      }
+    } catch (error, stackTrace) {
+      return _done._failLater(AsyncError(error, stackTrace));
+    }
+    _done._finish(null);
   }
 }

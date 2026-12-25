@@ -43,6 +43,20 @@ void _zones() {
     );
   });
 
+  test('what a handler throws reaches the zone around it', () {
+    expect(
+      run((log) {
+        runZonedGuarded(() {
+          runZonedGuarded(
+            () => Timer.run(() => throw 'a'),
+            (error, _) => throw '$error and b',
+          );
+        }, (error, _) => log(error));
+      }),
+      ['a and b'],
+    );
+  });
+
   test('an error does not cross into another error zone', () {
     expect(
       run((log) {

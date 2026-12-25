@@ -56,7 +56,7 @@ String _windowsProgramName() {
   final line = _wideTextAt(_commandLine());
   return line.startsWith('"')
       ? line.substring(1).split('"').first
-      : line.split(RegExp(r'[ \t]')).first;
+      : line.split(' ').first.split('\t').first;
 }
 
 const _thisProcess = -1;

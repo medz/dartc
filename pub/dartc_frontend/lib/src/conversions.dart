@@ -376,9 +376,9 @@ extension on _Builder {
   }
 
   /// What [test], which was just made, always gives, or null if that depends.
-  bool? _answerOf(ValueId test) => switch (_current.definitions.lastOrNull) {
-    (final id, IntLiteral(:final value)) when id == test => value != 0,
-    _ => null,
+  bool? _answerOf(ValueId test) => switch (_constantOf(test)) {
+    final known? => known != 0,
+    null => null,
   };
 
   /// Whether [from] and [to] have more in common than null.
