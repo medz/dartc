@@ -59,9 +59,8 @@ MirFunction _decideRanges(MirFunction body) {
 }
 
 /// Drops scalars and reads of memory that nothing uses. Returns, branches and
-/// arguments on every outgoing edge are uses, including those on back edges.
-/// Neither a scalar nor a read leads back to itself, so one that is unused
-/// starts with one that nothing reads.
+/// the arguments of all edges are uses, also of those back. No such value leads
+/// back to itself, so one that is unused starts with one that nothing reads.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   var limit = 0;
   for (final b in blocks) {
@@ -111,13 +110,12 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   ];
 }
 
-/// Whether an operation with [effects] does nothing but give a value.
-bool _onlyReads(Effects effects) =>
-    effects.result == .value &&
-    effects.writes.isEmpty &&
-    effects.allocates.isEmpty &&
-    !effects.calls &&
-    !effects.collects;
+/// Whether an operation with the effects [e] does nothing but give a value.
+bool _onlyReads(Effects e) =>
+    e.result == .value &&
+    e.writes.isEmpty &&
+    e.allocates.isEmpty &&
+    !(e.calls || e.collects);
 
 const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
 
