@@ -20,20 +20,7 @@ final class _Body() {
   ValueId number(int n) => add(IntLiteral(n));
   ValueId sum(ValueId x, ValueId y) => add(IntAdd(x, y));
   ValueId less(ValueId x, ValueId y) => add(IntSubtract(x, y));
-  ValueId and(ValueId x, ValueId y) => add(IntAnd(x, y));
-  ValueId or(ValueId x, ValueId y) => add(IntOr(x, y));
   ValueId xor(ValueId x, ValueId y) => add(IntXor(x, y));
-  ValueId not(ValueId x) => xor(x, number(-1));
-  ValueId top(ValueId x, {int by = 63}) =>
-      add(IntShiftRight(x, number(by), signed: false));
-
-  /// What a sum [s] of [x] and [y] carries.
-  ValueId carried(ValueId x, ValueId y, ValueId s) =>
-      top(or(and(x, y), and(or(x, y), not(s))));
-
-  /// What the difference [d] of [x] and [y] borrows.
-  ValueId borrowed(ValueId x, ValueId y, ValueId d) =>
-      top(or(and(not(x), y), and(not(xor(x, y)), d)));
 }
 
 /// The operations left of [write], without the numbers in them. Each names its
@@ -69,7 +56,7 @@ List<String> _texts(MirFunction f) {
 }
 
 void main() {
-  const a = _Body.a, b = _Body.b, c = _Body.c;
+  const a = _Body.a, b = _Body.b;
 
   test('turned words compare without signs', () {
     for (final turn in <ValueId Function(_Body f, ValueId x)>[
@@ -97,57 +84,6 @@ void main() {
     );
   });
 
-  test('the highest bits of a sum tell what it carries', () {
-    expect(_left((f) => f.carried(a, b, f.sum(a, b))), [
-      'IntAdd a b',
-      'IntCarry 0 a',
-    ]);
-    expect(
-      _left((f) {
-        final s = f.sum(a, b);
-        return f.top(f.xor(f.and(f.xor(a, b), f.not(s)), f.and(b, a)));
-      }),
-      ['IntAdd a b', 'IntCarry 0 a'],
-    );
-    expect(_left((f) => f.borrowed(a, b, f.less(a, b))), ['IntCarry a b']);
-  });
-
-  test('a sum of three words has two carries', () {
-    ValueId bit(_Body f) => f.top(c);
-    for (final sum in <ValueId Function(_Body f)>[
-      (f) => f.sum(f.sum(a, b), bit(f)),
-      (f) => f.sum(f.sum(a, bit(f)), b),
-      (f) => f.sum(f.sum(bit(f), a), b),
-      (f) => f.sum(a, f.sum(b, bit(f))),
-    ]) {
-      final left = _left((f) => f.carried(a, b, sum(f)));
-      expect(left, hasLength(6), reason: '$left');
-      expect(left.last, 'IntAdd 3 4', reason: '$left');
-      expect(left.where((t) => t.startsWith('IntCarry')), hasLength(2));
-    }
-    expect(
-      _left((f) => f.borrowed(a, b, f.less(f.less(a, b), bit(f)))),
-      containsAll(['IntCarry a b', 'IntCarry 0 1']),
-    );
-  });
-
-  test('other terms stay', () {
-    for (final write in <ValueId Function(_Body f)>[
-      // The third word can be more than one.
-      (f) => f.carried(a, b, f.sum(f.sum(a, b), c)),
-      (f) => f.carried(a, b, f.sum(f.sum(a, b), f.top(c, by: 62))),
-      // The sum is of other words, or is a difference.
-      (f) => f.carried(a, c, f.sum(a, b)),
-      (f) => f.carried(a, b, f.less(a, b)),
-      (f) => f.borrowed(b, a, f.less(a, b)),
-      (f) => f.borrowed(a, b, f.sum(a, b)),
-      // One operation is another.
-      (f) => f.top(f.or(f.and(a, b), f.or(f.or(a, b), f.not(f.sum(a, b))))),
-      (f) => f.top(f.or(f.and(a, b), f.and(f.or(a, b), f.sum(a, b)))),
-    ]) {
-      expect(_left(write).join(), isNot(contains('IntCarry')));
-    }
-  });
   _choices();
 }
 

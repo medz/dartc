@@ -42,8 +42,8 @@ int withSigns(int a, int b) {
 ''';
 
 /// The upper word of a sum of two numbers with 128 bits, by what the lower one
-/// carries: in terms of bits, from words turned so that the order of ints is
-/// theirs without signs, and with a branch.
+/// carries: as a number and with a branch. The words are turned so that the
+/// order of ints is theirs without signs.
 const _sums = '''
 import 'dart:ffi';
 import 'package:dartc/interop.dart';
@@ -51,12 +51,6 @@ import 'package:dartc/interop.dart';
 typedef _Upper = Int64 Function(Int64, Int64, Int64, Int64);
 
 const _lowest = -0x8000000000000000;
-
-@Export<_Upper>(symbol: 'by_bits')
-int byBits(int a, int b, int c, int d) {
-  final low = a + c;
-  return b + d + (((a & c) | ((a | c) & ~low)) >>> 63);
-}
 
 @Export<_Upper>(symbol: 'by_order')
 int byOrder(int a, int b, int c, int d) {

@@ -1004,7 +1004,7 @@ are and not by the names or the order of the steps:
 | --- | --- | --- |
 | [The upper 64 bits of a product](pub/dartc_optimize/lib/src/products.dart) of 128, from the products of the halves of its factors | `MUL`, or `IMUL` with signs | `UMULH`, `SMULH` |
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
-| [What a sum carries](pub/dartc_optimize/lib/src/carries.dart), or a difference borrows, from the highest bits of the words or an order without signs | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
+| [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
 
 A function for the upper word can look like this:
@@ -1024,19 +1024,14 @@ product of numbers with signs. What the optimizer replaces is exactly the upper
 word for all factors: a sum that could go over 64 bits on the way stays as it
 is. Code in another form is right too, and only slower.
 
-Dart compares ints with their signs, so code that adds numbers of several words
-finds the carry in another way. Both of these are the same to the optimizer, for
-the sum `s` of `a`, `b` and a carry from the word before:
+Dart compares ints with their signs. Code that needs the order without them, as
+for the carry of a sum `s` of `a` and `b`, turns the highest bit of both words
+first, with `^`, `+` or `-`:
 
 ```dart
-carry = ((a & b) | ((a | b) & ~s)) >>> 63;
-
 const lowest = -0x8000000000000000;
-if (s ^ lowest < a ^ lowest) high++;  // without a carry from before
+if (s ^ lowest < a ^ lowest) high++;
 ```
-
-For the first one it goes through the eight cases that the highest bits of the
-three words can be in. So every other term with the same results is as good.
 
 The libraries here use the same: `BigInt` and the text of doubles have
 [functions in plain Dart](pub/dartc_libraries/lib/core/wide.dart) for the upper
