@@ -131,10 +131,7 @@ Map<Declaration, LirFunction Function()> _services({
     final at = b.call(_virtualAllocate, [address, bytes, commit, access]);
     return b.add(EqualI64(at, b.number(0)));
   }),
-  retirePages: () => _wrap(retirePages, 2, (b, p) {
-    final [address, bytes] = p;
-    return b.call(_virtualFree, [address, bytes, b.number(0x4000)]);
-  }),
+  retirePages: _retireMemory,
   discardPages: () => _wrap(discardPages, 3, (b, p) {
     final [address, bytes, _] = p;
     return b.call(_virtualDiscard, [address, bytes]);
@@ -247,6 +244,11 @@ LirFunction _mapMemory() => _wrap(mapPages, 6, (b, p) {
   final kind = b.add(SelectI64(access, b.number(0x3000), b.number(0x2000)));
   final at = b.call(_virtualAllocate, [address, bytes, kind, b.number(4)]);
   return b.add(SelectI64(at, at, b.number(-1)));
+});
+
+LirFunction _retireMemory() => _wrap(retirePages, 2, (b, p) {
+  final [address, bytes] = p;
+  return b.call(_virtualFree, [address, bytes, b.number(0x4000)]);
 });
 
 const _brokenPipe = windowsBrokenPipe, _closingPipe = 232;
