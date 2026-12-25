@@ -16,6 +16,12 @@ enum _Fused(final int opcode) {
 }
 
 extension on X64Assembler {
+  void _compareToWord(Memory at, int value, {bool narrow = true}) {
+    final before = offset;
+    _immediateAt(.cmp, at, value, narrow: narrow);
+    _keep(before);
+  }
+
   /// The three-byte VEX prefix for 0F38, 64-bit lanes and 0x66. It inverts all
   /// register bits.
   void _fused(_Fused op, bool subtracts, int d, int v, int rm, int index) {
