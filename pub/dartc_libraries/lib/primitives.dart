@@ -322,7 +322,7 @@ external Never endIsolate();
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
 
-/// What `_describe` tells of a type. A program that makes no types has the texts
+/// What `_describeType` tells of a type. A program that makes no types has the texts
 /// of those that it names instead of the code for them.
 external String typeText(Object type);
 
