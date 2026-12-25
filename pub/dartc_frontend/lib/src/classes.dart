@@ -42,8 +42,14 @@ final class _Instances(
   final List<_Class> classes, {
   final List<InterfaceType> types = const [],
   final bool nullable = false,
+
+  /// Whether every object has the arguments of its one type, not just some that
+  /// are subtypes of them.
+  final bool isOwn = false,
 }) implements _Kind {
-  this : assert(_areOrdered(classes));
+  this
+    : assert(_areOrdered(classes)),
+      assert(!isOwn || classes.isEmpty && types.length == 1);
 
   static bool _areOrdered(List<_Class> classes) =>
       classes.indexed.skip(1).every((c) => classes[c.$1 - 1].tag < c.$2.tag);
@@ -57,14 +63,17 @@ final class _Instances(
       if (classes.firstOrNull case final c?) '${c.element.name}@$_tags',
       for (final t in types) '*${t.key}',
     ].join('|'),
+    if (isOwn) '=',
     if (nullable) '?',
   ].join();
   late final String _tags = _tagsKey([for (final c in classes) c.tag]);
 
-  _Instances get nonNull => nullable ? _Instances(classes, types: types) : this;
+  _Instances get nonNull =>
+      nullable ? _Instances(classes, types: types, isOwn: isOwn) : this;
 
-  _Instances get orNull =>
-      nullable ? this : _Instances(classes, types: types, nullable: true);
+  _Instances get orNull => nullable
+      ? this
+      : _Instances(classes, types: types, nullable: true, isOwn: isOwn);
 
   int get length => classes.length + types.length;
 
@@ -74,6 +83,11 @@ final class _Instances(
   /// Neither side has a class or type within one of its own types, so only
   /// those of the other can hold it.
   _Instances union(_Instances other) {
+    if (isOwn || other.isOwn) {
+      return isOwn && other.isOwn && types.single == other.types.single
+          ? (other.nullable ? orNull : this)
+          : _open.union(other._open);
+    }
     bool isWithin(InterfaceType t, List<InterfaceType> types) =>
         types.any((w) => hasShapes(t, w));
     bool isOneOf(_Class c, List<InterfaceType> types) =>
@@ -94,6 +108,10 @@ final class _Instances(
       nullable: nullable || other.nullable,
     );
   }
+
+  /// These objects and those whose arguments are subtypes of theirs.
+  _Instances get _open =>
+      isOwn ? _Instances(classes, types: types, nullable: nullable) : this;
 
   @override
   bool operator ==(Object other) =>

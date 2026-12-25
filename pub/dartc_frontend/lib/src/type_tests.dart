@@ -87,116 +87,6 @@ extension on _Builder {
         : _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
   }
 
-  /// Whether [value], an object or a general word, has the type [wanted]. A
-  /// general word takes more to test, so all such tests share a function.
-  ValueId _isOfType(_Typed value, _Typed wanted) {
-    sources._testsTypes = true;
-    return (value.kind == _Value.managed
-            ? _defer(
-                Declaration(library: 'dartc:types', name: 'any is of a type'),
-                [value, wanted],
-                _Value.boolean,
-                (f, words) => f._isCoveredBy(words.first, words.last),
-              )
-            : _isCoveredBy(value, wanted))
-        .word;
-  }
-
-  /// The tag of [value] mostly is one that the type [wanted] covers, and only
-  /// another one needs its own type.
-  _Typed _isCoveredBy(_Typed value, _Typed wanted) {
-    final [first, count] = [
-      for (final slot in sources._coverage)
-        _define(ReadField(wanted.word, slot)),
-    ];
-    final tag = value.kind == _Value.managed
-        ? ValueTag(value.word, _tags)
-        : ClassTag(value.word);
-    final at = _define(IntSubtract(_define(tag), first));
-    return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
-      _current.cold = true;
-      return _defer(
-        Declaration(
-          library: 'dartc:types',
-          name: '${value.kind.key} has another type',
-        ),
-        [value, wanted],
-        _Value.boolean,
-        (f, words) {
-          final [value, wanted] = words;
-          if (value.kind == _Value.managed) {
-            f._exitForRecord(value, wanted);
-            f._exitForObject(value, wanted);
-          }
-          return f._hasOwnType(value, wanted);
-        },
-      );
-    });
-  }
-
-  /// Whether the type that [value] has is a subtype of [wanted].
-  _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(
-    _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
-  );
-
-  /// Leaves with whether [value] has the type [wanted] if it is an object and a
-  /// table has the types of all. If both have the same class, this compares the
-  /// type arguments that the object holds and makes no type of them.
-  void _exitForObject(_Typed value, _Typed wanted) {
-    final types = {for (final c in _covered()) c: sources._typeOf(c)};
-    final table = _typeTable(types);
-    if (table == null || !types.values.any((t) => t.isOpen)) return;
-    final object = value.word;
-    final tags = {for (final c in types.keys) c.tag};
-    final isObject = _matchTags(
-      _presentTags,
-      () => _define(ValueTag(object, _tags)),
-      tags,
-    );
-    _onTrue(isObject.word, () {
-      final own = _typeAt(table, object), fields = _typeFields(object);
-      _exit(_boolean(_typeCall('_isSubtypeWithin', [own, fields, wanted])));
-    });
-  }
-
-  /// Leaves with whether [value] has the type [wanted] if it is a record. Each
-  /// field has to have its own type if that is one of records with this shape.
-  void _exitForRecord(_Typed value, _Typed wanted) {
-    final boxes = sources._madeBoxes;
-    final tag = _define(ValueTag(value.word, _tags));
-    _onTag(tag, [for (final box in boxes) box.tag], () {
-      _exit(
-        _perBox(
-          value.word,
-          boxes,
-          (record, box) => _choose(
-            _typeCall('_hasForm', [wanted, _recordForm(box.kind)]),
-            () => _hasFields(record, wanted, 0),
-            () => _hasOwnType(value, wanted),
-          ),
-        ),
-      );
-    });
-  }
-
-  /// Whether the fields of [record] from [first] on have the arguments of
-  /// [type].
-  _Typed _hasFields(_Typed record, _Typed type, int first) {
-    if (first == (record.kind as _Record).fields.length) return _flag(true);
-    final own = _callOwn('_argumentAt', const [], [
-      type,
-      _integer(_literal(first)),
-    ]);
-    final field = _fieldOf(record, first);
-    return _choose(
-      field.kind == _Value.managed
-          ? _isOfType(field, own)
-          : _typeCall('_isSubtype', [_runtimeType(field), own]),
-      () => _hasFields(record, type, first + 1),
-      () => _flag(false),
-    );
-  }
-
   /// [type] with Object? for each argument that every instance of its class
   /// with the static type [own] has.
   DartType _unproven(DartType? own, DartType type) {
@@ -566,14 +456,18 @@ extension on _Builder {
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
     final tag = _tagOf(value);
-    // A function that is never a general word leaves its tag free here.
+    // A function that is never a general word leaves its tag free here, and so
+    // does a class without objects, if this is built again once it has any.
+    final unused = sources._asked == null ? const <int>{} : objects.unused;
     ValueId isAmong(List<int> tags) => _isWithin(
       tag,
       sources._ask(() {
         final general = {for (final t in closures.opened) t.tag};
         return sources._tags.ranges(
           tags,
-          (tag) => _Tags.isFunction(tag) && !general.contains(tag),
+          (tag) => _Tags.isFunction(tag)
+              ? !general.contains(tag)
+              : unused.contains(tag),
         );
       }),
     );

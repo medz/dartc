@@ -141,11 +141,15 @@ final class _Objects(final LibraryMir sources) {
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
 
+  /// The tags of the classes without objects so far.
+  late final unused = {..._numbers.values};
+
   /// Whatever has the tag of [c] comes with a call of this, since members that
   /// no object can be the receiver of have no code, and a choice that would lead
   /// to them is taken out.
   void create(_Class c) {
     if (!created.add(c)) return;
+    unused.remove(c.tag);
     _within.add(c);
     sources._arguments.declare(c.type);
   }
@@ -179,10 +183,18 @@ final class _Objects(final LibraryMir sources) {
 
   late final _within = _ClassesWithin();
 
+  /// The classes whose objects can run the code that a class has for [type].
+  List<_Class> _owned(InterfaceType type) =>
+      sources._ask(() => _within.own.of(type));
+
+  /// The classes of the objects that the types of [kind] tell of.
+  Iterable<_Class> typed(_Instances kind) =>
+      kind.types.expand(kind.isOwn ? _owned : within);
+
   /// The classes that a value of [kind] can have.
   List<_Class> all(_Instances kind) => kind.types.isEmpty
       ? kind.classes
-      : ({...kind.classes, for (final t in kind.types) ...within(t)}.toList()
+      : ({...kind.classes, ...typed(kind)}.toList()
           ..sort((a, b) => a.tag.compareTo(b.tag)));
 
   /// [kind] with its classes, once all are known.
@@ -196,8 +208,23 @@ final class _Objects(final LibraryMir sources) {
   }
 
   /// What can run the code that a class or mixin has for [type].
-  _Instances? receivers(InterfaceType type) =>
-      elements.contains(type.element) ? _shaped(type.objectShape) : null;
+  _Instances? receivers(InterfaceType type) {
+    if (!elements.contains(type.element)) return null;
+    final shape = receiverShapeOf(type);
+    return _receivers[shape] ??= _ownKind(_shaped(shape));
+  }
+
+  final _receivers = <DartType, _Instances>{};
+
+  _Instances _ownKind(_Instances kind) => switch (kind) {
+    _Instances(types: [_], classes: []) => _Instances(
+      const [],
+      types: kind.types,
+      nullable: kind.nullable,
+      isOwn: true,
+    ),
+    _ => kind,
+  };
 
   _Instances _shaped(InterfaceType shape) =>
       _declared[shape] ??= _declare(shape);
@@ -270,6 +297,21 @@ final class _Objects(final LibraryMir sources) {
       type.asInstanceOf(model.iterableElement)?.typeArguments.single ??
       type.typeArguments.join(', ');
 
+  /// A new tag for [type], which has no objects yet.
+  int _tagFor(InterfaceType type) {
+    final tag = sources._tags.take(_familyOf(type), _rowsOf(type));
+    unused.add(tag);
+    return tag;
+  }
+
+  /// Which rows are for the generic class of [type].
+  _Tagged _rowsOf(InterfaceType type) {
+    bool isBelow(InterfaceElement e) => type.asInstanceOf(e) != null;
+    if (isBelow(ownClass('_List'))) return .list;
+    if (isBelow(model.iterableElement)) return .iterable;
+    return isBelow(model.mapElement) ? .map : .generic;
+  }
+
   _Class at(InterfaceType type) {
     if (type.isDartCoreObject) {
       return _root ??= _Class(type, sources._tags.take(), this);
@@ -285,7 +327,7 @@ final class _Objects(final LibraryMir sources) {
         type,
         ownTypes(type.element.typeParameters, type.typeArguments),
       ),
-      sources._tags.take(_familyOf(type)),
+      _tagFor(type),
       this,
     );
   }

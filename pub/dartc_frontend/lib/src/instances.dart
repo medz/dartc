@@ -105,9 +105,9 @@ extension on LibraryMir {
       return true;
     }
     return switch (kinds.first) {
-      _Instances(:final classes, :final types) =>
-        classes.any(_objects.created.contains) ||
-            types.any((t) => _objects.within(t).isNotEmpty),
+      final _Instances kind =>
+        kind.classes.any(_objects.created.contains) ||
+            _objects.typed(kind).isNotEmpty,
       _ => true,
     };
   }
@@ -158,6 +158,10 @@ extension on LibraryMir {
       _ => limit!,
     };
     final result = switch ((joined, limit)) {
+      // The objects that run the code of a class are no others than its own.
+      (_Instances(types: [_, ...], :final nullable), final _Instances limit)
+          when limit.isOwn =>
+        nullable ? limit.orNull : limit,
       (_Instances(:final length, :final nullable), final _Instances limit)
           when length > _few =>
         nullable ? limit.orNull : limit,

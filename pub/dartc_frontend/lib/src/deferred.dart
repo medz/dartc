@@ -72,9 +72,15 @@ final class _Fitting<T>() {
 }
 
 /// The created classes by each type that they implement.
-final class _ClassesWithin() extends _Within<_Class> {
+final class _ClassesWithin._(
+  final Map<InterfaceElement, List<_Alike<_Class>>> _under,
+  final bool Function(InterfaceType shape, InterfaceType type) _isWithin,
+) extends _Within<_Class> {
+  new() : this._({}, hasShape);
   this : super((c) => c.tag);
-  final _under = <InterfaceElement, List<_Alike<_Class>>>{};
+
+  /// The same classes by the types whose code their objects run.
+  late final own = _ClassesWithin._(_under, hasOwnShape);
 
   void add(_Class c) {
     final one = _Alike<_Class>(c.shape)..members.add(c);
@@ -92,7 +98,7 @@ final class _ClassesWithin() extends _Within<_Class> {
 
   @override
   bool Function(DartType) _fits(DartType type) =>
-      (shape) => hasShape(shape as InterfaceType, type as InterfaceType);
+      (shape) => _isWithin(shape as InterfaceType, type as InterfaceType);
 }
 
 /// The opened functions by their types.

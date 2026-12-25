@@ -84,6 +84,7 @@ part 'src/type_objects.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/traces.dart';
+part 'src/covered_types.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
 part 'src/boxes.dart';
@@ -419,11 +420,12 @@ final class LibraryMir(
   /// null or without.
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
-    // The tag of a word that is no address is computed from these.
+    // The lowest bit of a word that is no address adds to the tag of a bool.
+    // Those of int and double follow each other, so one range has all numbers.
     const GeneralTags tags = (
       none: 0,
-      integer: 1,
-      boolean: 2,
+      boolean: 1,
+      integer: 2,
       floating: 3,
       narrow: 4,
       wide: 5,

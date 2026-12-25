@@ -22,6 +22,7 @@ final class _Challenge(
   }
 
   String? get realm => _parameters['realm'];
+  String? get _nonce => _parameters['nonce'];
   bool get isStale => _parameters['stale']?.toLowerCase() == 'true';
 
   /// How many answers it got.
@@ -117,7 +118,7 @@ final class _DigestCredentials(final String _user, final String _password)
   ) {
     if (challenge == null) return null;
     final parameters = challenge._parameters;
-    final nonce = parameters['nonce'];
+    final nonce = challenge._nonce;
     final algorithm = parameters['algorithm'];
     final qualities = parameters['qop']?.split(',').map((part) => part.trim());
     if (nonce == null ||
@@ -157,6 +158,17 @@ final class _Login(
   final _Credentials _credentials,
 ) {
   _Challenge? _challenge;
+
+  /// Answers [challenge] from now on. Its count goes on if its nonce is that of
+  /// the last one, which more than one request can get.
+  /// https://www.rfc-editor.org/rfc/rfc7616#section-3.4
+  void _take(_Challenge challenge) {
+    final last = _challenge;
+    if (last != null && last._nonce == challenge._nonce) {
+      challenge._uses = last._uses;
+    }
+    _challenge = challenge;
+  }
 
   bool _fits(Uri url) =>
       url.scheme == _place.scheme &&

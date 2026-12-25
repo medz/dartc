@@ -170,7 +170,7 @@ extension on _Lowering {
       (IntLiteral(), _) => MulI64(right, left),
       _ => MulI64(left, right),
     },
-    IntAnd() => AndI64(left, right),
+    IntAnd() => _lowBits(left, right) ?? AndI64(left, right),
     IntOr() => OrI64(left, right),
     IntXor() => XorI64(left, right),
     IntMultiplyHigh(:final signed) => MultiplyHighI64(
@@ -205,6 +205,32 @@ extension on _Lowering {
       right,
     ),
   };
+
+  /// A read of only those bytes of a field that the [mask] keeps, if the field
+  /// is as it was when [value] was read.
+  WordOp? _lowBits(ValueId value, ValueId mask) {
+    final width = switch (_bounds.literal(mask)) {
+      0xff => AccessWidth.byte,
+      0xffff => AccessWidth.half,
+      0xffffffff => AccessWidth.word32,
+      _ => null,
+    };
+    if (width == null || _sources[value] is! ReadField) return null;
+    for (final (id, op) in _definitions.reversed) {
+      if (id == value) {
+        return switch (op) {
+          LoadWord(:final address, width: .word, :final offset) => LoadWord(
+            address,
+            width,
+            offset,
+          ),
+          _ => null,
+        };
+      }
+      if (op.effects.writes.isNotEmpty || op.effects.collects) return null;
+    }
+    return null;
+  }
 
   /// What to shift by if [count] is below the number of bits in a word, or
   /// else null. A shift reads only the bits that a mask of all of them keeps.

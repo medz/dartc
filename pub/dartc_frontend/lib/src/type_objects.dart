@@ -40,8 +40,12 @@ extension on LibraryMir {
   _Class get _sortClass =>
       _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
 
-  /// The fields of a type that tell of classes whose instances have it.
+  /// The fields of a type that tell of classes whose instances have it: the
+  /// first tag of a range, and how many it has in the lower half. Above that is
+  /// the same of a second range, which has at most [_mostMore] tags.
   List<int> get _coverage => const [4, 5];
+
+  int get _mostMore => 0xfff;
 
   /// Every type at run time.
   InterfaceType get _anyType => _typeClass.type;
@@ -105,8 +109,9 @@ extension on LibraryMir {
     }
   }
 
-  /// Tells each closed type the longest range of tags whose values all have
-  /// it. These have their numbers by now.
+  /// Tells each closed type the two longest ranges of tags whose values all
+  /// have it, as the lists have one of their own beside other iterables. The
+  /// tags have their numbers by now.
   void _coverTypes() {
     if (!_testsTypes) return;
     final values = [
@@ -146,13 +151,29 @@ extension on LibraryMir {
           if (model.isSubtypeOf(own, type)) ...tags,
       };
       if (within.isEmpty) continue;
-      final (first, count) = _tags
-          .ranges(within, (tag) => !known.contains(tag))
-          .map((r) => (_tags[r.$1], _tags[r.$2 + 1] - _tags[r.$1]))
-          .reduce((a, b) => b.$2 > a.$2 ? b : a);
+      final ranges = [
+        for (final (first, last) in _tags.ranges(
+          within,
+          (tag) => !known.contains(tag),
+        ))
+          (
+            isList: _Tags.isList(first),
+            first: _tags[first],
+            count: _tags[last + 1] - _tags[first],
+          ),
+      ]..sort((a, b) => b.count - a.count);
+      // A test looks at the lists first, which are the most frequent.
+      if (ranges case [_, (isList: true, first: _, count: _), ...]) {
+        ranges.insert(0, ranges.removeAt(1));
+      }
+      final (isList: _, :first, :count) = ranges.first;
+      final (next, more) = ranges.length < 2
+          ? (0, 0)
+          : (ranges[1].first, ranges[1].count);
+      final second = next > 0xfffff ? 0 : next << 12 | more.clamp(0, _mostMore);
       final fields = _constants.data[word.reference]!.fields;
       fields[_coverage.first] = _bits(first);
-      fields[_coverage.last] = _bits(count);
+      fields[_coverage.last] = _bits(count | second << 32);
     }
   }
 
