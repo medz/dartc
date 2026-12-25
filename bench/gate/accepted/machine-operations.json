@@ -1,6 +1,6 @@
 {
-  "why": "package:tls can name the upper half of a product, which plain Dart computes from four products. The algorithms that follow take between a third and two thirds less time with it. The compiler has to look for the annotation and check that the package is this one. No other program grows.",
+  "why": "package:tls can name the upper half of a product, which plain Dart computes from four products. The algorithms that follow take between a third and two thirds less time with it. The compiler has to look for the annotation and check that the package is this one. That takes 704, 848 or 1208 bytes on three commits of main, as the room between the tables differs. No other program grows.",
   "bytes": {
-    "dartc": 704
+    "dartc": 1208
   }
 }
