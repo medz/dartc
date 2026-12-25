@@ -49,10 +49,11 @@ int _spentIn(Directory checkout) {
 const _script = '$_directory/allocations.py';
 
 /// Run by gdb on a program of dartc with names, this prints what it allocated.
-const _allocations = '''
+const _allocations = r'''
 import gdb, os
 
 collect, spent = (int(os.environ[n]) for n in ('COLLECT', 'SPENT'))
+register = os.environ['REGISTER']
 gdb.execute('set startup-with-shell off')
 gdb.execute('unset environment')
 gdb.execute('starti')
@@ -62,20 +63,26 @@ with open('/proc/%d/maps' % gdb.selected_inferior().pid) as maps:
                 if l.rstrip().endswith('/dartc'))
 total = 0
 
-def add():
+def add(start):
     global total
-    word = gdb.selected_inferior().read_memory(base + spent, 8)
+    word = gdb.selected_inferior().read_memory(start + spent, 8)
     total += int.from_bytes(bytes(word), 'little')
 
 class Collect(gdb.Breakpoint):
+    first = None
+
     def stop(self):
-        add()
+        # With isolates, a register leads to what is the own of each. The first
+        # call makes the heap of the first one, which ends the program.
+        start = int(gdb.parse_and_eval('$' + register)) if register else base
+        self.first = self.first or start
+        add(start)
         return False
 
-Collect('*%d' % (base + collect), internal=True)
+collections = Collect('*%d' % (base + collect), internal=True)
 gdb.execute('catch syscall exit_group')
 gdb.execute('continue')
-add()
+add(collections.first)
 print('allocated', total)
 ''';
 
@@ -145,7 +152,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     File(_script).writeAsStringSync(_allocations);
     // Counts do not move with what else runs, so all of them run side by side.
     await _sideBySide([
-      _buildLarge,
+      _buildLargeTwice,
       for (final program in _programs()) () => _measureProgram(program),
       for (final name in _built) () => _measureBuild(name, heap),
     ]);
@@ -250,6 +257,18 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       _formatter,
     ]);
     fileBytes['dart_style'] = File(_formatter).lengthSync();
+  }
+
+  /// Fails unless one processor gives the large program byte for byte as all
+  /// of them do, which share its code among isolates.
+  Future<void> _buildLargeTwice() async {
+    await _buildLarge();
+    const alone = '$_formatter-alone';
+    await output([
+      ...['taskset', '--cpu-list', '${permittedProcessors().first}'],
+      ...[File(_dartc).absolute.path, _source, '-o', alone],
+    ]);
+    await output(['cmp', _formatter, alone]);
   }
 
   /// Runs [command], keeps how long it takes and the peak of its memory, and
@@ -398,7 +417,8 @@ Future<int> _allocated(
   final symbols = await _symbols(executable);
   final i = symbols.indexWhere((s) => s.name == 'dartc:runtime.collect');
   final collect = symbols[i].address;
-  // The first address it takes relative to the instruction is that of the state.
+  // The first address it takes is that of the state, relative to the instruction
+  // or to where the isolate has what is its own.
   final code = await output([
     'objdump',
     '-d',
@@ -407,13 +427,16 @@ Future<int> _allocated(
     '--stop-address=${symbols[i + 1].address}',
     executable,
   ]);
-  final state = RegExp(r'\blea\b.*\(%rip\).*# ([0-9a-f]+)').firstMatch(code)!;
+  final state = RegExp(
+    r'\blea\b.*\(%rip\).*# ([0-9a-f]+)|\blea +0x([0-9a-f]+)\(%(r15)\)',
+  ).firstMatch(code)!;
   final result = await Process.run(
     'gdb',
     ['-q', '-batch', '-nx', '-x', _script, '--args', ...command],
     environment: {
       'COLLECT': '$collect',
-      'SPENT': '${int.parse(state[1]!, radix: 16) + spent}',
+      'SPENT': '${int.parse(state[1] ?? state[2]!, radix: 16) + spent}',
+      'REGISTER': state[3] ?? '',
     },
   );
   final total = RegExp(

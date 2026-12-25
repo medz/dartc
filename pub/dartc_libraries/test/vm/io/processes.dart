@@ -71,6 +71,12 @@ Future<void> results() async {
   }
   final killed = await Process.run('sh', ['-c', r'kill -9 $$']);
   assert(killed.exitCode == -9);
+  // This one gets the streams of the program, whose standard output is open.
+  final inheriting = await Process.start('sh', [
+    '-c',
+    'test -e /dev/fd/1 && exit 4',
+  ], mode: .inheritStdio);
+  assert(await inheriting.exitCode == 4);
 }
 
 Future<void> conversation() async {
@@ -108,6 +114,26 @@ Future<void> environments() async {
     Platform.environment['PATH'] ==
         Process.runSync('sh', ['-c', r'printf %s "$PATH"']).stdout,
   );
+  await paths();
+}
+
+/// The documentation of [Process.start] says for macOS that the `PATH` of the
+/// parent finds a program. Elsewhere it is the one that is given.
+Future<void> paths() async {
+  final home = Directory.systemTemp.createTempSync('path_');
+  final tool = File('${home.path}/some-tool')
+    ..writeAsStringSync('#!/bin/sh\necho found');
+  await Process.run('chmod', ['+x', tool.path]);
+  Future<ProcessResult> run(String name, String path) =>
+      Process.run(name, [], environment: {'PATH': path});
+  if (Platform.isMacOS) {
+    assert(await fails<ProcessException>(() => run('some-tool', home.path)));
+    assert((await run('true', home.path)).exitCode == 0);
+  } else {
+    assert((await run('some-tool', home.path)).stdout == 'found\n');
+    assert(await fails<ProcessException>(() => run('true', home.path)));
+  }
+  home.deleteSync(recursive: true);
 }
 
 Future<void> failures() async {

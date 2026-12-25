@@ -23,6 +23,7 @@ import 'package:dartc_sources/types.dart';
 
 part 'src/facts.dart';
 part 'src/instances.dart';
+part 'src/known_flags.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';

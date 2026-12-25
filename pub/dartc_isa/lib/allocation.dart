@@ -158,7 +158,7 @@ base class RegisterAllocation(
       slots != 0 ||
       bufferBytes != 0;
 
-  final _uses = <ValueId, int>{};
+  late final _uses = Int32List(function.valueLimit);
   late var _nextBlock = function.blockLimit;
 
   /// By number, the first and last point of each block, the block of each
@@ -185,7 +185,7 @@ base class RegisterAllocation(
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
-  final _hints = <ValueId, int>{};
+  late final _hints = ValueTable<int>(function.valueLimit);
 
   /// The words that arithmetic can read where they are, each with the operand
   /// that this then overwrites.
@@ -197,7 +197,7 @@ base class RegisterAllocation(
   final _divides = <int>[];
 
   /// The values passed to or from each value along edges.
-  final _partners = <ValueId, List<ValueId>>{};
+  late final _partners = ValueTable<List<ValueId>>(function.valueLimit);
   final _loopUpdates = <ValueId>{};
 
   /// The loop parameter that each value supplies for the next trip.
@@ -294,8 +294,8 @@ base class RegisterAllocation(
     for (final block in function.blocks) {
       final live = {
         for (final edge in block.end.edges) ..._liveIn[edge.block]!,
-        ..._transferReads(block.end),
       };
+      _readAtEnd(block.end, live.add);
       for (final (id, operation) in block.definitions.reversed) {
         live.remove(id);
         if (_calls.contains(id)) {
@@ -307,7 +307,9 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          live.addAll(operation.inputs.expand(_read));
+          for (final input in operation.inputs) {
+            _forEachRead(input, live.add);
+          }
         }
       }
     }
@@ -315,7 +317,8 @@ base class RegisterAllocation(
   }
 
   /// How often [value] is used.
-  int uses(ValueId value) => _uses[value] ?? 0;
+  int uses(ValueId value) =>
+      value.index < _uses.length ? _uses[value.index] : 0;
 
   /// Whether this definition needs its operands here. Calls, writes and
   /// explicit keeps matter even when their result is unused. Constants
@@ -330,15 +333,17 @@ base class RegisterAllocation(
           !comparisons.containsKey(id) &&
           (op is! DataAddress || !displacements.containsKey(id));
 
-  /// The values that using [value] reads from places.
-  Iterable<ValueId> _read(ValueId value) {
+  /// Calls [each] with the values that using [value] reads from places.
+  void _forEachRead(ValueId value, void Function(ValueId) each) {
     if (constants.containsKey(value) || _comparedInMemory.contains(value)) {
-      return const [];
+      return;
     }
     if (comparisons[value] case Comparison(:final left, :final right)) {
-      return [..._read(left), ..._read(right)];
+      _forEachRead(left, each);
+      _forEachRead(right, each);
+    } else {
+      each(value);
     }
-    return [value];
   }
 
   Int32List _points() {
@@ -366,6 +371,11 @@ base class RegisterAllocation(
     var position = 0;
     for (final block in function.blocks) {
       final reads = _lastRead[block.id] = {};
+      void read(ValueId value) {
+        reads[value] = position;
+        _extend(value, position);
+      }
+
       final number = block.id.index;
       _start[number] = position++;
       var returned = 0;
@@ -411,9 +421,8 @@ base class RegisterAllocation(
           tested = operation is SelectI64 && flagsStay
               ? operation.condition
               : null;
-          for (final value in inputs.expand(_read)) {
-            reads[value] = position;
-            _extend(value, position);
+          for (final input in inputs) {
+            _forEachRead(input, read);
           }
           if (uses(id) != 0 && !_comparedInMemory.contains(id)) {
             _extend(id, position + 1);
@@ -421,23 +430,30 @@ base class RegisterAllocation(
         }
         position += 2;
       }
-      for (final value in _transferReads(block.end)) {
-        reads[value] = position;
-        _extend(value, position);
-      }
+      _readAtEnd(block.end, read);
       _end[number] = position++;
     }
     _spread();
   }
 
-  Iterable<ValueId> _transferReads(Transfer end) => [
-    ...switch (end) {
-      Return(:final inputs) => inputs.expand(_read),
-      Branch(:final condition) => _read(condition),
-      Jump() || Catch() || Stop() || Unreachable() => const <ValueId>[],
-    },
-    for (final edge in end.edges) ...edge.arguments.expand(_read),
-  ];
+  /// Calls [each] with the values that [end] reads from places.
+  void _readAtEnd(Transfer end, void Function(ValueId) each) {
+    switch (end) {
+      case Return(:final inputs):
+        for (final input in inputs) {
+          _forEachRead(input, each);
+        }
+      case Branch(:final condition):
+        _forEachRead(condition, each);
+      case Jump() || Catch() || Stop() || Unreachable():
+        break;
+    }
+    for (final edge in end.edges) {
+      for (final argument in edge.arguments) {
+        _forEachRead(argument, each);
+      }
+    }
+  }
 
   /// Propagate ABI preferences to incoming arguments. A back edge can
   /// also give a loop parameter its register, saving a move per iteration.
@@ -468,7 +484,7 @@ base class RegisterAllocation(
           for (final (i, at)
               in registers.arguments(arguments.length, signature).indexed) {
             if (at.isRegister) {
-              _hints.putIfAbsent(arguments[i], () => at.register);
+              _hints[arguments[i]] ??= at.register;
               _notePassing(arguments[i], at.register);
             }
           }
@@ -497,7 +513,7 @@ base class RegisterAllocation(
           (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?
               when !_preserve.contains(parameter)) {
-            _hints.putIfAbsent(argument, () => hint);
+            _hints[argument] ??= hint;
           } else if (returns) {
             if (_preserve.contains(parameter)) back[argument] = parameter;
             if (_hints[argument] case final hint?) _hints[parameter] = hint;

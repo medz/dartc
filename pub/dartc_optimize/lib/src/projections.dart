@@ -31,14 +31,7 @@ MirFunction projectGeneralWords(
     if (b.end case Branch(:final condition)) seen.add(condition);
   }
   if (observers.isEmpty) return body;
-  final graph = _LoopGraph(body);
-  final links = <ValueId, List<ValueId>>{};
-  for (final MapEntry(key: dst, value: sources) in graph.arguments.entries) {
-    for (final src in sources) {
-      (links[src] ??= []).add(dst);
-      (links[dst] ??= []).add(src);
-    }
-  }
+  final links = _linksOf(body);
   final replacements = <ValueId, List<(ValueId, MirOp)>>{};
   final aliases = <ValueId, ValueId>{};
   final visited = <ValueId>{};
@@ -60,7 +53,7 @@ MirFunction projectGeneralWords(
         if (f != consumer) continue group;
         moves[call] = id;
       }
-      final origin = graph.ops[id];
+      final origin = body.operations[id];
       if (origin == null) continue; // A join, checked on every incoming edge.
       final folded = _project(consumer, origin, constantTag);
       if (folded == null) continue group;
@@ -77,6 +70,23 @@ MirFunction projectGeneralWords(
   }
   if (aliases.isEmpty) return body;
   return _substitute(body, replacements, body.valueLimit, aliases: aliases);
+}
+
+/// The values passed to and from each value along edges.
+Map<ValueId, List<ValueId>> _linksOf(MirFunction body) {
+  final passed = {
+    for (final b in body.blocks)
+      for (final Edge(:block, :arguments) in b.end.edges)
+        if (arguments.isNotEmpty) ...body.blockTable[block]!.parameters,
+  };
+  final links = <ValueId, List<ValueId>>{};
+  for (final to in passed) {
+    for (final from in body.arguments[to]!) {
+      (links[from] ??= []).add(to);
+      (links[to] ??= []).add(from);
+    }
+  }
+  return links;
 }
 
 /// Follow only branches decided by the input's tag. No instruction on

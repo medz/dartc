@@ -62,13 +62,14 @@ abstract interface class RawDatagramSocket() extends Stream<RawSocketEvent> {
           checked(setSocketNumber(file, level, SocketOptionCode.reusePort, 1));
         }
       }
+      checked(bindSocket(file, target));
       final socket = _RawDatagramSocket(file);
+      // Windows tells the family of a socket only once it has an address.
       if (target.family != .unix) {
         checked(
           socket._set(SocketOptionCode.hops, SocketOptionCode.ipv6Hops, ttl),
         );
       }
-      checked(bindSocket(file, target));
       return socket;
     } on SocketException {
       closeFile(file);

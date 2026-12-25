@@ -105,8 +105,12 @@ external int _pipe(int files);
 @Native<Int Function(IntPtr)>(symbol: 'closedir', isLeaf: true)
 external int _closedir(int directory);
 
-@Native<Int Function(IntPtr, UnsignedInt, Int)>(symbol: 'poll', isLeaf: true)
-external int _poll(int entries, int count, int milliseconds);
+/// This variant takes descriptors from 1,024 on too.
+@Native<Int Function(Int, IntPtr, IntPtr, IntPtr, IntPtr)>(
+  symbol: r'select$DARWIN_EXTSN',
+  isLeaf: true,
+)
+external int _select(int end, int reads, int writes, int errors, int time);
 
 @Native<Int Function()>(symbol: 'kqueue', isLeaf: true)
 external int _kqueue();
