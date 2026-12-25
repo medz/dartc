@@ -68,12 +68,12 @@ final class const ForeignPrototype(
       (context ? 1 : 0);
 
   CallSignature get registers {
-    final inputs = arguments.expand((p) => p.banks);
+    final inputs = [for (final p in arguments) ...p.banks];
     final composite = result.storage.format == .aggregate;
     return CallSignature(
       doubles: {
-        for (final (i, fp) in inputs.indexed)
-          if (fp) i,
+        for (var i = 0; i < inputs.length; i++)
+          if (inputs[i]) i,
       },
       returnsDouble: result.banks.firstOrNull ?? false,
       indirectResult: result.indirect,

@@ -26,11 +26,15 @@ final class LeafInliner(
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
   /// The first function of each form, and what others of that form became.
-  late final _forms = _FirstOfForm(_home);
+  late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
 
+  /// Functions that nothing calls any longer. They are most of a large program,
+  /// and an equal function can still bring one back.
+  final _unused = <Declaration, PackedFunction>{}, _packed = PackedForms();
+
   /// Functions that the word of an activation names.
-  late final _activatedOnes = _activated(_bodies.values);
+  late final Set<Declaration> _activatedOnes;
 
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
@@ -52,6 +56,7 @@ final class LeafInliner(
         counts[target] = (counts[target] ?? 0) + 1;
       }
     }
+    _activatedOnes = _activated(_bodies.values);
     return counts;
   }
 
@@ -134,13 +139,12 @@ final class LeafInliner(
 
   /// The function that every class of [table] has, if there is only one. Those
   /// for different classes can turn out to be equal.
-  Declaration? _only(Declaration table) =>
-      switch (TableOp.of(_bodies[table]!)) {
-        FunctionTable(:final targets) => {
-          for (final target in targets) _equals[target] ?? target,
-        }.singleOrNull,
-        _ => null,
-      };
+  Declaration? _only(Declaration table) => switch (TableOp.of(bodyOf(table)!)) {
+    FunctionTable(:final targets) => {
+      for (final target in targets) _equals[target] ?? target,
+    }.singleOrNull,
+    _ => null,
+  };
 
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
@@ -167,7 +171,7 @@ final class LeafInliner(
 
   /// Lets [first] run in place of its equal [body] too.
   void _share(Declaration first, MirFunction body) {
-    _bodies[first] = _knownToAll(_bodies[first]!, body);
+    _become(_knownToAll(bodyOf(first)!, body));
     _leaves.remove(first);
   }
 
@@ -192,31 +196,10 @@ final class LeafInliner(
     }
   }
 
-  /// Replaces the body of a function. One that nothing names any longer takes
-  /// its own calls with it.
-  void _replace(MirFunction body) {
-    // The counts include the calls of the old body, so they come first.
-    final id = body.declaration, old = _bodies[id]!, uses = _uses;
-    _bodies[id] = body.atRest;
-    _leaves.remove(id);
-    _opens.remove(id);
-    for (final target in _calls(body)) {
-      uses[target] = (uses[target] ?? 0) + 1;
-    }
-    final released = [..._calls(old)];
-    while (released.isNotEmpty) {
-      final target = released.removeLast();
-      final left = uses[target] = uses[target]! - 1;
-      if (left == 0 && !roots.contains(target)) {
-        if (_bodies[target] case final unused?) released.addAll(_calls(unused));
-      }
-    }
-  }
-
   /// A function that calls itself has no last copy to inline. One that looks
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
-    final body = _bodies[target];
+    final body = bodyOf(target);
     return body == null || body.callees.contains(target) || _readsFrame(body)
         ? null
         : _Leaf(body);

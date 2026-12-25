@@ -85,8 +85,11 @@ extension on _Builder {
     }
     final parameters = target.element.formalParameters;
     final actual = [
-      for (final (i, slot) in slots.indexed)
-        slot == null ? _default(parameters[i]) : args[slot].value,
+      for (var i = 0; i < slots.length; i++)
+        if (slots[i] case final slot?)
+          args[slot].value
+        else
+          _default(parameters[i]),
     ];
     return [
       for (final (i, p) in parameters.indexed)

@@ -52,6 +52,7 @@ part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/unit_texts.dart';
 part 'src/united.dart';
+part 'src/unused.dart';
 part 'src/values.dart';
 part 'src/whole_lanes.dart';
 part 'src/write_backs.dart';

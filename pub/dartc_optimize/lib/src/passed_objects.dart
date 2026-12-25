@@ -206,12 +206,12 @@ final class _PassedObjects(final MirFunction body) {
         for (final (_, op) in b.definitions)
           if (op case ReadField(:final receiver, :final field)
               when parameters.containsKey(receiver))
-            (receiver, field, op.reference),
+            _Asked(receiver, field, op.reference),
       for (final p in _last.keys)
-        for (final op in _writes(p).values) (p, op.field, op.reference),
+        for (final op in _writes(p).values) _Asked(p, op.field, op.reference),
     ];
     while (pending.isNotEmpty) {
-      final (p, field, reference) = pending.removeLast();
+      final _Asked(parameter: p, :field, :reference) = pending.removeLast();
       if (parameters[p]!.containsKey(field)) continue;
       parameters[p]![field] = ValueId(_next++);
       for (final v in _arguments[p]!) {
@@ -223,7 +223,7 @@ final class _PassedObjects(final MirFunction body) {
             return empty;
           });
         } else {
-          pending.add((v, field, reference));
+          pending.add(_Asked(v, field, reference));
         }
       }
     }
@@ -356,3 +356,10 @@ final class _LoopEnds(final MirFunction body) {
     return null;
   });
 }
+
+/// A field of what [parameter] refers to that has to come with it.
+final class _Asked(
+  final ValueId parameter,
+  final int field,
+  final bool reference,
+);

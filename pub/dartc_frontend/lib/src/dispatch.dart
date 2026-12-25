@@ -199,14 +199,11 @@ extension on _Builder {
     if (ranges.length > _few) {
       return _selectByTag(
         [
-          (0, false),
-          for (final (first, last) in ranges) ...[
-            (first, true),
-            (last + 1, false),
-          ],
+          (0, 0),
+          for (final (first, last) in ranges) ...[(first, 1), (last + 1, 0)],
         ],
         () => tag,
-        (isWithin, _, _) => _flag(isWithin),
+        (isWithin, _, _) => _flag(isWithin != 0),
       ).word;
     }
     return ranges

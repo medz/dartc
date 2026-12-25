@@ -13,7 +13,8 @@ Map<Declaration, MirFunction> uniteEqual(
 }) {
   final kept = {...known, ...roots, ..._activated(bodies.values)};
   final united = {...bodies};
-  final forms = _FirstOfForm(home), equals = <Declaration, Declaration>{};
+  final forms = _FirstOfForm((id) => united[id], home);
+  final equals = <Declaration, Declaration>{};
   // On a cycle a caller comes before what it calls, which can become another.
   Declaration name(Declaration id) {
     var last = id;

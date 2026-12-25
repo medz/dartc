@@ -56,7 +56,9 @@ extension on _Widening {
       for (final signed in [true, false]) {
         if (!_fits(left, signed, asks) || !_fits(right, signed, asks)) continue;
         for (final _Lanes(:range, :fixed) in [left, right]) {
-          if (range == null) _within.add((fixed!, signed));
+          if (range == null) {
+            _within.add((fixed!, _numbersOf(signed: signed).$1));
+          }
         }
         return signed;
       }

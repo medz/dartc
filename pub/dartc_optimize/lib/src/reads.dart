@@ -18,8 +18,10 @@ MirFunction _shareReads(MirFunction body) {
     }
   }
   for (final same in reads.values) {
-    for (final (i, (block, id)) in same.indexed) {
-      for (final (j, (above, first)) in same.indexed) {
+    for (var i = 0; i < same.length; i++) {
+      final (block, id) = same[i];
+      for (var j = 0; j < same.length; j++) {
+        final (above, first) = same[j];
         if (above == block ? j < i : dominators.dominates(above, block)) {
           aliases[id] = first;
           break;

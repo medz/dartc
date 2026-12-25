@@ -188,9 +188,12 @@ extension on _Builder {
           _isTaken(value, type, owner);
     }
 
-    return slots.indexed.every(
-      (s) => s.$2 == null || fits(s.$1, args[s.$2!].value),
-    );
+    for (var i = 0; i < slots.length; i++) {
+      if (slots[i] case final slot? when !fits(i, args[slot].value)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Whether [value], which has the [type] that a member of [owner] requires,

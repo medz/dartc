@@ -13,20 +13,16 @@ CallWrites? _writesOf(
       for (final (id, op) in b.definitions)
         if (op is NewInstance || op is NewArray) id,
   };
-  final fields = <(int?, int)>{}, reads = <(int?, int)>{};
+  final fields = <(int, int)>{}, reads = <(int, int)>{};
   var elements = false, repeats = true, throws = false;
-  void touch(Set<(int?, int)> places, ValueId owner, int field) {
-    if (!made.contains(owner)) places.add((parameters[owner], field));
+  void touch(Set<(int, int)> places, ValueId owner, int field) {
+    if (!made.contains(owner)) places.add((parameters[owner] ?? -1, field));
   }
 
-  void pass(
-    Set<(int?, int)> from,
-    Set<(int?, int)> to,
-    List<ValueId> arguments,
-  ) {
+  void pass(Set<(int, int)> from, Set<(int, int)> to, List<ValueId> arguments) {
     for (final (argument, field) in from) {
-      argument == null
-          ? to.add((null, field))
+      argument < 0
+          ? to.add((argument, field))
           : touch(to, arguments[argument], field);
     }
   }
@@ -79,7 +75,7 @@ extension on LeafInliner {
   /// to write only adds to what those that call it do.
   void _settle(Declaration first) {
     bool isOpen(Declaration id) =>
-        !_writes.containsKey(id) && _settled.add(id) && _bodies[id] != null;
+        !_writes.containsKey(id) && _settled.add(id) && bodyOf(id) != null;
     if (!isOpen(first)) return;
     final found = <Declaration, CallWrites?>{};
     final callers = <Declaration, Set<Declaration>>{};
@@ -87,7 +83,7 @@ extension on LeafInliner {
     while (open.isNotEmpty) {
       final id = open.removeLast();
       found[id] = const (fields: {}, elements: false, repeats: true, reads: {});
-      for (final target in _called(_bodies[id]!)) {
+      for (final target in _called(bodyOf(id)!)) {
         (callers[target] ??= {}).add(id);
         if (isOpen(target)) open.add(target);
       }
@@ -98,7 +94,7 @@ extension on LeafInliner {
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       isPending.remove(id);
-      final before = found[id], now = _writesOf(_bodies[id]!, known);
+      final before = found[id], now = _writesOf(bodyOf(id)!, known);
       if (before == null || now != null && _isAsLarge(before, now)) continue;
       found[id] = now;
       pending.addAll([
