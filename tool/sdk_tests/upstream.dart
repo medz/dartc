@@ -245,8 +245,10 @@ final class Checkout(final String root, final String release) {
         File(next).readAsBytesSync(),
         allowMalformed: true,
       );
-      for (final match in _names.allMatches(source)) {
-        final name = match[1] ?? match[2]!;
+      for (final name in [
+        for (final match in _names.allMatches(source)) match[1]!,
+        ...otherResources(source),
+      ]) {
         if (_packageName.firstMatch(name) case final package?) {
           pending.add('$root/pkg/${package[1]}/lib/${package[2]}');
         } else if (Uri.tryParse(name) case final uri? when !uri.hasScheme) {
@@ -259,11 +261,16 @@ final class Checkout(final String root, final String release) {
 }
 
 /// What a test may read: other libraries, and data that it names.
-final _names = RegExp(
-  r'''['"]([\w:./-]+\.\w+)['"]|^// OtherResources=(\S+)''',
-  multiLine: true,
-);
+final _names = RegExp(r'''['"]([\w:./-]+\.\w+)['"]''');
 final _packageName = RegExp(r'^package:(\w+)/(.*)$');
+
+/// The files that the comments of [source] list.
+Iterable<String> otherResources(String source) sync* {
+  final lines = RegExp(r'^// OtherResources=(.*)$', multiLine: true);
+  for (final line in lines.allMatches(source)) {
+    yield* line[1]!.trim().split(RegExp(r'\s+'));
+  }
+}
 
 /// The programs that [source] holds. A line that ends in `//# key: outcome`
 /// belongs to the program of its key, and all other lines to each of them.

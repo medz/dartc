@@ -179,17 +179,12 @@ String _brief(String reason) {
 /// Copies the files that the test at [path] looks for beside its script.
 void _placeResources(String path, String directory) {
   final from = File(path).parent.path;
-  for (final line in RegExp(
-    r'^// OtherResources=(.*)$',
-    multiLine: true,
-  ).allMatches(File(path).readAsStringSync())) {
-    for (final name in line[1]!.trim().split(RegExp(r'\s+'))) {
-      final file = File('$from/$name');
-      if (!file.existsSync()) continue;
-      final target = File('$directory/$name');
-      target.parent.createSync(recursive: true);
-      file.copySync(target.path);
-    }
+  for (final name in otherResources(File(path).readAsStringSync())) {
+    final file = File('$from/$name');
+    if (!file.existsSync()) continue;
+    final target = File('$directory/$name');
+    target.parent.createSync(recursive: true);
+    file.copySync(target.path);
   }
 }
 

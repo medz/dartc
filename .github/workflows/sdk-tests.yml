@@ -76,16 +76,12 @@ jobs:
         with:
           path: results.json
           key: sdk-tests-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sdk-test-results
-          path: results.json
-          overwrite: true
 
-  # Only this job can write, and it runs nothing of what it reports.
+  # Only this job can write, and it runs nothing of what it reports. It repeats
+  # that every day, so what failed to reach an issue does so later.
   report:
     needs: run
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.run.result != 'failure' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -97,9 +93,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v4
         with:
-          name: sdk-test-results
+          path: results.json
+          key: sdk-tests-${{ github.run_id }}
+          restore-keys: sdk-tests-
+          fail-on-cache-miss: true
       - run: |
           gh label create 'sdk test' --force --color BFD4F2 \
             --description 'A test of the Dart SDK that dartc fails'
