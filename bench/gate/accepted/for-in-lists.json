@@ -1,0 +1,7 @@
+{
+  "why": "A loop over a list whose class only the run tells takes each element with a short function that reads the list, where it asked the list through a table. All such loops share that function and the one for how they end. Building medium again executes 2.4% fewer instructions.",
+  "bytes": {
+    "dart_style": 192,
+    "dartc": 1944
+  }
+}

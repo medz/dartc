@@ -18,6 +18,7 @@
 - What `cast` gives has one code for all lists, sets or maps that it can read, instead of one for each kind of element in them. dartc itself takes 3% fewer bytes.
 - A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
 - `dartc` installed by `dart pub global activate` now says that this way of installing does not work and names the ways that do, where it failed with a stack trace about a missing `dartc_invoke`. That command does not run the build hook that bundles the compiler. ([#518](https://github.com/medz/dartc/pull/518))
+- A for-in loop over a `List` that can be of more than one class runs about half the instructions if it is a usual list, as from a literal. dartc itself runs 2% fewer to build a small program again and 4% fewer for `dart_style`.
 
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
