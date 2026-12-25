@@ -26,6 +26,7 @@ part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/overflow.dart';
+part 'src/peaks.dart';
 part 'src/pool.dart';
 part 'src/release.dart';
 part 'src/spans.dart';

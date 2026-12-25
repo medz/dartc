@@ -45,8 +45,10 @@ const youngGrant = _grant;
 
 extension on WordBlock {
   /// Tells the array that is waiting for it that memory from [end] on is new.
+  /// What a larger arena had may still hold what was there.
   void adds(ValueId heap, ValueId end) {
-    final first = smaller(add(LoadWord(heap, .word, _added)), end);
+    final fresh = larger(end, former(heap));
+    final first = smaller(add(LoadWord(heap, .word, _added)), fresh);
     add(StoreWord(heap, first, .word, _added));
   }
 
@@ -140,8 +142,8 @@ typedef PageServices = ({
   /// Makes pages usable, on a system that counts all that could be used.
   Declaration? commit,
 
-  /// Takes the memory of pages, which hold zeros after that. Null where only
-  /// mapping them anew does so at once.
+  /// Tells the system that it can take the memory of pages. They hold zeros or
+  /// what they held before. Null where only mapping them anew does so at once.
   Declaration? discard,
   String? release,
 });
