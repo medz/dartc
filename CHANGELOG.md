@@ -30,6 +30,7 @@
 - A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
+- dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
 
