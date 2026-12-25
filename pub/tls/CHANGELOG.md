@@ -2,7 +2,9 @@
 
 - Certificates of servers: reading them, the path to a root, the names and their
   limits, and the roots of Linux and Android.
-- X25519, P-256, P-384 and RSA take between a third and two thirds less time.
+- With dartc, X25519, P-256 and RSA take half to a third of the time, and P-384
+  a fifth to a third less. With the Dart SDK, the curves of NIST and RSA are
+  faster too, but X25519 can take a fifth longer.
 
 ## 0.0.0-dev.2
 
