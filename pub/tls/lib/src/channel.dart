@@ -25,6 +25,10 @@ final class Channel() {
   /// How much arrived since the last text of either side that led nowhere.
   var _idle = 0;
 
+  /// Whether this side has said that nothing more follows.
+  bool get isClosed => _isClosed;
+  var _isClosed = false;
+
   /// Takes what the network brought.
   void add(Uint8List bytes) => _arrived.add(bytes);
 
@@ -127,7 +131,10 @@ final class Channel() {
     _output.add(_writing.seal(ContentType.applicationData, text));
   }
 
+  /// Sends [alert], unless this side has closed.
   void sendAlert(Alert alert) {
+    if (_isClosed) return;
+    if (alert == .closeNotify) _isClosed = true;
     _payChange();
     const warnings = {
       Alert.closeNotify,

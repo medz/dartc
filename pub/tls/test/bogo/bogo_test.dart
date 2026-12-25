@@ -153,13 +153,18 @@ final _differences = {
     'EmptyExtensions-ServerHello-TLS12',
     'OmitExtensions-ServerHello-TLS12',
   ],
-  'What comes after the end of this side can still be read (RFC 9846, 6.1).': [
+  'What comes after the end of this side can still be read (RFC 9846, 6.1, and '
+      'RFC 5246, 7.2.1).': [
     for (final way in ['', '-PackHandshake', '-SplitHandshakeRecords']) ...[
       'Shutdown-Shim-ApplicationData-TLS-Async$way',
       'Shutdown-Shim-ApplicationData-TLS-Sync$way',
     ],
   ],
-  'The client declines another handshake and goes on (RFC 5246, 7.2.2).': [
+  'A wish for a handshake is ignored while there is one (RFC 5246, 7.4.1.1).': [
+    'StrayHelloRequest',
+    'StrayHelloRequest-Packed',
+  ],
+  'The client declines another handshake and goes on (RFC 5246, 7.4.1.1).': [
     'Renegotiate-Client-Forbidden-1',
     'Renegotiate-Client-NoIgnore',
   ],

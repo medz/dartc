@@ -153,7 +153,12 @@ final class Handshake12(
       ...Uint8List.sublistView(message, messageHeader, messageHeader + length),
     ]);
     checkSignature(fields, key, content, isOld: true);
-    _share = group == _offered.group ? _offered : KeyShare(group, _random);
+    if (group == _offered.group) {
+      _share = _offered;
+    } else {
+      _offered.clear();
+      _share = KeyShare(group, _random);
+    }
   }
 
   @override

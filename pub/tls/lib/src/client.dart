@@ -40,7 +40,7 @@ final class TlsClient._(
   /// What the server said when it asked for another first message.
   ServerHello? _wish;
   Handshake? _handshake;
-  var _hasEnded = false, _isClosed = false;
+  var _hasEnded = false;
 
   /// Whether the network has nothing more.
   var _isCut = false;
@@ -102,7 +102,7 @@ final class TlsClient._(
   bool get hasEnded => _hasEnded;
 
   /// Whether nothing more can be sent.
-  bool get isClosed => _isClosed || _failure != null;
+  bool get isClosed => _channel.isClosed || _failure != null;
 
   /// The certificates of the server, its own first, once the state is
   /// [TlsState.judging].
@@ -160,7 +160,7 @@ final class TlsClient._(
 
   void _fail(TlsFailure failure, {required bool tells}) {
     if (_failure != null) return;
-    if (tells && !_isClosed) _channel.sendAlert(failure.alert);
+    if (tells) _channel.sendAlert(failure.alert);
     _failure = failure;
     _clear();
   }
@@ -175,6 +175,11 @@ final class TlsClient._(
     if (_handshake case final handshake?) {
       handshake.take(message);
       return;
+    }
+    if (message[0] == MessageType.helloRequest && _hello.allowsTls12) {
+      // This is the handshake that it wants.
+      FieldReader.of(message).close();
+      return _channel.countIdle();
     }
     if (message[0] != MessageType.serverHello) throw unexpected;
     final answer = ServerHello.of(message, _hello);
@@ -306,7 +311,7 @@ final class TlsClient._(
   void _end() {
     _hasEnded = true;
     if (_isOld!) close();
-    if (_isClosed) _clear();
+    if (_channel.isClosed) _clear();
   }
 
   /// Whether the server speaks TLS 1.2, if that is known.
@@ -350,7 +355,7 @@ final class TlsClient._(
   /// many bytes that are.
   int write(Uint8List text) {
     if (_failure case final failure?) throw failure;
-    if (state != .open || _isClosed) {
+    if (state != .open || _channel.isClosed) {
       throw StateError('The connection is not open.');
     }
     if (text.isEmpty) return 0;
@@ -364,11 +369,10 @@ final class TlsClient._(
   /// read. Before the connection is open, this gives it up. In TLS 1.2, the end
   /// of the server closes this side too.
   void close() {
-    if (_isClosed || state == .failed) return;
+    if (_channel.isClosed || state == .failed) return;
     final isOpen = state == .open;
     if (!isOpen) _channel.sendAlert(.userCanceled);
     _channel.sendAlert(.closeNotify);
-    _isClosed = true;
     if (isOpen) {
       if (_hasEnded) _clear();
       return;

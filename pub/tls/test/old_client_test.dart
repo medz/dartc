@@ -88,6 +88,16 @@ void _handshake() {
     }
   }
 
+  test('does not start again because the server wants one', () {
+    final client = _client(), server = OldServer();
+    client.add(Uint8List.fromList([22, 3, 3, 0, 4, 0, 0, 0, 0]));
+    expect(client.read(), isNull);
+    _talk(client, server);
+    client.accept();
+    _talk(client, server);
+    expect(client.state, TlsState.open);
+  });
+
   test('is only for who allows it', () {
     final client = _client(allowsTls12: false), server = OldServer();
     expect(() => _talk(client, server), throwsAlert(.protocolVersion));
@@ -179,6 +189,13 @@ void _connection() {
     expect(client.read(), [1]);
     server.take(client.takeOutput());
     expect(server.heard, ['alert 100']);
+    // After the end nothing follows, not even that.
+    client
+      ..close()
+      ..add(server.send(ContentType.handshake, request));
+    expect(client.read(), isNull);
+    server.take(client.takeOutput());
+    expect(server.heard, ['alert 100', 'alert 0']);
   });
 
   test('goes on after a warning, but not after many', () {
