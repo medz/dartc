@@ -14,17 +14,22 @@ UnwindTable _unwindTable(
   String anchor,
   Iterable<Fragment> fragments,
 ) {
+  final exits = <FrameExit>{};
   var ranges = 0;
   FrameExit? last;
   for (final f in fragments) {
     if (f.exit case final exit? when exit != last) {
-      last = exit;
+      exits.add(last = exit);
       ranges++;
     }
   }
   return UnwindTable(
     anchor,
-    UnwindLayout(unit: target.architecture == .arm64 ? 2 : 1, ranges: ranges),
+    UnwindLayout(
+      unit: target.architecture == .arm64 ? 2 : 1,
+      ranges: ranges,
+      exits: exits.length,
+    ),
   );
 }
 
