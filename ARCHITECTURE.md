@@ -267,8 +267,9 @@ fixture or an uncalled symbol cannot establish native execution.
 Keep these cases separate in the report. The [command](test/command_test.dart)
 and [library](test/library_test.dart) tests exercise the two contracts.
 
-Match equivalent optimized C in speed and size on each host. Beating it is
-not a goal.
+Be faster than the Dart SDK on each host, with no loss of size or memory.
+Where dartc is slower, find out why. Equivalent optimized C is a reference, and
+the gaps to it are recorded.
 
 Deliver [native parallelism](#native-parallelism) with
 each capability. Demonstrate actual overlap on eligible work, a required
