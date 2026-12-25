@@ -253,7 +253,7 @@ base class _OpenFile(@override final String path, final int _file)
   int lengthSync() => FileStatus.ofFile(_free)!.size;
 
   @override
-  Future<RandomAccessFile> flush() => _did(flushSync);
+  Future<RandomAccessFile> flush() => _start(_Flushing(this));
 
   @override
   void flushSync() =>
