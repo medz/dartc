@@ -32,62 +32,84 @@ extension on _Numbers {
 
   /// The highest bit of [word], if that follows from the bits of two words and
   /// of their sum as the carry of the sum does, or from those of their
-  /// difference as what it borrows does.
+  /// difference as what it borrows does. A carry from an earlier sum can be
+  /// added or taken too.
   ///
   /// The bits of the three can have any values, as another carry comes from
   /// below. So the eight cases tell whether two terms always agree, however
   /// they are written.
   _Simpler? _carriedOut(ValueId word) {
-    for (final v in _leavesOf(word)) {
-      final (a, b, isSum) = switch (_ops[v]) {
-        IntAdd(:final left, :final right) => (left, right, true),
-        IntSubtract(:final left, :final right) => (left, right, false),
-        _ => (v, v, false),
-      };
-      if (a == b) continue;
-      final table = _table(word, {a: 0xf0, b: 0xcc, v: 0xaa});
-      if (isSum && table == 0xd4) return _WithValue(v, a, IntCarry.new);
-      if (!isSum && table == 0x8e) return _WithValue(a, b, IntCarry.new);
+    final parts = [word];
+    for (var i = 0; i < parts.length; i++) {
+      if (_ops[parts[i]] case final BinaryWord op when _isBitwise(op)) {
+        if (i > 15) return null;
+        parts
+          ..add(op.left)
+          ..add(op.right);
+      }
+    }
+    for (final v in parts) {
+      final op = _ops[v];
+      if (op is! IntAdd && op is! IntSubtract) continue;
+      final BinaryWord(:left, :right) = op as BinaryWord;
+      final cases = op is IntAdd ? 0xd4 : 0x8e;
+      bool follows(ValueId a, ValueId b) =>
+          a != b && _table(word, a, b, v) == cases;
+      // What a sum or difference of [x] in [v] tells.
+      IntCarry carry(ValueId v, ValueId x, ValueId y) =>
+          op is IntAdd ? IntCarry(v, x) : IntCarry(x, y);
+      if (follows(left, right)) {
+        final IntCarry(left: x, right: y) = carry(v, left, right);
+        return _WithValue(x, y, IntCarry.new);
+      }
+      for (final (inner, last) in [
+        (left, right),
+        if (op is IntAdd) (right, left),
+      ]) {
+        final first = _ops[inner];
+        if (first is! BinaryWord || first.runtimeType != op.runtimeType) {
+          continue;
+        }
+        final BinaryWord(left: x, right: y) = first;
+        if (_isCarry(last) && follows(x, y) ||
+            _isCarry(y) && follows(x, last) ||
+            op is IntAdd && _isCarry(x) && follows(y, last)) {
+          return _WithBoth(carry(inner, x, y), carry(v, inner, last));
+        }
+      }
     }
     return null;
   }
 
-  /// What [word] computes from bit by bit, if that is little.
-  List<ValueId> _leavesOf(ValueId word) {
-    final leaves = <ValueId>[], open = [word];
-    while (open.isNotEmpty && leaves.length < 8) {
-      final v = open.removeLast();
-      switch (_ops[v]) {
-        case IntAnd(:final left, :final right) ||
-            IntOr(:final left, :final right) ||
-            IntXor(:final left, :final right):
-          open
-            ..add(right)
-            ..add(left);
-        default:
-          leaves.add(v);
-      }
-    }
-    return open.isEmpty ? leaves : const [];
+  static bool _isBitwise(MirOp? op) =>
+      op is IntAnd || op is IntOr || op is IntXor;
+
+  /// The bit of [v] in each of the eight cases for [a], [b] and [sum], or null
+  /// if it needs something else.
+  int? _table(ValueId v, ValueId a, ValueId b, ValueId sum) {
+    if (v == sum) return 0xaa;
+    if (v == a) return 0xf0;
+    if (v == b) return 0xcc;
+    if (_literal(v) case final n?) return n < 0 ? 0xff : 0;
+    final op = _ops[v];
+    if (op is! BinaryWord || !_isBitwise(op)) return null;
+    final x = _table(op.left, a, b, sum), y = _table(op.right, a, b, sum);
+    return x == null || y == null ? null : _Numbers._computed(op, x, y);
   }
 
-  /// The bit of [v] for each of the eight cases that the [inputs] tell, or null
-  /// if it needs something else.
-  int? _table(ValueId v, Map<ValueId, int> inputs) {
-    if (inputs[v] case final known?) return known;
-    if (_literal(v) case final n?) return n < 0 ? 0xff : 0;
-    int? both(ValueId x, ValueId y, int Function(int, int) join) =>
-        switch ((_table(x, inputs), _table(y, inputs))) {
-          (final x?, final y?) => join(x, y),
-          _ => null,
-        };
-    return switch (_ops[v]) {
-      IntAnd(:final left, :final right) => both(left, right, (x, y) => x & y),
-      IntOr(:final left, :final right) => both(left, right, (x, y) => x | y),
-      IntXor(:final left, :final right) => both(left, right, (x, y) => x ^ y),
-      _ => null,
-    };
-  }
+  /// Whether [v] is zero or one, as what the last trip of a loop carried is.
+  bool _isCarry(ValueId v) => (_graph.arguments[v] ?? [v]).every(
+    (v) => switch (_made(v)) {
+      IntLiteral(:final value) => value == 0 || value == 1,
+      IntShiftRight(:final right, signed: false) => switch (_made(right)) {
+        IntLiteral(value: 63) => true,
+        _ => false,
+      },
+      final op => _Numbers._isBit(op),
+    },
+  );
+
+  MirOp? _made(ValueId v) => _ops[v] ?? _graph.ops[v];
 
   static const _lowest = -0x8000000000000000;
 }

@@ -34,6 +34,10 @@ final class _WithValue(
   final BinaryWord Function(ValueId, ValueId) op,
 ) extends _Simpler;
 
+/// The sum of what two operations compute.
+final class _WithBoth(final BinaryWord left, final BinaryWord right)
+    extends _Simpler;
+
 /// Where a value is computed, and the next place that computes the same.
 final class _Made(final BlockId block, final ValueId value) {
   _Made? next;
@@ -331,6 +335,11 @@ final class _Numbers(final MirFunction _body) {
         op = make(left, literal);
       case _WithValue(:final left, :final right, op: final make):
         op = make(left, right);
+      case _WithBoth(:final left, :final right):
+        final x = ValueId(_next++), y = ValueId(_next++);
+        _define(definitions, x, left);
+        _define(definitions, y, right);
+        op = IntAdd(_use(x), _use(y));
       case null:
         break;
     }

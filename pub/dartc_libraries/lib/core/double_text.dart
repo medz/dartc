@@ -61,9 +61,9 @@ const _hiddenBit = 0x10000000000000;
 /// The product divided by 2^128, with its lowest bit set if anything was
 /// dropped.
 int _roundToOdd(int high, int low, int factor) {
-  final carry = multiplyHigh(low, factor);
+  final carry = _multiplyHigh(low, factor);
   final dropped = high * factor + carry;
-  final result = multiplyHigh(high, factor) + carryOf(dropped, carry);
+  final result = _multiplyHigh(high, factor) + _carryOf(dropped, carry);
   // The power is up to one too large, which can add one to what is dropped.
   return dropped & -2 != 0 ? result | 1 : result;
 }
