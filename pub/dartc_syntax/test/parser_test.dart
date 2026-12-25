@@ -74,27 +74,32 @@ void main() {
   });
 
   test('reads the body of a function on its own', () {
-    final source = utf8.encode('class C { f() async { await a; } g() => b; }');
-    final tree = Tree(), parser = Parser(_names);
-    final unit = parser.parse(tree, source, skipsBodies: true);
-    final type = tree.itemNode(tree.rightPlace(unit), 0);
-    final members = ClassParts(tree.rightPlace(type)).members(tree);
-    final bodies = [
-      for (var i = 0; i < tree.count(members); i++)
-        FunctionParts(tree.rightPlace(tree.itemNode(members, i))).body(tree),
-    ];
-    final places = [
-      for (final body in bodies) (tree.left(body), tree.right(body)),
-    ];
-    final texts = [
-      for (final (start, end) in places)
-        (Printer(
-          tree,
-          _names,
-        )..add(parser.parseBody(tree, source, start, end))).tokens.join(' '),
-    ];
+    final texts = _bodiesOf('class C { f() async { await a; } g() => b; }');
     expect(texts, ['⟨s { ⟨s ⟨e await a ⟩ ⟩ } ⟩', '=> b']);
   });
+}
+
+/// The bodies of the functions in the class [text], each read on its own.
+List<String> _bodiesOf(String text) {
+  final source = utf8.encode(text);
+  final tree = Tree(), parser = Parser(_names);
+  final unit = parser.parse(tree, source, skipsBodies: true);
+  final type = tree.itemNode(tree.rightPlace(unit), 0);
+  final members = ClassParts(tree.rightPlace(type)).members(tree);
+  final bodies = [
+    for (var i = 0; i < tree.count(members); i++)
+      FunctionParts(tree.rightPlace(tree.itemNode(members, i))).body(tree),
+  ];
+  final places = [
+    for (final body in bodies) (tree.left(body), tree.right(body)),
+  ];
+  return [
+    for (final (start, end) in places)
+      (Printer(
+        tree,
+        _names,
+      )..add(parser.parseBody(tree, source, start, end))).tokens.join(' '),
+  ];
 }
 
 /// How many nodes are in [unit], which are all different.

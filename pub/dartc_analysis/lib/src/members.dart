@@ -98,6 +98,48 @@ final class Members(
     return first;
   }
 
+  /// What `super` has as the member of [key] in the class [type], and its type
+  /// there: the one that runs, so that its values have that type. A mixin has
+  /// what the types behind `on` have.
+  (DeclarationId, TypeId) findSuper(ClassId type, int key) {
+    final self = _headers.thisType(type);
+    if (_declarations.kind(type) != .mixin) {
+      final id = _findBelow(type, key);
+      if (id != .none) return (id, typeIn(self, id));
+    }
+    final id = findAbove(type, key);
+    return id == .none ? (id, .none) : (id, typeAbove(self, key, id));
+  }
+
+  /// The member of [key] that runs in the superclass of [type] with its mixins.
+  DeclarationId _findBelow(ClassId type, int key) {
+    for (
+      var next = type;
+      next != .none;
+      next = _types.classOf(_headers.superclassOf(next))
+    ) {
+      if (next != type) {
+        final id = _findRunning(next, key);
+        if (id != .none) return id;
+      }
+      for (final mixin in _headers.mixinsOf(next).reversed) {
+        final id = _findRunning(_types.classOf(mixin), key);
+        if (id != .none) return id;
+      }
+      if (_headers.superclassOf(next) == .none) break;
+    }
+    return .none;
+  }
+
+  DeclarationId _findRunning(ClassId type, int key) {
+    final id = _declarations.find(type, key);
+    final runs =
+        id != .none &&
+        !_declarations.isStatic(id) &&
+        !_declarations.isAbstract(id);
+    return runs ? id : .none;
+  }
+
   /// The types of members from above that are those of more than one, by class
   /// and key.
   final _merged = PairTable();
@@ -161,7 +203,10 @@ final class Members(
   bool _hasConstructor(ClassId type) {
     var next = DeclarationId(type.index + 1);
     while (next.index < _declarations.endOf(type)) {
-      if (_declarations.kind(next) == .constructor) return true;
+      final isCounted =
+          _declarations.kind(type) != .enumeration ||
+          !_declarations.modifiers(next).has(.factory);
+      if (isCounted && _declarations.kind(next) == .constructor) return true;
       next = DeclarationId(_declarations.endOf(next));
     }
     return false;

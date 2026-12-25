@@ -25,7 +25,9 @@ final class ExpectedTypes() extends GeneralizingAstVisitor<void> {
   @override
   void visitExpression(Expression node) {
     super.visitExpression(node);
-    if (_placeOf(node) case final place?) _add(place, node.staticType);
+    if (_placeOf(node) case final place? when !_isInstantiated(node)) {
+      _add(place, node.staticType);
+    }
     if (node is AssignmentExpression) {
       final target = node.leftHandSide;
       _targets.add(_placeOf(target) ?? target.offset);
@@ -40,6 +42,14 @@ final class ExpectedTypes() extends GeneralizingAstVisitor<void> {
       }
     }
   }
+
+  /// Whether [node] names a method that is called with type arguments. It has
+  /// the type with those here.
+  static bool _isInstantiated(Expression node) => switch (node.parent) {
+    MethodInvocation(:final methodName, typeArguments: _?) =>
+      methodName == node,
+    _ => false,
+  };
 
   static bool _isStep(Expression node) =>
       node is PrefixExpression &&
@@ -70,9 +80,45 @@ final class ExpectedTypes() extends GeneralizingAstVisitor<void> {
     _ => node.offset,
   };
 
+  // Those that are no parts of bodies.
+
+  @override
+  void visitDirective(Directive node) {}
+
+  @override
+  void visitAnnotation(Annotation node) {}
+
+  @override
+  void visitGenericFunctionType(GenericFunctionType node) {}
+
+  @override
+  void visitTypeAlias(TypeAlias node) {}
+
+  @override
+  void visitRethrowExpression(RethrowExpression node) {}
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    final parent = node.parent;
+    if (parent is! FunctionDeclaration) {
+      return super.visitFunctionExpression(node);
+    }
+    if (parent.parent is! CompilationUnit) {
+      _add(parent.name.offset, node.staticType);
+    }
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) =>
+      _add(node.offset, node.staticType);
+
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
-    _add(node.name.offset, node.declaredFragment?.element.type);
+    if (node.parent?.parent is VariableDeclarationStatement ||
+        node.parent?.parent is ForPartsWithDeclarations) {
+      _add(node.name.offset, node.declaredFragment?.element.type);
+    }
     super.visitVariableDeclaration(node);
   }
 

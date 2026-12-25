@@ -147,7 +147,11 @@ final class Lookup(final Program _program) {
     final owner = _types.classOf(type);
     final id = _program.members.find(owner, key);
     if (id != .none) {
-      return Member(.instance, _program.members.typeFound(type, key, id), id: id);
+      return Member(
+        .instance,
+        _program.members.typeFound(type, key, id),
+        id: id,
+      );
     }
     return owner == _program.headers.object
         ? .none

@@ -79,7 +79,13 @@ final class Inference(
   final _conditions = <int, _Answer>{};
 
   /// The types of what the sections of cascades around are applied to.
-  final _cascades = <({TypeId type, int slot})>[];
+  final _cascades = <_Cascade>[];
+
+  /// Whether the expressions are parts of a constant.
+  late bool _isConstant =
+      _declarations.kind(_owner) == .constant ||
+      _declarations.kind(_owner) == .variable &&
+          _declarations.modifiers(_owner).has(.isConst);
 
   /// What is known where a pattern did not match, and whether the names in one
   /// are those of variables to be set.
@@ -117,3 +123,6 @@ final class Inference(
     return above == TypeId.none ? null : _types.arguments(above);
   }
 }
+
+/// What the sections of a cascade are applied to.
+final class const _Cascade(final TypeId type, final int slot);

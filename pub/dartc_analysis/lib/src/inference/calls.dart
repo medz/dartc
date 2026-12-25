@@ -30,11 +30,29 @@ extension on Inference {
     if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
       return _callNumber(node, left, target, arguments, context);
     }
-    return _callValue(node, target, arguments, context);
+    return _callValue(node, left, target, arguments, context);
+  }
+
+  /// The function that a call of [left] runs or that of another class below,
+  /// if there is one.
+  DeclarationId _calledBy(Node node, Node left) {
+    final own = body.meaning(node), of = body.meaning(left);
+    final meaning = own == Meaning.none ? of : own;
+    final isDeclared = switch (meaning.kind) {
+      .static || .instance || .extension => meaning.index > 0,
+      _ => false,
+    };
+    if (!isDeclared) return .none;
+    final id = meaning.declaration;
+    final isFunction =
+        _declarations.kind(id) == .function &&
+        !_declarations.modifiers(id).has(.getter);
+    return isFunction ? id : .none;
   }
 
   TypeId _callValue(
     Node node,
+    Node left,
     TypeId target,
     Arguments arguments,
     TypeId context,
@@ -54,6 +72,7 @@ extension on Inference {
         _all(arguments.values(_tree)),
         context,
         types: arguments.types(_tree),
+        declared: _calledBy(node, left),
       );
     }
     _reader.readAll(arguments.types(_tree));
@@ -114,7 +133,7 @@ extension on Inference {
     );
     final values = _all(arguments.values(_tree));
     if (type.arguments != null) body.setArguments(node, type.arguments!);
-    return _applied(node, constructor, values, context);
+    return _applied(node, constructor, values, context, declared: type.id);
   }
 
   TypeId _create(Node node, TypeId context) {
@@ -170,6 +189,7 @@ extension on Inference {
     List<Node> arguments,
     TypeId context, {
     Place types = Place.none,
+    DeclarationId declared = .none,
   }) {
     var function = type;
     final count = _types.shapeOf(type).variableCount;
@@ -181,7 +201,7 @@ extension on Inference {
       body.setArguments(node, written);
       function = _types.instantiate(type, written);
     } else if (count > 0) {
-      return _appliedGeneric(node, type, arguments, context);
+      return _appliedGeneric(node, type, arguments, context, declared);
     }
     final shape = _types.shapeOf(function);
     final values = _pairs(node, arguments, shape);
@@ -234,6 +254,7 @@ extension on Inference {
     TypeId type,
     List<Node> arguments,
     TypeId context,
+    DeclarationId declared,
   ) {
     final (first, variables) = _program.opened(type);
     final count = variables.length;
@@ -262,7 +283,13 @@ extension on Inference {
         constraints.match(own, value.parameter);
       }
     }
-    solution = constraints.solve(solution);
+    solution = _allowed(
+      constraints.solve(
+        solution,
+        isBounded: (index) =>
+            declared != .none && _program.headers.isBounded(declared, index),
+      ),
+    );
     body.setArguments(node, solution);
     for (final value in values) {
       _coerce(value.value, value.type, inPart(value.parameter));

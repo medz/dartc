@@ -343,6 +343,15 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     return _algebra.subtypes.isBottom(better) ? next.unreachable : next;
   }
 
+  /// [state] where [type] is one that the value of [slot] was tested for,
+  /// whatever the answer was. An assignment finds that type again, as in
+  /// `if (x is! int) x = 0;`.
+  FlowState test(FlowState state, int slot, TypeId type) {
+    final fact = state._of(slot) ?? const _Fact(isAssigned: true);
+    if (fact.isCaptured || fact.tested.contains(type)) return state;
+    return state._with(slot, fact.copy(tested: [...fact.tested, type]));
+  }
+
   /// The type of a value of [current] that has [type], too, if there is one.
   TypeId _intersected(TypeId type, TypeId current) {
     if (_isSubtype(type, current)) return type;

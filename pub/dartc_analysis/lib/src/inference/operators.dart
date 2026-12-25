@@ -37,15 +37,16 @@ extension on Inference {
 
   /// Tells that the value of [slot] was found to have [type].
   void _promote(int slot, TypeId type, TypeId own) {
-    if (slot != Flow.noSlot && slot != Flow.self) {
+    if (_isKept(slot)) {
       _flow.now = _flow.promote(_flow.now, slot, type, own);
     }
   }
 
+  /// Whether what is known of the value in [slot] is kept.
+  bool _isKept(int slot) => slot != Flow.noSlot && slot != Flow.self;
+
   FlowState _promoted(FlowState state, int slot, TypeId type, TypeId own) =>
-      slot == Flow.noSlot || slot == Flow.self
-      ? state
-      : _flow.promote(state, slot, type, own);
+      _isKept(slot) ? _flow.promote(state, slot, type, own) : state;
 
   TypeId _logical(Node left, Node right, {required bool isBoth}) {
     _flow.now = _flow.now.split;
@@ -71,7 +72,7 @@ extension on Inference {
     final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
     var present = _promoted(before, slot, nonNull, own);
     if (_subtypes.isNull(own)) present = present.unreachable;
-    _flow.now = _subtypes.isNullable(own) ? before : before.unreachable;
+    _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
     final other = _infer(right, context == TypeId.unknown ? own : context);
     _flow.now = _flow.join(_flow.now, present).unsplit;
     return _oneOf([nonNull, other], context);
@@ -120,10 +121,10 @@ extension on Inference {
       _flow.setCondition(after, after.unreachable);
     } else if (_isNullLiteral(left)) {
       final some = _promoted(after, otherSlot, _subtypes.nonNull(other), other);
-      if (_subtypes.isNullable(other)) _flow.setCondition(after, some);
+      if (_subtypes.canBeNull(other)) _flow.setCondition(after, some);
     } else if (_isNullLiteral(right)) {
       final some = _promoted(after, slot, _subtypes.nonNull(own), own);
-      if (_subtypes.isNullable(own)) _flow.setCondition(after, some);
+      if (_subtypes.canBeNull(own)) _flow.setCondition(after, some);
     }
     _flow.now = after;
     if (!isEqual) _flow.invert();
@@ -132,7 +133,9 @@ extension on Inference {
 
   TypeId _typeTest(Node left, Node right, {required bool isPositive}) {
     final own = _infer(left, TypeId.unknown), slot = _slot;
-    final type = _reader.read(right), after = _flow.now;
+    final type = _reader.read(right);
+    if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, type);
+    final after = _flow.now;
     _subtypes.isBottom(own)
         ? _flow.setCondition(after.unreachable, after)
         : _flow.setCondition(

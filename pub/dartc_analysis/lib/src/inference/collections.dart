@@ -107,7 +107,7 @@ extension on Inference {
         constraints.match(type, variables[index]);
       }
     }
-    final solution = constraints.solve(partial);
+    final solution = _allowed(constraints.solve(partial));
     body.setArguments(node, solution);
     return _types.interface(type, solution);
   }

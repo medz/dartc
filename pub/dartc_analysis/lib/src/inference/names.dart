@@ -56,7 +56,7 @@ extension on Inference {
         body.setMeaning(node, meaning);
         return _valueOf(node, meaning.declaration);
       case .instance:
-        return _memberOf(node, _thisType, Flow.self, name);
+        return _readMember(node, _findOwn(node, name, .get), Flow.self);
       case .variable:
         body.setMeaning(node, meaning);
         return _core('Type');

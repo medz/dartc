@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'algebra.dart';
@@ -144,6 +146,12 @@ final class Headers(
     _bounded[id.index] = 2;
   }
 
+  /// Whether a bound is written for the type parameter [index] of [id].
+  bool isBounded(DeclarationId id, int index) {
+    final tree = _declarations.fileOf(id).tree;
+    return !tree.rightNode(tree.itemNode(_typeParameters(id), index)).isNone;
+  }
+
   /// Tells the bounds of the [typeParameters], which start with [first]. One
   /// without a bound has `Object?`.
   void readBounds(
@@ -288,6 +296,7 @@ final class Headers(
         _addAbove(id, above, _types.interface(enumClass)).index,
     ]);
     _above[id.index] = _lists.add(above as List<int>);
+    _depths[id.index] = _depthBelow(id);
     _resolved[id.index] = 2;
   }
 
@@ -337,12 +346,28 @@ final class Headers(
     return _types.interface(mixin, arguments);
   }
 
+  /// The number of steps on the longest way from [id] to `Object`. Each mixin
+  /// that a superclass has makes one class more.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L23334-L23337)
+  int _depthBelow(ClassId id) {
+    int depth(TypeId type) => _depths[_types.classOf(type).index];
+    final superclass = superclassOf(id), mixins = mixinsOf(id);
+    var below = superclass == TypeId.none ? -1 : depth(superclass);
+    for (final mixin in mixins) {
+      below = max(below, depth(mixin)) + 1;
+    }
+    final isApplication = _declarations.modifiers(id).has(.application);
+    var result = isApplication ? below : below + 1;
+    for (final type in interfacesOf(id)) {
+      result = max(result, depth(type) + 1);
+    }
+    return result;
+  }
+
   /// Adds [type] and all above it to the types above [id].
   TypeId _addAbove(ClassId id, List<TypeId> above, TypeId type) {
     final direct = _types.classOf(type);
     _requireSupertypes(direct);
-    final depth = _depths[direct.index] + 1;
-    if (depth > _depths[id.index]) _depths[id.index] = depth;
     _enterAbove(id, above, type);
     for (final next in supertypesOf(direct)) {
       _enterAbove(id, above, _seenFrom(type, next));

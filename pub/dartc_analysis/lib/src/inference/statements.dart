@@ -122,7 +122,8 @@ extension on Inference {
 
   void _variables(Node node) {
     final parts = _tree.leftPlace(node), type = _tree.nodeAt(parts, 1);
-    final isLate = _tree.modifiersAt(parts, 0).has(.late);
+    final modifiers = _tree.modifiersAt(parts, 0);
+    final isLate = modifiers.has(.late), isConstant = modifiers.has(.isConst);
     final written = type.isNone ? null : _reader.read(type);
     for (final variable in _all(_tree.rightPlace(node))) {
       final value = _tree.rightNode(variable),
@@ -136,7 +137,7 @@ extension on Inference {
       late _Answer? answer;
       final initial = isLate
           ? _later(variable, (_) => _initial(value, written))
-          : _initial(value, written);
+          : _inConstant(() => _initial(value, written), isConstant: isConstant);
       answer = isLate ? null : _answer;
       _flow.forgetCondition();
       final declared = written ?? _variableType(initial);

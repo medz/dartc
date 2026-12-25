@@ -21,7 +21,7 @@ final class Constraints(
   Closures get _closures => _algebra.closures;
 
   /// The type parameters by their index, and what they are above and below.
-  final _log = <({int index, TypeId lower, TypeId upper})>[];
+  final _log = <_Constraint>[];
 
   /// The index of [type] if it is one of the type parameters, or -1.
   int _indexOf(TypeId type) {
@@ -36,12 +36,12 @@ final class Constraints(
     final indexA = _indexOf(a), indexB = _indexOf(b);
     if (indexA >= 0) {
       if (indexA != indexB) {
-        _log.add((index: indexA, lower: TypeId.unknown, upper: b));
+        _log.add(_Constraint(indexA, upper: b));
       }
       return true;
     }
     if (indexB >= 0) {
-      _log.add((index: indexB, lower: a, upper: TypeId.unknown));
+      _log.add(_Constraint(indexB, lower: a));
       return true;
     }
     if (a == b) return true;
@@ -67,12 +67,13 @@ final class Constraints(
   }
 
   bool _match(TypeId a, TypeId b, TypeKind kindA, TypeKind kindB) {
-    if (_subtypes.isTop(b) || kindA == .never) return true;
     if (kindB == .futureOr) {
       final part = _types.partOf(b);
       if (kindA == .futureOr && match(_types.partOf(a), part)) return true;
       final future = _futureOf(part);
-      return _teaches(a, future) || match(a, part) || match(a, future);
+      if (_teaches(a, future) || match(a, part) || match(a, future)) {
+        return true;
+      }
     }
     if (kindB == .nullable) {
       final part = _types.partOf(b);
@@ -80,7 +81,9 @@ final class Constraints(
       if (kindA == .dynamicType || kindA == .voidType) {
         if (match(_types.interface(_algebra.classes.object), part)) return true;
       }
-      return _teaches(a, part) || match(a, TypeId.nullType) || match(a, part);
+      if (_teaches(a, part) || match(a, TypeId.nullType) || match(a, part)) {
+        return true;
+      }
     }
     if (kindA == .futureOr) {
       final part = _types.partOf(a);
@@ -89,6 +92,7 @@ final class Constraints(
     if (kindA == .nullable) {
       return match(_types.partOf(a), b) && match(TypeId.nullType, b);
     }
+    if (_subtypes.isTop(b) || kindA == .never) return true;
     if (_subtypes.isObjectType(b)) return _subtypes.isObject(a);
     if (kindA == .nullType) return kindB == .nullType;
     if (kindA == .promoted) return match(_types.promotionOf(a), b);
@@ -152,9 +156,9 @@ final class Constraints(
     if (!fits) return false;
     // The type parameters of the functions mean nothing outside of them.
     for (var i = length; i < _log.length; i++) {
-      final (:index, :lower, :upper) = _log[i];
-      _log[i] = (
-        index: index,
+      final _Constraint(:index, :lower, :upper) = _log[i];
+      _log[i] = _Constraint(
+        index,
         lower: _closures.greatestWithout(lower, first, count),
         upper: _closures.leastWithout(upper, first, count),
       );
@@ -201,15 +205,19 @@ final class Constraints(
       _solve(partial, isGrounded: false);
 
   /// Types for the type parameters. One that nothing is known about has its
-  /// bound.
-  List<TypeId> solve(List<TypeId> partial) {
+  /// bound, or `dynamic` without one. [isBounded] tells if one is written, for
+  /// those with the bound `Object?`.
+  List<TypeId> solve(
+    List<TypeId> partial, {
+    bool Function(int index)? isBounded,
+  }) {
     final types = _solve(partial, isGrounded: true);
     if (!types.contains(TypeId.unknown)) return types;
     final values = defaultArguments(_types, _first, [
       for (var i = 0; i < _count; i++)
         types[i] != TypeId.unknown
             ? types[i]
-            : _hasBound(i)
+            : _hasBound(i) || (isBounded?.call(i) ?? false)
             ? _boundOf(i)
             : TypeId.dynamicType,
     ]);
@@ -235,7 +243,7 @@ final class Constraints(
           final bound = _types.substitute(_boundOf(i), _first, solution);
           // The bound alone says nothing that the defaults do not.
           if (own != TypeId.unknown) {
-            _log.add((index: i, lower: TypeId.unknown, upper: bound));
+            _log.add(_Constraint(i, upper: bound));
           }
         }
       }
@@ -261,3 +269,10 @@ final class Constraints(
         : _closures.greatest(type);
   }
 }
+
+/// What the type parameter [index] is above and below.
+final class const _Constraint(
+  final int index, {
+  final TypeId lower = TypeId.unknown,
+  final TypeId upper = TypeId.unknown,
+});

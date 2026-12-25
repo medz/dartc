@@ -93,7 +93,7 @@ final class LocalBinder(
   required final Uri source,
 }) {
   /// The names that are in scope, the innermost at the end.
-  final _scope = <({NameId name, LocalId local})>[];
+  final _scope = <_Declared>[];
 
   /// Where the scope begins that is being filled.
   int _start = 0;
@@ -119,7 +119,7 @@ final class LocalBinder(
         );
       }
     }
-    _scope.add((name: name, local: local));
+    _scope.add(_Declared(name, local));
     return local;
   }
 
@@ -224,7 +224,7 @@ final class LocalBinder(
       final parts = ParameterParts(_tree.rightPlace(node));
       final name = _tree.leftName(node);
       if (parts.modifiers(_tree).has(_ofFields) || name == .wildcard) continue;
-      _scope.add((name: name, local: _locals.meaning(node)));
+      _scope.add(_Declared(name, _locals.meaning(node)));
     }
   }
 
@@ -510,3 +510,6 @@ enum _PatternUse() {
   /// A constant.
   matches,
 }
+
+/// A name in a scope, and what it means there.
+final class const _Declared(final NameId name, final LocalId local);

@@ -86,6 +86,15 @@ final class Declarations(final Names names, final List<Library> libraries) {
   /// The type that a variable is declared with, if it is.
   Node typeOf(DeclarationId id) => Node(_types[id.index]);
 
+  /// Whether the member [id] of a class has nothing to run.
+  bool isAbstract(DeclarationId id) {
+    if (modifiers(id).has(.external)) return false;
+    if (kind(id) != .function) return modifiers(id).has(.abstract);
+    final tree = fileOf(id).tree;
+    final parts = FunctionParts(tree.rightPlace(nodeOf(id)));
+    return tree.kind(parts.body(tree)) == .noBody;
+  }
+
   /// The first number behind [id] that is not inside of it.
   int endOf(DeclarationId id) => _ends[id.index];
 

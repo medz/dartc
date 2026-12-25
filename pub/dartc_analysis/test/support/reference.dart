@@ -10,9 +10,13 @@ final class ReferenceTexts() {
       final suffix = '$type'.endsWith('?') && type is! DynamicType ? '?' : '';
       switch (type) {
         case TypeParameterType():
-          final known = '$type'.indexOf(' & ');
+          final known = '$type'.endsWith(' & ${type.element.bound}')
+              ? -1
+              : '$type'.indexOf(' & ');
           return '${_around[type.element] ?? type.element.name}$suffix'
               '${known < 0 ? '' : '$type'.substring(known)}';
+        case NeverType() when suffix == '?':
+          return 'Null';
         case FunctionType():
           return _function(type) + suffix;
         case RecordType():

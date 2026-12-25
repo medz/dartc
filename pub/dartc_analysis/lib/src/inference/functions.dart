@@ -154,7 +154,7 @@ extension on Inference {
           : positional[position++];
       final value = parts.byDefault(_tree), local = _locals.meaning(parameter);
       body.setType(parameter, type);
-      if (!value.isNone) _inferAs(value, type);
+      if (!value.isNone) _inConstant(() => _inferAs(value, type));
       if (local != .none) _flow.declare(local, type, isInitialized: true);
     }
   }

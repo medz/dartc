@@ -8,10 +8,8 @@ import 'expected_types.dart';
 
 /// Holds the types of all expressions of the program at [root] against those
 /// that the analyzer finds.
-Future<({int same, List<String> different})> compareBodies(
-  DiskSources sources,
-  Uri root,
-) async {
+Future<({int same, List<String> different, List<String> missing})>
+compareBodies(DiskSources sources, Uri root) async {
   final reference = await old.Program.load(
     root.toFilePath(),
     old.StandardLibraries.read(sources.checkout),
@@ -46,13 +44,14 @@ final class _Comparison(
 ) {
   int _same = 0;
   final _different = <String>[];
+  final _seen = <Uri, Set<int>>{};
   late final _texts = TypeTexts(
     _program.names,
     _program.types,
     _program.declarations,
   );
 
-  ({int same, List<String> different}) run() {
+  ({int same, List<String> different, List<String> missing}) run() {
     final declarations = _program.declarations;
     for (var i = 1; i < declarations.length; i++) {
       final id = DeclarationId(i);
@@ -63,8 +62,18 @@ final class _Comparison(
           break;
       }
     }
-    return (same: _same, different: _different);
+    return (same: _same, different: _different, missing: _missing());
   }
+
+  /// The expressions that only the analyzer has a type for.
+  List<String> _missing() => [
+    for (final library in _program.libraries.all)
+      for (final file in library.files)
+        for (final MapEntry(key: place, value: type)
+            in (_expected[file.uri] ?? const <int, String>{}).entries)
+          if (!(_seen[file.uri]?.contains(place) ?? false))
+            '${_at(file, place)}: $type',
+  ];
 
   void _compare(DeclarationId id) {
     final declarations = _program.declarations, file = declarations.fileOf(id);
@@ -87,6 +96,7 @@ final class _Comparison(
       final type = body.type(node), kind = tree.kind(node);
       final place = tree.start(node);
       if (type != TypeId.none && _isCompared(kind)) {
+        (_seen[file.uri] ??= {}).add(place);
         final own = _texts.of(type), other = expected[place];
         if (own == other) {
           _same++;
@@ -98,14 +108,24 @@ final class _Comparison(
     }
 
     see(declarations.nodeOf(id));
+    if (declarations.modifiers(id).has(.primary)) {
+      final owner = declarations.nodeOf(declarations.ownerOf(id));
+      final members = ClassParts(tree.rightPlace(owner)).members(tree);
+      for (var i = 0; i < tree.count(members); i++) {
+        final member = tree.itemNode(members, i);
+        if (tree.kind(member) == .primaryBody) see(member);
+      }
+    }
   }
 
   static bool _isCompared(Kind kind) =>
       kind.index < Kind.namedType.index && kind != .cascadeTarget ||
+      kind == .function ||
       kind == .variable ||
       kind == .parameter ||
       kind == .loopVariable ||
-      kind == .variablePattern;
+      kind == .variablePattern ||
+      kind == .namePattern;
 
   static String _at(SourceFile file, int offset) {
     final source = file.tree.source;

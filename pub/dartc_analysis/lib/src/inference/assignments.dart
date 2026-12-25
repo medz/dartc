@@ -42,7 +42,7 @@ extension on Inference {
       final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
       var present = _promoted(before, slot, nonNull, own);
       if (_subtypes.isNull(own)) present = present.unreachable;
-      _flow.now = _subtypes.isNullable(own) ? before : before.unreachable;
+      _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
       final type = _coerce(right, _infer(right, wanted), target.type);
       _write(target, type);
       _flow.now = _flow.join(_flow.now, present).unsplit;
@@ -108,7 +108,7 @@ extension on Inference {
         }
         final name = _tree.leftName(node), meaning = _meaningOf(name, .set);
         if (meaning.kind == .static) return _static(node, before, meaning);
-        return _member(node, before, _find(node, _thisType, name, .set));
+        return _member(node, before, _findOwn(node, name, .set));
       case .property || .nullProperty:
         final name = _tree.rightName(node);
         final isAware = _tree.kind(node) == .nullProperty;

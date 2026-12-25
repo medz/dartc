@@ -142,6 +142,9 @@ extension on Inference {
   /// one of its own type and that.
   TypeId _require(_Matched value, TypeId required) {
     final own = _typeOf(value), nonNull = _subtypes.nonNull(own);
+    for (final slot in [value.slot, value.source]) {
+      if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, required);
+    }
     if (_subtypes.isSubtype(own, required)) return own;
     final type = _subtypes.isSubtype(nonNull, required) ? nonNull : required;
     final now = _flow.now;
@@ -187,7 +190,7 @@ extension on Inference {
         final own = _typeOf(value), type = _subtypes.nonNull(own);
         final now = _flow.now;
         if (_tree.kind(pattern) == .nullCheckPattern &&
-            _subtypes.isNullable(own)) {
+            _subtypes.canBeNull(own)) {
           _miss(now);
         }
         _flow.now = _narrowed(now, value, type, own);
@@ -269,7 +272,7 @@ extension on Inference {
     _flow.now = before;
     if (_subtypes.isNull(type)) {
       _miss(_narrowed(before, value, _subtypes.nonNull(own), own));
-      if (!_subtypes.isNullable(own)) _flow.now = before.unreachable;
+      if (!_subtypes.canBeNull(own)) _flow.now = before.unreachable;
     } else {
       _miss(before);
     }
@@ -298,7 +301,7 @@ extension on Inference {
     _flow.now = before;
     if (!isEquality || !_subtypes.isNull(type)) return _miss(before);
     final some = _narrowed(before, value, _subtypes.nonNull(own), own);
-    final isNull = _subtypes.isNullable(own) ? before : before.unreachable;
+    final isNull = _subtypes.canBeNull(own) ? before : before.unreachable;
     _miss(kind == .equalPattern ? some : isNull);
     _flow.now = kind == .equalPattern ? isNull : some;
   }

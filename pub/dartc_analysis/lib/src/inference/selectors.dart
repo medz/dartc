@@ -86,9 +86,9 @@ extension on Inference {
   }
 
   TypeId _aware(TypeId type) {
+    if (!_subtypes.canBeNull(type)) return type;
     final nonNull = _subtypes.nonNull(type), before = _flow.now;
-    final shorted = _subtypes.isNullable(type) ? before : before.unreachable;
-    _shorted = _shorted == null ? shorted : _flow.join(_shorted!, shorted);
+    _shorted = _shorted == null ? before : _flow.join(_shorted!, before);
     _promote(_slot, nonNull, type);
     return nonNull;
   }
@@ -138,6 +138,11 @@ extension on Inference {
     final member = isSuper
         ? _above(node, name, .get)
         : _find(node, target, name, .get);
+    return _readMember(node, member, slot);
+  }
+
+  /// The type of the [member] that is read of the value in [slot].
+  TypeId _readMember(Node node, Member member, int slot) {
     body.setMeaning(node, Meaning.member(member));
     if (member.arguments.isNotEmpty) body.setArguments(node, member.arguments);
     _slot = Flow.noSlot;
@@ -150,6 +155,28 @@ extension on Inference {
     return member.type;
   }
 
+  /// What a [name] alone calls that is no static declaration: a member of the
+  /// extension around, or else one of `this`.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L363)
+  Member _findOwn(Node node, NameId name, Slot slot) {
+    final owner = _declarations.ownerOf(_owner);
+    if (_declarations.kind(owner) == .extension) {
+      final (first, count) = _program.headers.variablesOf(owner);
+      final member = _program.lookup.memberOf(
+        owner,
+        [
+          for (var i = 0; i < count; i++)
+            _types.variable(VariableId(first.index + i)),
+        ],
+        name,
+        slot,
+        _library,
+      );
+      if (member.kind.isFound) return member;
+    }
+    return _find(node, _thisType, name, slot);
+  }
+
   Member _find(Node node, TypeId target, NameId name, Slot slot) {
     final member = _program.lookup.find(target, name, slot, _library);
     if (!member.kind.isFound) {
@@ -160,17 +187,13 @@ extension on Inference {
 
   /// The member [name] of the classes above.
   Member _above(Node node, NameId name, Slot slot) {
-    final owner = _declarations.ownerOf(_owner), headers = _program.headers;
-    final type = ClassId(owner.index);
-    for (final above in [
-      ...headers.mixinsOf(type).reversed,
-      if (headers.superclassOf(type) != TypeId.none) headers.superclassOf(type),
-      ...headers.interfacesOf(type),
-    ]) {
-      final member = _program.lookup.find(above, name, slot, _library);
-      if (member.kind == .instance) return member;
+    final owner = ClassId(_declarations.ownerOf(_owner).index);
+    final key = _declarations.keyOf(name, _library, slot);
+    final (id, type) = _program.members.findSuper(owner, key);
+    if (id == .none) {
+      _fail(node, "There is no member '${_names.text(name)}' above.");
     }
-    _fail(node, "There is no member '${_names.text(name)}' above.");
+    return Member(.instance, type, id: id);
   }
 
   TypeId _index(Node node, TypeId target, Node index) {
@@ -260,7 +283,7 @@ extension on Inference {
     final isAware = _tree.kind(node) == .nullCascade, before = _flow.now;
     final type = isAware ? _subtypes.nonNull(own) : own;
     if (isAware) _promote(slot, type, own);
-    _cascades.add((type: type, slot: slot));
+    _cascades.add(_Cascade(type, slot));
     final sections = _tree.rightPlace(node);
     for (var i = 0; i < _tree.count(sections); i++) {
       _infer(_tree.itemNode(sections, i), TypeId.unknown);
@@ -271,7 +294,7 @@ extension on Inference {
   }
 
   TypeId _cascadeTarget() {
-    final (:type, :slot) = _cascades.last;
+    final _Cascade(:type, :slot) = _cascades.last;
     _slot = slot;
     return type;
   }

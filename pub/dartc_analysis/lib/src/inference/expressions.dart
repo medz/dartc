@@ -9,8 +9,7 @@ extension _Expressions on Inference {
     _flow.forgetCondition();
     var type = switch (kind) {
       .name => _name(node),
-      .shorthand =>
-        _inShorthand(node, context, () => _shorthand(node)),
+      .shorthand => _inShorthand(node, context, () => _shorthand(node)),
       .property ||
       .nullProperty ||
       .element ||
@@ -136,13 +135,26 @@ extension _Expressions on Inference {
     return (type: _types.instantiate(type, arguments), arguments: arguments);
   }
 
-  TypeId _constant(Node node, TypeId context) {
-    final value = _tree.leftNode(node);
-    if (_tree.kind(value) == .call) {
-      return _inShorthand(value, context, () => _infer(value, context));
-    }
-    return _infer(value, context);
+  TypeId _constant(Node node, TypeId context) =>
+      _inConstant(() => _infer(_tree.leftNode(node), context));
+
+  T _inConstant<T>(T Function() infer, {bool isConstant = true}) {
+    final around = _isConstant;
+    _isConstant = around || isConstant;
+    final result = infer();
+    _isConstant = around;
+    return result;
   }
+
+  /// The type arguments that were found, without the type parameters around if
+  /// they are those of a constant.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L891-L909)
+  List<TypeId> _allowed(List<TypeId> arguments) => _isConstant
+      ? [
+          for (final type in arguments)
+            _algebra.closures.leastWithout(type, const VariableId(0), 1 << 30),
+        ]
+      : arguments;
 
   // Literals.
 
@@ -198,7 +210,10 @@ extension _Expressions on Inference {
       _subtypes.isSubtype(type, _algebra.closures.greatest(schema));
 
   TypeId _record(Node node, TypeId context) {
-    final list = _tree.leftPlace(node), wanted = _baseOf(context);
+    final list = _tree.leftPlace(node);
+    final wanted = _types.kind(context) == .nullable
+        ? _types.partOf(context)
+        : context;
     final count = _tree.count(list);
     var positionalCount = 0;
     for (var i = 0; i < count; i++) {
