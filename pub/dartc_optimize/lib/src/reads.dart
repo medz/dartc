@@ -66,7 +66,8 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
         !calls && ends.every((e) => dominators.dominates(b, e));
     final tested = _Tested(loops, header, () => references);
     bool leaves(BlockId block, MirOp op) {
-      if (op case StringLength(:final value)) {
+      if (op
+          case StringLength(:final value) || ElementCount(array: final value)) {
         return block == header && !inside.contains(homes[value]);
       }
       final place = _readPlace(op);
