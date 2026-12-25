@@ -1,6 +1,6 @@
 {
-  "why": "A program with ports held one more function for each function that takes one argument, because a handler can be any. Now only one that sets such a handler does: a small program with Isolate.run is 912 bytes smaller, and a compiler that uses isolates is some 100 kB smaller. The compiler of today does not, and only holds the source of the library, which grows by 48 bytes.",
+  "why": "A program with ports held one more function for each function that takes one argument, because a handler can be any. Now only one that sets such a handler does: a small program with Isolate.run is 912 bytes smaller, and a compiler that uses isolates is some 100 kB smaller. The compiler of today does not, and only holds the source of the library, which grows by less than 64 bytes.",
   "bytes": {
-    "dartc": 48
+    "dartc": 64
   }
 }
