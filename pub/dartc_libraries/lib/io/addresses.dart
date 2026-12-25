@@ -360,10 +360,16 @@ final class _InterfaceAddress(final InterfaceEntry _entry)
   int get prefixLength => _entry.prefixLength;
 
   @override
-  InternetAddress? get broadcast => switch (_entry.broadcast) {
-    null => null,
-    final bytes => _Address(SocketAddress(.ipv4, bytes, 0)),
-  };
+  InternetAddress? get broadcast {
+    if (type != .IPv4) return null;
+    // All bits after the network, by RFC 922.
+    final host = 0xffffffff >> prefixLength;
+    final bytes = Bytes(4);
+    for (var i = 0; i < 4; i++) {
+      bytes.set8(i, _entry.address.address.getUint8(i) | host >> 24 - 8 * i);
+    }
+    return _Address(SocketAddress(.ipv4, bytes, 0));
+  }
 }
 
 /// A network card, or what looks like one.

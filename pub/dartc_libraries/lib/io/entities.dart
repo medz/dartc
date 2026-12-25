@@ -117,8 +117,19 @@ abstract class FileSystemEntity() {
   Future<FileStat> stat() => FileStat.stat(path);
   FileStat statSync() => FileStat.statSync(path);
 
-  Future<FileSystemEntity> delete({bool recursive = false});
-  void deleteSync({bool recursive = false});
+  /// Deletes what is at the path, a link rather than what it points to. With
+  /// [recursive] a directory need not be empty.
+  Future<FileSystemEntity> delete({bool recursive = false}) => _later(() {
+    deleteSync(recursive: recursive);
+    return this;
+  });
+
+  void deleteSync({bool recursive = false}) =>
+      switch (typeSync(path, followLinks: false)) {
+        .directory => Directory(path),
+        .link => Link(path),
+        _ => File(path),
+      }.deleteSync(recursive: recursive);
 
   /// The changes from when the stream is listened to. [events] combines
   /// constants of [FileSystemEvent].

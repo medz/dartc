@@ -34,7 +34,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
-import 'package:dartc_sources/dartc_sources.dart' show Program, placeOf;
+import 'package:dartc_sources/dartc_sources.dart'
+    show Place, Program, placeAt, placeOf;
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,

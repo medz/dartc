@@ -7,6 +7,7 @@ import '../../support/async.dart';
 
 void main() {
   group('order', _order);
+  group('timers', _timers);
   group('futures', _futures);
   group('completers', _completers);
   group('several', _several);
@@ -53,18 +54,55 @@ void _order() {
     );
   });
 
+  test('a listener that comes late still waits for a microtask', () {
+    expect(
+      run((log) {
+        final done = Future.value(1)..then((_) => log('a'));
+        scheduleMicrotask(() => log('b'));
+        done.then((_) => log('c'));
+        log('body');
+      }),
+      ['body', 'a', 'b', 'c'],
+    );
+  });
+}
+
+void _timers() {
   test('a periodic timer counts the periods that passed', () {
+    // A loaded host may hold back any tick, so each is bounded from below only.
+    void busy() {
+      final since = Stopwatch()..start();
+      while (since.elapsedMicroseconds < 4000) {}
+    }
+
     final ticks = run((log) {
+      var rings = 0;
       Timer.periodic(const Duration(milliseconds: 1), (timer) {
-        final busy = Stopwatch()..start();
-        while (timer.tick < 3 && busy.elapsedMilliseconds < 4) {}
         log(timer.tick);
-        if (timer.tick >= 9) timer.cancel();
+        if (++rings == 2) timer.cancel();
+        busy();
       });
+      busy();
     });
-    expect(ticks.first, 1);
-    expect(ticks[1], greaterThan(3));
-    expect(ticks, [...ticks]..sort());
+    final [first, second] = ticks.cast<int>();
+    expect(first, greaterThanOrEqualTo(4));
+    expect(second, greaterThanOrEqualTo(first + 4));
+  });
+
+  test('a periodic timer without a period lets others go off', () {
+    expect(
+      run((log) {
+        final timer = Timer.periodic(Duration.zero, (timer) {
+          log(timer.tick);
+          if (timer.tick == 9) timer.cancel();
+        });
+        Timer.run(() {
+          log('other');
+          timer.cancel();
+        });
+      }),
+      [1, 'other'],
+    );
   });
 
   test('a periodic timer is active until it is canceled', () {
@@ -76,18 +114,6 @@ void _order() {
       });
     });
     expect(active, [true, false]);
-  });
-
-  test('a listener that comes late still waits for a microtask', () {
-    expect(
-      run((log) {
-        final done = Future.value(1)..then((_) => log('a'));
-        scheduleMicrotask(() => log('b'));
-        done.then((_) => log('c'));
-        log('body');
-      }),
-      ['body', 'a', 'b', 'c'],
-    );
   });
 }
 
@@ -268,6 +294,9 @@ void _several() {
       result(() => Future.doWhile(() => ++count == 5 ? throw 'x' : true)),
       ['x'],
     );
+    bool again() => ++count < 9 || (throw 'y');
+    expect(result(() => Future.doWhile(() => after<bool>(1, again))), ['y']);
+    expect(count, 9);
   });
 
   test('wait on a record gives every result', () {

@@ -24,14 +24,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request runs the native suites on Linux, and on macOS or Windows only
-  # if it changes what differs there: the backends, what binds a program to its
-  # system, or that system's own code. Documents and workflows alone run no
-  # native suite. What was tested is not tested again in full: a push to main is
-  # held to these rules for what it changes since the last commit that passed,
-  # and a release branch, run by hand, for what it changes since the release
-  # before it. Every host runs every suite once a day, and for any other run by
-  # hand.
+  # A pull request runs the native suites on Linux x64, and on Linux ARM64,
+  # macOS or Windows only if it changes what differs there: the backends, what
+  # binds a program to its system, or that system's own code. Documents and
+  # workflows alone run no native suite. The rules of the code run here, first,
+  # so that a change that breaks one starts no other job. What was tested is not
+  # tested again in full: a push to main is held to the rules for macOS and
+  # Windows for what it changes since the last commit that passed, and a release
+  # branch, run by hand, for what it changes since the release before it. Every
+  # host runs every suite once a day, and for any other run by hand.
   scope:
     runs-on: ubuntu-24.04
     permissions:
@@ -44,6 +45,7 @@ jobs:
       windows: ${{ steps.changed.outputs.windows }}
       targets: ${{ steps.changed.outputs.targets }}
       suites: ${{ steps.changed.outputs.suites }}
+      linux: ${{ steps.changed.outputs.linux }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -60,6 +62,7 @@ jobs:
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
           suites=
+          linux='["ubuntu-24.04-arm","ubuntu-24.04"]'
           passed() {
             gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f branch=main -f event="$1" -f status=success -F per_page=1 \
@@ -97,6 +100,17 @@ jobs:
             grep -qE "^($both|pub/dartc_windows/|pub/dartc_object/lib/src/coff|test/windows)" <<< "$changed" ||
               windows='[]'
           fi
+          # A pull request leaves ARM64 to main, which runs it, unless it changes
+          # what compiles, links or runs a program differently on a processor.
+          arm='pubspec|patches/|test/support/|test/native_|test/tls|pub/tls/'
+          arm+='|pub/dartc_(aarch64|assets|driver|ffi|hooks|isa|linker|linux|lowering|object|runtime|x86_64)/'
+          arm+='|pub/dartc_libraries/lib/(ffi|io|isolate|system|tls)/'
+          arm+='|pub/dartc_libraries/lib/(mailbox|mailbox_lives|primitives|threads)\.dart'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml &&
+            ! grep -qE "^($arm)" <<< "$changed"; then
+            linux='["ubuntu-24.04"]'
+          fi
           {
             echo "code=$code"
             echo "tls=$tls"
@@ -104,13 +118,19 @@ jobs:
             echo "windows=$windows"
             echo "targets=$(jq -cn "$macos + $windows")"
             echo "suites=$suites"
+            echo "linux=$linux"
           } | tee -a "$GITHUB_OUTPUT"
+      - run: git submodule update --init --depth 1 third_party/language
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart run patchwork apply
+      - run: dart test test/code_rules_test.dart
 
-  # What no host changes: the rules of the code and the contract of each
-  # package, which builds nothing that runs here or says so with `native`.
+  # What no host changes: the other tests of the repository and the contract of
+  # each package, which builds nothing that runs here or says so with `native`.
   portable:
     needs: scope
-    # The two packages that take the longest go with the rules of the code.
+    # The two packages that take the longest go with the tests of the repository.
     strategy:
       fail-fast: false
       matrix:
@@ -124,8 +144,9 @@ jobs:
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       - run: dart run patchwork apply
+      # `scope` has run the rules of the code.
       - if: matrix.part == 0
-        run: dart test --exclude-tags native test
+        run: dart test --exclude-tags 'native||rules' test
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -155,6 +176,10 @@ jobs:
             echo '::endgroup::'
           done
           exit "$failed"
+      # What pub/tls says to the servers of BoringSSL. The runner has Go.
+      - if: needs.scope.outputs.tls == 'true' && matrix.part == 1
+        working-directory: pub/tls
+        run: dart test -P bogo
 
   # What the compiler builds may not grow, and what it and its programs execute
   # may not rise, without a recorded reason. See bench/README.md.
@@ -290,7 +315,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+        runner: ${{ fromJSON(needs.scope.outputs.linux) }}
         shard: [0, 1, 2]
     runs-on: ${{ matrix.runner }}
     steps:
@@ -319,7 +344,9 @@ jobs:
   macos:
     needs: [scope, prepare]
     # Without what was to be kept, the host compiles it.
-    if: ${{ !cancelled() && needs.scope.outputs.macos != '[]' }}
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+      needs.scope.outputs.macos != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -379,7 +406,9 @@ jobs:
 
   windows:
     needs: [scope, prepare]
-    if: ${{ !cancelled() && needs.scope.outputs.windows != '[]' }}
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+      needs.scope.outputs.windows != '[]' }}
     strategy:
       fail-fast: false
       matrix:
