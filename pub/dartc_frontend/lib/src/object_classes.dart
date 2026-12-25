@@ -143,7 +143,9 @@ final class _Objects(final LibraryMir sources) {
   /// no object can be the receiver of have no code, and a choice that would lead
   /// to them is taken out.
   void create(_Class c) {
-    if (created.add(c)) sources._arguments.declare(c.type);
+    if (!created.add(c)) return;
+    _within.add(c);
+    sources._arguments.declare(c.type);
   }
 
   /// Whether [create] was told of the classes of all objects that the constants
@@ -171,14 +173,9 @@ final class _Objects(final LibraryMir sources) {
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
   List<_Class> within(InterfaceType type) =>
-      sources._ask(() => _within.of(type));
+      sources._ask(() => _within.of(sources._types.at(type)));
 
-  late final _within = _Within(
-    created,
-    (type) =>
-        (_Class c) => _hasShape(c.shape, type as InterfaceType),
-    (c) => c.tag,
-  );
+  late final _within = _ClassesWithin(sources);
 
   /// The classes whose objects can run the code that a class has for [type].
   List<_Class> _owned(InterfaceType type) =>
@@ -234,9 +231,9 @@ final class _Objects(final LibraryMir sources) {
   };
 
   _Instances _shaped(InterfaceType shape) =>
-      _declared[shape] ??= _declare(shape);
+      _declared[sources._types.at(shape)] ??= _declare(shape);
 
-  final _declared = <InterfaceType, _Instances>{};
+  final _declared = <_Facts, _Instances>{};
 
   _Instances _declare(InterfaceType type) {
     final nullable = type.nullabilitySuffix != .none;
@@ -263,11 +260,12 @@ final class _Objects(final LibraryMir sources) {
   // only property is identity. Its exact class is distinct from the
   // declared Object domain, which includes all non-null values.
   _Class? _root;
-  final _generic = <InterfaceType, _Class>{};
+  final _generic = <_Facts, _Class>{};
 
   /// What the libraries declare for the values of [type], which have no
   /// class of their own here.
-  _Class core(InterfaceType type) => _generic[type] ??= _Class(type, -1, this);
+  _Class core(InterfaceType type) =>
+      _generic[sources._types.at(type)] ??= _Class(type, -1, this);
 
   final _own = <String, ClassElement>{};
 
@@ -321,7 +319,7 @@ final class _Objects(final LibraryMir sources) {
           : (throw const _OutsideSlice());
     }
     if (!elements.contains(type.element)) throw const _OutsideSlice();
-    return _generic[_objectShape(type)] ??= _Class(
+    return _generic[sources._types.at(_objectShape(type))] ??= _Class(
       _withArguments(
         type,
         _ownTypes(type.element.typeParameters, type.typeArguments),

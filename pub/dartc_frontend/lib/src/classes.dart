@@ -78,6 +78,9 @@ final class _Instances(
 
   int get length => classes.length + types.length;
 
+  /// This where a value also has each of some types.
+  final promoted = <_Facts, _Instances>{};
+
   /// Neither side has a class or type within one of its own types, so only
   /// those of the other can hold it.
   _Instances union(_Instances other) {
@@ -112,14 +115,15 @@ final class _Instances(
       isOwn ? _Instances(classes, types: types, nullable: nullable) : this;
 
   @override
-  bool operator ==(Object other) => other is _Instances && other.key == key;
+  bool operator ==(Object other) =>
+      identical(this, other) || other is _Instances && other.key == key;
 
   @override
   int get hashCode => key.hashCode;
 }
 
 bool _isSubtype(InterfaceType a, DartType b) =>
-    a.element.library.typeSystem.isSubtypeOf(a, b);
+    a.element.library.typeSystem.isBelow(a, b);
 
 /// The first word of a field, how it holds a value, and how many words every
 /// object with this field has at least.
@@ -171,6 +175,14 @@ typedef _Implementation = ({
   _Layer layer,
   _Field? field,
 });
+
+/// What a name [found] in a class, and the member that it was at last, if the
+/// arguments of the class were [own].
+final class _Known(final _Implementation? found) {
+  bool isMade = false;
+  List<DartType>? own;
+  _Member? member;
+}
 
 /// A class with the types that its type parameters stand for, where those
 /// without code of their own go by the names of the parameters. Its [tag]
@@ -278,37 +290,47 @@ final class _Class(
     if (message.access == .getter && message.name == 'index') {
       if (_index case final index?) return index;
     }
-    final (:access, :name, :library, :types, isOwn: _) = message;
-    final found = _found.putIfAbsent((
-      access: access == .call ? .method : access,
-      name: name,
-      library: name.startsWith('_') ? library : null,
-      after: after,
-    ), () => _find(message, after));
-    if (found != null) {
-      final (element: e, :layer, :field) = found;
-      return (
-        routine: _Routine(e, [
-          ..._given(layer.type, own),
-          ...types,
-        ], nth: layer.nth),
-        field: field,
-        handler: null,
-      );
+    final name = message.name;
+    final library = name.startsWith('_') ? message.library : null;
+    final names = after == null && library == null
+        ? _names
+        : _otherNames[(library, after)] ??= [{}, {}, {}];
+    final access = message.access == .call ? _Access.method : message.access;
+    final known = names[access.index][name] ??= _Known(_find(message, after));
+    if (message.types.isNotEmpty) return _memberOf(known.found, message, own);
+    if (!known.isMade || !identical(own, known.own)) {
+      known
+        ..member = _memberOf(known.found, message, own)
+        ..own = own
+        ..isMade = true;
     }
-    return _forwarder(message, own);
+    return known.member;
   }
 
-  final _found =
-      <
-        ({
-          _Access access,
-          String name,
-          LibraryElement? library,
-          _SuperOf? after,
-        }),
-        _Implementation?
-      >{};
+  _Member? _memberOf(
+    _Implementation? found,
+    _Message message,
+    List<DartType>? own,
+  ) {
+    if (found == null) return _forwarder(message, own);
+    final (element: e, :layer, :field) = found;
+    return (
+      routine: _Routine(e, [
+        ..._given(layer.type, own),
+        ...message.types,
+      ], nth: layer.nth),
+      field: field,
+      handler: null,
+    );
+  }
+
+  /// What public names stand for: methods, getters and setters.
+  final List<Map<String, _Known>> _names = [{}, {}, {}];
+
+  /// The same for private names by their library, and for what a super call
+  /// finds.
+  final _otherNames =
+      <(LibraryElement?, _SuperOf?), List<Map<String, _Known>>>{};
 
   /// What the first layer that implements [message] declares for it, of those
   /// that come [after] one.

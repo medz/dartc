@@ -152,13 +152,25 @@ extension on LibraryMir {
           if (_system.isSubtypeOf(own, type)) ...tags,
       };
       if (within.isEmpty) continue;
-      final [(first, count), ...rest] =
-          _tags
-              .ranges(within, (tag) => !known.contains(tag))
-              .map((r) => (_tags[r.$1], _tags[r.$2 + 1] - _tags[r.$1]))
-              .toList()
-            ..sort((a, b) => b.$2.compareTo(a.$2));
-      final (next, more) = rest.firstOrNull ?? (0, 0);
+      final ranges = [
+        for (final (first, last) in _tags.ranges(
+          within,
+          (tag) => !known.contains(tag),
+        ))
+          (
+            isList: _Tags.isList(first),
+            first: _tags[first],
+            count: _tags[last + 1] - _tags[first],
+          ),
+      ]..sort((a, b) => b.count - a.count);
+      // A test looks at the lists first, which are the most frequent.
+      if (ranges case [_, (isList: true, first: _, count: _), ...]) {
+        ranges.insert(0, ranges.removeAt(1));
+      }
+      final (isList: _, :first, :count) = ranges.first;
+      final (next, more) = ranges.length < 2
+          ? (0, 0)
+          : (ranges[1].first, ranges[1].count);
       final second = next > 0xfffff ? 0 : next << 12 | more.clamp(0, _mostMore);
       final fields = _constants.data[word.reference]!.fields;
       fields[_coverage.first] = _bits(first);
