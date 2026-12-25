@@ -68,6 +68,7 @@ enum Sse(final int opcode, [final int? predicate]) {
   punpcklbw(0x660f60),
   punpcklwd(0x660f61),
   punpcklqdq(0x660f6c),
+  xorps(0x0f57),
   pshufd(0x660f70),
   pshuflw(0xf20f70),
   pshufhw(0xf30f70),

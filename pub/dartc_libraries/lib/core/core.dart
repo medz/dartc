@@ -9,6 +9,7 @@ import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:math' show Random, min;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/bytes.dart' show bytesOf;
 import 'package:dartc_libraries/decimal.dart';
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/iterables/iterables.dart';
