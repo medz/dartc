@@ -11,8 +11,9 @@ import 'session.dart';
 import 'standard.dart';
 
 /// The libraries of [checkout] as the text of one string constant, for the
-/// compiler that is built from it and has them inside. Each character is a byte
-/// of the compressed files.
+/// compiler that is built from it and has them inside: the digest of
+/// [checkerOf], then each character a byte of the compressed files. The digest
+/// is outside them, so that the text is as long whatever it says.
 Future<String> packLibraries(Uri checkout) async {
   final libraries = StandardLibraries.read(checkout);
   final files = {
@@ -20,27 +21,23 @@ Future<String> packLibraries(Uri checkout) async {
       path: path.endsWith('.dart') ? _withoutLineComments(text) : text,
   };
   final outlines = await linkOutlines(StandardLibraries(files));
-  return latin1.decode(
-    _codec.encode(
-      utf8.encode(jsonEncode([files, outlines, _checkerOf(files, checkout)])),
-    ),
-  );
+  final packed = _codec.encode(utf8.encode(jsonEncode([files, outlines])));
+  return '${checkerOf(files, checkout)}${latin1.decode(packed)}';
 }
 
 /// The digest of all that decides which errors a compiler with the libraries
-/// [files] finds: those, and the sources of every package that [checkout] has.
-/// The analyzer uses some of them, and dartc, which compiles itself, may be
-/// what gets one wrong.
-String _checkerOf(Map<String, String> files, Uri checkout) {
+/// [files] finds: those, and the sources of every package that the compiler of
+/// [checkout] is made of. The analyzer uses some of them, and dartc, which
+/// compiles itself, may be what gets one wrong. A package that the compiler
+/// does not depend on changes nothing in it.
+String checkerOf(Map<String, String> files, Uri checkout) {
   final config = checkout.resolve('.dart_tool/package_config.json');
-  final {'packages': packages as List<Object?>} = jsonDecode(
-    File.fromUri(config).readAsStringSync(),
-  ) as Map<String, Object?>;
+  final used = compilerPackages(checkout);
   final digests = <String>[];
-  for (final package in packages.cast<Map<String, Object?>>()) {
+  for (final package in _packages(config)) {
     final {'name': name as String, 'rootUri': root as String} = package;
     final lib = Directory.fromUri(config.resolve('$root/lib/'));
-    if (!lib.existsSync()) continue;
+    if (!used.contains(name) || !lib.existsSync()) continue;
     for (final file in lib.listSync(recursive: true)) {
       if (file is! File || !file.path.endsWith('.dart')) continue;
       final path = file.uri.path.substring(lib.uri.path.length);
@@ -50,22 +47,47 @@ String _checkerOf(Map<String, String> files, Uri checkout) {
   return hexOf(sha256(utf8.encode(jsonEncode([files, digests..sort()]))));
 }
 
+/// The packages that the entry of the compiler imports, and all that they
+/// depend on, apart from what only their development needs.
+Set<String> compilerPackages(Uri checkout) {
+  final graph = checkout.resolve('.dart_tool/package_graph.json');
+  final dependencies = {
+    for (final package in _packages(graph))
+      package['name']! as String: (package['dependencies']! as List)
+          .cast<String>(),
+  };
+  final used = <String>{};
+  final found = <String>['dartc_command', 'dartc_sources'];
+  while (found.isNotEmpty) {
+    final name = found.removeLast();
+    if (used.add(name)) found.addAll(dependencies[name]!);
+  }
+  return used;
+}
+
+/// The packages that a file of pub names.
+Iterable<Map<String, Object?>> _packages(Uri file) {
+  final {'packages': packages as List<Object?>} =
+      jsonDecode(File.fromUri(file).readAsStringSync()) as Map<String, Object?>;
+  return packages.cast<Map<String, Object?>>();
+}
+
 /// The libraries that [packLibraries] made [text] of. What the analyzer links
 /// of them is kept where [environment] tells.
 StandardLibraries unpackLibraries(
   String text, {
   Map<String, String>? environment,
 }) {
-  final [
-    files as Map<String, Object?>,
-    outlines as Map<String, Object?>,
-    checker as String,
-  ] = jsonDecode(utf8.decode(_codec.decode(latin1.encode(text)))) as List;
+  // A digest in hexadecimal digits.
+  const digits = 64;
+  final packed = latin1.encode(text.substring(digits));
+  final [files as Map<String, Object?>, outlines as Map<String, Object?>] =
+      jsonDecode(utf8.decode(_codec.decode(packed))) as List;
   return StandardLibraries(
     files.cast(),
     outlines: outlines.cast(),
     cache: Cache.of(environment ?? Platform.environment),
-    checker: checker,
+    checker: text.substring(0, digits),
   );
 }
 
