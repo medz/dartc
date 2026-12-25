@@ -8,6 +8,7 @@ import 'dart:core';
 import 'dart:math' show min;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/bytes.dart' show bytesOf;
 import 'package:dartc_libraries/decimal.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
