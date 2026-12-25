@@ -182,6 +182,16 @@ bool _hasShape(InterfaceType own, InterfaceType wide) =>
       ], wide),
     };
 
+/// Whether an object with the shape [own] runs the code that a class has for
+/// [shape]. An argument with code of its own is the same in both.
+bool _hasOwnShape(InterfaceType own, InterfaceType shape) =>
+    _hasShape(own, shape) &&
+    own.asInstanceOf(shape.element)!.typeArguments.indexed.every((t) {
+      final (at, argument) = t;
+      final limit = shape.typeArguments[at];
+      return argument == limit || !_isExact(argument) && !_isExact(limit);
+    });
+
 /// Whether [wide] has every shape that the static type [own] has.
 bool _hasShapes(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {

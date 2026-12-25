@@ -180,15 +180,30 @@ final class _Objects(final LibraryMir sources) {
     (c) => c.tag,
   );
 
+  /// The classes whose objects can run the code that a class has for [type].
+  List<_Class> _owned(InterfaceType type) =>
+      sources._ask(() => _ownClasses.of(type));
+
+  late final _ownClasses = _Within(
+    created,
+    (type) =>
+        (_Class c) => _hasOwnShape(c.shape, type as InterfaceType),
+    (c) => c.tag,
+  );
+
   /// Where the objects of [kind], which share an implementation, have [f].
   _Field place(_Instances kind, _FieldOf f) =>
       (kind.classes.firstOrNull ?? at(kind.types.single)).fields[f] ??
       (throw const _OutsideSlice());
 
+  /// The classes of the objects that the types of [kind] tell of.
+  Iterable<_Class> typed(_Instances kind) =>
+      kind.types.expand(kind.isOwn ? _owned : within);
+
   /// The classes that a value of [kind] can have.
   List<_Class> all(_Instances kind) => kind.types.isEmpty
       ? kind.classes
-      : ({...kind.classes, for (final t in kind.types) ...within(t)}.toList()
+      : ({...kind.classes, ...typed(kind)}.toList()
           ..sort((a, b) => a.tag.compareTo(b.tag)));
 
   /// [kind] with its classes, once all are known.
@@ -202,8 +217,21 @@ final class _Objects(final LibraryMir sources) {
   }
 
   /// What can run the code that a class or mixin has for [type].
-  _Instances? receivers(InterfaceType type) =>
-      elements.contains(type.element) ? _shaped(_objectShape(type)) : null;
+  _Instances? receivers(InterfaceType type) => elements.contains(type.element)
+      ? _receivers[_objectShape(type)] ??= _ownKind(_shaped(_objectShape(type)))
+      : null;
+
+  final _receivers = <InterfaceType, _Instances>{};
+
+  _Instances _ownKind(_Instances kind) => switch (kind) {
+    _Instances(types: [_], classes: []) => _Instances(
+      const [],
+      types: kind.types,
+      nullable: kind.nullable,
+      isOwn: true,
+    ),
+    _ => kind,
+  };
 
   _Instances _shaped(InterfaceType shape) =>
       _declared[shape] ??= _declare(shape);
