@@ -54,7 +54,10 @@ anything about registers, the stack or what the system writes to disk.
 - What the client cannot accept ends the connection with an alert. After that, no
   text is shown and none is sent.
 - The end of the network without a word of the server is a failure, since
-  somebody may have cut the connection.
+  somebody may have cut the connection. Many servers of HTTP end that way, so
+  what came before counts if its own length says that it is whole. An answer of
+  HTTP without a length may be cut. The `HttpClient` of the Dart SDK takes it as
+  whole nevertheless, and that of dartc does not.
 - A message has at most 128 KiB, so a server cannot fill the memory. It can
   change its key, or say something else that leads nowhere, at most 32 times in a
   row. There is no limit for tickets and empty texts, which the standard wants to
