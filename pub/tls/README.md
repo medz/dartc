@@ -77,7 +77,8 @@ repository compiles the same tests with dartc, and watches the compiled
 algorithms use secrets.
 
 `test/openssl_test.dart` talks to the server of OpenSSL, with each suite, group
-and kind of key, and needs the `openssl` command.
+and kind of key, and needs the `openssl` command. `dart test -P servers` asks real
+servers in the Internet.
 
 `dart test -P bogo` lets the client talk to the servers of BoGo, the tests of
 [BoringSSL](https://boringssl.googlesource.com/boringssl), most of which do

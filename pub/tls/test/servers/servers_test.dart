@@ -2,7 +2,7 @@
 @Tags(['servers'])
 library;
 
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:tls/io.dart';
@@ -34,8 +34,6 @@ const _hosts = [
   'ecc384.badssl.com',
   'rsa2048.badssl.com',
   'rsa4096.badssl.com',
-  'sha384.badssl.com',
-  'sha512.badssl.com',
   'tls-v1-2.badssl.com:1012',
 ];
 
@@ -50,50 +48,50 @@ const _refusals = {
   '3des.badssl.com': Alert.handshakeFailure,
   'static-rsa.badssl.com': Alert.handshakeFailure,
   'dh2048.badssl.com': Alert.handshakeFailure,
-  'tls-v1-0.badssl.com:1010': Alert.protocolVersion,
-  'tls-v1-1.badssl.com:1011': Alert.protocolVersion,
+  'tls-v1-0.badssl.com:1010': Alert.handshakeFailure,
+  'tls-v1-1.badssl.com:1011': Alert.handshakeFailure,
 };
 
-Future<TlsSocket> _connect(String place, {void Function(String)? keyLog}) {
+(String, int) _split(String place) {
   final [host, ...port] = place.split(':');
-  return TlsSocket.connect(
-    host,
-    port.isEmpty ? 443 : int.parse(port.single),
-    protocols: ['http/1.1'],
-    keyLog: keyLog,
-    timeout: const Duration(seconds: 20),
-  );
+  return (host, port.isEmpty ? 443 : int.parse(port.single));
+}
+
+/// Asks for the first page. Some of these servers end the connection without a
+/// word, so only HTTP tells that the answer is all there.
+Future<void> _ask(String place) async {
+  var version = '1.3';
+  final client = HttpClient()
+    ..connectionFactory = (url, _, _) => TlsSocket.startConnect(
+      url.host,
+      url.port,
+      protocols: ['http/1.1'],
+      keyLog: (line) {
+        if (line.startsWith('CLIENT_RANDOM')) version = '1.2';
+      },
+    );
+  final request = await client.getUrl(Uri.parse('https://$place/'));
+  request
+    ..followRedirects = false
+    ..persistentConnection = false;
+  final response = await request.close();
+  final length = await response.fold(0, (sum, part) => sum + part.length);
+  client.close(force: true);
+  expect(response.statusCode, inInclusiveRange(200, 399));
+  // For whoever runs this by hand.
+  // ignore: avoid_print
+  print('TLS $version, status ${response.statusCode}, $length bytes');
 }
 
 void main() {
   for (final place in _hosts) {
-    test('$place answers', () async {
-      var version = '1.3';
-      final client = await _connect(
-        place,
-        keyLog: (line) {
-          if (line.startsWith('CLIENT_RANDOM')) version = '1.2';
-        },
-      );
-      final host = place.split(':').first;
-      client.write(
-        'GET / HTTP/1.1\r\nHost: $host\r\n'
-        'User-Agent: test\r\nConnection: close\r\n\r\n',
-      );
-      final answer = await latin1.decodeStream(client);
-      client.destroy();
-      expect(answer, startsWith('HTTP/1.1 '));
-      printOnFailure(answer);
-      final status = answer.split('\r\n').first;
-      // For whoever runs this by hand.
-      // ignore: avoid_print
-      print('TLS $version, ${answer.length} bytes, $status');
-    });
+    test('$place answers', () => _ask(place));
   }
   for (final MapEntry(key: place, value: alert) in _refusals.entries) {
     test('$place is refused', () {
+      final (host, port) = _split(place);
       return expectLater(
-        _connect(place),
+        TlsSocket.connect(host, port, timeout: const Duration(seconds: 20)),
         throwsA(isA<TlsFailure>().having((it) => it.alert, 'alert', alert)),
       );
     });

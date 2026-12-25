@@ -74,6 +74,7 @@ void main() {
   }
   test('One side may end before the other in TLS 1.3', _half);
   group('A server', _refusal);
+  test('An answer of HTTP is whole if its length is', _cutAnswer);
 }
 
 void _ends(Server Function() make) {
@@ -273,4 +274,38 @@ void _refusal() {
     expect(client.certificates, [serverCertificate]);
     client.destroy();
   });
+}
+
+/// Some servers end a connection without a word, as those of Google do.
+Future<void> _cutAnswer() async {
+  for (final (length, isWhole) in [
+    ('Content-Length: 4\r\n', true),
+    ('Content-Length: 5\r\n', false),
+  ]) {
+    final host = await _Host.start(NewServer());
+    final client = HttpClient()
+      ..connectionFactory = (url, _, _) => TlsSocket.startConnect(
+        url.host,
+        url.port,
+        roots: _roots,
+        onBadCertificate: (_, _) => true,
+      );
+    addTearDown(() => client.close(force: true));
+    final request = await client.getUrl(
+      Uri.parse('https://127.0.0.1:${host.port}/'),
+    );
+    final answer = request.close();
+    host.say(
+      ContentType.applicationData,
+      utf8.encode('HTTP/1.1 200 OK\r\nConnection: close\r\n$length\r\ntext'),
+    );
+    await host.socket.flush();
+    host.stop();
+    final body = answer.then(utf8.decodeStream);
+    await expectLater(
+      body,
+      isWhole ? completion('text') : throwsA(isA<Exception>()),
+      reason: length,
+    );
+  }
 }
