@@ -3,6 +3,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';

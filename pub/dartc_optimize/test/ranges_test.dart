@@ -77,6 +77,21 @@ void main() {
     expect(_halves((x, five) => IntLess(x, five), limit: 5), isTrue);
     expect(_halves((x, least) => IntLess(x, least), limit: -5), isFalse);
   });
+  test('a shift by a count shown to be below 64 takes its low bits', () {
+    // 64 less the zeros above a number is from 0 to 64.
+    expect(_masks(IntShiftLeft.new, 64), isFalse);
+    expect(_masks(IntShiftLeft.new, 63), isTrue);
+    expect(_masks(IntShiftRight.new, 63), isTrue);
+    expect(_masks(IntShiftRight.new, -1), isFalse);
+  });
+  test('a word that is not zero has less than 64 zeros above its ones', () {
+    expect(_masksAbove(tested: true), isTrue);
+    expect(_masksAbove(tested: false), isFalse);
+  });
+  test('one more than an index is not zero', () {
+    expect(_testsNext(0), isFalse);
+    expect(_testsNext(-1), isTrue);
+  });
   test('a product keeps the bounds of its factor, rounded outward', () {
     // Twice a number from 0 to 31 is a number from 0 to 62.
     expect(
@@ -86,6 +101,78 @@ void main() {
       [false, null, null, true],
     );
   });
+}
+
+/// Whether `x << leadingZeros(x)` needs no test of the count, after a test
+/// that x is not zero if [tested].
+bool _masksAbove({required bool tested}) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), IntLiteral(0)),
+        (v(3), WordEquals(v(tested ? 0 : 1), v(2))),
+        (v(4), IntLess(v(1), v(2))),
+      ],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(4))),
+    BasicBlock(b(2), [], [
+      (v(5), BitCount(.leadingZeros, v(0))),
+      (v(6), IntShiftLeft(v(0), v(5))),
+    ], Return(v(6))),
+  ]).optimize();
+  return f.operations.values.any((op) => op is IntAnd);
+}
+
+/// Whether a loop that counts up from [start] still tests that the next index
+/// is not zero.
+bool _testsNext(int start) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(start)), (v(2), IntLiteral(1))],
+      Jump(Edge(b(1), [v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [(v(4), IntLess(v(3), v(0)))],
+      Branch(v(4), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(5), IntAdd(v(3), v(2))),
+    ], Branch(v(5), Edge(b(1), [v(5)]), Edge(b(3)))),
+    BasicBlock(b(3), [], [], Return(v(3))),
+  ]).optimize();
+  return f.blocks.where((b) => b.end is Branch).length > 1;
+}
+
+/// Whether `x << n - leadingZeros(x)` needs no test of the count, once it is
+/// known not to be negative.
+bool _masks(BinaryWord Function(ValueId x, ValueId count) shift, int n) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), IntLiteral(n)),
+        (v(2), BitCount(.leadingZeros, v(0))),
+        (v(3), IntSubtract(v(1), v(2))),
+        (v(4), IntLiteral(0)),
+        (v(5), IntLess(v(3), v(4))),
+      ],
+      Branch(v(5), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(4))),
+    BasicBlock(b(2), [], [(v(6), shift(v(0), v(3)))], Return(v(6))),
+  ]).optimize();
+  return f.operations.values.any((op) => op is IntAnd);
 }
 
 /// Whether `(x & 31) * 2 < limit`, if that is known.

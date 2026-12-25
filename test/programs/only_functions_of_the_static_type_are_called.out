@@ -1,0 +1,31 @@
+generic 3
+both 7
+half 1.5
+plain 4
+named 12
+text a!
+0 7
+  any 3 a
+1 takes something else
+  int 4
+2 takes something else
+3 takes something else
+  by 12
+4 takes something else
+  half 1.5
+5 takes something else
+  int 3
+6 7
+  below int 4
+7 takes another type
+  named 2.5
+8 []
+9 takes something else
+10 takes something else
+11 takes another type
+12 takes another type
+13 takes another type
+  list []
+14 takes something else
+  two (1, b)
+[1, 2]
