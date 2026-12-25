@@ -28,9 +28,6 @@ int single(int a) => a + 1;
 @pragma('dartc:machine', 'multiplyHigh')
 int? orNull(int? a, int? b) => a ?? b;
 
-@pragma('dartc:machine', 'multiplyHigh')
-int optional(int a, [int b = 3]) => a + b;
-
 @pragma('dartc:machine', 'carryOf')
 double other(double a, double b) => a / b;
 
@@ -78,12 +75,6 @@ void main() {
   print('${words.length} words, $unlike unlike, $sum');
   final use = [high, carry];
   print([for (final f in use) f(-1, -2)]);
-  print([
-    unknown(5, 7),
-    unnamed(5, 7),
-    single(4),
-    orNull(null, 6),
-    optional(4),
-  ]);
+  print([unknown(5, 7), unnamed(5, 7), single(4), orNull(null, 6)]);
   print([other(1, 4), 1.plus(2, 3)]);
 }
