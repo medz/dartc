@@ -372,6 +372,43 @@ void main() {
     }
   });
 
+  // The heap of a program for Windows has no room for the work of several.
+  if (target.system != .windows) {
+    test('threads mark a large heap together', () async {
+      const source = 'test/parallel/live.dart', output = '21683996988\n';
+      const several = '[12784737657, 12727652464, 12767923328, 12757193637]\n';
+      final four = CompileOptions(target: target, threads: 4);
+      final program = await build(source, options: four);
+      await observe(program, output, cpus: 4, least: 6);
+      await observe(program, output, cpus: 4, failsAt: 2, least: 4);
+      // Threads that share one processor only wait for each other.
+      await observe(program, output, cpus: 1, serial: true);
+      await observe(
+        await build(source, options: alone),
+        output,
+        cpus: 4,
+        serial: true,
+      );
+      // Isolates that collect at the same time do not all get helpers.
+      for (var i = 0; i < 5; i++) {
+        final run = await runTestProgram(program, arguments: ['several']);
+        if (run == null) continue;
+        expect((run.exitCode, run.stdout), (0, several), reason: run.stderr);
+      }
+    });
+
+    // Each of these objects leads to more than a thread keeps for others.
+    test('threads mark objects with a thousand fields', () async {
+      final directory = Directory.systemTemp.createTempSync('dartc-wide-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final source = File('${directory.path}/wide.dart')
+        ..writeAsStringSync(_wide(1000));
+      final four = CompileOptions(target: target, threads: 4);
+      final program = await build(source.path, options: four);
+      await observe(program, '479998800000\n', cpus: 4, least: 3);
+    });
+  }
+
   test('smaller batches reuse helpers and pressure retires them', () async {
     const source = 'test/parallel/batches.dart';
     const output = '-7041138326721916728\n';
@@ -524,4 +561,39 @@ void main() {
       }
     });
   }
+}
+
+/// A program that checks all that objects with this many [fields] lead to.
+String _wide(int fields) {
+  String each(String Function(int) line) =>
+      List.generate(fields, line).join('\n');
+  return '''
+final class Leaf(final int id) {
+  int check(Object? holds) => identical(holds, this) && next is Wide
+      ? id
+      : throw StateError('\$id');
+  Object? next;
+}
+
+final class Wide(int from) {
+  ${each((i) => 'Object? f$i;')}
+  this {
+    ${each((i) => 'f$i = Leaf(from + $i)..next = this;')}
+  }
+  int sum() {
+    var sum = 0;
+    ${each((i) => 'sum += (f$i as Leaf).check(f$i);')}
+    return sum;
+  }
+}
+
+void main() {
+  var sum = 0;
+  for (var round = 0; round < 6; round++) {
+    final all = List.generate(400, (i) => Wide(i * $fields));
+    for (final wide in all) sum += wide.sum();
+  }
+  print(sum);
+}
+''';
 }

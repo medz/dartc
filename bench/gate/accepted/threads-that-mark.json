@@ -1,0 +1,7 @@
+{
+  "why": "Several threads mark a heap of 8 MB or more while the program waits for its collector. On four processors dart_style formats a large file in 27% less time, and dartc builds dart_style in 12% less and the medium program in 11% less. Only programs with at least 128 KB of machine code have the threads for it, which take about 3 KB there. The rest of what the compiler grows by is the code that generates them.",
+  "bytes": {
+    "dart_style": 3600,
+    "dartc": 44000
+  }
+}

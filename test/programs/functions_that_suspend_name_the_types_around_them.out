@@ -1,0 +1,42 @@
+null
+true
+ints
+[ints, ints]
+[ints, ints]
+map
+[ints]
+ints
+[ints]
+[ints]
+ints
+null
+false
+strings
+[strings, strings]
+[strings, strings]
+map
+[strings]
+strings
+[strings]
+[strings]
+strings
+null
+false
+lists
+[lists, lists]
+[lists, lists]
+map
+[lists]
+lists
+[lists]
+[lists]
+lists
+ints
+[ints, ints]
+[ints, ints]
+strings
+[strings, strings]
+[strings, strings]
+lists
+[lists, lists]
+[lists, lists]

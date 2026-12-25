@@ -56,9 +56,12 @@ jobs:
             exit 0
           fi
           # A run that packaged this commit has what to publish. It keeps the
-          # archives for ninety days.
+          # archives for ninety days. A run of a tag may have packaged
+          # nothing.
           packaged="$(gh api -X GET "$runs/release.yml/runs" -f head_sha="$sha" \
-            -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty')"
+            -f status=success -F per_page=100 \
+            --jq '[.workflow_runs[] |
+              select(.head_branch | test("^v[0-9]") | not)][0].id // empty')"
           {
             echo "sha=$sha"
             echo "packaged=$packaged"
@@ -68,9 +71,10 @@ jobs:
   package:
     needs: decide
     if: needs.decide.outputs.tag != '' && needs.decide.outputs.packaged == ''
-    # What its last job asks for. That job publishes only for the push of a
+    # What its jobs ask for. Its last job publishes only for the push of a
     # version tag, which this run is not.
     permissions:
+      actions: read
       contents: write
       id-token: write
     uses: ./.github/workflows/release.yml
