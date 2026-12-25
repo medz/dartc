@@ -60,6 +60,7 @@ Future<void> _dartc(StandardLibraries libraries, List<String> arguments) async {
 /// failure, which names the files that are left.
 Future<void> _delete(Directory directory) async {
   final waited = Stopwatch()..start();
+  var told = false;
   while (true) {
     try {
       return directory.deleteSync(recursive: true);
@@ -69,7 +70,8 @@ Future<void> _delete(Directory directory) async {
       if (waited.elapsed > const Duration(seconds: 30)) {
         fail('$e\nLeft: ${directory.listSync(recursive: true)}');
       }
-      print('$e Trying again.');
+      if (!told) print('$e Trying again.');
+      told = true;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }
