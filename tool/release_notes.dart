@@ -75,11 +75,17 @@ String releaseNotes({
   if (!lines.first.startsWith(RegExp('[#|<`-]'))) {
     lines.first = '> ${lines.first}';
   }
+  // The sentence and the table of measurements come before how to install the
+  // release, and the changes after it.
+  var changed = lines.indexWhere((line) => line.startsWith(RegExp('###|- ')));
+  if (changed < 0) changed = lines.length;
+  final summary = lines.sublist(0, changed).join('\n').trim();
   final changes = lines
+      .sublist(changed)
       .map((line) => line.startsWith('### ') ? line.substring(1) : line)
       .join('\n');
   return [
-    changes,
+    if (summary.isNotEmpty) summary,
     '## 📥 Install',
     '```sh\n'
         'dart install dartc\n'
@@ -88,6 +94,7 @@ String releaseNotes({
     'Or without a Dart SDK: download the archive for your machine, extract '
         'it and put `dartc` on your `PATH`.',
     _downloads('v$version', archives),
+    changes,
     if (thanks.isNotEmpty) '## 🙌 Thanks\n\n${thanks.join('\n')}',
     if (previous != null)
       '**Full changelog:** [v$previous...v$version]'

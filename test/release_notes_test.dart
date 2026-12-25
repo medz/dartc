@@ -51,7 +51,8 @@ void main() {
       archives: _archives,
       thanks: const [],
     );
-    expect(notes, startsWith('> Two fixes.\n\n## 🐛 Fixes\n'));
+    expect(notes, startsWith('> Two fixes.\n\n## 📥 Install\n'));
+    expect(notes, contains('</details>\n\n## 🐛 Fixes\n'));
     expect(
       notes,
       contains('/download/v1.2.0/dartc-linux_x64.tar.xz) | 4.3 MB'),
