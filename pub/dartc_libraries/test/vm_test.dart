@@ -12,7 +12,7 @@ import 'support/vm.dart';
 final _unbuilt = RegExp(
   '/io/(${[
     'http', 'signals', 'tls', //
-    if (Platform.isLinux) ...['processes', 'sockets', 'zlib'],
+    if (Platform.isLinux) ...['named_pipes', 'processes', 'sockets', 'zlib'],
   ].join('|')})',
 );
 
