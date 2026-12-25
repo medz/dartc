@@ -10,6 +10,12 @@ final class InitialGrant(final Declaration entry, final String symbol) {
 
   int? get bytes => _eligible ? _bytes : null;
 
+  /// Takes over what [other] found in other functions.
+  void join(InitialGrant other) {
+    _eligible = _eligible && other._eligible;
+    _bytes ??= other._bytes;
+  }
+
   void inspect(LirFunction body) {
     if (!_eligible) return;
     final owner = body.declaration == entry;

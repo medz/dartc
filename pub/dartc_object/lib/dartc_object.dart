@@ -118,6 +118,25 @@ final class Fragment._(
     return this;
   }
 
+  /// This function where each symbol that [names] has is the one there.
+  Fragment renamed(Map<String, String> names) {
+    String named(String symbol) => names[symbol] ?? symbol;
+    if (relocations.every((r) => named(r.symbol) == r.symbol)) return this;
+    return Fragment._(
+      symbol,
+      code,
+      .unmodifiable([
+        for (final r in relocations)
+          Relocation(r.offset, r.kind, named(r.symbol), r.addend),
+      ]),
+      safepoints,
+      loops: loops,
+      exit: exit,
+      frames: frames,
+      continues: _continues,
+    );
+  }
+
   /// This function with [rest] behind it, to which its end leads. Constants
   /// behind its code keep the branch.
   Fragment followedBy(Fragment rest) {
