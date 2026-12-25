@@ -13,6 +13,15 @@ void main() => print('Hello from dartc!');
 ```
 
 ```sh
+dart install dartc
+dartc hello.dart -o hello
+```
+
+`dart pub global activate` does not run the build hook that bundles the compiler, so dartc cannot be installed that way.
+
+To use the version resolved by your project:
+
+```sh
 dart pub add dartc
 dart run dartc hello.dart -o hello
 ./hello

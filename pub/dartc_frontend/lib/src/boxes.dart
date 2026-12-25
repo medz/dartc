@@ -249,13 +249,17 @@ extension on LibraryMir {
     ],
   );
 
-  /// The boxes that the program makes for each shape.
-  Iterable<List<_RecordBox>> get _boxesByShape {
-    final result = <String, List<_RecordBox>>{};
+  /// The tag of each box, with the boxes that one arm is for: those of its
+  /// shape if [byShape], and else only this one.
+  List<(int, List<_RecordBox>)> _boxesByTag({required bool byShape}) {
+    final shapes = <String, List<_RecordBox>>{};
     for (final box in _madeBoxes) {
-      (result[box.kind.shape] ??= []).add(box);
+      (shapes[box.kind.shape] ??= []).add(box);
     }
-    return result.values;
+    return [
+      for (final own in shapes.values)
+        for (final box in own) (box.tag, byShape ? own : [box]),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
   }
 
   /// The boxes that can have a record of [kind].
