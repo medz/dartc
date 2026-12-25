@@ -106,6 +106,18 @@ void main() {
     });
   }
 
+  // The same zone by its rule and by its file.
+  test('a program tells the local time across changes of its clock', () async {
+    final program = await build('test/values/zones.dart');
+    final output = File('test/values/zones.out').readAsStringSync();
+    for (final zone in ['CET-1CEST,M3.5.0,M10.5.0/3', 'Europe/Berlin']) {
+      final result = await runTestProgram(program, environment: {'TZ': zone});
+      if (result != null) {
+        expect(result, (exitCode: 0, stdout: output, stderr: ''), reason: zone);
+      }
+    }
+  });
+
   // Linux refuses a mapping larger than its memory and swap space, unless the
   // program does without the promise that all of it can be used.
   test('a heap asks for no more memory than a small machine has', () async {
