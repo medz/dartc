@@ -50,38 +50,18 @@ bool Function(Set<BlockId>) _calls(MirFunction f) =>
 Iterable<MirOp> _operations(MirFunction f) =>
     f.blocks.expand((b) => b.definitions).map((d) => d.$2);
 
+const _signature = CallSignature(references: {0});
+
 /// `for (i = 0; i < n; i++) sum += element(object, i)`, after the operation
-/// [before] and where the class is [below] a number, if there are such. An
-/// element is a field and the index, or for few classes what a call gives.
+/// [before] and where the class is [below] a number, if there are such.
 MirFunction _sum({
   int? usual = 9,
   bool calls = false,
   MirOp? before,
   int? below,
 }) {
-  const signature = CallSignature(references: {0});
   final bodies = [
-    MirFunction(_element, [
-      BasicBlock(
-        _b(0),
-        [_v(0), _v(1)],
-        [
-          (_v(2), ClassTag(_v(0), usual: usual)),
-          (_v(3), IntLiteral(5)),
-          (_v(4), IntLess(_v(2), _v(3))),
-        ],
-        Branch(_v(4), Edge(_b(1)), Edge(_b(2))),
-      ),
-      BasicBlock(_b(1), [], [
-        (_v(5), StaticCall(_other, [_v(1)])),
-        (_v(6), StaticCall(_other, [_v(5)])),
-      ], Jump(Edge(_b(3), [_v(6)]))),
-      BasicBlock(_b(2), [], [
-        (_v(7), ReadField(_v(0), 1)),
-        (_v(8), IntAdd(_v(7), _v(1))),
-      ], Jump(Edge(_b(3), [_v(8)]))),
-      BasicBlock(_b(3), [_v(9)], [], Return(_v(9))),
-    ], signature: signature),
+    _dispatcher(usual),
     MirFunction(_caller, [
       BasicBlock(
         _b(0),
@@ -102,25 +82,25 @@ MirFunction _sum({
         Branch(_v(9), Edge(_b(2)), Edge(_b(3), [_v(8)])),
       ),
       BasicBlock(_b(2), [], [
-        (_v(10), StaticCall(_element, [_v(0), _v(7)], signature: signature)),
+        (_v(10), StaticCall(_element, [_v(0), _v(7)], signature: _signature)),
         (_v(11), IntAdd(_v(8), _v(10))),
         (_v(12), calls ? StaticCall(_other, [_v(11)]) : IntLiteral(1)),
         (_v(13), IntLiteral(1)),
         (_v(14), IntAdd(_v(7), _v(13))),
       ], Jump(Edge(_b(1), [_v(14), _v(11)]))),
       BasicBlock(_b(3), [_v(15)], [], Return(_v(15))),
-    ], signature: signature),
+    ], signature: _signature),
     // It is too large to be a part of its two callers.
     MirFunction(const Declaration(library: 'test', name: 'more'), [
       BasicBlock(
         _b(0),
         [_v(0), _v(1)],
         [
-          (_v(2), StaticCall(_element, [_v(0), _v(1)], signature: signature)),
+          (_v(2), StaticCall(_element, [_v(0), _v(1)], signature: _signature)),
         ],
         Return(_v(2)),
       ),
-    ], signature: signature),
+    ], signature: _signature),
   ];
   final inliner = LeafInliner(
     {for (final body in bodies) body.declaration: body},
@@ -134,3 +114,26 @@ MirFunction _sum({
   }
   return result;
 }
+
+/// An element is a call for the classes below 5, or a field and the index.
+MirFunction _dispatcher(int? usual) => MirFunction(_element, [
+  BasicBlock(
+    _b(0),
+    [_v(0), _v(1)],
+    [
+      (_v(2), ClassTag(_v(0), usual: usual)),
+      (_v(3), IntLiteral(5)),
+      (_v(4), IntLess(_v(2), _v(3))),
+    ],
+    Branch(_v(4), Edge(_b(1)), Edge(_b(2))),
+  ),
+  BasicBlock(_b(1), [], [
+    (_v(5), StaticCall(_other, [_v(1)])),
+    (_v(6), StaticCall(_other, [_v(5)])),
+  ], Jump(Edge(_b(3), [_v(6)]))),
+  BasicBlock(_b(2), [], [
+    (_v(7), ReadField(_v(0), 1)),
+    (_v(8), IntAdd(_v(7), _v(1))),
+  ], Jump(Edge(_b(3), [_v(8)]))),
+  BasicBlock(_b(3), [_v(9)], [], Return(_v(9))),
+], signature: _signature);
