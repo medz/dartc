@@ -4,21 +4,23 @@ part of 'async.dart';
 abstract interface class Timer {
   factory(Duration duration, void Function() callback) {
     final zone = Zone._current;
+    final registered = zone.registerCallback(callback);
     return zone.createTimer(
       duration,
-      identical(zone, Zone.root)
-          ? callback
-          : zone.bindCallbackGuarded(callback),
+      zone._interceptsTimers ? zone._fromAnywhere(registered) : registered,
     );
   }
 
   factory periodic(Duration duration, void Function(Timer timer) callback) {
     final zone = Zone._current;
+    final registered = zone.registerUnaryCallback(callback);
     return zone.createPeriodicTimer(
       duration,
-      identical(zone, Zone.root)
-          ? callback
-          : zone.bindUnaryCallbackGuarded(callback),
+      zone._interceptsTimers
+          ? (timer) => identical(Zone._current, zone)
+                ? zone._guard(() => registered(timer))
+                : zone.runUnaryGuarded(registered, timer)
+          : registered,
     );
   }
 
@@ -82,7 +84,9 @@ final class _PeriodicTimer(
       tick = (now - _start) ~/ _period;
       set(_start + (tick + 1) * _period);
     }
-    _zone._start(() => _callback(this));
+    identical(_zone, Zone.root)
+        ? _zone._start(() => _callback(this))
+        : _zone.runUnaryGuarded(_callback, this);
   }
 }
 

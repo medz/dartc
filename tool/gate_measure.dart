@@ -19,8 +19,11 @@ const _ofHeap = {
   'countCollections',
   'gatherSpans',
   'keepSpan',
+  'lockTrace',
   'refill',
   'remember',
+  'shareTrace',
+  'traceShare',
 };
 
 /// The function of the runtime that finds the frame of a return address. It

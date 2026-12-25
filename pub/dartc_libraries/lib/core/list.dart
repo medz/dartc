@@ -63,7 +63,20 @@ abstract interface class List<E> implements Iterable<E> {
     if (at < 0 || at + (to - from) > target.length) {
       throw ArgumentError.value(target, 'target', 'No room at $at');
     }
-    target.setRange(at, at + (to - from), source, from);
+    final takes = target is _List<T>
+        ? target._takes(source)
+        : target is TypedData && source is TypedData;
+    if (takes) return target.setRange(at, at + (to - from), source, from);
+    // Only the elements have to be of the type that the target has for them.
+    if (from < at) {
+      for (var i = to - from - 1; i >= 0; i--) {
+        target[at + i] = source[from + i];
+      }
+    } else {
+      for (var i = 0; i < to - from; i++) {
+        target[at + i] = source[from + i];
+      }
+    }
   }
 
   static void writeIterable<T>(List<T> target, int at, Iterable<T> source) {
@@ -128,6 +141,9 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
       : _FixedList<E>(slots, length);
 
   int get length => _length;
+
+  /// Whether [other] holds nothing that this could not.
+  bool _takes(List<Object?> other) => other is List<E>;
 
   E operator [](int index) {
     if (!isIndex(index, _length)) throw _outOfRange(index);

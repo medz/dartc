@@ -225,7 +225,10 @@ final class _ServerConnection(final _HttpServer _server, super._socket)
   @override
   void _gone([Object? error, StackTrace? trace]) {
     if (error != null || _isClosing) return _destroy();
-    if (_response == null) _finish();
+    final response = _response;
+    if (response == null) return _finish();
+    // Nobody waits for an answer to a part of a request.
+    if (!response._isBegun && _body?._isOver == false) _destroy();
   }
 
   void _destroy() {
@@ -236,6 +239,7 @@ final class _ServerConnection(final _HttpServer _server, super._socket)
       StackTrace.current,
     );
     _body = null;
+    _response?._writer.lose(const SocketException.closed());
     _socket.destroy();
   }
 }

@@ -23,7 +23,7 @@ typedef _Emitted = ({
 typedef _Emitting = ({
   Target target,
   bool simplifies,
-  HeapCalls heapCalls,
+  HeapCalls? heapCalls,
   LoweringPlan? inputs,
   CallbackThread thread,
   int? threadWord,
