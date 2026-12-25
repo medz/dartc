@@ -1,0 +1,6 @@
+{
+  "why": "dart_style imports dart:io, so the text of a type that it makes at run time was the code of another function, which crashed. It has the right one now.",
+  "bytes": {
+    "dart_style": 64
+  }
+}

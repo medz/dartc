@@ -55,7 +55,12 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'HKDF',
       'HKDF with SHA-384',
       'ChaCha20-Poly1305',
+      'AES-128-GCM',
+      'AES-256-GCM',
+      'opening of ChaCha20-Poly1305',
+      'opening of AES-256-GCM',
       'X25519',
+      'P-256',
     ]) {
       test(use, () async {
         expect(await observer.leakOf(use), isNull);
@@ -63,10 +68,15 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       });
     }
 
-    // Whether it succeeds is a choice that follows from secrets, and is none.
-    test('opening of ChaCha20-Poly1305', () async {
-      expect(await observer.leakOf('opening of ChaCha20-Poly1305'), isNull);
-    });
+    // That a tag is wrong shows, and which byte of it is must not. That random
+    // bytes are a key shows, and nothing else of them.
+    for (final use in [
+      'public key of P-256',
+      'refusal by ChaCha20-Poly1305',
+      'refusal by AES-256-GCM',
+    ]) {
+      test(use, () async => expect(await observer.leakOf(use), isNull));
+    }
 
     test('nothing but where a program shows it', () async {
       expect(await observer.leakOf('nothing'), isNull);
