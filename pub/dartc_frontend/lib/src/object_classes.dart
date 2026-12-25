@@ -298,7 +298,10 @@ final class _Objects(final LibraryMir sources) {
         type,
         _ownTypes(type.element.typeParameters, type.typeArguments),
       ),
-      sources._tags.take(_familyOf(type)),
+      sources._tags.take(
+        _familyOf(type),
+        type.asInstanceOf(ownClass('_List')) == null ? .generic : .list,
+      ),
       this,
     );
   }

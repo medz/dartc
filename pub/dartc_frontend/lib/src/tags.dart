@@ -108,11 +108,14 @@ final class _Tags(var int _free) {
   };
 }
 
-/// What has the tags of a family: classes without type parameters, classes with
-/// them, or functions. No program has so many families that the rows of one
-/// kind reach those of the next.
+/// What has the tags of a family: classes without type parameters, the lists of
+/// the libraries, other classes with type parameters, or functions. Whether an
+/// object is one of those lists is the most frequent type test, and one range
+/// answers it. No program has so many families that the rows of one kind reach
+/// those of the next.
 enum _Tagged(final int firstRow) {
   plain(1),
+  list(1 << 18),
   generic(1 << 19),
   function(1 << 20),
 }
