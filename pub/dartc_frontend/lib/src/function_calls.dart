@@ -35,14 +35,15 @@ extension on _Builder {
     });
   }
 
-  /// Actual indices in formal parameter order. A missing optional
-  /// argument uses its default. Reject an incompatible shape before
-  /// binding any of the values.
+  /// Actual indices in the order of [parameters], or of those of [target]. A
+  /// missing optional argument uses its default. Reject an incompatible shape
+  /// before binding any of the values.
   /// [Method lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
   List<int?>? _argumentSlots(
     ExecutableElement target,
-    Iterable<String?> names,
-  ) {
+    Iterable<String?> names, {
+    List<FormalParameterElement>? parameters,
+  }) {
     final positional = <int>[], named = <String, int>{};
     for (final (i, name) in names.indexed) {
       if (name == null) {
@@ -53,7 +54,7 @@ extension on _Builder {
     }
     var i = 0;
     final slots = <int?>[];
-    for (final p in target.formalParameters) {
+    for (final p in parameters ?? target.formalParameters) {
       if (p.isNamed && p.name!.startsWith('_') && target.library != library) {
         throw const _OutsideSlice();
       }

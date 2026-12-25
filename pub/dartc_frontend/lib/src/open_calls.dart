@@ -141,18 +141,19 @@ extension on _Builder {
         : (own: targets, general: const []);
   }
 
-  /// How [target] takes each of [args], or null if its type does not tell.
-  List<_Kind?>? _takenKinds(_Target target, List<_Argument> args) =>
-      switch (target.type) {
-        FunctionType(:final formalParameters)
-            when _argumentSlots(target.element, args.map((a) => a.name)) !=
-                null =>
-          [
-            for (final p in _parametersFor(args, formalParameters))
-              sources._declared(sources._closureOf(p.type)),
-          ],
-        _ => null,
-      };
+  /// How [target] takes each of [args], or null if it takes others. Only the
+  /// type of a function of C tells its parameters.
+  List<_Kind?>? _takenKinds(_Target target, List<_Argument> args) {
+    final parameters = (target.type as FunctionType).formalParameters;
+    final names = args.map((a) => a.name);
+    if (_argumentSlots(target.element, names, parameters: parameters) == null) {
+      return null;
+    }
+    return [
+      for (final p in _parametersFor(args, parameters))
+        sources._declared(sources._closureOf(p.type)),
+    ];
+  }
 
   /// Whether a value held as [own] can be one that is held as [taken].
   bool _fits(_Kind own, _Kind? taken) => switch ((own, taken)) {
