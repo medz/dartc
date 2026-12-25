@@ -1,0 +1,6 @@
+{
+  "why": "A small function that computes both halves of a product counted them as two instructions and stayed a call. The compiler now compares the operands of the two. X25519 with limbs of 51 bits takes about a third less time. No other program grows, and none executes more instructions.",
+  "bytes": {
+    "dartc": 144
+  }
+}
