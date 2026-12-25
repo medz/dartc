@@ -984,7 +984,7 @@ them.
 
 ### Operations of the machine in packages
 
-A package cannot import `primitives.dart`, as it also runs on other
+`package:tls` cannot import `primitives.dart`, as it also runs on other
 implementations of Dart. It names an operation at a small function instead, and
 the front end [puts the operation in place of the body](pub/dartc_frontend/lib/src/machine_operations.dart):
 
@@ -999,15 +999,10 @@ int multiplyHigh(int a, int b) {
 }
 ```
 
-The body is the specification. It must return what the operation returns, so
-the annotation changes how fast the function is and nothing else. A name that
-dartc does not know, or a function with other parameters than the operation,
-is compiled as it is written.
-
-| Name | What it returns for two ints |
-| --- | --- |
-| `multiplyHigh` | The upper 64 bits of the product, both taken as words without signs. |
-| `carryOf` | 1 if the first is less than the second, both taken as words without signs, or else 0. That is the carry of a sum and one of its terms. |
+The body is the specification. A test compares it with the operation, so the
+annotation changes how fast the function is and nothing else. It means nothing
+in any other package, where nobody compares the two, and neither does a name
+that dartc does not know.
 
 ### Native ISA contract
 
