@@ -6,6 +6,7 @@ library;
 import 'dart:typed_data';
 
 import 'prime_field.dart';
+import 'public_number.dart';
 
 /// The points of y² = x³ − 3x + b.
 ///
@@ -105,18 +106,17 @@ final class Curve._(
   bool verify(Uint8List signer, Uint8List digest, Uint8List r, Uint8List s) {
     final point = _point(signer);
     if (point == null || !_isKey(r) || !_isKey(s)) return false;
-    // All of these numbers are public, so the time may tell them.
-    final n = _number(_order), length = bytes;
-    final inverse = _number(s).modInverse(n);
+    final n = numberOf(_order), length = bytes;
+    final inverse = numberOf(s).modInverse(n);
     Uint8List times(Uint8List number) =>
-        _digits(_number(number) * inverse % n, length);
+        bytesOf(numberOf(number) * inverse % n, length);
 
     final used = digest.length > length
         ? Uint8List.sublistView(digest, 0, length)
         : digest;
     final sum = _sumOfMultiples(times(used), times(r), _multiples(point));
     if (sum == null) return false;
-    return _number(_coordinates(sum).$1) % n == _number(r);
+    return numberOf(_coordinates(sum).$1) % n == numberOf(r);
   }
 
   /// Whether [key] is above zero and below the order. Only the answer is told.
@@ -372,26 +372,6 @@ Uint8List _bytes(String digits) {
   final bytes = Uint8List(digits.length ~/ 2);
   for (var i = 0; i < bytes.length; i++) {
     bytes[i] = int.parse(digits.substring(2 * i, 2 * i + 2), radix: 16);
-  }
-  return bytes;
-}
-
-/// The number that [bytes] give from the highest. The time tells it.
-BigInt _number(Uint8List bytes) {
-  final data = ByteData.sublistView(bytes);
-  var number = BigInt.zero;
-  for (var i = 0; i < bytes.length; i += 4) {
-    number = number << 32 | BigInt.from(data.getUint32(i));
-  }
-  return number;
-}
-
-/// The [length] bytes of [number] from the highest. The time tells it.
-Uint8List _digits(BigInt number, int length) {
-  final bytes = Uint8List(length), data = ByteData.sublistView(bytes);
-  for (var i = length - 4; i >= 0; i -= 4) {
-    data.setUint32(i, number.toUnsigned(32).toInt());
-    number >>= 32;
   }
   return bytes;
 }
