@@ -35,6 +35,7 @@
 - A method that is passed on as a function value in a loop, after a call there whose error is caught, no longer crashes the program or gives a wrong result where that call throws. All releases since 0.8.0 have this error.
 - A list that grows no longer makes the program use memory twice that it had given to a large object behind the old elements, which changed the contents of live objects or crashed the program. All releases since 0.8.0 have this error.
 - dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
+- A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
