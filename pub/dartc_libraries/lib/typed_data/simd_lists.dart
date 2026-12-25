@@ -49,18 +49,17 @@ final class _Float32x4List(
         _Lanes<Float32x4, Float32x4List>
     implements Float32x4List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 16;
 
   @override
-  Float32x4 _get(int index) =>
-      Float32x4._of(_bytes.getLanes(offsetInBytes + index * 16));
+  Float32x4 _get(int index) => Float32x4._of(_bytes.getLanes(index * 16));
 
   @override
   void _put(int index, Float32x4 value) =>
-      _bytes.setLanes(offsetInBytes + index * 16, value._halves);
+      _bytes.setLanes(index * 16, value._halves);
 
   @override
   Float32x4List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -105,18 +104,17 @@ final class _Int32x4List(
         _Lanes<Int32x4, Int32x4List>
     implements Int32x4List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 16;
 
   @override
-  Int32x4 _get(int index) =>
-      Int32x4._of(_bytes.getLanes(offsetInBytes + index * 16));
+  Int32x4 _get(int index) => Int32x4._of(_bytes.getLanes(index * 16));
 
   @override
   void _put(int index, Int32x4 value) =>
-      _bytes.setLanes(offsetInBytes + index * 16, value._halves);
+      _bytes.setLanes(index * 16, value._halves);
 
   @override
   Int32x4List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -162,18 +160,17 @@ final class _Float64x2List(
         _Lanes<Float64x2, Float64x2List>
     implements Float64x2List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 16;
 
   @override
-  Float64x2 _get(int index) =>
-      Float64x2._of(_bytes.getLanes(offsetInBytes + index * 16));
+  Float64x2 _get(int index) => Float64x2._of(_bytes.getLanes(index * 16));
 
   @override
   void _put(int index, Float64x2 value) =>
-      _bytes.setLanes(offsetInBytes + index * 16, value._halves);
+      _bytes.setLanes(index * 16, value._halves);
 
   @override
   Float64x2List _over(Bytes bytes, int offset, int length, int writable) =>

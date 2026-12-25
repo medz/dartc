@@ -176,6 +176,10 @@ Future<void> bytes() async {
   whole[2] = 9;
   check('$part ${data.getUint8(0)}' == '[2, 9] 9', 'views share their bytes');
   check(list[2] == 3, 'the bytes are copied');
+  check(
+    '${part.offsetInBytes} ${part.buffer.asUint8List()}' == '1 [1, 2, 9, 4]',
+    'the buffer of a view',
+  );
   final large = await sent(Float64List(100000)..[99999] = 0.5);
   check(large.length == 100000 && large.last == 0.5, 'large lists');
 }
@@ -265,6 +269,16 @@ Future<void> transfers() async {
   // The bytes are those of the buffer now, which can be sent like any other.
   final view = buffer.asUint8List()..[3] = 4;
   check('${await sent(view)}' == '[1, 2, 3, 4]', 'bytes');
+  // A view keeps what lies ahead of it, though no object holds these bytes.
+  for (final part in [
+    Uint16List.sublistView(view, 2),
+    Uint8List.sublistView(view, 4),
+  ]) {
+    final copy = await sent(part);
+    check('$copy' == '$part', 'the elements of a view');
+    check(copy.offsetInBytes == part.offsetInBytes, 'where a view begins');
+    check('${copy.buffer.asUint8List()}' == '$view', 'all bytes of a view');
+  }
   refuses(moved);
 
   // The bytes die with the object that has them, and with a message that

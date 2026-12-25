@@ -34,7 +34,7 @@ final class _Transferable._(final int _length)
     var at = 0;
     for (final data in list) {
       final count = data.lengthInBytes;
-      target.copy(at, bytesOf(data.buffer), data.offsetInBytes, count);
+      target.copy(at, bytesOf(data), 0, count);
       at += count;
     }
     return result

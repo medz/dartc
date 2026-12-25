@@ -51,7 +51,16 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   factory at(int address, int length, [Object? owner]) =>
       Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
-  factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
+  factory over(Uint8List list) => Bytes._(0, list);
+
+  Bytes from(int offset) => Bytes._(
+    _address + offset,
+    Uint8List.sublistView(
+      _bytes.buffer.asUint8List(),
+      _bytes.offsetInBytes + offset,
+      _bytes.offsetInBytes + length,
+    ),
+  );
 
   Uint8List list(int length) => Uint8List.sublistView(_bytes, 0, length);
 
