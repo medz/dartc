@@ -204,10 +204,9 @@ jobs:
           test "$RUNNER_OS" = Windows || dart test --timeout 4x test/mobile_test.dart
       # Whoever compiles makes the same bytes, but the official dart compresses
       # the libraries in them, and not alike on each architecture. A runner for
-      # macOS may have too little memory. A release branch leaves this, which
-      # takes as long as all the rest, to the nightly build of main.
+      # macOS may have too little memory.
       - name: Rebuild the compiler with the archived one
-        if: runner.os != 'macOS' && !startsWith(github.ref, 'refs/heads/release/')
+        if: runner.os != 'macOS'
         run: |
           mv pub/dartc/native/${{ matrix.target }} "$RUNNER_TEMP/first"
           extension=${{ runner.os == 'Windows' && '.exe' || '' }}
