@@ -1,0 +1,6 @@
+{
+  "why": "Programs that copy the elements of a list and allocate nothing failed to build, since a store told a collector that they do not have. The compiler checks for that now. No other program changes.",
+  "bytes": {
+    "dartc": 16
+  }
+}

@@ -68,6 +68,8 @@ extension MirLowering on MirFunction {
   /// With [returnsErrors] a command error comes back to its callers, and else
   /// it ends the program. [threadWord] is where the program has its word for
   /// each thread, from the thread pointer on. Without one it asks the system.
+  /// Without [heapCalls] the program allocates nothing, and so no store has a
+  /// collector to tell.
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
@@ -76,14 +78,14 @@ extension MirLowering on MirFunction {
     int? threadWord,
     bool needsClassTags = true,
     bool everyAllocation = false,
-    HeapCalls heapCalls = noHeapCalls,
+    HeapCalls? heapCalls = noHeapCalls,
     LoweringPlan? inputs,
     CEntry? entry,
     bool returnsErrors = false,
   }) => _Lowering(
     _rememberAhead(
       _nameObjects(_walkBodies(_shareArms(_countDownLoops(this)))),
-      heapCalls,
+      heapCalls ?? noHeapCalls,
     ),
     literal,
     symbol,
@@ -92,7 +94,10 @@ extension MirLowering on MirFunction {
     threadWord,
     needsClassTags,
     everyAllocation,
-    !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
+    heapCalls == null || !everyAllocation && inputs?.frameOnly == true
+        ? noHeapCalls
+        : heapCalls,
+    heapCalls != null,
     inputs,
     entry,
     returnsErrors,
@@ -112,6 +117,7 @@ final class _Lowering(
   final bool needsClassTags,
   final bool everyAllocation,
   final HeapCalls heapCalls,
+  final bool hasHeap,
   final LoweringPlan? inputs,
   final CEntry? entry,
   final bool returnsErrors,
