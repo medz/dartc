@@ -21,7 +21,6 @@ extension on LibraryMir {
   /// The body that has [table].
   Declaration _tableOf(TableOp<Object> table) => _tables[table] ??= () {
     final id = Declaration(library: 'dartc:tables', name: '${_tables.length}');
-    signatures?[id] = 0;
     _tableBodies[id] = MirFunction(id, [
       BasicBlock(BlockId(0), const [], [
         (ValueId(0), table),

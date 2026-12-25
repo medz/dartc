@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/program.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
@@ -45,7 +46,7 @@ void main() {
 ''';
 
 void main() {
-  late final LibraryMir mir;
+  late final ProgramFacts facts;
   late final Set<int> made;
   late final List<ScalarOp> numbers;
   late final List<FunctionTable> tables;
@@ -59,7 +60,7 @@ void main() {
       file.path,
       StandardLibraries.read(Directory.current.uri.resolve('../../')),
     );
-    mir = LibraryMir(
+    final mir = LibraryMir(
       machine: (
         isDarwin: true,
         isMobile: false,
@@ -69,7 +70,9 @@ void main() {
       program.sources,
       entry: program.library.entryPoint!,
     );
-    functions = await mir.command().toList();
+    final handedOver = await mir.command();
+    facts = handedOver.facts;
+    functions = handedOver.functions.toList();
     final ops = [
       for (final f in functions)
         for (final b in f.blocks)
@@ -82,12 +85,12 @@ void main() {
 
   test('no number is left from before all classes were known', () {
     expect(made, isNotEmpty);
-    expect(mir.layouts.keys, containsAll(made));
+    expect(facts.layouts.keys, containsAll(made));
     expect({for (final n in numbers) n.runtimeType}, {IntLiteral});
     // The libraries declare some hundred classes, and few others come up.
     for (final tag in [
-      ...mir.layouts.keys,
-      ...mir.constants.values.map((c) => c.tag),
+      ...facts.layouts.keys,
+      ...facts.constants.values.map((c) => c.tag),
       ...tables.map((t) => t.places.last),
     ]) {
       expect(tag, lessThan(1000));
@@ -96,8 +99,8 @@ void main() {
 
   test('a table has a function at the tag of each class that it is for', () {
     final tags = {
-      ...mir.layouts.keys,
-      ...mir.constants.values.map((c) => c.tag),
+      ...facts.layouts.keys,
+      ...facts.constants.values.map((c) => c.tag),
     };
     expect(tables, isNotEmpty);
     expect(tags, containsAll({for (final t in tables) ...t.places}));

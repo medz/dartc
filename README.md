@@ -7,49 +7,71 @@
 A native Dart compiler written in Dart.<br>
 Build standalone programs and C-compatible libraries.
 
-[Get started](#get-started) · [Examples](#your-first-program) · [Platforms](#supported-platforms) · [Documentation](#documentation)
+[![Release](https://img.shields.io/github/v/release/medz/dartc?label=release)](https://github.com/medz/dartc/releases/latest)
+[![pub package](https://img.shields.io/pub/v/dartc)](https://pub.dev/packages/dartc)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Install](#get-started) · [First program](#your-first-program) · [Platforms](#supported-platforms) · [Documentation](#documentation)
 
 </div>
 
 ---
 
-## Write Dart. Build native.
+## ✨ Why dartc
 
-Turn supported Dart code into a program you can distribute or a library another application can call.
-
-| Build a program | Export a function | Choose an output |
-| --- | --- | --- |
-| Produce a standalone executable. | Expose a C-compatible interface with a generated C/C++ header. | Create executables, object files, static libraries or shared libraries. |
-
-The compiler, assembler and linker are implemented in Dart. Building native outputs does not require a separate C compiler or linker.
+- 📦 **Small programs.** A program holds what it uses. It needs no Dart SDK or runtime to run.
+- 🔗 **Libraries for C.** Export Dart functions as object files, static or shared libraries, with a generated C/C++ header.
+- 🧰 **One tool.** The compiler, assembler and linker are written in Dart. No C compiler or linker is needed.
+- 🌍 **Cross-compiles.** `--target` builds for macOS, Linux, Windows, iOS and Android.
 
 Some unsupported features are rejected at compile time; some library operations compile but throw when called. See the [release checks and limits](#know-what-to-expect).
 
-## Get started
+<a name="get-started"></a>
 
-### Install dartc
+## 📥 Install
 
-Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
-
-1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc` or `dartc.exe`.
-2. Move `dartc` to a directory on your `PATH`.
-3. Check the installation:
+**macOS and Linux**
 
 ```sh
-dartc --help
+curl -fsSL https://raw.githubusercontent.com/medz/dartc/main/install.sh | sh
 ```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/medz/dartc/main/install.ps1 | iex
+```
+
+<details>
+<summary><strong>What the scripts do, installing by hand and nightly builds</strong></summary>
+
+The scripts check the archive of the latest release against its checksum, put `dartc` in `~/.dartc/bin` and add that directory to your `PATH`. `DARTC_INSTALL` names another directory than `~/.dartc`, and `DARTC_NO_MODIFY_PATH=1` leaves the `PATH` as it is.
+
+To install by hand, download the archive for your machine from [Releases](https://github.com/medz/dartc/releases/latest), extract it and move `dartc` or `dartc.exe`, the one file in it, to a directory on your `PATH`.
 
 To try what `main` has since the last release, take a [nightly build](https://github.com/medz/dartc/releases?q=nightly&expanded=true). Each day that `main` has changed and passed its checks, its archives are published as a prerelease named after the day and the commit, such as `nightly-20261225-1a2b3c4`; the last seven are kept. A nightly build reports the version of the next release and is not on pub.dev.
 
 The native compiler is self-contained. Neither it nor the executables it produces require an installed Dart SDK. Project dependencies must already be available locally; dartc does not download packages for you.
 
-### Run dartc from pub
+</details>
 
-Run the latest release once, install it as a command, or use the version resolved by your project:
+### With the Dart SDK
+
+Run the latest release once, without installing it:
 
 ```sh
 dart run dartc@ hello.dart -o hello
+```
+
+Or install it as a command:
+
+```sh
 dart install dartc
+```
+
+Or add it to a project and use the version that the project resolves:
+
+```sh
 dart pub add dartc
 dart run dartc hello.dart -o hello
 ```
@@ -69,7 +91,9 @@ Future<void> main() async {
 }
 ```
 
-## Your first program
+<a name="your-first-program"></a>
+
+## 🚀 Your first program
 
 Choose a standalone program or a function you can use from native code.
 
@@ -198,7 +222,7 @@ as soon as an isolate-backed export returns, see the [isolate batch example](htt
 
 </details>
 
-## Fit your build
+## 🧩 Fit your build
 
 An executable is ready to run. Libraries let you bring compiled Dart functions into another application.
 
@@ -218,7 +242,9 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 
 The first build on a machine keeps what dartc knows about the `dart:` libraries, up to 2 MB, and later builds start from there. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
 
-## Supported platforms
+<a name="supported-platforms"></a>
+
+## 🌍 Supported platforms
 
 | Operating system | CPU architecture | Target |
 | --- | --- | --- |
@@ -311,7 +337,9 @@ target_link_libraries(bridge math)
 both directions, and [its test](test/mobile_test.dart) builds and signs it with
 the tools of the Android SDK alone.
 
-## Know what to expect
+<a name="know-what-to-expect"></a>
+
+## ⚠️ Know what to expect
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Tests take their expected results from those rules and from the official co19 conformance suite, not from what another implementation prints. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
 
@@ -466,20 +494,23 @@ The exit code is 0 if the output was written, 1 if the program cannot be compile
 
 </details>
 
-## Documentation
+<a name="documentation"></a>
+
+## 📚 Documentation
 
 - [Compiler architecture](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md).
 - [Compiler API](https://github.com/medz/dartc/blob/main/pub/dartc/lib/compiler.dart): compile from Dart.
 - [Interfaces of the `dart:` libraries](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib).
 - [Benchmarks](https://github.com/medz/dartc/tree/main/bench).
 
-## Contributing
+## 🤝 Contributing
 
 A small reproducer is one of the most useful contributions you can make. When [reporting a compiler issue](https://github.com/medz/dartc/issues/new/choose), include the source, compiler release or commit, target platform, command and expected result.
 
 [CONTRIBUTING.md](https://github.com/medz/dartc/blob/main/CONTRIBUTING.md) explains how to set up a checkout, run the tests and send a change. Report vulnerabilities [privately](https://github.com/medz/dartc/blob/main/SECURITY.md).
 
-### Build dartc from a checkout
+<details>
+<summary><strong>Build dartc from a checkout</strong></summary>
 
 [Set up the checkout](https://github.com/medz/dartc/blob/main/CONTRIBUTING.md#set-up-a-checkout)
 first. The official `dart` can run the compiler of the checkout, which then
@@ -526,6 +557,8 @@ same whether the official `dart` or dartc runs it:
 dart tool/build.dart --checkout="$PWD" --with=build/dartc build/dartc-2
 cmp build/dartc build/dartc-2
 ```
+
+</details>
 
 ---
 

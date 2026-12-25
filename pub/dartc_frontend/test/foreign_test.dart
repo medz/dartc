@@ -79,7 +79,7 @@ Future<MirFunction> _command(String source, _Loader loader) async {
     entry: program.library.entryPoint!,
     foreign: loader,
   );
-  return mir.command().singleWhere(
+  return (await mir.command()).functions.singleWhere(
     (f) => mir.declarations[f.declaration]?.name == 'main',
   );
 }

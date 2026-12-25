@@ -9,9 +9,9 @@ on:
 permissions:
   contents: read
 
+# A run by hand waits for the one before it.
 concurrency:
   group: conformance-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   co19:
@@ -43,6 +43,7 @@ jobs:
         with:
           name: co19-reports
           path: co19-reports
+          overwrite: true
 
   # A failure on main has no pull request to show it.
   report:
