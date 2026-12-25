@@ -1,3 +1,7 @@
+## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
+
+- A program builds that uses a function of C as an object and also calls a function value with as many arguments of types that the function of C cannot take, as `Stream.fold` does. dartc stopped with "Bad state: No element". ([#583](https://github.com/medz/dartc/issues/583))
+
 ## [0.8.4](https://github.com/medz/dartc/compare/v0.8.3...v0.8.4) — 2026-12-25
 
 Fixes of what [necessarylion](https://github.com/necessarylion) reported. The first one made programs that were built without a word go wrong: build them again.
