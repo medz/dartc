@@ -38,6 +38,8 @@ base class HashedMap<K, V>(super.keying)
   @override
   bool get isEmpty => count == 0;
   @override
+  void clear() => removeAllKeys();
+  @override
   bool containsKey(Object? key) => _find(key).index >= 0;
 
   @override
@@ -110,7 +112,7 @@ base class HashedMap<K, V>(super.keying)
     if (index < 0) return null;
     final value = _values[index];
     _values.clear(index, index + 1);
-    if (length == 0) clear();
+    if (count == 0) removeAllKeys();
     return value;
   }
 
@@ -209,6 +211,8 @@ base class HashedSet<E>(super.keying)
   int get length => count;
   @override
   Iterator<E> get iterator => HashIterator<E>(this, keySlots);
+  @override
+  void clear() => removeAllKeys();
 
   @override
   bool contains(Object? element) => _find(element).index >= 0;
@@ -236,11 +240,7 @@ base class HashedSet<E>(super.keying)
   }
 
   @override
-  bool remove(Object? value) {
-    if (removeKey(value) < 0) return false;
-    if (length == 0) clear();
-    return true;
-  }
+  bool remove(Object? value) => removeKey(value) >= 0;
 
   @override
   void removeWhere(bool Function(E element) test) =>

@@ -34,7 +34,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
-import 'package:dartc_sources/dartc_sources.dart' show Program, placeOf;
+import 'package:dartc_sources/dartc_sources.dart'
+    show Place, Program, placeAt, placeOf;
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,
@@ -43,6 +44,8 @@ import 'package:dartc_windows/services.dart'
         windowsStackServices,
         windowsStart;
 
+import 'src/other_collector.dart'
+    if (dart.library.dartc.collector) 'dart:dartc.collector';
 import 'src/output.dart';
 
 export 'package:dartc_assets/dartc_assets.dart'
@@ -207,6 +210,9 @@ final class ObjectPlan({
     required bool namesFunctions,
     AssetDemands? assets,
   }) {
+    // All that read the program is dead here. If it stayed until a collection
+    // happens to be due, the code would be made beside it.
+    collectNext();
     final root = _front.start!;
     final selected = _select([
       root,

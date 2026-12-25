@@ -11,6 +11,8 @@ import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
+import 'package:tls/src/key_schedule.dart';
+import 'package:tls/src/record.dart';
 import 'package:tls/src/x25519.dart';
 
 /// Each use of a secret, by name.
@@ -46,6 +48,22 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'refusal by ChaCha20-Poly1305': (secret) =>
       _refuse(ChaCha20Poly1305(_public), secret),
   'refusal by AES-256-GCM': (secret) => _refuse(AesGcm(_public), secret),
+  // The records, and where their keys come from.
+  'records of TLS 1.3': (secret) => _records(
+    protectionOf(.aes256, nextSecret(Sha512.sha384, _fill(secret, 48))),
+    secret,
+  ),
+  'records of TLS 1.2': (secret) => _records(
+    protections12(.rsaChaCha20, _fill(secret, 48), _public, _public).$2,
+    secret,
+  ),
+  'secrets of TLS 1.3': (secret) {
+    final schedule = KeySchedule(Sha256.new)
+      ..mix(secret)
+      ..mix();
+    final next = schedule.derive('s ap traffic', _public);
+    return finishedOf(Sha256.new, next, _public);
+  },
 };
 
 /// More bytes than two digests, which follow from [secret].
@@ -55,6 +73,12 @@ Uint8List _derive(Hash Function() hash, Uint8List secret) =>
 /// Seals a text made of [secret].
 Uint8List _seal(Aead aead, Uint8List secret) =>
     aead.seal(Uint8List(Aead.nonceBytes), _public, _fill(secret, 150));
+
+/// Two records that hold a text made of [secret].
+List<int> _records(Protection protection, Uint8List secret) {
+  final text = _fill(secret, 150);
+  return [...protection.seal(23, text), ...protection.seal(22, text)];
+}
 
 /// Shows a text made of [secret] and gives its tag, without the answer whether
 /// that is the right one, which is no secret.

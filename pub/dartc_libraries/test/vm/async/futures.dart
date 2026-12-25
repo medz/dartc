@@ -89,6 +89,22 @@ void _timers() {
     expect(second, greaterThanOrEqualTo(first + 4));
   });
 
+  test('a periodic timer without a period lets others go off', () {
+    expect(
+      run((log) {
+        final timer = Timer.periodic(Duration.zero, (timer) {
+          log(timer.tick);
+          if (timer.tick == 9) timer.cancel();
+        });
+        Timer.run(() {
+          log('other');
+          timer.cancel();
+        });
+      }),
+      [1, 'other'],
+    );
+  });
+
   test('a periodic timer is active until it is canceled', () {
     final active = run((log) {
       Timer.periodic(const Duration(milliseconds: 1), (timer) {
