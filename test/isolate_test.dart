@@ -26,6 +26,15 @@ void main() {
     expect(result.exitCode, target.kernel == .windows ? 3 : 1);
   });
 
+  test('a heap returns the memory of a peak that is over', () async {
+    const round = 'true true\n', last = 'node 699999';
+    await expectResult(await buildByCommand('test/isolates/returned.dart'), (
+      exitCode: 0,
+      stdout: '$round$round$round$last $last $last\n' * 2,
+      stderr: '',
+    ));
+  });
+
   test('packages are where the configuration says', () async {
     final program = await buildByCommand('test/isolates/packages.dart');
     final work = Directory(
