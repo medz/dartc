@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/allocation.dart'
-    show RegisterFile, emitSplit, holdConstants;
+    show RegisterFile, emitSplit, holdConstants, joinHalves;
 import 'package:dartc_isa/dartc_isa.dart' show Isa;
 import 'package:dartc_object/dartc_object.dart';
 
@@ -39,7 +39,7 @@ Fragment compileFunction(
     symbolOf,
     last,
   ) {
-    final held = holdConstants(function, needsRegister);
+    final held = joinHalves(holdConstants(function, needsRegister));
     Fragment? emit({required bool far}) => FunctionEmitter(
       held,
       symbol,

@@ -251,6 +251,18 @@ void main() {
     expect(_staysCall(sums(5)), isTrue);
   });
 
+  test('the high half of a product costs nothing beside the low one', () {
+    List<(ValueId, MirOp)> halves(ValueId other) => [
+      (_v(2), IntMultiply(_v(0), _v(1))),
+      (_v(3), IntMultiplyHigh(_v(0), other)),
+      (_v(4), IntAdd(_v(2), _v(0))),
+      (_v(5), IntAdd(_v(3), _v(1))),
+      (_v(6), IntAdd(_v(4), _v(5))),
+    ];
+    expect(_staysCall(halves(_v(1))), isFalse);
+    expect(_staysCall(halves(_v(0))), isTrue);
+  });
+
   test('a small number to compare with costs nothing', () {
     expect(
       _staysCall([

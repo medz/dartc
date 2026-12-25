@@ -20,6 +20,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
 
+part 'src/facts.dart';
 part 'src/instances.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
@@ -146,6 +147,9 @@ final class LibraryMir(
 }) {
   final Features? features = splits ? Features(entry!.library) : null;
 
+  /// How each type is held.
+  final _kinds = <_Facts, _Kind?>{};
+
   /// The functions asked for whose code is missing or out of date.
   final _waiting = <_Instance>[];
 
@@ -237,6 +241,7 @@ final class LibraryMir(
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
   final _signatures = <CallSignature, CallSignature>{};
+  final _shortSignatures = <int, CallSignature>{};
 
   /// The body that has each table.
   final _tables = <TableOp<Object>, Declaration>{};
@@ -424,6 +429,7 @@ final class LibraryMir(
   late final _library = sources.own.first;
   late final _system = _library.typeSystem;
   late final _provider = _library.typeProvider;
+  late final _types = _Types.of(_system);
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
