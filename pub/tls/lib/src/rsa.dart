@@ -17,9 +17,9 @@ final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
     if (length == 256 && modulus[0] < 128) return null;
     if (modulus.last.isEven || exponent.isEmpty) return null;
     if (exponent.length > 4 || exponent.last.isEven) return null;
+    if (exponent[0] == 0) return null;
     // With an exponent of one, everybody could sign.
-    if (exponent[0] == 0 || exponent.length == 1 && exponent[0] == 1)
-      return null;
+    if (exponent.length == 1 && exponent[0] == 1) return null;
     return ._(Modulus(modulus), exponent);
   }
 
