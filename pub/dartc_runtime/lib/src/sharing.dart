@@ -58,10 +58,11 @@ List<LirFunction> _sharedTracing(
   _Features features,
   MarkingThreads threads,
 ) {
-  // The object after a check can still add all that it refers to, and the array
-  // after that two places each time that it is cut in halves.
+  // A stack is halved before each object, which then adds all that it refers to.
+  // So wide objects one after another take it to twice what one of them has. An
+  // array adds two places each time that it is cut in halves.
   final most = plan.layouts.fold(0, (n, l) => max(n, l.references.length));
-  final places = _ownPlaces + most + 48;
+  final places = _ownPlaces + 2 * most + 48;
   return [
     _Sharing(threads, (places * 8 + (3 << 12) - 1) & -(1 << 12)).build(),
     if (threads.hasRivals) _claimStack(_traceClaim, places * 8 + (1 << 12)),

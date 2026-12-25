@@ -39,8 +39,8 @@ int run(int seed, int size) {
 
   final nodes = List.generate(size, (_) => Node(next++));
   final ids = List.generate(size, (i) => i);
-  final names = Expando<String>();
-  final seen = <WeakReference<Node>>[];
+  final names = Expando<String>(), named = <int>{};
+  final seen = <(int, WeakReference<Node>)>[];
   for (var round = 0; round < 6; round++) {
     for (var i = 0; i < size; i++) {
       final at = random(size), node = nodes[at], other = nodes[random(size)];
@@ -57,8 +57,9 @@ int run(int seed, int size) {
           node.many.add(other);
         case 5:
           names[node] = 'n${node.id}';
+          named.add(node.id);
         case _:
-          if (i % 16 == 0) seen.add(WeakReference(node));
+          if (i % 16 == 0) seen.add((node.id, WeakReference(node)));
       }
     }
     final wide = List.generate(9000, (i) => i % 3 == 0 ? Node(next++) : null);
@@ -67,14 +68,19 @@ int run(int seed, int size) {
       for (final n in [node, node.first, node.second, ...node.many]) {
         sum += n?.check() ?? 0;
       }
-      final name = names[node];
-      if (name != null && name != 'n${node.id}') throw StateError(name);
+      final name = named.contains(node.id) ? 'n${node.id}' : null;
+      if (names[node] != name) throw StateError('$name is ${names[node]}');
     }
     for (final node in wide) {
       sum += node?.check() ?? 0;
     }
-    for (final reference in seen) {
-      reference.target?.check();
+    // What the list still holds cannot be gone.
+    final held = ids.toSet();
+    for (final (id, reference) in seen) {
+      final found = reference.target?.check();
+      if (found != id && (found != null || held.contains(id))) {
+        throw StateError('$id is $found');
+      }
     }
   }
   return sum;
