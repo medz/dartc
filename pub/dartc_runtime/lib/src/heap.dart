@@ -202,7 +202,9 @@ final class HeapPlan(
     InitialGrant? grant,
     bool ownsCursor = false,
     FeatureSpace? modules,
+    MarkingThreads? threads,
   }) {
+    if (!indexed || _tracerPlaces(this) > _mostPlaces) threads = null;
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
@@ -227,7 +229,8 @@ final class HeapPlan(
       ] else if (!_rootless)
         _hole(),
       _frameLookup(instructionBytes, anchor: anchor, features: modules),
-      _Collector(pages, anchor, features).build(),
+      _Collector(pages, anchor, features, threads: threads).build(),
+      if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) _extend(features, commit),
       ..._lifetimeServices(features),
       if (entries.contains(countCollections)) _countCollections(),

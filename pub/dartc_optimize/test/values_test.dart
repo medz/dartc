@@ -32,6 +32,25 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
+  test('values take new numbers without gaps', () {
+    MirFunction sum(int second) => MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [(v(second), IntAdd(v(0), v(0)))],
+        Jump(Edge(b(1), [v(second)])),
+      ),
+      BasicBlock(b(1), [v(second + 1)], [], Return(v(second + 1))),
+    ]);
+    final [first, last] = numberValues(sum(40)).blocks;
+    final [(result, op)] = first.definitions;
+    expect((result, (op as IntAdd).left), (v(1), v(0)));
+    expect(first.end.edges.single.arguments, [v(1)]);
+    expect([...last.parameters, ...last.end.inputs], [v(2), v(2)]);
+    final dense = sum(1);
+    expect(numberValues(dense), same(dense));
+  });
+
   _facts();
 
   test('only the same operation gives the same word', () {
