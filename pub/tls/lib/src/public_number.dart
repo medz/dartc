@@ -9,10 +9,10 @@ BigInt numberOf(Uint8List bytes) {
   var number = BigInt.zero;
   final data = ByteData.sublistView(bytes), first = bytes.length % 4;
   for (var i = 0; i < first; i++) {
-    number = number << 8 | BigInt.from(bytes[i]);
+    number = (number << 8) + BigInt.from(bytes[i]);
   }
   for (var i = first; i < bytes.length; i += 4) {
-    number = number << 32 | BigInt.from(data.getUint32(i));
+    number = (number << 32) + BigInt.from(data.getUint32(i));
   }
   return number;
 }
