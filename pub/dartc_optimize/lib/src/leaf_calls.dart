@@ -308,13 +308,12 @@ final class LeafInliner(
   /// Puts guarded bodies into the loops that call them, and into any place
   /// where they take no more room than the call but for what rarely runs, or
   /// than the calls and the frame that only those need. None calls anything
-  /// that a loop repeats, so one pass finds all. A function that many call takes
-  /// in others too, for what they add.
+  /// that a loop repeats, so one pass finds all. A busy function takes in more.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
     var values = function.valueLimit, room = _busy.roomIn(function);
-    // Its callers take this one in as it is.
+    // Callers take this one in as it is.
     if (room > 0 && (_wraps(function) || _Leaf(function).brief)) room = 0;
     for (final block in function.blocks) {
       if (block.cold) continue;
