@@ -1,6 +1,7 @@
 ## Unreleased
 
 - ChaCha20-Poly1305.
+- X25519.
 
 ## 0.0.0-dev.1
 
