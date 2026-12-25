@@ -70,8 +70,12 @@ void main() {
       _around(zone('<-02>2<-01>,M3.5.0/-1,M10.5.0/0'), _utc(2024, 3, 31, 1)),
       [-2.0, '-02', -1.0, '-01'],
     );
+  });
+
+  test('text that is not of POSIX describes no zone', () {
     expect(
-      zone('AAA+1:02:03BBB-4,59/25,300/-1:30').offsetAt(_utc(2024, 1, 1)),
+      ZoneRule.parse('AAA+1:02:03BBB-4,59/25,300/-1:30')!
+          .offsetAt(_utc(2024, 1, 1)),
       -3723,
     );
     for (final text in [
