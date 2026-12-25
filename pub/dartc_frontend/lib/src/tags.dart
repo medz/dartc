@@ -25,7 +25,7 @@ final class _Tags(var int _free) {
   /// Whether [tag] is one of the lists of the libraries.
   static bool isList(int tag) {
     final row = tag >> _row;
-    return row >= _Tagged.list.firstRow && row < _Tagged.generic.firstRow;
+    return row >= _Tagged.list.firstRow && row < _Tagged.function.firstRow;
   }
 
   final _families = <(_Tagged, Object), int>{};
@@ -41,7 +41,7 @@ final class _Tags(var int _free) {
   /// and one has all functions.
   int take([Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
-    assert(_families.length < _Tagged.list.firstRow - 1);
+    assert(_families.length < _Tagged.generic.firstRow - 1);
     if (family == null) return _free++;
     final row = _families[(tagged, family)] ??=
         tagged.firstRow + _families.length;
@@ -115,15 +115,15 @@ final class _Tags(var int _free) {
   };
 }
 
-/// What has the tags of a family: classes without type parameters, the lists of
-/// the libraries, other classes with type parameters, or functions. Whether an
+/// What has the tags of a family: classes without type parameters, others, of
+/// which the lists of the libraries follow the rest, or functions. Whether an
 /// object is one of those lists is the most frequent type test, and one range
 /// answers it. No program has so many families that the rows of one kind reach
 /// those of the next.
 enum _Tagged(final int firstRow) {
   plain(1),
-  list(1 << 18),
-  generic(1 << 19),
+  generic(1 << 18),
+  list(1 << 19),
   function(1 << 20),
 }
 
