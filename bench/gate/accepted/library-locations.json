@@ -1,6 +1,6 @@
 {
   "why": "Errors name a file of the standard library in package:dartc_libraries, where they named one that does not exist. The paths are replaced without a pattern, which took 1,112 bytes.",
   "bytes": {
-    "dartc": 272
+    "dartc": 320
   }
 }
