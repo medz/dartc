@@ -253,10 +253,9 @@ final class _JoinedTests(final LirFunction _function) {
     if (!_isShort(left)) return null;
     bool alters(ValueId v) =>
         _uses[v] == 1 && (ops[v] is AddI64 || ops[v] is SubI64);
-    for (final (taken, other, holding) in [
-      (outer.ifTrue, outer.ifFalse, holds),
-      (outer.ifFalse, outer.ifTrue, !holds),
-    ]) {
+    for (final first in const [true, false]) {
+      final taken = first ? outer.ifTrue : outer.ifFalse;
+      final other = first ? outer.ifFalse : outer.ifTrue;
       if (_uses[taken] != 1) continue;
       if (ops[taken]
           case SelectI64(:final condition, :final ifTrue, :final ifFalse)?
@@ -265,7 +264,7 @@ final class _JoinedTests(final LirFunction _function) {
         if (!any && !_equal(other, ifFalse)) continue;
         return _Nested(
           taken,
-          _Tests(left, condition, any: any, negated: holding == any),
+          _Tests(left, condition, any: any, negated: (holds == first) == any),
           ifTrue,
           ifFalse,
         );

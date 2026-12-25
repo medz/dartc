@@ -1,15 +1,18 @@
 part of 'emitter.dart';
 
+/// One saved register or two of a kind, from a word of the frame on.
+final class _SavedGroup(final int word, final int first, final int? second);
+
 extension on FunctionEmitter {
   /// Stores or loads [group]; where [moving], sp moves by [bytes] before a
   /// store or after a load.
   int _access(
-    (int, int, int?) group, {
+    _SavedGroup group, {
     required bool load,
     bool moving = false,
     int bytes = 0,
   }) {
-    final (word, first, second) = group;
+    final _SavedGroup(:word, :first, :second) = group;
     if (second != null) {
       final Writeback writeback = !moving
           ? .none
@@ -83,8 +86,8 @@ extension on FunctionEmitter {
   }
 
   /// Saves [group] where sp gets by moving down [moved] bytes.
-  void _save((int, int, int?) group, {int moved = 0}) {
-    final (word, first, second) = group;
+  void _save(_SavedGroup group, {int moved = 0}) {
+    final _SavedGroup(:word, :first, :second) = group;
     _step(
       _access(group, load: false, moving: moved != 0, bytes: -moved),
       (end) => SaveStep(
@@ -144,15 +147,10 @@ extension on FunctionEmitter {
 
   /// A throw gives its handler the frame record alone.
   void _regainStack() {
-    var from = frame;
-    for (final (bits, shifted) in [
-      (recordOffset >> 12, true),
-      (recordOffset & 4095, false),
-    ]) {
-      if (bits == 0 && (shifted || from == sp)) continue;
-      _words.add(subImmediate(sp, from, bits, shifted: shifted));
-      from = sp;
-    }
+    final pages = recordOffset >> 12, rest = recordOffset & 4095;
+    if (pages != 0) _words.add(subImmediate(sp, frame, pages, shifted: true));
+    if (pages != 0 && rest == 0) return;
+    _words.add(subImmediate(sp, pages == 0 ? frame : sp, rest));
   }
 
   /// Tells Windows where the code has the frame that [_enter] built.

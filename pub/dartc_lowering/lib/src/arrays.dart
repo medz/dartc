@@ -138,7 +138,7 @@ extension on _Lowering {
   /// element nearby is accessed. An address made of what such an index is
   /// computed from would keep both alive.
   Set<(ValueId, ValueId)> _findOwnIndices() {
-    final near = <(ValueId, ValueId?), Set<ValueId>>{};
+    final near = <ValueId, Map<ValueId?, Set<ValueId>>>{};
     final read = <ValueId>{};
     for (final block in function.blocks) {
       read.addAll(block.end.inputs);
@@ -146,7 +146,7 @@ extension on _Lowering {
         if (op
             case ReadElement(:final array, :final index) ||
                 WriteElement(:final array, :final index)) {
-          (near[(array, _distance(index).$1)] ??= {}).add(index);
+          ((near[array] ??= {})[_distance(index).$1] ??= {}).add(index);
           read.addAll(op.inputs.where((v) => v != index));
         } else {
           read.addAll(op.inputs);
@@ -154,9 +154,10 @@ extension on _Lowering {
       }
     }
     return {
-      for (final MapEntry(key: (array, _), value: indices) in near.entries)
-        if (indices.singleOrNull case final index? when read.contains(index))
-          (array, index),
+      for (final MapEntry(key: array, value: groups) in near.entries)
+        for (final indices in groups.values)
+          if (indices.singleOrNull case final index? when read.contains(index))
+            (array, index),
     };
   }
 

@@ -474,8 +474,8 @@ extension on _Builder {
   ) {
     if (cases.isEmpty) _unreachable();
     final starts = [
-      for (final (i, (_, answer)) in cases.indexed)
-        if (i == 0 || cases[i - 1].$2 != answer) i,
+      for (var i = 0; i < cases.length; i++)
+        if (i == 0 || cases[i - 1].$2 != cases[i].$2) i,
       cases.length,
     ];
     ValueId? tag;

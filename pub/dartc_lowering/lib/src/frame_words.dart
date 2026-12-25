@@ -7,6 +7,9 @@ typedef _Slot = (ValueId space, int at);
 /// Which bytes of a slot an instruction reads or writes.
 typedef _Access = ({_Slot slot, int shift, AccessWidth width});
 
+/// A store of what a load has just read.
+final class _WordCopy(final _Slot from, final _Slot to);
+
 /// Keeps in registers each word of the frame whose address only loads and
 /// stores in this function use.
 ///
@@ -37,11 +40,10 @@ final class _FrameWords(
   final _ways = <BlockId, List<BlockId>>{};
 
   /// What each block leaves in a slot it writes.
-  final _left = <(BlockId, _Slot), ValueId>{};
+  final _left = <BlockId, Map<_Slot, ValueId>>{};
 
-  /// What each block that does not write a slot finds there.
-  final _found = <(BlockId, _Slot), ValueId>{};
-  final _given = <BlockId, List<(ValueId, _Slot)>>{};
+  /// What each block finds in a slot that it reads first or passes on.
+  final _found = <BlockId, Map<_Slot, ValueId>>{};
 
   /// Of those, the ones that are the same whichever way was taken.
   final _same = <ValueId, ValueId>{};
@@ -146,7 +148,7 @@ final class _FrameWords(
   _Slot _upper(_Slot word) => (word.$1, word.$2 + 4);
 
   void _findHalves() {
-    final words = <ValueId, _Slot>{}, copies = <(_Slot, _Slot)>[];
+    final words = <ValueId, _Slot>{}, copies = <_WordCopy>[];
     final halved = <_Slot>{}, used = <ValueId>{}, whole = <ValueId>{};
     for (final b in _blocks) {
       final own = <ValueId>{};
@@ -161,7 +163,7 @@ final class _FrameWords(
             words[id] = slot;
             own.add(id);
           } else if (op is StoreWord && own.contains(op.value)) {
-            copies.add((words[op.value]!, slot));
+            copies.add(_WordCopy(words[op.value]!, slot));
             continue;
           }
         }
@@ -181,12 +183,12 @@ final class _FrameWords(
   }
 
   /// A copy of a word with halves gives the other one halves too.
-  void _halve(Set<_Slot> words, List<(_Slot, _Slot)> copies) {
+  void _halve(Set<_Slot> words, List<_WordCopy> copies) {
     var next = words;
     while (next.isNotEmpty) {
       _halved.addAll(next);
       next = {
-        for (final (from, to) in copies)
+        for (final _WordCopy(:from, :to) in copies)
           if (_halved.contains(from) != _halved.contains(to)) ...[from, to],
       };
     }
@@ -212,7 +214,8 @@ final class _FrameWords(
   }
 
   List<(ValueId, WordOp)> _rewritten(BasicBlock<WordOp> block) {
-    final out = <(ValueId, WordOp)>[], held = <_Slot, ValueId>{};
+    final out = <(ValueId, WordOp)>[];
+    final held = _left[block.id] = {}, found = _found[block.id] = {};
     ValueId add(WordOp op) {
       final id = _fresh();
       out.add((id, op));
@@ -230,8 +233,7 @@ final class _FrameWords(
         continue;
       }
       final (:slot, :shift, :width) = access;
-      ValueId now(_Slot at) =>
-          held[at] ?? (_found[(block.id, at)] ??= _fresh());
+      ValueId now(_Slot at) => held[at] ?? (found[at] ??= _fresh());
       if (width == .word && _halved.contains(slot)) {
         final upper = _upper(slot);
         if (op is StoreWord) {
@@ -257,7 +259,6 @@ final class _FrameWords(
         out.add((id, _extract(now(slot), shift, width, add)));
       }
     }
-    held.forEach((slot, value) => _left[(block.id, slot)] = value);
     return out;
   }
 
@@ -313,31 +314,36 @@ final class _FrameWords(
 
   /// What [_found] still asks for comes from the ways into its block.
   void _settle() {
-    final pending = _found.keys.toList();
-    while (pending.isNotEmpty) {
-      final (block, slot) = pending.removeLast();
-      (_given[block] ??= []).add((_found[(block, slot)]!, slot));
-      for (final from in _ways[block] ?? const <BlockId>[]) {
-        if (_left.containsKey((from, slot)) ||
-            _found.containsKey((from, slot))) {
-          continue;
-        }
-        _found[(from, slot)] = _fresh();
-        pending.add((from, slot));
+    final asked = <_Slot, List<BlockId>>{};
+    _found.forEach((block, slots) {
+      for (final slot in slots.keys) {
+        (asked[slot] ??= []).add(block);
       }
-    }
+    });
+    asked.forEach((slot, blocks) {
+      while (blocks.isNotEmpty) {
+        for (final from in _ways[blocks.removeLast()] ?? const <BlockId>[]) {
+          final found = _found[from]!;
+          if (_left[from]!.containsKey(slot) || found.containsKey(slot)) {
+            continue;
+          }
+          found[slot] = _fresh();
+          blocks.add(from);
+        }
+      }
+    });
     _join();
   }
 
   ValueId _leaves(BlockId block, _Slot slot) =>
-      _left[(block, slot)] ?? _found[(block, slot)]!;
+      _left[block]![slot] ?? _found[block]![slot]!;
 
   void _join() {
     for (var again = true; again;) {
       again = false;
-      _given.forEach((block, given) {
+      _found.forEach((block, found) {
         final ways = _ways[block] ?? const <BlockId>[];
-        for (final (id, slot) in given) {
+        for (final MapEntry(key: slot, value: id) in found.entries) {
           if (_same.containsKey(id)) continue;
           final values = {for (final from in ways) _last(_leaves(from, slot))}
             ..remove(id);
@@ -361,29 +367,29 @@ final class _FrameWords(
     BasicBlock<WordOp> block,
     List<(ValueId, WordOp)> definitions,
   ) {
-    final given = _given[block.id] ?? const [];
+    final found = _found[block.id]!.values;
     final isFirst = block.id == _blocks.first.id;
-    Iterable<(ValueId, _Slot)> joined(BlockId id) =>
-        (_given[id] ?? const []).where((g) => !_same.containsKey(g.$1));
     return block.changed(
       parameters: [
         ...block.parameters,
         if (!isFirst)
-          for (final (id, _) in joined(block.id)) id,
+          for (final id in found)
+            if (!_same.containsKey(id)) id,
       ],
       definitions: [
         // Nothing has written these bytes yet.
         if (isFirst)
-          for (final (id, _) in given) (id, ConstI64(0)),
-        for (final (id, _) in given)
+          for (final id in found) (id, ConstI64(0)),
+        for (final id in found)
           if (_same.containsKey(id)) (id, CopyI64(_last(id))),
         ...definitions,
       ],
       end: block.end.mapEdges(
         (edge) => Edge(edge.block, [
           ...edge.arguments,
-          for (final (_, slot) in joined(edge.block))
-            _last(_leaves(block.id, slot)),
+          for (final MapEntry(key: slot, value: id)
+              in _found[edge.block]!.entries)
+            if (!_same.containsKey(id)) _last(_leaves(block.id, slot)),
         ]),
       ),
     );

@@ -87,7 +87,7 @@ final class _Changes(final _Loops _loops) {
         (_written[field] ??= {}).add(receiver);
       case StaticCall(:final arguments, :final writes?):
         for (final (argument, field) in writes.fields) {
-          if (argument == null) {
+          if (argument < 0) {
             _elsewhere.add(field);
           } else {
             (_written[field] ??= {}).add(arguments[argument]);

@@ -173,7 +173,7 @@ extension on _Lowering {
   /// followed. Over a call a register costs more than another read.
   ValueId? _knownTag(ValueId value) {
     final dominators = _bounds.dominators;
-    if (_tags[value] case (final tag, final home, final calls)
+    if (_tags[value] case _ReadTag(:final tag, :final home, :final calls)
         when dominators.dominates(home, _sourceBlock)) {
       for (var b = _sourceBlock; b != home; b = dominators.parent(b)) {
         if (_calls.containsKey(b)) return null;
@@ -186,14 +186,14 @@ extension on _Lowering {
   /// Reads the class of [value] into [id], unless it is known.
   WordOp _readTag(ValueId id, ValueId value) {
     if (_knownTag(value) case final tag?) return CopyI64(tag);
-    _tags[value] = (id, _sourceBlock, _callCount);
+    _tags[value] = _ReadTag(id, _sourceBlock, _callCount);
     return LoadWord(value, heapFormat.tagWidth);
   }
 
   ValueId _tagOf(ValueId value) {
     if (_knownTag(value) case final tag?) return tag;
     final tag = _add(LoadWord(value, heapFormat.tagWidth));
-    _tags[value] = (tag, _sourceBlock, _callCount);
+    _tags[value] = _ReadTag(tag, _sourceBlock, _callCount);
     return tag;
   }
 
@@ -281,3 +281,6 @@ extension on _Lowering {
     }
   }
 }
+
+/// The class of an object, the block that read it and the calls before that.
+final class _ReadTag(final ValueId tag, final BlockId home, final int calls);
