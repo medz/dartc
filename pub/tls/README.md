@@ -14,6 +14,7 @@ algorithms that TLS 1.3 needs:
 | ChaCha20-Poly1305 | `src/chacha20_poly1305.dart` |
 | AES-128-GCM, AES-256-GCM | `src/aes_gcm.dart` |
 | X25519 | `src/x25519.dart` |
+| P-256 for keys and signatures, P-384 for signatures | `src/curve.dart` |
 
 They are not public. They exist for TLS, and are no library of cryptography for
 other uses.

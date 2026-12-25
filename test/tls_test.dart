@@ -60,6 +60,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'opening of ChaCha20-Poly1305',
       'opening of AES-256-GCM',
       'X25519',
+      'P-256',
     ]) {
       test(use, () async {
         expect(await observer.leakOf(use), isNull);
@@ -67,8 +68,10 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       });
     }
 
-    // That a tag is wrong shows. Which byte of it is must not.
+    // That a tag is wrong shows, and which byte of it is must not. That random
+    // bytes are a key shows, and nothing else of them.
     for (final use in [
+      'public key of P-256',
       'refusal by ChaCha20-Poly1305',
       'refusal by AES-256-GCM',
     ]) {

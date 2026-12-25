@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:tls/src/aead.dart';
 import 'package:tls/src/aes_gcm.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
+import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
 import 'package:tls/src/x25519.dart';
@@ -34,6 +35,9 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'HKDF with SHA-384': (secret) => _derive(Sha512.sha384, secret),
   'ChaCha20-Poly1305': (secret) => _seal(ChaCha20Poly1305(secret), secret),
   'X25519': x25519PublicKey,
+  'P-256': (secret) => Curve.p256.secret(secret, _peer)!,
+  // A first byte of one puts any other bytes in range.
+  'public key of P-256': (secret) => Curve.p256.publicKey(secret..[0] = 1)!,
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
@@ -73,6 +77,7 @@ Uint8List _refuse(Aead aead, Uint8List secret) {
 }
 
 final _table = Uint8List(256), _public = Uint8List(32);
+final _peer = Curve.p256.publicKey(Uint8List(32)..[31] = 1)!;
 
 /// [length] bytes that repeat [secret].
 Uint8List _fill(Uint8List secret, int length) {
