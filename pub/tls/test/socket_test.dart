@@ -16,6 +16,7 @@ final _roots = TlsRoots([Certificate(serverCertificate)]);
 /// A server at a port of this computer.
 final class _Host(final ServerSocket _listener, final Server server) {
   late final Socket socket;
+  late final StreamSubscription<Uint8List> input;
   final isGone = Completer<void>();
 
   static Future<_Host> start(Server server) async {
@@ -26,7 +27,7 @@ final class _Host(final ServerSocket _listener, final Server server) {
 
   Future<void> _accept() async {
     socket = await _listener.first;
-    socket.listen(
+    input = socket.listen(
       (bytes) {
         final answer = server.take(bytes);
         if (answer.isNotEmpty) socket.add(answer);
@@ -66,13 +67,16 @@ void main() {
     ('TLS 1.3', NewServer.new),
     ('TLS 1.2', OldServer.new),
   ]) {
-    group(name, () => _both(make));
+    group(name, () {
+      _ends(make);
+      _waits(make);
+    });
   }
   test('One side may end before the other in TLS 1.3', _half);
   group('A server', _refusal);
 }
 
-void _both(Server Function() make) {
+void _ends(Server Function() make) {
   test('carries texts', () async {
     final (client, host) = await _pair(make());
     final heard = client.map(utf8.decode).take(2).toList();
@@ -114,7 +118,9 @@ void _both(Server Function() make) {
     client.write('more');
     await expectLater(client.flush(), throwsAlert(.closeNotify));
   });
+}
 
+void _waits(Server Function() make) {
   test('waits for whoever reads', () async {
     final (client, host) = await _pair(make());
     final heard = <int>[];
@@ -127,6 +133,45 @@ void _both(Server Function() make) {
     host.say(ContentType.alert, [1, 0]);
     await subscription.asFuture<void>();
     expect(heard, [1, 2]);
+  });
+
+  test('still takes texts after nobody reads any more', () async {
+    final (client, host) = await _pair(make());
+    final heard = client.take(1).toList();
+    // They arrive at once.
+    host.socket.add([
+      for (final text in [1, 2, 3])
+        ...host.server.send(ContentType.applicationData, [text]),
+    ]);
+    expect(await heard, [
+      [1],
+    ]);
+    client.add([4]);
+    await client.close();
+    await host.isGone.future;
+    expect(
+      host.server.heard,
+      containsAllInOrder([
+        equals([4]),
+        'alert 0',
+      ]),
+    );
+  });
+
+  test('lets go of a source that it cannot send', () async {
+    final (client, host) = await _pair(make());
+    host.input.pause();
+    final isLetGo = Completer<void>();
+    final source = StreamController<List<int>>(onCancel: isLetGo.complete);
+    final sent = expectLater(
+      client.addStream(source.stream),
+      throwsA(isA<Exception>()),
+    );
+    source.add(Uint8List(100000000));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    client.destroy();
+    await sent;
+    await isLetGo.future;
   });
 
   test('takes a lot at once', () async {

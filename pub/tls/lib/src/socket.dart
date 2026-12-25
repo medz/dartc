@@ -202,10 +202,10 @@ final class TlsSocket._(
   /// Goes on with what arrived, as long as somebody wants it.
   void _work() {
     // Whoever gets a text may ask for more before this is done.
-    if (_isWorking || _isOver) return;
+    if (_isWorking || _isOver || !_reads) return;
     _isWorking = true;
     try {
-      while (!_isOver && (!_opened.isCompleted || !_texts.isPaused)) {
+      while (_reads && !_isOver && (!_opened.isCompleted || !_texts.isPaused)) {
         final text = _client.read();
         final isOpen = _client.state == .open;
         if (isOpen && !_opened.isCompleted) _opened.complete(this);
@@ -220,7 +220,7 @@ final class TlsSocket._(
       if (_isOver) return;
       _send();
       if (_client.hasEnded) _stopReading();
-      _wait();
+      if (_reads) _wait();
     } on Object catch (error, trace) {
       _fail(error, trace);
     } finally {
@@ -370,9 +370,13 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
         final writes = _write(data is Uint8List ? data : .fromList(data));
         if (writes == null) return;
         source.pause();
-        writes.then((_) {
-          source.resume();
-        }, onError: done.completeError);
+        writes.then(
+          (_) => source.resume(),
+          onError: (Object e, StackTrace s) {
+            source.cancel();
+            done.completeError(e, s);
+          },
+        );
       },
       onError: done.completeError,
       onDone: done.complete,
