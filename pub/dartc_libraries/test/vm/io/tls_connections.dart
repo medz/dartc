@@ -19,20 +19,12 @@ Future<void> main() async {
       stderr.writeln('Step $i');
       // One that waits for ever would leave no word of where.
       await step(files).timeout(const Duration(minutes: 1));
-      if (Platform.isMacOS) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-        final open = Process.runSync('lsof', ['-nP', '-p', '$pid']).stdout;
-        stderr.writeln(
-          '$open'.split('\n').where((line) => line.contains('TCP')).join('\n'),
-        );
-      }
     }
   } on Object catch (error, stack) {
     stderr.writeln('$error\n$stack');
     exit(1);
   }
   home.deleteSync(recursive: true);
-  stderr.writeln('Done');
   exitCode = 0;
 }
 
@@ -191,6 +183,9 @@ Future<void> timeouts(Files files) async {
   await socket.close();
   assert(await utf8.decodeStream(other) == 'late');
   other.destroy();
+  // Nothing reads the other direction, so only this gives the connection up.
+  // Until then the program would not end on macOS.
+  socket.destroy();
 }
 
 Future<void> cancellation(Files files) async {
@@ -309,11 +304,8 @@ Future<void> secureWebSockets(Files files) async {
   HttpClient client(SecurityContext context) =>
       HttpClient(context: context)..findProxy = null;
 
-  // A run that stops here tells what it reached.
-  stderr.writeln('bound');
   final trusting = client(files.client);
   final webSocket = await WebSocket.connect(url, customClient: trusting);
-  stderr.writeln('connected');
   // More than a record holds.
   final data = Uint8List.fromList([for (var i = 0; i < 100000; i++) i & 0xff]);
   webSocket
@@ -329,7 +321,6 @@ Future<void> secureWebSockets(Files files) async {
     }
   }
   assert(count == 2);
-  stderr.writeln('echoed');
   trusting.close();
 
   final doubting = client(SecurityContext());
@@ -338,8 +329,6 @@ Future<void> secureWebSockets(Files files) async {
       () => WebSocket.connect(url, customClient: doubting),
     ),
   );
-  stderr.writeln('refused');
   doubting.close(force: true);
   await server.close();
-  stderr.writeln('closed');
 }
