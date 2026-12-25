@@ -15,7 +15,7 @@ extension on _Builder {
   _Typed _describedText(_Typed type) =>
       _defer(_typeTextGeneral, [type], _Value.string, (f, words) {
         if (f.sources._describesTypes) {
-          return f._callOwn('_describe', const [], [
+          return f._callOwn('_describeType', const [], [
             ...words,
             f._integer(f._literal(0)),
           ]);

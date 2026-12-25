@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'support/citations.dart';
 import 'support/dependencies.dart';
+import 'support/library_names.dart';
 import 'support/number_records.dart';
 
 /// The files of this repository matching [patterns].
@@ -50,6 +51,16 @@ void main() {
           !path.startsWith('pub/dartc_libraries'),
     );
     expect(collectedNumberRecords(sources), isEmpty);
+  });
+
+  test('the front end names what only one library declares', () {
+    expect(
+      ambiguousNames(
+        _sources(['pub/dartc_libraries/lib/*.dart']),
+        _sources(['pub/dartc_frontend/lib/*.dart']),
+      ),
+      isEmpty,
+    );
   });
 
   test('the analyzer covers every Dart source in pub/', () {

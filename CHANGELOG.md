@@ -30,10 +30,12 @@
 - A small loop over a `List` that can be of more than one class asks once, before it starts, whether it is a usual list, as from a literal, and then runs a copy that reads the elements itself. Finding a number in a `List<int>` takes a fifth of the time, and comparing two of them an eighth.
 - A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
+- A method that is passed on as a function value in a loop, after a call there whose error is caught, no longer crashes the program or gives a wrong result where that call throws. All releases since 0.8.0 have this error.
 - dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
+- A program with `dart:io` that passes the `address` of a typed list to C no longer fails to compile.
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 
 ### Libraries
