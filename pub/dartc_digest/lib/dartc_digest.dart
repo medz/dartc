@@ -6,6 +6,27 @@ import 'dart:typed_data';
 /// The digest of [bytes].
 Uint8List sha256(Uint8List bytes) => (Sha256()..add(bytes)).close();
 
+/// Digits that tell [bytes] from others which no one made to have the same.
+/// It takes a small part of the time of [sha256].
+String fingerprintOf(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes), whole = bytes.length & ~7;
+  var a = bytes.length, b = ~a;
+  void take(int word) {
+    a = (a ^ word) * 0x9e3779b97f4a7c15;
+    a ^= a >>> 32;
+    b = (b ^ word) * 0x2545f4914f6cdd1d;
+    b ^= b >>> 29;
+  }
+
+  for (var i = 0; i < whole; i += 8) {
+    take(data.getUint64(i));
+  }
+  for (var i = whole; i < bytes.length; i++) {
+    take(bytes[i]);
+  }
+  return '${a.toRadixString(16)} ${b.toRadixString(16)}';
+}
+
 /// [bytes] as hexadecimal digits.
 String hexOf(Uint8List bytes) =>
     [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();

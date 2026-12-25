@@ -461,15 +461,14 @@ extension on _Builder {
     final unused = sources._asked == null ? const <int>{} : objects.unused;
     ValueId isAmong(List<int> tags) => _isWithin(
       tag,
-      sources._ask(() {
-        final general = {for (final t in closures.opened) t.tag};
-        return sources._tags.ranges(
+      sources._ask(
+        () => sources._tags.ranges(
           tags,
           (tag) => _Tags.isFunction(tag)
-              ? !general.contains(tag)
+              ? !closures.opened.containsKey(tag)
               : unused.contains(tag),
-        );
-      }),
+        ),
+      ),
     );
     ValueId known() => accepted.isEmpty ? _literal(0) : isAmong(accepted);
     if (asked.isEmpty) return known();

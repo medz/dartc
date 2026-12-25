@@ -20,7 +20,7 @@ final class Model(final Program program) {
 
   /// The line and the column of a place in [file], from 1 on.
   (int, int) lineOf(SourceFile file, int offset) {
-    final (:line, :column) = positionIn(file.tree.source, offset);
+    final (:line, :column) = file.positionOf(offset);
     return (line, column);
   }
 

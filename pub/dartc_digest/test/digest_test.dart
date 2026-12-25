@@ -47,4 +47,22 @@ void main() {
       }
     }
   });
+
+  test('a fingerprint tells bytes that differ in one place or in length', () {
+    final found = <String>{};
+    var count = 0;
+    void add(Uint8List bytes) {
+      found.add(fingerprintOf(bytes));
+      count++;
+    }
+
+    for (var length = 0; length < 40; length++) {
+      add(Uint8List(length));
+      for (var i = 0; i < length; i++) {
+        add(Uint8List(length)..[i] = 1);
+        add(Uint8List(length)..[i] = 0x80);
+      }
+    }
+    expect(found, hasLength(count));
+  });
 }

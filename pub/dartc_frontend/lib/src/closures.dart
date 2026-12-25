@@ -106,12 +106,14 @@ final class _Closures(final LibraryMir sources) {
   final captured = <Element>{};
 
   /// The targets of the functions whose type alone is known somewhere.
-  final opened = <_Target>{};
+  final opened = <int, _Target>{};
 
   late final _within = _FunctionsWithin();
 
   void open(_Target t) {
-    if (opened.add(t)) _within.add(t);
+    if (opened.containsKey(t.tag)) return;
+    opened[t.tag] = t;
+    _within.add(t);
   }
 
   /// The functions of [type] that a value can be, once all are known.
