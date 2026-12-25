@@ -1,0 +1,6 @@
+{
+  "why": "dartc loses 4,000 bytes, medium 24, dart_style 32 and class_types 16. Only record_set grows.",
+  "bytes": {
+    "record_set": 64
+  }
+}
