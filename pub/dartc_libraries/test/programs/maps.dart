@@ -195,6 +195,13 @@ void _concurrent() {
   keys[_Clearing(keys)] = 1;
   assert(_throws<ConcurrentModificationError>(() => keys[_Clearing(keys)]));
   assert(keys.isEmpty);
+  // A hash that grows the table leaves the key to be looked for in the new one.
+  for (var seed = 0; seed < 64; seed++) {
+    final filled = <Object, int>{-1: -1};
+    final key = _Filling(filled, seed);
+    filled[key] = seed;
+    assert(filled.length == 102 && filled[key] == seed && filled[99] == 99);
+  }
   // A new value for a key that is there changes no order.
   final map = {1: 1, 2: 2};
   for (final key in map.keys) {
@@ -294,6 +301,24 @@ final class _Clearing(final Map<_Clearing, int> _map) {
     _map.clear();
     return true;
   }
+}
+
+final class _Filling(final Map<Object, int> _map, final int _seed) {
+  var _filled = false;
+
+  @override
+  int get hashCode {
+    if (!_filled) {
+      _filled = true;
+      for (var i = 0; i < 100; i++) {
+        _map[i] = i;
+      }
+    }
+    return _seed;
+  }
+
+  @override
+  bool operator ==(Object other) => identical(this, other);
 }
 
 void _ofUsers() {

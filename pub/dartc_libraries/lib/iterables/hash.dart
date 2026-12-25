@@ -152,12 +152,11 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final keying = this.keying;
     // The usual keys are hashed and compared here, without a call.
     if (keying is! EqualKeys && !adds && !keying.accepts(key)) return _nowhere;
-    // Comparing keys can run code that changes the table.
+    if (_cells == null) return _nowhere;
+    final hash = _spread(keying is EqualKeys ? key.hashCode : keying.hash(key));
+    // Hashing and comparing keys can run code that changes the table.
     final cells = _cells;
     if (cells != null) {
-      final hash = _spread(
-        keying is EqualKeys ? key.hashCode : keying.hash(key),
-      );
       final mask = _mask;
       var at = hash >>> (_shift & 63);
       var cell = cells.getUint32(at << 2);
