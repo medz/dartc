@@ -114,7 +114,8 @@ Future<void> openFiles(File pipe) async {
   await other.close();
   await writer.close();
   assert((await reader.read(9)).isEmpty);
-  assert(await reader.readByte() == -1);
+  // After the end, macOS waits for the next writer.
+  if (!Platform.isMacOS) assert(await reader.readByte() == -1);
   await reader.close();
 }
 

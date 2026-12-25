@@ -338,7 +338,8 @@ List<bool> _waitForAny(
 }
 
 /// The same on macOS, where `poll` does not tell that the other side of a pipe
-/// with a name was closed.
+/// with a name was closed. This does until a read finds the end, and then waits
+/// for the next writer.
 List<bool> _selected(
   List<int> files, {
   required bool forWriting,

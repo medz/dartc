@@ -15,6 +15,15 @@ void _letReadersLeave(int file) {
   if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
 }
 
+/// Whether [file] needs a [_NamedPipe].
+bool _isNamedPipe(int file) =>
+    system.isDarwin && (FileStatus.ofFile(file)?.isNamedPipe ?? false);
+
+_Input _inputFrom(int file, String path, {required bool closes}) =>
+    _isNamedPipe(file)
+    ? _PipeInput(file, path, closes)
+    : _Input(file, path, closes);
+
 /// What waits for a pipe with a name on macOS, whose queue of events does not
 /// tell that the other side was closed. A look from time to time does.
 base mixin _NamedPipe on Watcher {
@@ -41,7 +50,9 @@ base mixin _NamedPipe on Watcher {
   }
 }
 
-final class _PipeInput(super.file, super._path) extends _Input with _NamedPipe;
+final class _PipeInput(super.file, super._path, super._closes)
+    extends _Input
+    with _NamedPipe;
 
 final class _PipeWriter(super.file, super._path)
     extends _Writer
