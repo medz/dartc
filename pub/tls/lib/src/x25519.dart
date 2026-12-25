@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'multiply_high.dart';
+
 /// The public key of the private [key] of 32 random bytes.
 Uint8List x25519PublicKey(Uint8List key) =>
     _multiple(key, Uint8List(32)..[0] = 9);
@@ -129,17 +131,6 @@ void _addAndSubtract(_Number sum, _Number difference, _Number a, _Number b) {
   }
 }
 
-/// The upper 64 bits of the product of two words without signs.
-@pragma('dartc:machine', 'multiplyHigh')
-@pragma('vm:prefer-inline')
-int _multiplyHigh(int a, int b) {
-  const half = 0xffffffff;
-  final x = a & half, y = a >>> 32, u = b & half, v = b >>> 32;
-  final middle = y * u + (x * u >>> 32);
-  final other = x * v + (middle & half);
-  return y * v + (middle >>> 32) + (other >>> 32);
-}
-
 /// Adds the product of [a] and [b] to a number that is [high] times 2^51 and
 /// [low], where the low part takes 51 bits of the product. [a] has at most 56
 /// bits and [b] at most 59, so that with the 13 bits they are moved by, the
@@ -150,7 +141,7 @@ int _multiplyHigh(int a, int b) {
 @pragma('vm:prefer-inline')
 (int, int) _plusProduct(int low, int high, int a, int b) {
   final x = a << 8, y = b << 5;
-  return (low + (x * y >>> 13), high + _multiplyHigh(x, y));
+  return (low + (x * y >>> 13), high + multiplyHigh(x, y));
 }
 
 /// Adds to [a] the product of [b] and (486662 − 2) / 4, a constant of the curve.
