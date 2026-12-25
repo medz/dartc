@@ -391,7 +391,9 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          if (operation is DivideI64 || operation is MultiplyHighI64) {
+          if (operation is DivideI64 ||
+              operation is MulI64 ||
+              operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           } else if (operation is TryLock32) {
             _exchangeThroughResult(id, position);
@@ -400,6 +402,10 @@ base class RegisterAllocation(
             SelectI64(:final condition, :final ifTrue, :final ifFalse)
                 when condition == tested =>
               [ifTrue, ifFalse],
+            MultiplyHighI64()
+                when registers.division != null &&
+                    highHalf(block.definitions, i - 1) != null =>
+              const <ValueId>[],
             _ => operation.inputs,
           };
           tested = operation is SelectI64 && flagsStay

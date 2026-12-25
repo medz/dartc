@@ -169,6 +169,61 @@ extension WordUpdates on RegisterAllocation {
     return null;
   }
 
+  /// The high half that follows the low half of the same product at [i].
+  ValueId? highHalf(List<(ValueId, WordOp)> defs, int i) {
+    if (i < 0 || i + 1 >= defs.length) return null;
+    final (low, op) = defs[i];
+    final (high, next) = defs[i + 1];
+    if (op case MulI64(:final left, :final right)
+        when next is MultiplyHighI64 && uses(low) != 0 && uses(high) != 0) {
+      if (next.left == left && next.right == right ||
+          next.left == right && next.right == left) {
+        return high;
+      }
+    }
+    return null;
+  }
+
+  /// The sum after the comparison at [i] that alone reads what this gives, so
+  /// that it adds a carry to a word, and the first definition after it. If
+  /// nothing but another sum after that reads it, it is this one, with the
+  /// `other` word.
+  ({ValueId sum, ValueId word, ValueId? other, UnsignedLessI64 test, int next})?
+  carry(List<(ValueId, WordOp)> defs, int i) {
+    final (bit, test) = defs[i];
+    if (test is! UnsignedLessI64 ||
+        uses(bit) != 1 ||
+        !needed(bit, test) ||
+        constants.containsKey(test.left)) {
+      return null;
+    }
+    final j = _neededFrom(defs, i + 1);
+    if (j == defs.length) return null;
+    if (defs[j] case (final sum, AddI64(:final left, :final right))
+        when left == bit || right == bit) {
+      final word = left == bit ? right : left;
+      if (constants.containsKey(word) || doubles.contains(sum)) return null;
+      final k = _neededFrom(defs, j + 1);
+      if (k < defs.length && uses(sum) == 1) {
+        if (defs[k] case (final total, AddI64(:final left, :final right))
+            when left == sum || right == sum) {
+          final other = left == sum ? right : left;
+          if (!constants.containsKey(other) && !doubles.contains(total)) {
+            return (
+              sum: total,
+              word: word,
+              other: other,
+              test: test,
+              next: k + 1,
+            );
+          }
+        }
+      }
+      return (sum: sum, word: word, other: null, test: test, next: j + 1);
+    }
+    return null;
+  }
+
   /// A single use immediately consumes an address. Use the two input
   /// registers directly. Neither scratch register is then needed for
   /// the address, even if the stored value comes from a spill slot.
