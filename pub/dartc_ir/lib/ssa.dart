@@ -496,3 +496,10 @@ const compareExchange = Declaration(
   library: 'dartc:atomic',
   name: 'compareExchange',
 );
+
+/// Gives what an x64 processor says that it can do. Only that instruction set
+/// has this service.
+const processorFeatures = Declaration(
+  library: 'dartc:machine',
+  name: 'processorFeatures',
+);

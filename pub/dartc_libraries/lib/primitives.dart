@@ -110,6 +110,19 @@ external Halves andLanes(Halves a, Halves b);
 external Halves orLanes(Halves a, Halves b);
 external Halves xorLanes(Halves a, Halves b);
 
+/// A round of AES on the block [state], and the last one, which mixes no
+/// columns. These, the two products and [takeBytes] are for processors of which
+/// `hasCipherInstructions` is true.
+external Halves aesRound(Halves state, Halves key);
+external Halves aesLastRound(Halves state, Halves key);
+
+/// The product, without carries, of the first halves, and of the second ones.
+external Halves polynomialLow(Halves a, Halves b);
+external Halves polynomialHigh(Halves a, Halves b);
+
+/// The bytes of [value] whose numbers, below 16, are in [order].
+external Halves takeBytes(Halves value, Halves order);
+
 external Halves rootSingles(Halves value);
 external Halves rootDoubles(Halves value);
 
@@ -524,6 +537,9 @@ external bool get isDarwin;
 external bool get isMobile;
 external bool get isWindows;
 external bool get isArm64;
+
+/// What a processor for x64 can do: the bits that CPUID gives in ECX for 1.
+external int processorFeatures();
 
 /// Writes [line] and a line feed to standard output in UTF-8.
 external void writeLine(String line);

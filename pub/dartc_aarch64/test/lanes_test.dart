@@ -8,6 +8,8 @@ import 'package:test/test.dart';
 void main() {
   test('lanes are read, combined and written at an index', _combined);
 
+  test('a round of AES takes several instructions', _ciphers);
+
   test('vectors are read and written at the index of an element', _indexed);
 
   test('lanes of 16 and 32 bits are shifted by a number', _shifts);
@@ -71,6 +73,39 @@ void _combined() {
       [for (var i = 0; i < 16; i += 4) words.getUint32(i, .little)],
       [repeat, 0x3ce16801, combine, 0x3ca16801],
     );
+  }
+}
+
+void _ciphers() {
+  for (final (operation, opcodes) in [
+    (LaneArithmetic.takeBytes, [0x4e010000]), // TBL
+    (LaneArithmetic.polynomialLow, [0x0ee1e000]), // PMULL
+    (LaneArithmetic.polynomialHigh, [0x4ee1e000]), // PMULL2
+    // MOVI, AESE, AESMC and EOR.
+    (LaneArithmetic.aesRound, [0x6f00e41d, 0x4e28481d, 0x4e286bbd, 0x6e211fa0]),
+    (LaneArithmetic.aesLastRound, [0x6f00e41d, 0x4e28481d, 0x6e211fa0]),
+  ]) {
+    const v = ValueId.new;
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0), v(1)],
+      [
+        (v(2), LoadLanes(v(0))),
+        (v(3), LoadLanes(v(1))),
+        (v(4), BinaryLanes(operation, .word, v(2), v(3))),
+        (v(5), StoreLanes(v(0), v(4))),
+      ],
+      Return(v(0)),
+    );
+    final f = LirFunction(Declaration(library: 'test', name: 'cipher'), [
+      block,
+    ]);
+    final code = compileFunction(f, 'cipher', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    expect([
+      for (var i = 0; i < opcodes.length; i++)
+        words.getUint32(8 + 4 * i, .little),
+    ], opcodes);
   }
 }
 

@@ -15,6 +15,30 @@ int processorCount() {
   return count;
 }
 
+/// Whether the processor has the instructions for a round of AES, for a product
+/// without carries, and for taking bytes in any order.
+bool hasCipherInstructions() {
+  if (!isArm64) {
+    const needed = 1 << 25 | 1 << 1 | 1 << 9;
+    return processorFeatures() & needed == needed;
+  }
+  if (isDarwin) return true;
+  if (isWindows) {
+    const armCrypto = 30;
+    return _processorHas(armCrypto) != 0;
+  }
+  // The kernel tells each program in pairs of a number and a word. The word
+  // for this number has a bit for each kind of instruction.
+  const instructions = 16, aes = 1 << 3, products = 1 << 4;
+  final (facts, length) = readSystemFile('/proc/self/auxv') ?? (Bytes(0), 0);
+  for (var at = 0; at < length; at += 16) {
+    if (facts.getInt64(at) == instructions) {
+      return ~facts.getInt64(at + 8) & (aes | products) == 0;
+    }
+  }
+  return false;
+}
+
 /// The name of the machine in its network.
 String hostName() {
   if (isWindows) return _windowsHostName();

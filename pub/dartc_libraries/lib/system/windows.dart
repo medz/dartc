@@ -243,6 +243,12 @@ external int _moduleName(int module, int to, int size);
 )
 external int _computerName(int format, int to, int size);
 
+@Native<Int32 Function(Uint32)>(
+  symbol: 'IsProcessorFeaturePresent',
+  isLeaf: true,
+)
+external int _processorHas(int feature);
+
 @Native<Int32 Function(IntPtr)>(symbol: 'RtlGetVersion', isLeaf: true)
 external int _version(int to);
 

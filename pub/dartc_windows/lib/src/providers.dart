@@ -30,6 +30,7 @@ final _providers = {
         'GetStdHandle GetSystemTimePreciseAsFileTime GetTempPathW '
         'GetTimeZoneInformationForYear HeapAlloc HeapFree '
         'InitializeProcThreadAttributeList IsDBCSLeadByte '
+        'IsProcessorFeaturePresent '
         'K32EnumProcessModules K32GetProcessMemoryInfo LoadLibraryExW '
         'LockFileEx MoveFileExW MultiByteToWideChar OpenProcess '
         'PeekNamedPipe PostQueuedCompletionStatus QueryPerformanceCounter '
