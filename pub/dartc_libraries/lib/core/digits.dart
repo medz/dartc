@@ -85,10 +85,10 @@ int _multiplyAdd(_Digits out, int at, _Digits a, int m, int factor) {
   for (var i = 0; i < m; i++) {
     final word = a.word(i);
     var low = word * factor + carry;
-    var high = multiplyHigh(word, factor) + _carried(low, carry);
+    var high = multiplyHigh(word, factor) + carryOf(low, carry);
     final own = out.word(at + i);
     low += own;
-    high += _carried(low, own);
+    high += carryOf(low, own);
     out.setWord(at + i, low);
     carry = high;
   }
@@ -125,10 +125,10 @@ void _squareDigits(_Digits out, _Digits a, int m) {
     for (var i = j + 1; i < words; i++) {
       final word = a.word(i);
       var low = word * factor + carry;
-      var high = multiplyHigh(word, factor) + _carried(low, carry);
+      var high = multiplyHigh(word, factor) + carryOf(low, carry);
       final own = out.word(j + i);
       low += own;
-      high += _carried(low, own);
+      high += carryOf(low, own);
       out.setWord(j + i, low);
       carry = high;
     }
@@ -140,15 +140,15 @@ void _squareDigits(_Digits out, _Digits a, int m) {
     final low = out.word(2 * i), high = out.word(2 * i + 1);
     final doubled = low << 1 | shifted;
     var sum = doubled + square;
-    var above = _carried(sum, square);
+    var above = carryOf(sum, square);
     sum += carry;
-    above += _carried(sum, carry);
+    above += carryOf(sum, carry);
     out.setWord(2 * i, sum);
     final upper = high << 1 | low >>> 63;
     sum = upper + multiplyHigh(word, word);
-    carry = _carried(sum, upper);
+    carry = carryOf(sum, upper);
     sum += above;
-    carry += _carried(sum, above);
+    carry += carryOf(sum, above);
     out.setWord(2 * i + 1, sum);
     shifted = high >>> 63;
   }
@@ -273,10 +273,10 @@ void _reduceDigits(_Digits a, _Digits modulus, int n, int inverse) {
   for (var i = 0; i < n; i++) {
     final factor = a.word(i) * inverse;
     var sum = _multiplyAdd(a, i, modulus, n, factor) + carried;
-    carried = _carried(sum, carried);
+    carried = carryOf(sum, carried);
     final own = a.word(i + n);
     sum += own;
-    carried += _carried(sum, own);
+    carried += carryOf(sum, own);
     a.setWord(i + n, sum);
   }
   a.setWord(2 * n, carried);

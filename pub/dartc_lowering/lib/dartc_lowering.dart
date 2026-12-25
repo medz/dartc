@@ -17,7 +17,6 @@ export 'src/widen.dart' show LaneOrders, LoopDivision, widenLoops;
 part 'src/arms.dart';
 part 'src/instance.dart';
 part 'src/integers.dart';
-part 'src/joined_blocks.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/frame_words.dart';
@@ -83,7 +82,7 @@ extension MirLowering on MirFunction {
     bool returnsErrors = false,
   }) => _Lowering(
     _rememberAhead(
-      _nameObjects(_walkBodies(_shareArms(_joinBlocks(_countDownLoops(this))))),
+      _nameObjects(_walkBodies(_shareArms(_countDownLoops(this)))),
       heapCalls,
     ),
     literal,

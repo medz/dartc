@@ -348,6 +348,7 @@ extension on _Builder {
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
       'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
+      'carryOf' => _integer(_define(IntCarry(word(), word(1)))),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
       'swapped64' => _integer(_define(SwapBytes(8, word()))),

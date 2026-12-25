@@ -15,9 +15,9 @@ part of 'core.dart';
   final carry1 = multiplyHigh(low, five);
   low2 += carry1;
   final top1 = top * five;
-  final carry2 = multiplyHigh(middle, five) + _carried(low2, carry1);
+  final carry2 = multiplyHigh(middle, five) + carryOf(low2, carry1);
   var second = top1 + carry2;
-  var first = multiplyHigh(top, five) + _carried(second, carry2);
+  var first = multiplyHigh(top, five) + carryOf(second, carry2);
   if (first >= 0) {
     first = first << 1 | second >>> 63;
     second = second << 1 | low2 >>> 63;
@@ -26,9 +26,6 @@ part of 'core.dart';
   if (low1 | low2 != 0 && ++second == 0) first++;
   return (first, second);
 }
-
-/// One if [sum], which adds [term] to another word, went over 64 bits.
-int _carried(int sum, int term) => sum ^ _signBit < term ^ _signBit ? 1 : 0;
 
 const _signBit = -0x8000000000000000;
 

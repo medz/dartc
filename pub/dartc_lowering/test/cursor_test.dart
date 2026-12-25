@@ -77,10 +77,10 @@ void main() {
       expect(reads.first, b(0));
       expect(reads.last.index, greaterThan(5));
       expect(loads(skip: true), [b(3)]);
-      expect(loads(force: true), [b(2)]);
-      expect(loads(publish: true), [b(2)]);
+      expect(loads(force: true), [b(3)]);
+      expect(loads(publish: true), [b(3)]);
       // A branch from after the loop cannot pass a cursor to its header.
-      expect(loads(reenter: true), [b(2)]);
+      expect(loads(reenter: true), [b(3)]);
     },
   );
 }

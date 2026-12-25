@@ -40,12 +40,8 @@ List<BasicBlock<WordOp>> _openSpaces(
     for (final b in blocks)
       b.changed(
         definitions: [
-          for (final d in b.definitions) ...[
-            // Where the call throws, nothing after it runs.
-            if (b.end case Catch(:final call) when call == d.$1)
-              ...?opened.remove(b.id),
+          for (final d in b.definitions)
             if (!moved.contains(d.$1)) d,
-          ],
           ...?opened[b.id],
         ],
       ),
