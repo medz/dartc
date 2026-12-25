@@ -185,6 +185,20 @@ Object _decodedBy(Encoding? encoding, Object bytes) =>
 /// input, output and errors.
 typedef _Started = ({int pid, (int, int, int)? files});
 
+/// The program that [name] stands for in a process with [environment]. The
+/// documentation says that macOS looks at our `PATH` alone.
+String? _find(
+  String name,
+  Map<String, String>? environment, {
+  required bool includesOurs,
+}) {
+  final own = system.isDarwin || includesOurs
+      ? system.environment['PATH']
+      : null;
+  final given = system.isDarwin ? null : environment?['PATH'];
+  return findProgram(name, given ?? own);
+}
+
 _Started _launch(
   String executable,
   List<String> arguments,
@@ -196,11 +210,9 @@ _Started _launch(
 ) {
   Never fail(int code) =>
       throw ProcessException(executable, arguments, errorMessage(code), code);
-  // The documentation says that macOS does not look at [environment] for it.
-  final path =
-      (system.isDarwin ? null : environment?['PATH']) ??
-      (system.isDarwin || includesOurs ? system.environment['PATH'] : null);
-  final program = runsInShell ? executable : findProgram(executable, path);
+  final program = runsInShell
+      ? executable
+      : _find(executable, environment, includesOurs: includesOurs);
   if (program == null) fail(ErrorCode.noFile);
 
   final hasPipes =
