@@ -64,8 +64,9 @@ abstract final class Platform() {
 /// Variables whose names have no case. The map has them in capitals.
 final class _WindowsVariables(final Map<String, String> _values)
     extends UnmodifiableMapBase<String, String> {
+  // `contains` of the keys is as `containsKey`, which `Map.keys` says it is.
   @override
-  Iterable<String> get keys => _values.keys;
+  Iterable<String> get keys => _WindowsNames(this);
 
   @override
   String? operator [](Object? key) =>
@@ -74,4 +75,16 @@ final class _WindowsVariables(final Map<String, String> _values)
   @override
   bool containsKey(Object? key) =>
       key is String && _values.containsKey(key.toUpperCase());
+}
+
+final class _WindowsNames(final _WindowsVariables _variables)
+    extends Iterable<String> {
+  @override
+  Iterator<String> get iterator => _variables._values.keys.iterator;
+
+  @override
+  int get length => _variables._values.length;
+
+  @override
+  bool contains(Object? element) => _variables.containsKey(element);
 }

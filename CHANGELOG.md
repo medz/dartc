@@ -80,7 +80,7 @@
 
 ### 🐛 Fixes
 
-- **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does.
+- **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
 - **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
 - **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
 
