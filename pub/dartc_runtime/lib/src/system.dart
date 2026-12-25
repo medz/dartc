@@ -24,6 +24,7 @@ const futex = Declaration(library: 'linux', name: 'futex');
 const notifyWaiters = Declaration(library: 'linux', name: 'notify');
 const exitGroup = Declaration(library: 'linux', name: 'exitGroup');
 const mapPages = Declaration(library: 'libc', name: 'mmap');
+const discardPages = Declaration(library: 'libc', name: 'madvise');
 const protectPages = Declaration(library: 'system', name: 'protect');
 const cloneThread = Declaration(library: 'linux', name: 'clone');
 const mapWorker = Declaration(library: 'linux', name: 'mapWorker');

@@ -45,8 +45,8 @@ ValueId? otherThanInMemory(WordOp op, ValueId field) => switch (op) {
 };
 
 /// Moves each word that only arithmetic later in its block reads from memory
-/// next to that, unless something between them may write. One whose address the
-/// operation before adds up stays with it.
+/// next to that, unless something between them may write. One that alone reads the
+/// address which the operation before adds up stays with it.
 LirFunction sinkOperands(LirFunction function) {
   // How often each value is read, up to twice, and which are constants.
   final uses = Uint8List(function.valueLimit);
@@ -74,7 +74,7 @@ LirFunction sinkOperands(LirFunction function) {
     if (ops[i] case (final id, LoadWord(:final address, width: .word))
         when uses[id.index] == 1 && others[id.index] > 0) {
       return constants[others[id.index] - 1] == 0 &&
-          (i == 0 || ops[i - 1].$1 != address);
+          (i == 0 || ops[i - 1].$1 != address || uses[address.index] > 1);
     }
     return false;
   }

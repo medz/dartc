@@ -447,7 +447,10 @@ final class _IsolateThreads(
     final block = b.add(DataAddress(isolateState));
     final heap = b.add(DataAddress(heapState));
     // A heap without roots has a limit alone.
-    final used = b.larger(b.read(heap, _end), b.read(heap, _limit));
+    final used = b.larger(
+      b.larger(b.read(heap, _end), b.read(heap, _limit)),
+      b.former(heap),
+    );
     b.end = Branch(
       b.add(SignedLessI64(b.offset(b.read(heap, _held), _chunk), used)),
       free.edge(),

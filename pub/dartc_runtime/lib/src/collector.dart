@@ -81,7 +81,7 @@ final class _Collector(
     full.add(
       StoreWord(heap, full.add(SubI64(full.number(3), prior)), .word, _epoch),
     );
-    _clear(full, lowStart, bottom, walk);
+    _clear(full, lowStart, size, walk);
     full.add(StoreWord(heap, full.number(0), .word, _old));
     if (reuse) full.add(StoreWord(heap, full.number(0), .word, _untraced));
     // Marking everything from the roots needs no remembered objects.
@@ -146,7 +146,7 @@ final class _Collector(
   ValueId _allowance(WordBlock b, ValueId marked) {
     final read = b.add(LoadWord(heap, .word, _scanned));
     final marks = b.add(UnsignedDivideI64(marked, b.number(_granule)));
-    final repeated = b.offset(b.add(AddI64(read, marks)), _minimumWindow);
+    final repeated = b.offset(b.sum(read, marks), _minimumWindow);
     final traced = reuse
         ? b.add(SubI64(marked, b.add(LoadWord(heap, .word, _untraced))))
         : marked;
@@ -160,15 +160,17 @@ final class _Collector(
   }
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
-    final due = f.block(), sized = f.block();
+    final due = f.block();
+    var sized = f.block();
     final marked = drained.add(LoadWord(heap, .word, _old));
     final live = features.native
-        ? drained.add(
-            AddI64(marked, drained.add(LoadWord(heap, .word, _external))),
-          )
+        ? drained.sum(marked, drained.add(LoadWord(heap, .word, _external)))
         : marked;
     final budget = _allowance(drained, marked);
-    final wanted = drained.chunks(drained.add(AddI64(marked, budget)));
+    final wanted = drained.smaller(
+      drained.number(_reserve),
+      drained.chunks(drained.sum(marked, budget)),
+    );
     final current = drained.distance(start, end);
     if (youngOnly == null) {
       drained.end = Jump(due.edge());
@@ -181,54 +183,55 @@ final class _Collector(
       kept.end = Branch(
         kept.add(
           SelectI64(
-            kept.add(SignedLessI64(live, threshold)),
+            kept.less(live, threshold),
             kept.number(0),
-            kept.add(SignedLessI64(current, wanted)),
+            kept.less(current, wanted),
           ),
         ),
         trace.edge(),
         sized.edge(),
       );
-      trace.add(StoreWord(heap, trace.number(0), .word, _threshold));
+      trace.write(heap, _threshold, trace.number(0));
       trace.end = Jump(again.edge());
     }
     final room = _spare(due, live, before, marked, budget);
-    due.add(StoreWord(heap, due.add(AddI64(live, room)), .word, _threshold));
+    due.write(heap, _threshold, due.sum(live, room));
     due.end = Jump(sized.edge());
 
-    sized.add(StoreWord(heap, budget, .word, _budget));
+    sized.write(heap, _budget, budget);
     if (features.native) {
       final external = sized.add(LoadWord(heap, .word, _external));
       final more = sized.larger(sized.shiftedRight(external, 1), budget);
-      final limit = sized.add(AddI64(external, more));
-      sized.add(StoreWord(heap, limit, .word, _externalLimit));
+      final limit = sized.sum(external, more);
+      sized.write(heap, _externalLimit, limit);
     }
-    final bytes = sized.smaller(
-      sized.number(_reserve),
-      sized.larger(current, wanted),
-    );
+    ValueId? given;
+    var bytes = sized.larger(current, wanted);
+    if (reuse) {
+      (sized, bytes, given) = _share(sized, wanted, current, youngOnly!);
+    }
     final finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
         sized,
         sized.offset(start, _reserve),
-        sized.offset(start, _reserve + _indexBytes),
+        sized.number(_indexBytes),
         finish,
       );
     }
-    final stop = finish.add(AddI64(start, bytes));
+    final stop = finish.sum(start, bytes);
     if (pages.commit != null) finish.call(_extendHeap, [start, end, stop]);
-    finish.add(StoreWord(heap, stop, .word, _end));
+    finish.write(heap, _end, stop);
     if (reuse) {
       finish.adds(heap, end);
-      finish.add(StoreWord(heap, finish.number(0), .word, _top));
-      finish.add(StoreWord(heap, finish.number(0), .word, _spent));
-      finish.add(StoreWord(heap, start, .word, _scan));
-      finish.call(_gatherSpans, []);
+      finish.write(heap, _top, finish.number(0));
+      finish.write(heap, _spent, finish.number(0));
+      finish.write(heap, _scan, start);
+      finish.call(_gatherSpans, [given!]);
     } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {
-        finish.add(StoreWord(heap, cursor, .word, _limit));
+        finish.write(heap, _limit, cursor);
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
@@ -250,20 +253,21 @@ final class _Collector(
     return b.larger(b.larger(b.shiftedRight(live, 1), most), budget);
   }
 
-  /// Zeroes the words from [from] to [to], ending [at], then goes to [next].
-  void _clear(WordBlock at, ValueId from, ValueId to, WordBlock next) {
+  /// Zeroes [bytes] from [from] on, ending [at], then goes to [next].
+  void _clear(WordBlock at, ValueId from, ValueId bytes, WordBlock next) {
     if (reuse) {
       at.add(
         CallDirect(Declaration(library: 'libc', name: 'memset'), [
           from,
           at.number(0),
-          at.distance(from, to),
+          bytes,
         ]),
       );
       at.end = Jump(next.edge());
       return;
     }
-    // Both regions consist of a positive whole number of words.
+    final to = at.add(AddI64(from, bytes));
+    // The region consists of a positive whole number of words.
     final word = f.block(1);
     at.end = Jump(word.edge([from]));
     final address = word.parameters.single;

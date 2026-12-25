@@ -1,0 +1,22 @@
+{
+  "why": "A program with a heap gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists goes down from 366 MB to 47 MB. A program keeps count of what it was granted since it last needed its peak, and every program whose heap holds arrays carries the code that gives pages back.",
+  "bytes": {
+    "dart_style": 600,
+    "dartc": 8192,
+    "class_types": 480,
+    "record_list": 480,
+    "medium": 480,
+    "record_map": 480,
+    "record_set": 480,
+    "record_sum": 480,
+    "sum": 480
+  },
+  "instructions": {
+    "run kept": 200,
+    "run record_list": 4000,
+    "run record_map": 200,
+    "run record_set": 200,
+    "run trees": 100,
+    "build medium": 25900000
+  }
+}

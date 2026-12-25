@@ -30,6 +30,10 @@ void main() {
   test('the System V thread pointer comes from TPIDR_EL0', _thread);
   test('an entry keeps the isolate it leaves where it is read', _isolateSwap);
   test('an access of any width takes its index in a register', _indexed);
+  test(
+    'an indexed word changes without an address of its own',
+    _indexedUpdates,
+  );
 
   test(
     'atomic increments return the ticket on both ARM64 baselines',
@@ -438,6 +442,43 @@ void _indexed() {
       expect(_words(f).first, word);
     }
   }
+}
+
+void _indexedUpdates() {
+  const v = ValueId.new;
+  List<int> update(int scale, AccessWidth width, WordOp change) => _words(
+    LirFunction(Declaration(library: 'test', name: 'update'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [
+          (v(3), ConstI64(-scale)),
+          (v(4), SubProductI64(v(0), v(1), v(3))),
+          (v(5), LoadWord(v(4), width)),
+          (v(6), ConstI64(1)),
+          (v(7), change),
+          (v(8), StoreWord(v(4), v(7), width)),
+        ],
+        Return(v(0)),
+      ),
+    ]),
+  );
+  // LDR X16, [X0, X1, LSL #3], ADD X16, X16, #1 and STR.
+  expect(update(8, .word, AddI64(v(5), v(6))), [
+    0xf8617810,
+    0x91000610,
+    0xf8217810,
+    0xd65f03c0,
+  ]);
+  // LDR W16, [X0, X1, LSL #2], SUB X16, X16, X2 and STR.
+  expect(update(4, .word32, SubI64(v(5), v(2))), [
+    0xb8617810,
+    0xcb020210,
+    0xb8217810,
+    0xd65f03c0,
+  ]);
+  // No scale of a half of a word is eight.
+  expect(update(8, .word32, AddI64(v(5), v(6))), hasLength(5));
 }
 
 void _fields() {

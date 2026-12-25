@@ -43,18 +43,43 @@ extension on FunctionEmitter {
     return true;
   }
 
-  void _update(IndexedUpdate u) {
-    final change = switch (u.operation) {
-      .or => Logic.orr,
-      .and => Logic.and,
-      .xor => Logic.eor,
-    };
-    int word({required bool load}) =>
-        atIndex(_left, u.base, u.index, 8, load: load, scaled: u.words);
+  /// The definition after [indexed], if its operand and its scale fit the
+  /// instructions.
+  int? _update(IndexedUpdate indexed) {
+    final (:base, :index, :shift, :update) = indexed;
+    final WordUpdate(:operation, :operand, :width, :next) = update;
+    if (shift != 0 && 1 << shift != width.bytes) return null;
+    final bits = _allocation.constants[operand];
+    final sums = operation == .add || operation == .subtract;
+    final immediate = sums
+        ? _immediate(operand, negated: operation == .subtract)
+        : null;
+    if (bits != null && immediate == null) return null;
+    int word({required bool load}) => atIndex(
+      _left,
+      base,
+      index,
+      width.bytes,
+      load: load,
+      scaled: shift != 0,
+    );
+    final by = immediate == null ? _read(operand, _right) : 0;
     _words
       ..add(word(load: true))
-      ..add(change.registers(_left, _left, u.mask))
+      ..add(switch (operation) {
+        .add || .subtract when immediate != null => addConstant(
+          _left,
+          _left,
+          immediate,
+        ),
+        .and => Logic.and.registers(_left, _left, by),
+        .or => Logic.orr.registers(_left, _left, by),
+        .xor => Logic.eor.registers(_left, _left, by),
+        .add => addRegisters(_left, _left, by),
+        .subtract => subRegisters(_left, _left, by),
+      })
       ..add(word(load: false));
+    return next;
   }
 
   /// Makes 2n+1 in two sums where the first tells the branch at [end] whether
@@ -75,8 +100,7 @@ extension on FunctionEmitter {
   int _combine(List<(ValueId, WordOp)> defs, int i, Transfer end) {
     if (_tagInteger(defs, i, end)) return defs.length - i;
     if (_allocation.indexedUpdate(defs, i) case final update?) {
-      _update(update);
-      return 4;
+      if (_update(update) case final next?) return next - i;
     }
     if (i + 1 == defs.length) return 0;
     final (id, first) = defs[i];
