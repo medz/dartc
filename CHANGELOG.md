@@ -34,6 +34,7 @@
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
+- A call of a function value builds where the compiler knows of functions that the value could be if its static type did not rule them out. An example is `f<int>(3)` after `f is T Function<T>(T)`, where `f` is one of two functions and only one is generic. dartc stopped with a `RangeError`, or with "Not supported yet" if the parameters differed.
 
 ### Libraries
 
