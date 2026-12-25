@@ -120,10 +120,23 @@ final class Parser(final Names _names) {
 
   /// Steps over the token that has to be next, and returns where it starts.
   int _expect(Token kind) {
-    if (_kind != kind) _fail("'${kind.text}' has to be here.");
+    if (_kind != kind) _failWithout(kind);
     final place = _place;
     _advance();
     return place;
+  }
+
+  /// Fails as [kind] has to be next. What ends or starts something in the line
+  /// of the token before is missing there, not where the next line starts.
+  Never _failWithout(Token kind) {
+    if (_at > 0 && kind != .closeBrace) {
+      final last = _tokens.start(_at - 1);
+      for (var i = last; i < _place; i++) {
+        if (_tree.source[i] != 0x0a) continue;
+        _fail("'${kind.text}' has to follow this.", last);
+      }
+    }
+    _fail("'${kind.text}' has to be here.");
   }
 
   Never _fail(String message, [int? place]) =>

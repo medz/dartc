@@ -88,13 +88,7 @@ final class _Scanner(
       if (_at >= _end) break;
       _token();
     }
-    if (_open.isNotEmpty) {
-      final open = _open.last;
-      throw SyntaxFailure(
-        _tokens.start(open),
-        'Nothing closes this ${_tokens.kind(open).text}.',
-      );
-    }
+    if (_open.isNotEmpty) _failOpen();
     _tokens._add(.endOfFile, _end);
   }
 
@@ -185,6 +179,14 @@ final class _Scanner(
 
   Never _fail(String message, [int? at]) =>
       throw SyntaxFailure(at ?? _at, message);
+
+  Never _failOpen() {
+    final open = _open.last;
+    _fail(
+      'Nothing closes this ${_tokens.kind(open).text}.',
+      _tokens.start(open),
+    );
+  }
 
   void _number() {
     final start = _at;
@@ -334,10 +336,9 @@ final class _Scanner(
   void _push(Token kind) => _open.add(_tokens._add(kind, _at++));
 
   void _pop(Token kind, Token opening) {
-    final open = _open.isEmpty ? -1 : _open.last;
-    if (open < 0 || _tokens.kind(open) != opening) {
-      _fail('Nothing opens what ${kind.text} closes here.');
-    }
+    if (_open.isEmpty) _fail('Nothing opens what ${kind.text} closes here.');
+    final open = _open.last;
+    if (_tokens.kind(open) != opening) _failOpen();
     _open.removeLast();
     // The columns can be other ones once the token is added.
     final close = _tokens._add(kind, _at++);

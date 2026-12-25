@@ -54,7 +54,7 @@ extension on Parser {
           case .openParen || .openBracket || .openBrace || .stringHead:
             _goTo(_tokens.closing(_at) + 1);
           case .endOfFile || .closeBrace:
-            _fail("';' has to be here.");
+            _failWithout(.semicolon);
           default:
             _advance();
         }
