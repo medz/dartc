@@ -1,0 +1,10 @@
+name: tls
+description: TLS 1.3 and 1.2 in Dart alone, without a system library.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  test: ^1.33.0

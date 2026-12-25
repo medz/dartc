@@ -153,7 +153,11 @@ List<int> _withoutCase(List<int> bounds, bool isUnicode) {
     }
   } else {
     for (final group in isUnicode ? _alikeUnicode : _alikeUnits) {
-      if (group.any((code) => _isInBounds(bounds, code))) group.forEach(add);
+      if (group.any((code) => _isInBounds(bounds, code))) {
+        for (final code in group) {
+          add(code);
+        }
+      }
     }
   }
   return _unionOf(result);
