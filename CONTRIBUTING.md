@@ -176,8 +176,8 @@ Reviews of generated code have most often found these:
   - One item is one line: what changed for the user, in bold, then at most two
     sentences and the link to the issue or pull request.
   - Group items under `### ⚠️ Breaking changes`, `### 🌍 Platforms`,
-    `### ✨ New`, `### ⚡ Size and speed`, `### 🐛 Fixes` and
-    `### 🚧 Known issues`, in this order, without empty groups.
+    `### ✨ New`, `### ⚡ Speed`, `### 📦 Size`, `### 🧠 Memory`, `### 🐛 Fixes`
+    and `### 🚧 Known issues`, in this order, without empty groups.
   - A section may start with one sentence that sums up the release. A minor or
     major release follows it with a table of measured sizes and times, before
     and now.

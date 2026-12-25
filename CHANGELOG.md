@@ -1,51 +1,45 @@
 ## Unreleased
 
-### Compiler
+### ⚠️ Breaking changes
 
-- **Breaking change.** Programs share independent work among native threads by themselves. This was `--parallel`, experimental and off by default. Only programs that have such work hold code for it, about 4 KB. `--threads=<number>` and `CompileOptions.threads` replace `--parallel` and `CompileOptions.parallel`: they set the most threads, the calling one among them, and 1 turns it off. A pair of long sums takes 45% less time on two or more processors. ([#392](https://github.com/medz/dartc/issues/392))
-- Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
-- The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
-- Such tables are one if they have the same members for all classes that both are for. dart_style takes 1.3% fewer bytes and dartc 2.5%.
-- Builds after the first one on a machine start from what dartc keeps about the `dart:` libraries in the cache directory of the user, which makes building a small program about ten times as fast. `DARTC_CACHE` names another directory, or none if it is empty. ([#428](https://github.com/medz/dartc/issues/428))
-- dartc itself takes another 21% fewer bytes: it keeps its own numbers in objects of a class instead of in records with names, each kind of which had lists and maps of its own.
-- dartc no longer holds the checks of the analyzer that only warn, whose results it never told. That is 4% fewer bytes. It also leaves out what only an editor asks for, such as the references in documentation comments, for another 1.7%.
-- A package that a program depends on is checked for errors once, and dartc then only looks at the functions that the program needs. Building `dart_style` takes 16% less time at first and 9% less afterwards, when it also takes a quarter less memory.
-- Programs copy values between registers less often. On x64 the n-body benchmark runs 14% fewer instructions and SHA-256 of `package:crypto` 7% fewer, and dartc itself takes 0.7% fewer bytes.
-- A record keeps its int and double fields as they are when it becomes an element, a key or an `Object`. They were objects of their own there, or numbers with a tag. A loop over a map with keys like `(String, int)` runs up to 35% fewer instructions, and one over a list of them 18% fewer.
-- A program that can print a list or a set takes up to 4 KB less, and one with lists of many kinds of records over 10% less, since the text of a list no longer needs a `join` for each kind of element.
-- Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
-- Where a function needs more values than there are registers, dartc looks at all of it to choose the ones that stay in memory. dart_style takes 0.7% fewer bytes and dartc 1.1%. On x64, dartc runs 13% fewer instructions to build a small program again.
-- What `cast` gives has one code for all lists, sets or maps that it can read, instead of one for each kind of element in them. dartc itself takes 3% fewer bytes.
-- A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
-- `dartc` installed by `dart pub global activate` now says that this way of installing does not work and names the ways that do, where it failed with a stack trace about a missing `dartc_invoke`. That command does not run the build hook that bundles the compiler. ([#518](https://github.com/medz/dartc/pull/518))
-- A for-in loop over a `List` that can be of more than one class runs about half the instructions if it is a usual list, as from a literal. dartc itself runs 2% fewer to build a small program again and 4% fewer for `dart_style`.
-- A function that ends with a call to a function value or to a member chosen by the class of the object jumps there, as it did to a function it names. It keeps no frame for such a call. Formatting with dart_style runs 2.5% fewer instructions, and dartc itself 2.9% fewer.
-- A small function that returns several values is part of its callers, as one with a single value was. A call that chooses among the classes of an object goes straight to the function where all of them turn out to have the same one.
-- On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
-- On x64, a loop that converts numbers or rounds them no longer waits for the trip before at each conversion. Adding up `i / (i + 1.5) - (i * 0.5).floorToDouble()` takes a fifth of the time, and scaling the elements of a `Float32List` a quarter.
-- `round`, `roundToDouble`, `floor` and `ceil` of a double are operations of their own to dartc, and on ARM64 one instruction. On x64 they take 40% to 45% of the time.
-- An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
-- Loops over typed data that shift or multiply elements of up to 32 bits, or compute with those of a `Float32List`, take several elements at once. Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less, and multiplying the elements of an `Int32List` less than half.
-- Two shifts that turn a word of 32 bits, such as `x >>> 7 | x << 25 & 0xffffffff`, are one instruction where the high half of `x` is known to be zero. SHA-256 of `package:crypto` runs 12% fewer instructions on x64 and 15% fewer on ARM64, and one that is a single class 20% and 23% fewer.
-- A small loop over a `List` that can be of more than one class asks once, before it starts, whether it is a usual list, as from a literal, and then runs a copy that reads the elements itself. Finding a number in a `List<int>` takes a fifth of the time, and comparing two of them an eighth.
-- A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
-- A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
-- A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
-- A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
-- A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
-- `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
-- `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
-- `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
-- The result of `remainder` and `clamp` on numbers has the `int` or `double` type that its operands give it, where `y ^ (y - x.remainder(7))` was not supported.
-- `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
-- Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
-- A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
-- On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
+- **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
 
-### Libraries
+### 🌍 Platforms
 
-- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
-- A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
+- **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
+
+### ⚡ Speed
+
+- **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
+- **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
+- **The collector marks with several threads** on Linux and macOS, for heaps of 8 MB or more. Formatting a large file with dart_style takes 27% less time on four processors.
+- **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
+- **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
+- **Loops over typed data take several elements at once.** Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less.
+- **Typed data is read and written without extra work.** Views hold the address of their first element, single accesses are no longer calls, and more index checks are left out.
+- **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
+- **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
+- **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
+- **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
+
+### 📦 Size
+
+- **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
+- **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
+
+### 🧠 Memory
+
+- **Memory goes back to the system after a peak.** A program that stayed at 366 MB after building four million objects once now goes down to 47 MB.
+- **Generic objects share their run-time types.** A program with 200,000 small ones takes half the memory and a third of the time.
+
+### 🐛 Fixes
+
+- **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
+- **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
+
+### 🚧 Known issues
+
+- **A client `SecureSocket` on macOS** that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 
 ## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
 

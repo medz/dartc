@@ -1,6 +1,8 @@
 /// Tests the text that tool/release_notes.dart writes for a release.
 library;
 
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import '../tool/release_notes.dart';
@@ -56,5 +58,23 @@ void main() {
     );
     expect(notes, isNot(contains('Thanks')));
     expect(notes, endsWith('/compare/v1.1.0...v1.2.0)'));
+  });
+
+  test('the newest changes are under the groups of CONTRIBUTING.md', () {
+    final changelog = File('CHANGELOG.md').readAsStringSync();
+    final newest = changelog.split(RegExp('^## ', multiLine: true))[1];
+    final groups = RegExp(
+      r'^ *`### ([^`]+)`|[ ,d]`### ([^`]+)`',
+      multiLine: true,
+    ).allMatches(File('CONTRIBUTING.md').readAsStringSync());
+    final known = [for (final group in groups) group[1] ?? group[2]!];
+    final used = [
+      for (final heading in RegExp(
+        r'^### (.*)$',
+        multiLine: true,
+      ).allMatches(newest))
+        heading[1]!,
+    ];
+    expect(used, known.where(used.contains));
   });
 }
