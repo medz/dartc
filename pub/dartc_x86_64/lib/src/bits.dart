@@ -289,11 +289,9 @@ extension on _Emitter {
         return i + 2;
       }
     }
-    if (op is MulI64) {
-      if (alloc.highHalf(ops, i) case final high?) {
-        _multiplyBoth(id, high, op);
-        return i + 2;
-      }
+    if (alloc.highHalf(ops, i) case final high?) {
+      _multiplyBoth(id, high, ops[i + 1].$2 as MultiplyHighI64);
+      return i + 2;
     }
     if (_carry(ops, i) case final next?) return next;
     final sign = op is AddI64 && alloc.uses(id) == 2;
