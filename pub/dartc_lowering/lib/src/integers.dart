@@ -77,7 +77,8 @@ final class _LoopBounds(final MirFunction body) {
         (fact) => dominators.dominates(fact.$1, use),
       );
 
-  bool nonnegative(ValueId id, BlockId use) => _shown(id, use).isNotEmpty;
+  bool nonnegative(ValueId id, BlockId use) =>
+      literal(id) != null || _shown(id, use).isNotEmpty;
 
   int? bound(ValueId id, BlockId use) {
     final direct = literal(id);
@@ -191,7 +192,7 @@ extension on _Lowering {
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
-    IntBelow() => UnsignedLessI64(left, right),
+    IntBelow() || IntCarry() => UnsignedLessI64(left, right),
     JoinedHalves() => _ofHalves(left, right),
     LanesArithmetic(:final operation, :final width) => BinaryLanes(
       operation,
@@ -238,7 +239,9 @@ extension on _Lowering {
     if (_bounds.bound(x, where) case final bound?) {
       return CopyI64(_quotient(x, divisor, bound, _bounds.literal(divisor)));
     }
-    if (_bounds.nonnegative(x, where)) return UnsignedDivideI64(x, divisor);
+    if (_bounds.nonnegative(x, where)) {
+      return _ratio(x, divisor, where, signed: false);
+    }
     if (_bounds.literal(divisor) case final n? when n & (n - 1) == 0) {
       final bits = n.bitLength - 1;
       if (bits == 0) return CopyI64(x);
@@ -247,12 +250,39 @@ extension on _Lowering {
       final less = _add(ShiftRightI64(sign, 64 - bits));
       return ShiftRightI64(_add(AddI64(x, less)), bits, signed: true);
     }
-    if (_bounds.nonnegative(divisor, where)) return SignedDivideI64(x, divisor);
+    if (_bounds.nonnegative(divisor, where)) {
+      return _ratio(x, divisor, where, signed: true);
+    }
     final zero = _number(0);
     final negative = _add(SignedLessI64(x, zero));
     final magnitude = _add(SelectI64(negative, _add(SubI64(zero, x)), x));
     final result = _add(UnsignedDivideI64(magnitude, divisor));
     return SelectI64(negative, _add(SubI64(zero, result)), result);
+  }
+
+  /// The quotient of [x], which is at least zero or [signed], and a divisor
+  /// above zero. In a loop a product takes the place of a division by a number:
+  /// with `2^s < d < 2^(s + 1)` the factor is above `2^(64 + s) / d` by at most
+  /// 1. That adds less than `1 / d` to the quotient of a number up to 2^63,
+  /// which cannot cross the next integer. Elsewhere the division takes less
+  /// room.
+  WordOp _ratio(ValueId x, ValueId d, BlockId where, {required bool signed}) {
+    final divisor = _bounds.literal(d);
+    if (divisor == null ||
+        divisor & (divisor - 1) == 0 ||
+        _bounds.dominators.around(where).isEmpty) {
+      return signed ? SignedDivideI64(x, d) : UnsignedDivideI64(x, d);
+    }
+    final shift = divisor.bitLength - 1;
+    final ratio = (BigInt.one << 64 + shift) ~/ BigInt.from(divisor);
+    final factor = _number(ratio.toSigned(64).toInt() + 1);
+    final product = _add(MultiplyHighI64(x, factor));
+    if (!signed) return ShiftRightI64(product, shift);
+    // The product is without signs, so an x below zero counts as 2^64 more. The
+    // shift rounds down, which gives such a one 1 less than rounding to zero.
+    final sign = _add(ShiftRightI64(x, 63, signed: true));
+    final whole = _add(SubI64(product, _add(AndI64(sign, factor))));
+    return SubI64(_add(ShiftRightI64(whole, shift, signed: true)), sign);
   }
 
   /// The remainder of a division that rounds toward zero is below zero only by
@@ -271,9 +301,9 @@ extension on _Lowering {
       return SubProductI64(x, quotient, d);
     }
     if (_bounds.nonnegative(x, where)) {
-      return SubProductI64(x, _add(UnsignedDivideI64(x, d)), d);
+      return SubProductI64(x, _add(_ratio(x, d, where, signed: false)), d);
     }
-    final quotient = _add(SignedDivideI64(x, d));
+    final quotient = _add(_ratio(x, d, where, signed: true));
     final remainder = SubProductI64(x, quotient, d);
     if (_zeroTested.contains(op)) return remainder;
     final least = _add(remainder);

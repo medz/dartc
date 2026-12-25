@@ -99,6 +99,8 @@ extension on FunctionEmitter {
 
   int _combine(List<(ValueId, WordOp)> defs, int i, Transfer end) {
     if (_tagInteger(defs, i, end)) return defs.length - i;
+    if (_sumWithCarry(defs, i)) return 1;
+    if (_addCarry(defs, i) case final taken?) return taken;
     if (_allocation.indexedUpdate(defs, i) case final update?) {
       if (_update(update) case final next?) return next - i;
     }

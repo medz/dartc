@@ -79,7 +79,7 @@ String _roundedDecimal(double value, int power) {
   final factor = shift < 0 ? mantissa : mantissa << shift;
   final carry = multiplyHigh(low, factor);
   final dropped = high * factor + carry;
-  final whole = multiplyHigh(high, factor) + _carried(dropped, carry);
+  final whole = multiplyHigh(high, factor) + carryOf(dropped, carry);
   final bits = shift < 0 ? -shift : 0;
   final half = bits == 0 ? dropped < 0 : whole >>> bits - 1 & 1 != 0;
   final rest = bits == 0

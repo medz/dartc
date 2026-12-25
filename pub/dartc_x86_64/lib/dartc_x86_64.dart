@@ -16,6 +16,7 @@ part 'src/bits.dart';
 part 'src/words.dart';
 part 'src/calls.dart';
 part 'src/branches.dart';
+part 'src/carries.dart';
 part 'src/emitter.dart';
 part 'src/frames.dart';
 part 'src/isa.dart';
@@ -386,13 +387,6 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void compare(int n, Memory at) {
     final before = offset;
     _memory(0x3b, n, at);
-    _keep(before);
-  }
-
-  void _compareToZero(Memory at, {required bool byte}) {
-    final before = offset;
-    _memory(byte ? 0x80 : 0x83, 7, at, wide: false, trailing: 1);
-    _byte(0);
     _keep(before);
   }
 

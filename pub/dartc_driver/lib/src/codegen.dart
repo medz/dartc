@@ -426,10 +426,10 @@ final class _Codegen(
       optimized = next.optimize();
       next = _dissolved(optimized);
     } while (!identical(next, optimized));
-    if (!identical(body, optimized)) {
-      _verifyMir(optimized, .functionOptimization, closed: true);
-    }
-    return optimized;
+    if (identical(body, optimized)) return body;
+    final numbered = numberValues(optimized);
+    _verifyMir(numbered, .functionOptimization, closed: true);
+    return numbered;
   }
 
   ConstantField? _constantField(String symbol, int field) {

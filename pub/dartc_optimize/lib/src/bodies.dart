@@ -92,3 +92,31 @@ List<BasicBlock<MirOp>> _numbered(List<BasicBlock<MirOp>> blocks) {
       ),
   ];
 }
+
+/// [body] with its values numbered from zero on without gaps. What takes values
+/// away leaves their numbers free, and a limit on the size of a body counts
+/// numbers.
+MirFunction numberValues(MirFunction body) {
+  final names = ValueTable<ValueId>(body.valueLimit);
+  var next = 0;
+  for (final b in body.blocks) {
+    for (final v in b.parameters) {
+      names[v] = ValueId(next++);
+    }
+    for (final (v, _) in b.definitions) {
+      names[v] = ValueId(next++);
+    }
+  }
+  if (body.valueLimit == next) return body;
+  ValueId use(ValueId v) => names[v]!;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      b.changed(
+        parameters: b.parameters.map(use),
+        definitions: [
+          for (final (v, op) in b.definitions) (use(v), op.withInputs(use)),
+        ],
+        end: mapTransfer(b.end, use),
+      ),
+  ]);
+}
