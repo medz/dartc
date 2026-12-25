@@ -35,6 +35,7 @@ sealed class ScalarOp() extends MirOp {
       use(o.right),
       signed: o.signed,
     ),
+    IntRotateRight32 o => IntRotateRight32(use(o.left), use(o.right)),
     IntLess o => IntLess(use(o.left), use(o.right)),
     IntBelow o => IntBelow(use(o.left), use(o.right)),
     WordEquals o => WordEquals(use(o.left), use(o.right)),
@@ -192,6 +193,10 @@ final class IntShiftLeft(super.left, super.right) extends BinaryWord;
 /// sign if [signed], and otherwise zero.
 final class IntShiftRight(super.left, super.right, {final bool signed = true})
     extends BinaryWord;
+
+/// The low 32 bits of a word, turned to the right by a literal from 1 to 31.
+/// The bits above are zero.
+final class IntRotateRight32(super.left, super.right) extends BinaryWord;
 
 final class IntLess(super.left, super.right) extends BinaryWord;
 

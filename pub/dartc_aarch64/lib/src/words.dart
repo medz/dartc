@@ -133,6 +133,8 @@ extension on FunctionEmitter {
     switch (op) {
       case RotateRightI64(:final value, :final bits):
         _words.add(rotateRight(d, _read(value, _left), bits));
+      case RotateRightI32(:final value, :final bits):
+        _words.add(rotateRightLow(d, _read(value, _left), bits));
       case ShiftRightI64(:final value, :final bits, :final signed):
         final n = _read(value, _left);
         _words.add(

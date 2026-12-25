@@ -181,6 +181,7 @@ extension on _Lowering {
       ),
     },
     IntShiftRight(:final signed) => _shiftRight(left, right, signed: signed),
+    IntRotateRight32() => RotateRightI32(left, _knownNumber(right)!),
     WordEquals() => EqualI64(left, right),
     DoubleArithmetic(:final operation) => BinaryF64(operation, left, right),
     DoubleLess(:final orEqual) => LessF64(left, right, orEqual: orEqual),

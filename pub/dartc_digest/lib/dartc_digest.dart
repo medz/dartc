@@ -65,28 +65,25 @@ final class Sha256() {
   void _digest(Uint8List bytes, int start, int end) {
     final data = ByteData.sublistView(bytes);
     final state = _state, words = _words;
-    // Two copies of a word side by side turn with one shift. Only the low half
-    // of a sum counts.
+    // Only the low half of a sum counts.
     for (var at = start; at < end; at += _blockBytes) {
       for (var i = 0; i < 16; i++) {
         words[i] = data.getUint32(at + 4 * i);
       }
       for (var i = 16; i < 64; i++) {
         final x = words[i - 15], y = words[i - 2];
-        final xx = x | x << 32, yy = y | y << 32;
         words[i] =
             words[i - 16] +
             words[i - 7] +
-            ((xx >> 11 ^ xx) >> 7 ^ x >> 3) +
-            ((yy >> 2 ^ yy) >> 17 ^ y >> 10);
+            (_turn(x, 7) ^ _turn(x, 18) ^ x >> 3) +
+            (_turn(y, 17) ^ _turn(y, 19) ^ y >> 10);
       }
       var a = state[0], b = state[1], c = state[2], d = state[3];
       var e = state[4], f = state[5], g = state[6], h = state[7];
       for (var i = 0; i < 64; i++) {
-        final ee = e | e << 32;
         final first =
             h +
-            (((ee >> 14 ^ ee) >> 5 ^ ee) >> 6) +
+            (_turn(e, 6) ^ _turn(e, 11) ^ _turn(e, 25)) +
             (g ^ e & (f ^ g)) +
             words[i] +
             words[i + 64];
@@ -94,9 +91,8 @@ final class Sha256() {
         g = f;
         f = e;
         e = d + first & _word;
-        final aa = a | a << 32;
         final second =
-            (((aa >> 9 ^ aa) >> 11 ^ aa) >> 2) + (a & b | c & (a | b));
+            (_turn(a, 2) ^ _turn(a, 13) ^ _turn(a, 22)) + (a & b | c & (a | b));
         d = c;
         c = b;
         b = a;
@@ -113,6 +109,10 @@ final class Sha256() {
         ..[7] += h;
     }
   }
+
+  /// A word of 32 bits turned to the right.
+  static int _turn(int word, int bits) =>
+      word >> bits | word << 32 - bits & _word;
 
   static const _word = 0xffffffff;
 }
