@@ -18,9 +18,34 @@ permissions:
   contents: read
 
 jobs:
+  # A release branch has this workflow run by hand before its tag. The tag
+  # then publishes what that run packaged and ran, and does neither again.
+  # Without such a run of this commit, the tag's run does both itself.
+  checked:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A run of a tag may itself have packaged nothing.
+        run: |
+          run="$(gh api -X GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f status=success -F per_page=100 \
+            --jq '[.workflow_runs[] |
+              select(.head_branch | test("^v[0-9]") | not)][0].id // empty')"
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
   # Every host makes the code of all targets. Building dartc needs more memory
   # than the runners for macOS have.
   package:
+    needs: checked
+    if: needs.checked.outputs.run == ''
     strategy:
       matrix:
         target:
@@ -179,9 +204,14 @@ jobs:
   # workflow alone and only for a tag. Any other run, also one started by hand
   # for a tag, stops after the check.
   publish:
-    needs: run
+    needs: [checked, run]
+    # Without the first part, a skipped run job would skip this one.
+    if: >-
+      !cancelled() && (needs.run.result == 'success' ||
+      needs.checked.outputs.run != '')
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
       # pub.dev knows the workflow by the token that GitHub signs for it.
       id-token: write
@@ -195,11 +225,15 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: ${{ runner.temp }}/release
+          run-id: ${{ needs.checked.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           pattern: pub-native-*
           merge-multiple: true
           path: pub/dartc/native
+          run-id: ${{ needs.checked.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
