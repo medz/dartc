@@ -277,13 +277,18 @@ extension on _Builder {
           getter.routine.element,
         );
 
-  /// An operator without code is an operation.
+  /// An operator without code is an operation. No static type says that its
+  /// operand has the right one, and only == takes null.
   _Typed _dynamicCall(_Member member, _Typed receiver, List<_Argument> args) {
     final method = member.routine.element as MethodElement;
     if (!method.isExternal || !method.isOperator) {
       return _access(member, receiver, args, dynamicCall: true);
     }
-    final operands = _bindArguments(member.routine, args);
+    final operands = _bindArguments(
+      member.routine,
+      args,
+      dynamicCall: method.name != '==',
+    );
     if (operands.isEmpty) return _unary(method, receiver);
     final [other] = operands;
     return switch (method.name) {
