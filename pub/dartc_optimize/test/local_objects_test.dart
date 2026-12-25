@@ -100,4 +100,26 @@ void main() {
       expect(left.whereType<NewInstance>(), isEmpty, reason: '$maxValues');
     }
   });
+
+  test('functions that each call the one before twice do not add up', () {
+    const levels = 24;
+    final callees = [
+      _make,
+      _read,
+      for (var i = 0; i < levels; i++)
+        _function('level$i', 1, [
+          ..._work(0),
+          StaticCall(_id(i == 0 ? 'make' : 'level${i - 1}'), [_v(6)]),
+          ReadField(_v(7), 0),
+          StaticCall(_id(i == 0 ? 'make' : 'level${i - 1}'), [_v(8)]),
+        ]),
+    ];
+    final caller = _function('caller', 1, [
+      StaticCall(_id('level${levels - 1}'), [_v(0)]),
+      StaticCall(_id('read'), [_v(1)]),
+    ]);
+    // Each level that takes the calls below has twice the operations.
+    final left = _left(caller, callees, maxValues: 1000);
+    expect(left.length, lessThan(1000));
+  });
 }
