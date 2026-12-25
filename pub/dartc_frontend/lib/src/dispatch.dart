@@ -19,6 +19,10 @@ const _genericFunctionsGeneral = Declaration(
   library: 'dartc:general',
   name: 'hasGenericFunctions',
 );
+const _futureOrGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'hasFutureOr',
+);
 const _instanceGeneral = Declaration(
   library: 'dartc:general',
   name: 'instanceText',

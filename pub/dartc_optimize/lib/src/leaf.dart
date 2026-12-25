@@ -35,11 +35,11 @@ final class _Leaf(final MirFunction body) {
 
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails. Such a body takes about the time of the call.
-  late final guarded = _guards && _usual.isEmpty;
+  late final guarded = straight && _usual.isEmpty;
 
   /// The calls of a body that is like a guarded one but for them.
   late final List<(ValueId, Declaration)> onward = [
-    if (_guards && _usual.every((d) => d.$2 is StaticCall))
+    if (straight && _usual.every((d) => d.$2 is StaticCall))
       for (final (id, op) in _usual) (id, (op as StaticCall).target),
   ];
 
@@ -50,7 +50,8 @@ final class _Leaf(final MirFunction body) {
     _ => false,
   };
 
-  late final _guards =
+  /// Whether every call takes the same way through the body, unless it fails.
+  late final straight =
       !loops &&
       body.blocks.every(
         (b) => b.cold
@@ -105,6 +106,10 @@ final class _Leaf(final MirFunction body) {
   /// Whether what a call usually runs takes no more room than the call.
   late final brief = body.blocks.length > 1 && _room <= _callRoom;
 
+  /// The same for the instructions that the body becomes, where some do what
+  /// several operations say.
+  late final small = _room - _parts <= _callRoom;
+
   /// Whether it calls nothing and takes no more room than the only [call] of
   /// [caller] and the frame for that. The frame keeps the link, and what lasts
   /// beyond the call with a move and an access at both ends for every two. A
@@ -130,6 +135,17 @@ final class _Leaf(final MirFunction body) {
     return _room <= _callRoom + 3 + 2 * kept.length;
   }
 
+  List<(ValueId, MirOp)> get calling => _usual;
+
+  /// The operations that end the body with what they give. Calls among them
+  /// need no frame.
+  late final last = {
+    for (final b in body.blocks)
+      if (b.definitions.lastOrNull case (final id, _)
+          when body.returned(b.end) == id)
+        id,
+  };
+
   /// The only call that usually runs beside those of [others].
   (ValueId, MirOp)? callBeside(Map<ValueId, MirFunction> others) =>
       _usual.where((d) => !others.containsKey(d.$1)).singleOrNull;
@@ -148,6 +164,53 @@ final class _Leaf(final MirFunction body) {
                 .length +
             (b.end is Branch ? 1 : 0),
       );
+
+  /// How many operations are part of the instructions that read them: an access
+  /// to memory scales its index and names no owner, and a comparison reads a
+  /// field.
+  int get _parts {
+    final ops = body.operations, reads = <ValueId, int>{}, taken = <ValueId>{};
+    for (final b in body.blocks) {
+      for (final (_, op) in b.definitions) {
+        final (needs, takes) = switch (op) {
+          ReadSpan(:final address, :final index) => ([address], [index]),
+          WriteSpan(:final address, :final index, :final value) => (
+            [address, value],
+            [index],
+          ),
+          IntBelow() || IntLess() => (op.inputs, op.inputs),
+          _ => (op.inputs, const <ValueId>[]),
+        };
+        for (final v in needs) {
+          reads[v] = (reads[v] ?? 0) + 1;
+        }
+        taken.addAll(takes);
+      }
+      for (final v in b.end.inputs) {
+        reads[v] = (reads[v] ?? 0) + 1;
+      }
+    }
+    bool isPart(ValueId id, MirOp op) => switch (op) {
+      ReadField() => switch (reads[id]) {
+        null => true,
+        1 => taken.contains(id),
+        _ => false,
+      },
+      IntMultiply(:final right) =>
+        reads[id] == null &&
+            taken.contains(id) &&
+            switch (ops[right]) {
+              IntLiteral(value: 2 || 4 || 8) => true,
+              _ => false,
+            },
+      _ => false,
+    };
+    return [
+      for (final b in body.blocks)
+        for (final (id, op) in b.definitions)
+          if (isPart(id, op)) id,
+    ].length;
+  }
 
   /// Whether every call gives a new object that nothing else names.
   late final makes = switch ([
