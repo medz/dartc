@@ -262,7 +262,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
     await _buildLarge();
     const alone = '$_formatter-alone';
     await output([
-      ...['taskset', '--cpu-list', '0'],
+      ...['taskset', '--cpu-list', '${permittedProcessors().first}'],
       ...[File(_dartc).absolute.path, _source, '-o', alone],
     ]);
     await output(['cmp', _formatter, alone]);
