@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
@@ -47,6 +48,7 @@ void main() {
   group('programs', _programs);
   group('dart: libraries', _libraries);
   group('errors', _errors);
+  group('places', _places);
 }
 
 void _programs() {
@@ -202,5 +204,41 @@ void main() {
       Program.load(path, _standard),
       _problems([('main.dart', 1, 8)]),
     );
+  });
+}
+
+void _places() {
+  // The analyzer looks for the standard library where no real file is.
+  test('a file of the standard library is named in its package', () async {
+    final path = _write('main.dart', '''
+class int {}
+void take(int x) {}
+void main() => take(1);
+void use(List<String> list) {}
+''');
+    const named = 'package:dartc_libraries/';
+    final files = _checkout.resolve('pub/dartc_libraries/lib/');
+    await expectLater(
+      Program.load(path, _standard),
+      throwsA(
+        isA<CompileFailure>().having(
+          (failure) => failure.problems.single.message,
+          'message',
+          contains('(where int is defined in ${named}core/int.dart)'),
+        ),
+      ),
+    );
+    expect(File.fromUri(files.resolve('core/int.dart')).existsSync(), isTrue);
+
+    _write('main.dart', 'void use(List<String> list) {}');
+    final program = await Program.load(path, _standard);
+    final list = program.library.topLevelFunctions.single;
+    final type = list.formalParameters.single.type as InterfaceType;
+    final add = type.element.getMethod('add')!;
+    final (path: file, :line, :column) = placeOf(add);
+    expect(file, startsWith(named));
+    final text = File.fromUri(files.resolve(file.substring(named.length)))
+        .readAsLinesSync();
+    expect(text[line - 1].substring(column - 1), startsWith('add('));
   });
 }

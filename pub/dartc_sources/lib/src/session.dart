@@ -44,6 +44,7 @@ import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
 import 'cache.dart';
 import 'outlines.dart';
+import 'places.dart';
 import 'standard.dart';
 
 /// A program or C library free of static errors.
@@ -368,8 +369,8 @@ final class Sources(
     int offset,
     String message,
   ) {
-    final at = unit.lineInfo.getLocation(offset);
-    return SourceProblem(unit.path, at.lineNumber, at.columnNumber, message);
+    final (:path, :line, :column) = placeAt(unit.unit, offset);
+    return SourceProblem(path, line, column, shown(message));
   }
 }
 
@@ -413,7 +414,7 @@ Future<void> linkStandard(
 }
 
 /// Where the name of [element] is.
-({String path, int line, int column}) placeOf(ExecutableElement element) {
+Place placeOf(ExecutableElement element) {
   final fragment = element.firstFragment;
   final unit = fragment.libraryFragment as LibraryFragmentImpl;
   final path = unit.source.fullName;
@@ -425,7 +426,7 @@ Future<void> linkStandard(
     );
   }
   final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
-  return (path: path, line: at.lineNumber, column: at.columnNumber);
+  return (path: shown(path), line: at.lineNumber, column: at.columnNumber);
 }
 
 /// The contents of files. Those of [_standard] never change, so they need no
