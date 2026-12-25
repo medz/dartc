@@ -40,19 +40,40 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
   });
 
   // Every instruction and every address that a program reads or writes is the
-  // same for some secrets, from its start to its end, and no division takes a
-  // secret. So these secrets do not show in the caches or in what the processor
-  // learns of branches. `pub/tls/SECURITY.md` says what this leaves open.
+  // same for some secrets, from its start to its end. No division takes a
+  // secret. No branch and no address follows from one, even where these secrets
+  // would all go the same way. So secrets do not show in the caches or in what
+  // the processor learns of branches. `pub/tls/SECURITY.md` says what this
+  // leaves open.
   group('no secret shows in', () {
     late final _Observer observer;
     setUpAll(() async => observer = await _Observer.build(work.path));
 
-    for (final use in ['SHA-256', 'SHA-384', 'HKDF', 'HKDF with SHA-384']) {
-      test(use, () async => expect(await observer.leakOf(use), isNull));
+    for (final use in [
+      'SHA-256',
+      'SHA-384',
+      'HKDF',
+      'HKDF with SHA-384',
+      'ChaCha20-Poly1305',
+      'X25519',
+    ]) {
+      test(use, () async {
+        expect(await observer.leakOf(use), isNull);
+        expect(await observer.choiceOf(use), isNull);
+      });
     }
+
+    // Whether it succeeds is a choice that follows from secrets, and is none.
+    test('opening of ChaCha20-Poly1305', () async {
+      expect(await observer.leakOf('opening of ChaCha20-Poly1305'), isNull);
+    });
 
     test('nothing but where a program shows it', () async {
       expect(await observer.leakOf('nothing'), isNull);
+      expect(await observer.choiceOf('nothing'), isNull);
+      for (final choice in ['a branch', 'a rare branch', 'an index']) {
+        expect(await observer.choiceOf(choice), isNotNull, reason: choice);
+      }
       for (final leak in ['a branch', 'an index', 'a division']) {
         expect(await observer.leakOf(leak), isNotNull, reason: leak);
       }
@@ -77,6 +98,26 @@ final class _Observer._(
       program,
     ]);
     expect(built, (code: 0, output: '', errors: ''));
+    final secrets = '$work/libsecrets.so';
+    await _read('cc', [
+      '-Wall',
+      '-Werror',
+      '-O2',
+      '-fPIC',
+      '-shared',
+      'test/tls/undefined.c',
+      '-o',
+      secrets,
+    ]);
+    final undefined = await command([
+      'test/tls/undefined.dart',
+      '--symbols',
+      '--threads=1',
+      '--asset=secrets=$secrets',
+      '-o',
+      '$work/undefined/program',
+    ]);
+    expect(undefined, (code: 0, output: '', errors: ''));
     final header = await _read('readelf', ['-h', program]);
     final code = await _read('objdump', ['-d', '--no-show-raw-insn', program]);
     int address(RegExpMatch found) => int.parse(found[1]!, radix: 16);
@@ -105,6 +146,22 @@ final class _Observer._(
       final compared = await Process.run('cmp', [first, other]);
       if (compared.exitCode != 0) return '${compared.stdout}';
     }
+    return null;
+  }
+
+  /// The first branch or address of the program that follows from a secret when
+  /// it does [use], or null.
+  Future<String?> choiceOf(String use) async {
+    // The search for leaks of memory would read all that the heap reserves.
+    final run = await Process.run('valgrind', [
+      '--quiet',
+      '--leak-check=no',
+      '--error-exitcode=9',
+      '$_work/undefined/program',
+      use,
+    ]);
+    if (run.exitCode == 9) return run.stderr as String;
+    expect(run.exitCode, 0, reason: '${run.stderr}');
     return null;
   }
 

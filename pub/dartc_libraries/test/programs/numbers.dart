@@ -9,6 +9,55 @@ void main() {
   _order();
   _hashes();
   _booleans();
+  _integers();
+}
+
+/// Texts of an int on both sides of the 18 digits that are read in one loop.
+void _integers() {
+  for (final (text, value) in [
+    ('0', 0),
+    ('007', 7),
+    ('123456789012345678', 123456789012345678),
+    ('999999999999999999', 999999999999999999),
+    ('1000000000000000000', 1000000000000000000),
+    ('000000000000000000001', 1),
+    ('9223372036854775807', _largest),
+    ('-9223372036854775808', _smallest),
+    ('-12', -12),
+    ('+12', 12),
+    (' 12 ', 12),
+    ('\t-12\n', -12),
+    ('12\u00a0', 12),
+    ('0x1f', 31),
+    ('-0X1F', -31),
+    ('0xffffffffffffffff', -1),
+  ]) {
+    assert(int.parse(text) == value && int.tryParse(text) == value, text);
+  }
+  for (final text in [
+    '',
+    ' ',
+    '-',
+    '+',
+    '0x',
+    '1x',
+    '12a',
+    'a12',
+    '1 2',
+    '1.0',
+    '1e3',
+    '--1',
+    '- 1',
+    '\u0661',
+    '1\u0131',
+    '9223372036854775808',
+    '-9223372036854775809',
+    '0x10000000000000000',
+  ]) {
+    assert(int.tryParse(text) == null, text);
+    assert(_throws<FormatException>(() => int.parse(text)), text);
+  }
+  assert(int.parse('12', radix: 3) == 5 && int.tryParse('9', radix: 9) == null);
 }
 
 void _bits() {
@@ -91,10 +140,37 @@ void _rounding() {
   assert((-0.4).roundToDouble().isNegative && (-0.4).roundToDouble() == 0);
   assert(double.infinity.roundToDouble() == double.infinity);
   assert(double.nan.roundToDouble().isNaN);
-  assert((-1.5).floor() == -2 && (-1.5).ceil() == -1 && (-1.5).toInt() == -1);
+  for (final (value, down, up, whole, near) in [
+    (1.5, 1, 2, 1, 2),
+    (-1.5, -2, -1, -1, -2),
+    (2.5, 2, 3, 2, 3),
+    (-0.5, -1, 0, 0, -1),
+    (0.49999999999999994, 0, 1, 0, 0),
+    (-7.0, -7, -7, -7, -7),
+    // The largest number that is not whole.
+    (
+      4503599627370495.5,
+      4503599627370495,
+      4503599627370496,
+      4503599627370495,
+      4503599627370496,
+    ),
+    (_smallest.toDouble(), _smallest, _smallest, _smallest, _smallest),
+    (9223372036854775808.0, _largest, _largest, _largest, _largest),
+  ]) {
+    assert(value.floor() == down && value.ceil() == up);
+    assert(value.truncate() == whole && value.round() == near);
+    // The nearest double of the largest int is one more.
+    assert(value.floorToDouble() == down.toDouble());
+    assert(value.ceilToDouble() == up.toDouble());
+    assert(value.truncateToDouble() == whole.toDouble());
+    assert(value.roundToDouble() == near.toDouble());
+  }
   assert(1e300.truncate() == _largest && (-1e300).floor() == _smallest);
   for (final value in [double.nan, double.infinity]) {
     assert(_throws<UnsupportedError>(() => value.round()));
+    assert(_throws<UnsupportedError>(() => value.floor()));
+    assert(_throws<UnsupportedError>(() => value.ceil()));
     assert(_throws<UnsupportedError>(() => value.toInt()));
   }
 }

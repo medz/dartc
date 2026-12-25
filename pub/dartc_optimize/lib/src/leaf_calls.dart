@@ -19,6 +19,9 @@ final class LeafInliner(
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
   final Object? Function(Declaration)? _home,
+
+  /// Those that a value of any kind has, if the program has such values.
+  final GeneralTags? _tags,
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
@@ -31,6 +34,12 @@ final class LeafInliner(
 
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
+
+  /// Functions whose loops [DividedLoops] has seen.
+  final _seen = <Declaration>{};
+
+  /// Functions for a first argument of one class, by the tag of that.
+  final _chosenBodies = <(Declaration, int), MirFunction?>{};
 
   late final _uses = _callCounts();
 
@@ -337,19 +346,38 @@ final class LeafInliner(
     return calls.isEmpty ? function : _moveBodies(function, calls);
   }
 
-  /// The body of [target] if it is guarded or only chooses a function, with that of the only function
-  /// that it calls if both are.
+  /// The body of [target] if it is guarded or only chooses a function, with
+  /// those of the functions that it calls if all are guarded.
   _Leaf? _guarded(Declaration target) {
     final leaf = _leaf(target);
     if (leaf == null || leaf.guarded) return leaf;
     // Two copies take no more room than a function and two calls.
     if (leaf.chooses && _uses[target] == 2) return leaf;
-    if (leaf.onward case (final call, final next)?) {
-      if (_leaf(next) case final inner? when inner.guarded) {
-        return _Leaf(_moveBodies(leaf.body, {call: inner.body}));
-      }
+    final whole = _withCallees(leaf);
+    if (whole == null || leaf.onward.length == 1) return whole;
+    final copies = _uses[target] ?? 1;
+    return whole._room * copies <= _mostCopied ? whole : null;
+  }
+
+  /// Bodies with those of the functions that they call.
+  final _wholes = <_Leaf, _Leaf?>{};
+
+  /// What all copies of a body that calls several functions can take. One that
+  /// the whole program calls would make it larger for little.
+  static const _mostCopied = 512;
+
+  _Leaf? _withCallees(_Leaf leaf) {
+    if (_wholes.containsKey(leaf)) return _wholes[leaf];
+    // Functions that call each other find nothing here.
+    _wholes[leaf] = null;
+    final bodies = <ValueId, MirFunction>{};
+    for (final (call, next) in leaf.onward) {
+      final inner = _guarded(next);
+      if (inner == null || !inner.guarded) return null;
+      bodies[call] = inner.body;
     }
-    return null;
+    if (bodies.isEmpty) return null;
+    return _wholes[leaf] = _Leaf(_moveBodies(leaf.body, bodies));
   }
 
   /// Whether callers take [function] in place of a call, so that it has to
@@ -439,41 +467,6 @@ final class LeafInliner(
             tails: tails,
           );
     return moved.isEmpty ? small : _moveBodies(small, moved);
-  }
-
-  /// What [definitions] cost, one for each, three for the choice of a function
-  /// or an object from a table and none for a record, whose fields are values
-  /// of their own. A small number to add, to mask with, to compare with or
-  /// to shift by is part of the instruction that reads it, unless it is also
-  /// [passed] on. So is the mask of 32 bits, which hardly anything else reads.
-  static int _size(
-    List<(ValueId, MirOp)> definitions, {
-    Iterable<ValueId> passed = const [],
-  }) {
-    final small = {
-      for (final (id, op) in definitions)
-        if (op case IntLiteral(:final value)
-            when value.bitLength <= 12 || value == _low)
-          id,
-    }..removeAll(passed);
-    var size = definitions.length;
-    for (final (_, op) in definitions) {
-      if (op is SelectedFunction || op is SelectedConstant) size += 2;
-      if (op is ConstructRecord) size--;
-      small.removeAll(switch (op) {
-        IntAdd(:final left) ||
-        IntSubtract(:final left) ||
-        IntAnd(:final left) ||
-        IntLess(:final left) ||
-        IntBelow(:final left) ||
-        WordEquals(:final left) ||
-        IntShiftLeft(:final left) ||
-        IntShiftRight(:final left) ||
-        IntRotateRight32(:final left) => [left],
-        _ => op.inputs,
-      });
-    }
-    return size - small.length;
   }
 
   /// The blocks that run on every trip of a loop or on some of them, unless

@@ -166,15 +166,25 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
 
   /// Elements that are in a [_List] move as a block.
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
-    if (iterable is! _List<E>) {
-      return super.setRange(start, end, iterable, skipCount);
-    }
     RangeError.checkValidRange(start, end, _length);
     RangeError.checkNotNegative(skipCount, 'skipCount');
     final count = end - start;
-    if (iterable._length - skipCount < count)
+    if (count == 0) return;
+    if (iterable is! List<E>) {
+      final rest = List<E>.of(iterable.skip(skipCount));
+      return setRange(start, end, rest);
+    }
+    if (iterable.length - skipCount < count)
       throw StateError('Too few elements');
-    _slots.copy(start, iterable._slots, skipCount, count);
+    if (iterable is _List<E>) {
+      return _slots.copy(start, iterable._slots, skipCount, count);
+    }
+    // A view of this list can overlap with the range too.
+    final step = skipCount < start ? -1 : 1;
+    var i = step < 0 ? count - 1 : 0;
+    for (var left = count; left > 0; left--, i += step) {
+      this[start + i] = iterable[skipCount + i];
+    }
   }
 
   List<E> sublist(int start, [int? end]) {
