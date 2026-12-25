@@ -26,6 +26,12 @@ Two fixes.
 - Before.
 ''';
 
+final _archives = <String, Archive>{
+  for (final system in ['macos', 'linux', 'windows'])
+    for (final processor in ['arm64', 'x64'])
+      '${system}_$processor': (bytes: 4300000, sha256: 'ab' * 32),
+};
+
 void main() {
   test('takes the section of one version', () {
     final (:body, :previous) = section(_changelog, '1.2.0');
@@ -42,13 +48,7 @@ void main() {
       version: '1.2.0',
       body: body,
       previous: previous,
-      archives: {
-        for (final target in [
-          for (final system in ['macos', 'linux', 'windows'])
-            for (final processor in ['arm64', 'x64']) '${system}_$processor',
-        ])
-          target: (bytes: 4300000, sha256: 'ab' * 32),
-      },
+      archives: _archives,
       thanks: const [],
     );
     expect(notes, startsWith('> Two fixes.\n\n## 🐛 Fixes\n'));
@@ -58,6 +58,19 @@ void main() {
     );
     expect(notes, isNot(contains('Thanks')));
     expect(notes, endsWith('/compare/v1.1.0...v1.2.0)'));
+  });
+
+  test('writes the page of a nightly build', () {
+    final notes = nightlyNotes(
+      tag: 'nightly-20270102-1234567',
+      commit: '1234567${'0' * 33}',
+      changelog: _changelog,
+      archives: _archives,
+    );
+    expect(notes, contains('What is new since v1.2.0'));
+    expect(notes, contains('- Not yet.'));
+    expect(notes, isNot(contains('Two fixes.')));
+    expect(notes, contains('/download/nightly-20270102-1234567/SHA256SUMS'));
   });
 
   test('the newest changes are under known groups, in order', () {

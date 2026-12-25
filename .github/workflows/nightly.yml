@@ -98,37 +98,34 @@ jobs:
       TAG: ${{ needs.decide.outputs.tag }}
       SHA: ${{ needs.decide.outputs.sha }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ needs.decide.outputs.sha }}
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
-          path: release
+          path: ${{ runner.temp }}/release
           run-id: ${{ needs.decide.outputs.packaged || github.run_id }}
           github-token: ${{ github.token }}
-      - name: Publish the nightly build
-        working-directory: release
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - name: Write the page
         run: |
+          (cd "$RUNNER_TEMP/release" && sha256sum dartc-*.tar.xz > SHA256SUMS)
+          dart tool/release_notes.dart "$TAG" "$RUNNER_TEMP/release" \
+            --nightly="$SHA" > "$RUNNER_TEMP/notes.md"
+      - name: Publish the nightly build
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/release"
           for target in macos_arm64 macos_x64 linux_arm64 linux_x64 windows_arm64 windows_x64; do
             test -s "dartc-$target.tar.xz"
             test -s "dartc-$target.json"
           done
-          sha256sum dartc-*.tar.xz > SHA256SUMS
-          cat > notes.md <<NOTES
-          > 🌙 What \`main\` built at $SHA. It passed the checks of a release,
-          > and is not one: it reports the version of the next release and is
-          > not on pub.dev.
-
-          ## 📥 Try it
-
-          Download the archive for your machine, extract it and put \`dartc\` on
-          your \`PATH\`:
-
-          \`\`\`sh
-          curl -LO https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/dartc-linux_x64.tar.xz
-          tar -xf dartc-linux_x64.tar.xz
-          ./dartc --help
-          \`\`\`
-          NOTES
           # A run that failed while it sent the archives left a draft.
           gh release list --limit 100 --json tagName,isDraft \
             --jq '.[] | select(.isDraft and (.tagName | endswith("-'"${SHA:0:7}"'"))) | .tagName' |
@@ -137,7 +134,7 @@ jobs:
             done
           gh release create "$TAG" --prerelease --latest=false \
             --target "$SHA" --title "dartc nightly ${TAG#nightly-}" \
-            --notes-file notes.md dartc-*.tar.xz dartc-*.json SHA256SUMS
+            --notes-file "$notes" dartc-*.tar.xz dartc-*.json SHA256SUMS
       - name: Keep the last seven
         run: |
           gh release list --limit 100 --json tagName,createdAt \

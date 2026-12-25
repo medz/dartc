@@ -3,6 +3,10 @@
 /// fixes.
 ///
 ///     dart tool/release_notes.dart <version> <directory of the archives>
+///
+/// Or that of a nightly build of a commit, published under a tag:
+///
+///     dart tool/release_notes.dart <tag> <directory> --nightly=<commit>
 library;
 
 import 'dart:io';
@@ -74,14 +78,6 @@ String releaseNotes({
   final changes = lines
       .map((line) => line.startsWith('### ') ? line.substring(1) : line)
       .join('\n');
-  final downloads = '$_repository/releases/download/v$version';
-  final rows = [
-    for (final (system, processor, target) in _targets)
-      '| $system | $processor '
-          '| [dartc-$target.tar.xz]($downloads/dartc-$target.tar.xz) '
-          '| ${(archives[target]!.bytes / 1e6).toStringAsFixed(1)} MB '
-          '| `${archives[target]!.sha256.substring(0, 12)}…` |',
-  ];
   return [
     changes,
     '## 📥 Install',
@@ -91,18 +87,74 @@ String releaseNotes({
         '```',
     'Or without a Dart SDK: download the archive for your machine, extract '
         'it and put `dartc` on your `PATH`.',
-    '<details>\n<summary>All downloads and checksums</summary>\n\n'
-        '| System | Processor | Download | Size | SHA-256 |\n'
-        '|---|---|---|---|---|\n'
-        '${rows.join('\n')}\n\n'
-        'Full checksums: [SHA256SUMS]($downloads/SHA256SUMS)\n\n'
-        '</details>',
+    _downloads('v$version', archives),
     if (thanks.isNotEmpty) '## 🙌 Thanks\n\n${thanks.join('\n')}',
     if (previous != null)
       '**Full changelog:** [v$previous...v$version]'
           '($_repository/compare/v$previous...v$version)',
     '',
   ].join('\n\n').trimRight();
+}
+
+/// The folded table of the archives of the release named [tag].
+String _downloads(String tag, Map<String, Archive> archives) {
+  final downloads = '$_repository/releases/download/$tag';
+  final rows = [
+    for (final (system, processor, target) in _targets)
+      '| $system | $processor '
+          '| [dartc-$target.tar.xz]($downloads/dartc-$target.tar.xz) '
+          '| ${(archives[target]!.bytes / 1e6).toStringAsFixed(1)} MB '
+          '| `${archives[target]!.sha256.substring(0, 12)}…` |',
+  ];
+  return '<details>\n<summary>All downloads and checksums</summary>\n\n'
+      '| System | Processor | Download | Size | SHA-256 |\n'
+      '|---|---|---|---|---|\n'
+      '${rows.join('\n')}\n\n'
+      'Full checksums: [SHA256SUMS]($downloads/SHA256SUMS)\n\n'
+      '</details>';
+}
+
+/// The page of the nightly build named [tag] of [commit]. [changelog] is that
+/// of the commit.
+String nightlyNotes({
+  required String tag,
+  required String commit,
+  required String changelog,
+  required Map<String, Archive> archives,
+}) {
+  final released = RegExp(
+    r'^## \[([^\]]+)\]',
+    multiLine: true,
+  ).firstMatch(changelog)![1]!;
+  final unreleased =
+      changelog.contains(RegExp('^## Unreleased', multiLine: true))
+      ? changelog
+            .split(RegExp('^## ', multiLine: true))
+            .firstWhere((part) => part.startsWith('Unreleased'))
+            .substring('Unreleased'.length)
+            .trim()
+      : '';
+  return [
+    '> 🌙 What `main` built at [${commit.substring(0, 7)}]'
+        '($_repository/commit/$commit). It passed the checks of a release and '
+        'is not one: it reports the version of the next release and is not on '
+        'pub.dev.',
+    '## 📥 Try it',
+    'Download the archive for your machine, extract it and put `dartc` on '
+        'your `PATH`. On Linux x64:',
+    '```sh\n'
+        'curl -LO $_repository/releases/download/$tag/dartc-linux_x64.tar.xz\n'
+        'tar -xf dartc-linux_x64.tar.xz\n'
+        './dartc --help\n'
+        '```',
+    _downloads(tag, archives),
+    if (unreleased.isNotEmpty)
+      '<details>\n<summary>🚀 What is new since v$released</summary>\n\n'
+          '$unreleased\n\n'
+          '</details>',
+    '**All commits:** [v$released...${commit.substring(0, 7)}]'
+        '($_repository/compare/v$released...$commit)',
+  ].join('\n\n');
 }
 
 /// A line for each person, other than the owner of the repository, who
@@ -137,28 +189,42 @@ Future<List<String>> _thanks(List<int> numbers) async {
   ];
 }
 
-Future<void> main(List<String> arguments) async {
-  final [version, directory] = arguments;
-  final (:body, :previous) = section(
-    File('CHANGELOG.md').readAsStringSync(),
-    version,
-  );
+Map<String, Archive> _archives(String directory) {
   final sums = {
     for (final line in File('$directory/SHA256SUMS').readAsLinesSync())
       line.split(' ').last.replaceFirst('*', ''): line.split(' ').first,
   };
+  return {
+    for (final (_, _, target) in _targets)
+      target: (
+        bytes: File('$directory/dartc-$target.tar.xz').lengthSync(),
+        sha256: sums['dartc-$target.tar.xz']!,
+      ),
+  };
+}
+
+Future<void> main(List<String> arguments) async {
+  final [name, directory, ...options] = arguments;
+  final changelog = File('CHANGELOG.md').readAsStringSync();
+  final archives = _archives(directory);
+  if (options case [final option] when option.startsWith('--nightly=')) {
+    stdout.writeln(
+      nightlyNotes(
+        tag: name,
+        commit: option.substring('--nightly='.length),
+        changelog: changelog,
+        archives: archives,
+      ),
+    );
+    return;
+  }
+  final (:body, :previous) = section(changelog, name);
   stdout.writeln(
     releaseNotes(
-      version: version,
+      version: name,
       body: body,
       previous: previous,
-      archives: {
-        for (final (_, _, target) in _targets)
-          target: (
-            bytes: File('$directory/dartc-$target.tar.xz').lengthSync(),
-            sha256: sums['dartc-$target.tar.xz']!,
-          ),
-      },
+      archives: archives,
       thanks: await _thanks(references(body)),
     ),
   );
