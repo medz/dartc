@@ -16,6 +16,8 @@
 - Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
 - What `cast` gives has one code for all lists, sets or maps that it can read, instead of one for each kind of element in them. dartc itself takes 3% fewer bytes.
 - A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
+- `dartc` installed by `dart pub global activate` now says that this way of installing does not work and names the ways that do, where it failed with a stack trace about a missing `dartc_invoke`. That command does not run the build hook that bundles the compiler. ([#PR](https://github.com/medz/dartc/pull/PR))
+- `dartc` installed by `dart pub global activate` now says that this way of installing does not work and names the ways that do, where it failed with a stack trace about a missing `dartc_invoke`. That command does not run the build hook that bundles the compiler. ([#PR](https://github.com/medz/dartc/pull/PR))
 
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
