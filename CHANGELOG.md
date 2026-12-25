@@ -81,6 +81,7 @@
 ### 🐛 Fixes
 
 - **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
+- **`RawDatagramSocket.bind` takes an IPv6 address on Windows**, where it failed for each of them with error 10022.
 - **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
 
 ### 🚧 Known issues

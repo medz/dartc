@@ -51,6 +51,10 @@ Future<void> interfaces() async {
       final read = option(0);
       socket.getRawOption(read);
       assert('${read.value}' == '${option(interface.index).value}');
+      assert(socket.address == address);
+      socket.send([1, 2], address, socket.port);
+      await socket.firstWhere((event) => event == .read);
+      assert('${socket.receive()?.data}' == '[1, 2]');
       socket.close();
     }
   }
