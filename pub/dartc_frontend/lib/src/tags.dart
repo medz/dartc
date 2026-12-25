@@ -41,7 +41,7 @@ final class _Tags(var int _free) {
   /// and one has all functions.
   int take([Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
-    assert(_families.length < _Tagged.generic.firstRow - 1);
+    assert(_families.length < _Tagged.map.firstRow - 1);
     if (family == null) return _free++;
     final row = _families[(tagged, family)] ??=
         tagged.firstRow + _families.length;
@@ -116,15 +116,15 @@ final class _Tags(var int _free) {
 }
 
 /// What has the tags of a family: classes without type parameters, others, or
-/// functions. The others are those that are neither maps nor iterables, maps,
+/// functions. The others are maps, those that are neither maps nor iterables,
 /// iterables and, last, the lists of the libraries. Whether an object is one of
 /// those lists is the most frequent type test, and one range answers it. No
 /// program has so many families that the rows of one kind reach those of the
 /// next.
 enum _Tagged(final int firstRow) {
   plain(1),
-  generic(1 << 17),
-  map(3 << 17),
+  map(1 << 17),
+  generic(3 << 17),
   iterable(1 << 19),
   list(3 << 18),
   function(1 << 20),
