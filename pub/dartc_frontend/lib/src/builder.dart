@@ -3,7 +3,7 @@ part of '../dartc_frontend.dart';
 /// A test that leads to one of two blocks. Nothing needs the block for the
 /// other [answer] if that is known.
 final class const _Decision(
-  final void Function(_Block yes, _Block no) call, [
+  final void Function(OpenBlock yes, OpenBlock no) call, [
   final bool? answer,
 ]) {
   _Decision get not => _Decision((yes, no) => call(no, yes), switch (answer) {
@@ -22,12 +22,6 @@ T? _normal<T>(T Function() emit) {
   }
 }
 
-final class _Block(final BlockId id, final List<ValueId> parameters) {
-  final definitions = <(ValueId, MirOp)>[];
-  bool cold = false;
-  late Transfer end;
-}
-
 /// Builds the MIR of one body. Every expression gives a typed value. What
 /// is known of an operand is read from that value and never from the source
 /// a second time.
@@ -37,7 +31,7 @@ final class _Builder(
   var _Routine routine,
   final LibraryMir sources,
   final _Unit _unit,
-) {
+) extends MirWriter {
   /// The instance that whatever this body asks for comes from.
   Declaration? get origin => switch (_unit) {
     _Instance(:final id) => id,
@@ -123,23 +117,10 @@ final class _Builder(
   List<VariableElement?>? _retained;
   _Typed? _this;
   var _types = const <_Kind>[];
-  final _blocks = <_Block>[];
-  late _Block _current;
-  var _nextValue = 0;
-
-  _Block _block([int parameters = 0]) {
-    final block = _Block(BlockId(_blocks.length), [
-      for (var i = 0; i < parameters; i++) ValueId(_nextValue++),
-    ]);
-    _blocks.add(block);
-    return block;
-  }
-
-  ValueId _define(MirOp operation) {
-    final id = ValueId(_nextValue++);
-    _current.definitions.add((id, operation));
-    return id;
-  }
+  OpenBlock get _current => current;
+  set _current(OpenBlock block) => current = block;
+  OpenBlock _block([int parameters = 0]) => block(parameters);
+  ValueId _define(MirOp operation) => add(operation);
 
   MirFunction build(
     FunctionBody body,
@@ -152,6 +133,13 @@ final class _Builder(
   }
 
   void _body(FunctionBody body) {
+    final operation = _machineOperation(element);
+    if (operation != null) {
+      final result = _primitive(operation, [
+        for (final p in element.formalParameters) _readVariable(p),
+      ]);
+      return _exit(_as(result, _result));
+    }
     switch (body) {
       case ExpressionFunctionBody(:final expression):
         _return(expression);
@@ -265,32 +253,18 @@ final class _Builder(
   }
 
   MirFunction _finish(Declaration declaration, {List<Lane>? results}) {
-    final parameters = _blocks.first.parameters;
+    final parameters = entry.parameters;
     final hidden = [
-      for (final place in _unit.demand.places)
-        _hidden[place] ?? ValueId(_nextValue++),
+      for (final place in _unit.demand.places) _hidden[place] ?? value(),
     ];
     final lanes = [for (final type in _types) ...type.lanes]
       ..insertAll(parameters.length - _last, hidden.map((_) => .pointer));
     parameters.insertAll(parameters.length - _last, hidden);
     sources.signatures?[declaration] = parameters.length;
     if (hidden.isNotEmpty) sources.scalarFunctions?.remove(declaration);
-    final blocks = [
-      for (final block in _blocks)
-        BasicBlock(
-          block.id,
-          block.parameters,
-          block.definitions,
-          block.end,
-          cold: block.cold,
-        ),
-    ];
-    // Deferred functions can keep this for what it knows of types and names.
-    _blocks.clear();
-    return MirFunction(
+    return finish(
       declaration,
-      coolDominated(blocks),
-      signature: sources._signatureOf(lanes, results ?? _result.lanes),
+      sources._signatureOf(lanes, results ?? _result.lanes),
     );
   }
 
@@ -412,13 +386,13 @@ final class _Builder(
   /// that holds all of them, once they are known.
   _Typed _joinValues(
     List<Element> variables,
-    List<(_Block, _Typed, List<ValueId>)> paths,
+    List<(OpenBlock, _Typed, List<ValueId>)> paths,
   ) {
     if (paths.isEmpty) throw const _Abrupt();
     final kind = paths
         .map((path) => path.$2.kind)
         .reduce((a, b) => _joinKinds(a, b) ?? (throw const _OutsideSlice()));
-    (_Block, List<ValueId>) leave((_Block, _Typed, List<ValueId>) path) {
+    (OpenBlock, List<ValueId>) leave((OpenBlock, _Typed, List<ValueId>) path) {
       final (exit, value, bindings) = path;
       _current = exit;
       final lanes = _as(value, kind).lanes;

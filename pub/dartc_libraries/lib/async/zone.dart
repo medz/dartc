@@ -32,33 +32,24 @@ R? runZonedGuarded<R>(
   Map<Object?, Object?>? zoneValues,
   ZoneSpecification? zoneSpecification,
 }) {
-  final parent = Zone._current;
-  void handle(
-    Zone self,
-    ZoneDelegate delegate,
-    Zone zone,
-    Object error,
-    StackTrace stackTrace,
-  ) {
-    try {
-      parent.runBinary(onError, error, stackTrace);
-    } catch (thrown, trace) {
-      delegate.handleUncaughtError(
-        zone,
-        thrown,
-        identical(thrown, error) ? stackTrace : trace,
-      );
-    }
-  }
-
-  final zone = parent.fork(
-    specification: zoneSpecification == null
-        ? ZoneSpecification(handleUncaughtError: handle)
-        : ZoneSpecification.from(
-            zoneSpecification,
-            handleUncaughtError: handle,
-          ),
+  final outside = Zone._current;
+  final zone = outside.fork(
     zoneValues: zoneValues,
+    specification: ZoneSpecification.from(
+      zoneSpecification ?? const ZoneSpecification(),
+      handleUncaughtError: (_, outer, inner, error, stackTrace) {
+        // What [onError] throws is an error of the zones around this one.
+        if (_thrownBy(() => outside.runBinary(onError, error, stackTrace))
+            case final thrown?) {
+          final isSame = identical(thrown.error, error);
+          outer.handleUncaughtError(
+            inner,
+            thrown.error,
+            isSame ? stackTrace : thrown.stackTrace,
+          );
+        }
+      },
+    ),
   );
   try {
     return zone.run(body);
@@ -66,6 +57,15 @@ R? runZonedGuarded<R>(
     onError(error, stackTrace);
     return null;
   }
+}
+
+AsyncError? _thrownBy(void Function() action) {
+  try {
+    action();
+  } catch (error, stackTrace) {
+    return AsyncError(error, stackTrace);
+  }
+  return null;
 }
 
 /// The surroundings that code and what it schedules run in.

@@ -13,7 +13,7 @@ Future<void> main() async {
     final files = Files(home.path);
     for (final (i, step) in [
       protocolsOfContexts, timeouts, cancellation, bufferedData, //
-      secureWebSockets,
+      secureWebSockets, thrownVerdicts, takenSockets, bothEnds,
     ].indexed) {
       // Tells where an error comes from.
       stderr.writeln('Step $i');
@@ -186,6 +186,75 @@ Future<void> timeouts(Files files) async {
   // Nothing reads the other direction, so only this gives the connection up.
   // Until then the program would not end on macOS.
   socket.destroy();
+}
+
+/// An error of the callback about a certificate is that of the connection.
+Future<void> thrownVerdicts(Files files) async {
+  final server = await SecureServerSocket.bind('localhost', 0, files.server());
+  server.listen((_) {}, onError: (_) {});
+  bool refuse(X509Certificate certificate) => throw const FormatException();
+  assert(
+    await fails<FormatException>(
+      () => SecureSocket.connect(
+        'localhost',
+        server.port,
+        onBadCertificate: refuse,
+      ),
+    ),
+  );
+  final socket = await Socket.connect('localhost', server.port);
+  assert(
+    await fails<FormatException>(
+      () => SecureSocket.secure(
+        socket,
+        host: 'localhost',
+        onBadCertificate: refuse,
+      ),
+    ),
+  );
+  await server.close();
+}
+
+/// Nothing goes around the encryption through the socket that was made secure.
+Future<void> takenSockets(Files files) async {
+  final server = await SecureServerSocket.bind('localhost', 0, files.server());
+  final accepted = server.first;
+  final plain = await Socket.connect('localhost', server.port);
+  final secure = await SecureSocket.secure(
+    plain,
+    host: 'localhost',
+    context: files.client,
+  );
+  assert(await fails<StateError>(() => plain.add([0])));
+  await plain.close();
+  secure.write('text');
+  await secure.close();
+  final other = await accepted;
+  assert(await utf8.decodeStream(other) == 'text');
+  await other.close();
+  secure.destroy();
+}
+
+/// Both sides end at once, so that one may send its notice of that to nobody.
+Future<void> bothEnds(Files files) async {
+  for (var i = 0; i < 20; i++) {
+    final server = await SecureServerSocket.bind(
+      'localhost',
+      0,
+      files.server(),
+    );
+    final accepted = server.first;
+    final client = await RawSecureSocket.connect(
+      'localhost',
+      server.port,
+      context: files.client,
+    );
+    client.listen((_) {});
+    final socket = await accepted;
+    final drained = socket.drain<void>();
+    await Future.wait([client.close(), socket.close()]);
+    await drained;
+  }
 }
 
 Future<void> cancellation(Files files) async {

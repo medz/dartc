@@ -1,0 +1,1170 @@
+BadCertificateCallback: typedef bool Function(X509Certificate, String, int)
+BytesBuilder.add: void (List<int>)
+BytesBuilder.addByte: void (int)
+BytesBuilder.clear: void ()
+BytesBuilder.isEmpty: get bool
+BytesBuilder.isNotEmpty: get bool
+BytesBuilder.length: get int
+BytesBuilder.new: factory BytesBuilder ({bool copy = true})
+BytesBuilder.takeBytes: Uint8List ()
+BytesBuilder.toBytes: Uint8List ()
+BytesBuilder: abstract interface class
+CertificateException.new: const CertificateException ([String = '', OSError?])
+CertificateException: class is Exception, IOException, TlsException
+CompressionOptions.clientMaxWindowBits: get int?
+CompressionOptions.clientNoContextTakeover: get bool
+CompressionOptions.compressionDefault: static get CompressionOptions = CompressionOptions
+CompressionOptions.compressionOff: static get CompressionOptions = CompressionOptions
+CompressionOptions.enabled: get bool
+CompressionOptions.new: const CompressionOptions ({bool clientNoContextTakeover = false, bool enabled = true, bool serverNoContextTakeover = false, int? clientMaxWindowBits, int? serverMaxWindowBits})
+CompressionOptions.serverMaxWindowBits: get int?
+CompressionOptions.serverNoContextTakeover: get bool
+CompressionOptions: class
+ConnectionTask.cancel: void ()
+ConnectionTask.fromSocket: static ConnectionTask<T> <T extends Socket>(Future<T>, void Function())
+ConnectionTask.socket: get Future<S>
+ConnectionTask: final class<S>
+ContentType.binary: static get ContentType
+ContentType.charset: get String?
+ContentType.html: static get ContentType
+ContentType.json: static get ContentType
+ContentType.mimeType: get String
+ContentType.new: factory ContentType (String, String, {Map<String, String?> parameters = Map<String, String?>, String? charset})
+ContentType.parse: static ContentType (String)
+ContentType.primaryType: get String
+ContentType.subType: get String
+ContentType.text: static get ContentType
+ContentType: abstract interface class is HeaderValue
+Cookie.domain: get String?
+Cookie.domain=: set void (String?)
+Cookie.expires: get DateTime?
+Cookie.expires=: set void (DateTime?)
+Cookie.fromSetCookieValue: factory Cookie (String)
+Cookie.httpOnly: get bool
+Cookie.httpOnly=: set void (bool)
+Cookie.maxAge: get int?
+Cookie.maxAge=: set void (int?)
+Cookie.name: get String
+Cookie.name=: set void (String)
+Cookie.new: factory Cookie (String, String)
+Cookie.path: get String?
+Cookie.path=: set void (String?)
+Cookie.sameSite: get SameSite?
+Cookie.sameSite=: set void (SameSite?)
+Cookie.secure: get bool
+Cookie.secure=: set void (bool)
+Cookie.value: get String
+Cookie.value=: set void (String)
+Cookie: abstract interface class
+Datagram.address: get InternetAddress
+Datagram.address=: set void (InternetAddress)
+Datagram.data: get Uint8List
+Datagram.data=: set void (Uint8List)
+Datagram.new: Datagram (Uint8List, InternetAddress, int)
+Datagram.port: get int
+Datagram.port=: set void (int)
+Datagram: final class
+Directory.absolute: get Directory
+Directory.create: Future<Directory> ({bool recursive = false})
+Directory.createSync: void ({bool recursive = false})
+Directory.createTemp: Future<Directory> ([String?])
+Directory.createTempSync: Directory ([String?])
+Directory.current: static get Directory
+Directory.current=: static set void (dynamic)
+Directory.fromRawPath: factory Directory (Uint8List)
+Directory.fromUri: factory Directory (Uri)
+Directory.list: Stream<FileSystemEntity> ({bool followLinks = true, bool recursive = false})
+Directory.listSync: List<FileSystemEntity> ({bool followLinks = true, bool recursive = false})
+Directory.new: factory Directory (String)
+Directory.rename: Future<Directory> (String)
+Directory.renameSync: Directory (String)
+Directory.systemTemp: static get Directory
+Directory: abstract interface class is FileSystemEntity
+File.absolute: get File
+File.copy: Future<File> (String)
+File.copySync: File (String)
+File.create: Future<File> ({bool exclusive = false, bool recursive = false})
+File.createSync: void ({bool exclusive = false, bool recursive = false})
+File.fromRawPath: factory File (Uint8List)
+File.fromUri: factory File (Uri)
+File.lastAccessed: Future<DateTime> ()
+File.lastAccessedSync: DateTime ()
+File.lastModified: Future<DateTime> ()
+File.lastModifiedSync: DateTime ()
+File.length: Future<int> ()
+File.lengthSync: int ()
+File.new: factory File (String)
+File.open: Future<RandomAccessFile> ({FileMode mode = FileMode})
+File.openRead: Stream<List<int>> ([int?, int?])
+File.openSync: RandomAccessFile ({FileMode mode = FileMode})
+File.openWrite: IOSink ({Encoding encoding = Utf8Codec, FileMode mode = FileMode})
+File.readAsBytes: Future<Uint8List> ()
+File.readAsBytesSync: Uint8List ()
+File.readAsLines: Future<List<String>> ({Encoding encoding = Utf8Codec})
+File.readAsLinesSync: List<String> ({Encoding encoding = Utf8Codec})
+File.readAsString: Future<String> ({Encoding encoding = Utf8Codec})
+File.readAsStringSync: String ({Encoding encoding = Utf8Codec})
+File.rename: Future<File> (String)
+File.renameSync: File (String)
+File.setLastAccessed: Future<dynamic> (DateTime)
+File.setLastAccessedSync: void (DateTime)
+File.setLastModified: Future<dynamic> (DateTime)
+File.setLastModifiedSync: void (DateTime)
+File.writeAsBytes: Future<File> (List<int>, {FileMode mode = FileMode, bool flush = false})
+File.writeAsBytesSync: void (List<int>, {FileMode mode = FileMode, bool flush = false})
+File.writeAsString: Future<File> (String, {Encoding encoding = Utf8Codec, FileMode mode = FileMode, bool flush = false})
+File.writeAsStringSync: void (String, {Encoding encoding = Utf8Codec, FileMode mode = FileMode, bool flush = false})
+File: abstract interface class is FileSystemEntity
+FileLock.blockingExclusive: static get FileLock = FileLock
+FileLock.blockingShared: static get FileLock = FileLock
+FileLock.exclusive: static get FileLock = FileLock
+FileLock.shared: static get FileLock = FileLock
+FileLock: class
+FileMode.append: static get FileMode = FileMode
+FileMode.read: static get FileMode = FileMode
+FileMode.write: static get FileMode = FileMode
+FileMode.writeOnly: static get FileMode = FileMode
+FileMode.writeOnlyAppend: static get FileMode = FileMode
+FileMode: class
+FileStat.accessed: get DateTime
+FileStat.changed: get DateTime
+FileStat.mode: get int
+FileStat.modeString: String ()
+FileStat.modified: get DateTime
+FileStat.size: get int
+FileStat.stat: static Future<FileStat> (String)
+FileStat.statSync: static FileStat (String)
+FileStat.type: get FileSystemEntityType
+FileStat: interface class
+FileSystemCreateEvent.new: FileSystemCreateEvent (String, bool)
+FileSystemCreateEvent: final class is FileSystemEvent
+FileSystemDeleteEvent.new: FileSystemDeleteEvent (String, bool)
+FileSystemDeleteEvent: final class is FileSystemEvent
+FileSystemEntity.absolute: get FileSystemEntity
+FileSystemEntity.delete: Future<FileSystemEntity> ({bool recursive = false})
+FileSystemEntity.deleteSync: void ({bool recursive = false})
+FileSystemEntity.exists: Future<bool> ()
+FileSystemEntity.existsSync: bool ()
+FileSystemEntity.identical: static Future<bool> (String, String)
+FileSystemEntity.identicalSync: static bool (String, String)
+FileSystemEntity.isAbsolute: get bool
+FileSystemEntity.isDirectory: static Future<bool> (String)
+FileSystemEntity.isDirectorySync: static bool (String)
+FileSystemEntity.isFile: static Future<bool> (String)
+FileSystemEntity.isFileSync: static bool (String)
+FileSystemEntity.isLink: static Future<bool> (String)
+FileSystemEntity.isLinkSync: static bool (String)
+FileSystemEntity.isWatchSupported: static get bool
+FileSystemEntity.new: FileSystemEntity ()
+FileSystemEntity.parent: get Directory
+FileSystemEntity.parentOf: static String (String)
+FileSystemEntity.path: get String
+FileSystemEntity.rename: Future<FileSystemEntity> (String)
+FileSystemEntity.renameSync: FileSystemEntity (String)
+FileSystemEntity.resolveSymbolicLinks: Future<String> ()
+FileSystemEntity.resolveSymbolicLinksSync: String ()
+FileSystemEntity.stat: Future<FileStat> ()
+FileSystemEntity.statSync: FileStat ()
+FileSystemEntity.type: static Future<FileSystemEntityType> (String, {bool followLinks = true})
+FileSystemEntity.typeSync: static FileSystemEntityType (String, {bool followLinks = true})
+FileSystemEntity.uri: get Uri
+FileSystemEntity.watch: Stream<FileSystemEvent> ({bool recursive = false, int events = 15})
+FileSystemEntity: abstract class
+FileSystemEntityType.NOT_FOUND: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.directory: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.file: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.link: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.notFound: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.pipe: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType.unixDomainSock: static get FileSystemEntityType = FileSystemEntityType
+FileSystemEntityType: final class
+FileSystemEvent.all: static get int = 15
+FileSystemEvent.create: static get int = 1
+FileSystemEvent.delete: static get int = 4
+FileSystemEvent.isDirectory: get bool
+FileSystemEvent.modify: static get int = 2
+FileSystemEvent.move: static get int = 8
+FileSystemEvent.path: get String
+FileSystemEvent.type: get int
+FileSystemEvent: abstract sealed class
+FileSystemException.message: get String
+FileSystemException.new: const FileSystemException ([String = '', String? = '', OSError?])
+FileSystemException.osError: get OSError?
+FileSystemException.path: get String?
+FileSystemException: class is Exception, IOException
+FileSystemModifyEvent.contentChanged: get bool
+FileSystemModifyEvent.new: FileSystemModifyEvent (String, bool, bool)
+FileSystemModifyEvent: final class is FileSystemEvent
+FileSystemMoveEvent.destination: get String?
+FileSystemMoveEvent.new: FileSystemMoveEvent (String, bool, String?)
+FileSystemMoveEvent: final class is FileSystemEvent
+GZipCodec.decoder: get ZLibDecoder
+GZipCodec.dictionary: get List<int>?
+GZipCodec.encoder: get ZLibEncoder
+GZipCodec.gzip: get bool
+GZipCodec.level: get int
+GZipCodec.memLevel: get int
+GZipCodec.new: GZipCodec ({List<int>? dictionary, bool gzip = true, bool raw = false, int level = 6, int memLevel = 8, int strategy = 0, int windowBits = 15})
+GZipCodec.raw: get bool
+GZipCodec.strategy: get int
+GZipCodec.windowBits: get int
+GZipCodec: final class is Codec<List<int>, List<int>>
+HandshakeException.new: const HandshakeException ([String = '', OSError?])
+HandshakeException: class is Exception, IOException, TlsException
+HeaderValue.new: factory HeaderValue ([String = '', Map<String, String?> = Map<String, String?>])
+HeaderValue.parameters: get Map<String, String?>
+HeaderValue.parse: static HeaderValue (String, {String parameterSeparator = ';', String? valueSeparator, bool preserveBackslash = false})
+HeaderValue.value: get String
+HeaderValue: abstract interface class
+HttpClient.addCredentials: void (Uri, String, HttpClientCredentials)
+HttpClient.addProxyCredentials: void (String, int, String, HttpClientCredentials)
+HttpClient.authenticate=: set void (Future<bool> Function(Uri, String, String?)?)
+HttpClient.authenticateProxy=: set void (Future<bool> Function(String, int, String, String?)?)
+HttpClient.autoUncompress: get bool
+HttpClient.autoUncompress=: set void (bool)
+HttpClient.badCertificateCallback=: set void (bool Function(X509Certificate, String, int)?)
+HttpClient.close: void ({bool force = false})
+HttpClient.connectionFactory=: set void (Future<ConnectionTask<Socket>> Function(Uri, String?, int?)?)
+HttpClient.connectionTimeout: get Duration?
+HttpClient.connectionTimeout=: set void (Duration?)
+HttpClient.defaultHttpPort: static get int = 80
+HttpClient.defaultHttpsPort: static get int = 443
+HttpClient.delete: Future<HttpClientRequest> (String, int, String)
+HttpClient.deleteUrl: Future<HttpClientRequest> (Uri)
+HttpClient.enableTimelineLogging: static get bool
+HttpClient.enableTimelineLogging=: static set void (bool)
+HttpClient.findProxy=: set void (String Function(Uri)?)
+HttpClient.findProxyFromEnvironment: static String (Uri, {Map<String, String>? environment})
+HttpClient.get: Future<HttpClientRequest> (String, int, String)
+HttpClient.getUrl: Future<HttpClientRequest> (Uri)
+HttpClient.head: Future<HttpClientRequest> (String, int, String)
+HttpClient.headUrl: Future<HttpClientRequest> (Uri)
+HttpClient.idleTimeout: get Duration
+HttpClient.idleTimeout=: set void (Duration)
+HttpClient.keyLog=: set void (dynamic Function(String)?)
+HttpClient.maxConnectionsPerHost: get int?
+HttpClient.maxConnectionsPerHost=: set void (int?)
+HttpClient.new: factory HttpClient ({SecurityContext? context})
+HttpClient.open: Future<HttpClientRequest> (String, String, int, String)
+HttpClient.openUrl: Future<HttpClientRequest> (String, Uri)
+HttpClient.patch: Future<HttpClientRequest> (String, int, String)
+HttpClient.patchUrl: Future<HttpClientRequest> (Uri)
+HttpClient.post: Future<HttpClientRequest> (String, int, String)
+HttpClient.postUrl: Future<HttpClientRequest> (Uri)
+HttpClient.put: Future<HttpClientRequest> (String, int, String)
+HttpClient.putUrl: Future<HttpClientRequest> (Uri)
+HttpClient.userAgent: get String?
+HttpClient.userAgent=: set void (String?)
+HttpClient: abstract interface class
+HttpClientBasicCredentials.new: factory HttpClientBasicCredentials (String, String)
+HttpClientBasicCredentials: final class is HttpClientCredentials
+HttpClientBearerCredentials.new: factory HttpClientBearerCredentials (String)
+HttpClientBearerCredentials: final class is HttpClientCredentials
+HttpClientCredentials.new: HttpClientCredentials ()
+HttpClientCredentials: abstract interface class
+HttpClientDigestCredentials.new: factory HttpClientDigestCredentials (String, String)
+HttpClientDigestCredentials: final class is HttpClientCredentials
+HttpClientRequest.abort: void ([Object?, StackTrace?])
+HttpClientRequest.bufferOutput: get bool
+HttpClientRequest.bufferOutput=: set void (bool)
+HttpClientRequest.close: Future<HttpClientResponse> ()
+HttpClientRequest.connectionInfo: get HttpConnectionInfo?
+HttpClientRequest.contentLength: get int
+HttpClientRequest.contentLength=: set void (int)
+HttpClientRequest.cookies: get List<Cookie>
+HttpClientRequest.done: get Future<HttpClientResponse>
+HttpClientRequest.followRedirects: get bool
+HttpClientRequest.followRedirects=: set void (bool)
+HttpClientRequest.headers: get HttpHeaders
+HttpClientRequest.maxRedirects: get int
+HttpClientRequest.maxRedirects=: set void (int)
+HttpClientRequest.method: get String
+HttpClientRequest.new: HttpClientRequest ()
+HttpClientRequest.persistentConnection: get bool
+HttpClientRequest.persistentConnection=: set void (bool)
+HttpClientRequest.uri: get Uri
+HttpClientRequest: abstract interface class is EventSink<List<int>>, IOSink, Sink<List<int>>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+HttpClientResponse.certificate: get X509Certificate?
+HttpClientResponse.compressionState: get HttpClientResponseCompressionState
+HttpClientResponse.connectionInfo: get HttpConnectionInfo?
+HttpClientResponse.contentLength: get int
+HttpClientResponse.cookies: get List<Cookie>
+HttpClientResponse.detachSocket: Future<Socket> ()
+HttpClientResponse.headers: get HttpHeaders
+HttpClientResponse.isRedirect: get bool
+HttpClientResponse.new: HttpClientResponse ()
+HttpClientResponse.persistentConnection: get bool
+HttpClientResponse.reasonPhrase: get String
+HttpClientResponse.redirect: Future<HttpClientResponse> ([String?, Uri?, bool?])
+HttpClientResponse.redirects: get List<RedirectInfo>
+HttpClientResponse.statusCode: get int
+HttpClientResponse: abstract interface class is Stream<List<int>>
+HttpClientResponseCompressionState.compressed: static get HttpClientResponseCompressionState = HttpClientResponseCompressionState
+HttpClientResponseCompressionState.decompressed: static get HttpClientResponseCompressionState = HttpClientResponseCompressionState
+HttpClientResponseCompressionState.new: const HttpClientResponseCompressionState ()
+HttpClientResponseCompressionState.notCompressed: static get HttpClientResponseCompressionState = HttpClientResponseCompressionState
+HttpClientResponseCompressionState.values: static get List<HttpClientResponseCompressionState> = List<HttpClientResponseCompressionState>
+HttpClientResponseCompressionState: enum is Enum
+HttpConnectionInfo.localPort: get int
+HttpConnectionInfo.new: HttpConnectionInfo ()
+HttpConnectionInfo.remoteAddress: get InternetAddress
+HttpConnectionInfo.remotePort: get int
+HttpConnectionInfo: abstract interface class
+HttpConnectionsInfo.active: get int
+HttpConnectionsInfo.active=: set void (int)
+HttpConnectionsInfo.closing: get int
+HttpConnectionsInfo.closing=: set void (int)
+HttpConnectionsInfo.idle: get int
+HttpConnectionsInfo.idle=: set void (int)
+HttpConnectionsInfo.new: HttpConnectionsInfo ()
+HttpConnectionsInfo.total: get int
+HttpConnectionsInfo.total=: set void (int)
+HttpConnectionsInfo: class
+HttpDate.format: static String (DateTime)
+HttpDate.new: HttpDate ()
+HttpDate.parse: static DateTime (String)
+HttpDate: class
+HttpException.message: get String
+HttpException.new: const HttpException (String, {Uri? uri})
+HttpException.uri: get Uri?
+HttpException: class is Exception, IOException
+HttpHeaders.[]: List<String>? (String)
+HttpHeaders.acceptCharsetHeader: static get String = 'accept-charset'
+HttpHeaders.acceptEncodingHeader: static get String = 'accept-encoding'
+HttpHeaders.acceptHeader: static get String = 'accept'
+HttpHeaders.acceptLanguageHeader: static get String = 'accept-language'
+HttpHeaders.acceptRangesHeader: static get String = 'accept-ranges'
+HttpHeaders.accessControlAllowCredentialsHeader: static get String = 'access-control-allow-credentials'
+HttpHeaders.accessControlAllowHeadersHeader: static get String = 'access-control-allow-headers'
+HttpHeaders.accessControlAllowMethodsHeader: static get String = 'access-control-allow-methods'
+HttpHeaders.accessControlAllowOriginHeader: static get String = 'access-control-allow-origin'
+HttpHeaders.accessControlExposeHeadersHeader: static get String = 'access-control-expose-headers'
+HttpHeaders.accessControlMaxAgeHeader: static get String = 'access-control-max-age'
+HttpHeaders.accessControlRequestHeadersHeader: static get String = 'access-control-request-headers'
+HttpHeaders.accessControlRequestMethodHeader: static get String = 'access-control-request-method'
+HttpHeaders.add: void (String, Object, {bool preserveHeaderCase = false})
+HttpHeaders.ageHeader: static get String = 'age'
+HttpHeaders.allowHeader: static get String = 'allow'
+HttpHeaders.authorizationHeader: static get String = 'authorization'
+HttpHeaders.cacheControlHeader: static get String = 'cache-control'
+HttpHeaders.chunkedTransferEncoding: get bool
+HttpHeaders.chunkedTransferEncoding=: set void (bool)
+HttpHeaders.clear: void ()
+HttpHeaders.connectionHeader: static get String = 'connection'
+HttpHeaders.contentDisposition: static get String = 'content-disposition'
+HttpHeaders.contentEncodingHeader: static get String = 'content-encoding'
+HttpHeaders.contentLanguageHeader: static get String = 'content-language'
+HttpHeaders.contentLength: get int
+HttpHeaders.contentLength=: set void (int)
+HttpHeaders.contentLengthHeader: static get String = 'content-length'
+HttpHeaders.contentLocationHeader: static get String = 'content-location'
+HttpHeaders.contentMD5Header: static get String = 'content-md5'
+HttpHeaders.contentRangeHeader: static get String = 'content-range'
+HttpHeaders.contentType: get ContentType?
+HttpHeaders.contentType=: set void (ContentType?)
+HttpHeaders.contentTypeHeader: static get String = 'content-type'
+HttpHeaders.cookieHeader: static get String = 'cookie'
+HttpHeaders.date: get DateTime?
+HttpHeaders.date=: set void (DateTime?)
+HttpHeaders.dateHeader: static get String = 'date'
+HttpHeaders.entityHeaders: static get List<String> = List<String>
+HttpHeaders.etagHeader: static get String = 'etag'
+HttpHeaders.expectHeader: static get String = 'expect'
+HttpHeaders.expires: get DateTime?
+HttpHeaders.expires=: set void (DateTime?)
+HttpHeaders.expiresHeader: static get String = 'expires'
+HttpHeaders.forEach: void (void Function(String, List<String>))
+HttpHeaders.fromHeader: static get String = 'from'
+HttpHeaders.generalHeaders: static get List<String> = List<String>
+HttpHeaders.host: get String?
+HttpHeaders.host=: set void (String?)
+HttpHeaders.hostHeader: static get String = 'host'
+HttpHeaders.ifMatchHeader: static get String = 'if-match'
+HttpHeaders.ifModifiedSince: get DateTime?
+HttpHeaders.ifModifiedSince=: set void (DateTime?)
+HttpHeaders.ifModifiedSinceHeader: static get String = 'if-modified-since'
+HttpHeaders.ifNoneMatchHeader: static get String = 'if-none-match'
+HttpHeaders.ifRangeHeader: static get String = 'if-range'
+HttpHeaders.ifUnmodifiedSinceHeader: static get String = 'if-unmodified-since'
+HttpHeaders.lastModifiedHeader: static get String = 'last-modified'
+HttpHeaders.locationHeader: static get String = 'location'
+HttpHeaders.maxForwardsHeader: static get String = 'max-forwards'
+HttpHeaders.new: HttpHeaders ()
+HttpHeaders.noFolding: void (String)
+HttpHeaders.persistentConnection: get bool
+HttpHeaders.persistentConnection=: set void (bool)
+HttpHeaders.port: get int?
+HttpHeaders.port=: set void (int?)
+HttpHeaders.pragmaHeader: static get String = 'pragma'
+HttpHeaders.proxyAuthenticateHeader: static get String = 'proxy-authenticate'
+HttpHeaders.proxyAuthorizationHeader: static get String = 'proxy-authorization'
+HttpHeaders.rangeHeader: static get String = 'range'
+HttpHeaders.refererHeader: static get String = 'referer'
+HttpHeaders.remove: void (String, Object)
+HttpHeaders.removeAll: void (String)
+HttpHeaders.requestHeaders: static get List<String> = List<String>
+HttpHeaders.responseHeaders: static get List<String> = List<String>
+HttpHeaders.retryAfterHeader: static get String = 'retry-after'
+HttpHeaders.serverHeader: static get String = 'server'
+HttpHeaders.set: void (String, Object, {bool preserveHeaderCase = false})
+HttpHeaders.setCookieHeader: static get String = 'set-cookie'
+HttpHeaders.teHeader: static get String = 'te'
+HttpHeaders.trailerHeader: static get String = 'trailer'
+HttpHeaders.transferEncodingHeader: static get String = 'transfer-encoding'
+HttpHeaders.upgradeHeader: static get String = 'upgrade'
+HttpHeaders.userAgentHeader: static get String = 'user-agent'
+HttpHeaders.value: String? (String)
+HttpHeaders.varyHeader: static get String = 'vary'
+HttpHeaders.viaHeader: static get String = 'via'
+HttpHeaders.warningHeader: static get String = 'warning'
+HttpHeaders.wwwAuthenticateHeader: static get String = 'www-authenticate'
+HttpHeaders: abstract interface class
+HttpOverrides.createHttpClient: HttpClient (SecurityContext?)
+HttpOverrides.current: static get HttpOverrides?
+HttpOverrides.findProxyFromEnvironment: String (Uri, Map<String, String>?)
+HttpOverrides.global=: static set void (HttpOverrides?)
+HttpOverrides.new: HttpOverrides ()
+HttpOverrides.runWithHttpOverrides: static R <R>(R Function(), HttpOverrides)
+HttpOverrides.runZoned: static R <R>(R Function(), {HttpClient Function(SecurityContext?)? createHttpClient, String Function(Uri, Map<String, String>?)? findProxyFromEnvironment})
+HttpOverrides: abstract class
+HttpRequest.certificate: get X509Certificate?
+HttpRequest.connectionInfo: get HttpConnectionInfo?
+HttpRequest.contentLength: get int
+HttpRequest.cookies: get List<Cookie>
+HttpRequest.headers: get HttpHeaders
+HttpRequest.method: get String
+HttpRequest.new: HttpRequest ()
+HttpRequest.persistentConnection: get bool
+HttpRequest.protocolVersion: get String
+HttpRequest.requestedUri: get Uri
+HttpRequest.response: get HttpResponse
+HttpRequest.session: get HttpSession
+HttpRequest.uri: get Uri
+HttpRequest: abstract interface class is Stream<Uint8List>
+HttpResponse.bufferOutput: get bool
+HttpResponse.bufferOutput=: set void (bool)
+HttpResponse.connectionInfo: get HttpConnectionInfo?
+HttpResponse.contentLength: get int
+HttpResponse.contentLength=: set void (int)
+HttpResponse.cookies: get List<Cookie>
+HttpResponse.deadline: get Duration?
+HttpResponse.deadline=: set void (Duration?)
+HttpResponse.detachSocket: Future<Socket> ({bool writeHeaders = true})
+HttpResponse.headers: get HttpHeaders
+HttpResponse.new: HttpResponse ()
+HttpResponse.persistentConnection: get bool
+HttpResponse.persistentConnection=: set void (bool)
+HttpResponse.reasonPhrase: get String
+HttpResponse.reasonPhrase=: set void (String)
+HttpResponse.redirect: Future<dynamic> (Uri, {int status = 302})
+HttpResponse.statusCode: get int
+HttpResponse.statusCode=: set void (int)
+HttpResponse: abstract interface class is EventSink<List<int>>, IOSink, Sink<List<int>>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+HttpServer.address: get InternetAddress
+HttpServer.autoCompress: get bool
+HttpServer.autoCompress=: set void (bool)
+HttpServer.bind: static Future<HttpServer> (dynamic, int, {bool shared = false, bool v6Only = false, int backlog = 0})
+HttpServer.bindSecure: static Future<HttpServer> (dynamic, int, SecurityContext, {bool requestClientCertificate = false, bool shared = false, bool v6Only = false, int backlog = 0})
+HttpServer.close: Future<dynamic> ({bool force = false})
+HttpServer.connectionsInfo: HttpConnectionsInfo ()
+HttpServer.defaultResponseHeaders: get HttpHeaders
+HttpServer.idleTimeout: get Duration?
+HttpServer.idleTimeout=: set void (Duration?)
+HttpServer.listenOn: factory HttpServer (ServerSocket)
+HttpServer.port: get int
+HttpServer.serverHeader: get String?
+HttpServer.serverHeader=: set void (String?)
+HttpServer.sessionTimeout=: set void (int)
+HttpServer: abstract class is Stream<HttpRequest>
+HttpSession.destroy: void ()
+HttpSession.id: get String
+HttpSession.isNew: get bool
+HttpSession.new: HttpSession ()
+HttpSession.onTimeout=: set void (void Function())
+HttpSession: abstract interface class is Map<dynamic, dynamic>
+HttpStatus.ACCEPTED: static get int = 202
+HttpStatus.BAD_GATEWAY: static get int = 502
+HttpStatus.BAD_REQUEST: static get int = 400
+HttpStatus.CONFLICT: static get int = 409
+HttpStatus.CONTINUE: static get int = 100
+HttpStatus.CREATED: static get int = 201
+HttpStatus.EXPECTATION_FAILED: static get int = 417
+HttpStatus.FORBIDDEN: static get int = 403
+HttpStatus.FOUND: static get int = 302
+HttpStatus.GATEWAY_TIMEOUT: static get int = 504
+HttpStatus.GONE: static get int = 410
+HttpStatus.HTTP_VERSION_NOT_SUPPORTED: static get int = 505
+HttpStatus.INTERNAL_SERVER_ERROR: static get int = 500
+HttpStatus.LENGTH_REQUIRED: static get int = 411
+HttpStatus.METHOD_NOT_ALLOWED: static get int = 405
+HttpStatus.MOVED_PERMANENTLY: static get int = 301
+HttpStatus.MOVED_TEMPORARILY: static get int = 302
+HttpStatus.MULTIPLE_CHOICES: static get int = 300
+HttpStatus.NETWORK_CONNECT_TIMEOUT_ERROR: static get int = 599
+HttpStatus.NON_AUTHORITATIVE_INFORMATION: static get int = 203
+HttpStatus.NOT_ACCEPTABLE: static get int = 406
+HttpStatus.NOT_FOUND: static get int = 404
+HttpStatus.NOT_IMPLEMENTED: static get int = 501
+HttpStatus.NOT_MODIFIED: static get int = 304
+HttpStatus.NO_CONTENT: static get int = 204
+HttpStatus.OK: static get int = 200
+HttpStatus.PARTIAL_CONTENT: static get int = 206
+HttpStatus.PAYMENT_REQUIRED: static get int = 402
+HttpStatus.PRECONDITION_FAILED: static get int = 412
+HttpStatus.PROXY_AUTHENTICATION_REQUIRED: static get int = 407
+HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE: static get int = 416
+HttpStatus.REQUEST_ENTITY_TOO_LARGE: static get int = 413
+HttpStatus.REQUEST_TIMEOUT: static get int = 408
+HttpStatus.REQUEST_URI_TOO_LONG: static get int = 414
+HttpStatus.RESET_CONTENT: static get int = 205
+HttpStatus.SEE_OTHER: static get int = 303
+HttpStatus.SERVICE_UNAVAILABLE: static get int = 503
+HttpStatus.SWITCHING_PROTOCOLS: static get int = 101
+HttpStatus.TEMPORARY_REDIRECT: static get int = 307
+HttpStatus.UNAUTHORIZED: static get int = 401
+HttpStatus.UNSUPPORTED_MEDIA_TYPE: static get int = 415
+HttpStatus.UPGRADE_REQUIRED: static get int = 426
+HttpStatus.USE_PROXY: static get int = 305
+HttpStatus.accepted: static get int = 202
+HttpStatus.alreadyReported: static get int = 208
+HttpStatus.badGateway: static get int = 502
+HttpStatus.badRequest: static get int = 400
+HttpStatus.clientClosedRequest: static get int = 499
+HttpStatus.conflict: static get int = 409
+HttpStatus.connectionClosedWithoutResponse: static get int = 444
+HttpStatus.continue_: static get int = 100
+HttpStatus.created: static get int = 201
+HttpStatus.expectationFailed: static get int = 417
+HttpStatus.failedDependency: static get int = 424
+HttpStatus.forbidden: static get int = 403
+HttpStatus.found: static get int = 302
+HttpStatus.gatewayTimeout: static get int = 504
+HttpStatus.gone: static get int = 410
+HttpStatus.httpVersionNotSupported: static get int = 505
+HttpStatus.imUsed: static get int = 226
+HttpStatus.insufficientStorage: static get int = 507
+HttpStatus.internalServerError: static get int = 500
+HttpStatus.lengthRequired: static get int = 411
+HttpStatus.locked: static get int = 423
+HttpStatus.loopDetected: static get int = 508
+HttpStatus.methodNotAllowed: static get int = 405
+HttpStatus.misdirectedRequest: static get int = 421
+HttpStatus.movedPermanently: static get int = 301
+HttpStatus.movedTemporarily: static get int = 302
+HttpStatus.multiStatus: static get int = 207
+HttpStatus.multipleChoices: static get int = 300
+HttpStatus.networkAuthenticationRequired: static get int = 511
+HttpStatus.networkConnectTimeoutError: static get int = 599
+HttpStatus.new: HttpStatus ()
+HttpStatus.noContent: static get int = 204
+HttpStatus.nonAuthoritativeInformation: static get int = 203
+HttpStatus.notAcceptable: static get int = 406
+HttpStatus.notExtended: static get int = 510
+HttpStatus.notFound: static get int = 404
+HttpStatus.notImplemented: static get int = 501
+HttpStatus.notModified: static get int = 304
+HttpStatus.ok: static get int = 200
+HttpStatus.partialContent: static get int = 206
+HttpStatus.paymentRequired: static get int = 402
+HttpStatus.permanentRedirect: static get int = 308
+HttpStatus.preconditionFailed: static get int = 412
+HttpStatus.preconditionRequired: static get int = 428
+HttpStatus.processing: static get int = 102
+HttpStatus.proxyAuthenticationRequired: static get int = 407
+HttpStatus.requestEntityTooLarge: static get int = 413
+HttpStatus.requestHeaderFieldsTooLarge: static get int = 431
+HttpStatus.requestTimeout: static get int = 408
+HttpStatus.requestUriTooLong: static get int = 414
+HttpStatus.requestedRangeNotSatisfiable: static get int = 416
+HttpStatus.resetContent: static get int = 205
+HttpStatus.seeOther: static get int = 303
+HttpStatus.serviceUnavailable: static get int = 503
+HttpStatus.switchingProtocols: static get int = 101
+HttpStatus.temporaryRedirect: static get int = 307
+HttpStatus.tooManyRequests: static get int = 429
+HttpStatus.unauthorized: static get int = 401
+HttpStatus.unavailableForLegalReasons: static get int = 451
+HttpStatus.unprocessableEntity: static get int = 422
+HttpStatus.unsupportedMediaType: static get int = 415
+HttpStatus.upgradeRequired: static get int = 426
+HttpStatus.useProxy: static get int = 305
+HttpStatus.variantAlsoNegotiates: static get int = 506
+HttpStatus: abstract class
+IOException.new: IOException ()
+IOException: abstract class is Exception
+IOOverrides.createDirectory: Directory (String)
+IOOverrides.createFile: File (String)
+IOOverrides.createLink: Link (String)
+IOOverrides.current: static get IOOverrides?
+IOOverrides.exit: Never (int)
+IOOverrides.fsWatch: Stream<FileSystemEvent> (String, int, bool)
+IOOverrides.fsWatchIsSupported: bool ()
+IOOverrides.fseGetType: Future<FileSystemEntityType> (String, bool)
+IOOverrides.fseGetTypeSync: FileSystemEntityType (String, bool)
+IOOverrides.fseIdentical: Future<bool> (String, String)
+IOOverrides.fseIdenticalSync: bool (String, String)
+IOOverrides.getCurrentDirectory: Directory ()
+IOOverrides.getSystemTempDirectory: Directory ()
+IOOverrides.global=: static set void (IOOverrides?)
+IOOverrides.new: IOOverrides ()
+IOOverrides.runWithIOOverrides: static R <R>(R Function(), IOOverrides)
+IOOverrides.runZoned: static R <R>(R Function(), {Directory Function()? getCurrentDirectory, Directory Function()? getSystemTempDirectory, Directory Function(String)? createDirectory, File Function(String)? createFile, FileStat Function(String)? statSync, FileSystemEntityType Function(String, bool)? fseGetTypeSync, Future<ConnectionTask<Socket>> Function(dynamic, int, {dynamic sourceAddress, int sourcePort})? socketStartConnect, Future<FileStat> Function(String)? stat, Future<FileSystemEntityType> Function(String, bool)? fseGetType, Future<ServerSocket> Function(dynamic, int, {bool shared, bool v6Only, int backlog})? serverSocketBind, Future<Socket> Function(dynamic, int, {Duration? timeout, dynamic sourceAddress, int sourcePort})? socketConnect, Future<bool> Function(String, String)? fseIdentical, Link Function(String)? createLink, Never Function(int)? exit, Stdin Function()? stdin, Stdout Function()? stderr, Stdout Function()? stdout, Stream<FileSystemEvent> Function(String, int, bool)? fsWatch, bool Function()? fsWatchIsSupported, bool Function(String, String)? fseIdenticalSync, void Function(String)? setCurrentDirectory})
+IOOverrides.serverSocketBind: Future<ServerSocket> (dynamic, int, {bool shared = false, bool v6Only = false, int backlog = 0})
+IOOverrides.setCurrentDirectory: void (String)
+IOOverrides.socketConnect: Future<Socket> (dynamic, int, {Duration? timeout, dynamic sourceAddress, int sourcePort = 0})
+IOOverrides.socketStartConnect: Future<ConnectionTask<Socket>> (dynamic, int, {dynamic sourceAddress, int sourcePort = 0})
+IOOverrides.stat: Future<FileStat> (String)
+IOOverrides.statSync: FileStat (String)
+IOOverrides.stderr: get Stdout
+IOOverrides.stdin: get Stdin
+IOOverrides.stdout: get Stdout
+IOOverrides: abstract base class
+IOSink.encoding: get Encoding
+IOSink.encoding=: set void (Encoding)
+IOSink.flush: Future<dynamic> ()
+IOSink.new: factory IOSink (StreamConsumer<List<int>>, {Encoding encoding = Utf8Codec})
+IOSink: abstract interface class is EventSink<List<int>>, Sink<List<int>>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+InterfaceAddress.broadcast: get InternetAddress?
+InterfaceAddress.new: InterfaceAddress ()
+InterfaceAddress.prefixLength: get int
+InterfaceAddress: abstract interface class is InternetAddress
+InternetAddress.address: get String
+InternetAddress.anyIPv4: static get InternetAddress
+InternetAddress.anyIPv6: static get InternetAddress
+InternetAddress.fromRawAddress: factory InternetAddress (Uint8List, {InternetAddressType? type})
+InternetAddress.host: get String
+InternetAddress.isLinkLocal: get bool
+InternetAddress.isLoopback: get bool
+InternetAddress.isMulticast: get bool
+InternetAddress.lookup: static Future<List<InternetAddress>> (String, {InternetAddressType type = InternetAddressType})
+InternetAddress.loopbackIPv4: static get InternetAddress
+InternetAddress.loopbackIPv6: static get InternetAddress
+InternetAddress.new: factory InternetAddress (String, {InternetAddressType? type})
+InternetAddress.rawAddress: get Uint8List
+InternetAddress.reverse: Future<InternetAddress> ()
+InternetAddress.tryParse: static InternetAddress? (String)
+InternetAddress.type: get InternetAddressType
+InternetAddress: abstract interface class
+InternetAddressType.IPv4: static get InternetAddressType = InternetAddressType
+InternetAddressType.IPv6: static get InternetAddressType = InternetAddressType
+InternetAddressType.any: static get InternetAddressType = InternetAddressType
+InternetAddressType.name: get String
+InternetAddressType.unix: static get InternetAddressType = InternetAddressType
+InternetAddressType: final class
+Link.absolute: get Link
+Link.create: Future<Link> (String, {bool recursive = false})
+Link.createSync: void (String, {bool recursive = false})
+Link.fromRawPath: factory Link (Uint8List)
+Link.fromUri: factory Link (Uri)
+Link.new: factory Link (String)
+Link.rename: Future<Link> (String)
+Link.renameSync: Link (String)
+Link.target: Future<String> ()
+Link.targetSync: String ()
+Link.update: Future<Link> (String)
+Link.updateSync: void (String)
+Link: abstract interface class is FileSystemEntity
+NetworkInterface.addresses: get List<InterfaceAddress>
+NetworkInterface.index: get int
+NetworkInterface.list: static Future<List<NetworkInterface>> ({InternetAddressType type = InternetAddressType, bool includeLinkLocal = false, bool includeLoopback = false})
+NetworkInterface.listSupported: static get bool
+NetworkInterface.name: get String
+NetworkInterface.new: NetworkInterface ()
+NetworkInterface: abstract interface class
+OSError.errorCode: get int
+OSError.message: get String
+OSError.new: const OSError ([String = '', int = -1])
+OSError.noErrorCode: static get int = -1
+OSError: class is Exception
+PathAccessException.new: const PathAccessException (String, OSError, [String = ''])
+PathAccessException: class is Exception, FileSystemException, IOException
+PathExistsException.new: const PathExistsException (String, OSError, [String = ''])
+PathExistsException: class is Exception, FileSystemException, IOException
+PathNotFoundException.new: const PathNotFoundException (String, OSError, [String = ''])
+PathNotFoundException: class is Exception, FileSystemException, IOException
+Pipe.create: static Future<Pipe> ()
+Pipe.createSync: factory Pipe ()
+Pipe.read: get ReadPipe
+Pipe.write: get WritePipe
+Pipe: abstract interface class
+Platform.environment: static get Map<String, String>
+Platform.executable: static get String
+Platform.executableArguments: static get List<String>
+Platform.isAndroid: static get bool
+Platform.isFuchsia: static get bool
+Platform.isIOS: static get bool
+Platform.isLinux: static get bool
+Platform.isMacOS: static get bool
+Platform.isWindows: static get bool
+Platform.isWindows=: static set void (bool)
+Platform.lineTerminator: static get String
+Platform.localHostname: static get String
+Platform.localeName: static get String
+Platform.numberOfProcessors: static get int
+Platform.operatingSystem: static get String
+Platform.operatingSystemVersion: static get String
+Platform.packageConfig: static get String?
+Platform.pathSeparator: static get String
+Platform.resolvedExecutable: static get String
+Platform.script: static get Uri
+Platform.version: static get String
+Platform: final class
+Process.exitCode: get Future<int>
+Process.kill: bool ([ProcessSignal = ProcessSignal])
+Process.killPid: static bool (int, [ProcessSignal = ProcessSignal])
+Process.new: Process ()
+Process.pid: get int
+Process.run: static Future<ProcessResult> (String, List<String>, {Encoding? stderrEncoding = SystemEncoding, Encoding? stdoutEncoding = SystemEncoding, Map<String, String>? environment, String? workingDirectory, bool includeParentEnvironment = true, bool runInShell = false})
+Process.runSync: static ProcessResult (String, List<String>, {Encoding? stderrEncoding = SystemEncoding, Encoding? stdoutEncoding = SystemEncoding, Map<String, String>? environment, String? workingDirectory, bool includeParentEnvironment = true, bool runInShell = false})
+Process.start: static Future<Process> (String, List<String>, {Map<String, String>? environment, ProcessStartMode mode = ProcessStartMode, String? workingDirectory, bool includeParentEnvironment = true, bool runInShell = false})
+Process.stderr: get Stream<List<int>>
+Process.stdin: get IOSink
+Process.stdout: get Stream<List<int>>
+Process: abstract interface class
+ProcessException.arguments: get List<String>
+ProcessException.errorCode: get int
+ProcessException.executable: get String
+ProcessException.message: get String
+ProcessException.new: const ProcessException (String, List<String>, [String = '', int = 0])
+ProcessException: class is Exception, IOException
+ProcessInfo.currentRss: static get int
+ProcessInfo.maxRss: static get int
+ProcessInfo: final class
+ProcessResult.exitCode: get int
+ProcessResult.new: ProcessResult (int, int, dynamic, dynamic)
+ProcessResult.pid: get int
+ProcessResult.stderr: get dynamic
+ProcessResult.stdout: get dynamic
+ProcessResult: final class
+ProcessSignal.name: get String
+ProcessSignal.sigabrt: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigalrm: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigbus: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigchld: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigcont: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigfpe: static get ProcessSignal = ProcessSignal
+ProcessSignal.sighup: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigill: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigint: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigkill: static get ProcessSignal = ProcessSignal
+ProcessSignal.signalNumber: get int
+ProcessSignal.sigpipe: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigpoll: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigprof: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigquit: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigsegv: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigstop: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigsys: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigterm: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigtrap: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigtstp: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigttin: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigttou: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigurg: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigusr1: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigusr2: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigvtalrm: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigwinch: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigxcpu: static get ProcessSignal = ProcessSignal
+ProcessSignal.sigxfsz: static get ProcessSignal = ProcessSignal
+ProcessSignal.watch: Stream<ProcessSignal> ()
+ProcessSignal: interface class
+ProcessStartMode.detached: static get ProcessStartMode = ProcessStartMode
+ProcessStartMode.detachedWithStdio: static get ProcessStartMode = ProcessStartMode
+ProcessStartMode.inheritStdio: static get ProcessStartMode = ProcessStartMode
+ProcessStartMode.normal: static get ProcessStartMode = ProcessStartMode
+ProcessStartMode.values: static get List<ProcessStartMode>
+ProcessStartMode: final class
+RandomAccessFile.close: Future<void> ()
+RandomAccessFile.closeSync: void ()
+RandomAccessFile.flush: Future<RandomAccessFile> ()
+RandomAccessFile.flushSync: void ()
+RandomAccessFile.length: Future<int> ()
+RandomAccessFile.lengthSync: int ()
+RandomAccessFile.lock: Future<RandomAccessFile> ([FileLock = FileLock, int = 0, int = -1])
+RandomAccessFile.lockSync: void ([FileLock = FileLock, int = 0, int = -1])
+RandomAccessFile.new: RandomAccessFile ()
+RandomAccessFile.path: get String
+RandomAccessFile.position: Future<int> ()
+RandomAccessFile.positionSync: int ()
+RandomAccessFile.read: Future<Uint8List> (int)
+RandomAccessFile.readByte: Future<int> ()
+RandomAccessFile.readByteSync: int ()
+RandomAccessFile.readInto: Future<int> (List<int>, [int = 0, int?])
+RandomAccessFile.readIntoSync: int (List<int>, [int = 0, int?])
+RandomAccessFile.readSync: Uint8List (int)
+RandomAccessFile.setPosition: Future<RandomAccessFile> (int)
+RandomAccessFile.setPositionSync: void (int)
+RandomAccessFile.truncate: Future<RandomAccessFile> (int)
+RandomAccessFile.truncateSync: void (int)
+RandomAccessFile.unlock: Future<RandomAccessFile> ([int = 0, int = -1])
+RandomAccessFile.unlockSync: void ([int = 0, int = -1])
+RandomAccessFile.writeByte: Future<RandomAccessFile> (int)
+RandomAccessFile.writeByteSync: int (int)
+RandomAccessFile.writeFrom: Future<RandomAccessFile> (List<int>, [int = 0, int?])
+RandomAccessFile.writeFromSync: void (List<int>, [int = 0, int?])
+RandomAccessFile.writeString: Future<RandomAccessFile> (String, {Encoding encoding = Utf8Codec})
+RandomAccessFile.writeStringSync: void (String, {Encoding encoding = Utf8Codec})
+RandomAccessFile: abstract interface class
+RawDatagramSocket.address: get InternetAddress
+RawDatagramSocket.bind: static Future<RawDatagramSocket> (dynamic, int, {bool reuseAddress = true, bool reusePort = false, int ttl = 1})
+RawDatagramSocket.broadcastEnabled: get bool
+RawDatagramSocket.broadcastEnabled=: set void (bool)
+RawDatagramSocket.close: void ()
+RawDatagramSocket.getRawOption: Uint8List (RawSocketOption)
+RawDatagramSocket.joinMulticast: void (InternetAddress, [NetworkInterface?])
+RawDatagramSocket.leaveMulticast: void (InternetAddress, [NetworkInterface?])
+RawDatagramSocket.multicastHops: get int
+RawDatagramSocket.multicastHops=: set void (int)
+RawDatagramSocket.multicastInterface: get NetworkInterface?
+RawDatagramSocket.multicastInterface=: set void (NetworkInterface?)
+RawDatagramSocket.multicastLoopback: get bool
+RawDatagramSocket.multicastLoopback=: set void (bool)
+RawDatagramSocket.new: RawDatagramSocket ()
+RawDatagramSocket.port: get int
+RawDatagramSocket.readEventsEnabled: get bool
+RawDatagramSocket.readEventsEnabled=: set void (bool)
+RawDatagramSocket.receive: Datagram? ()
+RawDatagramSocket.send: int (List<int>, InternetAddress, int)
+RawDatagramSocket.setRawOption: void (RawSocketOption)
+RawDatagramSocket.writeEventsEnabled: get bool
+RawDatagramSocket.writeEventsEnabled=: set void (bool)
+RawDatagramSocket: abstract interface class is Stream<RawSocketEvent>
+RawSecureServerSocket.address: get InternetAddress
+RawSecureServerSocket.bind: static Future<RawSecureServerSocket> (dynamic, int, SecurityContext?, {List<String>? supportedProtocols, bool requestClientCertificate = false, bool requireClientCertificate = false, bool shared = false, bool v6Only = false, int backlog = 0})
+RawSecureServerSocket.close: Future<RawSecureServerSocket> ()
+RawSecureServerSocket.port: get int
+RawSecureServerSocket.requestClientCertificate: get bool
+RawSecureServerSocket.requireClientCertificate: get bool
+RawSecureServerSocket.supportedProtocols: get List<String>?
+RawSecureServerSocket: class is Stream<RawSecureSocket>
+RawSecureSocket.connect: static Future<RawSecureSocket> (dynamic, int, {Duration? timeout, List<String>? supportedProtocols, SecurityContext? context, bool Function(X509Certificate)? onBadCertificate, void Function(String)? keyLog})
+RawSecureSocket.new: RawSecureSocket ()
+RawSecureSocket.peerCertificate: get X509Certificate?
+RawSecureSocket.renegotiate: void ({bool requestClientCertificate = false, bool requireClientCertificate = false, bool useSessionCache = true})
+RawSecureSocket.secure: static Future<RawSecureSocket> (RawSocket, {List<String>? supportedProtocols, SecurityContext? context, StreamSubscription<RawSocketEvent>? subscription, bool Function(X509Certificate)? onBadCertificate, dynamic host, void Function(String)? keyLog})
+RawSecureSocket.secureServer: static Future<RawSecureSocket> (RawSocket, SecurityContext?, {List<String>? supportedProtocols, List<int>? bufferedData, StreamSubscription<RawSocketEvent>? subscription, bool requestClientCertificate = false, bool requireClientCertificate = false})
+RawSecureSocket.selectedProtocol: get String?
+RawSecureSocket.startConnect: static Future<ConnectionTask<RawSecureSocket>> (dynamic, int, {List<String>? supportedProtocols, SecurityContext? context, bool Function(X509Certificate)? onBadCertificate, void Function(String)? keyLog})
+RawSecureSocket: abstract interface class is RawSocket, Stream<RawSocketEvent>
+RawServerSocket.address: get InternetAddress
+RawServerSocket.bind: static Future<RawServerSocket> (dynamic, int, {bool shared = false, bool v6Only = false, int backlog = 0})
+RawServerSocket.close: Future<RawServerSocket> ()
+RawServerSocket.new: RawServerSocket ()
+RawServerSocket.port: get int
+RawServerSocket: abstract interface class is Stream<RawSocket>
+RawSocket.address: get InternetAddress
+RawSocket.available: int ()
+RawSocket.close: Future<RawSocket> ()
+RawSocket.connect: static Future<RawSocket> (dynamic, int, {Duration? timeout, dynamic sourceAddress, int sourcePort = 0})
+RawSocket.getRawOption: Uint8List (RawSocketOption)
+RawSocket.new: RawSocket ()
+RawSocket.port: get int
+RawSocket.read: Uint8List? ([int?])
+RawSocket.readEventsEnabled: get bool
+RawSocket.readEventsEnabled=: set void (bool)
+RawSocket.readMessage: SocketMessage? ([int?])
+RawSocket.remoteAddress: get InternetAddress
+RawSocket.remotePort: get int
+RawSocket.sendMessage: int (List<SocketControlMessage>, List<int>, [int = 0, int?])
+RawSocket.setOption: bool (SocketOption, bool)
+RawSocket.setRawOption: void (RawSocketOption)
+RawSocket.shutdown: void (SocketDirection)
+RawSocket.startConnect: static Future<ConnectionTask<RawSocket>> (dynamic, int, {dynamic sourceAddress, int sourcePort = 0})
+RawSocket.write: int (List<int>, [int = 0, int?])
+RawSocket.writeEventsEnabled: get bool
+RawSocket.writeEventsEnabled=: set void (bool)
+RawSocket: abstract interface class is Stream<RawSocketEvent>
+RawSocketEvent.closed: static get RawSocketEvent = RawSocketEvent
+RawSocketEvent.read: static get RawSocketEvent = RawSocketEvent
+RawSocketEvent.readClosed: static get RawSocketEvent = RawSocketEvent
+RawSocketEvent.write: static get RawSocketEvent = RawSocketEvent
+RawSocketEvent: class
+RawSocketOption.IPv4MulticastInterface: static get int
+RawSocketOption.IPv6MulticastInterface: static get int
+RawSocketOption.fromBool: factory RawSocketOption (int, int, bool)
+RawSocketOption.fromInt: factory RawSocketOption (int, int, int)
+RawSocketOption.level: get int
+RawSocketOption.levelIPv4: static get int
+RawSocketOption.levelIPv6: static get int
+RawSocketOption.levelSocket: static get int
+RawSocketOption.levelTcp: static get int
+RawSocketOption.levelUdp: static get int
+RawSocketOption.new: const RawSocketOption (int, int, Uint8List)
+RawSocketOption.option: get int
+RawSocketOption.value: get Uint8List
+RawSocketOption: final class
+RawSynchronousSocket.address: get InternetAddress
+RawSynchronousSocket.available: int ()
+RawSynchronousSocket.closeSync: void ()
+RawSynchronousSocket.connectSync: static RawSynchronousSocket (dynamic, int)
+RawSynchronousSocket.new: RawSynchronousSocket ()
+RawSynchronousSocket.port: get int
+RawSynchronousSocket.readIntoSync: int (List<int>, [int = 0, int?])
+RawSynchronousSocket.readSync: List<int>? (int)
+RawSynchronousSocket.remoteAddress: get InternetAddress
+RawSynchronousSocket.remotePort: get int
+RawSynchronousSocket.shutdown: void (SocketDirection)
+RawSynchronousSocket.writeFromSync: void (List<int>, [int = 0, int?])
+RawSynchronousSocket: abstract interface class
+RawZLibFilter.deflateFilter: factory RawZLibFilter ({List<int>? dictionary, bool gzip = false, bool raw = false, int level = 6, int memLevel = 8, int strategy = 0, int windowBits = 15})
+RawZLibFilter.inflateFilter: factory RawZLibFilter ({List<int>? dictionary, bool gzip = false, bool raw = false, int windowBits = 15})
+RawZLibFilter.process: void (List<int>, int, int)
+RawZLibFilter.processed: List<int>? ({bool end = false, bool flush = true})
+RawZLibFilter: abstract interface class
+ReadPipe.new: ReadPipe ()
+ReadPipe: abstract interface class is Stream<List<int>>
+RedirectException.new: const RedirectException (String, List<RedirectInfo>)
+RedirectException.redirects: get List<RedirectInfo>
+RedirectException: class is Exception, HttpException, IOException
+RedirectInfo.location: get Uri
+RedirectInfo.method: get String
+RedirectInfo.new: RedirectInfo ()
+RedirectInfo.statusCode: get int
+RedirectInfo: abstract interface class
+ResourceHandle.fromFile: factory ResourceHandle (RandomAccessFile)
+ResourceHandle.fromRawDatagramSocket: factory ResourceHandle (RawDatagramSocket)
+ResourceHandle.fromRawSocket: factory ResourceHandle (RawSocket)
+ResourceHandle.fromReadPipe: factory ResourceHandle (ReadPipe)
+ResourceHandle.fromSocket: factory ResourceHandle (Socket)
+ResourceHandle.fromStdin: factory ResourceHandle (Stdin)
+ResourceHandle.fromStdout: factory ResourceHandle (Stdout)
+ResourceHandle.fromWritePipe: factory ResourceHandle (WritePipe)
+ResourceHandle.toFile: RandomAccessFile ()
+ResourceHandle.toRawDatagramSocket: RawDatagramSocket ()
+ResourceHandle.toRawSocket: RawSocket ()
+ResourceHandle.toReadPipe: ReadPipe ()
+ResourceHandle.toSocket: Socket ()
+ResourceHandle.toWritePipe: WritePipe ()
+ResourceHandle: abstract interface class
+SameSite.lax: static get SameSite = SameSite
+SameSite.name: get String
+SameSite.none: static get SameSite = SameSite
+SameSite.strict: static get SameSite = SameSite
+SameSite.values: static get List<SameSite> = List<SameSite>
+SameSite: final class
+SecureServerSocket.address: get InternetAddress
+SecureServerSocket.bind: static Future<SecureServerSocket> (dynamic, int, SecurityContext?, {List<String>? supportedProtocols, bool requestClientCertificate = false, bool requireClientCertificate = false, bool shared = false, bool v6Only = false, int backlog = 0})
+SecureServerSocket.close: Future<SecureServerSocket> ()
+SecureServerSocket.port: get int
+SecureServerSocket: class is Stream<SecureSocket>
+SecureSocket.connect: static Future<SecureSocket> (dynamic, int, {Duration? timeout, List<String>? supportedProtocols, SecurityContext? context, bool Function(X509Certificate)? onBadCertificate, void Function(String)? keyLog})
+SecureSocket.peerCertificate: get X509Certificate?
+SecureSocket.renegotiate: void ({bool requestClientCertificate = false, bool requireClientCertificate = false, bool useSessionCache = true})
+SecureSocket.secure: static Future<SecureSocket> (Socket, {List<String>? supportedProtocols, SecurityContext? context, bool Function(X509Certificate)? onBadCertificate, dynamic host, void Function(String)? keyLog})
+SecureSocket.secureServer: static Future<SecureSocket> (Socket, SecurityContext?, {List<String>? supportedProtocols, List<int>? bufferedData, bool requestClientCertificate = false, bool requireClientCertificate = false})
+SecureSocket.selectedProtocol: get String?
+SecureSocket.startConnect: static Future<ConnectionTask<SecureSocket>> (dynamic, int, {List<String>? supportedProtocols, SecurityContext? context, bool Function(X509Certificate)? onBadCertificate, void Function(String)? keyLog})
+SecureSocket: abstract interface class is EventSink<List<int>>, IOSink, Sink<List<int>>, Socket, Stream<Uint8List>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+SecurityContext.allowLegacyUnsafeRenegotiation: get bool
+SecurityContext.allowLegacyUnsafeRenegotiation=: set void (bool)
+SecurityContext.alpnSupported: static get bool
+SecurityContext.defaultContext: static get SecurityContext
+SecurityContext.minimumTlsProtocolVersion: get TlsProtocolVersion
+SecurityContext.minimumTlsProtocolVersion=: set void (TlsProtocolVersion)
+SecurityContext.new: factory SecurityContext ({bool withTrustedRoots = false})
+SecurityContext.setAlpnProtocols: void (List<String>, bool)
+SecurityContext.setClientAuthorities: void (String, {String? password})
+SecurityContext.setClientAuthoritiesBytes: void (List<int>, {String? password})
+SecurityContext.setTrustedCertificates: void (String, {String? password})
+SecurityContext.setTrustedCertificatesBytes: void (List<int>, {String? password})
+SecurityContext.useCertificateChain: void (String, {String? password})
+SecurityContext.useCertificateChainBytes: void (List<int>, {String? password})
+SecurityContext.usePrivateKey: void (String, {String? password})
+SecurityContext.usePrivateKeyBytes: void (List<int>, {String? password})
+SecurityContext: final class
+ServerSocket.address: get InternetAddress
+ServerSocket.bind: static Future<ServerSocket> (dynamic, int, {bool shared = false, bool v6Only = false, int backlog = 0})
+ServerSocket.close: Future<ServerSocket> ()
+ServerSocket.new: ServerSocket ()
+ServerSocket.port: get int
+ServerSocket: abstract interface class is Stream<Socket>
+SignalException.message: get String
+SignalException.new: const SignalException (String, [dynamic])
+SignalException.osError: get dynamic
+SignalException: class is Exception, IOException
+Socket.address: get InternetAddress
+Socket.connect: static Future<Socket> (dynamic, int, {Duration? timeout, dynamic sourceAddress, int sourcePort = 0})
+Socket.destroy: void ()
+Socket.getRawOption: Uint8List (RawSocketOption)
+Socket.new: Socket ()
+Socket.port: get int
+Socket.remoteAddress: get InternetAddress
+Socket.remotePort: get int
+Socket.setOption: bool (SocketOption, bool)
+Socket.setRawOption: void (RawSocketOption)
+Socket.startConnect: static Future<ConnectionTask<Socket>> (dynamic, int, {dynamic sourceAddress, int sourcePort = 0})
+Socket: abstract interface class is EventSink<List<int>>, IOSink, Sink<List<int>>, Stream<Uint8List>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+SocketControlMessage.data: get Uint8List
+SocketControlMessage.extractHandles: List<ResourceHandle> ()
+SocketControlMessage.fromHandles: factory SocketControlMessage (List<ResourceHandle>)
+SocketControlMessage.level: get int
+SocketControlMessage.type: get int
+SocketControlMessage: abstract interface class
+SocketDirection.both: static get SocketDirection = SocketDirection
+SocketDirection.receive: static get SocketDirection = SocketDirection
+SocketDirection.send: static get SocketDirection = SocketDirection
+SocketDirection: final class
+SocketException.address: get InternetAddress?
+SocketException.closed: const SocketException ()
+SocketException.message: get String
+SocketException.new: const SocketException (String, {InternetAddress? address, OSError? osError, int? port})
+SocketException.osError: get OSError?
+SocketException.port: get int?
+SocketException: class is Exception, IOException
+SocketMessage.controlMessages: get List<SocketControlMessage>
+SocketMessage.data: get Uint8List
+SocketMessage.new: SocketMessage (Uint8List, List<SocketControlMessage>)
+SocketMessage: final class
+SocketOption.tcpNoDelay: static get SocketOption = SocketOption
+SocketOption: final class
+Stdin.echoMode: get bool
+Stdin.echoMode=: set void (bool)
+Stdin.echoNewlineMode: get bool
+Stdin.echoNewlineMode=: set void (bool)
+Stdin.hasTerminal: get bool
+Stdin.lineMode: get bool
+Stdin.lineMode=: set void (bool)
+Stdin.readByteSync: int ()
+Stdin.readLineSync: String? ({Encoding encoding = SystemEncoding, bool retainNewlines = false})
+Stdin.supportsAnsiEscapes: get bool
+Stdin: class is Stream<List<int>>
+StdinException.message: get String
+StdinException.new: const StdinException (String, [OSError?])
+StdinException.osError: get OSError?
+StdinException: class is Exception, IOException
+StdioType.file: static get StdioType = StdioType
+StdioType.name: get String
+StdioType.other: static get StdioType = StdioType
+StdioType.pipe: static get StdioType = StdioType
+StdioType.terminal: static get StdioType = StdioType
+StdioType: final class
+Stdout.hasTerminal: get bool
+Stdout.lineTerminator: get String
+Stdout.lineTerminator=: set void (String)
+Stdout.nonBlocking: get IOSink
+Stdout.supportsAnsiEscapes: get bool
+Stdout.terminalColumns: get int
+Stdout.terminalLines: get int
+Stdout: class is EventSink<List<int>>, IOSink, Sink<List<int>>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+StdoutException.message: get String
+StdoutException.new: const StdoutException (String, [OSError?])
+StdoutException.osError: get OSError?
+StdoutException: class is Exception, IOException
+SystemEncoding.new: const SystemEncoding ()
+SystemEncoding: final class is Codec<String, List<int>>, Encoding
+TlsException.message: get String
+TlsException.new: const TlsException ([String = '', OSError?])
+TlsException.osError: get OSError?
+TlsException.type: get String
+TlsException: class is Exception, IOException
+TlsProtocolVersion.tls1_2: static get TlsProtocolVersion = TlsProtocolVersion
+TlsProtocolVersion.tls1_3: static get TlsProtocolVersion = TlsProtocolVersion
+TlsProtocolVersion: class
+WebSocket.addUtf8Text: void (List<int>)
+WebSocket.close: Future<dynamic> ([int?, String?])
+WebSocket.closeCode: get int?
+WebSocket.closeReason: get String?
+WebSocket.closed: static get int = 3
+WebSocket.closing: static get int = 2
+WebSocket.connect: static Future<WebSocket> (String, {CompressionOptions compression = CompressionOptions, HttpClient? customClient, Iterable<String>? protocols, Map<String, dynamic>? headers, int maxPayloadLength = 9223372036854774807})
+WebSocket.connecting: static get int = 0
+WebSocket.extensions: get String
+WebSocket.fromUpgradedSocket: factory WebSocket (Socket, {CompressionOptions compression = CompressionOptions, String? protocol, bool? serverSide, int maxPayloadLength = 9223372036854774807})
+WebSocket.new: WebSocket ()
+WebSocket.open: static get int = 1
+WebSocket.pingInterval: get Duration?
+WebSocket.pingInterval=: set void (Duration?)
+WebSocket.protocol: get String?
+WebSocket.readyState: get int
+WebSocket.userAgent: static get String?
+WebSocket.userAgent=: static set void (String?)
+WebSocket: abstract class is EventSink<dynamic>, Sink<dynamic>, Stream<dynamic>, StreamConsumer<dynamic>, StreamSink<dynamic>
+WebSocketException.httpStatusCode: get int?
+WebSocketException.message: get String
+WebSocketException.new: const WebSocketException ([String = '', int?])
+WebSocketException: class is Exception, IOException
+WebSocketStatus.abnormalClosure: static get int = 1006
+WebSocketStatus.goingAway: static get int = 1001
+WebSocketStatus.internalServerError: static get int = 1011
+WebSocketStatus.invalidFramePayloadData: static get int = 1007
+WebSocketStatus.messageTooBig: static get int = 1009
+WebSocketStatus.missingMandatoryExtension: static get int = 1010
+WebSocketStatus.new: WebSocketStatus ()
+WebSocketStatus.noStatusReceived: static get int = 1005
+WebSocketStatus.normalClosure: static get int = 1000
+WebSocketStatus.policyViolation: static get int = 1008
+WebSocketStatus.protocolError: static get int = 1002
+WebSocketStatus.reserved1004: static get int = 1004
+WebSocketStatus.reserved1015: static get int = 1015
+WebSocketStatus.unsupportedData: static get int = 1003
+WebSocketStatus: abstract class
+WebSocketTransformer.isUpgradeRequest: static bool (HttpRequest)
+WebSocketTransformer.new: factory WebSocketTransformer ({CompressionOptions compression = CompressionOptions, dynamic Function(List<String>)? protocolSelector, int maxPayloadLength = 9223372036854774807})
+WebSocketTransformer.upgrade: static Future<WebSocket> (HttpRequest, {CompressionOptions compression = CompressionOptions, dynamic Function(List<String>)? protocolSelector, int maxPayloadLength = 9223372036854774807})
+WebSocketTransformer: abstract class is StreamTransformer<HttpRequest, WebSocket>
+WritePipe.new: WritePipe ()
+WritePipe: abstract interface class is EventSink<List<int>>, IOSink, Sink<List<int>>, StreamConsumer<List<int>>, StreamSink<List<int>>, StringSink
+X509Certificate.der: get Uint8List
+X509Certificate.endValidity: get DateTime
+X509Certificate.issuer: get String
+X509Certificate.pem: get String
+X509Certificate.sha1: get Uint8List
+X509Certificate.startValidity: get DateTime
+X509Certificate.subject: get String
+X509Certificate: abstract interface class
+ZLibCodec.decoder: get ZLibDecoder
+ZLibCodec.dictionary: get List<int>?
+ZLibCodec.encoder: get ZLibEncoder
+ZLibCodec.gzip: get bool
+ZLibCodec.level: get int
+ZLibCodec.memLevel: get int
+ZLibCodec.new: ZLibCodec ({List<int>? dictionary, bool gzip = false, bool raw = false, int level = 6, int memLevel = 8, int strategy = 0, int windowBits = 15})
+ZLibCodec.raw: get bool
+ZLibCodec.strategy: get int
+ZLibCodec.windowBits: get int
+ZLibCodec: final class is Codec<List<int>, List<int>>
+ZLibDecoder.dictionary: get List<int>?
+ZLibDecoder.gzip: get bool
+ZLibDecoder.new: ZLibDecoder ({List<int>? dictionary, bool gzip = false, bool raw = false, int windowBits = 15})
+ZLibDecoder.raw: get bool
+ZLibDecoder.startChunkedConversion: ByteConversionSink (Sink<List<int>>)
+ZLibDecoder.windowBits: get int
+ZLibDecoder: final class is Converter<List<int>, List<int>>, StreamTransformer<List<int>, List<int>>, StreamTransformerBase<List<int>, List<int>>
+ZLibEncoder.dictionary: get List<int>?
+ZLibEncoder.gzip: get bool
+ZLibEncoder.level: get int
+ZLibEncoder.memLevel: get int
+ZLibEncoder.new: ZLibEncoder ({List<int>? dictionary, bool gzip = false, bool raw = false, int level = 6, int memLevel = 8, int strategy = 0, int windowBits = 15})
+ZLibEncoder.raw: get bool
+ZLibEncoder.startChunkedConversion: ByteConversionSink (Sink<List<int>>)
+ZLibEncoder.strategy: get int
+ZLibEncoder.windowBits: get int
+ZLibEncoder: final class is Converter<List<int>, List<int>>, StreamTransformer<List<int>, List<int>>, StreamTransformerBase<List<int>, List<int>>
+ZLibOption.defaultLevel: static get int = 6
+ZLibOption.defaultMemLevel: static get int = 8
+ZLibOption.defaultWindowBits: static get int = 15
+ZLibOption.maxLevel: static get int = 9
+ZLibOption.maxMemLevel: static get int = 9
+ZLibOption.maxWindowBits: static get int = 15
+ZLibOption.minLevel: static get int = -1
+ZLibOption.minMemLevel: static get int = 1
+ZLibOption.minWindowBits: static get int = 8
+ZLibOption.strategyDefault: static get int = 0
+ZLibOption.strategyFiltered: static get int = 1
+ZLibOption.strategyFixed: static get int = 4
+ZLibOption.strategyHuffmanOnly: static get int = 2
+ZLibOption.strategyRle: static get int = 3
+ZLibOption: final class
+exit: static Never (int)
+exitCode: static get int
+exitCode=: static set void (int)
+gzip: static get GZipCodec = GZipCodec
+pid: static get int
+sleep: static void (Duration)
+stderr: static get Stdout
+stdin: static get Stdin
+stdioType: static StdioType (dynamic)
+stdout: static get Stdout
+systemEncoding: static get SystemEncoding = SystemEncoding
+zlib: static get ZLibCodec = ZLibCodec
