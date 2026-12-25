@@ -132,7 +132,10 @@ extension on _Lowering {
     IntLiteral(:final value) => ConstI64(value),
     NullLiteral() || Uncaught() => ConstI64(0),
     IntToDouble(:final value) => SignedI64ToF64(value),
-    DoubleToInt(:final value) => F64ToSignedI64(value),
+    DoubleToInt(:final direction, :final value) => F64ToSignedI64(
+      direction,
+      value,
+    ),
     DoubleRound(:final direction, :final value) => RoundF64(direction, value),
     DoubleToSingle(:final value) => ZeroExtendI32(
       _add(ConvertFloat(value, narrow: true)),

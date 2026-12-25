@@ -40,8 +40,7 @@ String _textOfCodes(Iterable<int> codes, int start, int? end) {
     // Each byte is a unit below 0x100, so they move as a block.
     if (codes is Uint8List) {
       final text = NarrowText(last - start);
-      final from = codes.offsetInBytes + start;
-      return (text..copyBytes(0, bytesOf(codes), from, last - start)).finish();
+      return (text..copyBytes(0, bytesOf(codes), start, last - start)).finish();
     }
     return _textOfList(codes, start, last);
   }
