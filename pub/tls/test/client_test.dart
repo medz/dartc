@@ -11,6 +11,7 @@ import 'package:tls/src/handshake.dart';
 import 'package:tls/src/key_exchange.dart';
 import 'package:tls/src/message.dart';
 import 'package:tls/src/record.dart';
+import 'package:tls/src/roots.dart';
 
 import 'support/records.dart';
 import 'support/server.dart';
@@ -61,7 +62,7 @@ final _request = message(MessageType.certificateRequest, [
   ...sized(2, [0, 13, 0, 4, 0, 2, 4, 3, 0xaa, 0xaa, 0, 0]),
 ]);
 
-final _roots = [Certificate(serverCertificate)];
+final _roots = TlsRoots([Certificate(serverCertificate)]);
 final _now = DateTime.utc(2027);
 
 void main() {
@@ -175,7 +176,7 @@ void _verdict() {
   test('a server that is not the right one learns why', () {
     final client = _client(), server = NewServer();
     _talk(client, server);
-    final failure = client.judge(const [], now: _now)!;
+    final failure = client.judge(TlsRoots(const []), now: _now)!;
     client.reject(failure);
     expect(client.state, TlsState.failed);
     expect(client.read, throwsAlert(failure.alert));
@@ -339,6 +340,14 @@ void _end() {
     expect(client.read, throwsAlert(.closeNotify));
     expect(client.read, throwsAlert(.closeNotify));
     expect(client.takeOutput(), isNull);
+  });
+
+  test('is answered during the handshake too', () {
+    final client = TlsClient(host: 'server.test')..takeOutput();
+    const end = [ContentType.alert, 3, 3, 0, 2, 1, 0];
+    client.add(.fromList(end));
+    expect(client.read, throwsAlert(.closeNotify));
+    expect(client.takeOutput(), end);
   });
 
   test('comes with an alert', () {

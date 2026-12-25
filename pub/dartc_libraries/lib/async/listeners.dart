@@ -171,8 +171,8 @@ final class _WhenComplete<T>(
     final result = _zone.run<Object?>(_action);
     final own = source as _Future<T>;
     if (result is! Future<Object?>) return own as FutureOr<T>;
-    final waited = _Future<T>();
-    _watch(result, (_) => _tell(waited.._copy(own)), waited._fail);
+    final waited = _Future<T>.within(_zone);
+    _watchWithin(_zone, result, (_) => _tell(waited.._copy(own)), waited._fail);
     return waited as FutureOr<T>;
   }
 }
@@ -206,6 +206,15 @@ void _watch<T>(
         onError: (Object error, StackTrace stackTrace) =>
             onError(AsyncError(error, stackTrace)),
       );
+
+/// Like [_watch], but in [zone], which the errors of what a callback of it
+/// returned must be able to reach.
+void _watchWithin(
+  Zone zone,
+  Future<Object?> future,
+  void Function(Object? value) onValue,
+  void Function(AsyncError error) onError,
+) => zone._enter(() => _watch(future, onValue, onError));
 
 ArgumentError _badErrorHandler(Function onError) => ArgumentError.value(
   onError,

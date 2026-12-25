@@ -11,7 +11,7 @@ CInterface readCInterface(Program program, Target target) {
   final entries = readCExports(
     program.units,
     (unit) => unit,
-    (_, node, what) => throw Refusal(what, _position(node)),
+    (_, node, what) => throw Refusal(what, positionOf(node)),
     types,
   );
   if (entries.isEmpty) {

@@ -48,13 +48,16 @@ void main() {
     File('$path/copy.pem').writeAsStringSync(second);
     Directory('$path/89abcdef.0').createSync();
     List<String> hosts(Map<String, String> environment) => [
-      for (final root in systemRoots(environment: environment))
+      for (final root in systemRoots(environment: environment).certificates)
         root.names.single.text,
     ];
     final file = {'SSL_CERT_FILE': '$path/roots.pem'};
     expect(hosts(file), [_both[0]]);
     expect(hosts({...file, 'SSL_CERT_DIR': '$path/none:$path'}), _both);
-    expect(hosts({'SSL_CERT_FILE': '$path/none'}), isEmpty);
+    expect(
+      () => hosts({'SSL_CERT_FILE': '$path/none'}),
+      throwsUnsupportedError,
+    );
   });
 }
 

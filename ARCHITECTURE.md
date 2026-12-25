@@ -47,7 +47,7 @@ members, and each package declares its own dependencies. In this layout,
 | `pub/dartc_*/` | Internal Dart packages developed for dartc. Their boundaries follow the compilation features and public interfaces they provide. |
 | `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
-| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds and generating library data. |
+| `tool/` | Workspace commands: building dartc, packaging releases, telling what a built file holds, running the tests of the Dart SDK and generating library data. |
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
@@ -82,8 +82,8 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_analysis` | Tells what the names and types of a program mean: its libraries, what they declare, the types of that and which are subtypes. Types, names and declarations are numbers, and each type has one. Nothing uses it yet. |
 | `dartc_syntax` | Reads Dart source into flat trees, whose nodes are numbers and whose columns the garbage collector does not follow. It keeps to the grammar and stops at the first place that breaks it. Nothing uses it yet. |
 | `dartc_translation` | Translates the bodies that `dartc_analysis` has typed to function MIR. Its [model](pub/dartc_translation/lib/src/model/model.dart) gives each declaration and type of the tables one object while the translation needs it. Nothing uses it yet. |
-| `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
+| `dartc_frontend` | Visits the resolved AST in the owning isolate. It hands over the MIR of all functions and the [facts of the whole program](pub/dartc_ir/lib/program.dart), which refer to nothing of the source, so the analysis can end. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. `PackedForms` turns a finished MIR function into bytes and back. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 
@@ -256,14 +256,14 @@ x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Add a new target to the same checks when introducing it.
 
-CI first holds a change to the rules of the code. It tests a pull request on
-Linux x64, and on Linux ARM64, macOS or Windows when it changes what differs
-there, as [the workflow](.github/workflows/ci.yml) lists. On macOS and Windows
-it leaves the shared suites to Linux. A change is not tested in full again after
-that: `main`, one run at a time, is held to the same rules for what changed
-since its last commit that passed, and a release branch for what changed since
-the last release. Every host runs every suite once a day, where `main` has
-changed, and for a run started by hand on any other branch.
+CI runs the quick checks of a pull request: the rules of the code and the tests
+that build nothing for the machine. It runs the rest for a pull request labelled
+`ci:full` and for a batch, a `ci/batch-*` branch that holds several pull requests
+to be tested once and then merged. What runs where, and which changes run
+nothing, is listed in [the workflow](.github/workflows/ci.yml). A tree that
+passed in full is not tested again on `main`, beyond the gate. A release branch is
+held to what changed since the last release, and every host runs every suite
+once a day and for a run started by hand on any other branch.
 
 CI compiles on Linux what most suites run on macOS and Windows, so those hosts
 spend their time running. Their own compiler is still held to the tests of the
@@ -468,9 +468,14 @@ every processor. Each call goes to the one that the processor can run, which is
 found out once. Other functions have one body.
 
 The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
-MIR before [selecting native work](#native-parallelism). It emits fragments
-in declaration order. The analyzer, its AST and mutable compiler state stay
-with their owner. [C callers](test/library_test.dart)
+MIR before [selecting native work](#native-parallelism). Then it no longer needs
+to see all functions at once, so in a large program several isolates share their
+[emission](pub/dartc_driver/lib/src/emission.dart). A function goes there
+[packed](pub/dartc_ir/lib/src/packed.dart) into a few bytes for each operation,
+with no more than the names that it refers to, and its fragments come back as
+soon as they are done. They are put in declaration order, so the program is the
+same with any number of isolates. The analyzer, its AST and mutable compiler
+state stay with their owner. [C callers](test/library_test.dart)
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local

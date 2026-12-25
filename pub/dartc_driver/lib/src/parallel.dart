@@ -130,19 +130,6 @@ extension _NativeThreads on _Codegen {
     bodies.removeWhere((id, _) => !live.contains(id));
   }
 
-  /// Several threads share the trips of a loop over elements. One that only
-  /// [moves] them is like a copy.
-  LoopDivision? _division({required bool moves}) => !_shares
-      ? null
-      : LoopDivision(
-          _transferBytes,
-          _serviceSymbol,
-          (part) =>
-              integerFrameBound(part, isaOf(target).registers) <=
-              _taskStackBytes,
-          moves: moves,
-        );
-
   /// The threads of a program that has only loops for them, with the
   /// [libraries]' names that they need.
   List<Fragment> _loopThreads(
