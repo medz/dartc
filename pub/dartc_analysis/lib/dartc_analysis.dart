@@ -1,0 +1,17 @@
+/// Tells what the names and expressions of a Dart program mean.
+library;
+
+export 'src/canonical.dart';
+export 'src/declarations.dart';
+export 'src/declaring.dart';
+export 'src/failure.dart';
+export 'src/headers.dart';
+export 'src/ids.dart';
+export 'src/libraries.dart';
+export 'src/members.dart';
+export 'src/rewriting.dart';
+export 'src/scopes.dart';
+export 'src/subtypes.dart';
+export 'src/type_reader.dart';
+export 'src/type_texts.dart';
+export 'src/types.dart';

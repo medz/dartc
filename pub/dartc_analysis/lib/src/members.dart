@@ -1,0 +1,316 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'declarations.dart';
+import 'headers.dart';
+import 'ids.dart';
+import 'libraries.dart';
+import 'rewriting.dart';
+import 'tables.dart';
+import 'types.dart';
+
+/// Tells the type of the variable [id] by its initializer, for a parameter in
+/// the header of a class by its default value, and for a value of an enum by
+/// its arguments.
+typedef InitialType = TypeId Function(DeclarationId id);
+
+/// The members of classes and their types.
+final class Members(
+  final Names _names,
+  final Types _types,
+  final Declarations _declarations,
+  final Headers _headers, {
+  required final InitialType _initialType,
+}) {
+  /// The types of declarations, with 1 added, and which are being looked for.
+  final _typed = Column();
+  static const _inWork = 1;
+
+  /// The members of instances that were looked up, with 1 added, by class and
+  /// key.
+  final _found = PairTable();
+
+  // Lookup.
+
+  /// The member of the instances of [type] that [key] means in its interface,
+  /// or in one above.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5510-L5677)
+  DeclarationId find(ClassId type, int key) {
+    final known = _found.of(type.index, key);
+    if (known != 0) return DeclarationId(known - 1);
+    var found = _declarations.find(type, key);
+    if (found == .none || _declarations.isStatic(found)) {
+      found = findAbove(type, key);
+    }
+    _found.set(type.index, key, found.index + 1);
+    return found;
+  }
+
+  /// The one of the members of the types directly above [type] whose type is a
+  /// subtype of those of all others.
+  DeclarationId findAbove(ClassId type, int key) {
+    final found = <DeclarationId>{};
+    for (final above in _headers.directlyAbove(type)) {
+      final member = find(_types.classOf(above), key);
+      if (member != .none) found.add(member);
+    }
+    if (found.isEmpty) return .none;
+    if (found.length == 1) return found.single;
+    final self = _headers.thisType(type);
+    final types = [for (final member in found) typeIn(self, member)];
+    final isSet = key & 3 == Slot.set.index, subtypes = _headers.subtypes;
+    for (final (index, member) in found.indexed) {
+      final own = types[index];
+      final isMostSpecific = types.every(
+        (other) => isSet
+            ? subtypes.isSubtype(other, own)
+            : subtypes.isSubtype(own, other),
+      );
+      if (isMostSpecific) return member;
+    }
+    _declarations.fail(
+      type,
+      'What is above this has no common type for a member.',
+    );
+  }
+
+  /// The type of [member] as one of the instances of [type].
+  TypeId typeIn(TypeId type, DeclarationId member) {
+    final own = typeOf(member), owner = _declarations.ownerOf(member);
+    if (!_types.isOpen(own)) return own;
+    final (first, count) = _headers.variablesOf(owner);
+    if (count == 0) return own;
+    final above = _headers.supertypeOf(type, ClassId(owner.index));
+    return _types.substitute(own, first, _types.arguments(above));
+  }
+
+  /// The constructor [name] of a class, or none.
+  DeclarationId constructorOf(ClassId type, NameId name, Library from) =>
+      _declarations.find(type, _declarations.keyOf(name, from, .create));
+
+  // Types.
+
+  /// The type of a declaration: of a function what it is to be called, and of
+  /// a variable, a getter or a setter that of its value. It has the type
+  /// parameters of the class around.
+  TypeId typeOf(DeclarationId id) {
+    final known = _typed[id.index];
+    if (known > _inWork) return TypeId(known - 1);
+    if (known == _inWork) {
+      _declarations.fail(id, 'The type of this depends on itself.');
+    }
+    _typed[id.index] = _inWork;
+    final type = switch (_declarations.kind(id)) {
+      .function => _functionType(id),
+      .constructor => _constructorType(id),
+      .variable => _variableType(id),
+      .constant => _constantType(id),
+      .enumValues => _headers.typeOf(_headers.list, [
+        _headers.typeWithDefaults(_declarations.ownerOf(id)),
+      ]),
+      _ => throw StateError('$id has no type.'),
+    };
+    _typed[id.index] = type.index + 1;
+    return type;
+  }
+
+  TypeId _functionType(DeclarationId id) {
+    final tree = _declarations.fileOf(id).tree;
+    final parts = FunctionParts(tree.rightPlace(_declarations.nodeOf(id)));
+    final modifiers = _declarations.modifiers(id), result = parts.result(tree);
+    final reader = _headers.readerOf(id);
+    if (modifiers.has(.getter)) {
+      if (!result.isNone) return reader.read(result);
+      return _accessedAbove(id, .get) ?? TypeId.dynamicType;
+    }
+    if (modifiers.has(.setter)) {
+      final parameters = reader.readParameters(
+        parts.parameters(tree),
+        (_, _) => _accessedAbove(id, .set),
+      );
+      return parameters.positional.single;
+    }
+    final above = _methodAbove(id);
+    final parameters = reader.readParameters(
+      parts.parameters(tree),
+      (index, node) => _parameterAbove(above, tree, index, node),
+    );
+    final (first, count) = _headers.variablesOf(id);
+    final type = _types.function(
+      switch (above) {
+        _ when !result.isNone => reader.read(result),
+        _ when _declarations.name(id) == .indexSet => TypeId.voidType,
+        null => TypeId.dynamicType,
+        final above => above.result,
+      },
+      positional: parameters.positional,
+      required: parameters.required,
+      named: parameters.named,
+    );
+    return _types.generalize(type, first, count);
+  }
+
+  bool _isInherited(DeclarationId id) =>
+      _declarations.kind(_declarations.ownerOf(id)).isClass &&
+      !_declarations.isStatic(id);
+
+  int _keyOf(DeclarationId id, Slot slot) => _declarations.keyOf(
+    _declarations.name(id),
+    _declarations.libraryOf(id),
+    slot,
+  );
+
+  /// The type of the getter or the setter above [id] with the same name. If
+  /// both are there, it is that of [slot].
+  TypeId? _accessedAbove(DeclarationId id, Slot slot) {
+    if (!_isInherited(id)) return null;
+    final owner = ClassId(_declarations.ownerOf(id).index);
+    for (final next
+        in slot == .get
+            ? const [Slot.get, Slot.set]
+            : const [Slot.set, Slot.get]) {
+      final above = findAbove(owner, _keyOf(id, next));
+      if (above != .none) return typeIn(_headers.thisType(owner), above);
+    }
+    return null;
+  }
+
+  /// The type of the method that [id] overrides, with the type parameters of
+  /// that in the place of its own.
+  FunctionShape? _methodAbove(DeclarationId id) {
+    if (!_isInherited(id) || _isComplete(id)) return null;
+    final owner = ClassId(_declarations.ownerOf(id).index);
+    final above = findAbove(owner, _keyOf(id, .get));
+    if (above == .none) return null;
+    final type = typeIn(_headers.thisType(owner), above);
+    if (_types.kind(type) != .function) return null;
+    final (_, count) = _headers.variablesOf(id);
+    if (_types.shapeOf(type).variableCount != count) return null;
+    return _types.shapeOf(_types.instantiate(type, _headers.thisArguments(id)));
+  }
+
+  /// Whether all types of a method are written.
+  bool _isComplete(DeclarationId id) {
+    final tree = _declarations.fileOf(id).tree;
+    final parts = FunctionParts(tree.rightPlace(_declarations.nodeOf(id)));
+    final list = parts.parameters(tree);
+    if (parts.result(tree).isNone) return false;
+    for (var i = 0; i < tree.count(list); i++) {
+      final parameter = tree.rightPlace(tree.itemNode(list, i));
+      if (ParameterParts(parameter).type(tree).isNone) return false;
+    }
+    return true;
+  }
+
+  TypeId? _parameterAbove(
+    FunctionShape? above,
+    Tree tree,
+    int index,
+    Node node,
+  ) {
+    if (above == null) return null;
+    final modifiers = ParameterParts(tree.rightPlace(node)).modifiers(tree);
+    if (!modifiers.has(.named)) {
+      return index < above.positionalCount ? above.positional(index) : null;
+    }
+    final named = above.indexOf(tree.leftName(node));
+    return named < 0 ? null : above.named(named).type;
+  }
+
+  TypeId _variableType(DeclarationId id) {
+    final annotation = _declarations.typeOf(id);
+    if (!annotation.isNone) return _headers.readerOf(id).read(annotation);
+    final isFinal = _declarations.modifiers(id).has(.isFinal);
+    return _accessedAbove(id, isFinal ? .get : .set) ?? _initialType(id);
+  }
+
+  TypeId _constantType(DeclarationId id) {
+    final owner = _declarations.ownerOf(id);
+    if (_headers.variablesOf(owner).$2 == 0) return _headers.thisType(owner);
+    final tree = _declarations.fileOf(id).tree;
+    final parts = tree.rightPlace(_declarations.nodeOf(id));
+    final types = Arguments(tree.placeAt(parts, 1)).types(tree);
+    if (types == .none) return _initialType(id);
+    final reader = _headers.readerOf(id);
+    return _headers.typeOf(owner, reader.readAll(types));
+  }
+
+  TypeId _constructorType(DeclarationId id) {
+    final tree = _declarations.fileOf(id).tree;
+    final parts = ConstructorParts(tree.rightPlace(_declarations.nodeOf(id)));
+    final owner = ClassId(_declarations.ownerOf(id).index);
+    FunctionShape? above;
+    TypeId? typeOfParameter(int index, Node node) {
+      final parameter = ParameterParts(tree.rightPlace(node));
+      final modifiers = parameter.modifiers(tree), name = tree.leftName(node);
+      if (modifiers.has(.isSuper)) {
+        above ??= _superConstructor(owner, tree, parts);
+        if (!modifiers.has(.named)) {
+          return above!.positional(_superPosition(tree, parts, index));
+        }
+        final named = above!.indexOf(name);
+        if (named >= 0) return above!.named(named).type;
+        _declarations.fileOf(id).failAt(node, 'There is no such parameter.');
+      }
+      final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);
+      final field = _declarations.find(owner, key);
+      final declares = modifiers.has(Modifiers.isThis | .isFinal | .isVar);
+      if (!declares && _declarations.kind(owner) != .extensionType) return null;
+      if (field == .none) {
+        _declarations.fileOf(id).failAt(node, 'There is no such field.');
+      }
+      return typeOf(field);
+    }
+
+    final parameters = _headers
+        .readerOf(id)
+        .readParameters(parts.parameters(tree), typeOfParameter);
+    return _types.function(
+      _headers.thisType(owner),
+      positional: parameters.positional,
+      required: parameters.required,
+      named: parameters.named,
+    );
+  }
+
+  /// How many positional parameters in front of the one at [index] are for the
+  /// constructor above.
+  static int _superPosition(Tree tree, ConstructorParts parts, int index) {
+    final list = parts.parameters(tree);
+    var count = 0;
+    for (var i = 0; i < index; i++) {
+      final parameter = tree.rightPlace(tree.itemNode(list, i));
+      final modifiers = ParameterParts(parameter).modifiers(tree);
+      if (modifiers.has(.isSuper) && !modifiers.has(.named)) count++;
+    }
+    return count;
+  }
+
+  /// The constructor above that a constructor of [type] calls, with the type
+  /// arguments that its class has there.
+  FunctionShape _superConstructor(
+    ClassId type,
+    Tree tree,
+    ConstructorParts parts,
+  ) {
+    final initializers = parts.initializers(tree);
+    var name = NameId.unnamed;
+    for (var i = 0; i < tree.count(initializers); i++) {
+      final initializer = tree.itemNode(initializers, i);
+      if (tree.kind(initializer) == .superInitializer &&
+          tree.leftName(initializer) != .none) {
+        name = tree.leftName(initializer);
+      }
+    }
+    final superclass = _headers.superclassOf(type);
+    final constructor = constructorOf(
+      _types.classOf(superclass),
+      name,
+      _declarations.libraryOf(type),
+    );
+    if (constructor == .none) {
+      final text = _names.text(name);
+      _declarations.fail(type, "There is no constructor '$text' above this.");
+    }
+    return _types.shapeOf(typeIn(superclass, constructor));
+  }
+}

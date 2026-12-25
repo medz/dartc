@@ -1,0 +1,181 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'declarations.dart';
+import 'headers.dart';
+import 'ids.dart';
+import 'libraries.dart';
+import 'rewriting.dart';
+import 'scopes.dart';
+import 'types.dart';
+
+/// Tells which types the type annotations inside of a declaration mean.
+final class TypeReader(
+  final Names _names,
+  final Types _types,
+  final Declarations _declarations,
+  final Scopes _scopes,
+  final Headers _headers,
+  final DeclarationId _owner,
+) {
+  late final Library _library = _declarations.libraryOf(_owner);
+  late final SourceFile _file = _declarations.fileOf(_owner);
+  Tree get _tree => _file.tree;
+
+  /// The type parameters of what is inside of the declaration, the innermost
+  /// at the end.
+  final _inner = <VariableId>[];
+
+  TypeId read(Node node) {
+    switch (_tree.kind(node)) {
+      case .voidType:
+        return TypeId.voidType;
+      case .nullableType:
+        return _types.nullable(read(_tree.leftNode(node)));
+      case .functionType:
+        return _function(node);
+      case .recordType:
+        return _record(_tree.leftPlace(node));
+      case .namedType:
+        return _named(node);
+      case .prefixedType:
+        final names = _tree.leftPlace(node);
+        final prefix = NameId(_tree.field(names, 0));
+        final name = NameId(_tree.field(names, 1));
+        return _declared(node, _scopes.findIn(_library, prefix, name), name);
+      default:
+        _file.failAt(node, 'A type has to be here.');
+    }
+  }
+
+  TypeId _named(Node node) {
+    final name = _tree.leftName(node), variable = _variable(name);
+    if (variable == null) {
+      return _declared(node, _scopes.find(_library, name), name);
+    }
+    if (_tree.right(node) != 0) {
+      _file.failAt(node, 'A type parameter has no type arguments.');
+    }
+    return _types.variable(variable);
+  }
+
+  VariableId? _variable(NameId name) {
+    if (name == .wildcard) return null;
+    for (final variable in _inner.reversed) {
+      if (_types.nameOf(variable) == name) return variable;
+    }
+    for (
+      var owner = _owner;
+      owner != .none;
+      owner = _declarations.ownerOf(owner)
+    ) {
+      final (first, count) = _headers.variablesOf(owner);
+      for (var i = first.index; i < first.index + count; i++) {
+        if (_types.nameOf(VariableId(i)) == name) return VariableId(i);
+      }
+    }
+    return null;
+  }
+
+  TypeId _declared(Node node, DeclarationId id, NameId name) {
+    final isType =
+        _declarations.kind(id).isClass || _declarations.kind(id) == .alias;
+    if (!isType) {
+      final text = _names.text(name);
+      _file.failAt(
+        node,
+        id == .none ? "There is no '$text'." : "'$text' is no type.",
+      );
+    }
+    final list = _tree.rightPlace(node);
+    if (list == .none) return _headers.typeWithDefaults(id);
+    final (_, count) = _headers.variablesOf(id);
+    if (_tree.count(list) != count) {
+      _file.failAt(node, 'This type has $count type arguments.');
+    }
+    return _headers.typeOf(id, readAll(list));
+  }
+
+  List<TypeId> readAll(Place list) => [
+    for (var i = 0; i < _tree.count(list); i++) read(_tree.itemNode(list, i)),
+  ];
+
+  TypeId _function(Node node) {
+    final parts = _tree.rightPlace(node), result = _tree.leftNode(node);
+    return functionOf(_tree.placeAt(parts, 0), (_) {
+      final parameters = readParameters(_tree.placeAt(parts, 1));
+      return _types.function(
+        result.isNone ? TypeId.dynamicType : read(result),
+        positional: parameters.positional,
+        required: parameters.required,
+        named: parameters.named,
+      );
+    });
+  }
+
+  /// The type of what has [typeParameters]. While [read] makes the type of the
+  /// function inside, they are known.
+  TypeId functionOf(
+    Place typeParameters,
+    TypeId Function(VariableId? first) read,
+  ) {
+    final count = _tree.count(typeParameters);
+    if (count == 0) return read(null);
+    final first = _types.addVariables(namesOf(_tree, typeParameters));
+    for (var i = 0; i < count; i++) {
+      _inner.add(VariableId(first.index + i));
+    }
+    _headers.readBounds(this, _tree, typeParameters, first);
+    final type = _types.generalize(read(first), first, count);
+    _inner.length -= count;
+    return type;
+  }
+
+  static List<NameId> namesOf(Tree tree, Place typeParameters) => [
+    for (var i = 0; i < tree.count(typeParameters); i++)
+      tree.leftName(tree.itemNode(typeParameters, i)),
+  ];
+
+  /// The types of the parameters in [list]. One without a type has what
+  /// [typeOf] returns, or `dynamic`.
+  ({List<TypeId> positional, int required, List<NamedType> named})
+  readParameters(Place list, [TypeId? Function(int index, Node node)? typeOf]) {
+    final positional = <TypeId>[], named = <NamedType>[];
+    var required = 0;
+    for (var i = 0; i < _tree.count(list); i++) {
+      final node = _tree.itemNode(list, i);
+      final parts = ParameterParts(_tree.rightPlace(node));
+      final modifiers = parts.modifiers(_tree), annotation = parts.type(_tree);
+      final type = annotation.isNone
+          ? typeOf?.call(i, node) ?? TypeId.dynamicType
+          : read(annotation);
+      if (modifiers.has(.named)) {
+        named.add(
+          NamedType(
+            argumentName(_tree.leftName(node), modifiers),
+            type,
+            isRequired: modifiers.has(.isRequired),
+          ),
+        );
+      } else {
+        positional.add(type);
+        if (!modifiers.has(.optional)) required++;
+      }
+    }
+    return (positional: positional, required: required, named: named);
+  }
+
+  /// What callers call the named parameter [name]. One that sets a private
+  /// field has its name without the underscore.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.12/private-named-parameters/feature-specification.md#L276-L320)
+  NameId argumentName(NameId name, Modifiers modifiers) {
+    final sets = modifiers.has(Modifiers.isThis | .isFinal | .isVar);
+    return sets && _names.isPrivate(name)
+        ? _names.add(_names.text(name).substring(1))
+        : name;
+  }
+
+  TypeId _record(Place list) {
+    final fields = readParameters(list);
+    return _types.record(fields.positional, fields.named);
+  }
+}

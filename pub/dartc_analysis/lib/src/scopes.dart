@@ -1,0 +1,134 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'declarations.dart';
+import 'ids.dart';
+import 'libraries.dart';
+import 'tables.dart';
+
+/// What the names outside of classes mean in each library.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20084-L20870)
+final class Scopes(final Names _names, final Declarations _declarations) {
+  this {
+    _export();
+  }
+
+  /// What each library gives to those that import it, by its index and the
+  /// key of the name, and the same in order.
+  final _given = PairTable();
+  late final List<List<DeclarationId>> _givenInOrder = [
+    for (final _ in _declarations.libraries) [],
+  ];
+
+  /// The meanings that were looked up, with 1 added, by library and key.
+  final _known = PairTable();
+
+  void _export() {
+    final libraries = _declarations.libraries;
+    final exporters = [for (final _ in libraries) <(Library, Import)>[]];
+    for (final library in libraries) {
+      for (final export in library.exports) {
+        exporters[export.library.index].add((library, export));
+      }
+    }
+    void give(Library library, DeclarationId id, Slot slot) {
+      final name = _declarations.name(id);
+      final key = _declarations.keyOf(name, library, slot);
+      final other = _given.of(library.index, key);
+      if (other == id.index) return;
+      if (other != 0) {
+        // What a library declares hides what it exports of others.
+        if (_declarations.libraryOf(DeclarationId(other)) == library) return;
+        final text = _names.text(name);
+        library.files.first.fail(0, "Two different '$text' are exported here.");
+      }
+      _given.set(library.index, key, id.index);
+      if (slot == .get ||
+          _declarations.find(
+                _declarations.ownerOf(id),
+                _declarations.keyOf(name, library, .get),
+              ) !=
+              id) {
+        _givenInOrder[library.index].add(id);
+      }
+      for (final (exporter, export) in exporters[library.index]) {
+        if (export.gives(name)) give(exporter, id, slot);
+      }
+    }
+
+    for (final library in libraries) {
+      _eachIn(library, (id, slot) {
+        if (!_names.isPrivate(_declarations.name(id))) give(library, id, slot);
+      });
+    }
+  }
+
+  void _eachIn(Library library, void Function(DeclarationId, Slot) see) {
+    final end = _declarations.endOf(library.id);
+    var id = DeclarationId(library.id.index + 1);
+    while (id.index < end) {
+      final name = _declarations.name(id);
+      if (name != .none) {
+        for (final slot in const [Slot.get, Slot.set]) {
+          final key = _declarations.keyOf(name, library, slot);
+          if (_declarations.find(library.id, key) == id) see(id, slot);
+        }
+      }
+      id = DeclarationId(_declarations.endOf(id));
+    }
+  }
+
+  /// What [name] means in [library] outside of its classes.
+  DeclarationId find(Library library, NameId name, [Slot slot = .get]) {
+    final key = _declarations.keyOf(name, library, slot);
+    final known = _known.of(library.index, key);
+    if (known != 0) return DeclarationId(known - 1);
+    var found = _declarations.find(library.id, key);
+    if (found == .none) found = findIn(library, .none, name, slot);
+    _known.set(library.index, key, found.index + 1);
+    return found;
+  }
+
+  /// What [name] means in [library] behind the [prefix] of some imports. Of
+  /// two meanings, one that does not come with the language wins.
+  DeclarationId findIn(
+    Library library,
+    NameId prefix,
+    NameId name, [
+    Slot slot = .get,
+  ]) {
+    if (_names.isPrivate(name)) return .none;
+    final key = _declarations.keyOf(name, library, slot);
+    var found = DeclarationId.none;
+    for (final import in library.imports) {
+      if (import.prefix != prefix || !import.gives(name)) continue;
+      final next = DeclarationId(_given.of(import.library.index, key));
+      if (next == .none || next == found) continue;
+      if (found != .none) {
+        final isSystem = _declarations.libraryOf(next).isSystem;
+        if (isSystem == _declarations.libraryOf(found).isSystem) {
+          final text = _names.text(name);
+          library.files.first.fail(0, "Two different '$text' are imported.");
+        }
+        if (isSystem) continue;
+      }
+      found = next;
+    }
+    return found;
+  }
+
+  /// The extensions that can be used in [library] without their names, once
+  /// each.
+  Set<DeclarationId> extensionsIn(Library library) => {
+    for (
+      var id = DeclarationId(library.id.index + 1);
+      id.index < _declarations.endOf(library.id);
+      id = DeclarationId(_declarations.endOf(id))
+    )
+      if (_declarations.kind(id) == .extension) id,
+    for (final import in library.imports)
+      for (final id in _givenInOrder[import.library.index])
+        if (_declarations.kind(id) == .extension &&
+            import.gives(_declarations.name(id)))
+          id,
+  };
+}

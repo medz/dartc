@@ -16,6 +16,7 @@ const _imports = <String, Set<String>>{
     'dartc_isa/moves.dart',
     'dartc_object/dartc_object.dart',
   },
+  'dartc_analysis': {'dartc_syntax/dartc_syntax.dart'},
   'dartc_assets': {},
   'dartc_command': {
     'dartc/compiler_api.dart',
@@ -345,9 +346,11 @@ String? _boundary(
       _testImports.contains(reference)) {
     return null;
   }
-  // The syntax trees are held against those of the analyzer.
-  if (path.startsWith('pub/dartc_syntax/test/') &&
-      reference.startsWith('analyzer/dart/')) {
+  // The syntax trees and the types are held against those of the analyzer.
+  if ((path.startsWith('pub/dartc_syntax/test/') ||
+          path.startsWith('pub/dartc_analysis/test/')) &&
+      (reference.startsWith('analyzer/dart/') ||
+          reference == 'dartc_sources/dartc_sources.dart')) {
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&

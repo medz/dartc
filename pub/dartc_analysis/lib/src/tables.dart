@@ -1,0 +1,87 @@
+import 'dart:typed_data';
+
+/// Numbers by pairs of numbers. A pair that has none has 0.
+final class PairTable() {
+  /// The two numbers of each pair in one, with 1 added, because 0 is a free
+  /// place. The length is a power of two.
+  Int64List _pairs = Int64List(1 << 10);
+  Uint32List _values = Uint32List(1 << 10);
+  int _count = 0;
+
+  int of(int first, int second) => _values[_placeOf(_pair(first, second))];
+
+  void set(int first, int second, int value) {
+    final pair = _pair(first, second);
+    var at = _placeOf(pair);
+    if (_pairs[at] == 0) {
+      if (++_count * 2 > _pairs.length) {
+        _spread();
+        at = _placeOf(pair);
+      }
+      _pairs[at] = pair;
+    }
+    _values[at] = value;
+  }
+
+  static int _pair(int first, int second) => (first << 32 | second) + 1;
+
+  int _placeOf(int pair) {
+    final mask = _pairs.length - 1;
+    var at = pair * 0x9e3779b97f4a7c15 >>> 32 & mask;
+    while (_pairs[at] != 0 && _pairs[at] != pair) {
+      at = at + 1 & mask;
+    }
+    return at;
+  }
+
+  void _spread() {
+    final pairs = _pairs, values = _values;
+    _pairs = Int64List(pairs.length * 2);
+    _values = Uint32List(pairs.length * 2);
+    for (var i = 0; i < pairs.length; i++) {
+      if (pairs[i] == 0) continue;
+      final at = _placeOf(pairs[i]);
+      _pairs[at] = pairs[i];
+      _values[at] = values[i];
+    }
+  }
+}
+
+/// Lists of numbers, one behind the other. The place of an empty one is 0.
+final class Lists() {
+  Uint32List _numbers = Uint32List(1 << 12);
+  int _length = 1;
+
+  int add(List<int> numbers) {
+    if (numbers.isEmpty) return 0;
+    final place = _length, end = place + 1 + numbers.length;
+    if (end > _numbers.length) {
+      _numbers = Uint32List(end * 2)..setRange(0, place, _numbers);
+    }
+    _numbers[place] = numbers.length;
+    _numbers.setAll(place + 1, numbers);
+    _length = end;
+    return place;
+  }
+
+  int count(int place) => _numbers[place];
+  int item(int place, int index) => _numbers[place + 1 + index];
+
+  List<int> all(int place) =>
+      Uint32List.sublistView(_numbers, place + 1, place + 1 + _numbers[place]);
+}
+
+/// Numbers by the number of what they belong to, which are 0 until they are
+/// told.
+final class Column() {
+  Uint32List _numbers = Uint32List(1 << 10);
+
+  int operator [](int index) => index < _numbers.length ? _numbers[index] : 0;
+
+  void operator []=(int index, int value) {
+    if (index >= _numbers.length) {
+      _numbers = Uint32List(index * 2)..setRange(0, _numbers.length, _numbers);
+    }
+    _numbers[index] = value;
+  }
+}

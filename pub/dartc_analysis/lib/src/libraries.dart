@@ -1,0 +1,203 @@
+import 'dart:typed_data';
+
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'failure.dart';
+import 'ids.dart';
+import 'literals.dart';
+
+/// Where the sources of a program come from.
+abstract interface class Sources() {
+  /// The place of the core library.
+  Uri get core;
+
+  /// What the source is called that [uri] means inside of the one [from]. It
+  /// has one name, by which its own relative ones are found.
+  Uri resolve(Uri from, String uri);
+
+  Uint8List? read(Uri source);
+
+  /// Whether [source] is one of a library that comes with the language.
+  bool isSystem(Uri source);
+
+  /// The value of the constant [name] of the environment.
+  String? environment(String name);
+}
+
+final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
+  Never fail(int offset, String message) =>
+      throw ProgramFailure(uri, offset, message);
+
+  Never failAt(Node node, String message) => fail(tree.start(node), message);
+}
+
+/// An import or an export.
+final class Import(
+  final Library library, {
+  final NameId prefix = .none,
+
+  /// The lists of names behind `show` and `hide`, in order.
+  final List<({bool shows, Set<NameId> names})> combinators = const [],
+}) {
+  bool gives(NameId name) => combinators.every(
+    (combinator) => combinator.names.contains(name) == combinator.shows,
+  );
+}
+
+final class Library(final Uri uri, {required final bool isSystem}) {
+  /// Its place among the libraries of the program, by their names.
+  int index = -1;
+
+  /// Its declaration, which owns those outside of classes.
+  DeclarationId id = .none;
+
+  /// The source that has the imports, and then the parts.
+  final files = <SourceFile>[];
+  final imports = <Import>[];
+  final exports = <Import>[];
+
+  late final prefixes = {
+    for (final import in imports)
+      if (import.prefix != .none) import.prefix,
+  };
+}
+
+/// The libraries of a program, in the order of their names.
+typedef Libraries = ({List<Library> all, Library core, Library root});
+
+/// Reads all libraries that the one at [root] needs.
+Libraries readLibraries(
+  Sources sources,
+  Names names,
+  Uri root, {
+  bool Function(Uri source)? skipsBodies,
+}) {
+  final reader = _LibraryReader(sources, names, skipsBodies ?? (_) => false);
+  final core = reader.library(sources.core);
+  final first = reader.library(root);
+  reader.readAll(core);
+  final libraries = reader.libraries.values.toList()
+    ..sort((a, b) => '${a.uri}'.compareTo('${b.uri}'));
+  for (final (index, library) in libraries.indexed) {
+    library.index = index;
+  }
+  return (all: libraries, core: core, root: first);
+}
+
+final class _LibraryReader(
+  final Sources _sources,
+  final Names _names,
+  final bool Function(Uri source) _skipsBodies,
+) {
+  late final _parser = Parser(_names);
+  final libraries = <Uri, Library>{};
+  final _toRead = <Library>[];
+
+  Library library(Uri uri) => libraries[uri] ??= () {
+    final library = Library(uri, isSystem: _sources.isSystem(uri));
+    _toRead.add(library);
+    return library;
+  }();
+
+  void readAll(Library core) {
+    // The list grows while it is read.
+    for (var i = 0; i < _toRead.length; i++) {
+      final library = _toRead[i];
+      final file = _file(library.uri, null);
+      library.files.add(file);
+      _readDirectives(library, file);
+      if (library != core && library.imports.every((i) => i.library != core)) {
+        library.imports.add(Import(core));
+      }
+    }
+  }
+
+  SourceFile _file(Uri uri, (SourceFile, Node)? from) {
+    final source = _sources.read(uri);
+    if (source == null) {
+      if (from case (final file, final node)) {
+        file.failAt(node, "There is no source '$uri'.");
+      }
+      throw ProgramFailure(uri, 0, 'There is no such source.');
+    }
+    final tree = Tree();
+    try {
+      final unit = _parser.parse(tree, source, skipsBodies: _skipsBodies(uri));
+      return SourceFile(uri, tree, unit);
+    } on SyntaxFailure catch (failure) {
+      throw ProgramFailure(uri, failure.offset, failure.message);
+    }
+  }
+
+  void _readDirectives(Library library, SourceFile file) {
+    final tree = file.tree, directives = tree.leftPlace(file.unit);
+    for (var i = 0; i < tree.count(directives); i++) {
+      final node = tree.itemNode(directives, i);
+      switch (tree.kind(node)) {
+        case .import:
+          library.imports.add(_import(library, file, node));
+        case .export:
+          library.exports.add(_import(library, file, node));
+        case .part:
+          final uri = _resolve(library, file, tree.leftNode(node));
+          final part = _file(uri, (file, node));
+          if (!_isPart(part)) {
+            file.failAt(node, "The source '$uri' is no part.");
+          }
+          library.files.add(part);
+        default:
+          break;
+      }
+    }
+  }
+
+  static bool _isPart(SourceFile file) {
+    final tree = file.tree, directives = tree.leftPlace(file.unit);
+    return tree.count(directives) == 1 &&
+        tree.kind(tree.itemNode(directives, 0)) == .partOf;
+  }
+
+  Import _import(Library from, SourceFile file, Node node) {
+    final tree = file.tree, parts = ImportParts(tree.rightPlace(node));
+    final uri = _resolve(from, file, _chosen(file, node, parts));
+    final combinators = parts.combinators(tree);
+    return Import(
+      library(uri),
+      prefix: parts.prefix(tree),
+      combinators: [
+        for (var i = 0; i < tree.count(combinators); i++)
+          if (tree.itemNode(combinators, i) case final combinator)
+            (
+              shows: tree.kind(combinator) == .show,
+              names: _namesIn(tree, tree.leftPlace(combinator)),
+            ),
+      ],
+    );
+  }
+
+  static Set<NameId> _namesIn(Tree tree, Place list) => {
+    for (var i = 0; i < tree.count(list); i++) NameId(tree.item(list, i)),
+  };
+
+  /// The string that names the library: the first one whose condition holds.
+  Node _chosen(SourceFile file, Node node, ImportParts parts) {
+    final tree = file.tree, configurations = parts.configurations(tree);
+    for (var i = 0; i < tree.count(configurations); i++) {
+      final configuration = tree.itemNode(configurations, i);
+      final value = tree.rightPlace(configuration);
+      final wanted = tree.nodeAt(value, 0);
+      final actual = _sources.environment(
+        _names.text(tree.leftName(configuration)),
+      );
+      final text = wanted.isNone ? 'true' : stringOf(tree, wanted);
+      if (actual == text) return tree.nodeAt(value, 1);
+    }
+    return tree.leftNode(node);
+  }
+
+  Uri _resolve(Library library, SourceFile file, Node text) {
+    final uri = stringOf(file.tree, text);
+    if (uri == null) file.failAt(text, 'This has to be a constant text.');
+    return _sources.resolve(library.uri, uri);
+  }
+}
