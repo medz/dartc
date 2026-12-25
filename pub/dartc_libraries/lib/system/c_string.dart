@@ -21,7 +21,7 @@ Bytes toCString(String text) {
 
 /// Where [data] starts. As with [addressOf], only the arguments of a call can
 /// have it, since even looking a function up can move the bytes.
-int startOf(Uint8List data) => addressOf(bytesOf(data)) + data.offsetInBytes;
+int startOf(Uint8List data) => addressOf(bytesOf(data));
 
 /// The [length] bytes at [address].
 Uint8List bytesAt(int address, int length) => listOf(

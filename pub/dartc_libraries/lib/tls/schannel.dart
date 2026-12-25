@@ -160,10 +160,7 @@ final class _SchannelSession(
       _start = 0;
       _end = held;
     }
-    Bytes.at(
-      _input,
-      _room,
-    ).copy(_end, bytesOf(data), data.offsetInBytes, data.length);
+    Bytes.at(_input, _room).copy(_end, bytesOf(data), 0, data.length);
     _end += data.length;
     _waits = false;
   }
@@ -415,10 +412,7 @@ final class _SchannelSession(
         final left = data.length - at;
         final size = left < most ? left : most;
         final text = record + header;
-        Bytes.at(
-          text,
-          size,
-        ).copy(0, bytesOf(data), data.offsetInBytes + at, size);
+        Bytes.at(text, size).copy(0, bytesOf(data), at, size);
         _given.set([
           (_Part.header, record, header),
           (_Part.data, text, size),

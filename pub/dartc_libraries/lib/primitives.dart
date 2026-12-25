@@ -52,6 +52,9 @@ final class Bytes {
 
   external int get length;
 
+  /// The bytes from [offset] on, which can be before the first of these.
+  external Bytes from(int offset);
+
   external int getInt8(int offset);
   external int getUint8(int offset);
   external int getInt16(int offset);
