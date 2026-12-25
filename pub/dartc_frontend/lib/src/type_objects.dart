@@ -36,7 +36,7 @@ extension on LibraryMir {
   _Class get _typeForm => _objects.own('_TypeForm', const []);
 
   _Class get _sortClass =>
-      _objects.classes[_typeClass.element.library.getEnum('_TypeSort')]!;
+      _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
 
   /// The fields of a type that tell of classes whose instances have it.
   List<int> get _coverage => const [4, 5];

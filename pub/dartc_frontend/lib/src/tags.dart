@@ -2,10 +2,10 @@ part of '../dartc_frontend.dart';
 
 /// The tags that classes get while the program is built.
 ///
-/// A class that the libraries declare has a small number from the start. How
-/// many there are of the others, of generic classes and of functions, is only
-/// known at the end, so each family of them has a row of its own until then,
-/// with room for more. [settle] closes the gaps. It moves each row as a whole
+/// A class that the program declares has a small number from the start. How many
+/// there are of the others, of generic classes, of those of the libraries and
+/// of functions, is only known at the end, so each family of them has a row of
+/// its own until then, with room for more. [settle] closes the gaps. It moves each row as a whole
 /// and keeps their order. So code can use the distance between two tags of one
 /// family and compare a tag with the ends of a range before that.
 ///
@@ -55,12 +55,12 @@ final class _Tags(var int _free) {
     return _after[row]! << _row;
   }
 
-  /// The fewest ranges that have all of [tags] and none that is not [free].
-  List<(int, int)> ranges(Iterable<int> tags, bool Function(int) free) {
+  /// The fewest ranges that have all of [tags] and others only if [free].
+  List<(int, int)> ranges(Iterable<int> tags, [bool Function(int)? free]) {
     final result = <(int, int)>[];
     bool isFree(int last, int end) {
       for (var tag = _next(last); tag < end; tag = _next(tag)) {
-        if (!free(tag)) return false;
+        if (free == null || !free(tag)) return false;
       }
       return true;
     }
