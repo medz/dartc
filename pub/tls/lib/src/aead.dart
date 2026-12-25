@@ -23,12 +23,21 @@ abstract base class Aead() {
     required bool opens,
   });
 
+  /// Overwrites the key.
+  void erase();
+
+  var _isCleared = false;
+
   /// Overwrites the key, after which nothing can be sealed or opened.
-  void clear();
+  void clear() {
+    _isCleared = true;
+    erase();
+  }
 
   /// Hides [text] and appends the tag, which also covers [additional]. No two
-  /// texts may have the same [nonce].
+  /// texts may have the same [nonce] of [nonceBytes] bytes.
   Uint8List seal(Uint8List nonce, Uint8List additional, Uint8List text) {
+    _check(nonce);
     final length = text.length, buffer = _blocks(length)..setAll(0, text);
     final tag = apply(nonce, additional, buffer, length, opens: false);
     buffer.setAll(length, tag);
@@ -38,6 +47,7 @@ abstract base class Aead() {
   /// The text that [seal] made [sealed] of, or null if [sealed], [nonce] or
   /// [additional] are not those of that call.
   Uint8List? open(Uint8List nonce, Uint8List additional, Uint8List sealed) {
+    _check(nonce);
     final length = sealed.length - tagBytes;
     if (length < 0) return null;
     final buffer = _blocks(length)..setRange(0, length, sealed);
@@ -51,6 +61,15 @@ abstract base class Aead() {
       return null;
     }
     return Uint8List.sublistView(buffer, 0, length);
+  }
+
+  /// Without its key, or with a part of [nonce], a cipher would still give
+  /// something, which others could open.
+  void _check(Uint8List nonce) {
+    if (_isCleared) throw StateError('The key is cleared.');
+    if (nonce.length != nonceBytes) {
+      throw ArgumentError.value(nonce, 'nonce', 'not of $nonceBytes bytes');
+    }
   }
 }
 
