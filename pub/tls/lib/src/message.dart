@@ -116,10 +116,15 @@ List<int> field(int bytes, int number) => [
 ];
 
 /// [content] after its length, which has [lengthBytes] bytes.
-List<int> sized(int lengthBytes, List<int> content) => [
-  ...field(lengthBytes, content.length),
-  ...content,
-];
+List<int> sized(int lengthBytes, List<int> content) {
+  if (content.length >> 8 * lengthBytes > 0) {
+    throw const TlsFailure(
+      .internalError,
+      'A message has no room for all that it should say.',
+    );
+  }
+  return [...field(lengthBytes, content.length), ...content];
+}
 
 /// A message with [content].
 Uint8List message(int type, List<int> content) =>

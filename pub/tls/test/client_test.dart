@@ -55,6 +55,12 @@ List<int> _read(TlsClient client) => [
   return (client, server);
 }
 
+/// A question who the client is, with an extension that nobody knows.
+final _request = message(MessageType.certificateRequest, [
+  0,
+  ...sized(2, [0, 13, 0, 4, 0, 2, 4, 3, 0xaa, 0xaa, 0, 0]),
+]);
+
 final _roots = [Certificate(serverCertificate)];
 final _now = DateTime.utc(2027);
 
@@ -115,16 +121,18 @@ void _handshake() {
     expect(client.protocol, 'h2');
   });
 
+  test('has no room for too many protocols', () {
+    final names = List.filled(200, 'a' * 200);
+    expect(() => _client(protocols: names), throwsArgumentError);
+  });
+
+  test('has no room for a cookie that is too long', () {
+    expect(() => sized(2, Uint8List(1 << 16)), throwsAlert(.internalError));
+  });
+
   test('has no certificate for a server that asks for one', () {
     final client = _client();
-    final server = NewServer(
-      before: {
-        MessageType.certificate: message(MessageType.certificateRequest, [
-          0,
-          ...sized(2, [0, 13, 0, 4, 0, 2, 4, 3, 0xaa, 0xaa, 0, 0]),
-        ]),
-      },
-    );
+    final server = NewServer(before: {MessageType.certificate: _request});
     _talk(client, server);
     client.accept();
     _talk(client, server);
@@ -133,6 +141,18 @@ void _handshake() {
 }
 
 void _verdict() {
+  test('the end of the network is no failure', () {
+    final client = _client(), server = NewServer();
+    client
+      ..add(server.take(client.takeOutput()))
+      ..add(server.send(ContentType.applicationData, [1]))
+      ..finish();
+    expect(client.read(), isNull);
+    client.accept();
+    expect(client.read(), [1]);
+    expect(client.read, throwsAlert(.closeNotify));
+  });
+
   test('nothing is sent and no text shown', () {
     final client = _client(), server = NewServer();
     client
@@ -289,7 +309,11 @@ void _end() {
     client.add(server.send(ContentType.alert, last));
     expect(client.read(), isNull);
     expect(client.hasEnded, isTrue);
-    client.finish();
+    // What comes after that does not count.
+    client
+      ..add(Uint8List.fromList([1, 2, 3]))
+      ..finish();
+    expect(client.read(), isNull);
     _talkLast(client, server);
     expect(server.heard, ['alert 0']);
   });
@@ -307,8 +331,12 @@ void _end() {
   });
 
   test('may not come from anybody else', () {
-    final (client, _) = _open();
-    expect(client.finish, throwsAlert(.closeNotify));
+    final (client, server) = _open();
+    client
+      ..add(server.send(ContentType.applicationData, [1]))
+      ..finish();
+    expect(client.read(), [1]);
+    expect(client.read, throwsAlert(.closeNotify));
     expect(client.read, throwsAlert(.closeNotify));
     expect(client.takeOutput(), isNull);
   });
@@ -357,35 +385,72 @@ void _server() {
     refuses(NewServer(extensions: {43: []}), .illegalParameter);
   });
 
+  test('may ask who the client is only in the right way', () {
+    final request = message(MessageType.certificateRequest, [
+      0,
+      ...sized(2, [0, 13, 0, 4, 0, 2, 4, 3, 0, 51, 0, 0]),
+    ]);
+    refuses(
+      NewServer(before: {MessageType.certificate: request}),
+      .illegalParameter,
+    );
+  });
+
   test('may be somebody who changes what is sent', _damage);
 }
 
-/// Whatever arrives, there is a verdict only if it is what the server said, and
-/// no other error.
+/// Whatever a server says, there is no other failure, and what it says before
+/// it has a key is part of what it signs.
 void _damage() {
-  final first = _client(), all = NewServer().take(first.takeOutput());
-  final random = Random(3);
+  final random = Random(3), seen = <Alert>{};
   for (var i = 0; i < 3000; i++) {
-    final at = random.nextInt(all.length), bytes = [...all];
-    switch (random.nextInt(3)) {
-      case 0:
-        bytes[at] ^= 1 << random.nextInt(8);
-      case 1:
-        bytes.removeRange(at, min(at + 1 + random.nextInt(9), bytes.length));
-      default:
-        bytes.insertAll(at, all.skip(random.nextInt(all.length)).take(9));
-    }
-    final client = _client()..takeOutput();
+    final type = const [2, 8, 11, 13, 15, 20][random.nextInt(6)];
+    final server = NewServer(
+      before: {MessageType.certificate: _request},
+      edit: (message) =>
+          message[0] == type ? _damaged(message, random) : message,
+    );
+    final client = _client();
     try {
-      client.add(Uint8List.fromList(bytes));
+      client
+        ..add(server.take(client.takeOutput()))
+        ..finish();
       expect(client.read(), isNull);
-      // The version of a record says nothing before there are keys, and what
-      // follows the last message is not read yet.
-      if (client.state == .judging) {
-        expect(at, anyOf(lessThan(200), all.length));
-      }
-    } on TlsFailure {
+      expect(client.state, TlsState.judging);
+    } on TlsFailure catch (failure) {
       expect(client.state, TlsState.failed);
+      seen.add(failure.alert);
     }
   }
+  // Not only a record that is damaged, but all that a message can do wrong.
+  expect(
+    seen,
+    containsAll(<Alert>[
+      .decodeError,
+      .illegalParameter,
+      .decryptError,
+      .unexpectedMessage,
+      .unsupportedExtension,
+      .badCertificate,
+    ]),
+  );
+}
+
+/// [message] with some bytes changed, lost or repeated, mostly with a length
+/// that fits.
+Uint8List _damaged(Uint8List message, Random random) {
+  final bytes = [...message];
+  final at = random.nextInt(bytes.length);
+  switch (random.nextInt(3)) {
+    case 0:
+      bytes[at] ^= 1 << random.nextInt(8);
+    case 1:
+      bytes.removeRange(at, min(at + 1 + random.nextInt(9), bytes.length));
+    default:
+      bytes.insertAll(at, message.skip(random.nextInt(message.length)).take(9));
+  }
+  if (bytes.length >= messageHeader && random.nextInt(4) > 0) {
+    bytes.setRange(1, messageHeader, field(3, bytes.length - messageHeader));
+  }
+  return Uint8List.fromList(bytes);
 }

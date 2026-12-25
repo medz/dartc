@@ -223,7 +223,9 @@ final class _Exchange(final _Wish _wish) {
     _flush();
     if (_wish.flags.contains('-check-close-notify')) {
       while (_read() != null) {}
-      _client.finish();
+      _client
+        ..finish()
+        ..read();
     }
   }
 }

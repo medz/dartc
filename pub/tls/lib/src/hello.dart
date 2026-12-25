@@ -143,10 +143,16 @@ final class ClientHello(
   }
 
   /// Checks that a message of the server has only [extensions] that answer this
-  /// one and are [allowed] in that message.
-  void check(Map<int, Uint8List> extensions, Set<int> allowed) {
+  /// one and are [allowed] in that message. A message that is no answer
+  /// [ignoresOthers] that nobody knows.
+  void check(
+    Map<int, Uint8List> extensions,
+    Set<int> allowed, {
+    bool ignoresOthers = false,
+  }) {
     for (final type in extensions.keys) {
       if (!_offered.contains(type)) {
+        if (ignoresOthers) continue;
         throw const TlsFailure(
           .unsupportedExtension,
           'The server answers what nobody asked.',
