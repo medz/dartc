@@ -254,10 +254,8 @@ extension on _Builder {
 
   /// The constant that [word] is the address of, if the block at hand says so.
   String? _symbolOf(ValueId word) {
-    for (final (id, op) in _current.definitions.reversed) {
-      if (id == word) return op is ConstantReference ? op.symbol : null;
-    }
-    return null;
+    final op = operationOf(word);
+    return op is ConstantReference ? op.symbol : null;
   }
 
   /// The type that [v] stands for.
@@ -295,7 +293,7 @@ extension on _Builder {
       places.add(place);
       sources._rebuild(_unit.demand.users);
     }
-    return _hidden[place] ??= ValueId(_nextValue++);
+    return _hidden[place] ??= value();
   }
 
   /// The words that the function [callee] takes for [types].

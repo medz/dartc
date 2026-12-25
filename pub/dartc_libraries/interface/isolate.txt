@@ -1,0 +1,53 @@
+Capability.new: factory Capability ()
+Capability: abstract interface class
+Isolate.addErrorListener: void (SendPort)
+Isolate.addOnExitListener: void (SendPort, {Object? response})
+Isolate.beforeNextEvent: static get int = 1
+Isolate.controlPort: get SendPort
+Isolate.current: static get Isolate
+Isolate.debugName: get String?
+Isolate.errors: get Stream<dynamic>
+Isolate.exit: static Never ([SendPort?, Object?])
+Isolate.immediate: static get int = 0
+Isolate.kill: void ({int priority = 1})
+Isolate.new: Isolate (SendPort, {Capability? pauseCapability, Capability? terminateCapability})
+Isolate.packageConfig: static get Future<Uri?>
+Isolate.packageConfigSync: static get Uri?
+Isolate.pause: Capability ([Capability?])
+Isolate.pauseCapability: get Capability?
+Isolate.ping: void (SendPort, {Object? response, int priority = 0})
+Isolate.removeErrorListener: void (SendPort)
+Isolate.removeOnExitListener: void (SendPort)
+Isolate.resolvePackageUri: static Future<Uri?> (Uri)
+Isolate.resolvePackageUriSync: static Uri? (Uri)
+Isolate.resume: void (Capability)
+Isolate.run: static Future<R> <R>(FutureOr<R> Function(), {String? debugName})
+Isolate.setErrorsFatal: void (bool)
+Isolate.spawn: static Future<Isolate> <T>(void Function(T), T, {SendPort? onError, SendPort? onExit, String? debugName, bool errorsAreFatal = true, bool paused = false})
+Isolate.spawnUri: static Future<Isolate> (Uri, List<String>, dynamic, {Map<String, String>? environment, SendPort? onError, SendPort? onExit, String? debugName, Uri? packageConfig, Uri? packageRoot, bool automaticPackageResolution = false, bool errorsAreFatal = true, bool paused = false, bool? checked})
+Isolate.terminateCapability: get Capability?
+Isolate: final class
+IsolateSpawnException.message: get String
+IsolateSpawnException.new: IsolateSpawnException (String)
+IsolateSpawnException: class is Exception
+RawReceivePort.close: void ()
+RawReceivePort.handler=: set void (Function?)
+RawReceivePort.keepIsolateAlive: get bool
+RawReceivePort.keepIsolateAlive=: set void (bool)
+RawReceivePort.new: factory RawReceivePort ([Function?, String = ''])
+RawReceivePort.sendPort: get SendPort
+RawReceivePort: abstract interface class
+ReceivePort.close: void ()
+ReceivePort.fromRawReceivePort: factory ReceivePort (RawReceivePort)
+ReceivePort.new: factory ReceivePort ([String = ''])
+ReceivePort.sendPort: get SendPort
+ReceivePort: abstract interface class is Stream<dynamic>
+RemoteError.new: RemoteError (String, String)
+RemoteError.stackTrace: get StackTrace
+RemoteError: final class is Error
+SendPort.new: SendPort ()
+SendPort.send: void (Object?)
+SendPort: abstract interface class is Capability
+TransferableTypedData.fromList: factory TransferableTypedData (List<TypedData>)
+TransferableTypedData.materialize: ByteBuffer ()
+TransferableTypedData: final class

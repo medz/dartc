@@ -42,9 +42,11 @@
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 - On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
+- What a throw looks up to leave a function takes a byte less for each run of functions that it leaves in the same way. dart_style takes 3 KB less.
 
 ### Libraries
 
+- A program that shows the parts of a date no longer carries a regular expression engine, which was over 100 KB of about 141 KB. One that only uses UTC carries no time zones either and is another 10 KB smaller. Programs for Windows that use files or directories lose the same engine, over 100 KB.
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 

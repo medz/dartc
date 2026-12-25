@@ -17,7 +17,7 @@ The [issues](https://github.com/medz/dartc/issues) hold what is not done.
 
 ## Set up a checkout
 
-You need Dart SDK 3.14.0.
+You need a Dart SDK, 3.14 or later.
 
 ```sh
 git clone https://github.com/medz/dartc.git
@@ -65,7 +65,7 @@ does not make a result correct, and a difference does not make it wrong.
 | Question | Authority |
 | --- | --- |
 | The language | A normative clause of `specification/dartLangSpec.tex`, or an adopted feature in `accepted/`, in the pinned checkout. Keep its conditions, including any freedom it leaves to implementations. |
-| A library | Its declaration and documentation comment in [`dart-lang/sdk`](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib) at the pinned revision. |
+| A library | Its declaration in [`interface`](pub/dartc_libraries/interface) and what the [public documentation](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib) of the Dart API says about it. |
 | C callers and FFI | The C ABI of the target and `dart_api_dl.h`. |
 
 The documentation site, SDK examples and the output of the official `dart`
