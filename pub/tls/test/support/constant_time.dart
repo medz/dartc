@@ -36,9 +36,12 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'X25519': x25519PublicKey,
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
-  'opening of AES-256-GCM': (secret) => _open(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
       _open(ChaCha20Poly1305(secret), secret),
+  'opening of AES-256-GCM': (secret) => _open(AesGcm(secret), secret),
+  'refusal by ChaCha20-Poly1305': (secret) =>
+      _refuse(ChaCha20Poly1305(_public), secret),
+  'refusal by AES-256-GCM': (secret) => _refuse(AesGcm(_public), secret),
 };
 
 /// More bytes than two digests, which follow from [secret].
@@ -49,9 +52,25 @@ Uint8List _derive(Hash Function() hash, Uint8List secret) =>
 Uint8List _seal(Aead aead, Uint8List secret) =>
     aead.seal(Uint8List(Aead.nonceBytes), _public, _fill(secret, 150));
 
-/// Opens what [_seal] gives. Whether that succeeds is no secret.
-Uint8List _open(Aead aead, Uint8List secret) =>
-    aead.open(Uint8List(Aead.nonceBytes), _public, _seal(aead, secret))!;
+/// Shows a text made of [secret] and gives its tag, without the answer whether
+/// that is the right one, which is no secret.
+Uint8List _open(Aead aead, Uint8List secret) {
+  const length = 150;
+  final text = Uint8List(192)..setAll(0, _fill(secret, length));
+  final nonce = Uint8List(Aead.nonceBytes);
+  final tag = aead.apply(nonce, _public, text, length, opens: true);
+  return text..setAll(length, tag);
+}
+
+/// Refuses a tag of which either the first or the last byte is wrong, as
+/// [secret] says.
+Uint8List _refuse(Aead aead, Uint8List secret) {
+  final nonce = Uint8List(Aead.nonceBytes), first = secret[0] & 1;
+  final sealed = aead.seal(nonce, _public, _public);
+  sealed[_public.length] ^= first;
+  sealed[sealed.length - 1] ^= 1 - first;
+  return Uint8List(aead.open(nonce, _public, sealed) == null ? 1 : 0);
+}
 
 final _table = Uint8List(256), _public = Uint8List(32);
 
