@@ -150,6 +150,30 @@ final class _Leaf(final MirFunction body) {
   (ValueId, MirOp)? callBeside(Map<ValueId, MirFunction> others) =>
       _usual.where((d) => !others.containsKey(d.$1)).singleOrNull;
 
+  /// Whether calls that no loop repeats can become the body too: it has no loop
+  /// itself, what else it calls are functions, and it adds little.
+  late final light =
+      !loops &&
+      body.blocks.every(
+        (b) => b.cold ? b.definitions.length <= 4 : b.end is! Catch,
+      ) &&
+      _usual.every((d) => d.$2 is StaticCall || d.$2 is Invoke) &&
+      growth <= 8;
+
+  /// How many more instructions the body takes than a call of it.
+  late final growth =
+      _usual.fold(
+        _room,
+        (sum, d) => switch (d.$2) {
+          StaticCall(:final arguments) => sum + 1 + arguments.length,
+          Invoke(:final arguments) => sum + 2 + arguments.length,
+          _ => sum + 1,
+        },
+      ) -
+      _callRoom;
+
+  late final multiplies = _multiplies(body);
+
   late final _callRoom = 2 + body.parameters.length;
 
   /// What usually runs. Most literals are part of what reads them.

@@ -41,7 +41,9 @@ final class LeafInliner(
   /// Functions for a first argument of one class, by the tag of that.
   final _chosenBodies = <(Declaration, int), MirFunction?>{};
 
-  late final _uses = _callCounts();
+  late final _uses = {..._callers};
+  late final _callers = _callCounts();
+  late final _busy = _BusyFunctions(_callers);
 
   Map<Declaration, int> _callCounts() {
     final counts = <Declaration, int>{};
@@ -285,13 +287,6 @@ final class LeafInliner(
     return result;
   }
 
-  /// Whether the call to [callee] is the only way into it, so that inlining
-  /// moves the body and saves the call.
-  bool _movable(StaticCall call, _Leaf callee) =>
-      _uses[call.target] == 1 &&
-      !roots.contains(call.target) &&
-      !(callee.loops && (_counts[call.target]?.isCounted ?? false));
-
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
@@ -313,20 +308,31 @@ final class LeafInliner(
   /// Puts guarded bodies into the loops that call them, and into any place
   /// where they take no more room than the call but for what rarely runs, or
   /// than the calls and the frame that only those need. None calls anything
-  /// that a loop repeats, so one pass finds all.
+  /// that a loop repeats, so one pass finds all. A function that many call takes
+  /// in others too, for what they add.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
-    var values = function.valueLimit;
+    var values = function.valueLimit, room = _busy.roomIn(function);
+    // Its callers take this one in as it is.
+    if (room > 0 && (_wraps(function) || _Leaf(function).brief)) room = 0;
     for (final block in function.blocks) {
+      if (block.cold) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.catches(id)) continue;
-        final callee = _guarded(op.target);
-        if (callee == null ||
-            values + callee.body.valueLimit > maxValues ||
-            block.cold ||
-            !callee.brief && !repeated.contains(block.id)) {
+        final guarded = _guarded(op.target);
+        final callee = guarded ?? (room > 0 ? _leaf(op.target) : null);
+        if (callee == null || values + callee.body.valueLimit > maxValues) {
           continue;
+        }
+        if (!callee.brief) {
+          if (_busy.hasGrown(op.target)) continue;
+          if (guarded == null || !repeated.contains(block.id)) {
+            final more = max(1, callee.growth);
+            if (!callee.light || more > room) continue;
+            room -= more;
+            _busy.grow(function);
+          }
         }
         calls[id] = callee.body;
         values += callee.body.valueLimit;
@@ -403,12 +409,13 @@ final class LeafInliner(
     int maxValues,
     _Leaf? Function(StaticCall) select, {
     bool expose = false,
+    bool isLast = false,
   }) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
-    late final wraps = _wraps(function);
+    late final wraps = _wraps(function), multiplies = _multiplies(function);
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -424,8 +431,13 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        // What rarely runs stays out of the bodies that callers take.
-        final moves = !expose && _movable(op, callee) && !block.cold && !wraps;
+        // What rarely runs stays out of the bodies that callers take. A target
+        // can have two bodies for a function that multiplies doubles.
+        final moves =
+            !expose &&
+            _movable(op, callee) &&
+            (isLast || !block.cold && !wraps) &&
+            (!callee.multiplies || multiplies);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
