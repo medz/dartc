@@ -140,7 +140,9 @@ _RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)
     ? type._form._supertypes[0]
     : _madeType(type._form, type._arguments, true);
 
-/// [type] with [arguments] for the type parameters that it names.
+/// [type] with [arguments] for the type parameters that it names. They are
+/// closed types where [type] has a function in it, whose own type parameters
+/// keep their numbers.
 _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
   final form = type._form;
   if (form._sort == .parameter) {
