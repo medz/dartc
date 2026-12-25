@@ -27,6 +27,8 @@ dart pub get
 dart run patchwork apply
 ```
 
+On Linux, `test/tls_test.dart` also needs `valgrind`.
+
 Run the last two commands again whenever dependencies change. `patchwork`
 applies the analyzer patch in `patches/`.
 
@@ -49,7 +51,8 @@ The [repository layout](ARCHITECTURE.md#repository-layout) describes every
 directory. In short:
 
 - `pub/` is the compiler. Each package there has one responsibility and is
-  used through its documented entry points.
+  used through its documented entry points. `pub/tls` is not part of the
+  compiler, and depends on nothing in it.
 - `third_party/language` pins the language specification and the adopted
   feature specifications. `third_party/co19` pins the conformance suite.
 - `test/` tests what users see. `bench/` measures it.
