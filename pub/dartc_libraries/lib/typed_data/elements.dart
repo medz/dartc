@@ -16,7 +16,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
   void _put(int index, E value);
 
   /// A list of this type over [bytes].
-  L _over(Bytes bytes, int offset, int length, int writable);
+  L _over(Bytes bytes, int start, int length);
 
   /// Whether the bytes of the elements of [source] are what this list would
   /// store for them.
@@ -24,17 +24,17 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
 
   @override
   E operator [](int index) {
-    if (!isIndex(index, length)) _badIndex(index, length, this);
+    if (!isIndex(index, length)) _badIndex(index, this);
     return _get(index);
   }
 
   @override
   void operator []=(int index, E value) {
-    if (index < 0 || index >= _writable) _badWrite(index, this);
+    if (!isIndex(index, _writable)) _badWrite(index, this);
     _put(index, value);
   }
 
-  L asUnmodifiableView() => _over(_bytes, offsetInBytes, length, -1);
+  L asUnmodifiableView() => _over(_bytes, ~offsetInBytes, length);
 
   @override
   L sublist(int start, [int? end]) {
@@ -42,7 +42,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     final size = elementSizeInBytes;
     final copied = Bytes(count * size);
     copied.copy(0, _bytes, start * size, count * size);
-    return _over(copied, 0, count, count);
+    return _over(copied, 0, count);
   }
 
   @override

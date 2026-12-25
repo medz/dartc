@@ -314,6 +314,7 @@ void _chooses() {
 void _reads({required bool brief, bool alone = false}) {
   const v = ValueId.new, b = BlockId.new;
   const read = Declaration(library: 'test', name: 'read');
+  const other = Declaration(library: 'test', name: 'other');
   const signature = CallSignature(references: {0});
   final callee = MirFunction(read, [
     BasicBlock(
@@ -327,8 +328,11 @@ void _reads({required bool brief, bool alone = false}) {
     ),
     BasicBlock(b(1), [], [
       (v(4), ReadField(v(0), 1, reference: false)),
-      if (!brief) (v(6), IntAdd(v(4), v(1))),
-    ], Return(v(brief ? 4 : 6))),
+      if (!brief) ...[
+        (v(6), IntAdd(v(4), v(1))),
+        (v(7), IntMultiply(v(6), v(6))),
+      ],
+    ], Return(v(brief ? 4 : 7))),
     BasicBlock(b(2), [], [
       (v(5), StaticCall(throwObject, [v(0)], signature: signature)),
     ], Return(v(5))),
@@ -341,8 +345,10 @@ void _reads({required bool brief, bool alone = false}) {
       [
         (v(2), StaticCall(read, [v(0), v(1)], signature: signature)),
         // Another call needs the frame of the first one anyway.
-        if (!alone)
+        if (!alone) ...[
           (v(5), StaticCall(read, [v(0), v(2)], signature: signature)),
+          (v(6), StaticCall(other, [v(0)], signature: signature)),
+        ],
       ],
       Jump(Edge(b(1), [v(alone ? 2 : 5)])),
     ),
@@ -361,7 +367,7 @@ void _reads({required bool brief, bool alone = false}) {
     roots: {_sum},
   ).inline(caller, maxValues: 100).optimize();
   Iterable<Declaration> calls(BasicBlock<MirOp> block) =>
-      block.definitions.expand((d) => d.$2.callees);
+      block.definitions.expand((d) => d.$2.callees).where((id) => id == read);
   expect(calls(inlined.blocks.first), brief || alone ? isEmpty : [read, read]);
   expect(inlined.blocks.skip(1).where((b) => !b.cold).expand(calls), isEmpty);
   // No path goes on after the throw.
