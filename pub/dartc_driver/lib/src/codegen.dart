@@ -31,7 +31,7 @@ final class _Codegen(
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
-  final _scalars = <Declaration>{};
+  late final Set<Declaration> _scalars;
 
   /// The function or constant at each place of the tables that code reads, by
   /// symbol.
@@ -68,12 +68,13 @@ final class _Codegen(
   }
 
   /// Takes over what emission needs of the [front] end besides the bodies.
-  void _take(_Front front) {
+  void _take(ProgramFacts front) {
     general = front.generalTags;
     constants = .of(front.constants);
     labels = front.labels;
     edges = front.layouts;
     servesHandles = front.servesHandles;
+    _scalars = front.scalarFunctions;
     initial = front.initial;
   }
 

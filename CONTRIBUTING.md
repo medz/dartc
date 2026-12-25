@@ -39,6 +39,7 @@ applies the analyzer patch in `patches/`.
 | `dart test --tags native` | Runs what every supported host must pass. |
 | `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. The host needs IPv6 and DNS. The Conformance workflow runs it every week, and by hand on any branch. |
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
+| `dart run tool/sdk_tests.dart [<test>...]` | Runs the [tests of the Dart SDK](#tests-of-the-dart-sdk) for the standard libraries, on Linux. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
 | `dart run bench/compare.dart --with=<dartc> <before> [after]` | Compares bytes and time of two commits. See [benchmarks](bench/README.md). |
@@ -118,6 +119,36 @@ belong in tests.
 `test/code_rules_test.dart` checks the rules that a machine can check:
 dependencies between packages, citations of the pinned specification, and
 the length of files and functions.
+
+### Tests of the Dart SDK
+
+The Dart SDK has tests of its standard libraries, which show where dartc
+differs. They do not say who is right. `tool/sdk_tests.dart` downloads those
+of the latest stable release and runs them, and this repository holds no copy.
+
+The [SDK tests](.github/workflows/sdk-tests.yml) workflow looks for a new
+release once a day and runs the tests that changed. A change to a library on
+`main` runs the tests of that library. Before a minor or major release, all of
+them run on the release branch by hand.
+
+A failure that the official `dart` shares on the same host counts for neither
+side. Any other gets an issue with the label `needs verdict`. To judge it, find
+what the [authority](#what-decides-behavior) says and add the test to
+`tool/sdk_tests/verdicts.json`, with the digest and the failure of the issue:
+
+| Verdict | When | Then |
+| --- | --- | --- |
+| `defect` | dartc breaks the specification or the documentation. | Open a bug for the cause, or name the one that is open. It closes once the tests pass. |
+| `detail` | Neither of them says what the test expects. | dartc keeps what is smaller, faster or clearer. |
+| `upstream` | The test contradicts one of them. | Nothing changes here. |
+| `absent` | The test needs what dartc leaves out. | Nothing changes here. |
+
+`basis` links the clause or the comment that decides. A verdict ends when the
+test or its first failure changes, and the test then gets an issue again.
+Remove the entry of a test that passes.
+
+The report gives for each library the share that passes of the tests that
+apply: those that pass, the defects and those not judged yet.
 
 ## Changes to speed, size or compile time
 

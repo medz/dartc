@@ -66,7 +66,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
   @override
   void checkName(String name, AstNode at) {
     if (nativeNameProblem(name) case final reason?) {
-      final (:path, :line, :column) = _position(at);
+      final (:path, :line, :column) = positionOf(at);
       throw AssetFailure(
         '$path:$line:$column: Not supported yet: a native name containing '
         '$reason (${jsonEncode(name)}).',
