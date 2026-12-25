@@ -73,10 +73,15 @@ final class _PeriodicTimer(
 
   @override
   void ring() {
-    tick = _period == 0
-        ? tick + 1
-        : (monotonicNanoseconds() - _start) ~/ _period;
-    set(_start + (tick + 1) * _period);
+    final now = monotonicNanoseconds();
+    if (_period == 0) {
+      tick++;
+      // Those that are due already come first.
+      set(now);
+    } else {
+      tick = (now - _start) ~/ _period;
+      set(_start + (tick + 1) * _period);
+    }
     _zone._start(() => _callback(this));
   }
 }
