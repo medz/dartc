@@ -223,9 +223,14 @@ final class _RegExpMatch(
   Iterable<String> get groupNames => _pattern._matcher._program.names.keys;
 
   @override
-  String? namedGroup(String name) =>
-      switch (_pattern._matcher._program.names[name]) {
-        final index? => group(index),
-        null => throw ArgumentError.value(name, 'name', 'Not a group name'),
-      };
+  String? namedGroup(String name) {
+    final groups = _pattern._matcher._program.names[name];
+    if (groups == null) {
+      throw ArgumentError.value(name, 'name', 'Not a group name');
+    }
+    for (final index in groups) {
+      if (group(index) case final text?) return text;
+    }
+    return null;
+  }
 }

@@ -38,15 +38,16 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
   int _unit(int at) =>
       _isNarrow ? narrowUnitAt(_text, at) : wideUnitAt(_text, at);
 
+  /// A [start] inside of a character means that character.
   bool matchAt(String text, int start) {
     _open(text);
-    return !_isInside(start) && _run(start);
+    return _run(_isInside(start) ? start - 1 : start);
   }
 
   /// Finds the first match that begins at [start] or later.
   bool search(String text, int start) {
     _open(text);
-    var at = _isInside(start) ? start + 1 : start;
+    var at = _isInside(start) ? start - 1 : start;
     if (_program.isAtStart) return at == 0 && _run(0);
     while (true) {
       at = _nextStart(at);

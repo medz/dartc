@@ -53,17 +53,21 @@ final class _Look(final _Term body, final bool isAhead, final bool isNegative)
   int get least => 0;
 }
 
-/// The text that a group matched.
-final class _Reference(final String? name, int index) extends _Term {
-  /// Known at the end of the pattern if there is a [name].
-  int index = index;
+/// The text that one of the groups matched, of which no two match together.
+final class _Reference(
+  final String? name,
 
+  /// Known at the end of the pattern if there is a [name].
+  var List<int> groups,
+  final bool ignoresCase,
+) extends _Term {
   @override
   int get least => 0;
 }
 
-/// A condition on the place, which is the operation [code].
-final class _Assertion(final int code) extends _Term {
+/// A condition on the place, which is the operation [code]. One on the edge of
+/// a word has the characters of [words].
+final class _Assertion(final int code, [final _CharSet? words]) extends _Term {
   @override
   int get least => 0;
 }

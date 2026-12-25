@@ -1,6 +1,14 @@
 import 'dart:io' show Platform;
 
+// The analyzer has no public way to give a cached library its offsets.
+// ignore_for_file: implementation_imports
+import 'package:analyzer/dart/analysis/utilities.dart' show parseString;
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/element/element.dart' show ExecutableElement;
+import 'package:analyzer/src/dart/element/element.dart'
+    show LibraryFragmentImpl;
+import 'package:analyzer/src/summary2/informative_data.dart'
+    show InformativeDataApplier;
 
 import 'standard.dart';
 
@@ -16,6 +24,22 @@ Place placeAt(CompilationUnit unit, int offset) {
     line: at.lineNumber,
     column: at.columnNumber,
   );
+}
+
+/// Where the name of [element] is.
+Place placeOf(ExecutableElement element) {
+  final fragment = element.firstFragment;
+  final unit = fragment.libraryFragment as LibraryFragmentImpl;
+  final path = unit.source.fullName;
+  // One from the cache has no offsets until somebody asks.
+  if (unit.codeOffset == null) {
+    InformativeDataApplier().applyFromUnit(
+      unit,
+      parseString(content: unit.source.contents.data).unit,
+    );
+  }
+  final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
+  return (path: shown(path), line: at.lineNumber, column: at.columnNumber);
 }
 
 /// [text] with each file of the standard library in it, which the analyzer

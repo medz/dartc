@@ -22,11 +22,16 @@ const _resting = -1;
 ///
 /// As a task it tells its listeners the result.
 final class _Future<T> extends Task implements Future<T> {
-  new();
+  new() : this.within(Zone._current);
 
-  new valued(T value) : _value = value, _state = _hasValue;
+  new within(this._zone);
 
-  final Zone _zone = Zone._current;
+  new valued(T value)
+    : _zone = Zone._current,
+      _value = value,
+      _state = _hasValue;
+
+  final Zone _zone;
   var _state = _pending;
   AsyncError? _error;
 
@@ -111,7 +116,7 @@ final class _Future<T> extends Task implements Future<T> {
       other._listen(_Follower(this));
     } else {
       try {
-        _watch(other, _finish, _fail);
+        _watchWithin(_zone, other, (value) => _finish(value as T), _fail);
       } catch (error, stackTrace) {
         _failLater(AsyncError(error, stackTrace));
       }

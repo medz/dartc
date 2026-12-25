@@ -440,9 +440,9 @@ final class _CapturePlan(final Element root, final _Closures closures)
       (writes[v] ??= []).add(node.offset);
       _use(v, _declarerOf(v));
     } else if (node
-        case AssignmentExpression(leftHandSide: Identifier name) ||
-            PrefixExpression(operand: Identifier name) ||
-            PostfixExpression(operand: Identifier name)) {
+        case AssignmentExpression(leftHandSide: SimpleIdentifier name) ||
+            PrefixExpression(operand: SimpleIdentifier name) ||
+            PostfixExpression(operand: SimpleIdentifier name)) {
       _useName(variable, name);
     }
   }

@@ -1,7 +1,6 @@
 part of 'internal.dart';
 
 /// Another isolate, or this one, as those see it who have its control port.
-@pragma('vm:isolate-unsendable')
 final class Isolate {
   static const int immediate = 0;
   static const int beforeNextEvent = 1;

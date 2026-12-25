@@ -138,6 +138,10 @@ abstract final class _CastSet<T>(
   @override
   int get length => _source.length;
   @override
+  T get last => _source.last as T;
+  @override
+  T elementAt(int index) => _source.elementAt(index) as T;
+  @override
   bool contains(Object? element) => _source.contains(element);
   @override
   T? lookup(Object? element) => _source.lookup(element) as T?;
