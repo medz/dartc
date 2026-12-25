@@ -22,6 +22,7 @@
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
+- **A shift under a mask of the bits that it moves is an unsigned one**, such as `x >> 7 & mask` where `mask` is `Int32x4.splat(0x1ffffff)`. ChaCha20 over four blocks at once, written like this, takes a sixth less time.
 
 ### 📦 Size
 

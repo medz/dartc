@@ -28,6 +28,8 @@ final class _WithNumber(
   final BinaryWord Function(ValueId, ValueId) op,
 ) extends _Simpler;
 
+final class _Other(final MirOp op) extends _Simpler;
+
 final class _Numbers(final MirFunction _body) {
   late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
@@ -264,6 +266,8 @@ final class _Numbers(final MirFunction _body) {
         final literal = ValueId(_next++);
         definitions.add((literal, _ops[literal] = IntLiteral(right)));
         op = make(left, literal);
+      case _Other(op: final other):
+        op = other;
       case null:
         break;
     }
@@ -356,7 +360,14 @@ final class _Numbers(final MirFunction _body) {
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _Number(0),
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
-      IntAnd() when b == _low => _rotated(_ops[left], masked: true),
+      IntAnd() when b == _low && _ops[left] is IntOr => _rotated(
+        _ops[left],
+        masked: true,
+      ),
+      IntAnd() when b != null => _unsigned(_ops[left], b),
+      LanesArithmetic(operation: .and) =>
+        _unsignedLanes(_ops[left], _ops[right]) ??
+            _unsignedLanes(_ops[right], _ops[left]),
       IntOr() => _rotated(op, masked: false),
       IntModulo() when b == 1 => _Number(0),
       // Every int of this size is a double.

@@ -64,6 +64,70 @@ void main() {
     }
   });
 
+  test('a mask of the bits that a shift moves makes it an unsigned one', () {
+    Iterable<MirOp> shifted(int mask) => _operations(
+      MirFunction(_name, [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [
+            (v(1), IntLiteral(7)),
+            (v(2), IntLiteral(mask)),
+            (v(3), IntShiftRight(v(0), v(1))),
+            (v(4), IntAnd(v(3), v(2))),
+          ],
+          Return(v(4)),
+        ),
+      ]).optimize(),
+    );
+    final [shift as IntShiftRight] = [...shifted((1 << 57) - 1)];
+    expect((shift.left, shift.signed), (v(0), false));
+    for (final mask in [(1 << 58) - 1, (1 << 57) - 2, (1 << 56) - 1]) {
+      expect(shifted(mask), hasLength(2));
+    }
+  });
+
+  test('so does a mask of four lanes', () {
+    MirFunction shifted(LaneShift shift, int lower, int upper, bool isFirst) =>
+        MirFunction(_name, [
+          BasicBlock(
+            b(0),
+            [v(0), v(1)],
+            [
+              (v(2), JoinedHalves(v(0), v(1))),
+              (v(3), IntLiteral(7)),
+              (v(4), ShiftedLanes(shift, v(2), v(3))),
+              (v(5), IntLiteral(lower)),
+              (v(6), IntLiteral(upper)),
+              (v(7), JoinedHalves(v(5), v(6))),
+              (
+                v(8),
+                isFirst
+                    ? LanesArithmetic(.and, .word, v(7), v(4))
+                    : LanesArithmetic(.and, .word, v(4), v(7)),
+              ),
+              (v(9), HalfOf(v(8), 0)),
+            ],
+            Return(v(9)),
+          ),
+        ]).optimize();
+    const lane = (1 << 25) - 1, half = lane << 32 | lane;
+    for (final isFirst in [false, true]) {
+      final ops = _operations(shifted(.rightSigned, half, half, isFirst));
+      expect(ops.whereType<ShiftedLanes>().single.shift, LaneShift.right);
+      expect(ops.whereType<LanesArithmetic>(), isEmpty);
+    }
+    for (final (shift, upper) in [
+      (LaneShift.left, half),
+      (LaneShift.rightSigned, half - 1),
+      (LaneShift.rightSigned, lane),
+    ]) {
+      final ops = _operations(shifted(shift, half, upper, false));
+      expect(ops.whereType<ShiftedLanes>().single.shift, shift);
+      expect(ops.whereType<LanesArithmetic>(), hasLength(1));
+    }
+  });
+
   test('a loop keeps a word of 32 bits', () {
     // The word is an element of 32 bits or, after a round, `next`.
     MirFunction loop(MirOp next) => MirFunction(_name, [
