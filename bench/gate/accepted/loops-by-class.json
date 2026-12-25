@@ -1,0 +1,6 @@
+{
+  "why": "A small loop over a list from before it asks once whether that is a usual list and then runs a copy that reads the elements itself, so finding, counting and comparing in a List<int> take a fifth of the time or less. The compiler holds the code that makes such copies.",
+  "bytes": {
+    "dartc": 12000
+  }
+}

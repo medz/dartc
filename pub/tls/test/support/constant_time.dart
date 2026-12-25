@@ -9,6 +9,7 @@ import 'package:tls/src/aead.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
+import 'package:tls/src/x25519.dart';
 
 /// Each use of a secret, by name.
 final uses = <String, List<int> Function(Uint8List secret)>{
@@ -31,6 +32,7 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'HKDF': (secret) => _derive(Sha256.new, secret),
   'HKDF with SHA-384': (secret) => _derive(Sha512.sha384, secret),
   'ChaCha20-Poly1305': (secret) => _seal(ChaCha20Poly1305(secret), secret),
+  'X25519': x25519PublicKey,
   'opening of ChaCha20-Poly1305': (secret) =>
       _open(ChaCha20Poly1305(secret), secret),
 };

@@ -17,6 +17,7 @@ So far it holds some of the algorithms that TLS 1.3 needs:
 | SHA-256, SHA-384, SHA-512 | `src/hash.dart` |
 | HMAC, HKDF | `src/hmac.dart` |
 | ChaCha20-Poly1305 | `src/chacha20_poly1305.dart` |
+| X25519 | `src/x25519.dart` |
 
 They are not public. They exist for TLS, and are no library of cryptography for
 other uses.
