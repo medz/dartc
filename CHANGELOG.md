@@ -24,6 +24,7 @@
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
+- `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 
 ### Libraries
 
