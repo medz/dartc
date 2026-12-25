@@ -6,8 +6,8 @@ import '../../support/async.dart';
 
 void main() {
   group('zones', _zones);
-  group('specifications', _specifications);
   group('callbacks', _callbacks);
+  group('specifications', _specifications);
 }
 
 void _zones() {
@@ -60,6 +60,49 @@ void _zones() {
   });
 }
 
+void _callbacks() {
+  test('a callback that a zone is given runs once by its run', () {
+    final seen = <Object?>[];
+    final zone = Zone.current.fork(
+      specification: ZoneSpecification(
+        run: <R>(self, parent, zone, action) {
+          seen.add('run');
+          return parent.run(zone, action);
+        },
+        runUnary: <R, T>(self, parent, zone, action, argument) {
+          seen.add('unary');
+          return parent.runUnary(zone, action, argument);
+        },
+        handleUncaughtError: (self, parent, zone, error, trace) =>
+            seen.add(error),
+      ),
+    );
+    void work() {
+      seen.add(identical(Zone.current, zone));
+      throw 'x';
+    }
+
+    void tick(Timer timer) {
+      timer.cancel();
+      work();
+    }
+
+    run((_) => zone.scheduleMicrotask(work));
+    run((_) => zone.createTimer(Duration.zero, work));
+    run((_) => zone.createPeriodicTimer(Duration.zero, tick));
+    run((_) => zone.runGuarded(() => scheduleMicrotask(work)));
+    run((_) => zone.runGuarded(() => Timer(Duration.zero, work)));
+    run((_) => zone.runGuarded(() => Timer.periodic(Duration.zero, tick)));
+    expect(seen, [
+      for (final given in [true, false])
+        for (final kind in ['run', 'run', 'unary']) ...[
+          if (!given) 'run',
+          ...[kind, true, 'x'],
+        ],
+    ]);
+  });
+}
+
 void _specifications() {
   test('a specification sees each operation and can delegate it', () {
     final seen = <String>[];
@@ -105,48 +148,5 @@ void _specifications() {
     expect((inner[1], inner[2], inner[3]), ('a', null, null));
     expect(inner.parent, same(outer));
     expect(inner.inSameErrorZone(Zone.root), isTrue);
-  });
-}
-
-void _callbacks() {
-  test('a callback that a zone is given runs once by its run', () {
-    final seen = <Object?>[];
-    final zone = Zone.current.fork(
-      specification: ZoneSpecification(
-        run: <R>(self, parent, zone, action) {
-          seen.add('run');
-          return parent.run(zone, action);
-        },
-        runUnary: <R, T>(self, parent, zone, action, argument) {
-          seen.add('unary');
-          return parent.runUnary(zone, action, argument);
-        },
-        handleUncaughtError: (self, parent, zone, error, trace) =>
-            seen.add(error),
-      ),
-    );
-    void work() {
-      seen.add(identical(Zone.current, zone));
-      throw 'x';
-    }
-
-    void tick(Timer timer) {
-      timer.cancel();
-      work();
-    }
-
-    run((_) => zone.scheduleMicrotask(work));
-    run((_) => zone.createTimer(Duration.zero, work));
-    run((_) => zone.createPeriodicTimer(Duration.zero, tick));
-    run((_) => zone.runGuarded(() => scheduleMicrotask(work)));
-    run((_) => zone.runGuarded(() => Timer(Duration.zero, work)));
-    run((_) => zone.runGuarded(() => Timer.periodic(Duration.zero, tick)));
-    expect(seen, [
-      for (final given in [true, false])
-        for (final kind in ['run', 'run', 'unary']) ...[
-          if (!given) 'run',
-          ...[kind, true, 'x'],
-        ],
-    ]);
   });
 }
