@@ -13,6 +13,7 @@ part 'lane_folds.dart';
 part 'lane_choices.dart';
 part 'lane_shifts.dart';
 part 'single_lanes.dart';
+part 'ways_in.dart';
 
 /// Which numbers a processor can order in lanes besides those with a sign that
 /// are narrower than a word.
@@ -60,25 +61,6 @@ LirFunction widenLoops(
     signature: function.signature,
   );
 }
-
-/// [b] with its ways into loops from outside leading to what is before these.
-BasicBlock<WordOp> _landing(
-  BasicBlock<WordOp> b,
-  Map<BlockId, _Landing> landings,
-) => b.changed(
-  end: b.end.mapEdges(
-    (edge) => switch (landings[edge.block]) {
-      final landing? when !landing.inside.contains(b.id) => Edge(
-        landing.block,
-        [for (final i in landing.differ) edge.arguments[i]],
-      ),
-      _ => edge,
-    },
-  ),
-);
-
-/// Eight times a number of so many bits is a number with a sign.
-const _mostBits = 59;
 
 final class _Names(var int _value, var int _block) {
   ValueId value() => ValueId(_value++);
@@ -221,14 +203,6 @@ final class _Widening(
     }
     return _enter(_loop.before, distances);
   }
-
-  /// Whether what is known before the loop allows it to begin.
-  bool get _begins => [
-    _loop.start,
-    for (final sum in _loop.starts) sum.at(_loop.start),
-    for (final (:from, steps: _, :limit) in _loop.limits)
-      if (!from.isZero) _loop.linear(limit)!,
-  ].every((first) => !first.isNumber || first.number >> _mostBits == 0);
 
   /// Whether a trip can reach what the first of two accesses that far apart
   /// does in a later one of the same lanes. Those of the next sixteen bytes
@@ -476,38 +450,13 @@ final class _Widening(
     // What the last trip that a step takes together tests beyond the first.
     final reach = 16 * _vectors ~/ _unit - _loop.step + _loop.ahead;
     final start = _loop.entered[_loop.counter]!;
-    final low = [
-      if (_loop.start case _Linear(isNumber: false)) start,
-      for (final sum in _loop.starts)
-        if (sum.at(_loop.start) case final first when !first.isNumber)
-          _sum(first, out),
-      for (final (:from, steps: _, :limit) in _loop.limits)
-        if (_loop.linear(limit)! case final most
-            when !from.isZero && !most.isNumber)
-          _sum(most, out),
-    ];
-    if (low.isNotEmpty) {
-      // None of these is negative, and no sum of them wraps.
-      final any = low.reduce((a, b) => _add(out, OrI64(a, b)));
-      final high = _add(out, ShiftRightI64(any, _mostBits));
-      require(_add(out, EqualI64(high, _add(out, ConstI64(0)))), true);
+    if (_belowZero(out) case final below?) {
+      require(_add(out, EqualI64(below, _add(out, ConstI64(0)))), true);
     }
     final through = _loop.start.isNumber
         ? _add(out, ConstI64(_loop.start.number + reach))
         : _add(out, AddI64(start, _add(out, ConstI64(reach))));
-    final bounds = [
-      for (final (:from, :steps, :limit) in _loop.limits)
-        if (_sum(_loop.linear(limit)!.plus(from, -1), out) case final bound)
-          steps == 1
-              ? bound
-              : _add(
-                  out,
-                  ShiftRightI64(bound, steps.bitLength - 1, signed: true),
-                ),
-    ];
-    final limit = bounds.reduce(
-      (a, b) => _add(out, SelectI64(_add(out, SignedLessI64(b, a)), b, a)),
-    );
+    final limit = _limit(out);
     require(_add(out, SignedLessI64(through, limit)), true);
     for (final (condition, holds) in _loop.conditions) {
       require(_test(condition, out), holds);

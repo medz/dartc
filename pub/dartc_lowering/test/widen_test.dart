@@ -83,6 +83,8 @@ void main() {
   _testSingles();
 
   _testShifts();
+
+  _testCounters();
 }
 
 void _testSingles() {
@@ -157,6 +159,87 @@ LirFunction _swapped(int step) => _folding(
     (const ValueId(9), AddI64(sum, const ValueId(12))),
   ],
 );
+
+void _testCounters() {
+  Iterable<WordOp> widened(LirFunction f) => widenLoops(
+    f,
+    orders: _all,
+  ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+
+  test('every parameter that moves on by a multiple of the least counts', () {
+    for (final (step, wide) in [(1, true), (2, false), (-1, false)]) {
+      final ops = widened(_copied(step: step));
+      expect(ops.any((op) => op is StoreLanes), wide, reason: '$step');
+    }
+  });
+
+  test('an index with an offset has to begin at zero or above', () {
+    final ops = widened(_copied(checked: true));
+    expect(ops.whereType<StoreLanes>(), isNotEmpty);
+    // The start of the index and its limit are not negative together.
+    expect(ops.whereType<OrI64>(), hasLength(1));
+    expect(ops.whereType<ShiftRightI64>().map((o) => o.bits), contains(59));
+  });
+
+  test('all ways into a loop lead to the wide one', () {
+    final wide = widenLoops(_copied(ways: 2), orders: _all);
+    expect(
+      wide.blocks.expand((b) => b.definitions).map((d) => d.$2),
+      contains(isA<StoreLanes>()),
+    );
+    final [yes, no] = wide.blocks.first.end.edges.toList();
+    Edge next(Edge e) => wide.blockTable[e.block]!.end.edges.single;
+    expect(next(yes).block, next(no).block);
+    // Only the second counter begins with something else on each way.
+    expect(next(yes).arguments, hasLength(1));
+  });
+}
+
+/// `for (i = 0, o = at; i < n; i++, o += step) to[o] = from[i]` with words of 32
+/// bits, where the index `o` is below `size` if that is [checked], and [ways]
+/// lead into the loop.
+LirFunction _copied({int step = 1, bool checked = false, int ways = 1}) {
+  const v = ValueId.new, b = BlockId.new;
+  const to = ValueId(0), from = ValueId(1), n = ValueId(2), at = ValueId(3);
+  const size = ValueId(4), i = ValueId(6), o = ValueId(7);
+  return LirFunction(Declaration(library: 'test', name: 'copy'), [
+    BasicBlock(
+      b(0),
+      [to, from, n, at, size],
+      [(v(5), ConstI64(0))],
+      ways == 1
+          ? Jump(Edge(b(3), [v(5), at]))
+          : Branch(n, Edge(b(1)), Edge(b(2))),
+    ),
+    if (ways == 2) ...[
+      BasicBlock(b(1), [], [], Jump(Edge(b(3), [v(5), at]))),
+      BasicBlock(b(2), [], [], Jump(Edge(b(3), [v(5), size]))),
+    ],
+    BasicBlock(
+      b(3),
+      [i, o],
+      [(v(8), SignedLessI64(i, n))],
+      Branch(v(8), Edge(b(checked ? 4 : 5)), Edge(b(6))),
+    ),
+    if (checked)
+      BasicBlock(b(4), [], [
+        (v(9), UnsignedLessI64(o, size)),
+      ], Branch(v(9), Edge(b(5)), Edge(b(7)))),
+    BasicBlock(b(5), [], [
+      (v(10), ConstI64(-4)),
+      (v(11), SubProductI64(from, i, v(10))),
+      (v(12), LoadWord(v(11), .word32)),
+      (v(13), SubProductI64(to, o, v(10))),
+      (v(14), StoreWord(v(13), v(12), .word32)),
+      (v(15), ConstI64(1)),
+      (v(16), AddI64(i, v(15))),
+      (v(17), ConstI64(step)),
+      (v(18), AddI64(o, v(17))),
+    ], Jump(Edge(b(3), [v(16), v(18)]))),
+    BasicBlock(b(6), [], [], Return(n)),
+    if (checked) BasicBlock(b(7), [], [], Return(at)),
+  ]);
+}
 
 /// `for (i = 0; i < n; i++) if (most < from[i]) most = from[i]`.
 LirFunction _greatest(AccessWidth width) => _folding(

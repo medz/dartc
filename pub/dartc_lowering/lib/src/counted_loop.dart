@@ -29,10 +29,6 @@ final class _Linear(
 /// What a counter can go up by, and how many times it something else can.
 const _steady = [1, 2, 4, 8];
 
-/// A new block before a loop, which takes the parameters of the loop that are
-/// not the same on all ways into it from outside.
-typedef _Landing = ({BlockId block, List<int> differ, Set<BlockId> inside});
-
 /// `steps` times a counter and `from`, which has to be below `limit`.
 typedef _Limit = ({_Linear from, int steps, ValueId limit});
 
@@ -95,29 +91,11 @@ final class _Loop._(
     final trip = _Trip(blocks, f.incoming, inside);
     if (!trip.follow(header)) return null;
     final entries = f.incoming[id]!.where((b) => !inside.contains(b.id));
-    var before = entries.singleOrNull;
-    _Landing? landing;
-    if (before == null || before.end is! Jump) {
-      if (entries.isEmpty || entries.any((b) => b.end is Catch)) return null;
-      final ways = [
-        for (final b in entries)
-          for (final edge in b.end.edges)
-            if (edge.block == id) edge.arguments,
-      ];
-      final first = ways.first;
-      final differ = [
-        for (final (i, v) in first.indexed)
-          if (ways.any((way) => way[i] != v)) i,
-      ];
-      final given = {for (final i in differ) i: names.value()};
-      before = BasicBlock(
-        names.block(),
-        given.values,
-        const [],
-        Jump(Edge(id, [for (final (i, v) in first.indexed) given[i] ?? v])),
-      );
-      landing = (block: before.id, differ: differ, inside: inside);
-    }
+    final only = entries.singleOrNull;
+    final (before, landing) = only != null && only.end is Jump
+        ? (only, null)
+        : _landingFor(id, inside, entries, names) ?? (null, null);
+    if (before == null) return null;
     final entry = before.end.edges.single;
     final loop = _Loop._(before, entry, header, trip, f.operations, landing);
     return loop._steps() && loop._tests() ? loop : null;
