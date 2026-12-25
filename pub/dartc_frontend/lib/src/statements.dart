@@ -2,7 +2,7 @@ part of '../dartc_frontend.dart';
 
 extension on _Builder {
   /// Whether every path through [statement] returned.
-  bool _statement(Statement statement) => _building(statement, () {
+  bool _statement(Node statement) => _building(statement, () {
     try {
       return _statementBody(statement);
     } on _Abrupt {
@@ -10,78 +10,74 @@ extension on _Builder {
     }
   });
 
-  bool _statementBody(Statement statement) {
-    switch (statement) {
-      case TryStatement():
-        return _try(statement);
-      case Block(:final statements):
+  bool _statementBody(Node node) {
+    final tree = source.tree;
+    final left = source.left(node), right = source.right(node);
+    final kind = source.kind(node);
+    switch (kind) {
+      case .tryStatement:
+        return _try(node);
+      case .block:
         final start = _bindings;
-        final exits = statements.any(_statement);
+        final exits = source.all(tree.leftPlace(node)).any(_statement);
         if (!exits) _lastUses(start);
         _retained?.length = start;
         return exits;
-      case FunctionDeclarationStatement(:final functionDeclaration):
-        final function = functionDeclaration.declaredFragment!.element;
-        _locals[function] = _closure(function as LocalFunctionElement);
+      case .function:
+        final function = source.functions[node]!;
+        _locals[function] = _closure(function);
         return false;
-      case VariableDeclarationStatement(:final variables):
-        _declare(variables);
+      case .variables:
+        _declare(node);
         return false;
-      case ReturnStatement(expression: final value?):
-        _return(value);
+      case .returning when !left.isNone:
+        _return(left);
         return true;
-      case ReturnStatement() when _void:
+      case .returning when _void:
         _finishVoid();
         return true;
-      case ReturnStatement():
+      case .returning:
         _exit(_as(_null, _result));
         return true;
-      case ForStatement(:final forLoopParts, :final body):
-        return _for(statement, forLoopParts, () => _statement(body));
-      case WhileStatement(:final condition, :final body):
+      case .forLoop || .forIn || .awaitForIn:
+        return _for(node, () => _statement(right));
+      case .whileLoop:
+        return _loop(node, () => _statement(right), () => _untilFalse(left));
+      case .doLoop:
         return _loop(
-          statement,
-          () => _statement(body),
-          () => _untilFalse(condition),
-        );
-      case DoStatement(:final condition, :final body):
-        return _loop(
-          statement,
-          () => _statement(body),
-          () => _untilFalse(condition),
+          node,
+          () => _statement(left),
+          () => _untilFalse(right),
           testsFirst: false,
         );
-      case YieldStatement():
-        return _generator == null ? _yield(statement) : _add(statement);
-      case LabeledStatement():
-        return _labeled(statement);
-      case BreakStatement(:final target):
-        return _leave(target, breaking: true);
-      case ContinueStatement(:final target):
-        return _leave(target, breaking: false);
-      case ExpressionStatement(:final expression):
-        _expression(expression);
+      case .yielding || .yieldingAll:
+        return _generator == null ? _yield(node) : _add(node);
+      case .labeled:
+        return _labeled(node);
+      case .breaking || .continuing:
+        return _leave(node, breaking: kind == .breaking);
+      case .expressionStatement:
+        _expression(left);
         return false;
-      case IfStatement():
+      case .rethrowing:
+        _rethrow();
+      case .branch:
+        final parts = tree.rightPlace(node), other = tree.nodeAt(parts, 1);
         return _branch(
-          statement,
-          statement.expression,
-          statement.caseClause,
-          () => _statement(statement.thenStatement),
-          () => switch (statement.elseStatement) {
-            final other? => _statement(other),
-            null => false,
-          },
+          node,
+          left,
+          () => _statement(tree.nodeAt(parts, 0)),
+          () => !other.isNone && _statement(other),
         );
-      case SwitchStatement():
-        return _switch(statement);
-      case PatternVariableDeclarationStatement(:final declaration):
-        _destructure(declaration.pattern, declaration.expression);
+      case .switchStatement:
+        return _switch(node);
+      case .declareFinal || .declareVar:
+        _destructure(left, right);
         return false;
-      case AssertStatement():
-        _assert(statement);
+      case .asserting:
+        _assert(node);
         return false;
-      case EmptyStatement():
+      case .empty:
         return false;
       default:
         throw const _OutsideSlice();

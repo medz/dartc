@@ -190,7 +190,7 @@ extension on _Builder {
       lane == 0 ? word : _define(IntAdd(word, _literal(lane)));
 
   _Place _slotPlace(_Storage kind, ValueId storage, ValueId index) => _Place(
-    library.typeProvider.dynamicType,
+    model.dynamicType,
     () => _readSlot(kind, storage, index),
     (value) => _writeSlot(kind, storage, index, value),
   );

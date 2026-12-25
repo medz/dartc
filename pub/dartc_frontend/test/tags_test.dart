@@ -1,10 +1,8 @@
-import 'dart:io';
-
-import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
-import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
+
+import 'support/build.dart';
 
 const _program = '''
 import 'dart:collection';
@@ -54,26 +52,9 @@ void main() {
   late final List<MirFunction> functions;
 
   setUpAll(() async {
-    final dir = Directory.systemTemp.createTempSync('dartc-tags-');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File('${dir.path}/main.dart')..writeAsStringSync(_program);
-    final program = await Program.load(
-      file.path,
-      StandardLibraries.read(Directory.current.uri.resolve('../../')),
-    );
-    final mir = LibraryMir(
-      machine: (
-        isDarwin: true,
-        isMobile: false,
-        isWindows: false,
-        isArm64: true,
-      ),
-      program.sources,
-      entry: program.library.entryPoint!,
-    );
-    final handedOver = await mir.command();
-    facts = handedOver.facts;
-    functions = handedOver.functions.toList();
+    final built = await build(_program);
+    facts = built.facts;
+    functions = built.functions;
     final ops = [
       for (final f in functions)
         for (final b in f.blocks)

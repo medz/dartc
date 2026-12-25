@@ -16,13 +16,13 @@ final _large = NativeCompound('Large')..define([_mixed, _word]);
 void main() {
   test('the target selects homogeneous members or merged eightbytes', () {
     final signature = NativeSignature([_vector, _packed], _mixed);
-    final sysV = NativeTypes(.linuxX64).abi.classify(signature)!;
+    final sysV = CAbi.sysvX64.classify(signature)!;
     // The nested union merges into INTEGER, even when the double is first.
     expect(sysV.result.floating, [true, false]);
     expect(sysV.arguments.first.floating, [true, true]);
     expect(sysV.arguments.last.stack, 0);
-    for (final types in [NativeTypes(.macosArm64), NativeTypes(.linuxArm64)]) {
-      final arm = types.abi.classify(signature)!;
+    for (final abi in [CAbi.darwinArm64, CAbi.aapcs64]) {
+      final arm = abi.classify(signature)!;
       expect(arm.result.floating, [false, false]);
       expect(arm.arguments.first.floating, [true, true, true]);
       expect(arm.arguments.first.stride, 4);
@@ -79,7 +79,7 @@ void _slots() {
     _large,
     fixedCount: 4,
   );
-  final call = NativeTypes(.windowsX64).abi.classify(signature)!;
+  final call = CAbi.windowsX64.classify(signature)!;
   expect(call.result.indirect, isTrue);
   final arguments = call.arguments;
   expect(arguments.take(3).map((p) => p.floating), [
@@ -91,15 +91,14 @@ void _slots() {
   expect(arguments.map((p) => p.indirect), [false, false, false, true, false]);
   expect(call.arguments.last.type.size, 8);
   expect(call.stackBytes, 48);
-  final short = NativeTypes(.windowsX64).abi
-      .classify(NativeSignature([_word], small))!;
+  final short = CAbi.windowsX64.classify(NativeSignature([_word], small))!;
   expect(short.result.floating, [false]);
   expect(short.stackBytes, 32);
 }
 
 void _words() {
   final pair = NativeCompound('Pair')..define([_number, _number]);
-  final abi = NativeTypes(.windowsArm64).abi;
+  final abi = CAbi.windowsArm64;
   expect(
     abi
         .classify(NativeSignature([_number, pair], pair))!

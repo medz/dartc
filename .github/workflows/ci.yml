@@ -130,7 +130,8 @@ jobs:
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github' \
               ':!LICENSE' ':!.gitignore' ':!.gitattributes' ':!.coderabbit.yaml' \
               ':!install.sh' ':!install.ps1' ':!tool/release_notes.dart' \
-              ':!test/release_notes_test.dart' ':!bench/gate/accepted')"
+              ':!test/release_notes_test.dart' ':!bench/gate/accepted' \
+              ':!bench/gate/limits.json')"
             # main always has its Linux suites and the gate, whose measure its
             # pull requests start from.
             # This file says what runs, so a change to it runs the Linux suites.
@@ -138,7 +139,8 @@ jobs:
               ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ||
               code=false native=false gate=false
             # A change to what the gate allows is for the gate to judge.
-            git diff --quiet "$BASE" HEAD -- bench/gate/accepted || gate=true
+            git diff --quiet "$BASE" HEAD -- bench/gate/accepted bench/gate/limits.json ||
+              gate=true
             grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
@@ -156,7 +158,7 @@ jobs:
           fi
           if [ -n "$BASE" ] && [ -n "$changed" ] &&
             ! grep -qvE '^(pub/tls/|test/tls)' <<< "$changed" &&
-            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate/accepted; then
+            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate; then
             shards='[0]' gate=false
           fi
           if [ "$GITHUB_EVENT_NAME" = push ] && tested; then
@@ -180,7 +182,6 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - run: dart test test/code_rules_test.dart
 
   # What no host changes: the other tests of the repository and the contract of
@@ -201,7 +202,6 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       # `scope` has run the rules of the code.
       - if: matrix.part == 0
         run: dart test --exclude-tags 'native||rules' test
@@ -275,7 +275,7 @@ jobs:
         with:
           path: build/measure/dynamorio-*
           key: dynamorio-${{ hashFiles('tool/count.dart') }}
-      - run: dart pub get && dart run patchwork apply
+      - run: dart pub get
       - id: commits
         run: |
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -290,12 +290,13 @@ jobs:
           key: >-
             gate-${{ steps.commits.outputs.base }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
       - if: github.event_name == 'pull_request' && steps.base.outputs.cache-hit != 'true'
         run: |
           git worktree add --detach ../base HEAD^1
-          (cd ../base && dart pub get && dart run patchwork apply)
+          # Compilers up to 0.8.6 are built with patched dependencies.
+          (cd ../base && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
           dart tool/gate.dart --compiler=../base --out=gate-base.json
       # Small rises that each pass add up, so what is measured is also held to
       # the latest release, once that has the gate.
@@ -316,14 +317,14 @@ jobs:
           key: >-
             gate-release-${{ steps.release.outputs.tag }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
       - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           git worktree add --detach ../release "$TAG"
-          (cd ../release && dart pub get && dart run patchwork apply)
+          (cd ../release && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
           dart tool/gate.dart --compiler=../release --out=gate-release.json
       - if: github.event_name == 'pull_request'
         run: >-
@@ -338,8 +339,40 @@ jobs:
           key: >-
             gate-${{ steps.commits.outputs.head }}-${{
             hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart', 'patches/*',
+            'bench/programs*', 'bench/programs/*.dart',
             'pubspec.lock') }}
+
+      - if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-base
+          path: gate-base.json
+          retention-days: 7
+
+  # The limits of sizes fall with main. Only this writes them, once a day, so
+  # pull requests do not conflict over them.
+  limits:
+    needs: [scope, gate]
+    if: github.event_name == 'schedule' && needs.scope.outputs.gate == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: dart-lang/setup-dart@v1
+      - uses: actions/download-artifact@v8
+        with:
+          name: gate-base
+          path: build
+      - run: |
+          dart tool/gate_limits.dart build/gate-base.json
+          git diff --quiet -- bench/gate/limits.json && exit
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(gate): lower the limits of sizes' -- bench/gate/limits.json
+          git push origin HEAD:main
 
   # A runner of macOS or Windows is slow to get and slow to compile on. What the
   # suites build for one is compiled here, on Linux, by running them with
@@ -364,7 +397,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - run: >-
           dart test ${{ env.SUITES }} --timeout 4x --concurrency=4
           --total-shards=2 --shard-index=${{ matrix.shard }}
@@ -400,7 +432,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       # What test/tls_test.dart watches programs with.
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       # As in `portable`, for what test/tls_test.dart runs from here.
@@ -441,7 +472,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
@@ -504,7 +534,6 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
@@ -533,7 +562,7 @@ jobs:
 
   # A failure on main has no pull request to show it.
   report:
-    needs: [portable, gate, native, macos, windows]
+    needs: [portable, gate, limits, native, macos, windows]
     if: >-
       ${{ failure() && (github.event_name == 'push' ||
       github.event_name == 'schedule') }}

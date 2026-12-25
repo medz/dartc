@@ -1,0 +1,3 @@
+0 wrong, 412 carries, 252 borrows
+[1, 1, 1, 1, 1, 1, 1, 1]
+[false, false, false, true, true, false, true, false]

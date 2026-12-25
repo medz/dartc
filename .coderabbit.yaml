@@ -55,7 +55,7 @@ issue_enrichment:
           primary requested change. Respect an existing type label.
       - label: "area: frontend"
         instructions: >-
-          Apply to source loading, parsing, analyzer integration, static
+          Apply to source loading, parsing, type inference, static
           diagnostics, or compile-time analysis and constant evaluation.
       - label: "area: translation"
         instructions: >-

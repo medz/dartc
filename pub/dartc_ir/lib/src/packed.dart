@@ -2,10 +2,15 @@ part of '../mir.dart';
 
 /// What packed functions share: each operation once, whatever it reads and
 /// wherever it stands.
-final class PackedForms() {
-  /// What the packed functions need to open again.
+final class PackedForms([Iterable<MirOp> known = const []]) {
+  /// What the packed functions need to open again. Those known from the
+  /// start come first.
   final operations = <MirOp>[];
   final _places = <Object, int>{};
+
+  this {
+    known.forEach(_placeOf);
+  }
 
   /// The place of an operation that does all that [op] does.
   int _placeOf(MirOp op) =>
@@ -13,6 +18,14 @@ final class PackedForms() {
         operations.add(op);
         return operations.length - 1;
       });
+
+  /// Has [change] for each operation in its place. No function is packed later.
+  void replace(MirOp Function(MirOp op) change) {
+    _places.clear();
+    for (var i = 0; i < operations.length; i++) {
+      operations[i] = change(operations[i]);
+    }
+  }
 
   /// [MirOp.form] with what only some phases look at.
   static Object _whole(MirOp op) => switch (op) {
@@ -31,13 +44,15 @@ final class PackedForms() {
   /// [function] in a form that takes a few bytes for each operation and has no
   /// object for any, so it can wait, or go to another isolate, at little cost.
   PackedFunction pack(MirFunction function) {
-    final out = _Packing(this)..function(function);
+    _out.function(function);
     return PackedFunction._(
       function.declaration,
       function.signature,
-      out.bytes,
+      _out.bytes,
     );
   }
+
+  late final _out = _Packing(this);
 }
 
 /// A function that opens with the operations of the [PackedForms] that packed
@@ -50,7 +65,9 @@ final class PackedFunction._(
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
-  MirFunction open(List<MirOp> operations) => _Opening(operations, this).body;
+  /// The function, with the name and signature of [of] if it was made of that.
+  MirFunction open(List<MirOp> operations, {MirFunction? of}) =>
+      _Opening(operations, this, of).body;
 }
 
 /// How a packed block ends.
@@ -72,6 +89,7 @@ final class _Packing(final PackedForms _forms) {
   Uint8List get bytes => _items.sublist(0, _length);
 
   void function(MirFunction function) {
+    _length = _last = 0;
     _number(function.blocks.length);
     function.blocks.forEach(_block);
   }
@@ -120,7 +138,9 @@ final class _Packing(final PackedForms _forms) {
 
   void _values(List<ValueId> values) {
     _number(values.length);
-    values.forEach(_value);
+    for (var i = 0; i < values.length; i++) {
+      _value(values[i]);
+    }
   }
 
   void _value(ValueId value) {
@@ -144,14 +164,15 @@ final class _Packing(final PackedForms _forms) {
 final class _Opening(
   final List<MirOp> _operations,
   final PackedFunction _function,
+  final MirFunction? _origin,
 ) {
   late final _bytes = _function._bytes;
   int _at = 0, _last = 0;
 
   late final body = MirFunction(
-    _function.declaration,
+    _origin?.declaration ?? _function.declaration,
     _several(_block),
-    signature: _function.signature,
+    signature: _origin?.signature ?? _function.signature,
   );
 
   List<T> _several<T>(T Function() next) =>

@@ -8,7 +8,6 @@ import 'package:dartc_driver/dartc_driver.dart'
         ObjectPlan,
         Refusal,
         checkOutput,
-        readCInterface,
         writeLinkedNames,
         writeNativeLibrary;
 import 'package:dartc_sources/dartc_sources.dart';
@@ -18,8 +17,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 ///
 /// Records the code assets that its code references in [assets], and in
 /// [sources] the files outside the SDK that each library which it imports
-/// reaches, by its own. A caller that builds many programs
-/// gives each as [program], loaded against the same libraries.
+/// reaches, by its own.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -28,26 +26,20 @@ Future<CommandImage> buildExecutable(
   AssetDemands? assets,
   String? packages,
   Map<String, List<String>>? sources,
-  Program? program,
   bool splits = false,
 }) async {
   // Its frame ends before the functions are selected, and the analysis with it.
   Future<ObjectPlan> read() async {
     checkOutput(options.target, null);
-    final source =
-        program ??
-        await Program.load(
-          path,
-          libraries,
-          packages: packages,
-          declared: options.environment,
-        );
-    sources?.addAll(source.imported);
-    final entry = source.library.entryPoint;
-    if (entry == null) throw Refusal('no entry point');
+    final program = Program.load(
+      path,
+      libraries,
+      packages: packages,
+      declared: options.environment,
+    );
+    sources?.addAll(program.imported);
     final plan = _plan(options, splits: splits);
-    await plan.readCommand(source.sources, entry);
-    if (program == null) await source.close();
+    await plan.readCommand(program);
     return plan;
   }
 
@@ -78,15 +70,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String? installName,
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
-  final program = await Program.load(
-    path,
-    libraries,
-    declared: options.environment,
-  );
-  final (:entries, :header) = readCInterface(program, options.target);
-  final plan = _plan(options);
-  await plan.readLibrary(program.sources, entries);
-  await program.close();
+  final (plan, header) = await _readLibrary(path, libraries, options);
   final code = await plan.library();
   return (
     bytes: writeNativeLibrary(
@@ -101,6 +85,17 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     linkedNames: writeLinkedNames(code, options.target, kind, name),
   );
 });
+
+/// Its frame ends before the code is made, and the analysis with it.
+Future<(ObjectPlan, String header)> _readLibrary(
+  String path,
+  StandardLibraries libraries,
+  CompileOptions options,
+) async {
+  final program = Program.load(path, libraries, declared: options.environment);
+  final plan = _plan(options);
+  return (plan, await plan.readLibrary(program));
+}
 
 ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
   target: options.target,

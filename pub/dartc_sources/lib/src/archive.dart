@@ -1,36 +1,40 @@
 import 'dart:convert';
 import 'dart:io';
-
-import 'package:analyzer/dart/analysis/utilities.dart';
-import 'package:analyzer/dart/ast/token.dart';
+import 'dart:typed_data';
 
 import 'package:dartc_digest/dartc_digest.dart';
+import 'package:dartc_syntax/dartc_syntax.dart' show Tokens;
 
 import 'cache.dart';
-import 'session.dart';
 import 'standard.dart';
 
 /// The libraries of [checkout] as the text of one string constant, for the
 /// compiler that is built from it and has them inside: the digest of
 /// [checkerOf], then each character a byte of the compressed files. The digest
 /// is outside them, so that the text is as long whatever it says.
-Future<String> packLibraries(Uri checkout) async {
-  final libraries = StandardLibraries.read(checkout);
+String packLibraries(Uri checkout) {
   final files = {
-    for (final MapEntry(key: path, value: text) in libraries.files.entries)
-      path: path.endsWith('.dart') ? _withoutLineComments(text) : text,
+    for (final MapEntry(:key, :value) in StandardLibraries.read(
+      checkout,
+    ).files.entries)
+      key: _withoutLineComments(value),
   };
-  final outlines = await linkOutlines(StandardLibraries(files));
-  final packed = _codec.encode(utf8.encode(jsonEncode([files, outlines])));
-  return '${checkerOf(files, checkout)}${latin1.decode(packed)}';
+  final lengths = utf8.encode(
+    jsonEncode(files.map((path, text) => MapEntry(path, text.length))),
+  );
+  final packed = BytesBuilder(copy: false)
+    ..add((ByteData(4)..setUint32(0, lengths.length)).buffer.asUint8List())
+    ..add(lengths);
+  files.values.forEach(packed.add);
+  return '${checkerOf(files, checkout)}'
+      '${latin1.decode(_codec.encode(packed.takeBytes()))}';
 }
 
 /// The digest of all that decides which errors a compiler with the libraries
 /// [files] finds: those, and the sources of every package that the compiler of
-/// [checkout] is made of. The analyzer uses some of them, and dartc, which
-/// compiles itself, may be what gets one wrong. A package that the compiler
-/// does not depend on changes nothing in it.
-String checkerOf(Map<String, String> files, Uri checkout) {
+/// [checkout] is made of. A package that the compiler does not depend on
+/// changes nothing in it.
+String checkerOf(Map<String, Uint8List> files, Uri checkout) {
   final config = checkout.resolve('.dart_tool/package_config.json');
   final used = compilerPackages(checkout);
   final digests = <String>[];
@@ -44,7 +48,10 @@ String checkerOf(Map<String, String> files, Uri checkout) {
       digests.add('$name/$path ${hexOf(sha256(file.readAsBytesSync()))}');
     }
   }
-  return hexOf(sha256(utf8.encode(jsonEncode([files, digests..sort()]))));
+  for (final MapEntry(key: path, value: text) in files.entries) {
+    digests.add('$path ${hexOf(sha256(text))}');
+  }
+  return hexOf(sha256(utf8.encode((digests..sort()).join('\n'))));
 }
 
 /// The packages that the entry of the compiler imports, and all that they
@@ -72,8 +79,8 @@ Iterable<Map<String, Object?>> _packages(Uri file) {
   return packages.cast<Map<String, Object?>>();
 }
 
-/// The libraries that [packLibraries] made [text] of. What the analyzer links
-/// of them is kept where [environment] tells.
+/// The libraries that [packLibraries] made [text] of. Which packages have no
+/// errors is kept where [environment] tells.
 StandardLibraries unpackLibraries(
   String text, {
   Map<String, String>? environment,
@@ -81,11 +88,16 @@ StandardLibraries unpackLibraries(
   // A digest in hexadecimal digits.
   const digits = 64;
   final packed = latin1.encode(text.substring(digits));
-  final [files as Map<String, Object?>, outlines as Map<String, Object?>] =
-      jsonDecode(utf8.decode(_codec.decode(packed))) as List;
+  final bytes = Uint8List.fromList(_codec.decode(packed));
+  var at = 4 + ByteData.sublistView(bytes).getUint32(0);
+  final lengths = jsonDecode(
+    utf8.decode(Uint8List.sublistView(bytes, 4, at)),
+  ) as Map<String, Object?>;
   return StandardLibraries(
-    files.cast(),
-    outlines: outlines.cast(),
+    {
+      for (final MapEntry(key: path, value: length) in lengths.entries)
+        path: Uint8List.sublistView(bytes, at, at += length! as int),
+    },
     cache: Cache.of(environment ?? Platform.environment),
     checker: text.substring(0, digits),
   );
@@ -97,24 +109,15 @@ final _codec = ZLibCodec(level: ZLibOption.maxLevel, raw: true);
 /// Problems are reported by line, so each comment leaves its line behind.
 /// A comment that names a language version stays, since it says how to read
 /// its library.
-String _withoutLineComments(String source) {
-  final kept = StringBuffer();
+Uint8List _withoutLineComments(Uint8List source) {
+  final kept = BytesBuilder();
   var from = 0;
-  for (
-    Token? token = parseString(content: source).unit.beginToken;
-    token != null;
-    token = token.isEof ? null : token.next
-  ) {
-    for (
-      Token? comment = token.precedingComments;
-      comment != null;
-      comment = comment.next
-    ) {
-      final text = comment.lexeme;
-      if (!text.startsWith('//') || text.startsWith('// @dart')) continue;
-      kept.write(source.substring(from, comment.offset));
-      from = comment.end;
-    }
-  }
-  return '$kept${source.substring(from)}';
+  Tokens().scan(source, 0, null, (start, end) {
+    final text = utf8.decode(Uint8List.sublistView(source, start, end));
+    if (text.startsWith('// @dart')) return;
+    kept.add(Uint8List.sublistView(source, from, start));
+    from = end;
+  });
+  kept.add(Uint8List.sublistView(source, from));
+  return kept.takeBytes();
 }

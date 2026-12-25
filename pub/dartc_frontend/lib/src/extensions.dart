@@ -19,11 +19,11 @@ extension on _Builder {
     ExecutableElement resolved,
     _Typed receiver,
     List<_Argument> args, {
-    Expression? source,
+    Node? target,
     DartType? type,
     List<DartType>? types,
   }) {
-    final e = resolved.baseElement;
+    final e = resolved;
     if (_isForeign(e) && e.name == 'address') _lend(receiver);
     final owner = e.enclosingElement as InstanceElement;
     if (owner is ExtensionTypeElement &&
@@ -31,47 +31,66 @@ extension on _Builder {
         e.variable == owner.representation) {
       return receiver;
     }
-    final target = _extensionMember(
-      e,
-      source: source,
-      type: type,
-      types: types,
-    );
-    final self = sources._receiverKind(target)!;
+    final code = _extensionMember(e, target: target, type: type, types: types);
+    final self = sources._receiverKind(code)!;
     return _callMember(
-      target,
+      code,
       sources._specializes(self) ? receiver : _as(receiver, self),
       args,
     );
   }
 
   /// The code of [e], whose receiver has the static type [type], or that of
-  /// its [source]. With neither, the receiver is `this`.
+  /// its [target]. With neither, the receiver is `this`.
   _Routine _extensionMember(
     ExecutableElement e, {
-    Expression? source,
+    Node? target,
     DartType? type,
     List<DartType>? types,
   }) {
-    final own = switch (source) {
-      ExtensionOverride(:final typeArgumentTypes?) => typeArgumentTypes,
-      _ => extensionTypes(
-        e,
-        type ?? _testedType(source) ?? _enclosingType,
-        library,
-      ),
-    };
+    final own = target != null && source.isOverride(target)
+        ? source.arguments(target)
+        : extensionTypes(e, type ?? _testedType(target) ?? _enclosingType);
     return _Routine(e, [
       for (final t in [...own, ...?types]) scope.resolve(t),
     ]);
   }
 
-  /// The static type of [source], which is not null after a null-aware test.
-  DartType? _testedType(Expression? source) => switch (source?.staticType) {
-    final type? when source == _tested?.source =>
-      library.typeSystem.promoteToNonNull(type),
-    final type => type,
-  };
+  /// The static type of [target], which is not null after a null-aware test.
+  DartType? _testedType(Node? target) {
+    if (target == null) return null;
+    final type = _typeOf(target);
+    return target == _tested?.source ? model.promoteToNonNull(type) : type;
+  }
+
+  /// [type], which [member] declares, as the receiver [target] of the type
+  /// [on] has it.
+  DartType _declaredBy(
+    ExecutableElement member,
+    DartType type, {
+    Node? target,
+    DartType? on,
+  }) {
+    final owner = member.enclosingElement;
+    if (owner is! InstanceElement ||
+        owner.typeParameters.isEmpty ||
+        !type.isOpen) {
+      return type;
+    }
+    final List<DartType> types;
+    if (target != null && source.isOverride(target)) {
+      types = source.arguments(target);
+    } else {
+      final receiver = on ?? _testedType(target) ?? _enclosingType;
+      types = _isExtension(member)
+          ? extensionTypes(member, receiver)
+          : model
+                .interfaceOf(receiver)
+                .asInstanceOf(owner as InterfaceElement)!
+                .typeArguments;
+    }
+    return substitute(type, owner.typeParameters, types);
+  }
 
   /// The static type of `this`.
   DartType get _enclosingType => switch (_rootOf(element).enclosingElement) {
@@ -80,9 +99,7 @@ extension on _Builder {
     _ => throw const _OutsideSlice(),
   };
 
-  DartType _receiverType(Expression receiver) => switch (receiver) {
-    ExtensionOverride(:final argumentList) =>
-      argumentList.arguments.single.argumentExpression.staticType!,
-    _ => receiver.staticType!,
-  };
+  DartType _receiverType(Node receiver) => source.isOverride(receiver)
+      ? _typeOf(source.values(receiver).single)
+      : _typeOf(receiver);
 }

@@ -4,10 +4,10 @@ extension on LibraryMir {
   /// What later phases ask besides [functions]. [exports] have to be among
   /// them, and so does the [start].
   ProgramFacts _facts(
-    Iterable<MirFunction> functions,
+    Iterable<BuiltFunction> functions,
     Set<ExecutableElement> exports,
   ) {
-    final built = {for (final f in functions) f.declaration};
+    final built = {for (final f in functions) f.code.declaration};
     return ProgramFacts(
       start: start,
       eventLoop: eventLoop,
@@ -57,29 +57,22 @@ extension on LibraryMir {
   /// else its first use. Without one it is the name of [element], and that of
   /// the entry point if no source declares it.
   Refusal _unbuilt(Declaration declaration, [ExecutableElement? element]) {
-    if (_refusals[declaration] case final node?) {
-      return Refusal(
-        '${unsupportedReason(node)}: ${_excerpt(node)}',
-        positionOf(node),
-      );
+    if (_refusals[declaration] case final site?) {
+      return Refusal(unsupportedReason(site), _positionOf(site));
     }
     final target = element ?? declarations[declaration];
     final reason = target == null
         ? 'an operation on values of any type'
         : unsupportedUse(target);
     if (uses[declaration] case final use?) {
-      return Refusal('$reason: ${_excerpt(use)}', positionOf(use));
+      return Refusal(reason, _positionOf(use));
     }
     final named = target ?? entry;
-    return Refusal(reason, named == null ? null : placeOf(named));
+    return Refusal(
+      reason,
+      named == null ? null : positionAt(named.source.file, named.offset),
+    );
   }
-}
 
-String _excerpt(AstNode node) {
-  final text = node.toSource().split('\n').first;
-  return '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`';
+  Position _positionOf(Site site) => positionAt(site.source.file, site.offset);
 }
-
-/// Where [node] starts.
-Place positionOf(AstNode node) =>
-    placeAt(node.root as CompilationUnit, node.offset);

@@ -30,7 +30,7 @@ int _usedDigits(_Digits a, int length) {
 int _bitsOf(int digit) => 64 - leadingZeros(digit);
 
 /// Whether [a] is less than [b] as a word without a sign.
-bool _isLess(int a, int b) => carryOf(a, b) != 0;
+bool _isLess(int a, int b) => _carryOf(a, b) != 0;
 
 int _compareDigits(_Digits a, int m, _Digits b, int n) {
   if (m != n) return m < n ? -1 : 1;
@@ -46,14 +46,14 @@ void _addDigits(_Digits out, _Digits a, int m, _Digits b, int n) {
   var carry = 0;
   for (var i = 0; i < n; i++) {
     final x = a[i], part = x + b[i];
-    final over = carryOf(part, x);
+    final over = _carryOf(part, x);
     final sum = part + carry;
-    carry = over + carryOf(sum, carry);
+    carry = over + _carryOf(sum, carry);
     out[i] = sum;
   }
   for (var i = n; i < m; i++) {
     final sum = a[i] + carry;
-    carry = carryOf(sum, carry);
+    carry = _carryOf(sum, carry);
     out[i] = sum;
   }
   out[m] = carry;
@@ -66,16 +66,16 @@ void _subtractDigits(_Digits out, _Digits a, int m, _Digits b, int n) {
   var carry = 1;
   for (var i = 0; i < n; i++) {
     final x = a[i], part = x + ~b[i];
-    final over = carryOf(part, x);
+    final over = _carryOf(part, x);
     final sum = part + carry;
-    carry = over + carryOf(sum, carry);
+    carry = over + _carryOf(sum, carry);
     out[i] = sum;
   }
   var borrow = 1 - carry;
   for (var i = n; i < m; i++) {
     final x = a[i];
     out[i] = x - borrow;
-    borrow = carryOf(x, borrow);
+    borrow = _carryOf(x, borrow);
   }
 }
 
@@ -89,9 +89,9 @@ int _multiplyAdd(_Digits out, int at, _Digits a, int m, int factor) {
     final digit = a[i], own = out[at];
     // The carry comes last, as it waits for the digit before.
     final part = digit * factor + own;
-    final high = multiplyHigh(digit, factor) + carryOf(part, own);
+    final high = _multiplyHigh(digit, factor) + _carryOf(part, own);
     final low = part + carry;
-    carry = high + carryOf(low, carry);
+    carry = high + _carryOf(low, carry);
     out[at] = low;
   }
   return carry;
@@ -102,7 +102,7 @@ int _scaleDigits(_Digits a, int m, int factor, int addend) {
   var carry = addend;
   for (var i = 0; i < m; i++) {
     final digit = a[i], low = digit * factor + carry;
-    carry = multiplyHigh(digit, factor) + carryOf(low, carry);
+    carry = _multiplyHigh(digit, factor) + _carryOf(low, carry);
     a[i] = low;
   }
   return carry;
@@ -124,9 +124,9 @@ void _squareDigits(_Digits out, _Digits a, int m) {
     for (var i = j + 1; i < m; i++) {
       final digit = a[i], own = out[j + i];
       final part = digit * factor + own;
-      final high = multiplyHigh(digit, factor) + carryOf(part, own);
+      final high = _multiplyHigh(digit, factor) + _carryOf(part, own);
       final low = part + carry;
-      carry = high + carryOf(low, carry);
+      carry = high + _carryOf(low, carry);
       out[j + i] = low;
     }
     out[j + m] = carry;
@@ -137,15 +137,15 @@ void _squareDigits(_Digits out, _Digits a, int m) {
     final low = out[2 * i], high = out[2 * i + 1];
     final doubled = low << 1 | shifted;
     var sum = doubled + square;
-    var above = carryOf(sum, square);
+    var above = _carryOf(sum, square);
     sum += carry;
-    above += carryOf(sum, carry);
+    above += _carryOf(sum, carry);
     out[2 * i] = sum;
     final upper = high << 1 | low >>> 63;
-    sum = upper + multiplyHigh(digit, digit);
-    carry = carryOf(sum, upper);
+    sum = upper + _multiplyHigh(digit, digit);
+    carry = _carryOf(sum, upper);
     sum += above;
-    carry += carryOf(sum, above);
+    carry += _carryOf(sum, above);
     out[2 * i + 1] = sum;
     shifted = high >>> 63;
   }
@@ -200,13 +200,13 @@ int _inverseOf(int divisor) {
   // doubles the number of right bits, of which there is one first.
   var half = _signBit;
   for (var bits = 1; bits < 64; bits *= 2) {
-    half = multiplyHigh(half, ~multiplyHigh(half, divisor)) << 1;
+    half = _multiplyHigh(half, ~_multiplyHigh(half, divisor)) << 1;
   }
   var inverse = half << 1;
-  var over = ~divisor - multiplyHigh(inverse, divisor);
+  var over = ~divisor - _multiplyHigh(inverse, divisor);
   var rest = ~(inverse * divisor);
   while (over != 0 || !_isLess(rest, divisor)) {
-    over -= carryOf(rest, divisor);
+    over -= _carryOf(rest, divisor);
     rest -= divisor;
     inverse++;
   }
@@ -223,7 +223,7 @@ int _inverseOf(int divisor) {
   int inverse,
 ) {
   final part = inverse * high + low;
-  var quotient = multiplyHigh(inverse, high) + high + carryOf(part, low) + 1;
+  var quotient = _multiplyHigh(inverse, high) + high + _carryOf(part, low) + 1;
   var rest = low - quotient * divisor;
   if (_isLess(part, rest)) {
     quotient--;
@@ -275,7 +275,7 @@ void _divideDigits(_Digits? quotient, _Digits a, int m, _Digits b, int n) {
     }
     // At most twice, the next digit shows that the quotient is too large.
     while (!isOver) {
-      final above = multiplyHigh(digit, next);
+      final above = _multiplyHigh(digit, next);
       if (_isLess(above, rest) ||
           above == rest && !_isLess(third, digit * next)) {
         break;
@@ -298,8 +298,8 @@ bool _subtractProduct(_Digits a, int at, _Digits b, int n, int factor) {
   var carry = 0;
   for (var i = 0; i < n; i++, at++) {
     final digit = b[i], own = a[at], low = digit * factor + carry;
-    carry = multiplyHigh(digit, factor) + carryOf(low, carry);
-    carry += carryOf(own, low);
+    carry = _multiplyHigh(digit, factor) + _carryOf(low, carry);
+    carry += _carryOf(own, low);
     a[at] = own - low;
   }
   final own = a[at];
@@ -311,9 +311,9 @@ void _addBack(_Digits a, int at, _Digits b, int n) {
   var carry = 0;
   for (var i = 0; i < n; i++, at++) {
     final x = b[i], part = x + a[at];
-    final over = carryOf(part, x);
+    final over = _carryOf(part, x);
     final sum = part + carry;
-    carry = over + carryOf(sum, carry);
+    carry = over + _carryOf(sum, carry);
     a[at] = sum;
   }
   a[at] = a[at] + carry;
@@ -327,10 +327,10 @@ void _reduceDigits(_Digits a, _Digits modulus, int n, int inverse) {
   for (var i = 0; i < n; i++) {
     final factor = a[i] * inverse;
     var sum = _multiplyAdd(a, i, modulus, n, factor) + carried;
-    carried = carryOf(sum, carried);
+    carried = _carryOf(sum, carried);
     final own = a[i + n];
     sum += own;
-    carried += carryOf(sum, own);
+    carried += _carryOf(sum, own);
     a[i + n] = sum;
   }
   a[2 * n] = carried;

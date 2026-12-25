@@ -20,19 +20,7 @@ sealed class _Simpler();
 
 final class _Same(final ValueId value) extends _Simpler;
 
-final class _Number(final int value) extends _Simpler;
-
-final class _WithNumber(
-  final ValueId left,
-  final int right,
-  final BinaryWord Function(ValueId, ValueId) op,
-) extends _Simpler;
-
-final class _WithValue(
-  final ValueId left,
-  final ValueId right,
-  final BinaryWord Function(ValueId, ValueId) op,
-) extends _Simpler;
+final class _Other(final MirOp op) extends _Simpler;
 
 /// Where a value is computed, and the next place that computes the same.
 final class _Made(final BlockId block, final ValueId value) {
@@ -290,24 +278,24 @@ final class _Numbers(final MirFunction _body) {
     final simpler = switch (op) {
       BinaryWord() => _simplified(op),
       IntToDouble(:final value) => switch (_known(value)) {
-        final n? => _Number(_bitsOf(n.toDouble())),
+        final n? => _number(_bitsOf(n.toDouble())),
         null => null,
       },
       IsNull(:final value) => switch (_ops[value]) {
-        NullLiteral() => _Number(1),
-        StringLiteral() || ConstantReference() || NewInstance() => _Number(0),
+        NullLiteral() => _number(1),
+        StringLiteral() || ConstantReference() || NewInstance() => _number(0),
         _ => switch (_decided(value)) {
-          final present? => _Number(present ? 0 : 1),
+          final present? => _number(present ? 0 : 1),
           null => null,
         },
       },
       StringLength(:final value) => switch (_ops[value]) {
-        ConstantReference(text: final s?) => _Number(s.length),
+        ConstantReference(text: final s?) => _number(s.length),
         _ => null,
       },
       ClassTag(:final receiver) => switch (_ops[receiver]) {
         NewInstance(:final classTag?) ||
-        StaticCall(:final classTag?) => _Number(classTag),
+        StaticCall(:final classTag?) => _number(classTag),
         _ => null,
       },
       HalfOf(:final lanes, :final index) => switch (_ops[lanes]) {
@@ -323,14 +311,8 @@ final class _Numbers(final MirFunction _body) {
       case _Same(:final value):
         _names[v] = value;
         return;
-      case _Number(:final value):
-        op = IntLiteral(value);
-      case _WithNumber(:final left, :final right, op: final make):
-        final literal = ValueId(_next++);
-        definitions.add((literal, _ops[literal] = IntLiteral(right)));
-        op = make(left, literal);
-      case _WithValue(:final left, :final right, op: final make):
-        op = make(left, right);
+      case _Other(op: final other):
+        op = other;
       case null:
         break;
     }
@@ -397,7 +379,7 @@ final class _Numbers(final MirFunction _body) {
     final BinaryWord(:left, :right) = op;
     if ((_known(left), _known(right)) case (final a?, final b?)) {
       final n = _computed(op, a, b);
-      return n == null ? null : _Number(n);
+      return n == null ? null : _number(n);
     }
     final a = _literal(left), b = _literal(right);
     return switch (op) {
@@ -418,35 +400,38 @@ final class _Numbers(final MirFunction _body) {
         _distance(left),
         _distance(right),
       )) {
-        ((final x, final m), (final y, final n)) when x == y => _Number(m - n),
+        ((final x, final m), (final y, final n)) when x == y => _number(m - n),
         _ => null,
       },
       IntSubtract() ||
       IntXor() ||
       IntLess() ||
-      IntBelow() when left == right => _Number(0),
+      IntCarry() ||
+      IntBelow() when left == right => _number(0),
+      IntLess() => _withoutSigns(op),
       IntMultiply() || IntQuotient() when b == 1 => _Same(left),
       IntMultiply() when a == 1 => _Same(right),
-      IntMultiply() || IntAnd() when a == 0 || b == 0 => _Number(0),
+      IntMultiply() || IntAnd() when a == 0 || b == 0 => _number(0),
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
-      IntAnd() when b == _low => _rotated(_ops[left], masked: true),
+      IntAnd() when b == _low && _ops[left] is IntOr => _rotated(
+        _ops[left],
+        masked: true,
+      ),
+      IntAnd() when b != null => _unsigned(_ops[left], b),
+      LanesArithmetic(operation: .and) =>
+        _unsignedLanes(_ops[left], _ops[right]) ??
+            _unsignedLanes(_ops[right], _ops[left]),
       IntOr() => _rotated(op, masked: false) ?? _lowProduct(op),
-      IntModulo() when b == 1 => _Number(0),
+      IntModulo() when b == 1 => _number(0),
       // Every int of this size is a double.
-      IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _WithNumber(
-        right,
-        _bitsOf(a.toDouble()),
-        DoubleEquals.new,
+      IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _Other(
+        DoubleEquals(right, _added(_bitsOf(a.toDouble()))),
       ),
       DoubleArithmetic(operation: .divide)
           when b != null && _inverse(b) != null =>
-        _WithNumber(
-          left,
-          _inverse(b)!,
-          (x, y) => DoubleArithmetic(.multiply, x, y),
-        ),
-      WordEquals() when left == right => _Number(1),
+        _Other(DoubleArithmetic(.multiply, left, _added(_inverse(b)!))),
+      WordEquals() when left == right => _number(1),
       WordEquals() when b == 0 => switch (_ops[left]) {
         WordEquals(left: final x, right: final y)
             when _literal(y) == 0 && _isBit(_ops[x]) =>
@@ -464,7 +449,16 @@ final class _Numbers(final MirFunction _body) {
   }
 
   _Simpler _moved(ValueId value, int distance) =>
-      distance == 0 ? _Same(value) : _WithNumber(value, distance, IntAdd.new);
+      distance == 0 ? _Same(value) : _Other(IntAdd(value, _added(distance)));
+
+  _Simpler _number(int value) => _Other(IntLiteral(value));
+
+  /// The word [number], which the block has from here on.
+  ValueId _added(int number) {
+    final literal = ValueId(_next++);
+    _definitions[_block]!.add((literal, _ops[literal] = IntLiteral(number)));
+    return literal;
+  }
 
   /// Another value and how far [v] is from it, or itself.
   (ValueId, int) _distance(ValueId v) => switch (_ops[v]) {
@@ -489,7 +483,11 @@ final class _Numbers(final MirFunction _body) {
   }
 
   static bool _isBit(MirOp? op) =>
-      op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;
+      op is WordEquals ||
+      op is IntLess ||
+      op is IntCarry ||
+      op is IntBelow ||
+      op is IsNull;
 
   static int? _computed(BinaryWord op, int a, int b) => switch (op) {
     IntAdd() => a + b,
@@ -504,7 +502,7 @@ final class _Numbers(final MirFunction _body) {
     IntQuotient() when b > 0 => a ~/ b,
     IntShiftLeft() when b >= 0 => a << b,
     IntLess() => a < b ? 1 : 0,
-    IntBelow() =>
+    IntBelow() || IntCarry() =>
       a.isNegative == b.isNegative ? (a < b ? 1 : 0) : (b < 0 ? 1 : 0),
     WordEquals() => a == b ? 1 : 0,
     DoubleArithmetic(:final operation) => _floating(

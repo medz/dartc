@@ -16,6 +16,7 @@ const _imports = <String, Set<String>>{
     'dartc_isa/moves.dart',
     'dartc_object/dartc_object.dart',
   },
+  'dartc_analysis': {'dartc_syntax/dartc_syntax.dart'},
   'dartc_assets': {},
   'dartc_command': {
     'dartc/compiler_api.dart',
@@ -24,7 +25,6 @@ const _imports = <String, Set<String>>{
   },
   'dartc_digest': {},
   'dartc_driver': {
-    'analyzer/dart/',
     'dartc/compiler_api.dart',
     'dartc_aarch64/dartc_aarch64.dart',
     'dartc_assets/dartc_assets.dart',
@@ -52,26 +52,23 @@ const _imports = <String, Set<String>>{
     'dartc_runtime/dartc_runtime.dart',
     'dartc_runtime/search_path.dart',
     'dartc_sources/dartc_sources.dart',
-    'dartc_sources/types.dart',
     'dartc_windows/dartc_windows.dart',
     'dartc_windows/services.dart',
     'dartc_x86_64/dartc_x86_64.dart',
   },
-  'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
+  'dartc_ffi': {'dartc/compiler_api.dart'},
   'dartc_frontend': {
-    'analyzer/dart/',
+    'dartc/compiler_api.dart',
+    'dartc_analysis/dartc_analysis.dart',
+    'dartc_ffi/dartc_ffi.dart',
     'dartc_ir/mir.dart',
     'dartc_ir/program.dart',
     'dartc_ir/ssa.dart',
-    'dartc_sources/types.dart',
+    'dartc_syntax/dartc_syntax.dart',
   },
   'dartc_hooks': {
-    'code_assets/code_assets.dart',
     'dartc_assets/dartc_assets.dart',
     'dartc_digest/dartc_digest.dart',
-    'hooks/hooks.dart',
-    'logging/logging.dart',
-    'yaml/yaml.dart',
   },
   'dartc_ir': {},
   'dartc_isa': {
@@ -121,10 +118,12 @@ const _imports = <String, Set<String>>{
     'dartc_ir/word_builder.dart',
   },
   'dartc_sources': {
-    'analyzer/',
     'dartc/compiler_api.dart',
+    'dartc_analysis/dartc_analysis.dart',
     'dartc_digest/dartc_digest.dart',
+    'dartc_syntax/dartc_syntax.dart',
   },
+  'dartc_syntax': {},
   'dartc_windows': {
     'dartc_aarch64/assembler.dart',
     'dartc_aarch64/dartc_aarch64.dart',
@@ -168,7 +167,11 @@ const _systemLibraries = {
 
 /// What the tests of every package can use. The error of a failed check is an
 /// object of a `dart:` library, so even one body needs the libraries.
-const _testImports = {'test/test.dart', 'dartc_sources/dartc_sources.dart'};
+const _testImports = {
+  'test/test.dart',
+  'dartc_analysis/dartc_analysis.dart',
+  'dartc_sources/dartc_sources.dart',
+};
 
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
@@ -203,10 +206,12 @@ const _compilerApi = <String, Set<String>>{
     'Target',
   },
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
-  'pub/dartc_ffi/lib/src/native_types.dart': {'Target'},
-  'pub/dartc_sources/lib/src/session.dart': {'CompileFailure', 'SourceProblem'},
+  'pub/dartc_ffi/lib/src/convention.dart': {'Target'},
+  'pub/dartc_sources/lib/src/program.dart': {'CompileFailure', 'SourceProblem'},
   'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
+  'pub/dartc_sources/test/native_fields_test.dart': {'CompileFailure'},
   'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
+  'pub/dartc_frontend/lib/src/native_types.dart': {'Target'},
 };
 
 /// Diagnostics for declarations in production manifests and Dart libraries.

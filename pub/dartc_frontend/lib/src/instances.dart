@@ -22,17 +22,17 @@ final class _Instance(
 
   /// The one closed type that each type argument is in all calls so far, or
   /// null for another one.
-  late final List<DartType?> known = _knownOf(routine.types);
+  late final List<DartType?> known = knownOf(routine.types);
 
   /// The function with what is known of its types.
   _Routine get view => routine.of([
     for (final (i, t) in routine.canonical.types.indexed)
-      _isOpen(t) ? known[i] ?? t : t,
+      t.isOpen ? known[i] ?? t : t,
   ]);
 
   /// Whether the body has to be built.
   bool waits = false;
-  MirFunction? body;
+  BuiltFunction? body;
 }
 
 /// Whether one general word holds a value of [kind], whatever is known of it.
@@ -84,7 +84,7 @@ extension on LibraryMir {
       known.kinds = wider;
       _wait(known);
     }
-    for (final (i, type) in _knownOf(routine.types).indexed) {
+    for (final (i, type) in knownOf(routine.types).indexed) {
       if (known.known[i] != null && known.known[i] != type) {
         known.known[i] = null;
         _wait(known);
@@ -121,13 +121,13 @@ extension on LibraryMir {
 
   /// What stands for the member [id], which the code of other members calls
   /// but no object can be the receiver of.
-  MirFunction? _neverEntered(Declaration id) {
+  BuiltFunction? _neverEntered(Declaration id) {
     final instance = _instances[id];
     if (instance == null || !instance.waits) return null;
     final f = _Builder(instance.view, this, instance)
       .._begin(instance.kinds)
       .._current.end = Unreachable();
-    return f._finish(id);
+    return _packed(f._finish(id));
   }
 
   void _wait(_Instance instance) {

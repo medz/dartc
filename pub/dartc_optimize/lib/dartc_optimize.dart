@@ -10,7 +10,9 @@ import 'package:dartc_ir/ssa.dart';
 part 'src/accumulators.dart';
 part 'src/bodies.dart';
 part 'src/affine.dart';
+part 'src/carries.dart';
 part 'src/cells.dart';
+part 'src/checks.dart';
 part 'src/chosen.dart';
 part 'src/claims.dart';
 part 'src/constant_fields.dart';
@@ -44,6 +46,7 @@ part 'src/rotation.dart';
 part 'src/scalars.dart';
 part 'src/separate.dart';
 part 'src/shifts.dart';
+part 'src/sole_calls.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/unit_texts.dart';
@@ -81,7 +84,8 @@ extension MirOptimization on MirFunction {
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final turned = _walkTails(_accumulateSums(this, some: true));
-    final chosen = _separate(_testAhead(_writeBack(turned)));
+    final checked = _checkAtOnce(turned);
+    final chosen = _separate(_testAhead(_writeBack(checked)));
     final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));
     return identical(moved, this) ? this : _numberValues(moved);
   }
@@ -94,11 +98,12 @@ extension MirOptimization on MirFunction {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
     final movable = <BlockId, BasicBlock<MirOp>>{};
-    final literals = <(int?, bool), BlockId>{};
+    final usual = <Object, BlockId>{}, cold = <Object, BlockId>{};
     final caught = _caughtTargets(blocks);
     for (final block in blocks) {
       if (_literalReturn(block) case final literal?
           when !caught.contains(block.id)) {
+        final literals = block.cold ? cold : usual;
         final first = literals.putIfAbsent(literal, () => block.id);
         if (first != block.id) forwards[block.id] = Edge(first);
       }
@@ -128,6 +133,7 @@ extension MirOptimization on MirFunction {
       _ => forward(edge),
     };
     final forwarded = <BasicBlock<MirOp>>[];
+    var nextValue = valueLimit, counts = false;
     for (final block in blocks) {
       var definitions = block.definitions;
       Transfer end = block.end;
@@ -146,6 +152,13 @@ extension MirOptimization on MirFunction {
           } else {
             end = Branch(condition, forward(yes), forward(no));
           }
+          if (_counted(end, operations, nextValue)
+              case (final jump, final sums)?) {
+            counts = true;
+            nextValue += sums.length;
+            definitions = [...definitions, ...sums];
+            end = jump;
+          }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
         case Return() || Catch() || Stop() || Unreachable():
@@ -153,7 +166,8 @@ extension MirOptimization on MirFunction {
       }
       forwarded.add(block.changed(definitions: definitions, end: end));
     }
-    return withBlocks(_reachable(forwarded));
+    final next = withBlocks(_reachable(forwarded));
+    return counts ? _joinPaths(next) : next;
   }
 }
 
@@ -169,12 +183,13 @@ Set<BlockId> _caughtTargets(List<BasicBlock<MirOp>> blocks) => {
 };
 
 /// The word, or null for a null reference, that is all [block] returns.
-(int?, bool)? _literalReturn(BasicBlock<MirOp> block) =>
+/// The number that [block] only returns, or [Null].
+Object? _literalReturn(BasicBlock<MirOp> block) =>
     switch ((block.parameters, block.definitions, block.end)) {
       ([], [(final id, final op)], Return(:final value)) when value == id =>
         switch (op) {
-          IntLiteral(:final value) => (value, block.cold),
-          NullLiteral() => (null, block.cold),
+          IntLiteral(:final value) => value,
+          NullLiteral() => Null,
           _ => null,
         },
       _ => null,

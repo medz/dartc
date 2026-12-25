@@ -314,7 +314,7 @@ extension on _Builder {
     final size = (text.kind as _Memory).type == .wide ? 2 : 1;
     final span = _spanOf(text);
     return _Place(
-      element.library.typeProvider.intType,
+      model.intType,
       () => _integer(_readSpan(span, index, size, scale: size)),
       (value) => _writeSpan(
         span,
@@ -347,8 +347,6 @@ extension on _Builder {
     }
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
-      'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
-      'carryOf' => _integer(_define(IntCarry(word(), word(1)))),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
       'swapped64' => _integer(_define(SwapBytes(8, word()))),

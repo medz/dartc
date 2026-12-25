@@ -1,13 +1,12 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/element/element.dart';
+import 'package:dartc_analysis/dartc_analysis.dart' show Checks, Library;
 import 'package:dartc_driver/dartc_driver.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('when a library is read does not change the program', () async {
+  test('what is found out first does not change the program', () async {
     final work = Directory.systemTemp.createTempSync('dartc-reading-');
     addTearDown(() => work.deleteSync(recursive: true));
     final file = File('${work.path}/main.dart')
@@ -32,28 +31,21 @@ Future<void> main(List<String> arguments) async {
       Directory.current.uri.resolve('../../'),
     );
 
-    /// The program if the first library that it needs brings [others] along.
+    /// The program if [libraries] are looked at before what it needs.
     Future<List<int>> build(
-      Iterable<LibraryElement> Function(List<LibraryElement> all) others,
+      Iterable<Library> Function(List<Library> all) libraries,
     ) async {
-      final program = await Program.load(file.path, standard);
-      final (:own, standard: known, :read) = program.sources;
-      final left = {...own, ...known};
-      List<CompilationUnit> once(LibraryElement library) => [
-        for (final each in [...others(left.toList()), library])
-          if (left.remove(each)) ...read(each),
-      ];
+      final program = Program.load(file.path, standard);
+      final checks = Checks(program.tables);
+      for (final library in libraries(program.tables.libraries.all)) {
+        expect(checks.failuresIn(library), isEmpty);
+      }
       final plan = ObjectPlan(target: .linuxX64);
-      await plan.readCommand((
-        own: own,
-        standard: known,
-        read: once,
-      ), program.library.entryPoint!);
+      await plan.readCommand(program);
       final image = await plan.command(
         identifier: 'reading',
         namesFunctions: false,
       )();
-      await program.close();
       return image.bytes;
     }
 

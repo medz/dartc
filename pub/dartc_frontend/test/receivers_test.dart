@@ -1,34 +1,15 @@
-import 'dart:io';
-
-import 'package:dartc_frontend/dartc_frontend.dart';
-import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction;
+import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction, StaticCall;
 import 'package:dartc_ir/ssa.dart' show Unreachable;
-import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
-/// The program [source] and the functions that the front end builds for it.
-Future<(Uri, List<MirFunction>)> _build(String source) async {
-  final dir = Directory.systemTemp.createTempSync('dartc-receivers-');
-  addTearDown(() => dir.deleteSync(recursive: true));
-  final file = File('${dir.path}/main.dart')..writeAsStringSync(source);
-  final program = await Program.load(
-    file.path,
-    StandardLibraries.read(Directory.current.uri.resolve('../../')),
-  );
-  final mir = LibraryMir(
-    machine: (isDarwin: true, isMobile: false, isWindows: false, isArm64: true),
-    program.sources,
-    entry: program.library.entryPoint!,
-  );
-  return (program.library.uri, [...(await mir.command()).functions]);
-}
+import 'support/build.dart';
 
 /// What the front end builds for each member of the program [source], by name.
 Future<Map<String, MirFunction>> _membersOf(String source) async {
-  final (library, functions) = await _build(source);
+  final (:library, facts: _, :functions) = await build(source);
   return {
     for (final f in functions)
-      if (f.declaration.library == '$library')
+      if (f.declaration.library == library)
         f.declaration.name.split('<').first: f,
   };
 }
@@ -67,13 +48,15 @@ void main() { print(<Node>[First()].first.visit()); }
     }
   });
 
+  test('a closure knows the class of a new object that it captured', _captures);
+
   test('the code of a class has no others among its receivers', () async {
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
     final classes = [
       for (final n in names) 'class $n extends Low<int> { $n() : super(1); }',
     ].join('\n');
     final objects = names.map((n) => '$n()').join(', ');
-    final (_, functions) = await _build('''
+    final (:functions, facts: _, library: _) = await build('''
 abstract class Shelf<T> {
   int get room;
   int twice() => room + room;
@@ -95,4 +78,34 @@ void main() {
       everyElement(isNot(isA<ClassTag>())),
     );
   });
+}
+
+Future<void> _captures() async {
+  final members = await _membersOf('''
+int walk(int from) {
+  final all = <int>[], seen = Set<int>.identity();
+  final names = <int, String>{}..[0] = 'none';
+  void visit(int n) {
+    if (n == 0 || !seen.add(n)) return;
+    all.add(n);
+    names[n] = 'n';
+    visit(n - 1);
+  }
+  visit(from);
+  return all.length + names.length;
+}
+void main() {
+  for (final Iterable<int> each in [List.filled(1, 1), <int>[], {1}]) {
+    print(each.contains(walk(3)));
+  }
+}
+''');
+  final visit = members.entries.singleWhere((e) => e.key.startsWith('walk.'));
+  final called = [
+    for (final b in visit.value.blocks)
+      for (final (_, op) in b.definitions)
+        if (op is StaticCall) op.target.name.split('[').first,
+  ];
+  expect(called.where((name) => name.startsWith('*')), isEmpty);
+  expect(called, containsAll(['HashedSet.add', '_GrowableList.add']));
 }

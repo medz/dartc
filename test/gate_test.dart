@@ -1,13 +1,12 @@
 /// Tests what tool/gate.dart lets pass.
 library;
 
-import 'dart:io';
+import 'dart:convert';
 
-import 'package:dartc_digest/dartc_digest.dart';
 import 'package:test/test.dart';
 
 import '../tool/gate.dart' as gate;
-import '../tool/patches.dart';
+import '../tool/gate_rules.dart' show Limits, SizeLimit;
 
 /// What the gate measures of a program that runs [code] instructions besides
 /// the [frames] that find its frames.
@@ -130,19 +129,145 @@ void main() {
     );
   });
 
-  test('a checkout whose patch changed since it was applied is refused', () {
-    final checkout = Directory.systemTemp.createTempSync('dartc-patches-');
-    addTearDown(() => checkout.deleteSync(recursive: true));
-    File file(String path) =>
-        File('${checkout.path}/$path')..parent.createSync(recursive: true);
-    final patch = file('patches/a@1.0.0.patch')..writeAsStringSync('one');
-    expect(stalePatches(checkout), contains('a@1.0.0.patch is not applied'));
-    file('.dart_tool/patchwork/a@1.0.0/.patchwork/applied.json')
-        .writeAsStringSync(
-          '{"patchSha256": "${hexOf(sha256(patch.readAsBytesSync()))}"}',
+  group('a limit of bytes', () {
+    Map<String, Object?> compiler(
+      int size,
+      SizeLimit limit, {
+      int accepted = 0,
+      String? fixes,
+      List<String> counted = const [],
+    }) => {
+      'bytes': {'dartc': size},
+      'limits': jsonDecode(jsonEncode(Limits({'dartc': limit}, counted))),
+      'accepted': {
+        if (accepted > 0)
+          'reason.json': {
+            'why': 'It pays.',
+            'fixes': ?fixes,
+            'bytes': {'dartc': accepted},
+          },
+      },
+    };
+    const limit = SizeLimit(1000, 1000, loan: 50);
+
+    test('holds against accepted rises', () {
+      final before = compiler(1000, limit);
+      expect(
+        gate.judge(before, compiler(1050, limit, accepted: 50), null).failures,
+        isEmpty,
+      );
+      final (:failures, :moves) = gate.judge(
+        before,
+        compiler(1051, limit, accepted: 51),
+        null,
+      );
+      expect(
+        failures.single,
+        startsWith('- bytes of dartc: 1051, 1 more than its limit of 1050.'),
+      );
+      expect(moves, isEmpty);
+    });
+
+    test('lets pass what does not grow', () {
+      final before = compiler(1100, limit);
+      for (final size in [1100, 1090]) {
+        expect(
+          gate.judge(before, compiler(size, limit), null).failures,
+          isEmpty,
         );
-    expect(stalePatches(checkout), isNull);
-    patch.writeAsStringSync('two');
-    expect(stalePatches(checkout), contains('patchwork undo a,'));
+      }
+    });
+
+    test('is set by main alone', () {
+      final before = compiler(1000, limit);
+      for (final edited in [
+        compiler(1000, const SizeLimit(1000, 1000, loan: 51)),
+        compiler(1000, limit, counted: ['reason.json']),
+      ]) {
+        expect(
+          gate.judge(before, edited, null).failures.single,
+          startsWith('- bench/gate/limits.json: only the daily run'),
+        );
+      }
+      final without = {
+        ...before,
+        'limits': {'bytes': <String, Object?>{}, 'counted': <Object?>[]},
+      };
+      expect(gate.judge(before, without, null).failures, isEmpty);
+    });
+
+    test('gives way to a fix, which is then owed', () {
+      final before = compiler(1040, limit);
+      final after = compiler(1070, limit, accepted: 30, fixes: '#1');
+      expect(gate.judge(before, after, null).failures, isEmpty);
+      expect(
+        gate
+            .judge(
+              before,
+              compiler(1081, limit, accepted: 30, fixes: '#1'),
+              null,
+            )
+            .failures,
+        hasLength(2),
+      );
+      // The limit had room for ten of its bytes.
+      final next = Limits.of(after['limits']).after(after);
+      expect(next.bytes['dartc']!.toJson(), {
+        'start': 1000,
+        'lowest': 1000,
+        'loan': 70,
+        'owed': 70,
+      });
+      expect(next.counted, ['reason.json']);
+      expect(
+        jsonEncode(next.after(after)),
+        jsonEncode(next),
+        reason: 'It counts once.',
+      );
+    });
+
+    test('falls by half of what main lost, once', () {
+      var limit = const SizeLimit(1000, 1000);
+      for (final (size, bytes) in [
+        (1000, 1000),
+        (900, 950),
+        (900, 950),
+        (940, 950),
+        (900, 950),
+        (800, 900),
+      ]) {
+        limit = limit.after(size);
+        expect(limit.bytes, bytes, reason: 'at $size');
+      }
+    });
+
+    test('lends once', () {
+      var limit = const SizeLimit(1000, 1000, loan: 50);
+      for (final (size, bytes) in [
+        (1000, 1050),
+        (1030, 1050),
+        (1020, 1040),
+        (1040, 1040),
+        (1000, 1000),
+        (1000, 1000),
+      ]) {
+        limit = limit.after(size);
+        expect(limit.bytes, bytes, reason: 'at $size');
+      }
+      expect(limit.toJson(), {'start': 1000, 'lowest': 1000});
+    });
+
+    test('is that of the files that main has', () {
+      const limits = Limits({
+        'gone': SizeLimit(10, 10),
+        'kept': SizeLimit(20, 20),
+      });
+      final next = limits.after({
+        'bytes': {'new': 30, 'kept': 20},
+        'accepted': <String, Object?>{},
+      });
+      expect(next.bytes.keys, ['kept', 'new']);
+      expect(next.bytes['new']!.bytes, 30);
+    });
   });
 }

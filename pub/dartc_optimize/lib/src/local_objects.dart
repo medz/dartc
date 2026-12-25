@@ -3,31 +3,38 @@ part of '../dartc_optimize.dart';
 extension LocalObjects on LeafInliner {
   /// The body of [target], with those of the calls in it where only they keep
   /// it from making an object.
-  _Leaf? _making(Declaration target) {
+  _Leaf? _making(Declaration target, int maxValues) {
     final leaf = _leaf(target);
     if (leaf == null || leaf.makes) return leaf;
-    final opened = _opened(target);
+    final opened = _opened(target, maxValues);
     return opened != null && opened.makes ? opened : leaf;
   }
 
   /// The body of [target], with those of the calls in it that make an object or
-  /// only use the fields of one. None if there are no such calls.
-  _Leaf? _opened(Declaration target) => _opens.putIfAbsent(target, () {
+  /// only use the fields of one. None if there are no such calls, or if it has
+  /// more than [maxValues] with them: a function that calls another one twice
+  /// has twice its operations, and so on for each that calls such a function.
+  _Leaf? _opened(Declaration target, int maxValues) {
+    if (_opens.containsKey(target)) return _opens[target];
+    // Functions that call each other find nothing here.
+    _opens[target] = null;
     final leaf = _leaf(target);
     if (leaf == null || leaf.loops) return null;
     final bodies = <ValueId, MirFunction>{};
+    var values = leaf.body.valueLimit;
     for (final block in leaf.body.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.cold || block.catches(id)) continue;
-        final inner = _leaf(op.target);
+        final inner = _making(op.target, maxValues);
         if (inner == null || op.arguments.isEmpty) continue;
-        if (inner.makes || inner.uses(0)) bodies[id] = inner.body;
+        if (!inner.makes && !inner.uses(0)) continue;
+        if ((values += inner.body.valueLimit) > maxValues) return null;
+        bodies[id] = inner.body;
       }
     }
-    return bodies.isEmpty
-        ? null
-        : _Leaf(_joinPaths(_moveBodies(leaf.body, bodies)));
-  });
+    if (bodies.isEmpty) return null;
+    return _opens[target] = _Leaf(_joinPaths(_moveBodies(leaf.body, bodies)));
+  }
 
   /// Puts into [function] what makes an object and what uses it, if only that
   /// keeps the object from being its fields. The bodies take the place of the
@@ -35,28 +42,38 @@ extension LocalObjects on LeafInliner {
   ///
   /// What stands here then can show another such object. [inlined] has the
   /// functions that a call before this one took, and each is taken only once,
-  /// so that the calls end.
+  /// so that the calls end. If there was no room for all, a function that calls
+  /// none can come back: each round leaves fewer calls, and [function] is
+  /// smaller once the objects are gone.
   MirFunction inlineLocals(
     MirFunction function,
     Set<Declaration> inlined, {
     required int maxValues,
   }) {
-    final objects = _LocalObjects(this, function, inlined);
-    final bodies = <ValueId, MirFunction>{};
-    var values = function.valueLimit;
+    final objects = _LocalObjects(this, function, inlined, maxValues);
+    final bodies = <ValueId, _Leaf>{};
+    var values = function.valueLimit, hasRoom = true;
     for (final calls in {...objects.found.values}) {
       final size = calls.values.fold(0, (n, leaf) => n + leaf.body.valueLimit);
-      if (values + size > maxValues) continue;
+      if (values + size > maxValues) {
+        hasRoom = false;
+        continue;
+      }
       values += size;
-      bodies.addAll({for (final e in calls.entries) e.key: e.value.body});
+      bodies.addAll(calls);
     }
     if (bodies.isEmpty) return function;
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is StaticCall && bodies.containsKey(id)) inlined.add(op.target);
+        if (op is! StaticCall) continue;
+        if (bodies[id] case final leaf? when hasRoom || leaf.callsOthers) {
+          inlined.add(op.target);
+        }
       }
     }
-    return _moveBodies(function, bodies);
+    return _moveBodies(function, {
+      for (final MapEntry(:key, :value) in bodies.entries) key: value.body,
+    });
   }
 }
 
@@ -66,6 +83,7 @@ final class _LocalObjects(
   final LeafInliner inliner,
   final MirFunction function,
   final Set<Declaration> inlined,
+  final int maxValues,
 ) {
   late final _ops = function.operations;
   late final _blocks = function.blockTable;
@@ -85,20 +103,15 @@ final class _LocalObjects(
         switch (op) {
           case NewInstance():
             found[id] = {};
-          case StaticCall(:final arguments) when !block.catches(id):
+          case StaticCall() when !block.catches(id):
             final callee = _leaf(op);
-            if (callee == null) continue;
-            if (callee.makes) found[id] = {id: callee};
-            for (final (parameter, field) in callee.writes) {
-              _write((arguments[parameter], field), null);
-            }
-          case WriteField(:final receiver, :final field, :final value):
-            _write((receiver, field), value);
+            if (callee != null && callee.makes) found[id] = {id: callee};
           default:
         }
       }
     }
     if (found.isEmpty) return;
+    _findWrites();
     final joined = _alwaysOf(function, found);
     for (final p in joined) {
       found[p] = {};
@@ -136,6 +149,24 @@ final class _LocalObjects(
     _unite(joined);
   }
 
+  void _findWrites() {
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        switch (op) {
+          case StaticCall(:final arguments) when !block.catches(id):
+            final callee = _leaf(op);
+            if (callee == null) continue;
+            for (final (parameter, field) in callee.writes) {
+              _write((arguments[parameter], field), null);
+            }
+          case WriteField(:final receiver, :final field, :final value):
+            _write((receiver, field), value);
+          default:
+        }
+      }
+    }
+  }
+
   /// Takes the objects that a block can get for one parameter together, or none
   /// of them if one has to stay.
   void _unite(Set<ValueId> joined) {
@@ -161,14 +192,15 @@ final class _LocalObjects(
   void _write(_Slot slot, ValueId? value) =>
       _written.update(slot, (_) => null, ifAbsent: () => value);
 
-  _Leaf? _leaf(StaticCall call) =>
-      inlined.contains(call.target) ? null : inliner._making(call.target);
+  _Leaf? _leaf(StaticCall call) => inlined.contains(call.target)
+      ? null
+      : inliner._making(call.target, maxValues);
 
   /// The body for [call] if that only uses the fields of argument [index].
   _Leaf? _user(StaticCall call, int index) {
     final callee = _leaf(call);
     if (callee == null || callee.uses(index)) return callee;
-    final opened = inliner._opened(call.target);
+    final opened = inliner._opened(call.target, maxValues);
     if (opened != null && opened.uses(index)) return opened;
     final resumed = callee.resumed(index);
     if (resumed == null) return null;

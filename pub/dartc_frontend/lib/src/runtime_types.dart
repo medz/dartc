@@ -5,7 +5,7 @@ extension on _Builder {
   /// The object for [type].
   _Typed _typeValue(DartType type) {
     type = scope.resolve(type);
-    return _isOpen(type)
+    return type.isOpen
         ? _typeOfWord(_typeWord(type))
         : _object(sources._typeObject(type, library), sources._typeClass);
   }
@@ -52,11 +52,8 @@ extension on _Builder {
       _Value.optionalString ||
       _Value.optionalBoolean => _choose(
         _isNull(value)!,
-        () => _typeValue(library.typeProvider.nullType),
-        () => _runtimeType(
-          _present(value, library.typeProvider.objectType),
-          isShown: isShown,
-        ),
+        () => _typeValue(model.nullType),
+        () => _runtimeType(_present(value, model.objectType), isShown: isShown),
       ),
       _Functions(nullable: false, isOpen: true) => _defer(
         Declaration(library: 'dartc:functions', name: '${kind.key}.$how'),
@@ -86,21 +83,49 @@ extension on _Builder {
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
       ),
-      final _Record record => _recordType(value, record, isShown: isShown),
-      _ => _defer(
-        Declaration(library: 'dartc:members', name: 'any.$how'),
-        [_toGeneral(value)],
-        sources._typeKind,
-        (f, words) {
-          f._perFamily(
-            words.single.word,
-            (single) => f._runtimeType(single, isShown: isShown),
-          );
-          return null;
-        },
+      final _Record record => _recordType(
+        value,
+        record,
+        (field) => _runtimeType(field, isShown: isShown),
       ),
+      _ => () {
+        sources._typesShown.add(isShown);
+        return _anyRuntimeType(value, _flag(isShown));
+      }(),
     };
   }
+
+  /// [_runtimeType] of any [value], where a boolean tells whether it [isShown].
+  /// Records are most of the code, and only their fields can ask for that.
+  _Typed _anyRuntimeType(_Typed value, _Typed isShown) => switch (value.kind) {
+    final _Record record when !record.nullable => _recordType(
+      value,
+      record,
+      (field) => _anyRuntimeType(field, isShown),
+    ),
+    _Instances(nullable: false) => _choose(
+      isShown.word,
+      () => _runtimeType(value),
+      () => _runtimeType(value, isShown: false),
+    ),
+    final kind when _onlyType(kind) != null => _runtimeType(value),
+    _Functions(nullable: false) => _runtimeType(value),
+    _ => _defer(
+      const Declaration(library: 'dartc:members', name: 'any.runtimeType'),
+      [_toGeneral(value), isShown],
+      sources._typeKind,
+      (f, words) {
+        final ways = f.sources._ask(f.sources._typesShown.toList);
+        f._perFamily(
+          words.first.word,
+          (single) => ways.length == 1
+              ? f._runtimeType(single, isShown: ways.single)
+              : f._anyRuntimeType(single, words.last),
+        );
+        return null;
+      },
+    ),
+  };
 
   /// The type of [object], which each class or function that it can be of
   /// tells.
@@ -112,13 +137,13 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: _isOpen(type) ? null : sources._typeObject(type, library),
+          c.tag: type.isOpen ? null : sources._typeObject(type, library),
       },
       (tabled) => _selectByTag(
         [
           for (final MapEntry(key: c, value: type) in types.entries)
             if (!tabled.contains(c.tag))
-              (c.tag, (_isOpen(type) ? c : null, type)),
+              (c.tag, (type.isOpen ? c : null, type)),
         ],
         () => tag,
         (answer, _, _) {
@@ -137,7 +162,7 @@ extension on _Builder {
     final table = _typeTable(types);
     if (table == null) return null;
     final type = _typeAt(table, object);
-    if (!types.values.any(_isOpen)) return type;
+    if (!types.values.any((t) => t.isOpen)) return type;
     return _callOwn('_typeWithin', const [], [type, _typeFields(object)]);
   }
 
@@ -171,7 +196,7 @@ extension on _Builder {
   bool _isSmallerTable(List<(int, DartType)> types) {
     const place = 4, gap = 1, comparison = 10, constant = 6, made = 120;
     final distinct = {for (final (_, type) in types) type};
-    final open = distinct.where(_isOpen);
+    final open = distinct.where((t) => t.isOpen);
     var compared = 0;
     for (final (i, (_, type)) in types.indexed) {
       if (i == 0 || type != types[i - 1].$2) compared += comparison;
@@ -189,8 +214,8 @@ extension on _Builder {
   /// [type] with the numbers of the fields that hold them in the instances of
   /// [c] for the type parameters of [c].
   DartType _byFields(_Reified c, DartType type) {
-    if (!_isOpen(type)) return type;
-    final named = variablesOf(type).toSet();
+    if (!type.isOpen) return type;
+    final named = type.variables;
     final held = [
       for (final (i, p) in c.parameters.take(c.arguments.length).indexed)
         if (named.contains(p.held)) (i, p.held),
@@ -198,12 +223,7 @@ extension on _Builder {
     return substitute(
       type,
       [for (final (_, p) in held) p],
-      [
-        for (final (i, _) in held)
-          sources
-              ._number(sources._slotOf(c, i))
-              .instantiate(nullabilitySuffix: .none),
-      ],
+      [for (final (i, _) in held) sources._number(sources._slotOf(c, i)).type],
     );
   }
 
@@ -287,7 +307,7 @@ extension on _Builder {
     if (kind is! _Record || kind.nullable) return _coreType(kind);
     final types = [for (final f in kind.fields) ?_onlyType(f)];
     if (types.length < kind.fields.length) return null;
-    return recordType(types.sublist(0, kind.positional), {
+    return model.recordType(types.sublist(0, kind.positional), {
       for (final (i, name) in kind.names.indexed)
         name: types[kind.positional + i],
     });
@@ -295,20 +315,20 @@ extension on _Builder {
 
   /// What the types of all records with the shape of [kind] have in common.
   _Typed _recordForm(_Record kind) {
-    final provider = library.typeProvider;
-    final shape = recordType(
-      List.filled(kind.positional, provider.objectType),
-      {for (final name in kind.names) name: provider.objectType},
+    final shape = model.recordType(
+      List.filled(kind.positional, model.objectType),
+      {for (final name in kind.names) name: model.objectType},
     );
     final form = sources._shapedType(shape, const []).form;
     return _object(form, objects.own('_TypeForm', const []));
   }
 
-  /// A record has the types of its fields.
-  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
-    return _madeType(_recordForm(kind), [
-      for (final (i, _) in kind.fields.indexed)
-        _runtimeType(_fieldOf(value, i), isShown: isShown),
-    ]);
-  }
+  /// A record has the types of its fields, which [typeOf] gives.
+  _Typed _recordType(
+    _Typed value,
+    _Record kind,
+    _Typed Function(_Typed field) typeOf,
+  ) => _madeType(_recordForm(kind), [
+    for (final (i, _) in kind.fields.indexed) typeOf(_fieldOf(value, i)),
+  ]);
 }

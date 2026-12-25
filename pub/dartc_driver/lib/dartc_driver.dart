@@ -2,30 +2,19 @@
 /// entries reach, and [writeNativeLibrary] and [CommandImage] give the files.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:io' show Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
-import 'package:analyzer/dart/element/element.dart'
-    show
-        Element,
-        ExecutableElement,
-        FieldElement,
-        InterfaceElement,
-        PropertyInducingElement,
-        TopLevelFunctionElement;
-import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart' show hexOf, sha256;
 import 'package:dartc_ffi/dartc_ffi.dart';
-import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/program.dart';
@@ -40,7 +29,7 @@ import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/console.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_sources/dartc_sources.dart' show Program;
-import 'package:dartc_sources/types.dart' show placeOf;
+import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_windows/services.dart'
     show
         isolateKey,
@@ -81,6 +70,7 @@ part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/traces.dart';
 
@@ -117,12 +107,17 @@ final class ObjectPlan({
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
   late final ProgramFacts _front;
 
+  /// The functions of a command until [command] opens them.
+  MirProgram? _read;
+
   LibraryMir _frontEnd(
-    LibrarySources sources,
+    Program program,
+    Model model,
     ForeignTypes foreign, [
     TopLevelFunctionElement? entry,
   ]) => LibraryMir(
-    sources,
+    sourcesOf(model.root),
+    positionAt: program.positionAt,
     machine: (
       isDarwin: target.kernel == .darwin,
       isMobile: target.system.isMobile,
@@ -135,9 +130,10 @@ final class ObjectPlan({
     splits: splits,
   );
 
-  void _accept(MirProgram program) {
-    _front = program.facts;
-    for (final body in program.functions) {
+  /// Opens the functions of [program].
+  void _open(MirProgram program) {
+    for (final function in program.functions) {
+      final body = function.code.open(program.operations);
       _functions[body.declaration] = body;
       _code._signatures?[body.declaration] = body.parameters.length;
       _nameBody(body.declaration);
@@ -193,14 +189,14 @@ final class ObjectPlan({
       ),
   };
 
-  /// Reads what the command that starts at [entry] reaches in [sources].
-  Future<void> readCommand(
-    LibrarySources sources,
-    TopLevelFunctionElement entry,
-  ) async {
-    final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(sources, foreign, entry);
-    _accept(await mir.command());
+  /// Reads what the entry point of [program] reaches.
+  Future<void> readCommand(Program program) async {
+    final model = Model(program.tables), entry = model.entryPoint;
+    if (entry == null) throw Refusal('no entry point');
+    final foreign = _ForeignTypes(target, _code._assets, program);
+    final mir = _frontEnd(program, model, foreign, entry);
+    final read = _read = await mir.command();
+    _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
 
@@ -213,6 +209,8 @@ final class ObjectPlan({
     // All that read the program is dead here. If it stayed until a collection
     // happens to be due, the code would be made beside it.
     collectNext();
+    _open(_read!);
+    _read = null;
     final root = _front.start!;
     final selected = _select([
       root,
@@ -235,15 +233,18 @@ final class ObjectPlan({
     );
   }
 
-  /// Reads what the C [entries] of a library reach in [sources].
-  Future<void> readLibrary(
-    LibrarySources sources,
-    List<CExport<Object?>> entries,
-  ) async {
-    final foreign = _ForeignTypes(target, _code._assets);
-    final mir = _frontEnd(sources, foreign);
-    _accept(await mir.library({for (final e in entries) e.element}));
-    if (entries.isEmpty) throw Refusal('a library without C entries');
+  /// Reads what the functions that the library [program] exports reach, and
+  /// declares them for C.
+  ///
+  /// Throws [Refusal] at an export that is not supported yet.
+  Future<String> readLibrary(Program program) async {
+    final model = Model(program.tables);
+    final (:entries, :header) = _readCInterface(program, model, target);
+    final foreign = _ForeignTypes(target, _code._assets, program);
+    final mir = _frontEnd(program, model, foreign);
+    final read = await mir.library({for (final e in entries) e.element});
+    _front = read.facts;
+    _open(read);
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (_front.refusals[body] case final refusal?) throw refusal;
@@ -253,11 +254,15 @@ final class ObjectPlan({
       );
       final abi = foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
-        throw Refusal('exporting this signature', placeOf(export.element));
+        throw Refusal(
+          'exporting this signature',
+          _placeOf(program, export.element),
+        );
       }
       _exports[id] = (name: export.name, abi: abi);
     }
     _settleCallbacks();
+    return header;
   }
 
   /// The name and the C signature of each function of a library that C enters.
@@ -289,7 +294,7 @@ final class ObjectPlan({
     final (:total, :pure) = _integerReturns(bodies.values);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
     final linux = _code.target.kernel == .linux;
-    _code._prepare(
+    await _code._prepare(
       roots,
       bodies,
       returningEntries: linux && !allReturn ? roots.toSet() : const {},

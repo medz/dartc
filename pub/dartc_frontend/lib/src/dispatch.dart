@@ -54,7 +54,7 @@ extension on _Builder {
     _Typed? Function(_Builder builder, List<_Typed> arguments) emit, [
     _Demand? demand,
   ]) {
-    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+    if (!_node.isNone) sources.uses.putIfAbsent(id, () => site!);
     return sources._deferred[id] ??= _Deferred(
       id,
       routine,
@@ -102,7 +102,7 @@ extension on _Builder {
   _numbered(List<DartType> types) {
     final free = {
       for (final t in types)
-        if (_isOpen(t)) ...variablesOf(t),
+        if (t.isOpen) ...t.variables,
     }.toList();
     final numbers = [for (final (i, _) in free.indexed) sources._number(i)];
     return (
@@ -228,8 +228,11 @@ extension on _Builder {
   );
 
   /// The equality of [c], or null for the one of Object.
-  _Member? _ownEquals(_Class c) {
-    final m = c.member(_message(.method, '=='));
+  _Member? _ownEquals(_Class c) => _ownMember(c, _message(.method, '=='));
+
+  /// What [c] has for [message], or null for what Object has.
+  _Member? _ownMember(_Class c, _Message message) {
+    final m = c.member(message);
     return switch (m?.routine.element.enclosingElement) {
       null || ClassElement(isDartCoreObject: true) => null,
       _ => m,
@@ -237,7 +240,9 @@ extension on _Builder {
   }
 
   _Typed _compare(_Routine equals, _Typed receiver, _Typed other) {
-    at = sources._bodyOf(equals.element);
+    if (!equals.element.body.isNone) {
+      _seeAt(equals.element.body, equals.element.source);
+    }
     return equals.element.formalParameters.single.isCovariant
         ? _callMember(equals, receiver, [(name: null, value: other)])
         // Both operands are non-null and Object accepts every such value.
@@ -255,7 +260,7 @@ extension on _Builder {
     receiver,
     _message(.method, 'toString'),
     const [],
-    library.typeProvider.stringType,
+    model.stringType,
     held: _Value.string,
   );
 

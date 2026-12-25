@@ -5,9 +5,9 @@ import 'dart:typed_data';
 import 'package:dartc_digest/dartc_digest.dart';
 
 import 'count.dart';
+import 'gate_limits.dart' show limitsFile;
 import 'gate_measure.dart';
 import 'gate_rules.dart';
-import 'patches.dart';
 
 export 'gate_rules.dart' show judge;
 
@@ -22,15 +22,22 @@ always those of this checkout. With --against, it measures that commit too,
 once: what it measured is kept in DARTC_MEASURE_CACHE, build/measure by
 default, for every later run. --base takes the file that --out wrote instead.
 With either, it fails if this one is larger or slower than bench/README.md
-allows. With --release, the file of the latest release, it also fails if the
-rises since that release add up to more. With --large, it also counts what
-building the compiler and dart_style executes, which takes some ten minutes and
-never fails. Needs Linux x64, gdb, gcc, curl, GNU time, nm, objdump and
+allows, or grew over a limit of bench/gate/limits.json. With --release, the file
+of the latest release, it also fails if the rises since that release add up to
+more. With --large, it also counts what building the compiler and dart_style
+executes, which takes some ten minutes and never fails. Needs Linux x64, gdb,
+gcc, curl, GNU time, nm, objdump and
 taskset.''';
 
 /// What commits accept, each in a file of its own, so that none conflicts with
 /// another: the reason in `why`, and by how much each value may grow.
 const _accepted = 'bench/gate/accepted';
+
+/// The limits of [checkout], as [Limits.of] takes them.
+Object? _readLimits(Directory checkout) {
+  final file = File('${checkout.path}/$limitsFile');
+  return file.existsSync() ? jsonDecode(file.readAsStringSync()) : null;
+}
 
 Future<void> main(List<String> arguments) async {
   String? option(String name) => arguments
@@ -49,10 +56,6 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final checkout = Directory(option('compiler') ?? '.').absolute;
-  if (stalePatches(checkout) case final stale?) {
-    stderr.writeln(stale);
-    exit(1);
-  }
   final cache = Directory(
     Platform.environment['DARTC_MEASURE_CACHE'] ?? 'build/measure',
   ).absolute..createSync(recursive: true);
@@ -66,6 +69,7 @@ Future<void> main(List<String> arguments) async {
   final result = <String, Object?>{
     ...await measure(checkout, counter, large: large),
     'accepted': _readAccepted(checkout),
+    'limits': _readLimits(checkout),
   };
   final out = option('out');
   if (out != null) {
@@ -73,15 +77,30 @@ Future<void> main(List<String> arguments) async {
   }
   _report(tableOf(before, result));
   if (before == null) return;
+  _reportFixes(before, result);
   final (:failures, :moves) = judge(before, result, read(option('release')));
   if (failures.isEmpty) return;
+  _report('\n${failures.join('\n')}');
+  exitCode = 1;
+  if (moves.isEmpty) return;
   _report(
-    '\n${failures.join('\n')}\n\n'
-    'To accept this, say why in a file of its own, '
+    '\nTo accept the rises over other commits, say why in a file of its own, '
     '$_accepted/<name of the change>.json:'
     '\n\n```json\n${_encode({'why': '<the reason>', ...moves})}\n```',
   );
-  exitCode = 1;
+}
+
+/// Lists what [after] fixes that [before] does not and that may pass a limit.
+void _reportFixes(Map<String, Object?> before, Map<String, Object?> after) {
+  final former = before['accepted'] as Map<String, Object?>;
+  for (final MapEntry(:key, :value)
+      in (after['accepted'] as Map<String, Object?>).entries) {
+    if (value case {'fixes': final String what} when !former.containsKey(key)) {
+      _report(
+        '\n$key may pass the limits for $what: ${valuesOf(value, 'bytes')}',
+      );
+    }
+  }
 }
 
 /// What the gate measures of the commit [revision], from [cache] when it
@@ -104,7 +123,6 @@ Future<Map<String, Object?>> _measureCommit(
     'tool/gate_rules.dart',
     'tool/count.dart',
     'pubspec.lock',
-    ...Directory('patches').listSync().whereType<File>().map((f) => f.path),
     for (final directory in ['bench', 'bench/gate', 'bench/programs'])
       ...Directory(directory)
           .listSync()
@@ -132,10 +150,19 @@ Future<Map<String, Object?>> _measureCommit(
     await output(['git', 'worktree', 'add', '--detach', checkout.path, commit]);
     final dart = Platform.resolvedExecutable;
     await output([dart, 'pub', 'get'], directory: checkout.path);
-    await output([dart, 'run', 'patchwork', 'apply'], directory: checkout.path);
+    // Compilers up to 0.8.6 are built with patched dependencies.
+    if (Directory('${checkout.path}/patches').existsSync()) {
+      await output([
+        dart,
+        'run',
+        'patchwork',
+        'apply',
+      ], directory: checkout.path);
+    }
     final result = <String, Object?>{
       ...await measure(checkout, counter, large: large),
       'accepted': _readAccepted(checkout),
+      'limits': _readLimits(checkout),
     };
     kept.writeAsStringSync('${_encode(result)}\n');
     await remove();

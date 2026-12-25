@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_hooks/dartc_hooks.dart';
+import 'package:dartc_hooks/src/protocol.dart';
 import 'package:test/test.dart';
 
 /// A hook that bundles a library file and tells its dependents a symbol.
@@ -38,6 +39,22 @@ void main(List<String> arguments) => build(arguments, (input, output) async {
     package: input.packageName,
     name: input.metadata['bundles']['symbol'] as String,
     linkMode: LookupInProcess(),
+  ));
+});
+''';
+
+/// A hook that bundles a file by the name that the workspace gives.
+const _configured = '''
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks/hooks.dart';
+
+void main(List<String> arguments) => build(arguments, (input, output) async {
+  final [name, file] = input.userDefines['names'] as List;
+  output.assets.code.add(CodeAsset(
+    package: input.packageName,
+    name: name as String,
+    linkMode: DynamicLoadingBundled(),
+    file: input.userDefines.baseUri(['names'])!.resolve('configured/\$file'),
   ));
 });
 ''';
@@ -198,11 +215,20 @@ void main() {
   _reuse();
   _configurations();
   _compilers();
+  _outputs();
   _refusals();
 }
 
 Matcher _file(String name) =>
     isA<LibraryFile>().having((file) => file.name, 'name', name);
+
+Matcher _refuses(String message) => throwsA(
+  isA<AssetFailure>().having(
+    (failure) => failure.message,
+    'message',
+    contains(message),
+  ),
+);
 
 void _reuse() {
   test('hooks run in order, pass metadata and are kept', () async {
@@ -274,6 +300,38 @@ void _reuse() {
 }
 
 void _configurations() {
+  test('the workspace configures a hook', () async {
+    await _workspace({'configured': _configured});
+    final pubspec = File('${work.path}/pubspec.yaml');
+    for (final (name, report) in [
+      ('one', 'ran'),
+      ('one', 'reused its last output'),
+      ('two', 'ran'),
+    ]) {
+      pubspec.writeAsStringSync('''
+name: app
+hooks:
+  user_defines:
+    configured:
+      names: [$name, config.txt]
+''');
+      final assets = await _run();
+      expect(assets.report, ['build hook of configured: $report']);
+      expect(assets.supplies, {
+        'package:configured/$name': _file('config.txt'),
+      });
+    }
+    for (final (defines, told) in [
+      ('&names [one]', '4: Not supported yet: anchors and aliases.'),
+      ('one', ' The user_defines of configured are not a mapping.'),
+    ]) {
+      pubspec.writeAsStringSync(
+        'name: app\nhooks:\n  user_defines:\n    configured: $defines\n',
+      );
+      await expectLater(_run(), _refuses('${pubspec.path}:$told'));
+    }
+  });
+
   test('only the packages that a hook reaches compile it again', () async {
     await _workspace({'bundles': _bundles});
     await _run();
@@ -338,6 +396,69 @@ Future<void> main(List<String> args) async {
     expect(await run(), failed);
     script.setLastModifiedSync(DateTime(2000));
     expect(await run(), 'compiled\n$failed');
+  });
+}
+
+void _outputs() {
+  test('an output that breaks the protocol is refused', () {
+    Object output(String id, Object mode, [String? file]) => {
+      'status': 'success',
+      'assets': [
+        {
+          'type': 'code_assets/code',
+          'encoding': {'id': id, 'link_mode': mode, 'file': ?file},
+        },
+      ],
+    };
+    const process = {'type': 'dynamic_loading_process'};
+    const bundled = {'type': 'dynamic_loading_bundle'};
+    for (final (json, told) in [
+      (<Object>[], 'status is not as the protocol of hooks tells.'),
+      (
+        {
+          'status': 'failure',
+          'failure_details': {'type': 'infra'},
+        },
+        'The build hook of a failed: infra.',
+      ),
+      (
+        {
+          'status': 'success',
+          'assets_for_linking': {'a': <Object>[]},
+        },
+        'it has assets for link hooks, which are not run.',
+      ),
+      (
+        {
+          'status': 'success',
+          'assets': [
+            {'type': 'b/c', 'encoding': <String, Object>{}},
+          ],
+        },
+        'an asset has the type "b/c".',
+      ),
+      (output('package:b/c', process), 'does not start with "package:a/".'),
+      (output('package:a/c', 'static'), 'type is not as the protocol'),
+      (output('package:a/c', bundled), 'file is not as the protocol'),
+      (output('package:a/c', bundled, 'c.so'), 'has a relative path, c.so.'),
+      (
+        output('package:a/c', bundled, '${work.path}/c.so'),
+        'does not exist: ${work.path}/c.so.',
+      ),
+    ]) {
+      expect(() => readOutput('a', json), _refuses(told));
+    }
+  });
+
+  test('an option can replace what dartc cannot place', () async {
+    await _workspace({
+      'other': _bundles.replaceFirst('DynamicLoadingBundled', 'StaticLinking'),
+    });
+    final assets = await _run(
+      given: {'package:other/b.dart': const InProcess()},
+    );
+    expect(assets.report.last, contains('--asset replaces the build hook'));
+    expect(assets.supplies.values.single, isA<InProcess>());
   });
 }
 
