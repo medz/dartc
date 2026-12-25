@@ -95,6 +95,9 @@
 - **Servers with `shared: true` take every connection to an IPv6 address on Linux.** Without `v6Only`, about half of them waited for ever while one of the servers had no listener. ([#720](https://github.com/medz/dartc/issues/720))
 - **`NetworkInterface.list` gives IPv6 addresses that equal the same address written out** on Linux, such as `InternetAddress.loopbackIPv6`. Only link-local ones belong to one interface.
 - **`Socket.connect` with a `sourcePort` reaches IPv6 addresses.** It took a source of IPv4 for each. ([#701](https://github.com/medz/dartc/issues/701))
+- **`HttpClient` no longer repeats a request without end** if a server asks for a digest that it cannot make, such as SHA-256, and there are credentials for the place. It sent tens of thousands of requests in a second. It now takes another challenge of the server, or gives the answer with status 401.
+- **`HttpClient` uses the `nextnonce` of a server**, which saves one request for each nonce, and counts on when the same credentials are added again.
+- **`HttpHeaders.noFolding` also holds for a header that is added later.**
 - **`HttpClient` counts the requests of digest authentication for each nonce** if several start together. Two of them had the same count, which a strict server takes for a replay. ([#706](https://github.com/medz/dartc/issues/706))
 - **`InternetAddress.lookup` fails for a name that ends in a number**, such as `127.1` or `0177.0.0.1`. It asked a name server, which can answer with another address than other programs take it for. ([#702](https://github.com/medz/dartc/issues/702))
 - **`Process` finds a program in the `PATH` of its `environment` argument** on Linux. It looked at that of the calling program. ([#661](https://github.com/medz/dartc/issues/661))

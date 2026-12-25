@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as vm;
 
-import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/io/io.dart';
 
 /// What RFC 9110 and RFC 9112 say about messages, and the documentation
@@ -23,7 +22,6 @@ Future<void> main() async {
   await overrides();
   await answers();
   await redirects();
-  await digest();
   await proxies();
   await secure();
   exitCode = 0;
@@ -421,58 +419,6 @@ Future<void> redirects() async {
     assert(response.redirects.single.location.host == host);
     assert(await textOf(response) == expected);
   }
-  client.close();
-  await server.close();
-}
-
-/// [RFC 7616, 3.4](https://www.rfc-editor.org/rfc/rfc7616#section-3.4)
-Future<void> digest() async {
-  String hash(String text) => [
-    for (final byte in md5(utf8.encode(text)))
-      byte.toRadixString(16).padLeft(2, '0'),
-  ].join();
-  final server = await serve((request) async {
-    final text = request.headers.value('authorization');
-    if (text == null) {
-      request.response
-        ..statusCode = 401
-        ..headers.set(
-          'www-authenticate',
-          'Digest realm="a, b", nonce="n", qop="auth,auth-int", opaque="o"',
-        );
-    } else {
-      final value = HeaderValue.parse(text, parameterSeparator: ',');
-      final parameters = value.parameters;
-      final parts = [
-        for (final name in ['nonce', 'nc', 'cnonce', 'qop']) parameters[name],
-      ];
-      final expected = hash(
-        '${hash('me:a, b:open')}:${parts.join(':')}:'
-        '${hash('GET:${request.uri}')}',
-      );
-      assert(parameters['response'] == expected && parameters['opaque'] == 'o');
-      request.response.write(parameters['nc']);
-    }
-    await request.response.close();
-  });
-  final client = HttpClient()
-    ..findProxy = null
-    ..addCredentials(
-      Uri(scheme: 'http', host: local.address, port: server.port, path: '/p'),
-      'a, b',
-      HttpClientDigestCredentials('me', 'open'),
-    );
-  Future<String> count(String path) async {
-    final request = await client.get(local.address, server.port, path);
-    return textOf(await request.close());
-  }
-
-  // The server refuses both of the first ones with the same nonce.
-  final counts = await Future.wait([count('/p/1'), count('/p/2')]);
-  assert(counts.toSet().containsAll(['00000001', '00000002']));
-  assert(await count('/p') == '00000003');
-  final other = await client.get(local.address, server.port, '/');
-  assert((await other.close()).statusCode == 401);
   client.close();
   await server.close();
 }

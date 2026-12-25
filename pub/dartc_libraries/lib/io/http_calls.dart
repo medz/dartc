@@ -122,6 +122,7 @@ final class _HttpClientRequest(
     final isSame =
         uri.host == _first.host || uri.host.endsWith('.${_first.host}');
     _fields
+      .._unfolded = other._fields._unfolded
       ..removeAll(HttpHeaders.acceptEncodingHeader)
       ..removeAll(HttpHeaders.userAgentHeader);
     other._fields._fields.forEach((key, field) {
@@ -198,6 +199,8 @@ final class _HttpClientRequest(
   Future<HttpClientResponse> _resolve(_HttpClientResponse response) async {
     final status = response.statusCode;
     if (_isTunnel) return response;
+    _login?._renew(response.headers['authentication-info']);
+    _proxyLogin?._renew(response.headers['proxy-authentication-info']);
     if (status == HttpStatus.unauthorized && await _logIn(response) ||
         status == HttpStatus.proxyAuthenticationRequired &&
             await _logIn(response, isProxy: true)) {

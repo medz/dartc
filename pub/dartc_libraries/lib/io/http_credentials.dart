@@ -8,14 +8,14 @@ final class _Challenge(
 ) {
   static const _schemes = ['Basic', 'Bearer', 'Digest'];
 
-  /// The first of [values] with a scheme that is known.
+  /// The first of [values] that there is an answer to, if one has credentials.
   static _Challenge? among(List<String> values) {
     for (final text in values) {
       final (name, parameters) = _ValueParser(text, ',', null, false).read();
       for (final scheme in _schemes) {
-        if (scheme.toLowerCase() == name.toLowerCase()) {
-          return _Challenge(scheme, parameters);
-        }
+        if (scheme.toLowerCase() != name.toLowerCase()) continue;
+        final challenge = _Challenge(scheme, parameters);
+        if (scheme != 'Digest' || challenge._isDigest) return challenge;
       }
     }
     return null;
@@ -24,6 +24,15 @@ final class _Challenge(
   String? get realm => _parameters['realm'];
   String? get _nonce => _parameters['nonce'];
   bool get isStale => _parameters['stale']?.toLowerCase() == 'true';
+
+  /// Whether it asks for a digest that this client makes.
+  bool get _isDigest {
+    final algorithm = _parameters['algorithm'];
+    final qualities = _parameters['qop']?.split(',');
+    return _nonce != null &&
+        (algorithm == null || algorithm.toUpperCase() == 'MD5') &&
+        (qualities == null || qualities.any((part) => part.trim() == 'auth'));
+  }
 
   /// How many answers it got.
   var _uses = 0;
@@ -118,19 +127,12 @@ final class _DigestCredentials(final String _user, final String _password)
   ) {
     if (challenge == null) return null;
     final parameters = challenge._parameters;
-    final nonce = challenge._nonce;
-    final algorithm = parameters['algorithm'];
-    final qualities = parameters['qop']?.split(',').map((part) => part.trim());
-    if (nonce == null ||
-        algorithm != null && algorithm.toUpperCase() != 'MD5' ||
-        qualities != null && !qualities.contains('auth')) {
-      return null;
-    }
+    final nonce = challenge._nonce!;
     final secret = _hash('$_user:$realm:$_password');
     final request = _hash('$method:$target');
     final String response;
     var quality = '';
-    if (qualities == null) {
+    if (parameters['qop'] == null) {
       response = _hash('$secret:$nonce:$request');
     } else {
       final random = Random.secure();
@@ -159,6 +161,21 @@ final class _Login(
 ) {
   _Challenge? _challenge;
 
+  /// Takes the place of the one of [logins] for the same, and counts on from its
+  /// answers. Who answers several requests at once may add each of them.
+  void _join(List<_Login> logins) {
+    for (final other in logins) {
+      if (other._place == _place &&
+          other._realm == _realm &&
+          other._credentials._scheme == _credentials._scheme) {
+        _challenge = other._challenge;
+        logins.remove(other);
+        break;
+      }
+    }
+    logins.add(this);
+  }
+
   /// Answers [challenge] from now on. Its count goes on if its nonce is that of
   /// the last one, which more than one request can get.
   /// https://www.rfc-editor.org/rfc/rfc7616#section-3.4
@@ -168,6 +185,24 @@ final class _Login(
       challenge._uses = last._uses;
     }
     _challenge = challenge;
+  }
+
+  /// Uses the nonce that the server names in [infos] from the next request on,
+  /// which saves the answer that would ask for it.
+  /// https://www.rfc-editor.org/rfc/rfc7616#section-3.5
+  void _renew(List<String>? infos) {
+    final last = _challenge;
+    if (last == null || infos == null) return;
+    try {
+      final text = 'Digest ${infos.join(',')}';
+      final (_, parameters) = _ValueParser(text, ',', null, false).read();
+      final nonce = parameters['nextnonce'];
+      if (nonce == null || nonce == last._nonce) return;
+      last._parameters['nonce'] = nonce;
+      last._uses = 0;
+    } on HttpException {
+      // The response is good without it.
+    }
   }
 
   bool _fits(Uri url) =>
