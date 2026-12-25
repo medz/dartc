@@ -12,6 +12,7 @@ part 'src/bodies.dart';
 part 'src/affine.dart';
 part 'src/cells.dart';
 part 'src/chosen.dart';
+part 'src/claims.dart';
 part 'src/constant_fields.dart';
 part 'src/constructions.dart';
 part 'src/motion.dart';
