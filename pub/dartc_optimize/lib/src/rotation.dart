@@ -71,7 +71,7 @@ bool _readsFixed(_Loops loops, BlockId header, BasicBlock<MirOp> first) =>
     first.definitions.any(
       (d) => switch (_readPlace(d.$2)) {
         final place? when place.index == null =>
-          !loops.blocks(header).contains(loops.place(place.owner).block) &&
+          !loops.blocks(header).contains(loops.homes.block(place.owner)) &&
               loops.changes(header).keeps(place),
         _ => false,
       },

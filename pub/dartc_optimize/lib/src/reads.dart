@@ -140,7 +140,7 @@ final class _Tested(
     switch (_ops[v]) {
       case null when _isMadeInside(v):
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
-      case null when !_carries && _loops.place(v).block == _header:
+      case null when !_carries && _loops.homes.block(v) == _header:
         _carries = true;
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
         _carries = false;
@@ -169,7 +169,7 @@ final class _Tested(
 
   bool _isMadeInside(ValueId v) {
     if (_carries) return false;
-    final home = _loops.place(v).block;
+    final home = _loops.homes.block(v);
     return home != _header && _loops.blocks(_header).contains(home);
   }
 
