@@ -30,6 +30,7 @@ part 'src/joined_values.dart';
 part 'src/known.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
+part 'src/limits.dart';
 part 'src/loads.dart';
 part 'src/local_objects.dart';
 part 'src/members.dart';
@@ -90,7 +91,7 @@ extension MirOptimization on MirFunction {
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final turned = _walkTails(_accumulateSums(this, some: true));
-    final checked = _checkAtOnce(turned);
+    final checked = _limitLoops(_checkAtOnce(turned));
     final chosen = _separate(_testAhead(_writeBack(checked)));
     final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));
     return identical(moved, this) ? this : _numberValues(moved);

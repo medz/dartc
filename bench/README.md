@@ -83,12 +83,15 @@ program. Each release is measured once and becomes the new start.
 
 Accepted rises add up too, so `gate/limits.json` holds the most bytes that the
 compiler and each program may have. A change that makes one larger than its
-limit fails, whatever it accepts: it has to take out as much as it adds. A
-limit starts at the size of commit 38fed539 and only falls. Once a day CI takes
-off half of what main lost since the `lowest` size it had before, and keeps the
-other half as room. Only that run writes the file. A file that has no limit yet
-gets its size as one. If a program of the gate is itself changed, take its limit
-out, and the next run sets a new one.
+limit fails, whatever it accepts: it has to take out as much as it adds. Once a
+day CI writes the `lowest` size that main has had. A small program may not grow
+over it. A program of 1 MiB or more, which are the compiler and `dart_style`,
+has room over it: half of what it lost since it had `start` bytes, but at most
+0.5% of its size.
+
+A change may lower a limit but not raise one or set a new one. A file that has no
+limit yet gets its size as one in the daily run. If a program of the gate is
+itself changed, take its limit out, and the next run sets a new one.
 
 Correct behavior may cost bytes. A rise that corrects a defect, or that a clause
 of the language asks for, passes a limit if its file of accepted rises names the
@@ -101,9 +104,7 @@ issue or the clause:
 Making a program faster is no such reason. The gate lists these rises, and the
 daily run adds what the limit had no room for to its `loan`. `owed` is what main
 uses of a loan. What main loses of that is paid back: the loan falls by as much
-and is not lent again. The first loans are for growth that was agreed on before
-there were limits: 62,000 bytes of the compiler, 12,064 of `dart_style` and 112
-of `class_types`.
+and is not lent again.
 
 To judge a change before CI does, compare it with the commit it joins:
 

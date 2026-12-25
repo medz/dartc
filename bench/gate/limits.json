@@ -2,21 +2,15 @@
   "bytes": {
     "class_types": {
       "start": 31400,
-      "lowest": 31400,
-      "loan": 112,
-      "owed": 0
+      "lowest": 31352
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 2007428,
-      "loan": 12064,
-      "owed": 0
+      "lowest": 1997172
     },
     "dartc": {
       "start": 6049652,
-      "lowest": 6049652,
-      "loan": 62000,
-      "owed": 0
+      "lowest": 5606032
     },
     "hello": {
       "start": 1344,
@@ -32,11 +26,11 @@
     },
     "medium": {
       "start": 59336,
-      "lowest": 59336
+      "lowest": 59064
     },
     "record_list": {
       "start": 21792,
-      "lowest": 21792
+      "lowest": 21696
     },
     "record_map": {
       "start": 10168,
@@ -44,7 +38,7 @@
     },
     "record_set": {
       "start": 22080,
-      "lowest": 22080
+      "lowest": 22064
     },
     "record_sum": {
       "start": 24400,
