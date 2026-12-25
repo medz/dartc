@@ -9,35 +9,47 @@ extension SoleCalls on LeafInliner {
       !roots.contains(call.target) &&
       !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
-  /// Whether [body] has the only call of some function. What a loop of numbers
-  /// calls stays as it is for threads to share.
-  bool hasSoleCall(MirFunction body) =>
-      !_scalars.contains(body.declaration) && body.blocks.any(_callsAlone);
-
   /// Moves the functions into [body] that nothing else calls. This comes last,
   /// as a call can become the only one after others moved or went away, and as
-  /// no function takes in [body] any more.
+  /// no function takes in [body] any more. What a loop of numbers calls stays as
+  /// it is for threads to share.
   MirFunction inlineSole(MirFunction body, {required int maxValues}) {
-    final named = _named(body);
-    final next = _inline(
-      named,
-      maxValues,
-      (call) => _uses[call.target] == 1 ? _leaf(call.target) : null,
-      isLast: true,
-    );
-    return identical(next, named) ? body : next;
+    final alone =
+        !_scalars.contains(body.declaration) && body.blocks.any(_callsAlone);
+    if (!alone && !body.blocks.any(_endsUnknown)) return body;
+    final known = _endFailures(_named(body));
+    if (!alone) return known;
+    return _endFailures(_inline(known, maxValues, _sole, isLast: true));
   }
+
+  /// Whether [block] calls what never returns and was made before that was
+  /// known, as functions that call each other are.
+  bool _endsUnknown(BasicBlock<MirOp> block) => block.definitions.any(
+    (d) => switch (d.$2) {
+      StaticCall(:final target, fails: false) => _failing.contains(target),
+      _ => false,
+    },
+  );
+
+  /// The body for [call] if no other enters it. One that only fails stays, and
+  /// so does one of numbers alone, whose own calls threads can share.
+  _Leaf? _sole(StaticCall call) =>
+      _uses[call.target] == 1 &&
+          !_failing.contains(call.target) &&
+          !_scalars.contains(call.target)
+      ? _leaf(call.target)
+      : null;
 
   bool _callsAlone(BasicBlock<MirOp> block) =>
       !block.cold &&
       block.definitions.any(
         (d) => switch (d.$2) {
-          final StaticCall call
-              when _uses[call.target] == 1 && !block.catches(d.$1) =>
-            switch (_leaf(call.target)) {
-              final callee? => _movable(call, callee),
-              null => false,
-            },
+          final StaticCall call when !block.catches(d.$1) => switch (_sole(
+            call,
+          )) {
+            final callee? => _movable(call, callee),
+            null => false,
+          },
           _ => false,
         },
       );

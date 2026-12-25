@@ -69,7 +69,11 @@ extension MirOptimization on MirFunction {
       identical(shared, ended) ? shared : _numberValues(shared),
     );
     final led = _passDecided(known);
-    final locals = identical(led, known) ? known : _numberValues(led);
+    // Where paths went away, what still joins can be one value.
+    final locals =
+        identical(led, known) && known.blocks.length == shared.blocks.length
+        ? known
+        : _numberValues(led);
     final branches = _decideRanges(locals);
     final loops = _constructInLoops(_accumulateSums(branches));
     final folded = _foldIntegerLoops(loops);

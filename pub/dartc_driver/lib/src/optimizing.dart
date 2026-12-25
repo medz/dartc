@@ -61,7 +61,7 @@ extension _Optimizing on _Codegen {
       // What moves is finished too, so nothing is left to simplify.
       final live = _references(bodies, roots);
       for (final id in levels.expand((level) => level)) {
-        if (!live.contains(id) || !inliner.hasSoleCall(bodies[id]!)) continue;
+        if (!live.contains(id)) continue;
         final next = inlined(id, inliner.inlineSole);
         if (!identical(next, bodies[id])) inliner.update(numberValues(next));
       }
