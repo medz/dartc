@@ -70,6 +70,20 @@ void main() {
     }
   });
 
+  test('a rotation of 32 bits leaves zeros above', () {
+    const v = ValueId.new;
+    final fn = LirFunction(Declaration(library: 'test', name: 'rotated'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [(v(1), RotateRightI32(v(0), 7))],
+        Return(v(1)),
+      ),
+    ]);
+    // ROR W0, W0, #7; RET.
+    expect(_words(fn), [0x13801c00, 0xd65f03c0]);
+  });
+
   test('a predicted hit falls through to the walk test', _walk);
 
   test('a mask and a shift select a bit field in one operation', _fields);
