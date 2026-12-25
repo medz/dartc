@@ -61,6 +61,9 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'opening of AES-256-GCM',
       'X25519',
       'P-256',
+      'records of TLS 1.3',
+      'records of TLS 1.2',
+      'secrets of TLS 1.3',
     ]) {
       test(use, () async {
         expect(await observer.leakOf(use), isNull);
