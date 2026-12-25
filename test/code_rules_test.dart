@@ -1,3 +1,7 @@
+// CI runs these before every other job, and so leaves them out of the rest.
+@Tags(['rules'])
+library;
+
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';

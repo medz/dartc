@@ -54,17 +54,24 @@ void _order() {
   });
 
   test('a periodic timer counts the periods that passed', () {
+    // A loaded host may hold back any tick, so each is bounded from below only.
+    void busy() {
+      final since = Stopwatch()..start();
+      while (since.elapsedMicroseconds < 4000) {}
+    }
+
     final ticks = run((log) {
+      var rings = 0;
       Timer.periodic(const Duration(milliseconds: 1), (timer) {
-        final busy = Stopwatch()..start();
-        while (timer.tick < 3 && busy.elapsedMilliseconds < 4) {}
         log(timer.tick);
-        if (timer.tick >= 9) timer.cancel();
+        if (++rings == 2) timer.cancel();
+        busy();
       });
+      busy();
     });
-    expect(ticks.first, 1);
-    expect(ticks[1], greaterThan(3));
-    expect(ticks, [...ticks]..sort());
+    final [first, second] = ticks.cast<int>();
+    expect(first, greaterThanOrEqualTo(4));
+    expect(second, greaterThanOrEqualTo(first + 4));
   });
 
   test('a periodic timer is active until it is canceled', () {

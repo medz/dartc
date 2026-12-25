@@ -247,9 +247,10 @@ x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Add a new target to the same checks when introducing it.
 
-CI tests a pull request on Linux, and on macOS or Windows when it changes what
-differs there, as [the workflow](.github/workflows/ci.yml) lists. There it
-leaves the shared suites to Linux. A change is not tested in full again after
+CI first holds a change to the rules of the code. It tests a pull request on
+Linux x64, and on Linux ARM64, macOS or Windows when it changes what differs
+there, as [the workflow](.github/workflows/ci.yml) lists. On macOS and Windows
+it leaves the shared suites to Linux. A change is not tested in full again after
 that: `main`, one run at a time, is held to the same rules for what changed
 since its last commit that passed, and a release branch for what changed since
 the last release. Every host runs every suite once a day, where `main` has
