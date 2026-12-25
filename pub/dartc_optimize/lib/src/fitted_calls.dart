@@ -51,7 +51,7 @@ extension _FittedCalls on LeafInliner {
   static bool _takesNoMore(MirFunction body, StaticCall call) =>
       switch (body.blocks) {
         [BasicBlock(:final definitions, end: Return())] =>
-          LeafInliner._size(definitions) <= 2 + call.arguments.length,
+          _size(definitions) <= 2 + call.arguments.length,
         _ => false,
       };
 

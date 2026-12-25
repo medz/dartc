@@ -126,6 +126,15 @@ void roots(Float32List to, Float32List a) {
   }
 }
 
+/// Nothing reads what a trip computes of [b].
+void ignoring(Uint32List out, Int32List b, int k) {
+  for (var i = 0; i < out.length; i++) {
+    // ignore: unused_local_variable
+    final unused = (out[i] == b[i] ? b[i] : k) >> 12;
+    out[i] = out[i] + k + 1;
+  }
+}
+
 void main() {
   const some = [1, -1, 127, -128, 32767, 65535, 0x7fffffff, 0x80000000];
   int number(int i) => some[i % 8] * (i ~/ 8 + 1) + 0x12345 * i;
@@ -140,6 +149,8 @@ void main() {
     overflowing(words, a);
     print(words);
     turned(words, length);
+    print(words);
+    ignoring(words, b, length);
     print(words);
     final to = Int32List.fromList(numbers.reversed.toList());
     spilled(to, b, List.generate(6, (i) => number(7 * i)));

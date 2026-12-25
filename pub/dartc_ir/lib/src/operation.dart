@@ -83,4 +83,7 @@ enum Rounding() {
   down,
   up,
   towardZero,
+
+  /// The nearest one, or of two the one further from zero.
+  nearest,
 }

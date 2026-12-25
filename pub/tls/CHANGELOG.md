@@ -1,3 +1,8 @@
+## Unreleased
+
+- ChaCha20-Poly1305.
+- X25519.
+
 ## 0.0.0-dev.1
 
 A development preview without a public library. It cannot open connections, and

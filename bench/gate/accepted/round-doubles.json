@@ -1,0 +1,6 @@
+{
+  "why": "round, roundToDouble, floor and ceil of a double are operations of the compiler, which takes 40% to 60% of the time. The compiler holds their code for x64 and ARM64. No other program changes.",
+  "bytes": {
+    "dartc": 3200
+  }
+}
