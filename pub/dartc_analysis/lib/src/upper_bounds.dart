@@ -30,7 +30,7 @@ final class UpperBounds(
     if (a == TypeId.unknown) return b;
     final special =
         _pick(a, b, _subtypes.isTop, (a, b) => _isMoreTop(a, b) ? a : b) ??
-        _pick(b, a, _subtypes.isBottom, (b, a) => _isMoreBottom(a, b) ? b : a);
+        _drop(a, b, _subtypes.isBottom, (a, b) => _isMoreBottom(a, b) ? b : a);
     if (special != null) return special;
     final kindA = _types.kind(a), kindB = _types.kind(b);
     if (kindA == .promoted) return _upOfVariable(a, b, isFirst: true);
@@ -64,8 +64,23 @@ final class UpperBounds(
     return _upOfInterfaces(a, b);
   }
 
-  /// [b] if only [a] is one that [test] is true of, [a] if only [b] is, what
-  /// [both] says if both are, and null if none is.
+  /// The one of [a] and [b] that [test] is not true of, what [both] says if it
+  /// is true of both, and null if of none.
+  static TypeId? _drop(
+    TypeId a,
+    TypeId b,
+    bool Function(TypeId) test,
+    TypeId Function(TypeId a, TypeId b) both,
+  ) => test(a)
+      ? test(b)
+            ? both(a, b)
+            : b
+      : test(b)
+      ? a
+      : null;
+
+  /// The one of [a] and [b] that [test] is true of, what [both] says if it is
+  /// true of both, and null if of none.
   static TypeId? _pick(
     TypeId a,
     TypeId b,

@@ -101,6 +101,15 @@ final class Headers(
   (VariableId, int) variablesOf(DeclarationId id) =>
       (VariableId(_firsts[id.index]), _counts[id.index]);
 
+  /// The type parameter [name] of a declaration.
+  VariableId? variableOf(DeclarationId id, NameId name) {
+    final (first, count) = variablesOf(id);
+    for (var i = first.index; i < first.index + count; i++) {
+      if (_types.nameOf(VariableId(i)) == name) return VariableId(i);
+    }
+    return null;
+  }
+
   Place _typeParameters(DeclarationId id) {
     final node = _declarations.nodeOf(id);
     if (node.isNone) return .none;

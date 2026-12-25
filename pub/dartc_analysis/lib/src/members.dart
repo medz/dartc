@@ -45,33 +45,78 @@ final class Members(
     return found;
   }
 
-  /// The one of the members of the types directly above [type] whose type is a
-  /// subtype of those of all others.
+  /// The member of the types directly above [type] that has the best type. If
+  /// others have one that is as good, [typeAbove] tells what they are together.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L931-L951)
   DeclarationId findAbove(ClassId type, int key) {
-    final found = <DeclarationId>{};
+    final found = <(DeclarationId, TypeId)>[];
+    var isOne = true;
     for (final above in _headers.directlyAbove(type)) {
-      final member = find(_types.classOf(above), key);
-      if (member != .none) found.add(member);
+      final superclass = _types.classOf(above), id = find(superclass, key);
+      if (id == .none) continue;
+      found.add((id, above));
+      isOne =
+          isOne &&
+          id == found.first.$1 &&
+          _merged.of(superclass.index, key) == 0;
     }
     if (found.isEmpty) return .none;
-    if (found.length == 1) return found.single;
-    final self = _headers.thisType(type);
-    final types = [for (final member in found) typeIn(self, member)];
-    final isSet = key & 3 == Slot.set.index,
-        subtypes = _headers.algebra.subtypes;
-    for (final (index, member) in found.indexed) {
+    if (isOne) return found.first.$1;
+    final subtypes = _headers.algebra.subtypes;
+    final canonical = _headers.algebra.canonical;
+    final isSet = key & 3 == Slot.set.index;
+    final types = [for (final (id, above) in found) typeFound(above, key, id)];
+    var first = DeclarationId.none, best = TypeId.none;
+    for (final (index, (id, _)) in found.indexed) {
       final own = types[index];
-      final isMostSpecific = types.every(
+      final isBest = types.every(
         (other) => isSet
             ? subtypes.isSubtype(other, own)
             : subtypes.isSubtype(own, other),
       );
-      if (isMostSpecific) return member;
+      if (!isBest) continue;
+      if (first == .none) {
+        first = id;
+        best = own;
+      } else if (own != best) {
+        final merged = canonical.merge(
+          canonical.normalize(best),
+          canonical.normalize(own),
+        );
+        if (merged != TypeId.none) best = merged;
+      }
     }
-    _declarations.fail(
-      type,
-      'What is above this has no common type for a member.',
-    );
+    if (first == .none) {
+      _declarations.fail(
+        type,
+        'What is above this has no common type for a member.',
+      );
+    }
+    if (best != typeIn(_headers.thisType(type), first)) {
+      _merged.set(type.index, key, best.index);
+    }
+    return first;
+  }
+
+  /// The types of members from above that are those of more than one, by class
+  /// and key.
+  final _merged = PairTable();
+
+  /// The type of the member that [find] has found for a value of [type].
+  TypeId typeFound(TypeId type, int key, DeclarationId member) {
+    final owner = _types.classOf(type);
+    return _declarations.ownerOf(member) == owner
+        ? typeIn(type, member)
+        : typeAbove(type, key, member);
+  }
+
+  /// The type of the member that [findAbove] has found for a value of [type].
+  TypeId typeAbove(TypeId type, int key, DeclarationId member) {
+    final owner = _types.classOf(type);
+    final merged = TypeId(_merged.of(owner.index, key));
+    if (merged == TypeId.none) return typeIn(type, member);
+    final (first, _) = _headers.variablesOf(owner);
+    return _types.substitute(merged, first, _types.arguments(type));
   }
 
   /// The type of [member] as one of the instances of [type].
@@ -87,6 +132,40 @@ final class Members(
   /// The constructor [name] of a class, or none.
   DeclarationId constructorOf(ClassId type, NameId name, Library from) =>
       _declarations.find(type, _declarations.keyOf(name, from, .create));
+
+  /// The type of the constructor [name] of a class, also if the class has it
+  /// without a declaration, or none.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4080-L4100)
+  TypeId constructorType(ClassId type, NameId name, Library from) {
+    final id = constructorOf(type, name, from);
+    if (id != .none) return typeOf(id);
+    final self = _headers.thisType(type);
+    if (_declarations.modifiers(type).has(.application)) {
+      final superclass = _headers.superclassOf(type);
+      final above = constructorType(_types.classOf(superclass), name, from);
+      if (above == TypeId.none) return above;
+      final shape = _types.shapeOf(
+        _types.substitute(
+          above,
+          _headers.variablesOf(_types.classOf(superclass)).$1,
+          _types.arguments(superclass),
+        ),
+      );
+      return _types.withResult(shape, self);
+    }
+    return name == .unnamed && !_hasConstructor(type)
+        ? _types.function(self)
+        : TypeId.none;
+  }
+
+  bool _hasConstructor(ClassId type) {
+    var next = DeclarationId(type.index + 1);
+    while (next.index < _declarations.endOf(type)) {
+      if (_declarations.kind(next) == .constructor) return true;
+      next = DeclarationId(_declarations.endOf(next));
+    }
+    return false;
+  }
 
   // Types.
 
@@ -169,8 +248,10 @@ final class Members(
         in slot == .get
             ? const [Slot.get, Slot.set]
             : const [Slot.set, Slot.get]) {
-      final above = findAbove(owner, _keyOf(id, next));
-      if (above != .none) return typeIn(_headers.thisType(owner), above);
+      final key = _keyOf(id, next), above = findAbove(owner, key);
+      if (above != .none) {
+        return typeAbove(_headers.thisType(owner), key, above);
+      }
     }
     return null;
   }
@@ -180,9 +261,9 @@ final class Members(
   FunctionShape? _methodAbove(DeclarationId id) {
     if (!_isInherited(id) || _isComplete(id)) return null;
     final owner = ClassId(_declarations.ownerOf(id).index);
-    final above = findAbove(owner, _keyOf(id, .get));
+    final key = _keyOf(id, .get), above = findAbove(owner, key);
     if (above == .none) return null;
-    final type = typeIn(_headers.thisType(owner), above);
+    final type = typeAbove(_headers.thisType(owner), key, above);
     if (_types.kind(type) != .function) return null;
     final (_, count) = _headers.variablesOf(id);
     if (_types.shapeOf(type).variableCount != count) return null;

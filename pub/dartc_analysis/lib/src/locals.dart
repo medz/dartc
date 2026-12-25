@@ -1,8 +1,7 @@
-import 'dart:typed_data';
-
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'failure.dart';
+import 'tables.dart';
 
 /// The number of a variable or a function inside of a body.
 extension type const LocalId(int index) {
@@ -35,7 +34,7 @@ final class Locals() {
   final _declared = <({NameId name, Node node, LocalKind kind})>[];
 
   /// The local that each node means or declares, with 1 added.
-  Uint32List _meanings = Uint32List(1 << 10);
+  final _meanings = NodeColumn();
   final _regions = <int, Region>{};
 
   /// The locals that are assigned to, that closures assign to around them, and
@@ -50,7 +49,7 @@ final class Locals() {
   Node nodeOf(LocalId local) => _declared[local.index].node;
   LocalKind kind(LocalId local) => _declared[local.index].kind;
 
-  LocalId meaning(Node node) => LocalId(_meanings[node.index] - 1);
+  LocalId meaning(Node node) => LocalId(_meanings[node] - 1);
 
   Region region(Node node) => _regions[node.index]!;
 
@@ -84,13 +83,7 @@ final class Locals() {
     return local;
   }
 
-  void _mean(Node node, LocalId local) {
-    if (node.index >= _meanings.length) {
-      _meanings = Uint32List(node.index * 2)
-        ..setRange(0, _meanings.length, _meanings);
-    }
-    _meanings[node.index] = local.index + 1;
-  }
+  void _mean(Node node, LocalId local) => _meanings[node] = local.index + 1;
 }
 
 /// Finds the locals in parts of one member.
@@ -130,7 +123,7 @@ final class LocalBinder(
     return local;
   }
 
-  LocalId _find(NameId name) {
+  LocalId find(NameId name) {
     for (var i = _scope.length - 1; i >= 0; i--) {
       if (_scope[i].name == name) return _scope[i].local;
     }
@@ -167,7 +160,7 @@ final class LocalBinder(
   }
 
   void _write(Node target) {
-    final local = _find(_tree.leftName(target));
+    final local = find(_tree.leftName(target));
     if (local == .none) return;
     _locals._mean(target, local);
     _locals._writes.add(local);
@@ -177,7 +170,7 @@ final class LocalBinder(
     final kind = _tree.kind(node);
     switch (kind) {
       case .name:
-        final local = _find(_tree.leftName(node));
+        final local = find(_tree.leftName(node));
         if (local != .none) {
           _locals._mean(node, local);
           _locals._reads.add(local);
@@ -199,7 +192,7 @@ final class LocalBinder(
         bindAll(_tree.rightPlace(node));
       case _ when kind.isAssignment || kind.isIncrement:
         _assignment(node, kind);
-      case _ when kind.isType:
+      case _ when kind.isAnnotation:
         break;
       case _ when kind.index >= Kind.noBody.index || kind == .variables:
         _bindStatement(node, kind);
@@ -222,6 +215,20 @@ final class LocalBinder(
       declare(_tree.leftName(node), node, .parameter);
     }
   }
+
+  /// Declares those parameters in [list] that the body of a constructor knows,
+  /// again. The others stand for fields there.
+  void bindOwnParameters(Place list) {
+    for (var i = 0; i < _tree.count(list); i++) {
+      final node = _tree.itemNode(list, i);
+      final parts = ParameterParts(_tree.rightPlace(node));
+      final name = _tree.leftName(node);
+      if (parts.modifiers(_tree).has(_ofFields) || name == .wildcard) continue;
+      _scope.add((name: name, local: _locals.meaning(node)));
+    }
+  }
+
+  static final _ofFields = Modifiers.isThis | .isSuper | .isFinal | .isVar;
 
   void bindDefaults(Place list) {
     for (var i = 0; i < _tree.count(list); i++) {
@@ -441,7 +448,7 @@ final class LocalBinder(
 
     switch (_tree.kind(node)) {
       case .namePattern when use == .matches:
-        final local = _find(_tree.leftName(node));
+        final local = find(_tree.leftName(node));
         if (local != .none) _locals._mean(node, local);
       case .namePattern when use == .assigns:
         _write(node);

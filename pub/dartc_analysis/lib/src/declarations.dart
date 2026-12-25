@@ -48,7 +48,7 @@ enum Slot() {
 
 /// All declarations outside of bodies, in columns. Those that others are in
 /// come before these, which end with [endOf].
-final class Declarations(final Names _names, final List<Library> libraries) {
+final class Declarations(final Names names, final List<Library> libraries) {
   final _kinds = Column();
   final _modifiers = Column();
   final _declared = Column();
@@ -65,7 +65,7 @@ final class Declarations(final Names _names, final List<Library> libraries) {
   final _found = PairTable();
 
   /// What the list of the values of an enum is called.
-  late final valuesName = _names.add('values');
+  late final valuesName = names.add('values');
 
   int get length => _length;
 
@@ -95,8 +95,8 @@ final class Declarations(final Names _names, final List<Library> libraries) {
   /// What a member or a declaration of a library is found by. A private name
   /// is another one in each library.
   int keyOf(NameId name, Library library, Slot slot) {
-    final own = _names.isPrivate(name)
-        ? _names.add('${_names.text(name)}@${library.index}')
+    final own = names.isPrivate(name)
+        ? names.add('${names.text(name)}@${library.index}')
         : name;
     return own.index << 2 | slot.index;
   }
@@ -134,7 +134,7 @@ final class Declarations(final Names _names, final List<Library> libraries) {
     final declared = name(id), owner = ownerOf(id);
     final key = keyOf(declared, libraryOf(id), slot);
     if (_found.of(owner.index, key) != 0) {
-      fail(id, "The name '${_names.text(declared)}' is already declared here.");
+      fail(id, "The name '${names.text(declared)}' is already declared here.");
     }
     _found.set(owner.index, key, id.index);
   }

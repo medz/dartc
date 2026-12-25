@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:dartc_syntax/dartc_syntax.dart';
+
 /// Numbers by pairs of numbers. A pair that has none has 0.
 final class PairTable() {
   /// The two numbers of each pair in one, with 1 added, because 0 is a free
@@ -83,5 +85,36 @@ final class Column() {
       _numbers = Uint32List(index * 2)..setRange(0, _numbers.length, _numbers);
     }
     _numbers[index] = value;
+  }
+}
+
+/// Numbers by nodes that are close to each other.
+final class NodeColumn() {
+  Uint32List _numbers = Uint32List(1 << 8);
+
+  /// The first node that has a number, in steps.
+  int _from = -1;
+
+  int operator [](Node node) {
+    final at = node.index - _from;
+    return _from < 0 || at < 0 || at >= _numbers.length ? 0 : _numbers[at];
+  }
+
+  void operator []=(Node node, int value) {
+    if (_from < 0) _from = node.index;
+    final at = node.index - _from;
+    if (at < 0 || at >= _numbers.length) _spread(node.index);
+    _numbers[node.index - _from] = value;
+  }
+
+  void _spread(int index) {
+    final length = _numbers.length;
+    final from = index < _from ? (index - length).clamp(0, index) : _from;
+    final last = _from + length - 1;
+    final end = index > last ? index + length : last;
+    final numbers = Uint32List(end - from + 1);
+    numbers.setRange(_from - from, _from - from + length, _numbers);
+    _numbers = numbers;
+    _from = from;
   }
 }

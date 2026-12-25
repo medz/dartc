@@ -1,0 +1,396 @@
+part of '../inference.dart';
+
+/// An argument of a call.
+final class _Argument(
+  /// The value, and whether it is a function that is written there.
+  final Node value, {
+  required final bool isFunction,
+
+  /// The type of its parameter, with type parameters that are still to be
+  /// solved, or unknown.
+  required final TypeId parameter,
+}) {
+  TypeId type = TypeId.unknown;
+}
+
+extension on Inference {
+  TypeId _call(Node node, Node left, TypeId context) {
+    final arguments = Arguments(_tree.rightPlace(node));
+    if (_namedType(left) case final type?) {
+      if (_declarations.kind(type.id) == .extension) {
+        _fail(node, 'An extension that is applied is no value.');
+      }
+      return _callConstructor(node, type, .unnamed, arguments, context);
+    }
+    if (_constructorCall(node, left, arguments, context) case final type?) {
+      return type;
+    }
+    final target = _target(left);
+    final member = body.meaning(left);
+    if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
+      return _callNumber(node, left, target, arguments, context);
+    }
+    return _callValue(node, target, arguments, context);
+  }
+
+  TypeId _callValue(
+    Node node,
+    TypeId target,
+    Arguments arguments,
+    TypeId context,
+  ) {
+    final known = _program.lookup.interfaceOf(target);
+    var type = known;
+    if (_types.kind(known) != .function) {
+      final member = _find(node, target, .call, .get);
+      body.setMeaning(node, Meaning.member(member));
+      type = _program.lookup.interfaceOf(member.type);
+    }
+    final kind = _types.kind(type);
+    if (kind == .function) {
+      return _applied(
+        node,
+        type,
+        _all(arguments.values(_tree)),
+        context,
+        types: arguments.types(_tree),
+      );
+    }
+    _reader.readAll(arguments.types(_tree));
+    for (final argument in _all(arguments.values(_tree))) {
+      _infer(_valueIn(argument), TypeId.unknown);
+    }
+    return kind == .never ? TypeId.never : TypeId.dynamicType;
+  }
+
+  List<Node> _all(Place list) => [
+    for (var i = 0; i < _tree.count(list); i++) _tree.itemNode(list, i),
+  ];
+
+  Node _valueIn(Node argument) =>
+      _tree.kind(argument) == .named ? _tree.rightNode(argument) : argument;
+
+  // Constructors.
+
+  /// The type of a call of a constructor that is named by its class and its
+  /// name, or null if [left] is something else.
+  TypeId? _constructorCall(
+    Node node,
+    Node left,
+    Arguments arguments,
+    TypeId context,
+  ) {
+    final kind = _tree.kind(left);
+    final ({DeclarationId id, List<TypeId>? arguments}) type;
+    final NameId name;
+    if (kind == .shorthand) {
+      type = (id: _shorthandClass(left), arguments: null);
+      name = _tree.leftName(left);
+    } else if (kind == .property) {
+      final named = _namedType(_tree.leftNode(left));
+      if (named == null) return null;
+      type = named;
+      name = _tree.rightName(left);
+    } else {
+      return null;
+    }
+    if (_staticIn(type.id, name, .get) != .none) return null;
+    return _callConstructor(node, type, name, arguments, context);
+  }
+
+  TypeId _callConstructor(
+    Node node,
+    ({DeclarationId id, List<TypeId>? arguments}) type,
+    NameId name,
+    Arguments arguments,
+    TypeId context,
+  ) {
+    final written = arguments.types(_tree);
+    final constructor = _constructorType(
+      node,
+      type.id,
+      name,
+      type.arguments ?? (written == .none ? null : _reader.readAll(written)),
+    );
+    final values = _all(arguments.values(_tree));
+    if (type.arguments != null) body.setArguments(node, type.arguments!);
+    return _applied(node, constructor, values, context);
+  }
+
+  TypeId _create(Node node, TypeId context) {
+    final constructor = _tree.leftNode(node);
+    final arguments = Arguments(_tree.rightPlace(node));
+    final type = _tree.kind(constructor) == .shorthand
+        ? null
+        : _tree.leftNode(constructor);
+    if (type == null) {
+      return _callConstructor(
+        node,
+        (id: _shorthandClass(constructor), arguments: null),
+        _tree.leftName(constructor),
+        arguments,
+        context,
+      );
+    }
+    final (named, name) = _constructorName(constructor);
+    return _callConstructor(node, named, name, arguments, context);
+  }
+
+  /// The class and the name of a constructor behind `new`, `const` or `@`.
+  (({DeclarationId id, List<TypeId>? arguments}), NameId) _constructorName(
+    Node node,
+  ) {
+    final type = _tree.leftNode(node), written = _tree.rightPlace(type);
+    final arguments = written == .none ? null : _reader.readAll(written);
+    var name = _tree.rightName(node);
+    if (name == .none) name = .unnamed;
+    if (_tree.kind(type) != .prefixedType) {
+      final meaning = _meaningOf(_tree.leftName(type), .get);
+      return ((id: meaning.declaration, arguments: arguments), name);
+    }
+    final names = _tree.leftPlace(type);
+    final first = NameId(_tree.field(names, 0));
+    final second = NameId(_tree.field(names, 1));
+    final meaning = _meaningOf(first, .get);
+    if (meaning.kind != .prefix) {
+      return ((id: meaning.declaration, arguments: arguments), second);
+    }
+    final id = _program.scopes.findIn(_library, first, second);
+    return ((id: id, arguments: arguments), name);
+  }
+
+  // Arguments.
+
+  /// The type of what a function of [type] returns for the [arguments], where
+  /// one of the type [context] is wanted.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.18/horizontal-inference/feature-specification.md#L200-L316)
+  TypeId _applied(
+    Node node,
+    TypeId type,
+    List<Node> arguments,
+    TypeId context, {
+    Place types = Place.none,
+  }) {
+    var function = type;
+    final count = _types.shapeOf(type).variableCount;
+    if (types != .none) {
+      final written = _reader.readAll(types);
+      if (written.length != count) {
+        _fail(node, 'This function has $count type arguments.');
+      }
+      body.setArguments(node, written);
+      function = _types.instantiate(type, written);
+    } else if (count > 0) {
+      return _appliedGeneric(node, type, arguments, context);
+    }
+    final shape = _types.shapeOf(function);
+    final values = _pairs(node, arguments, shape);
+    for (final value in values) {
+      if (!value.isFunction) _inferArgument(value, value.parameter);
+    }
+    for (final value in values) {
+      if (value.isFunction) _inferArgument(value, value.parameter);
+      _coerce(value.value, value.type, value.parameter);
+    }
+    return shape.result;
+  }
+
+  void _inferArgument(_Argument argument, TypeId context) {
+    argument.type = _infer(argument.value, context);
+  }
+
+  /// The [arguments] with the types of the parameters that they are for.
+  List<_Argument> _pairs(Node node, List<Node> arguments, FunctionShape shape) {
+    var position = 0;
+    return [
+      for (final argument in arguments)
+        _Argument(
+          _valueIn(argument),
+          isFunction: _isFunction(argument),
+          parameter: _tree.kind(argument) == .named
+              ? _namedParameter(argument, shape)
+              : position < shape.positionalCount
+              ? shape.positional(position++)
+              : _fail(argument, 'There is no parameter for this.'),
+        ),
+    ];
+  }
+
+  TypeId _namedParameter(Node argument, FunctionShape shape) {
+    final index = shape.indexOf(_tree.leftName(argument));
+    if (index < 0) _fail(argument, 'There is no parameter with this name.');
+    return shape.named(index).type;
+  }
+
+  bool _isFunction(Node node) => switch (_tree.kind(node)) {
+    .function => true,
+    .named => _isFunction(_tree.rightNode(node)),
+    .parenthesized => _isFunction(_tree.leftNode(node)),
+    _ => false,
+  };
+
+  TypeId _appliedGeneric(
+    Node node,
+    TypeId type,
+    List<Node> arguments,
+    TypeId context,
+  ) {
+    final (first, variables) = _program.opened(type);
+    final count = variables.length;
+    final shape = _types.shapeOf(_types.instantiate(type, variables));
+    final constraints = Constraints(_algebra, first, count);
+    if (context != TypeId.unknown) constraints.match(shape.result, context);
+    var solution = constraints.solveInPart(List.filled(count, TypeId.unknown));
+    final values = _pairs(node, arguments, shape);
+    TypeId inPart(TypeId type) => _types.substitute(type, first, solution);
+
+    final stages = values.any((value) => value.isFunction)
+        ? _stagesOf(values, first, count)
+        : [values];
+    for (final (index, stage) in stages.indexed) {
+      if (index > 0) solution = constraints.solveInPart(solution);
+      for (final areFunctions in const [false, true]) {
+        for (final value in stage) {
+          if (value.isFunction == areFunctions) {
+            _inferArgument(value, inPart(value.parameter));
+          }
+        }
+      }
+      for (final value in stage) {
+        final call = _callOf(value.type, inPart(value.parameter));
+        final own = call == TypeId.none ? value.type : call;
+        constraints.match(own, value.parameter);
+      }
+    }
+    solution = constraints.solve(solution);
+    body.setArguments(node, solution);
+    for (final value in values) {
+      _coerce(value.value, value.type, inPart(value.parameter));
+    }
+    return inPart(shape.result);
+  }
+
+  /// The arguments in the order in which they are looked at. A function whose
+  /// parameters have the types that others tell comes behind those.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.18/horizontal-inference/feature-specification.md#L279-L397)
+  List<List<_Argument>> _stagesOf(
+    List<_Argument> all,
+    VariableId first,
+    int count,
+  ) {
+    Set<int> variables(TypeId type) {
+      final found = <int>{};
+      _types.eachVariable(type, (variable) {
+        final index = variable.index - first.index;
+        if (index >= 0 && index < count) found.add(index);
+      });
+      return found;
+    }
+
+    final told = [
+      for (final value in all)
+        variables(_functionIn(value.parameter)?.result ?? value.parameter),
+    ];
+    final needs = [
+      for (final value in all)
+        {
+          if (value.isFunction)
+            for (final type in _untypedIn(value)) ...variables(type),
+        },
+    ];
+    final reach = [
+      for (final need in needs)
+        {
+          for (final (index, own) in told.indexed)
+            if (own.any(need.contains)) index,
+        },
+    ];
+    for (final _ in all) {
+      for (final own in reach) {
+        own.addAll([for (final next in own) ...reach[next]]);
+      }
+    }
+    final stages = <List<_Argument>>[],
+        rest = {for (var i = 0; i < all.length; i++) i};
+    while (rest.isNotEmpty) {
+      final next = [
+        for (final index in rest)
+          if (reach[index].every(
+            (other) => !rest.contains(other) || reach[other].contains(index),
+          ))
+            index,
+      ];
+      stages.add([for (final index in next) all[index]]);
+      rest.removeAll(next);
+    }
+    return stages;
+  }
+
+  /// The types that the parameters of a function argument get from those of its
+  /// parameter.
+  Iterable<TypeId> _untypedIn(_Argument argument) sync* {
+    final wanted = _functionIn(argument.parameter);
+    if (wanted == null) return;
+    var node = argument.value;
+    while (_tree.kind(node) == .parenthesized) {
+      node = _tree.leftNode(node);
+    }
+    final parts = FunctionParts(_tree.rightPlace(node));
+    var position = 0;
+    for (final parameter in _all(parts.parameters(_tree))) {
+      final own = ParameterParts(_tree.rightPlace(parameter));
+      final isNamed = own.modifiers(_tree).has(.named);
+      final index = isNamed
+          ? wanted.indexOf(_tree.leftName(parameter))
+          : position++;
+      if (!own.type(_tree).isNone || index < 0) continue;
+      if (isNamed) {
+        yield wanted.named(index).type;
+      } else if (index < wanted.positionalCount) {
+        yield wanted.positional(index);
+      }
+    }
+  }
+
+  // Numbers.
+
+  bool _isRemainder(Node node, Meaning member) =>
+      _tree.kind(node) == .property &&
+      member.kind == .instance &&
+      (_names.text(_tree.rightName(node)) == 'remainder' ||
+          _names.text(_tree.rightName(node)) == 'clamp') &&
+      _isNumber(body.type(_tree.leftNode(node)));
+
+  /// The type of a call of `remainder` or `clamp`.
+  TypeId _callNumber(
+    Node node,
+    Node left,
+    TypeId target,
+    Arguments arguments,
+    TypeId context,
+  ) {
+    final own = body.type(_tree.leftNode(left));
+    final values = _all(arguments.values(_tree));
+    final isClamp = values.length == 2;
+    TypeId wanted = _operandContext(own, context);
+    if (isClamp && wanted == _double) wanted = _num;
+    if (isClamp &&
+        _isSchemaSubtype(_double, context) &&
+        !_isSchemaSubtype(_num, context) &&
+        _subtypes.isSubtype(own, _double)) {
+      wanted = _double;
+    }
+    final types = [
+      for (final value in values) _coerce(value, _infer(value, wanted), _num),
+    ];
+    if (!isClamp) return _numberOf(own, types.single);
+    for (final type in [_int, _double]) {
+      final areAll = [own, ...types].every(
+        (other) =>
+            !_subtypes.isBottom(other) && _subtypes.isSubtype(other, type),
+      );
+      if (areAll) return type;
+    }
+    return _num;
+  }
+}

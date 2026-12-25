@@ -1,0 +1,252 @@
+part of '../inference.dart';
+
+extension on Inference {
+  TypeId _operation(Node node, Kind kind, TypeId context) {
+    final left = _tree.leftNode(node), right = _tree.rightNode(node);
+    switch (kind) {
+      case .not:
+        _inferAs(left, _bool);
+        _flow.invert();
+        return _bool;
+      case .both || .either:
+        return _logical(left, right, isBoth: kind == .both);
+      case .ifNull:
+        return _ifNull(left, right, context);
+      case .conditional:
+        return _conditional(node, context);
+      case .equal || .notEqual:
+        return _equality(node, left, right, isEqual: kind == .equal);
+      case .isType || .isNotType:
+        return _typeTest(left, right, isPositive: kind == .isType);
+      case .asType:
+        final own = _infer(left, TypeId.unknown), type = _reader.read(right);
+        _promote(_slot, type, own);
+        return type;
+      case .awaiting:
+        return _await(node, left, context);
+      case .throwing:
+        _inferAs(left, _program.headers.objectType);
+        return TypeId.never;
+      case .negate || .complement:
+        return _prefixed(node, kind, left, context);
+      default:
+        final own = _infer(left, TypeId.unknown);
+        return _binary(node, own, _program.operators[kind]!, right, context);
+    }
+  }
+
+  /// Tells that the value of [slot] was found to have [type].
+  void _promote(int slot, TypeId type, TypeId own) {
+    if (slot != Flow.noSlot && slot != Flow.self) {
+      _flow.now = _flow.promote(_flow.now, slot, type, own);
+    }
+  }
+
+  FlowState _promoted(FlowState state, int slot, TypeId type, TypeId own) =>
+      slot == Flow.noSlot || slot == Flow.self
+      ? state
+      : _flow.promote(state, slot, type, own);
+
+  TypeId _logical(Node left, Node right, {required bool isBoth}) {
+    _flow.now = _flow.now.split;
+    _inferAs(left, _bool);
+    final whenTrue = _flow.ifTrue, whenFalse = _flow.ifFalse;
+    _flow.now = isBoth ? whenTrue : whenFalse;
+    _flow.forgetCondition();
+    _inferAs(right, _bool);
+    isBoth
+        ? _flow.setCondition(
+            _flow.ifTrue.unsplit,
+            _flow.join(whenFalse, _flow.ifFalse).unsplit,
+          )
+        : _flow.setCondition(
+            _flow.join(whenTrue, _flow.ifTrue).unsplit,
+            _flow.ifFalse.unsplit,
+          );
+    return _bool;
+  }
+
+  TypeId _ifNull(Node left, Node right, TypeId context) {
+    final own = _infer(left, _types.nullable(context)), slot = _slot;
+    final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
+    var present = _promoted(before, slot, nonNull, own);
+    if (_subtypes.isNull(own)) present = present.unreachable;
+    _flow.now = _subtypes.isNullable(own) ? before : before.unreachable;
+    final other = _infer(right, context == TypeId.unknown ? own : context);
+    _flow.now = _flow.join(_flow.now, present).unsplit;
+    return _oneOf([nonNull, other], context);
+  }
+
+  TypeId _conditional(Node node, TypeId context) {
+    final parts = _tree.rightPlace(node);
+    _flow.now = _flow.now.split;
+    _inferAs(_tree.leftNode(node), _bool);
+    final whenFalse = _flow.ifFalse;
+    _flow.now = _flow.ifTrue;
+    _flow.forgetCondition();
+    final then = _infer(_tree.nodeAt(parts, 0), context);
+    final now = _flow.now, ifTrue = _flow.ifTrue, ifFalse = _flow.ifFalse;
+    _flow.now = whenFalse;
+    _flow.forgetCondition();
+    final otherwise = _infer(_tree.nodeAt(parts, 1), context);
+    final after = _flow.join(now, _flow.now).unsplit;
+    _flow.setCondition(
+      _flow.join(ifTrue, _flow.ifTrue).unsplit,
+      _flow.join(ifFalse, _flow.ifFalse).unsplit,
+    );
+    _flow.now = after;
+    return _oneOf([then, otherwise], context);
+  }
+
+  bool _isNullLiteral(Node node) => switch (_tree.kind(node)) {
+    .nullLiteral => true,
+    .parenthesized => _isNullLiteral(_tree.leftNode(node)),
+    _ => false,
+  };
+
+  TypeId _equality(Node node, Node left, Node right, {required bool isEqual}) {
+    final own = _infer(left, TypeId.unknown), slot = _slot;
+    final name = _program.operators[Kind.equal]!;
+    final member = _program.lookup.find(own, name, .get, _library);
+    body.setMeaning(node, Meaning.member(member));
+    final wanted = member.kind == .instance
+        ? _types.nullable(_types.shapeOf(member.type).positional(0))
+        : TypeId.unknown;
+    final other = _inferCompared(right, own, wanted);
+    final otherSlot = _slot, after = _flow.now;
+    _flow.forgetCondition();
+    final isNull = _subtypes.isNull(own), isOtherNull = _subtypes.isNull(other);
+    if (isNull && isOtherNull) {
+      _flow.setCondition(after, after.unreachable);
+    } else if (_isNullLiteral(left)) {
+      final some = _promoted(after, otherSlot, _subtypes.nonNull(other), other);
+      if (_subtypes.isNullable(other)) _flow.setCondition(after, some);
+    } else if (_isNullLiteral(right)) {
+      final some = _promoted(after, slot, _subtypes.nonNull(own), own);
+      if (_subtypes.isNullable(own)) _flow.setCondition(after, some);
+    }
+    _flow.now = after;
+    if (!isEqual) _flow.invert();
+    return _bool;
+  }
+
+  TypeId _typeTest(Node left, Node right, {required bool isPositive}) {
+    final own = _infer(left, TypeId.unknown), slot = _slot;
+    final type = _reader.read(right), after = _flow.now;
+    _subtypes.isBottom(own)
+        ? _flow.setCondition(after.unreachable, after)
+        : _flow.setCondition(
+            _promoted(after, slot, type, own),
+            _promoted(after, slot, _flow.factor(own, type), own),
+          );
+    if (!isPositive) _flow.invert();
+    return _bool;
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1403-L1442)
+  TypeId _await(Node node, Node operand, TypeId context) {
+    final wanted = switch (_types.kind(context)) {
+      .futureOr => context,
+      .nullable when _types.kind(_types.partOf(context)) == .futureOr =>
+        context,
+      .dynamicType => _types.futureOr(TypeId.unknown),
+      .unknown => TypeId.unknown,
+      _ => _types.futureOr(context),
+    };
+    final type = _infer(operand, wanted);
+    _suspend();
+    return _flattened(type);
+  }
+
+  /// The type of the value of a future of [type], or [type] if it is none.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11596-L11680)
+  TypeId _flattened(TypeId type) {
+    switch (_types.kind(type)) {
+      case .nullable:
+        return _types.nullable(_flattened(_types.partOf(type)));
+      case .futureOr:
+        return _types.partOf(type);
+      case .variable || .promoted:
+        final known = _program.lookup.interfaceOf(type);
+        final flat = _flattened(known);
+        return flat == known ? type : flat;
+      case .interface:
+        return _argumentsAs(type, _program.headers.future)?.single ?? type;
+      default:
+        return type;
+    }
+  }
+
+  TypeId _prefixed(Node node, Kind kind, Node operand, TypeId context) {
+    // The minus of a number is a part of it.
+    final isNumber =
+        kind == .negate &&
+        (_tree.kind(operand) == .integer || _tree.kind(operand) == .floating);
+    final own = _infer(operand, isNumber ? context : TypeId.unknown);
+    final name = kind == .negate ? NameId.negate : _names.add('~');
+    final member = _find(node, own, name, .get);
+    body.setMeaning(node, Meaning.member(member));
+    return _types.kind(member.type) == .function
+        ? _types.shapeOf(member.type).result
+        : member.type;
+  }
+
+  /// The type of what the operator [name] of a value of [own] returns for the
+  /// value of [right].
+  TypeId _binary(
+    Node node,
+    TypeId own,
+    NameId name,
+    Node right,
+    TypeId context,
+  ) {
+    final member = _find(node, own, name, .get);
+    body.setMeaning(node, Meaning.member(member));
+    if (_types.kind(member.type) != .function) {
+      _infer(right, TypeId.unknown);
+      return member.type;
+    }
+    final shape = _types.shapeOf(member.type), wanted = shape.positional(0);
+    final isNumber = _isArithmetic(name) && _isNumber(own);
+    final other = _coerce(
+      right,
+      _infer(right, isNumber ? _operandContext(own, context) : wanted),
+      wanted,
+    );
+    return isNumber ? _numberOf(own, other) : shape.result;
+  }
+
+  bool _isNumber(TypeId type) =>
+      !_subtypes.isBottom(type) && _subtypes.isSubtype(type, _num);
+
+  bool _isArithmetic(NameId name) =>
+      name == _program.operators[Kind.add] ||
+      name == _program.operators[Kind.subtract] ||
+      name == _program.operators[Kind.multiply] ||
+      name == _program.operators[Kind.modulo] ||
+      name == _names.add('remainder');
+
+  /// The type that is wanted of the second operand of an arithmetic operator.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/number-operation-typing.md#L104-L116)
+  TypeId _operandContext(TypeId own, TypeId context) {
+    if (_isSchemaSubtype(_num, context)) return _num;
+    if (_isSchemaSubtype(_int, context) && _subtypes.isSubtype(own, _int)) {
+      return _int;
+    }
+    if (_isSchemaSubtype(_double, context) &&
+        !_subtypes.isSubtype(own, _double)) {
+      return _double;
+    }
+    return _num;
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/number-operation-typing.md#L74-L82)
+  TypeId _numberOf(TypeId own, TypeId other) {
+    if (_subtypes.isSubtype(own, _double)) return _double;
+    if (_subtypes.isBottom(other)) return _num;
+    if (_subtypes.isSubtype(other, _double)) return _double;
+    final areWhole =
+        _subtypes.isSubtype(own, _int) && _subtypes.isSubtype(other, _int);
+    return areWhole ? _int : _num;
+  }
+}

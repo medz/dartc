@@ -1,0 +1,105 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import 'algebra.dart';
+import 'declarations.dart';
+import 'declaring.dart';
+import 'headers.dart';
+import 'ids.dart';
+import 'inference.dart';
+import 'libraries.dart';
+import 'lookup.dart';
+import 'members.dart';
+import 'promotable.dart';
+import 'rewriting.dart';
+import 'scopes.dart';
+import 'types.dart';
+
+/// A program with everything that is known of its declarations.
+final class Program(
+  final Sources sources,
+  final Uri root, {
+  final bool Function(Uri source)? _skipsBodies,
+}) {
+  final names = Names();
+  final types = Types();
+  late final Libraries libraries = readLibraries(
+    sources,
+    names,
+    root,
+    skipsBodies: _skipsBodies,
+  );
+  late final Declarations declarations = declare(names, libraries);
+  late final scopes = Scopes(names, declarations);
+  late final headers = Headers(
+    names,
+    types,
+    declarations,
+    scopes,
+    libraries.core,
+  );
+  late final Members members = Members(
+    names,
+    types,
+    declarations,
+    headers,
+    initialType: initialType,
+  );
+  late final lookup = Lookup(this);
+  late final promotable = Promotable(declarations);
+
+  Algebra get algebra => headers.algebra;
+
+  final _coreClasses = <String, ClassId>{};
+
+  /// The class [name] of the core library.
+  ClassId coreClass(String name) => _coreClasses[name] ??= ClassId(
+    scopes.find(libraries.core, names.add(name)).index,
+  );
+
+  /// The class [name] of the library that has futures.
+  ClassId asyncClass(String name) => _coreClasses[name] ??= ClassId(
+    scopes.find(declarations.libraryOf(headers.future), names.add(name)).index,
+  );
+
+  final _renewed = <DeclarationId, (VariableId, List<TypeId>)>{};
+
+  /// Type parameters like those of a declaration, to be solved for.
+  (VariableId, List<TypeId>) renewed(DeclarationId id) => _renewed[id] ??= () {
+    final (first, count) = headers.variablesOf(id);
+    return types.renew(first, count);
+  }();
+
+  /// Type parameters in the place of those of functions, to be solved for.
+  final _opened = <TypeId, (VariableId, List<TypeId>)>{};
+
+  (VariableId, List<TypeId>) opened(TypeId function) =>
+      _opened[function] ??= types.openFunction(function);
+
+  /// The names of the operators that are members.
+  late final Map<Kind, NameId> operators = {
+    for (final (kind, text) in const [
+      (Kind.equal, '=='),
+      (Kind.notEqual, '=='),
+      (Kind.less, '<'),
+      (Kind.greater, '>'),
+      (Kind.lessEqual, '<='),
+      (Kind.greaterEqual, '>='),
+      (Kind.or, '|'),
+      (Kind.xor, '^'),
+      (Kind.and, '&'),
+      (Kind.shiftLeft, '<<'),
+      (Kind.shiftRight, '>>'),
+      (Kind.shiftRightUnsigned, '>>>'),
+      (Kind.add, '+'),
+      (Kind.subtract, '-'),
+      (Kind.multiply, '*'),
+      (Kind.divide, '/'),
+      (Kind.modulo, '%'),
+      (Kind.truncatingDivide, '~/'),
+    ])
+      kind: names.add(text),
+  };
+
+  /// The type of the variable [id] by its initializer.
+  TypeId initialType(DeclarationId id) => Inference(this, id).initialType();
+}

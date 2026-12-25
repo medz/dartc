@@ -25,6 +25,9 @@ final class const _Fact({
 
   /// Whether a function that can run at any time assigns to it.
   final bool isCaptured = false,
+
+  /// Which value this is about. Another one has another number.
+  final int version = 0,
 }) {
   _Fact copy({
     List<TypeId>? chain,
@@ -32,12 +35,14 @@ final class const _Fact({
     bool? isAssigned,
     bool? isUnassigned,
     bool? isCaptured,
+    int? version,
   }) => _Fact(
     chain: chain ?? this.chain,
     tested: tested ?? this.tested,
     isAssigned: isAssigned ?? this.isAssigned,
     isUnassigned: isUnassigned ?? this.isUnassigned,
     isCaptured: isCaptured ?? this.isCaptured,
+    version: version ?? this.version,
   );
 }
 
@@ -94,6 +99,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// the same as [now] if this is null.
   (FlowState, FlowState)? _condition;
 
+  /// Whether [now] is one where the code can be reached.
+  bool get isReachable => now.isReachable;
+
   FlowState get ifTrue => _condition?.$1 ?? now;
   FlowState get ifFalse => _condition?.$2 ?? now;
 
@@ -101,6 +109,8 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     now = join(ifTrue, ifFalse);
     _condition = (ifTrue, ifFalse);
   }
+
+  bool get hasCondition => _condition != null;
 
   void forgetCondition() => _condition = null;
 
@@ -113,6 +123,11 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
 
   // Slots.
 
+  int _versions = 0;
+
+  /// The number of the value that a slot has here.
+  int version(int slot) => now._of(slot)?.version ?? 0;
+
   /// The types of the locals.
   final _declared = <int, TypeId>{};
 
@@ -124,11 +139,16 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// The slot of `this`.
   static const self = -1;
 
-  int slotOf(LocalId local) => local.index;
+  static const noSlot = -2;
+
+  late int _next = _locals.length;
+
+  /// A slot for a value without a name.
+  int temporary() => _next++;
 
   int property(int target, DeclarationId member) =>
       _properties[(target, member)] ??= () {
-        final slot = _locals.length + _properties.length;
+        final slot = temporary();
         (_dependents[target] ??= []).add(slot);
         return slot;
       }();
@@ -149,7 +169,11 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     _declared[local.index] = type;
     now = now._with(
       local.index,
-      _Fact(isAssigned: isInitialized, isUnassigned: !isInitialized),
+      _Fact(
+        isAssigned: isInitialized,
+        isUnassigned: !isInitialized,
+        version: ++_versions,
+      ),
     );
   }
 
@@ -174,11 +198,12 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     ]);
   }
 
-  static _Fact? _joinFacts(_Fact? a, _Fact? b) {
+  _Fact? _joinFacts(_Fact? a, _Fact? b) {
     if (identical(a, b)) return a;
     if (a == null || b == null) {
       final one = (a ?? b)!;
-      return one.copy(chain: const []);
+      final version = one.version == 0 ? 0 : ++_versions;
+      return one.copy(chain: const [], version: version);
     }
     return _Fact(
       chain: identical(a.chain, b.chain)
@@ -191,6 +216,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
       isAssigned: a.isAssigned && b.isAssigned,
       isUnassigned: a.isUnassigned && b.isUnassigned,
       isCaptured: a.isCaptured || b.isCaptured,
+      version: a.version == b.version ? a.version : ++_versions,
     );
   }
 
@@ -215,6 +241,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
         chain: const [],
         isUnassigned: false,
         isCaptured: isCaptured ? true : null,
+        version: ++_versions,
       );
       _forget(facts, local.index);
     }
@@ -225,7 +252,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   /// value.
   void _forget(List<_Fact?> facts, int slot) {
     for (final next in _dependents[slot] ?? const <int>[]) {
-      if (next < facts.length) facts[next] = null;
+      if (next < facts.length) {
+        facts[next] = _Fact(isAssigned: true, version: ++_versions);
+      }
       _forget(facts, next);
     }
   }
@@ -241,6 +270,23 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
             (final own, _) => own,
           },
       ]);
+
+  /// [state] with the types that were found between [before] and [after], of
+  /// the slots that still have the same values.
+  FlowState learned(FlowState state, FlowState before, FlowState after) {
+    if (identical(before._facts, after._facts)) return state;
+    var result = state;
+    for (var i = 0; i < after._facts.length; i++) {
+      final next = after._facts[i], own = state._of(i);
+      if (next == null || identical(next, before._of(i))) continue;
+      if (next.version != (own?.version ?? 0)) continue;
+      if (own != null && own.isCaptured) continue;
+      final chain = _rebased(own?.chain ?? const [], next.chain);
+      if (chain.length == (own?.chain.length ?? 0)) continue;
+      result = result._with(i, next.copy(chain: chain));
+    }
+    return result;
+  }
 
   /// The state behind a `finally` block, which assigns to the variables in
   /// [written].
@@ -317,6 +363,12 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     return TypeId.none;
   }
 
+  /// Tells that the first value of [local] has the type [written].
+  void initialize(LocalId local, TypeId written) {
+    final slot = local.index, fact = now._of(slot)!;
+    now = now._with(slot, fact.copy(chain: _chainOf(local, fact, written)));
+  }
+
   /// Tells that [local] has a new value of the type [written].
   void assign(LocalId local, TypeId written) {
     final slot = local.index, fact = now._of(slot) ?? const _Fact();
@@ -325,6 +377,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
       chain: fact.isCaptured ? fact.chain : _chainOf(local, fact, written),
       isAssigned: true,
       isUnassigned: false,
+      version: ++_versions,
     );
     _forget(facts, slot);
     now = FlowState._(now._reach, facts);

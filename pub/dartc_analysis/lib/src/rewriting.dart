@@ -64,6 +64,42 @@ extension Rewriting on Types {
     return (first, all);
   }
 
+  /// New type parameters with the bounds of the [count] ones from [first] on.
+  (VariableId first, List<TypeId> all) renew(VariableId first, int count) {
+    final own = addVariables([
+      for (var i = 0; i < count; i++) nameOf(VariableId(first.index + i)),
+    ]);
+    final all = [
+      for (var i = 0; i < count; i++) variable(VariableId(own.index + i)),
+    ];
+    for (var i = 0; i < count; i++) {
+      final bound = boundOf(VariableId(first.index + i));
+      setBound(VariableId(own.index + i), substitute(bound, first, all));
+    }
+    return (own, all);
+  }
+
+  /// Calls [see] with each type parameter of a declaration that is in [type].
+  void eachVariable(TypeId type, void Function(VariableId variable) see) {
+    if (!isOpen(type)) return;
+    if (kind(type) == .variable) return see(variableOf(type));
+    if (kind(type) == .promoted) see(variableOf(type));
+    mapParts(type, (part) {
+      eachVariable(part, see);
+      return part;
+    });
+  }
+
+  /// The type of a function like [shape] that returns [result].
+  TypeId withResult(FunctionShape shape, TypeId result) => function(
+    result,
+    positional: [
+      for (var i = 0; i < shape.positionalCount; i++) shape.positional(i),
+    ],
+    required: shape.required,
+    named: [for (var i = 0; i < shape.namedCount; i++) shape.named(i)],
+  );
+
   TypeId _copy(
     FunctionShape shape,
     TypeId Function(TypeId) map, {

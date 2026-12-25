@@ -14,7 +14,10 @@ extension type const NameId(int index) {
   /// The name that declares nothing.
   static const wildcard = NameId(6);
 
-  static const _known = ['', 'new', 'type', 'unary-', '[]', '[]=', '_'];
+  /// What a value is called by that is no function.
+  static const call = NameId(7);
+
+  static const _known = ['', 'new', 'type', 'unary-', '[]', '[]=', '_', 'call'];
 }
 
 /// The names in the sources of a program, each of them once.

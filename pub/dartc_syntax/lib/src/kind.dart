@@ -385,7 +385,8 @@ enum Kind() {
   bool get isIncrement =>
       index >= increment.index && index <= decrementAfter.index;
 
-  bool get isType => index >= namedType.index && index <= recordType.index;
+  /// Whether this is written where a type is needed.
+  bool get isAnnotation => index >= namedType.index && index <= recordType.index;
 
   /// Whether a value can be assigned to an expression of this kind.
   bool get isAssignable => switch (this) {

@@ -60,21 +60,40 @@ final class TypeReader(
 
   VariableId? _variable(NameId name) {
     if (name == .wildcard) return null;
-    for (final variable in _inner.reversed) {
-      if (_types.nameOf(variable) == name) return variable;
-    }
+    if (innerVariable(name) case final inner?) return inner;
     for (
       var owner = _owner;
       owner != .none;
       owner = _declarations.ownerOf(owner)
     ) {
-      final (first, count) = _headers.variablesOf(owner);
-      for (var i = first.index; i < first.index + count; i++) {
-        if (_types.nameOf(VariableId(i)) == name) return VariableId(i);
+      if (_headers.variableOf(owner, name) case final variable?) {
+        return variable;
       }
     }
     return null;
   }
+
+  /// The type parameter [name] of a function that is being read.
+  VariableId? innerVariable(NameId name) {
+    for (final variable in _inner.reversed) {
+      if (_types.nameOf(variable) == name) return variable;
+    }
+    return null;
+  }
+
+  /// Makes the type parameters known that a function in a body has, until
+  /// [leave] is called.
+  VariableId enter(Place typeParameters) {
+    final names = namesOf(_tree, typeParameters);
+    final first = _types.addVariables(names);
+    for (var i = 0; i < names.length; i++) {
+      _inner.add(VariableId(first.index + i));
+    }
+    _headers.readBounds(this, _tree, typeParameters, first);
+    return first;
+  }
+
+  void leave(int count) => _inner.length -= count;
 
   TypeId _declared(Node node, DeclarationId id, NameId name) {
     final isType =
@@ -120,13 +139,9 @@ final class TypeReader(
   ) {
     final count = _tree.count(typeParameters);
     if (count == 0) return read(null);
-    final first = _types.addVariables(namesOf(_tree, typeParameters));
-    for (var i = 0; i < count; i++) {
-      _inner.add(VariableId(first.index + i));
-    }
-    _headers.readBounds(this, _tree, typeParameters, first);
+    final first = enter(typeParameters);
     final type = _types.generalize(read(first), first, count);
-    _inner.length -= count;
+    leave(count);
     return type;
   }
 

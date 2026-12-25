@@ -67,6 +67,7 @@ final class Constraints(
   }
 
   bool _match(TypeId a, TypeId b, TypeKind kindA, TypeKind kindB) {
+    if (_subtypes.isTop(b) || kindA == .never) return true;
     if (kindB == .futureOr) {
       final part = _types.partOf(b);
       if (kindA == .futureOr && match(_types.partOf(a), part)) return true;
@@ -88,7 +89,6 @@ final class Constraints(
     if (kindA == .nullable) {
       return match(_types.partOf(a), b) && match(TypeId.nullType, b);
     }
-    if (_subtypes.isTop(b) || kindA == .never) return true;
     if (_subtypes.isObjectType(b)) return _subtypes.isObject(a);
     if (kindA == .nullType) return kindB == .nullType;
     if (kindA == .promoted) return match(_types.promotionOf(a), b);
