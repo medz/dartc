@@ -1,0 +1,324 @@
+collection/collections.dart UnmodifiableListView
+  ListBase: + any asMap contains elementAt every expand first firstWhere fold
+    followedBy forEach getRange indexOf indexWhere isEmpty isNotEmpty iterator
+    join last lastIndexOf lastIndexWhere lastWhere map reduce reversed single
+    singleWhere skip skipWhile sublist take takeWhile toList toSet toString
+    where whereType
+collection/hash_map.dart _HashMap
+  MapBase: addEntries cast containsValue isNotEmpty map toString
+collection/hash_set.dart _HashSet
+  SetBase: any cast containsAll difference elementAt every expand first
+    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
+    lastWhere map reduce removeAll retainAll single singleWhere skip skipWhile
+    take takeWhile toList toString union where whereType
+collection/linked_list.dart LinkedList
+  Iterable: any cast elementAt every expand firstWhere fold followedBy forEach
+    isNotEmpty join lastWhere map reduce singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+collection/maps.dart MapView
+collection/maps.dart UnmodifiableMapView
+collection/queue.dart DoubleLinkedQueue
+  Iterable: any contains elementAt every expand firstWhere fold followedBy
+    forEach isNotEmpty join lastWhere map reduce singleWhere skip skipWhile take
+    takeWhile toList toSet where whereType
+collection/queue.dart ListQueue
+  Iterable: any contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet where
+    whereType
+collection/queue.dart _CastQueue
+  Iterable: any every expand first firstWhere fold followedBy forEach isNotEmpty
+    join lastWhere map reduce single singleWhere skip skipWhile take takeWhile
+    toList toSet toString where whereType
+collection/set.dart UnmodifiableSetView
+  SetBase: any cast containsAll difference elementAt every expand first
+    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
+    lastWhere map reduce single singleWhere skip skipWhile take takeWhile toList
+    toString union where whereType
+collection/set.dart _Elements
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+collection/splay_tree.dart SplayTreeMap
+  MapBase: addAll addEntries cast containsValue isNotEmpty map removeWhere
+    toString
+collection/splay_tree.dart SplayTreeSet
+  SetBase: addAll any cast containsAll difference elementAt every expand
+    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join
+    lastWhere map reduce removeAll removeWhere retainWhere single singleWhere
+    skip skipWhile take takeWhile toList toString union where whereType
+collection/splay_tree.dart _TreeEntries
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isNotEmpty join last lastWhere map reduce single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+collection/splay_tree.dart _TreeKeys
+  Iterable: any cast elementAt every expand first firstWhere fold followedBy
+    forEach isNotEmpty join last lastWhere map reduce single singleWhere skip
+    skipWhile take takeWhile toList toSet toString where whereType
+collection/splay_tree.dart _TreeValues
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isNotEmpty join last lastWhere map reduce single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+convert/line_splitter.dart _Lines
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+core/list.dart _FixedList
+  ListBase: any asMap cast expand fillRange first first= firstWhere fold
+    followedBy getRange join last= lastIndexOf lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+core/list.dart _GrowableList
+  ListBase: any asMap cast expand fillRange first first= firstWhere fold
+    followedBy getRange join last= lastIndexOf lastIndexWhere lastWhere map
+    reduce remove removeWhere retainWhere reversed setAll shuffle single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+core/list.dart _UnmodifiableList
+  ListBase: any asMap cast expand first firstWhere fold followedBy getRange join
+    lastIndexOf lastIndexWhere lastWhere map reduce reversed single singleWhere
+    skip skipWhile take takeWhile toList toSet toString where whereType
+core/regexp.dart _RegExpMatches
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+core/runes.dart Runes
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+core/runes.dart _CodeUnits
+  ListBase: + add addAll any asMap cast clear contains elementAt every expand
+    fillRange first first= firstWhere fold followedBy forEach getRange indexOf
+    indexWhere insert insertAll isEmpty isNotEmpty join last last= lastIndexOf
+    lastIndexWhere lastWhere map reduce remove removeAt removeLast removeRange
+    removeWhere replaceRange retainWhere reversed setAll setRange shuffle single
+    singleWhere skip skipWhile sort sublist take takeWhile toList toSet toString
+    where whereType
+core/string_search.dart _TextMatches
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart EmptyIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isNotEmpty join last lastWhere map reduce single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart ExpandIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart FollowedByIterable
+  Iterable: any cast elementAt every expand first firstWhere fold followedBy
+    forEach isNotEmpty join lastWhere map reduce single singleWhere skip
+    skipWhile take takeWhile toList toSet toString where whereType
+dartc.iterables/adapters.dart IndexedIterable
+  Iterable: any cast contains every expand first firstWhere fold followedBy
+    forEach isNotEmpty join last lastWhere map reduce single singleWhere skip
+    skipWhile take takeWhile toList toSet toString where whereType
+dartc.iterables/adapters.dart IteratorIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart MappedIterable
+  Iterable: any cast contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join lastWhere map reduce singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+dartc.iterables/adapters.dart SkipIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart SkipWhileIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart TakeIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart TakeWhileIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart WhereIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/adapters.dart WhereTypeIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/cast.dart CastIterable
+  Iterable: any every expand firstWhere fold followedBy forEach isNotEmpty join
+    lastWhere map reduce singleWhere skipWhile takeWhile toList toSet toString
+    where whereType
+dartc.iterables/cast.dart CastList
+  ListBase: + any asMap elementAt every expand fillRange first first= firstWhere
+    fold followedBy forEach getRange indexOf indexWhere isEmpty isNotEmpty
+    iterator join last last= lastIndexOf lastIndexWhere lastWhere map reduce
+    reversed single singleWhere skip skipWhile sublist take takeWhile toList
+    toSet toString where whereType
+dartc.iterables/cast.dart CastMap
+  MapBase: addAll addEntries entries isEmpty isNotEmpty map toString
+dartc.iterables/cast.dart CastSet
+  SetBase: addAll any containsAll difference every expand first firstWhere fold
+    followedBy forEach intersection isEmpty isNotEmpty join lastWhere map reduce
+    removeAll removeWhere retainAll retainWhere single singleWhere skip
+    skipWhile take takeWhile toList toString where whereType
+dartc.iterables/generated.dart GeneratedIterable
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
+    single singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/hashed.dart ConstantMap
+  MapBase: cast containsValue isNotEmpty map toString
+dartc.iterables/hashed.dart ConstantSet
+  SetBase: any cast containsAll difference elementAt every expand first
+    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
+    lastWhere map reduce single singleWhere skip skipWhile take takeWhile toList
+    toString union where whereType
+dartc.iterables/hashed.dart HashedMap
+  MapBase: addEntries cast containsValue isNotEmpty map toString
+dartc.iterables/hashed.dart HashedSet
+  SetBase: any cast containsAll difference elementAt every expand first
+    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
+    lastWhere map reduce removeAll retainAll single singleWhere skip skipWhile
+    take takeWhile toList toString union where whereType
+dartc.iterables/hashed.dart _HashEntries
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isNotEmpty join last lastWhere map reduce single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/hashed.dart _HashKeys
+  Iterable: any cast elementAt every expand first firstWhere fold followedBy
+    forEach isNotEmpty join last lastWhere map reduce single singleWhere skip
+    skipWhile take takeWhile toList toSet toString where whereType
+dartc.iterables/hashed.dart _HashValues
+  Iterable: any cast contains elementAt every expand first firstWhere fold
+    followedBy forEach isNotEmpty join last lastWhere map reduce single
+    singleWhere skip skipWhile take takeWhile toList toSet toString where
+    whereType
+dartc.iterables/indexed.dart GeneratedView
+  Iterable: any cast contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
+    where whereType
+dartc.iterables/indexed.dart IndexedMap
+  Iterable: any cast contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
+    where whereType
+dartc.iterables/indexed.dart IndexedRange
+  Iterable: any cast contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
+    where whereType
+dartc.iterables/indexed.dart ListAsMap
+  MapBase: cast containsValue entries isEmpty isNotEmpty map toString
+dartc.iterables/indexed.dart ReversedView
+  Iterable: any cast every expand firstWhere fold followedBy forEach isNotEmpty
+    join reduce singleWhere skipWhile takeWhile toList toSet toString where
+    whereType
+dartc.iterables/indexed.dart _Positions
+  Iterable: any cast contains every expand firstWhere fold followedBy forEach
+    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
+    where whereType
+ffi/arrays.dart _ArrayElements
+  ListBase: + add addAll any asMap cast clear contains elementAt every expand
+    fillRange first first= firstWhere fold followedBy forEach getRange indexOf
+    indexWhere insert insertAll isEmpty isNotEmpty iterator join last last=
+    lastIndexOf lastIndexWhere lastWhere map reduce remove removeAt removeLast
+    removeRange removeWhere replaceRange retainWhere reversed setAll setRange
+    shuffle single singleWhere skip skipWhile sort sublist take takeWhile toList
+    toSet toString where whereType
+io/http_sessions.dart _HttpSession
+  MapBase: addAll addEntries cast containsKey containsValue entries forEach
+    isEmpty isNotEmpty length map putIfAbsent removeWhere toString update
+    updateAll values
+io/platform.dart _WindowsNames
+  Iterable: any cast elementAt every expand first firstWhere fold followedBy
+    forEach isEmpty isNotEmpty join last lastWhere map reduce single singleWhere
+    skip skipWhile take takeWhile toList toSet toString where whereType
+io/platform.dart _WindowsVariables
+  MapBase: cast containsValue entries forEach isEmpty isNotEmpty length map
+    toString values
+typed_data/floats.dart _Float32List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile sort take
+    takeWhile toList toSet toString where whereType
+typed_data/floats.dart _Float64List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile sort take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Int16List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Int32List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Int64List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Int8List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Uint16List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Uint32List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Uint64List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Uint8ClampedList
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/integers.dart _Uint8List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile take
+    takeWhile toList toSet toString where whereType
+typed_data/simd_lists.dart _Float32x4List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile sort take
+    takeWhile toList toSet toString where whereType
+typed_data/simd_lists.dart _Float64x2List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile sort take
+    takeWhile toList toSet toString where whereType
+typed_data/simd_lists.dart _Int32x4List
+  ListBase: any asMap cast elementAt every expand first first= firstWhere fold
+    followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map
+    reduce reversed setAll shuffle single singleWhere skip skipWhile sort take
+    takeWhile toList toSet toString where whereType
