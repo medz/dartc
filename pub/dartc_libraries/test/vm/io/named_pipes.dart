@@ -88,6 +88,16 @@ Future<void> openFiles(File pipe) async {
   }
   await many;
   assert(reader.readSync(0).isEmpty);
+
+  // Not what they are open for.
+  for (final operation in [
+    () => reader.writeString('x'),
+    () => writer.read(1),
+    () => writer.writeString('é', encoding: ascii),
+  ]) {
+    final outcome = operation();
+    assert(await outcome.then((_) => false, onError: (_) => true));
+  }
   await writer.close();
   assert((await reader.read(9)).isEmpty);
   assert(await reader.readByte() == -1);

@@ -9,6 +9,12 @@ const _pieceSize = 1 << 20;
 bool _canWaitFor(int file) =>
     !system.isWindows && FileStatus.ofFile(file)?.kind != .file;
 
+/// Lets the reader of [file] leave without the end of the program, which then
+/// gets an error. On Linux each program that can tell of errors starts so.
+void _letReadersLeave(int file) {
+  if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
+}
+
 /// An operation on files in steps, each in an event of its own, so that others
 /// come between them.
 abstract base class _Steps<T>() extends Alarm {
@@ -70,7 +76,7 @@ abstract base class _Steps<T>() extends Alarm {
     while (contents.length < end) {
       final wanted = min(end, most) - contents.length;
       if (wanted == 0) return true;
-      if (canWait && !isFileReady(contents.file, forWriting: false)) {
+      if (canWait && _mustWait(contents.file, contents.bytes)) {
         _pause();
         return false;
       }
@@ -89,6 +95,11 @@ abstract base class _Steps<T>() extends Alarm {
     return false;
   }
 
+  /// Whether a read of [file] would find nothing yet. One of no bytes tells at
+  /// once if [file] is not open for it.
+  static bool _mustWait(int file, Bytes bytes) =>
+      !isFileReady(file, forWriting: false) && readFile(file, bytes, 0, 0) == 0;
+
   /// Writes from [at] in [bytes] on, up to [end], what one event can. Gives
   /// where the rest begins.
   int _write(
@@ -100,10 +111,13 @@ abstract base class _Steps<T>() extends Alarm {
     required bool canWait,
   }) {
     if (at == end) return at;
-    if (at == 0 && canWait) ignoreBrokenPipes();
     // A pipe that is ready has room for so much, whether its writes wait or not.
     final most = canWait ? _SharedWriter._most : _pieceSize;
-    final count = canWait && !isFileReady(file, forWriting: true)
+    final mustWait =
+        canWait &&
+        !isFileReady(file, forWriting: true) &&
+        writeFile(file, bytes, 0, 0) == 0;
+    final count = mustWait
         ? -ErrorCode.again
         : writeFile(file, bytes, at, min(end - at, most));
     if (count == -ErrorCode.again) {
@@ -304,6 +318,7 @@ final class _Copying(final _File _source, final _File _target)
       final old = FileStatus.ofFile(to)!;
       if (old.isSame(_status)) return _target;
       _isTargetFile = system.isWindows || old.kind == .file;
+      _letReadersLeave(to);
       if (_isTargetFile) {
         final isSmall = _status.kind == .file && _status.size <= _pieceSize;
         final result = isSmall ? copyContents(from, to) : truncateFile(to, 0);

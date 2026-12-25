@@ -215,7 +215,7 @@ base class _OpenFile(@override final String path, final int _file)
   Future<RandomAccessFile> writeString(
     String string, {
     Encoding encoding = utf8,
-  }) => writeFrom(encoding.encode(string));
+  }) async => writeFrom(encoding.encode(string));
 
   @override
   void writeStringSync(String string, {Encoding encoding = utf8}) =>

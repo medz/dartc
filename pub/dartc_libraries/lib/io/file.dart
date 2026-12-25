@@ -286,6 +286,7 @@ final class _File(super.path, super._name) extends _Entity implements File {
   int _prepared(int file, FileMode mode) {
     // What is no file of a file system has no end.
     if (mode._isAppended) seekFile(file, 0, .end);
+    if (!identical(mode, FileMode.read)) _letReadersLeave(file);
     // The system refuses to write one.
     if (identical(mode, FileMode.read) &&
         FileStatus.ofFile(file)?.kind == .directory) {
@@ -337,16 +338,9 @@ final class _File(super.path, super._name) extends _Entity implements File {
       throw ArgumentError.value(mode, 'mode', 'Does not write');
     }
     return IOSink(
-      _Output(_Opening(this, mode._withoutReading, _writable).start, path),
+      _Output(_Opening(this, mode._withoutReading, (file) => file).start, path),
       encoding: encoding,
     );
-  }
-
-  /// [file] once its reader can leave without the end of the program. On Linux
-  /// that holds for each program that waits for files.
-  static int _writable(int file) {
-    if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
-    return file;
   }
 
   @override
