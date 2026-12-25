@@ -33,9 +33,14 @@ const _ofFrames = {'lookupFrame'};
 /// is the same for every commit.
 const _directory = 'build/gate';
 
-/// Where the state of the heap holds the bytes that were handed out since the
-/// last collection, `_spent` in `pub/dartc_runtime/lib/src/heap.dart`.
-const _spent = 152;
+/// Where the state of the heap in what [checkout] builds holds the bytes that
+/// were handed out since the last collection.
+int _spentIn(Directory checkout) {
+  final heap = File('${checkout.path}/pub/dartc_runtime/lib/src/heap.dart');
+  return int.parse(
+    RegExp(r'\b_spent = (\d+)').firstMatch(heap.readAsStringSync())![1]!,
+  );
+}
 
 /// Where the script of [_allocations] is written.
 const _script = '$_directory/allocations.py';
@@ -337,7 +342,11 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       collecting[build] = apart;
     }
     if (name != 'second') {
-      allocated['build $name'] = await _allocated(command, _dartc);
+      allocated['build $name'] = await _allocated(
+        command,
+        _dartc,
+        _spentIn(checkout),
+      );
     }
   }
 
@@ -378,7 +387,11 @@ Future<void> _sideBySide(List<Future<void> Function()> tasks) async {
 /// The bytes that [command] allocates, which [executable] with names runs.
 /// How often it collects does not move them by more than the unused ends of
 /// what is handed out at once.
-Future<int> _allocated(List<String> command, String executable) async {
+Future<int> _allocated(
+  List<String> command,
+  String executable,
+  int spent,
+) async {
   final symbols = await _symbols(executable);
   final i = symbols.indexWhere((s) => s.name == 'dartc:runtime.collect');
   final collect = symbols[i].address;
@@ -397,7 +410,7 @@ Future<int> _allocated(List<String> command, String executable) async {
     ['-q', '-batch', '-nx', '-x', _script, '--args', ...command],
     environment: {
       'COLLECT': '$collect',
-      'SPENT': '${int.parse(state[1]!, radix: 16) + _spent}',
+      'SPENT': '${int.parse(state[1]!, radix: 16) + spent}',
     },
   );
   final total = RegExp(

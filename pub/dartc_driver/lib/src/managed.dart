@@ -268,6 +268,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
     ?pages.commit: 3,
+    ?pages.discard: 3,
     pages.end: pages.status == null ? 0 : 1,
     const Declaration(library: 'libc', name: 'write'): 3,
     Declaration(library: 'libc', name: 'memcpy'): 3,
