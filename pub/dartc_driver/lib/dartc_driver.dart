@@ -175,21 +175,17 @@ final class ObjectPlan({
     () => 'ssa.${_code.symbols.length}.${id.name}',
   );
 
-  /// How C enters each of the [selected] bodies of a command that it calls.
-  Map<Declaration, CEntry> _callbackEntries(
-    Map<Declaration, MirFunction> selected, {
-    required bool hasIsolates,
-  }) => {
+  /// How C enters each function of a command that it calls.
+  Map<Declaration, CEntry> _callbackEntries() => {
     for (final MapEntry(:key, :value) in _front.entries.entries)
-      if (selected.containsKey(key))
-        key: _unordered(
-          value.prototype,
-          hasIsolates
-              ? value.isolate
-              : value.isolate == .ofThread
-              ? .ofOnlyThread
-              : .current,
-        ),
+      key: _unordered(
+        value.prototype,
+        _front.startsIsolates
+            ? value.isolate
+            : value.isolate == .ofThread
+            ? .ofOnlyThread
+            : .current,
+      ),
   };
 
   /// Reads what the command that starts at [entry] reaches in [sources].
@@ -225,7 +221,7 @@ final class ObjectPlan({
       hasIsolates: _front.startsIsolates,
       // A listener only posts a message, which runs outside the foreign call.
       callsBack: _front.servesHandles || reached.contains(checkCallbackThread),
-      entered: _callbackEntries(selected, hasIsolates: _front.startsIsolates),
+      entered: _callbackEntries(),
       demands: assets,
       identifier: identifier,
       namesFunctions: namesFunctions,
