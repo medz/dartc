@@ -70,4 +70,8 @@ final class _WindowsVariables(final Map<String, String> _values)
   @override
   String? operator [](Object? key) =>
       key is String ? _values[key.toUpperCase()] : null;
+
+  @override
+  bool containsKey(Object? key) =>
+      key is String && _values.containsKey(key.toUpperCase());
 }
