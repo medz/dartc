@@ -29,19 +29,21 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
     Uint8List.sublistView(_state).setAll(52, nonce);
   }
 
-  @override
-  void encrypt(Uint8List nonce, Uint8List buffer, int length) {
+  void _encrypt(Uint8List nonce, Uint8List buffer, int length) {
     _start(nonce, 1);
     _chacha20(_state, Uint32List.sublistView(buffer), length + 63 >> 6);
+    buffer.fillRange(length, buffer.length, 0);
   }
 
   @override
-  Uint8List authenticate(
+  Uint8List apply(
     Uint8List nonce,
     Uint8List additional,
     Uint8List buffer,
-    int length,
-  ) {
+    int length, {
+    required bool opens,
+  }) {
+    if (!opens) _encrypt(nonce, buffer, length);
     // The first block of the cipher is a key for one tag.
     final key = Uint32List(16);
     _start(nonce, 0);
@@ -56,6 +58,7 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
       ..setUint64(8, length, Endian.little);
     _poly1305(words, lengths, 16);
     final tag = _tag(words, key);
+    if (opens) _encrypt(nonce, buffer, length);
     key.fillRange(0, key.length, 0);
     words.fillRange(0, words.length, 0);
     return tag;

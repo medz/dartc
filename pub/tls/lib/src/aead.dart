@@ -9,19 +9,19 @@ abstract base class Aead() {
   static const nonceBytes = 12;
   static const tagBytes = 16;
 
-  /// Turns the text of [length] bytes at the start of [buffer] into what hides
-  /// it, or back. [buffer] has blocks of 64 bytes, and what is after the text
-  /// may change.
-  void encrypt(Uint8List nonce, Uint8List buffer, int length);
-
-  /// The tag for [additional] and for the hidden text of [length] bytes at the
-  /// start of [buffer], which zeros complete to a block.
-  Uint8List authenticate(
+  /// Hides the text of [length] bytes at the start of [buffer], or shows it
+  /// again if [opens], and gives the tag for [additional] and the hidden text.
+  /// [buffer] has blocks of 64 bytes. All after the text is zero, before and
+  /// after.
+  ///
+  /// Both happen here so that a cipher can do them together.
+  Uint8List apply(
     Uint8List nonce,
     Uint8List additional,
     Uint8List buffer,
-    int length,
-  );
+    int length, {
+    required bool opens,
+  });
 
   /// Overwrites the key, after which nothing can be sealed or opened.
   void clear();
@@ -30,9 +30,7 @@ abstract base class Aead() {
   /// texts may have the same [nonce].
   Uint8List seal(Uint8List nonce, Uint8List additional, Uint8List text) {
     final length = text.length, buffer = _blocks(length)..setAll(0, text);
-    encrypt(nonce, buffer, length);
-    buffer.fillRange(length, buffer.length, 0);
-    final tag = authenticate(nonce, additional, buffer, length);
+    final tag = apply(nonce, additional, buffer, length, opens: false);
     buffer.setAll(length, tag);
     return Uint8List.sublistView(buffer, 0, length + tagBytes);
   }
@@ -43,14 +41,15 @@ abstract base class Aead() {
     final length = sealed.length - tagBytes;
     if (length < 0) return null;
     final buffer = _blocks(length)..setRange(0, length, sealed);
-    final tag = authenticate(nonce, additional, buffer, length);
+    final tag = apply(nonce, additional, buffer, length, opens: true);
     var different = 0;
     for (var i = 0; i < tagBytes; i++) {
       different |= tag[i] ^ sealed[length + i];
     }
-    if (different != 0) return null;
-    encrypt(nonce, buffer, length);
-    buffer.fillRange(length, buffer.length, 0);
+    if (different != 0) {
+      buffer.fillRange(0, length, 0);
+      return null;
+    }
     return Uint8List.sublistView(buffer, 0, length);
   }
 }
