@@ -1,0 +1,850 @@
+sum 0 -9223372036854775808 0
+sum from 3 0 -9223372036854775808 0
+sum from -1 0 -9223372036854775808 0
+included 0 -9223372036854775808 0
+both 0 -9223372036854775808 0
+leaves 0 -9223372036854775808 0
+caught 0 -9223372036854775808 ends with 0 and 0
+writes 0 -9223372036854775808 ends
+[]
+copy 0 -9223372036854775808 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -9223372036854775808 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -9223372036854775808 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -9223372036854775808 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 0 -1 0
+sum from 3 0 -1 0
+sum from -1 0 -1 0
+included 0 -1 0
+both 0 -1 0
+leaves 0 -1 0
+caught 0 -1 ends with 0 and 0
+writes 0 -1 ends
+[]
+copy 0 -1 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -1 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -1 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 -1 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 0 0 0
+sum from 3 0 0 0
+sum from -1 0 0 throws at -1
+included 0 0 throws at 0
+both 0 0 0
+leaves 0 0 0
+caught 0 0 ends with 0 and 0
+writes 0 0 ends
+[]
+copy 0 0 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 0 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 0 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 0 0 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 0 1 throws at 0
+sum from 3 0 1 0
+sum from -1 0 1 throws at -1
+included 0 1 throws at 0
+both 0 1 throws at 1
+leaves 0 1 throws at 0
+caught 0 1 at 0 with 0: 0
+writes 0 1 throws at 0
+[]
+copy 0 1 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 1 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 1 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 1 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 4 throws at 0
+sum from 3 0 4 throws at 3
+sum from -1 0 4 throws at -1
+included 0 4 throws at 0
+both 0 4 throws at 1
+leaves 0 4 throws at 0
+caught 0 4 at 0 with 0: 0
+writes 0 4 throws at 0
+[]
+copy 0 4 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 4 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 4 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 4 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 5 throws at 0
+sum from 3 0 5 throws at 3
+sum from -1 0 5 throws at -1
+included 0 5 throws at 0
+both 0 5 throws at 1
+leaves 0 5 throws at 0
+caught 0 5 at 0 with 0: 0
+writes 0 5 throws at 0
+[]
+copy 0 5 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 5 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 5 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 5 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 8 throws at 0
+sum from 3 0 8 throws at 3
+sum from -1 0 8 throws at -1
+included 0 8 throws at 0
+both 0 8 throws at 1
+leaves 0 8 throws at 0
+caught 0 8 at 0 with 0: 0
+writes 0 8 throws at 0
+[]
+copy 0 8 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 8 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 8 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 8 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 9 throws at 0
+sum from 3 0 9 throws at 3
+sum from -1 0 9 throws at -1
+included 0 9 throws at 0
+both 0 9 throws at 1
+leaves 0 9 throws at 0
+caught 0 9 at 0 with 0: 0
+writes 0 9 throws at 0
+[]
+copy 0 9 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 10 throws at 0
+sum from 3 0 10 throws at 3
+sum from -1 0 10 throws at -1
+included 0 10 throws at 0
+both 0 10 throws at 1
+leaves 0 10 throws at 0
+caught 0 10 at 0 with 0: 0
+writes 0 10 throws at 0
+[]
+copy 0 10 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 10 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 10 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 10 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 0 9223372036854775807 throws at 0
+sum from 3 0 9223372036854775807 throws at 3
+sum from -1 0 9223372036854775807 throws at -1
+included 0 9223372036854775807 throws at 0
+both 0 9223372036854775807 throws at 1
+leaves 0 9223372036854775807 throws at 0
+caught 0 9223372036854775807 at 0 with 0: 0
+writes 0 9223372036854775807 throws at 0
+[]
+copy 0 9223372036854775807 0 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9223372036854775807 2 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9223372036854775807 -1 throws at 0
+[0, 0, 0, 0, 0, 0]
+copy 0 9223372036854775807 9223372036854775807 throws at 0
+[0, 0, 0, 0, 0, 0]
+sum 1 -9223372036854775808 0
+sum from 3 1 -9223372036854775808 0
+sum from -1 1 -9223372036854775808 0
+included 1 -9223372036854775808 0
+both 1 -9223372036854775808 0
+leaves 1 -9223372036854775808 0
+caught 1 -9223372036854775808 ends with 0 and 0
+writes 1 -9223372036854775808 ends
+[0]
+copy 1 -9223372036854775808 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -9223372036854775808 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -9223372036854775808 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -9223372036854775808 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 1 -1 0
+sum from 3 1 -1 0
+sum from -1 1 -1 0
+included 1 -1 0
+both 1 -1 0
+leaves 1 -1 0
+caught 1 -1 ends with 0 and 0
+writes 1 -1 ends
+[0]
+copy 1 -1 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -1 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -1 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 -1 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 1 0 0
+sum from 3 1 0 0
+sum from -1 1 0 throws at -1
+included 1 0 0
+both 1 0 0
+leaves 1 0 0
+caught 1 0 ends with 0 and 0
+writes 1 0 ends
+[0]
+copy 1 0 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 0 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 0 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 1 0 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 1 1 0
+sum from 3 1 1 0
+sum from -1 1 1 throws at -1
+included 1 1 throws at 1
+both 1 1 throws at 1
+leaves 1 1 0
+caught 1 1 ends with 1 and 0
+writes 1 1 throws at 2
+[100]
+copy 1 1 0 ends
+[1, 0, 0, 0, 0, 0]
+copy 1 1 2 ends
+[0, 0, 1, 0, 0, 0]
+copy 1 1 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 1 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 4 throws at 1
+sum from 3 1 4 throws at 3
+sum from -1 1 4 throws at -1
+included 1 4 throws at 1
+both 1 4 throws at 1
+leaves 1 4 throws at 1
+caught 1 4 at 1 with 0: 1
+writes 1 4 throws at 2
+[100]
+copy 1 4 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 4 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 4 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 4 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 5 throws at 1
+sum from 3 1 5 throws at 3
+sum from -1 1 5 throws at -1
+included 1 5 throws at 1
+both 1 5 throws at 1
+leaves 1 5 throws at 1
+caught 1 5 at 1 with 0: 1
+writes 1 5 throws at 2
+[100]
+copy 1 5 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 5 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 5 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 5 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 8 throws at 1
+sum from 3 1 8 throws at 3
+sum from -1 1 8 throws at -1
+included 1 8 throws at 1
+both 1 8 throws at 1
+leaves 1 8 throws at 1
+caught 1 8 at 1 with 0: 1
+writes 1 8 throws at 2
+[100]
+copy 1 8 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 8 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 8 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 8 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 9 throws at 1
+sum from 3 1 9 throws at 3
+sum from -1 1 9 throws at -1
+included 1 9 throws at 1
+both 1 9 throws at 1
+leaves 1 9 throws at 1
+caught 1 9 at 1 with 0: 1
+writes 1 9 throws at 2
+[100]
+copy 1 9 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 9 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 9 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 9 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 10 throws at 1
+sum from 3 1 10 throws at 3
+sum from -1 1 10 throws at -1
+included 1 10 throws at 1
+both 1 10 throws at 1
+leaves 1 10 throws at 1
+caught 1 10 at 1 with 0: 1
+writes 1 10 throws at 2
+[100]
+copy 1 10 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 10 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 10 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 10 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 1 9223372036854775807 throws at 1
+sum from 3 1 9223372036854775807 throws at 3
+sum from -1 1 9223372036854775807 throws at -1
+included 1 9223372036854775807 throws at 1
+both 1 9223372036854775807 throws at 1
+leaves 1 9223372036854775807 throws at 1
+caught 1 9223372036854775807 at 1 with 0: 1
+writes 1 9223372036854775807 throws at 2
+[100]
+copy 1 9223372036854775807 0 throws at 1
+[1, 0, 0, 0, 0, 0]
+copy 1 9223372036854775807 2 throws at 1
+[0, 0, 1, 0, 0, 0]
+copy 1 9223372036854775807 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 1 9223372036854775807 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 -9223372036854775808 0
+sum from 3 5 -9223372036854775808 0
+sum from -1 5 -9223372036854775808 0
+included 5 -9223372036854775808 0
+both 5 -9223372036854775808 0
+leaves 5 -9223372036854775808 0
+caught 5 -9223372036854775808 ends with 0 and 0
+writes 5 -9223372036854775808 ends
+[0, 1, 4, 9, 16]
+copy 5 -9223372036854775808 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -9223372036854775808 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -9223372036854775808 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -9223372036854775808 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 5 -1 0
+sum from 3 5 -1 0
+sum from -1 5 -1 0
+included 5 -1 0
+both 5 -1 0
+leaves 5 -1 0
+caught 5 -1 ends with 0 and 0
+writes 5 -1 ends
+[0, 1, 4, 9, 16]
+copy 5 -1 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -1 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -1 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 -1 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 5 0 0
+sum from 3 5 0 0
+sum from -1 5 0 throws at -1
+included 5 0 0
+both 5 0 0
+leaves 5 0 0
+caught 5 0 ends with 0 and 0
+writes 5 0 ends
+[0, 1, 4, 9, 16]
+copy 5 0 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 0 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 0 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 5 0 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 5 1 0
+sum from 3 5 1 0
+sum from -1 5 1 throws at -1
+included 5 1 1
+both 5 1 0
+leaves 5 1 0
+caught 5 1 ends with 1 and 0
+writes 5 1 ends
+[104, 1, 4, 9, 16]
+copy 5 1 0 ends
+[1, 0, 0, 0, 0, 0]
+copy 5 1 2 ends
+[0, 0, 1, 0, 0, 0]
+copy 5 1 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 1 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 4 30
+sum from 3 5 4 9
+sum from -1 5 4 throws at -1
+included 5 4 106
+both 5 4 36
+leaves 5 4 14
+caught 5 4 ends with 4 and 14
+writes 5 4 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 4 0 ends
+[1, 2, 5, 10, 0, 0]
+copy 5 4 2 ends
+[0, 0, 1, 2, 5, 10]
+copy 5 4 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 4 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 5 106
+sum from 3 5 5 43
+sum from -1 5 5 throws at -1
+included 5 5 throws at 5
+both 5 5 throws at 5
+leaves 5 5 30
+caught 5 5 ends with 5 and 30
+writes 5 5 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 5 0 ends
+[1, 2, 5, 10, 17, 0]
+copy 5 5 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 5 5 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 5 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 8 throws at 5
+sum from 3 5 8 throws at 5
+sum from -1 5 8 throws at -1
+included 5 8 throws at 5
+both 5 8 throws at 5
+leaves 5 8 throws at 5
+caught 5 8 at 5 with 30: 5
+writes 5 8 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 8 0 throws at 5
+[1, 2, 5, 10, 17, 0]
+copy 5 8 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 5 8 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 8 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 9 throws at 5
+sum from 3 5 9 throws at 5
+sum from -1 5 9 throws at -1
+included 5 9 throws at 5
+both 5 9 throws at 5
+leaves 5 9 throws at 5
+caught 5 9 at 5 with 30: 5
+writes 5 9 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 9 0 throws at 5
+[1, 2, 5, 10, 17, 0]
+copy 5 9 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 5 9 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 9 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 10 throws at 5
+sum from 3 5 10 throws at 5
+sum from -1 5 10 throws at -1
+included 5 10 throws at 5
+both 5 10 throws at 5
+leaves 5 10 throws at 5
+caught 5 10 at 5 with 30: 5
+writes 5 10 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 10 0 throws at 5
+[1, 2, 5, 10, 17, 0]
+copy 5 10 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 5 10 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 10 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 5 9223372036854775807 throws at 5
+sum from 3 5 9223372036854775807 throws at 5
+sum from -1 5 9223372036854775807 throws at -1
+included 5 9223372036854775807 throws at 5
+both 5 9223372036854775807 throws at 5
+leaves 5 9223372036854775807 throws at 5
+caught 5 9223372036854775807 at 5 with 30: 5
+writes 5 9223372036854775807 throws at 5
+[104, 110, 118, 103, 16]
+copy 5 9223372036854775807 0 throws at 5
+[1, 2, 5, 10, 17, 0]
+copy 5 9223372036854775807 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 5 9223372036854775807 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 5 9223372036854775807 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 -9223372036854775808 0
+sum from 3 8 -9223372036854775808 0
+sum from -1 8 -9223372036854775808 0
+included 8 -9223372036854775808 0
+both 8 -9223372036854775808 0
+leaves 8 -9223372036854775808 0
+caught 8 -9223372036854775808 ends with 0 and 0
+writes 8 -9223372036854775808 ends
+[0, 1, 4, 9, 16, 25, 36, 49]
+copy 8 -9223372036854775808 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -9223372036854775808 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -9223372036854775808 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -9223372036854775808 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 8 -1 0
+sum from 3 8 -1 0
+sum from -1 8 -1 0
+included 8 -1 0
+both 8 -1 0
+leaves 8 -1 0
+caught 8 -1 ends with 0 and 0
+writes 8 -1 ends
+[0, 1, 4, 9, 16, 25, 36, 49]
+copy 8 -1 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -1 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -1 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 -1 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 8 0 0
+sum from 3 8 0 0
+sum from -1 8 0 throws at -1
+included 8 0 0
+both 8 0 0
+leaves 8 0 0
+caught 8 0 ends with 0 and 0
+writes 8 0 ends
+[0, 1, 4, 9, 16, 25, 36, 49]
+copy 8 0 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 0 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 0 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 8 0 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 8 1 0
+sum from 3 8 1 0
+sum from -1 8 1 throws at -1
+included 8 1 1
+both 8 1 0
+leaves 8 1 0
+caught 8 1 ends with 1 and 0
+writes 8 1 ends
+[104, 1, 4, 9, 16, 25, 36, 49]
+copy 8 1 0 ends
+[1, 0, 0, 0, 0, 0]
+copy 8 1 2 ends
+[0, 0, 1, 0, 0, 0]
+copy 8 1 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 1 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 4 30
+sum from 3 8 4 9
+sum from -1 8 4 throws at -1
+included 8 4 106
+both 8 4 36
+leaves 8 4 14
+caught 8 4 ends with 4 and 14
+writes 8 4 ends
+[104, 110, 118, 128, 16, 25, 36, 49]
+copy 8 4 0 ends
+[1, 2, 5, 10, 0, 0]
+copy 8 4 2 ends
+[0, 0, 1, 2, 5, 10]
+copy 8 4 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 4 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 5 106
+sum from 3 8 5 43
+sum from -1 8 5 throws at -1
+included 8 5 343
+both 8 5 436
+leaves 8 5 30
+caught 8 5 ends with 5 and 30
+writes 8 5 ends
+[104, 110, 118, 128, 140, 25, 36, 49]
+copy 8 5 0 ends
+[1, 2, 5, 10, 17, 0]
+copy 8 5 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 8 5 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 5 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 8 3244
+sum from 3 8 8 1543
+sum from -1 8 8 throws at -1
+included 8 8 throws at 8
+both 8 8 2200
+leaves 8 8 -91
+caught 8 8 ends with 8 and 140
+writes 8 8 throws at 8
+[104, 110, 118, 128, 140, 154, 106, 49]
+copy 8 8 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 8 8 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 8 8 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 8 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 9 throws at 8
+sum from 3 8 9 throws at 8
+sum from -1 8 9 throws at -1
+included 8 9 throws at 8
+both 8 9 throws at 9
+leaves 8 9 -91
+caught 8 9 at 8 with 140: 8
+writes 8 9 throws at 8
+[104, 110, 118, 128, 140, 154, 106, 49]
+copy 8 9 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 8 9 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 8 9 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 9 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 10 throws at 8
+sum from 3 8 10 throws at 8
+sum from -1 8 10 throws at -1
+included 8 10 throws at 8
+both 8 10 throws at 9
+leaves 8 10 -91
+caught 8 10 at 8 with 140: 8
+writes 8 10 throws at 8
+[104, 110, 118, 128, 140, 154, 106, 49]
+copy 8 10 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 8 10 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 8 10 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 10 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 8 9223372036854775807 throws at 8
+sum from 3 8 9223372036854775807 throws at 8
+sum from -1 8 9223372036854775807 throws at -1
+included 8 9223372036854775807 throws at 8
+both 8 9223372036854775807 throws at 9
+leaves 8 9223372036854775807 55
+caught 8 9223372036854775807 at 8 with 140: 8
+writes 8 9223372036854775807 throws at 8
+[104, 110, 118, 128, 140, 154, 106, 49]
+copy 8 9223372036854775807 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 8 9223372036854775807 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 8 9223372036854775807 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 8 9223372036854775807 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 -9223372036854775808 0
+sum from 3 9 -9223372036854775808 0
+sum from -1 9 -9223372036854775808 0
+included 9 -9223372036854775808 0
+both 9 -9223372036854775808 0
+leaves 9 -9223372036854775808 0
+caught 9 -9223372036854775808 ends with 0 and 0
+writes 9 -9223372036854775808 ends
+[0, 1, 4, 9, 16, 25, 36, 49, 64]
+copy 9 -9223372036854775808 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -9223372036854775808 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -9223372036854775808 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -9223372036854775808 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 9 -1 0
+sum from 3 9 -1 0
+sum from -1 9 -1 0
+included 9 -1 0
+both 9 -1 0
+leaves 9 -1 0
+caught 9 -1 ends with 0 and 0
+writes 9 -1 ends
+[0, 1, 4, 9, 16, 25, 36, 49, 64]
+copy 9 -1 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -1 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -1 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 -1 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 9 0 0
+sum from 3 9 0 0
+sum from -1 9 0 throws at -1
+included 9 0 0
+both 9 0 0
+leaves 9 0 0
+caught 9 0 ends with 0 and 0
+writes 9 0 ends
+[0, 1, 4, 9, 16, 25, 36, 49, 64]
+copy 9 0 0 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 0 2 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 0 -1 ends
+[0, 0, 0, 0, 0, 0]
+copy 9 0 9223372036854775807 ends
+[0, 0, 0, 0, 0, 0]
+sum 9 1 0
+sum from 3 9 1 0
+sum from -1 9 1 throws at -1
+included 9 1 1
+both 9 1 0
+leaves 9 1 0
+caught 9 1 ends with 1 and 0
+writes 9 1 ends
+[104, 1, 4, 9, 16, 25, 36, 49, 64]
+copy 9 1 0 ends
+[1, 0, 0, 0, 0, 0]
+copy 9 1 2 ends
+[0, 0, 1, 0, 0, 0]
+copy 9 1 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 1 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 4 30
+sum from 3 9 4 9
+sum from -1 9 4 throws at -1
+included 9 4 106
+both 9 4 36
+leaves 9 4 14
+caught 9 4 ends with 4 and 14
+writes 9 4 ends
+[104, 110, 118, 128, 16, 25, 36, 49, 64]
+copy 9 4 0 ends
+[1, 2, 5, 10, 0, 0]
+copy 9 4 2 ends
+[0, 0, 1, 2, 5, 10]
+copy 9 4 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 4 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 5 106
+sum from 3 9 5 43
+sum from -1 9 5 throws at -1
+included 9 5 343
+both 9 5 436
+leaves 9 5 30
+caught 9 5 ends with 5 and 30
+writes 9 5 ends
+[104, 110, 118, 128, 140, 25, 36, 49, 64]
+copy 9 5 0 ends
+[1, 2, 5, 10, 17, 0]
+copy 9 5 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 9 5 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 5 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 8 3244
+sum from 3 9 8 1543
+sum from -1 9 8 throws at -1
+included 9 8 9796
+both 9 8 2200
+leaves 9 8 -91
+caught 9 8 ends with 8 and 140
+writes 9 8 throws at 9
+[104, 110, 118, 128, 140, 154, 170, 107, 64]
+copy 9 8 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 9 8 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 9 8 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 8 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 9 9796
+sum from 3 9 9 4693
+sum from -1 9 9 throws at -1
+included 9 9 throws at 9
+both 9 9 throws at 9
+leaves 9 9 -91
+caught 9 9 ends with 9 and 204
+writes 9 9 throws at 9
+[104, 110, 118, 128, 140, 154, 170, 107, 64]
+copy 9 9 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 9 9 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 9 9 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 9 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 10 throws at 9
+sum from 3 9 10 throws at 9
+sum from -1 9 10 throws at -1
+included 9 10 throws at 9
+both 9 10 throws at 9
+leaves 9 10 -91
+caught 9 10 at 9 with 204: 9
+writes 9 10 throws at 9
+[104, 110, 118, 128, 140, 154, 170, 107, 64]
+copy 9 10 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 9 10 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 9 10 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 10 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
+sum 9 9223372036854775807 throws at 9
+sum from 3 9 9223372036854775807 throws at 9
+sum from -1 9 9223372036854775807 throws at -1
+included 9 9223372036854775807 throws at 9
+both 9 9223372036854775807 throws at 9
+leaves 9 9223372036854775807 55
+caught 9 9223372036854775807 at 9 with 204: 9
+writes 9 9223372036854775807 throws at 9
+[104, 110, 118, 128, 140, 154, 170, 107, 64]
+copy 9 9223372036854775807 0 throws at 6
+[1, 2, 5, 10, 17, 26]
+copy 9 9223372036854775807 2 throws at 6
+[0, 0, 1, 2, 5, 10]
+copy 9 9223372036854775807 -1 throws at -1
+[0, 0, 0, 0, 0, 0]
+copy 9 9223372036854775807 9223372036854775807 throws at 9223372036854775807
+[0, 0, 0, 0, 0, 0]
