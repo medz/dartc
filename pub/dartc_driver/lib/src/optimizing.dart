@@ -7,6 +7,9 @@ const _batchSize = 1 << 10;
 /// A program with fewer operations is optimized before isolates start.
 const _optimizerSize = 1 << 15;
 
+/// A function with more values is not optimized again for what moved into it.
+const _mostRepeated = 1 << 10;
+
 extension _Optimizing on _Codegen {
   /// Optimizes each function after those that it calls. All of a level see the
   /// same bodies of others, so where and when one is optimized does not matter.
@@ -58,14 +61,22 @@ extension _Optimizing on _Codegen {
         next.map(finished).toList().forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
-      // What moves is finished too, so nothing is left to simplify.
-      final live = _references(inliner.bodyOf, roots);
+      final live = _references(inliner.bodyOf, roots), small = <Declaration>[];
       for (final id in levels.expand((level) => level)) {
         if (!live.contains(id)) continue;
         final body = inliner.bodyOf(id)!;
         final next = inlined(body, inliner.inlineSole);
-        if (!identical(next, body)) inliner.update(numberValues(next));
+        if (identical(next, body)) continue;
+        final numbered = numberValues(next);
+        inliner.update(numbered);
+        if (numbered.valueLimit <= _mostRepeated) small.add(id);
       }
+      // What moves is finished too, so there is little left to simplify.
+      final again = await _optimizedIn(optimizers, [
+        for (final id in small)
+          if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
+      ]);
+      again.forEach(inliner.update);
     } finally {
       optimizers?.stop();
     }
