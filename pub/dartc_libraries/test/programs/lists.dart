@@ -155,11 +155,11 @@ void _ranges() {
   List.copyRange(target, 1, [5, 6, 7], 1);
   assert(_isList(target, [0, 6, 7]));
   final odd = [1, 3, 5, 7].where((value) => value > 1);
-  target.setRange(0, 2, odd, 1);
-  assert(_isList(target, [5, 7, 7]));
-  assert(_throws<StateError>(() => target.setRange(0, 3, odd, 1)));
-  target.setRange(1, 3, [1, 2, 3].cast<int>(), 1);
-  assert(_isList(target, [5, 2, 3]));
+  final filled = [0, 0, 7]..setRange(0, 2, odd, 1);
+  assert(_isList(filled, [5, 7, 7]));
+  assert(_throws<StateError>(() => filled.setRange(0, 3, odd, 1)));
+  filled.setRange(1, 3, [1, 2, 3].cast<int>(), 1);
+  assert(_isList(filled, [5, 2, 3]));
   // A range does not fail when the list gets shorter.
   final range = target.getRange(1, 3);
   target.removeLast();
