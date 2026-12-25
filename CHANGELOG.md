@@ -42,6 +42,8 @@
 - A case in a `switch` promotes a variable to an extension type that does not implement `Object` also after a case for `null`. `package:sqlite3` has such a switch and builds again. ([#575](https://github.com/medz/dartc/issues/575))
 - A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
 - Whether an object is a usual list, which each for-in loop over a `List` and many methods ask, takes one comparison, where it took up to five. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.
+- The class of a value that can be an `int`, a `bool` or an object takes one instruction less to find, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes.
+- The table that tells the collector where the references of each frame are takes less room, as what most frames share comes first in it. Programs take up to 0.3% fewer bytes.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
