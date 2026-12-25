@@ -4,10 +4,14 @@ library;
 import 'dart:typed_data';
 
 import 'hash.dart';
-import 'modulus.dart';
+import 'public_number.dart';
 
 /// A public key, which holds nothing secret.
-final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
+final class RsaKey._(
+  final BigInt _modulus,
+  final BigInt _exponent,
+  final int _length,
+) {
   /// The key of the two numbers, each from its highest byte that is not zero.
   /// Null if the modulus has less than 2,048 bits or more than 8,192, or if the
   /// exponent has more than 32 bits, with which a signature would take long.
@@ -20,7 +24,7 @@ final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
     if (exponent[0] == 0) return null;
     // With an exponent of one, everybody could sign.
     if (exponent.length == 1 && exponent[0] == 1) return null;
-    return ._(Modulus(modulus), exponent);
+    return ._(numberOf(modulus), numberOf(exponent), length);
   }
 
   /// Whether [signature] is one of PKCS #1 v1.5 for data whose digest by SHA-256,
@@ -39,7 +43,7 @@ final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
         ...[2, length ~/ 16 - 1, 5, 0, 4, length],
         ...digest,
       ]);
-    return areEqual(signed, expected);
+    return _areEqual(signed, expected);
   }
 
   /// Whether [signature] is one of PSS for data with the [digest] that [hash]
@@ -48,7 +52,7 @@ final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
     final signed = _open(signature);
     if (signed == null) return false;
     // What is signed has one bit less than the modulus.
-    final bits = 8 * signed.length - 9 + _modulus.bytes[0].bitLength;
+    final bits = _modulus.bitLength - 1;
     final start = signed.length - (bits + 7 >> 3), length = digest.length;
     if (start == 1 && signed[0] != 0) return false;
     final end = signed.length - length - 1;
@@ -79,14 +83,24 @@ final class RsaKey._(final Modulus _modulus, final Uint8List _exponent) {
       ..add(Uint8List(8))
       ..add(digest)
       ..add(Uint8List.sublistView(signed, salt, end));
-    return areEqual(sum, expected.close());
+    return _areEqual(sum, expected.close());
   }
 
   /// What [signature] was made of, as long as the modulus, or null if it is no
   /// number below the modulus of that length.
   Uint8List? _open(Uint8List signature) {
-    final n = _modulus, bytes = n.bytes, length = bytes.length;
-    if (signature.length != length || !isBelow(signature, bytes)) return null;
-    return n.leave(n.power(n.enter(signature), _exponent), length);
+    if (signature.length != _length) return null;
+    final number = numberOf(signature);
+    return number < _modulus
+        ? bytesOf(number.modPow(_exponent, _modulus), _length)
+        : null;
   }
+}
+
+/// Whether [a] and [b] of the same length are equal. The time tells it.
+bool _areEqual(Uint8List a, Uint8List b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

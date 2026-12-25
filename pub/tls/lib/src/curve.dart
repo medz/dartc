@@ -5,22 +5,20 @@ library;
 
 import 'dart:typed_data';
 
-import 'modulus.dart';
+import 'prime_field.dart';
+import 'public_number.dart';
 
 /// The points of y² = x³ − 3x + b.
 ///
 /// A point is given in the uncompressed form of TLS: a four, and the two
 /// coordinates from their highest bytes. A number has [bytes] bytes.
 final class Curve._(
-  final _Prime _field,
-  final Modulus _order,
+  final PrimeField _field,
+  final Uint8List _order,
   final Uint8List _bBytes,
   final Uint8List _x,
   final Uint8List _y,
 ) {
-  /// What gives the inverse of a number as its exponent.
-  late final Uint8List _inverting = _lessTwo(_field.bytes),
-      _invertingInOrder = _lessTwo(_order.bytes);
   late final Int64List _b = _field.enter(_bBytes);
 
   /// The multiples of the generator.
@@ -34,24 +32,34 @@ final class Curve._(
   ];
 
   static final p256 = Curve._(
-    _Prime256(),
-    Modulus(
+    Prime256(
       _bytes(
-        'ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551',
+        'ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',
+      ),
+      _bytes(
+        '000004fffffffdfffffffffffffffefffffffbffffffff000000000000000300',
       ),
     ),
+    _bytes('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
     _bytes('5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b'),
     _bytes('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
     _bytes('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5'),
   );
 
   static final p384 = Curve._(
-    _Prime384(),
-    Modulus(
+    Prime384(
       _bytes(
         'ffffffffffffffffffffffffffffffffffffffffffffffff'
-        'c7634d81f4372ddf581a0db248b0a77aecec196accc52973',
+        'fffffffffffffffeffffffff0000000000000000ffffffff',
       ),
+      _bytes(
+        '00000000000000010000000200000000fffffffe00000000'
+        '0000000200000000fffffffe000000010000000000000000',
+      ),
+    ),
+    _bytes(
+      'ffffffffffffffffffffffffffffffffffffffffffffffff'
+      'c7634d81f4372ddf581a0db248b0a77aecec196accc52973',
     ),
     _bytes(
       'b3312fa7e23ee7e4988e056be3f82d19181d9c6efe814112'
@@ -68,7 +76,7 @@ final class Curve._(
   );
 
   /// The length of a coordinate and of a private key.
-  int get bytes => _field.bytes.length;
+  int get bytes => _field.bytes;
 
   /// The public key of the private [key] of random bytes, or null if [key] is
   /// none, which almost never happens at the right length. Whether it is one is no secret.
@@ -98,25 +106,17 @@ final class Curve._(
   bool verify(Uint8List signer, Uint8List digest, Uint8List r, Uint8List s) {
     final point = _point(signer);
     if (point == null || !_isKey(r) || !_isKey(s)) return false;
-    final n = _order, length = bytes;
-    final inverse = n.power(n.enter(s), _invertingInOrder);
-    Uint8List times(Uint8List number) {
-      final product = n.enter(number);
-      n.multiply(product, product, inverse);
-      return n.leave(product, length);
-    }
+    final n = numberOf(_order), length = bytes;
+    final inverse = numberOf(s).modInverse(n);
+    Uint8List times(Uint8List number) =>
+        bytesOf(numberOf(number) * inverse % n, length);
 
     final used = digest.length > length
         ? Uint8List.sublistView(digest, 0, length)
         : digest;
-    final sum = _sumOfMultiples(
-      times(Uint8List.fromList(used)),
-      times(r),
-      _multiples(point),
-    );
+    final sum = _sumOfMultiples(times(used), times(r), _multiples(point));
     if (sum == null) return false;
-    final x = n.leave(n.enter(_coordinates(sum).$1), length);
-    return areEqual(x, r);
+    return numberOf(_coordinates(sum).$1) % n == numberOf(r);
   }
 
   /// Whether [key] is above zero and below the order. Only the answer is told.
@@ -125,7 +125,7 @@ final class Curve._(
     var bits = 0, borrow = 0;
     for (var i = bytes - 1; i >= 0; i--) {
       bits |= key[i];
-      borrow = key[i] - _order.bytes[i] + borrow >> 8;
+      borrow = key[i] - _order[i] + borrow >> 8;
     }
     return borrow & -bits >> 8 != 0;
   }
@@ -136,16 +136,15 @@ final class Curve._(
     if (bytes.length != 1 + 2 * length || bytes[0] != 4) return null;
     final xBytes = bytes.sublist(1, 1 + length);
     final yBytes = bytes.sublist(1 + length);
-    if (!isBelow(xBytes, p.bytes) || !isBelow(yBytes, p.bytes)) return null;
+    if (!p.isBelow(xBytes) || !p.isBelow(yBytes)) return null;
     final x = p.enter(xBytes), y = p.enter(yBytes);
     // y² against (x² − 3) x + b.
     final [left, right, ...] = _steps;
     p.multiply(left, y, y);
     p.multiply(right, x, x);
     for (var i = 0; i < p.size; i++) {
-      right[i] -= 3 * p.one[i];
+      right[i] += p.fourTimes[i] - 3 * p.one[i];
     }
-    p.settle(right);
     p.multiply(right, right, x);
     for (var i = 0; i < p.size; i++) {
       left[i] -= right[i] + _b[i];
@@ -158,14 +157,14 @@ final class Curve._(
   /// The coordinates of [point]. Those of the point at infinity are zero.
   (Uint8List, Uint8List) _coordinates(_Point point) {
     final p = _field;
-    final inverse = p.power(point.z, _inverting), power = Int64List(p.size);
+    final inverse = p.invert(point.z), power = Int64List(p.size);
     p.multiply(power, inverse, inverse);
     p.multiply(point.x, point.x, power);
     p.multiply(power, power, inverse);
     p.multiply(point.y, point.y, power);
     inverse.fillRange(0, p.size, 0);
     power.fillRange(0, p.size, 0);
-    return (p.leave(point.x, bytes), p.leave(point.y, bytes));
+    return (p.leave(point.x), p.leave(point.y));
   }
 
   /// [point] times each number from 1 to 15, at one less.
@@ -238,8 +237,7 @@ final class Curve._(
       _add(next, before, multiple);
       sum = next;
       next = before;
-      // Zero is a product of zero limbs or the prime, as [_Prime] has it.
-      if (sum!.z[0] + 1 & 0x3ffffff > 1 || !_isZero(sum!.z)) return;
+      if (!_field.isZero(sum!.z)) return;
       // The two had the same x: they are the same point, or give infinity.
       final isSame = _isZero(_steps[_slope]);
       if (isSame) _double(sum!, before);
@@ -266,7 +264,7 @@ final class Curve._(
   /// Writes the sum of [a] and [b] to [out], which is neither. The z is zero if
   /// both have the same x.
   void _add(_Point out, _Point a, _Point b) {
-    final p = _field, size = p.size;
+    final p = _field, size = p.size, fourTimes = p.fourTimes;
     final [zz, x, across, slope, square, cube, y, _] = _steps;
     // Both points at the common z.
     p.multiply(zz, b.z, b.z);
@@ -278,8 +276,8 @@ final class Curve._(
     p.multiply(zz, zz, a.z);
     p.multiply(slope, b.y, zz);
     for (var i = 0; i < size; i++) {
-      across[i] -= x[i];
-      slope[i] -= y[i];
+      across[i] += fourTimes[i] - x[i];
+      slope[i] += fourTimes[i] - y[i];
     }
     p.multiply(zz, a.z, b.z);
     p.multiply(out.z, zz, across);
@@ -294,7 +292,7 @@ final class Curve._(
     }
     p.settle(outX);
     for (var i = 0; i < size; i++) {
-      x[i] -= outX[i];
+      x[i] += fourTimes[i] - outX[i];
     }
     p.multiply(outY, slope, x);
     for (var i = 0; i < size; i++) {
@@ -305,14 +303,14 @@ final class Curve._(
 
   /// Writes [a] twice to [out], which may be [a].
   void _double(_Point out, _Point a) {
-    final p = _field, size = p.size;
+    final p = _field, size = p.size, fourTimes = p.fourTimes;
     final [zz, yy, xyy, slope, minus, plus, _, _] = _steps;
     final x = a.x, y = a.y;
     p.multiply(zz, a.z, a.z);
     p.multiply(yy, y, y);
     p.multiply(xyy, x, yy);
     for (var i = 0; i < size; i++) {
-      minus[i] = x[i] - zz[i];
+      minus[i] = x[i] + fourTimes[i] - zz[i];
       plus[i] = 3 * (x[i] + zz[i]);
     }
     p.multiply(slope, minus, plus);
@@ -327,7 +325,7 @@ final class Curve._(
     }
     p.settle(outX);
     for (var i = 0; i < size; i++) {
-      xyy[i] = 4 * xyy[i] - outX[i];
+      xyy[i] = 4 * xyy[i] + fourTimes[i] - outX[i];
     }
     p.multiply(outY, slope, xyy);
     p.multiply(yy, yy, yy);
@@ -337,8 +335,12 @@ final class Curve._(
     p.settle(outY);
   }
 
-  /// Whether [a] is zero. The time tells it.
-  bool _isZero(Int64List a) => _field.leave(a, bytes).every((b) => b == 0);
+  /// Whether the sum [a] of a few remainders is zero. Changes it, but not what it
+  /// is a remainder of. The time tells it.
+  bool _isZero(Int64List a) {
+    _field.multiply(a, a, _field.one);
+    return _field.isZero(a);
+  }
 }
 
 /// The point with the coordinates x / z² and y / z³.
@@ -365,65 +367,6 @@ final class _Point(final Int64List x, final Int64List y, final Int64List z) {
   }
 }
 
-/// The remainders modulo the prime of a curve. Its lowest limb is 2^26 − 1, so
-/// the lowest limb of a product is itself how often the prime has to be added.
-abstract base class _Prime(super.bytes) extends Modulus {
-  /// The bits of the prime in the last limb.
-  late final int _topBits = 8 * bytes.length - 26 * (size - 1);
-
-  /// Brings the sum [a] of a few remainders, whose limbs were just added, to
-  /// one that is hardly below zero or above the prime.
-  void settle(Int64List a) {
-    final last = size - 1;
-    final times = a[last] + (a[last - 1] >> 26) >> _topBits;
-    subtract(a, times);
-  }
-}
-
-final class _Prime256() extends _Prime {
-  this
-    : super(
-        _bytes(
-          'ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',
-        ),
-      );
-
-  // 2^256 − 2^224 + 2^192 + 2^96 − 1.
-  @override
-  void reduce(Int64List product) {
-    for (var i = 0; i < 10; i++) {
-      final limb = product[i], times = limb & 0x3ffffff;
-      product[i + 1] += limb >> 26;
-      product[i + 3] += times << 18;
-      product[i + 7] += times << 10;
-      product[i + 8] -= times << 16;
-      product[i + 9] += times << 22;
-    }
-  }
-}
-
-final class _Prime384() extends _Prime {
-  this
-    : super(
-        _bytes(
-          'ffffffffffffffffffffffffffffffffffffffffffffffff'
-          'fffffffffffffffeffffffff0000000000000000ffffffff',
-        ),
-      );
-
-  // 2^384 − 2^128 − 2^96 + 2^32 − 1.
-  @override
-  void reduce(Int64List product) {
-    for (var i = 0; i < 15; i++) {
-      final limb = product[i], times = limb & 0x3ffffff;
-      product[i + 1] += (limb >> 26) + (times << 6);
-      product[i + 3] -= times << 18;
-      product[i + 4] -= times << 24;
-      product[i + 14] += times << 20;
-    }
-  }
-}
-
 /// The bytes of the hexadecimal [digits].
 Uint8List _bytes(String digits) {
   final bytes = Uint8List(digits.length ~/ 2);
@@ -432,7 +375,3 @@ Uint8List _bytes(String digits) {
   }
   return bytes;
 }
-
-/// [number] less two, which its last byte holds.
-Uint8List _lessTwo(Uint8List number) =>
-    Uint8List.fromList(number)..[number.length - 1] -= 2;
