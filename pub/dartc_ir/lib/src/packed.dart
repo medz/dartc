@@ -19,6 +19,14 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
         return operations.length - 1;
       });
 
+  /// Has [change] for each operation in its place. No function is packed later.
+  void replace(MirOp Function(MirOp op) change) {
+    _places.clear();
+    for (var i = 0; i < operations.length; i++) {
+      operations[i] = change(operations[i]);
+    }
+  }
+
   /// [MirOp.form] with what only some phases look at.
   static Object _whole(MirOp op) => switch (op) {
     StaticCall(:final form, :final writes, :final classTag, :final fails) => (
@@ -36,13 +44,15 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   /// [function] in a form that takes a few bytes for each operation and has no
   /// object for any, so it can wait, or go to another isolate, at little cost.
   PackedFunction pack(MirFunction function) {
-    final out = _Packing(this)..function(function);
+    _out.function(function);
     return PackedFunction._(
       function.declaration,
       function.signature,
-      out.bytes,
+      _out.bytes,
     );
   }
+
+  late final _out = _Packing(this);
 }
 
 /// A function that opens with the operations of the [PackedForms] that packed
@@ -79,6 +89,7 @@ final class _Packing(final PackedForms _forms) {
   Uint8List get bytes => _items.sublist(0, _length);
 
   void function(MirFunction function) {
+    _length = _last = 0;
     _number(function.blocks.length);
     function.blocks.forEach(_block);
   }
@@ -127,7 +138,9 @@ final class _Packing(final PackedForms _forms) {
 
   void _values(List<ValueId> values) {
     _number(values.length);
-    values.forEach(_value);
+    for (var i = 0; i < values.length; i++) {
+      _value(values[i]);
+    }
   }
 
   void _value(ValueId value) {

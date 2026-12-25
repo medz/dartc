@@ -245,6 +245,9 @@ MirFunction _forwardCells(
 /// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
 /// worklist at most once, including loops.
 MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
+  if (!body.blocks.any((b) => b.definitions.any((d) => d.$2 is NewInstance))) {
+    return body;
+  }
   for (var f = _passFields(body); ;) {
     final locals = _dissolvable(f);
     if (locals.isEmpty) return f;

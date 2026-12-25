@@ -225,8 +225,11 @@ extension on _Builder {
   );
 
   /// The equality of [c], or null for the one of Object.
-  _Member? _ownEquals(_Class c) {
-    final m = c.member(_message(.method, '=='));
+  _Member? _ownEquals(_Class c) => _ownMember(c, _message(.method, '=='));
+
+  /// What [c] has for [message], or null for what Object has.
+  _Member? _ownMember(_Class c, _Message message) {
+    final m = c.member(message);
     return switch (m?.routine.element.enclosingElement) {
       null || ClassElement(isDartCoreObject: true) => null,
       _ => m,

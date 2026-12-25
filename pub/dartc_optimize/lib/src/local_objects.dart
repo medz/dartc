@@ -103,20 +103,15 @@ final class _LocalObjects(
         switch (op) {
           case NewInstance():
             found[id] = {};
-          case StaticCall(:final arguments) when !block.catches(id):
+          case StaticCall() when !block.catches(id):
             final callee = _leaf(op);
-            if (callee == null) continue;
-            if (callee.makes) found[id] = {id: callee};
-            for (final (parameter, field) in callee.writes) {
-              _write((arguments[parameter], field), null);
-            }
-          case WriteField(:final receiver, :final field, :final value):
-            _write((receiver, field), value);
+            if (callee != null && callee.makes) found[id] = {id: callee};
           default:
         }
       }
     }
     if (found.isEmpty) return;
+    _findWrites();
     final joined = _alwaysOf(function, found);
     for (final p in joined) {
       found[p] = {};
@@ -152,6 +147,24 @@ final class _LocalObjects(
       }
     }
     _unite(joined);
+  }
+
+  void _findWrites() {
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        switch (op) {
+          case StaticCall(:final arguments) when !block.catches(id):
+            final callee = _leaf(op);
+            if (callee == null) continue;
+            for (final (parameter, field) in callee.writes) {
+              _write((arguments[parameter], field), null);
+            }
+          case WriteField(:final receiver, :final field, :final value):
+            _write((receiver, field), value);
+          default:
+        }
+      }
+    }
   }
 
   /// Takes the objects that a block can get for one parameter together, or none

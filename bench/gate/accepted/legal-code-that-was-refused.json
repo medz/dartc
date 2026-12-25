@@ -1,0 +1,6 @@
+{
+  "why": "A spread takes a map where nothing is known of the wanted types, and a test of a nullable type with a parameter in it promotes. Both follow the specification, and the compiler refused such programs. What they add depends on the main they join, from 244 to 364 bytes so far.",
+  "bytes": {
+    "dartc": 512
+  }
+}

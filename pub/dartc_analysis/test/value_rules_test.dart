@@ -11,6 +11,7 @@ void main() {
   test('extension types', _testExtensionTypes);
   test('patterns', _testPatterns);
   test('collections', _testCollections);
+  test('type parameters after a test', _testParameters);
   test('late', _testLate);
 }
 
@@ -126,6 +127,13 @@ void entry() => print([1: 2]); //! An entry can only be in a map.
 void entryOfSet() => print(<int>{1: 2}); //! An entry can only be in a map.
 void three() => print(<int, int, int>{}); //! This has another number of type arguments.
 void number() => print([...1]); //! This has no elements.
+void otherwise(Map<String, int>? some) {
+  Map<String, int> all = {'a': 1, ...some ?? {}}.kept;
+  List<int> list = [1, ...?some?.values, ...some?.values ?? []].kept;
+}
+extension<T> on T {
+  T get kept => this;
+}
 ''');
 
 /// An extension type can be a subtype of `Object?` only, so a test for it says
@@ -138,6 +146,12 @@ int read(Id? id) => switch (id) {
   Id() => id.value,
 };
 int early(Id? id) => id.value; //! There is no member 'value'.
+''');
+
+/// A test tells as much of a value of a type parameter that can be null.
+void _testParameters() => expectRules('''
+int length<T>(T? value) => value is List ? value.length : 0;
+T first<T>(T? value, T other) => value is int ? value : other;
 ''');
 
 void _testLate() => expectRules('''
