@@ -1,0 +1,5 @@
+dependency_overrides:
+  _fe_analyzer_shared:
+    path: .dart_tool/patchwork/_fe_analyzer_shared@111.0.0
+  analyzer:
+    path: .dart_tool/patchwork/analyzer@14.7.0
