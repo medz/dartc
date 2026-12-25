@@ -306,24 +306,19 @@ abstract mixin class const ListBase<E>() implements List<E> {
 
   @override
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
-    RangeError.checkValidRange(start, end, length);
+    final count = RangeError.checkValidRange(start, end, length) - start;
     RangeError.checkNotNegative(skipCount, 'skipCount');
-    final count = end - start;
     if (count == 0) return;
     final source = iterable is List<E>
         ? iterable
-        : iterable.skip(skipCount).toList(growable: false);
-    final from = iterable is List<E> ? skipCount : 0;
+        : List<E>.of(iterable.skip(skipCount), growable: false);
+    final from = identical(source, iterable) ? skipCount : 0;
     if (source.length - from < count) throw StateError('Too few elements');
-    // Backwards if the ranges may overlap that way.
-    if (from < start) {
-      for (var i = count - 1; i >= 0; i--) {
-        this[start + i] = source[from + i];
-      }
-    } else {
-      for (var i = 0; i < count; i++) {
-        this[start + i] = source[from + i];
-      }
+    // [source] can be this list, so an element is read before it is replaced.
+    final step = from < start ? -1 : 1;
+    var i = step < 0 ? count - 1 : 0;
+    for (var left = count; left > 0; left--, i += step) {
+      this[start + i] = source[from + i];
     }
   }
 

@@ -7,8 +7,8 @@ take what they expect from the rules below.
 
 The [language scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L488-L509) leaves most library behavior to the public
 interfaces. The rules below use the pinned specification plus the adopted
-Dart 2.12, 2.13, 2.15 and 3.0 features applicable to Dart 3.14. Examples and
-rationale supply no extra requirements. On these native hosts [print](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart#L7-L18)
+Dart 2.12, 2.13, 2.15 and 3.0 features that dartc's language version has.
+Examples and rationale supply no extra requirements. On these native hosts [print](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart#L7-L18)
 writes the converted value followed by LF. [Booleans](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/bool.dart#L209-L210)
 print `true` or `false` and [integers](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L500-L511)
 use decimal notation.

@@ -1,0 +1,73 @@
+MutableRectangle.bottom: get T
+MutableRectangle.bottomLeft: get Point<T>
+MutableRectangle.bottomRight: get Point<T>
+MutableRectangle.boundingBox: Rectangle<T> (Rectangle<T>)
+MutableRectangle.containsPoint: bool (Point<num>)
+MutableRectangle.containsRectangle: bool (Rectangle<num>)
+MutableRectangle.fromPoints: factory MutableRectangle<T> (Point<T>, Point<T>)
+MutableRectangle.height=: set void (T)
+MutableRectangle.intersection: Rectangle<T>? (Rectangle<T>)
+MutableRectangle.intersects: bool (Rectangle<num>)
+MutableRectangle.left=: set void (T)
+MutableRectangle.new: MutableRectangle<T> (T, T, T, T)
+MutableRectangle.right: get T
+MutableRectangle.top=: set void (T)
+MutableRectangle.topLeft: get Point<T>
+MutableRectangle.topRight: get Point<T>
+MutableRectangle.width=: set void (T)
+MutableRectangle: class<T extends num> is Rectangle<T>
+Point.*: Point<T> (num)
+Point.+: Point<T> (Point<T>)
+Point.-: Point<T> (Point<T>)
+Point.distanceTo: double (Point<T>)
+Point.magnitude: get double
+Point.new: const Point<T> (T, T)
+Point.squaredDistanceTo: T (Point<T>)
+Point.x: get T
+Point.y: get T
+Point: class<T extends num>
+Random.new: factory Random ([int?])
+Random.nextBool: bool ()
+Random.nextDouble: double ()
+Random.nextInt: int (int)
+Random.secure: factory Random ()
+Random: abstract interface class
+Rectangle.bottom: get T
+Rectangle.bottomLeft: get Point<T>
+Rectangle.bottomRight: get Point<T>
+Rectangle.boundingBox: Rectangle<T> (Rectangle<T>)
+Rectangle.containsPoint: bool (Point<num>)
+Rectangle.containsRectangle: bool (Rectangle<num>)
+Rectangle.fromPoints: factory Rectangle<T> (Point<T>, Point<T>)
+Rectangle.height: get T
+Rectangle.intersection: Rectangle<T>? (Rectangle<T>)
+Rectangle.intersects: bool (Rectangle<num>)
+Rectangle.left: get T
+Rectangle.new: const Rectangle<T> (T, T, T, T)
+Rectangle.right: get T
+Rectangle.top: get T
+Rectangle.topLeft: get Point<T>
+Rectangle.topRight: get Point<T>
+Rectangle.width: get T
+Rectangle: class<T extends num>
+acos: static double (num)
+asin: static double (num)
+atan2: static double (num, num)
+atan: static double (num)
+cos: static double (num)
+e: static get double = 2.718281828459045
+exp: static double (num)
+ln10: static get double = 2.302585092994046
+ln2: static get double = 0.6931471805599453
+log10e: static get double = 0.4342944819032518
+log2e: static get double = 1.4426950408889634
+log: static double (num)
+max: static T <T extends num>(T, T)
+min: static T <T extends num>(T, T)
+pi: static get double = 3.141592653589793
+pow: static num (num, num)
+sin: static double (num)
+sqrt1_2: static get double = 0.7071067811865476
+sqrt2: static get double = 1.4142135623730951
+sqrt: static double (num)
+tan: static double (num)
