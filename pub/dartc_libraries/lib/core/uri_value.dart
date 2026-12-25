@@ -43,6 +43,7 @@ final class _Uri(
     String? query,
     String? fragment,
   }) {
+    if (port == '${_defaultPort(scheme)}') port = null;
     if (host == null) {
       final needsHost = userInfo.isNotEmpty || port != null || scheme == 'file';
       if (needsHost) host = '';
@@ -61,9 +62,7 @@ final class _Uri(
     var pathStart = hostEnd, text = path;
     if (host != null) {
       final user = userInfo.isEmpty ? '' : '$userInfo@';
-      final end = port == null || port == '${_defaultPort(scheme)}'
-          ? ''
-          : ':$port';
+      final end = port == null ? '' : ':$port';
       hostStart = hostEnd + 2 + user.length;
       hostEnd = hostStart + host.length;
       pathStart = hostEnd + end.length;
@@ -112,8 +111,9 @@ final class _Uri(
   @override
   String get host {
     if (!hasAuthority) return '';
+    // An address of a version after 6 keeps its brackets.
     final isAddress = _text.startsWith('[', _hostStart);
-    return isAddress
+    return isAddress && !_text.startsWith('v', _hostStart + 1)
         ? _text.substring(_hostStart + 1, _hostEnd - 1)
         : _text.substring(_hostStart, _hostEnd);
   }

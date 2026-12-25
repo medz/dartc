@@ -178,7 +178,10 @@ int _lastIndexOfText(String text, String part, int start) {
 
 int _indexOfMatch(String text, Pattern pattern, int start) {
   final matches = pattern.allMatches(text, start).iterator;
-  return matches.moveNext() ? matches.current.start : -1;
+  if (!matches.moveNext()) return -1;
+  // A match can begin with the character that [start] is inside of.
+  final found = matches.current.start;
+  return found < start ? start : found;
 }
 
 int _lastIndexOfMatch(String text, Pattern pattern, int start) {
