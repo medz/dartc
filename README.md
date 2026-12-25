@@ -45,15 +45,18 @@ The native compiler is self-contained. Neither it nor the executables it produce
 
 ### Run dartc from pub
 
-Run the latest release once, or use the version resolved by your project:
+Run the latest release once, install it as a command, or use the version resolved by your project:
 
 ```sh
 dart run dartc@ hello.dart -o hello
+dart install dartc
 dart pub add dartc
 dart run dartc hello.dart -o hello
 ```
 
 The package includes a compiler library built by dartc for each supported host. The Dart SDK prepares the launcher and loads the host library. The compiler includes its standard libraries and can produce output for any supported target.
+
+`dart pub global activate dartc` does not work: it does not run the build hook that bundles the library. If you activated dartc that way, run `dart pub global deactivate dartc` and use `dart install dartc`.
 
 To compile from an application running on the Dart SDK:
 
