@@ -139,6 +139,13 @@ void fails(SendPort port) {
 
 void failsWithZero(void _) => throw 'before\x00after';
 
+void failsWithoutText(void _) => Error.throwWithStackTrace(NoText(), NoText());
+
+final class NoText() implements StackTrace {
+  @override
+  String toString() => throw this;
+}
+
 Future<void> errors() async {
   for (final isFatal in [true, false]) {
     final port = ReceivePort();
@@ -169,6 +176,11 @@ Future<void> errors() async {
   final port = ReceivePort();
   await Isolate.spawn(failsWithZero, null, onExit: port.sendPort);
   check(await port.first == null, 'an error with a zero in its text');
+
+  final texts = ReceivePort();
+  await Isolate.spawn(failsWithoutText, null, onError: texts.sendPort);
+  final [Object? error, Object? trace] = await texts.first as List<Object?>;
+  check(error is String && trace is String, 'an error without a text');
 }
 
 void leaves(SendPort port) {

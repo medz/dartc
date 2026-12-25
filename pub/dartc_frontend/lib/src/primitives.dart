@@ -413,7 +413,7 @@ extension on _Builder {
 
   /// The address of [part], or zero in a program that is one whole.
   _Typed _ofFeatures(Declaration part) => _integer(
-    sources.features == null ? _literal(0) : _define(FunctionReference(part)),
+    sources._features == null ? _literal(0) : _define(FunctionReference(part)),
   );
 
   _Typed _systemPrimitive(String name, List<_Typed> args) {
@@ -421,10 +421,6 @@ extension on _Builder {
     _Typed service(Declaration id, List<ValueId> words) =>
         _integer(_define(StaticCall(id, words)));
     return switch (name) {
-      'isDarwin' => _flag(sources.machine.isDarwin),
-      'isMobile' => _flag(sources.machine.isMobile),
-      'isWindows' => _flag(sources.machine.isWindows),
-      'isArm64' => _flag(sources.machine.isArm64),
       'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),

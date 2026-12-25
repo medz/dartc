@@ -21,6 +21,16 @@ TlsFailure? judgeServer(
   required String host,
   required DateTime now,
 }) {
+  final failure = judgeServerItself(leaf, host);
+  if (failure != null) return failure;
+  // A certificate holds in all of its last second.
+  final seconds = (now.millisecondsSinceEpoch / 1000).floor();
+  return _Search(others, roots, seconds).judge(leaf);
+}
+
+/// What is wrong with [leaf] as the certificate of the server [host], whoever
+/// vouches for it.
+TlsFailure? judgeServerItself(Certificate leaf, String host) {
   if (!includesHost(leaf.names, host)) {
     final isAscii = host.codeUnits.every((unit) => unit < 128);
     return TlsFailure(
@@ -30,9 +40,19 @@ TlsFailure? judgeServer(
           : 'The name $host has to be given as DNS has it, with xn--.',
     );
   }
-  // A certificate holds in all of its last second.
-  final seconds = (now.millisecondsSinceEpoch / 1000).floor();
-  return _Search(others, roots, seconds).judge(leaf);
+  if (!leaf.maySign) {
+    return const TlsFailure(
+      .unsupportedCertificate,
+      'The key of the certificate is not for signatures.',
+    );
+  }
+  if (leaf.key == null) {
+    return const TlsFailure(
+      .unsupportedCertificate,
+      'The key of the certificate is weak or not known.',
+    );
+  }
+  return null;
 }
 
 /// The search for a path from a certificate to a root.
@@ -61,18 +81,6 @@ final class _Search(
   TlsFailure? judge(Certificate leaf) {
     final failure = _judge(leaf);
     if (failure != null) return failure;
-    if (!leaf.maySign) {
-      return const TlsFailure(
-        .unsupportedCertificate,
-        'The key of the certificate is not for signatures.',
-      );
-    }
-    if (leaf.key == null) {
-      return const TlsFailure(
-        .unsupportedCertificate,
-        'The key of the certificate is weak or not known.',
-      );
-    }
     // Somebody may trust the certificate of a server itself.
     if (_roots.any((root) => isSame(root.bytes, leaf.bytes))) return null;
     return _follow([leaf]) ? null : _failure;

@@ -31,7 +31,10 @@ final class _Codegen(
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
-  final _scalars = <Declaration>{};
+  late final Set<Declaration> _scalars;
+
+  /// The functions that C enters, each by types of its own.
+  late final Iterable<Declaration> _entered;
 
   /// The function or constant at each place of the tables that code reads, by
   /// symbol.
@@ -68,13 +71,15 @@ final class _Codegen(
   }
 
   /// Takes over what emission needs of the [front] end besides the bodies.
-  void _take(_Front front) {
+  void _take(ProgramFacts front) {
     general = front.generalTags;
     constants = .of(front.constants);
     labels = front.labels;
     edges = front.layouts;
     servesHandles = front.servesHandles;
+    _scalars = front.scalarFunctions;
     initial = front.initial;
+    _entered = front.entries.keys;
   }
 
   void _verifyMir(
@@ -129,92 +134,10 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
-  String Function(Declaration) _resolver(
-    Set<String> libraries,
-    _ExportPlan? exports, {
-    required bool transfers,
-  }) => (id) {
-    if (transfers && id == moveBytes) return _serviceSymbol(moveMemory);
-    if (_isService(id)) {
-      final name = exports?.service(id) ?? _serviceSymbol(id);
-      libraries.add(name);
-      return name;
-    }
-    return symbols[id] ?? _serviceSymbol(id);
-  };
-
-  List<Fragment> Function(LirFunction) _emitter(
-    Map<Declaration, int>? legal,
-    InitialGrant? grant,
-    String Function(Declaration) symbol,
-    bool hostLinked,
-    bool frameRoots,
-    IsolateLayout? isolates,
-  ) => (lir) {
-    if (legal != null) verifyLir(lir, legal);
-    grant?.inspect(lir);
-    final fragments = emitProgramFunction(
-      target,
-      lir,
-      symbol(lir.declaration),
-      symbol,
-      isolated: isolates?.offsets ?? const {},
-      hostLinked: hostLinked,
-      frameRoots: frameRoots,
-    );
-    assert(
-      !frameRoots ||
-          fragments.every(
-            (f) => f.safepoints.every((p) => p.registers.isEmpty),
-          ),
-    );
-    return fragments;
-  };
-
   void _settleLoops(Map<Declaration, MirFunction> bodies) {
     bodies.updateAll((_, body) => body.settleLoops());
     _verifyPrepared(bodies.values);
   }
-
-  /// How each body becomes words. [division] shares its loops unless one of
-  /// the threads can run it.
-  LirFunction Function(MirFunction) _lowering({
-    required String Function(Declaration) symbol,
-    required HeapCalls heapCalls,
-    required LoweringPlan? inputs,
-    required CallbackThread thread,
-    required int? threadWord,
-    required Map<BindingWord, int> bindings,
-    required bool needsClassTags,
-    required bool everyAllocation,
-    required Map<Declaration, CEntry> entered,
-    required _ExportPlan? exports,
-    required LoopDivision? division,
-    required Set<Declaration> onThreads,
-    required bool returnsErrors,
-  }) => (body) {
-    final lir = body.lower(
-      literal: _literal,
-      symbol: symbol,
-      callbackThread: thread,
-      threadWord: threadWord,
-      bindings: bindings,
-      needsClassTags: needsClassTags,
-      everyAllocation: everyAllocation,
-      heapCalls: heapCalls,
-      inputs: inputs,
-      entry: entered[body.declaration],
-      returnsErrors: returnsErrors,
-    );
-    final wide = simplifies
-        ? widenLoops(
-            lir,
-            orders: isaOf(target).laneOrders,
-            division: onThreads.contains(body.declaration) ? null : division,
-          )
-        : lir;
-    return exports?.order(wide) ?? wide;
-  };
 
   Future<(_CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
@@ -234,7 +157,7 @@ final class _Codegen(
     IsolateLayout? isolates,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
-    final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
+    final heapCalls = usesHeap ? _heapCalls(prepared) : null;
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
     final suspends = usesHeap && prepared.values.any(_suspends);
@@ -249,7 +172,7 @@ final class _Codegen(
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
-      persistent ? heapCalls : noHeapCalls,
+      (persistent ? heapCalls : null) ?? noHeapCalls,
       command: persistent,
       analyze: !everyAllocation,
       batch: !usesHeap && helpers.isEmpty,
@@ -257,44 +180,73 @@ final class _Codegen(
       watches: watches,
     );
     final legal = _entryArities(arities, entered);
-    final libraries = helpers.isEmpty
-        ? <String>{}
-        : _workerImports(transfers, persistent);
-    final symbol = _resolver(libraries, exports, transfers: transfers);
-
-    final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
-    _placeTables(functions, symbol);
-    final division = usesHeap && inputs?.frameOnly != true
-        ? _division(moves: helpers.isNotEmpty)
-        : null;
-    final lower = _lowering(
-      symbol: symbol,
-      heapCalls: heapCalls,
-      inputs: inputs,
-      thread: thread,
-      threadWord: threadWord,
-      bindings: bindings,
-      needsClassTags: needsClassTags,
-      everyAllocation: everyAllocation,
-      entered: entered,
-      exports: exports,
-      division: division,
-      onThreads: onThreads,
-      returnsErrors: entry != null,
+    final emission = _Emission(
+      (
+        target: target,
+        simplifies: simplifies,
+        heapCalls: heapCalls,
+        inputs: inputs,
+        thread: thread,
+        threadWord: threadWord,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        everyAllocation: everyAllocation,
+        entered: entered,
+        exports: exports,
+        returnsErrors: entry != null,
+        hostLinked: hostLinked,
+        frameRoots: suspends,
+        isolated: isolates?.offsets ?? const {},
+        arities: legal,
+        transfers: transfers,
+        divides: _shares && usesHeap && inputs?.frameOnly != true,
+        dividesMoves: helpers.isNotEmpty,
+        onThreads: onThreads,
+      ),
+      symbols,
+      grant,
     );
-    final fragments = <Fragment>[if (entry != null) ...emit(entry)];
-    await _drain(functions).map(lower).map(emit).forEach(fragments.addAll);
-    if (division?.parts case final parts? when parts.isNotEmpty) {
-      fragments.addAll([...parts, tripService()].expand(emit));
-      if (helpers.isEmpty) {
-        fragments.addAll(_loopThreads(libraries, persistent, isolates != null));
-      }
-    }
     return (
-      (fragments: fragments..addAll(helpers), imports: libraries),
+      await _emitted(
+        emission,
+        entry,
+        functions,
+        helpers,
+        persistent: persistent,
+        hasIsolates: isolates != null,
+      ),
       entry == null ? mode : _Arguments.direct,
       inputs?.frameOnly ?? false,
     );
+  }
+
+  /// The code of [entry] and [functions], then what the threads run: the parts
+  /// of loops and [helpers].
+  Future<_CompiledCode> _emitted(
+    _Emission emission,
+    LirFunction? entry,
+    Map<Declaration, MirFunction> functions,
+    List<Fragment> helpers, {
+    required bool persistent,
+    required bool hasIsolates,
+  }) async {
+    final imports = emission.imports;
+    if (helpers.isNotEmpty) {
+      imports.addAll(_workerImports(emission.transfers, persistent));
+    }
+    _placeTables(functions, emission.symbol);
+    final fragments = <Fragment>[if (entry != null) ...emission.emit(entry)];
+    final (:code, :parts) = await emission.all(functions, _literal);
+    fragments.addAll(code);
+    if (parts.isNotEmpty) {
+      fragments
+        ..addAll(parts)
+        ..addAll(emission.emit(tripService()));
+      if (helpers.isEmpty) {
+        fragments.addAll(_loopThreads(imports, persistent, hasIsolates));
+      }
+    }
+    return (fragments: fragments..addAll(helpers), imports: imports);
   }
 
   (
@@ -368,6 +320,7 @@ final class _Codegen(
         returningEntries: returningEntries,
         roots: {
           ...roots,
+          ..._entered,
           // The writer of a line can write a number without its text.
           integerString,
           // Code that moved to another part would be loaded with that.
@@ -470,14 +423,6 @@ List<Declaration> _calleesFirst(
     }
   }
   return order;
-}
-
-/// Cross-function analysis is complete. Keep the emission order, releasing
-/// each body before the next one enters lowering.
-Stream<MirFunction> _drain(Map<Declaration, MirFunction> bodies) async* {
-  for (final id in bodies.keys.toList(growable: false)) {
-    yield bodies.remove(id)!;
-  }
 }
 
 /// Inlining can leave the caller as the only reachable user of a tag.

@@ -138,7 +138,7 @@ extension ColdCalls on RegisterAllocation {
   /// another. Only the calls pay for them. One that the entry stores needs
   /// just the loads, which replace the moves from where it arrives to another
   /// register and from there to where it is passed.
-  int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
+  int? _interruptedRegister(ValueId value, List<int> pool, int busy) {
     int? where(bool Function(int) suits) =>
         _registerFor(value, pool.where(suits).toList(), busy);
     return where(

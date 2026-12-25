@@ -6,15 +6,16 @@ extension on _RegExpParser {
     if (_escapedSet() case final bounds?) {
       return _SetTerm(_CharSet(_matched(bounds)));
     }
+    final ignoresCase = _modes & _RegExpParser._ignoresCase != 0;
     if (_unit >= 0x31 && _unit <= 0x39) {
       final start = _at, index = _number()!;
-      if (index <= groupCount) return _Reference(null, index);
+      if (index <= groupCount) return _Reference(null, [index], ignoresCase);
       if (_isUnicode) _fail('No group $index', start);
       _at = start;
     }
     if ((_isUnicode || _hasNames) && _accept('k')) {
       if (!_accept('<')) _fail('No name of a group');
-      final reference = _Reference(_name(), 0);
+      final reference = _Reference(_name(), const [], ignoresCase);
       _named.add(reference);
       return reference;
     }
@@ -24,15 +25,13 @@ extension on _RegExpParser {
   /// The bounds of a set such as `\d`, or null if the escape is another one.
   List<int>? _escapedSet() {
     final unit = _unit;
-    final isWithoutCase = !_flags.isCaseSensitive && _isUnicode;
-    final words = isWithoutCase ? _wordBoundsWithoutCase : _wordBounds;
     final List<int>? bounds = switch (unit) {
       0x64 => _digitBounds,
       0x44 => _complementOf(_digitBounds),
       0x73 => _spaceBounds,
       0x53 => _complementOf(_spaceBounds),
-      0x77 => words,
-      0x57 => _complementOf(words),
+      0x77 => _words,
+      0x57 => _complementOf(_words),
       _ => null,
     };
     if (bounds != null) {

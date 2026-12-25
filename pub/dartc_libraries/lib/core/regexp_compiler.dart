@@ -46,7 +46,7 @@ abstract final class _Code {
   static const lookNot = 18;
   static const endLookNot = 19;
 
-  /// The text of a group.
+  /// The text of a group, and whether it ignores case.
   static const reference = 20;
   static const referenceBefore = 21;
 
@@ -54,6 +54,8 @@ abstract final class _Code {
   static const end = 23;
   static const lineStart = 24;
   static const lineEnd = 25;
+
+  /// The set of the characters in words.
   static const word = 26;
   static const notWord = 27;
 }
@@ -75,13 +77,12 @@ final class _RegExpProgram(
 
   /// Whether a match is only at the start of the text.
   required final bool isAtStart,
-  required final _CharSet words,
   required final String pattern,
   required final bool isMultiLine,
   required final bool isCaseSensitive,
   required final bool isUnicode,
   required final bool isDotAll,
-  required final Map<String, int> names,
+  required final Map<String, List<int>> names,
 });
 
 final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
@@ -97,7 +98,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   int _nextUnit = 0;
   int _afterRepeat = -1;
 
-  _RegExpProgram compile(_Term term, Map<String, int> names) {
+  _RegExpProgram compile(_Term term, Map<String, List<int>> names) {
     _emit(term);
     _add(_Code.save, 1);
     _add(_Code.match);
@@ -111,7 +112,6 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
     }
     final prefix = StringBuffer(), start = <int>[];
     _addPrefix(term, prefix);
-    final ignoresCase = !_flags.isCaseSensitive;
     return _RegExpProgram(
       code,
       sets,
@@ -126,9 +126,6 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
       isUnicode: _flags.isUnicode,
       isDotAll: _flags.isDotAll,
       names: names,
-      words: _CharSet(
-        ignoresCase && _flags.isUnicode ? _wordBoundsWithoutCase : _wordBounds,
-      ),
     );
   }
 
@@ -155,10 +152,17 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
         _emitRepeat(term);
       case _Look():
         _emitLook(term);
-      case _Reference(:final index):
-        _add(_isBackward ? _Code.referenceBefore : _Code.reference, index);
-      case _Assertion(:final code):
-        _add(code);
+      case _Reference(:final groups, :final ignoresCase):
+        // A group that did not match is empty.
+        for (final index in groups) {
+          _add(
+            _isBackward ? _Code.referenceBefore : _Code.reference,
+            index,
+            ignoresCase ? 1 : 0,
+          );
+        }
+      case _Assertion(:final code, :final words):
+        _add(code, words == null ? null : _indexOf(words));
     }
   }
 

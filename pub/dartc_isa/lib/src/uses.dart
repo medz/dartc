@@ -48,7 +48,7 @@ extension on RegisterAllocation {
   /// Where [floatingWords], a choice, a negation or a magnitude that only
   /// floating-point arithmetic reads stays in the registers of that.
   void _count(bool immediateCopies, bool floatingWords) {
-    void use(ValueId value) => _uses[value] = uses(value) + 1;
+    void use(ValueId value) => _uses[value.index]++;
     final tests = <ValueId, int>{};
     late final floating = <ValueId, int>{};
     final passes = <ValueId, List<ValueId>>{};
@@ -130,7 +130,7 @@ extension on RegisterAllocation {
   void _repeatReads() {
     for (final id in comparisons.keys.toList().reversed) {
       for (final v in comparisons[id]!.inputs) {
-        _uses[v] = uses(v) + uses(id) - 1;
+        _uses[v.index] += uses(id) - 1;
       }
     }
   }

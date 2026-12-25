@@ -17,11 +17,13 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/program.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
 
 part 'src/facts.dart';
 part 'src/instances.dart';
+part 'src/known_flags.dart';
 part 'src/lanes.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';
@@ -64,6 +66,7 @@ part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/open_calls.dart';
 part 'src/function_apply.dart';
+part 'src/handover.dart';
 part 'src/machine_operations.dart';
 part 'src/messages.dart';
 part 'src/deferred.dart';
@@ -139,14 +142,14 @@ final class LibraryMir(
   machine,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
-  final Map<Declaration, int>? signatures,
-  final Set<Declaration>? scalarFunctions,
   final bool checksAssertions = false,
 
   /// Whether what the program imports deferred is loaded while it runs.
   bool splits = false,
 }) {
-  final Features? features = splits ? Features(entry!.library) : null;
+  final _DeferredParts? _features = splits
+      ? _DeferredParts(entry!.library)
+      : null;
 
   /// How each type is held.
   final _kinds = <_Facts, _Kind?>{};
@@ -195,7 +198,7 @@ final class LibraryMir(
   final declarations = <Declaration, ExecutableElement>{};
 
   /// What [entry] reaches.
-  Stream<MirFunction> command() {
+  Future<MirProgram> command() {
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
       return _reachable({_request(main, _entryKinds(entry!)!)});
@@ -213,12 +216,12 @@ final class LibraryMir(
   }
 
   /// What the C entries of a library, [exports], reach.
-  Stream<MirFunction> library(Set<ExecutableElement> exports) {
+  Future<MirProgram> library(Set<ExecutableElement> exports) {
     final roots = <Declaration>{};
     for (final e in exports) {
       final kinds = _entryKinds(e);
       if (kinds == null) {
-        refusals[declarationOf(e)] = _signatureFault(e);
+        _refusals[declarationOf(e)] = _signatureFault(e);
       } else {
         final routine = _Routine(e, const []);
         if (_isForeignObject(e.returnType)) _lending.add(routine.declaration);
@@ -277,10 +280,10 @@ final class LibraryMir(
   /// the others are built. Building one can request bodies that create more,
   /// which only happens finitely often, so building them again ends. Code that
   /// followed from less can have asked for functions that nothing calls now.
-  Stream<MirFunction> _reachable(
+  Future<MirProgram> _reachable(
     Set<Declaration> roots, [
     Set<ExecutableElement> exports = const {},
-  ]) async* {
+  ]) async {
     while (true) {
       final reached = await _reach(roots, exports);
       if (_renew(reached)) continue;
@@ -294,9 +297,9 @@ final class LibraryMir(
       if (reached.contains(_typeTextGeneral)) _showTypes();
       // Those have objects of their own.
       if (_renew(reached) || reached.any(_nowEntered)) continue;
-      final bodies = Queue.of([
+      final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
-      ]);
+      ];
       if (!_objects.knowsAll(bodies)) {
         throw StateError('An object has a class without members.');
       }
@@ -305,10 +308,11 @@ final class LibraryMir(
       _deferred.clear();
       _tableBodies.clear();
       _settleTags();
-      while (bodies.isNotEmpty) {
-        yield _settled(bodies.removeFirst());
+      final facts = _facts(bodies, exports);
+      for (var i = 0; i < bodies.length; i++) {
+        bodies[i] = _settled(bodies[i]);
       }
-      return;
+      return MirProgram(facts, bodies);
     }
   }
 
@@ -350,7 +354,7 @@ final class LibraryMir(
           continue;
         }
         instance.waits = false;
-        refusals.remove(id);
+        _refusals.remove(id);
         final isExported = exports.contains(instance.routine.element);
         instance.body = _build(instance, isExported);
         next.addAll(_widenedAmong(reached));
@@ -380,7 +384,10 @@ final class LibraryMir(
       _instances[id]?.body ?? _deferred[id]?.body ?? _tableBodies[id];
 
   /// Where the building of each function that was left out stopped.
-  final refusals = <Declaration, AstNode>{};
+  final _refusals = <Declaration, AstNode>{};
+
+  /// The functions whose parameters and results are all numbers or booleans.
+  final _scalarFunctions = <Declaration>{};
 
   /// Where the program first asked for each declaration that it uses.
   final uses = <Declaration, AstNode>{};
@@ -405,7 +412,6 @@ final class LibraryMir(
   /// The tags of general values once a body needs one. They lie before all
   /// others and that of null is the first, so one range has every object, with
   /// null or without.
-  GeneralTags? get generalTags => _general;
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= () {
     // The tag of a word that is no address is computed from these.
@@ -438,11 +444,6 @@ final class LibraryMir(
   late final _arguments = _Arguments(this);
   late final _failures = _Failures(this);
 
-  /// The text of the error object that a failed check throws, and the symbol
-  /// of the constant for it, by the function that makes the object.
-  Map<Declaration, ({String text, String symbol})> get failures =>
-      _failures.made;
-
   /// Whether some code can read the trace of a throw.
   bool readsTraces = false;
 
@@ -455,18 +456,8 @@ final class LibraryMir(
   /// Whether each isolate has what others keep at one place for the process.
   bool startsIsolates = false;
 
-  /// The names of the program's functions, if some code asks for them, and
-  /// the one that their addresses count from, if some code looks one up.
-  ({Declaration? base, Map<Declaration, String> names})? get labels =>
-      _readsNames
-      ? (
-          base: _namesBase,
-          names: {
-            for (final MapEntry(:key, :value) in declarations.entries)
-              key: _label(value),
-          },
-        )
-      : null;
+  /// Whether some code asks for the names of the program's functions, and the
+  /// one that their addresses count from, if some code looks one up.
   bool _readsNames = false;
   Declaration? _namesBase;
 
@@ -514,7 +505,7 @@ final class LibraryMir(
         final body = _bodyOf(element);
         if (body == null) return null;
         if (!exported && !_canBuild(routine, id)) {
-          refusals[id] = body.parent!;
+          _refusals[id] = body.parent!;
           return null;
         }
         function = switch (body) {
@@ -532,7 +523,7 @@ final class LibraryMir(
     } on _Abrupt {
       function = builder._finish(id);
     } on _OutsideSlice {
-      if (builder.at case final at?) refusals[id] = at;
+      if (builder.at case final at?) _refusals[id] = at;
       return null;
     } finally {
       _building = null;

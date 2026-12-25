@@ -39,7 +39,7 @@ void main() { print(read(false, 'x')); }
       program.sources,
       entry: program.library.entryPoint!,
     );
-    final read = await mir.command().singleWhere(
+    final read = (await mir.command()).functions.singleWhere(
       (f) => mir.declarations[f.declaration]?.name == 'read',
     );
 

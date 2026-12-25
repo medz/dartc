@@ -23,7 +23,38 @@ void main() {
 
   test('a number that a loop carries is in both kinds of register', _carried);
 
+  test('a choice between lanes stays a branch', _lanes);
+
   test('a carried choice can split a complete set of cases by bit', _cases);
+}
+
+/// A select takes a word, which is half of lanes.
+void _lanes() {
+  const b = BlockId.new, v = ValueId.new;
+  for (final (arm, selects) in [(1, 0), (2, 0), (3, 1)]) {
+    final f = MirFunction(Declaration(library: 'test', name: 'pick'), [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2)],
+        [(v(3), JoinedHalves(v(1), v(2))), (v(4), JoinedHalves(v(2), v(1)))],
+        // Either both ways lead to the join, or one passes an empty block.
+        Branch(v(0), Edge(b(2), [v(3), v(1)]), switch (arm) {
+          1 => Edge(b(1)),
+          2 => Edge(b(2), [v(4), v(1)]),
+          _ => Edge(b(2), [v(3), v(2)]),
+        }),
+      ),
+      if (arm == 1) BasicBlock(b(1), [], [], Jump(Edge(b(2), [v(4), v(1)]))),
+      BasicBlock(
+        b(2),
+        [v(5), v(6)],
+        [(v(7), HalfOf(v(5), 1)), (v(8), DoubleArithmetic(.add, v(7), v(6)))],
+        Return(v(8)),
+      ),
+    ], signature: const CallSignature(doubles: {1, 2})).lower();
+    expect(f.operations.values.whereType<SelectI64>(), hasLength(selects));
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(1 - selects));
+  }
 }
 
 void _cases() {

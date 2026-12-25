@@ -54,7 +54,10 @@ anything about registers, the stack or what the system writes to disk.
 - What the client cannot accept ends the connection with an alert. After that, no
   text is shown and none is sent.
 - The end of the network without a word of the server is a failure, since
-  somebody may have cut the connection.
+  somebody may have cut the connection. Many servers of HTTP end that way, so
+  what came before counts if its own length says that it is whole. An answer of
+  HTTP without a length may be cut. The `HttpClient` of the Dart SDK takes it as
+  whole nevertheless, and that of dartc does not.
 - A message has at most 128 KiB, so a server cannot fill the memory. It can
   change its key, or say something else that leads nowhere, at most 32 times in a
   row. There is no limit for tickets and empty texts, which the standard wants to
@@ -93,5 +96,19 @@ root, and compares a limited number of bytes of names.
   a limit for another kind of name, a certificate with such a name is refused.
 - A root that a user turned off in the settings of Android is still in the
   directory that `src/system_roots.dart` reads.
-- macOS and Windows keep whom they trust where only they can tell. There is no
-  way to ask them yet.
+
+macOS, iOS and Windows only tell whether they trust a certificate, not whom they
+trust. Without other roots, they decide after this package has checked the name,
+and that the key and the signature of the certificate are of a kind from above.
+What the server sent besides is left out where they are not. So:
+
+- What these systems demand holds too. macOS and iOS want public certificates to
+  be short-lived and in public logs.
+- They refuse what their makers have put on a list of certificates that nobody
+  should trust, some revoked ones among them.
+- Windows loads a root from Microsoft when a certificate needs it. The program
+  goes on meanwhile. Nothing loads a certificate that the server has left out,
+  but the system may have it from before.
+- Windows from before January 2020 without updates can be made to trust a
+  false root ([CVE-2020-0601](https://nvd.nist.gov/vuln/detail/CVE-2020-0601)).
+  This package does not hand it one, but other code in the program might.

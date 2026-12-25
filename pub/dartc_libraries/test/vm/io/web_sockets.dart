@@ -289,6 +289,22 @@ Future<void> refused() async {
   } on WebSocketException catch (failure) {
     assert(failure.httpStatusCode == 403);
   }
+  // A key is 16 bytes in base64.
+  for (final key in [
+    'dGhlIHNhbXBsZSBub25jZQ=',
+    'dGhlIHNhbXBsZSBub25j!Q==',
+    'AAAAAAAAAAAAAAAAAAAAAAAA',
+  ]) {
+    final socket = await Socket.connect(local, server.port);
+    socket.write(
+      'GET / HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\n'
+      'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n'
+      'Sec-WebSocket-Key: $key\r\n\r\n',
+    );
+    final answer = latin1.decode(await socket.first);
+    assert(answer.startsWith('HTTP/1.1 500 '), answer);
+    socket.destroy();
+  }
   final client = HttpClient()..findProxy = null;
   final request = await client.get(local.address, server.port, '/');
   final response = await request.close();

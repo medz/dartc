@@ -44,7 +44,7 @@ extension LocalObjects on LeafInliner {
     final objects = _LocalObjects(this, function, inlined);
     final bodies = <ValueId, MirFunction>{};
     var values = function.valueLimit;
-    for (final calls in objects.found.values) {
+    for (final calls in {...objects.found.values}) {
       final size = calls.values.fold(0, (n, leaf) => n + leaf.body.valueLimit);
       if (values + size > maxValues) continue;
       values += size;
@@ -68,6 +68,9 @@ final class _LocalObjects(
   final Set<Declaration> inlined,
 ) {
   late final _ops = function.operations;
+  late final _blocks = function.blockTable;
+  late final _arguments = function.arguments;
+  late final _ends = _LoopEnds(function);
 
   /// The bodies for the calls of each such object.
   final found = <ValueId, Map<ValueId, _Leaf>>{};
@@ -96,25 +99,62 @@ final class _LocalObjects(
       }
     }
     if (found.isEmpty) return;
+    final joined = _alwaysOf(function, found);
+    for (final p in joined) {
+      found[p] = {};
+    }
     for (final block in function.blocks) {
+      void leave(ValueId v) {
+        if (!_ends.follows(v, block.id)) found.remove(v);
+      }
+
       for (final (id, op) in block.definitions) {
         switch (op) {
           case ReadField() || IsNull():
             break;
-          case WriteField(:final value):
-            found.remove(value);
+          case WriteField(:final receiver, :final value):
+            leave(value);
+            if (joined.contains(receiver)) found.remove(receiver);
           case StaticCall(:final arguments) when !block.catches(id):
             for (final (i, argument) in arguments.indexed) {
               final uses = found[argument];
-              if (uses == null) continue;
+              if (uses == null || _ends.follows(argument, block.id)) continue;
               final user = _user(op, i);
               user == null ? found.remove(argument) : uses[id] = user;
             }
           default:
-            op.inputs.forEach(found.remove);
+            op.inputs.forEach(leave);
         }
       }
-      block.end.inputs.forEach(found.remove);
+      if (block.end.edges.isEmpty) block.end.inputs.forEach(leave);
+      for (final e in block.end.edges) {
+        for (final (i, p) in _blocks[e.block]!.parameters.indexed) {
+          if (!joined.contains(p)) leave(e.arguments[i]);
+        }
+      }
+    }
+    _unite(joined);
+  }
+
+  /// Takes the objects that a block can get for one parameter together, or none
+  /// of them if one has to stay.
+  void _unite(Set<ValueId> joined) {
+    for (var count = -1; count != found.length;) {
+      count = found.length;
+      for (final p in joined) {
+        final all = _arguments[p]!;
+        if (found.containsKey(p) && all.every(found.containsKey)) continue;
+        found.remove(p);
+        all.forEach(found.remove);
+      }
+    }
+    final united = <ValueId, _Leaf>{};
+    for (final p in joined) {
+      if (!found.containsKey(p)) continue;
+      for (final v in [p, ..._arguments[p]!]) {
+        united.addAll(found[v]!);
+        found[v] = united;
+      }
     }
   }
 

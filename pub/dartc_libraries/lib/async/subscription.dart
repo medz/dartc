@@ -186,9 +186,9 @@ base class _Subscription<T>(
         _deliverData(event.value as T);
       case .error:
         if (!_cancelsOnError) return _deliverError(event.error!);
-        _afterCancel(this, () => _deliverError(event.error!));
+        _cancelThen(() => _deliverError(event.error!));
       case .done:
-        _afterCancel(this, () {
+        _cancelThen(() {
           final onDone = _onDone;
           if (onDone != null) _call(onDone);
         });
@@ -239,6 +239,11 @@ base class _Subscription<T>(
     _tellSource();
   }
 
+  /// Cancels this for an event and then calls [callback], at once if an event
+  /// did that before.
+  void _cancelThen(void Function() callback) =>
+      _isOver ? callback() : _zone._enter(() => _afterCancel(this, callback));
+
   @override
   Future<void> cancel() {
     if (!_isOver) {
@@ -255,19 +260,24 @@ base class _Subscription<T>(
     final result = _Future<E>();
     _onDone = () => result._finish(value);
     _onError = (Object error, StackTrace stackTrace) =>
-        _afterCancel(this, () => result._fail(AsyncError(error, stackTrace)));
+        _cancelThen(() => result._fail(AsyncError(error, stackTrace)));
     return result;
   }
 }
 
 /// Cancels [subscription] and calls [callback] once its source is done with
-/// that.
+/// that. Nobody else gets the error of a source that fails to end.
 void _afterCancel(
   StreamSubscription<Object?> subscription,
   void Function() callback,
 ) {
   final canceled = subscription.cancel();
-  canceled is _Future<void> && canceled._state == _hasValue
-      ? callback()
-      : _watch<void>(canceled, (_) => callback(), (_) => callback());
+  if (canceled is _Future<void> && canceled._state == _hasValue) {
+    return callback();
+  }
+  final zone = Zone._current;
+  _watch<void>(canceled, (_) => callback(), (error) {
+    callback();
+    zone.handleUncaughtError(error.error, error.stackTrace);
+  });
 }

@@ -2,6 +2,8 @@
 /// them.
 library;
 
+import 'dart:typed_data';
+
 import 'ssa.dart';
 
 export 'ssa.dart'
@@ -20,6 +22,7 @@ part 'src/general.dart';
 part 'src/headers.dart';
 part 'src/instance.dart';
 part 'src/lanes.dart';
+part 'src/packed.dart';
 part 'src/scalar.dart';
 part 'src/spans.dart';
 part 'src/references.dart';
@@ -35,10 +38,14 @@ typedef MirFunction = FunctionBody<MirOp>;
 sealed class MirOp() implements Operation {
   /// The same operation on other values, or itself where they are its own.
   MirOp withInputs(ValueId Function(ValueId) use) {
-    final own = inputs, read = [for (final value in own) use(value)];
-    if (!_isItsForm && sameValues(read, own)) return this;
+    final own = inputs, read = mapValues(own, use);
+    return identical(read, own) && !_isItsForm ? this : _on(read);
+  }
+
+  /// The same operation on [values], one for each that this one reads.
+  MirOp _on(List<ValueId> values) {
     var next = 0;
-    return _reading((_) => read[next++]).._inputs = read;
+    return _reading((_) => values[next++]).._inputs = values;
   }
 
   /// The same operation on other values. It asks for each value it reads

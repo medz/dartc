@@ -28,9 +28,6 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 
-final class Refusal(final String reason, [final Place? position])
-    implements Exception;
-
 /// Refuses to make a library of [kind], or an executable without one, for a
 /// [target] that has none.
 void checkOutput(Target target, LibraryKind? kind) {
@@ -107,7 +104,6 @@ extension on _Codegen {
     required Features? features,
   }) => () async {
     _prepare([root], bodies, features: features);
-    entered.removeWhere((id, _) => !bodies.containsKey(id));
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);
