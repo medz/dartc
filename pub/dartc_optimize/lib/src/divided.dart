@@ -6,14 +6,16 @@ extension DividedLoops on LeafInliner {
   /// class, if all that they call only chooses by that. The copy runs what is
   /// chosen, and one test before the loop finds the way to it.
   MirFunction? _divided(MirFunction body, int maxValues) {
-    if (!_seen.add(body.declaration)) return null;
+    final tags = _tags;
+    if (tags == null || !_seen.add(body.declaration)) return null;
     if (!body.blocks.any((b) => b.definitions.any(_chooses))) return null;
     final loops = body.dominators.loops;
     final calls = <ValueId, MirFunction>{};
     var result = body;
     for (final MapEntry(key: header, value: loop) in loops.entries) {
       if (loop.any((b) => b != header && loops.containsKey(b))) continue;
-      result = _Division(this, result, header, loop).build(calls) ?? result;
+      result =
+          _Division(this, result, header, loop, tags).build(calls) ?? result;
     }
     if (calls.isEmpty) return null;
     result = _moveBodies(_inOrder(result), calls);
@@ -78,6 +80,7 @@ final class _Division(
   final MirFunction _body,
   final BlockId _header,
   final Set<BlockId> _loop,
+  final GeneralTags _tags,
 ) {
   late final _blocks = [
     for (final b in _body.blocks)
@@ -94,7 +97,7 @@ final class _Division(
         .where((b) => !_loop.contains(b.id))
         .singleOrNull;
     if (before == null || _sizeOf(_blocks) > _most) return null;
-    if (!_findClasses() || !_classes.keys.every(_canAsk)) return null;
+    if (!_findClasses()) return null;
     if (_classes.entries.any((e) => _isExcluded(e.key, e.value))) return null;
     final chosen = <ValueId, MirFunction>{};
     for (final (id, StaticCall(:target, :arguments)) in _calls) {
@@ -125,34 +128,21 @@ final class _Division(
     return _classes.isNotEmpty;
   }
 
-  /// Those that can be null where the loop begins.
-  final _nullable = <ValueId>{};
-
-  /// Whether [value] is an object or null where the loop begins.
-  bool _canAsk(ValueId value) {
-    var isObject = false, isOther = false;
-    for (final b in _body.blocks) {
-      if (b.end.inputs.contains(value)) isOther = true;
-      for (final (_, op) in b.definitions) {
-        if (op is IsNull || !op.inputs.contains(value)) continue;
-        final asks = switch (op) {
-          ClassTag() => true,
-          ReadField(:final receiver) => receiver == value,
-          StaticCall(:final target, :final arguments) =>
-            arguments.first == value && _inliner._usual(target) != null,
-          _ => false,
-        };
-        if (!asks) {
-          isOther = true;
-        } else if (_body.dominators.dominates(b.id, _header)) {
-          isObject = true;
-        }
-      }
-    }
-    if (!isObject) _nullable.add(value);
-    // A value that something takes as more than that could be a number.
-    return isObject || !isOther;
-  }
+  /// Whether each way to the loop has asked for more of [value] than only an
+  /// object can give.
+  bool _isObject(ValueId value) => _body.blocks.any(
+    (b) =>
+        _body.dominators.dominates(b.id, _header) &&
+        b.definitions.any(
+          (d) => switch (d.$2) {
+            ClassTag(:final receiver) ||
+            ReadField(:final receiver) => receiver == value,
+            StaticCall(:final target, :final arguments) =>
+              arguments.firstOrNull == value && _inliner._usual(target) != null,
+            _ => false,
+          },
+        ),
+  );
 
   /// Whether a test before the loop leads elsewhere if [value] has the class
   /// [tag], such as the one that leaves this loop to others.
@@ -163,7 +153,8 @@ final class _Division(
       for (final (id, op) in b.definitions) {
         final word = switch (op) {
           IntLiteral(:final value) => value,
-          ClassTag(:final receiver) when receiver == value => tag,
+          ClassTag(receiver: final object) ||
+          ValueTag(value: final object) when object == value => tag,
           StaticCall(:final target, arguments: [final only])
               when only == value =>
             _inliner._answerFor(target, tag),
@@ -250,28 +241,17 @@ final class _Division(
   ) {
     final blocks = <BasicBlock<MirOp>>[];
     ValueId next() => ValueId(values.next++);
-    void ask(List<(ValueId, MirOp)> test, {required bool goesOn}) {
+    // What only the loop takes as an object can be null or a number before it.
+    _classes.forEach((value, usual) {
+      final tag = next(), number = next(), isUsual = next();
       final on = Edge(BlockId(free + 1));
       blocks.add(
-        BasicBlock(
-          BlockId(free++),
-          const [],
-          test,
-          Branch(test.last.$1, goesOn ? on : into, goesOn ? into : on),
-        ),
+        BasicBlock(BlockId(free++), const [], [
+          (tag, _isObject(value) ? ClassTag(value) : ValueTag(value, _tags)),
+          (number, IntLiteral(usual)),
+          (isUsual, WordEquals(tag, number)),
+        ], Branch(isUsual, on, into)),
       );
-    }
-
-    _classes.forEach((object, usual) {
-      if (_nullable.contains(object)) {
-        ask([(next(), IsNull(object))], goesOn: false);
-      }
-      final tag = next(), number = next();
-      ask([
-        (tag, ClassTag(object, usual: usual)),
-        (number, IntLiteral(usual)),
-        (next(), WordEquals(tag, number)),
-      ], goesOn: true);
     });
     return blocks..add(
       BasicBlock(

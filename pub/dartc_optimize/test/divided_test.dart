@@ -22,16 +22,15 @@ void main() {
     expect(_sum(calls: true).dominators.loops, hasLength(1));
   });
 
-  test('an object that can be null is only asked for its class after that', () {
-    for (final (before, nulls) in [
+  test('what only the loop takes as an object can be any value before it', () {
+    for (final (before, any) in [
       (null, 1),
+      (StaticCall(_other, [_v(0)]), 1),
       (ReadField(_v(0), 0), 0),
-      // This could be a number as well.
-      (StaticCall(_other, [_v(0)]), null),
     ]) {
       final f = _sum(before: before);
-      expect(f.dominators.loops, hasLength(nulls == null ? 1 : 2));
-      expect(_operations(f).whereType<IsNull>(), hasLength(nulls ?? 0));
+      expect(f.dominators.loops, hasLength(2));
+      expect(_operations(f).whereType<ValueTag>(), hasLength(any));
     }
   });
 
@@ -105,6 +104,7 @@ MirFunction _sum({
   final inliner = LeafInliner(
     {for (final body in bodies) body.declaration: body},
     roots: {_caller, bodies.last.declaration},
+    tags: (none: 0, integer: 1, boolean: 2, floating: 3, narrow: 4, wide: 5),
   );
   late MirFunction result;
   for (final body in bodies.take(2)) {

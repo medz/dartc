@@ -19,6 +19,9 @@ final class LeafInliner(
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
   final Object? Function(Declaration)? _home,
+
+  /// Those that a value of any kind has, if the program has such values.
+  final GeneralTags? _tags,
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 

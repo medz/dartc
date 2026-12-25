@@ -27,6 +27,20 @@ int sumAny(Object? value, int count) {
   return result;
 }
 
+(bool, Object?) either(int count, List<int> list) =>
+    count > 0 ? (true, list) : (false, count);
+
+/// One variable has the list or a number, and another tells which.
+int sumEither(int count, List<int> list) {
+  final (isFirst, value) = either(count, list);
+  final isList = isFirst && value is List<int>;
+  var result = 0;
+  for (var i = 0; i < 3; i++) {
+    if (isList) result += value[i];
+  }
+  return result;
+}
+
 bool same(List<Object?> a, List<Object?> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
@@ -71,6 +85,9 @@ void main() {
   for (var kind = 0; kind < 6; kind++) {
     final list = four(kind);
     print([find(list, 2), find(list, 3), sum(list, 4), sumAny(list, 3)]);
+    print([
+      for (final n in [1, 0, -9]) sumEither(n, list),
+    ]);
     print([same(list, four(0)), same(four(0), list), same(list, four(kind))]);
     try {
       print(sum(list, 5));
@@ -88,7 +105,11 @@ void main() {
   }
   final names = ['a', 'b', 'c'];
   reverse(names);
-  print([same(names, names), same(names, [...names, null]), names]);
+  print([
+    same(names, names),
+    same(names, [...names, null]),
+    names,
+  ]);
 }
 
 extension<T> on T {
