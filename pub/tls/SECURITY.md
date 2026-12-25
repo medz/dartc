@@ -40,3 +40,29 @@ What that is worth depends on the compiler:
 Keys are overwritten after use. In a program that dartc compiles, that removes
 them. The Dart VM moves objects, and may leave a copy behind. Neither promises
 anything about registers, the stack or what the system writes to disk.
+
+## Certificates
+
+A server chooses the bytes of its certificate, so nothing trusts them before a
+root vouches for them. Reading them needs no recursion, checks every length, and
+fails only with a `TlsFailure`. The search for a root checks at most 100
+signatures, allows at most six certificates between that of the server and the
+root, and compares a limited number of bytes of names.
+
+- Nothing asks whether a certificate was **revoked**.
+- Signatures with SHA-1 or MD5, RSA keys of less than 2,048 bits, and keys that
+  are not of RSA, P-256 or P-384 are refused. The signature of a root on itself
+  is not looked at, since whoever chose the root trusts its key.
+- The name of a server is compared with the alternative names of the
+  certificate, never with its subject.
+- A signer is found by the bytes of its name. One that writes its name in
+  another way in the certificates that it signs is not found.
+- A root limits the certificates below it as any other signer does.
+- A program can also trust the certificate of a server itself, by giving it as a
+  root. It then holds for its own names and until its own end.
+- Limits for hosts, addresses and directories are applied. Where a signer sets
+  a limit for another kind of name, a certificate with such a name is refused.
+- A root that a user turned off in the settings of Android is still in the
+  directory that `src/system_roots.dart` reads.
+- macOS and Windows keep whom they trust where only they can tell. There is no
+  way to ask them yet.

@@ -154,6 +154,9 @@ const _sdkImports = <String, Set<String>>{
   'tls': {'convert', 'math', 'typed_data'},
 };
 
+/// The libraries of such a package that may use all of them.
+const _systemLibraries = {'pub/tls/lib/src/system_roots.dart'};
+
 /// What the tests of every package can use. The error of a failed check is an
 /// object of a `dart:` library, so even one body needs the libraries.
 const _testImports = {'test/test.dart', 'dartc_sources/dartc_sources.dart'};
@@ -308,6 +311,7 @@ String? _boundary(
     final libraries = _sdkImports[owner];
     return libraries == null ||
             libraries.contains(uri.path) ||
+            _systemLibraries.contains(path) ||
             !path.startsWith('pub/$owner/lib/')
         ? null
         : 'outside the libraries of the SDK that this package may use';
