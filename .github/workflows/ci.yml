@@ -134,9 +134,9 @@ jobs:
       - if: needs.scope.outputs.tls == 'true'
         uses: actions/cache@v4
         with:
-          path: pub/tls/.dart_tool/wycheproof
-          key: &vectors wycheproof-${{ hashFiles('pub/tls/test/**/*.dart') }}
-          restore-keys: wycheproof-
+          path: pub/tls/.dart_tool/vectors
+          key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          restore-keys: vectors-
       # On the Dart VM, pub/tls depends on nothing else here.
       - if: needs.scope.outputs.code == 'true'
         env:
@@ -313,9 +313,9 @@ jobs:
       # As in `portable`, for what test/tls_test.dart runs from here.
       - uses: actions/cache@v4
         with:
-          path: .dart_tool/wycheproof
+          path: .dart_tool/vectors
           key: *vectors
-          restore-keys: wycheproof-
+          restore-keys: vectors-
       # How fast a runner is says nothing about the compiler.
       - run: >-
           dart test --tags native --timeout 4x
@@ -358,9 +358,9 @@ jobs:
       # As in `portable`, for what test/tls_test.dart runs from here.
       - uses: actions/cache@v4
         with:
-          path: .dart_tool/wycheproof
+          path: .dart_tool/vectors
           key: *vectors
-          restore-keys: wycheproof-
+          restore-keys: vectors-
       # One file for each of the three processors of the ARM64 runner. The
       # default is half.
       - run: >-

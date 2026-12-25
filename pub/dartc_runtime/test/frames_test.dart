@@ -96,6 +96,8 @@ void main() {
     );
   });
 
+  test('the offsets of what most frames share have one digit', _shareOffsets);
+
   test(
     'a long description takes room and time in proportion to its length',
     () {
@@ -106,4 +108,21 @@ void main() {
       expect(bytes.length, lessThan(5 * slots.length + 100));
     },
   );
+}
+
+void _shareOffsets() {
+  int size(int pairs) {
+    final table = FrameTable(1)..add(0, [8], [], {});
+    for (var i = 1; i < 200; i++) {
+      table.add(i, [8 * i, 160], [], {});
+    }
+    for (var i = 0; i < pairs; i++) {
+      table
+        ..add(200 + 2 * i, [16], [], {})
+        ..add(201 + 2 * i, [8], [], {});
+    }
+    return table.finish().length;
+  }
+
+  expect(size(200) - size(100), 100 * 2 * 2);
 }
