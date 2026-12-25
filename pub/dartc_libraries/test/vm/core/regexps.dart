@@ -199,6 +199,12 @@ void _checkMembers() {
   expect(starts(RegExp('a*'), 'baac'), [0, 1, 3, 4]);
   expect(starts(RegExp('(?:)', unicode: true), '\u{1f600}a'), [0, 2, 3]);
   expect(starts(RegExp(r'\B', unicode: true), '\u{1f600}'), [0, 2]);
+  // The place inside of a character is that character.
+  final any = RegExp('.', unicode: true);
+  final inside = any.matchAsPrefix('\u{1f600}', 1)!;
+  expect((inside.start, inside.end), (0, 2));
+  expect(starts(any, 'a\u{1f600}b', 2), [1, 3]);
+  expect('a\u{1f600}b'.indexOf(any, 2), 2);
   expect(starts(RegExp('^a'), 'aaa', 1), isEmpty);
   expect(starts(RegExp('(?<=a)a'), 'aaa', 1), [1, 2]);
   expect(() => RegExp('a').allMatches('a', 2), throwsRangeError);

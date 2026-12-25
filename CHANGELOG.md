@@ -50,6 +50,11 @@
 - The callbacks given to `scheduleMicrotask`, `createTimer` and `createPeriodicTimer` of a `Zone` go through `run` or `runUnary` of the zone, and their errors to its handler. ([#623](https://github.com/medz/dartc/issues/623))
 - `onError` of a future takes any result that fits the static type of the future, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
 - An uncaught error whose text cannot be made, since `toString` throws, no longer ends all isolates, and `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
+- `List.copyRange` takes any elements that the target can hold, such as integers from a `List<num>` for a `List<int>` that is known as a `List<num>`. ([#629](https://github.com/medz/dartc/issues/629))
+- `elementAt` and `last` of a set or a queue from `castFrom` cast only the element that they give. ([#630](https://github.com/medz/dartc/issues/630))
+- The keys of `asMap()` follow the length of the list, and an iterator over the values of a `SplayTreeMap` keeps its `current` when the map changes. ([#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
+- A Unicode `RegExp` that starts between the two code units of a character starts with that character, as in JavaScript engines. ([#634](https://github.com/medz/dartc/issues/634))
+- Removing `..` from a URI that has a scheme and no host keeps the slash, so `s:a/..` is `s:/`. `host` keeps the brackets of an address of a version after 6, and the default port as an argument is the same as none. ([#635](https://github.com/medz/dartc/issues/635), [#636](https://github.com/medz/dartc/issues/636), [#637](https://github.com/medz/dartc/issues/637))
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 

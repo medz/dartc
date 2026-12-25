@@ -98,6 +98,11 @@ void _checkNormalForm() {
     'a/..': './',
     'a/..//b': './/b',
     './a:b': 'a%3Ab',
+    's:a/..': 's:/',
+    's:a/../../b?q': 's:/b?q',
+    's:../a/b/..': 's:a/',
+    's:.//a': 's:/a',
+    'http://[V1.aB]:8/x': 'http://[v1.ab]:8/x',
     'file:/a': 'file:///a',
     'file:..//a': 'file:////a',
     'data:text/plain,a/../b': 'data:text/plain,a/../b',
@@ -164,6 +169,9 @@ void _checkComponents() {
   expect('${built.replace(host: '', path: '', query: '')}', 's://?#x%23y');
   expect('${built.removeFragment()}', '$built'.split('#').first);
   expect('${Uri(path: 'a:b')} ${Uri(path: '//a')}', 'a%3Ab ////a');
+  expect('${Uri(path: '/a', port: 0)} ${Uri(host: 'h', port: 0)}', '/a //h');
+  expect('${Uri(scheme: 'http', path: '/a', port: 80)}', 'http:/a');
+  expect(Uri.parse('http://[v1.a]/').host, '[v1.a]');
   expect('${Uri(query: '')}${Uri(queryParameters: {})}', '?');
   expect(
     '${Uri.https('u@h:443', 'a%2F b', {'q': 'x/y'})}',

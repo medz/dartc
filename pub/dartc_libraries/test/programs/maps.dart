@@ -269,6 +269,9 @@ void _trees() {
   assert(map.lastKeyBefore(90) == null && map.firstKeyAfter(0) == null);
   assert(map[10.0] == null && map['a'] == null);
   assert(_throws<TypeError>(() => SplayTreeMap<Object, int>()[_Same()] = 1));
+  final values = map.values.iterator..moveNext();
+  map[90] = 'changed';
+  assert(values.current == '90' && values.moveNext() && values.current == '80');
   final set = SplayTreeSet<String>((a, b) => a.length - b.length)
     ..addAll(['ccc', 'a', 'bb', 'b']);
   assert(_isList(set, ['a', 'bb', 'ccc']) && set.lookup('x') == 'a');
