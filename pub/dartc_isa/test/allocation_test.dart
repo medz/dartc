@@ -78,7 +78,7 @@ void _isolate() {
     LirFunction(Declaration(library: 'example', name: 'run'), [
       BasicBlock(const BlockId(0), [], [(address, DataAddress('words'))], end),
     ]),
-    bank,
+    _bank,
     isolated: {'words': 0},
     isolate: 7,
   );
