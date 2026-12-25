@@ -94,42 +94,6 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   ];
 }
 
-/// A value lies at or below a base plus an offset, or at or above it. Without a
-/// base it is a number.
-final class _Bound(final ValueId? base, final int offset);
-
-/// Whether a value is at most (or at least) another value plus a distance.
-/// Without another value the distance is the bound.
-final class const _Claim(
-  final ValueId value,
-  final ValueId? base, {
-  required final bool above,
-  required final _Point at,
-}) {
-  /// The same of other values or at another point.
-  _Claim of(ValueId value, ValueId? base, [_Point? at]) =>
-      _Claim(value, base, above: above, at: at ?? this.at);
-
-  @override
-  bool operator ==(Object other) =>
-      other is _Claim &&
-      value == other.value &&
-      base == other.base &&
-      above == other.above &&
-      at == other.at;
-
-  @override
-  int get hashCode => Object.hash(value, base, above, at);
-}
-
-/// A claim under proof: the joins crossed before it, and how many others were
-/// under proof then.
-final class _Proof(final int distance, final int joins, final int depth);
-
-/// What a claim held with. If that rests on one under proof, so many joins were
-/// crossed.
-final class _Held(final int distance, final int? joins);
-
 const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
 
 /// No length in the address space reaches this.
@@ -257,6 +221,11 @@ final class _Ranges(final MirFunction _body) {
         _bound(_upper, left, point, right, -1);
         _bound(_lower, left, point, null, 0);
         _bound(_lower, right, point, left, 1);
+        // A sum only wraps to an index from a negative word, which also is
+        // at most as far beyond the length.
+        if (_moved(left) case (final from, final n)) {
+          _bound(_upper, from, point, right, -1 - n);
+        }
       default:
         break;
     }
@@ -300,6 +269,23 @@ final class _Ranges(final MirFunction _body) {
 
   bool _atLeast(ValueId v, ValueId? base, int distance, _Point at) =>
       _holds(_Claim(v, base, above: true, at: at), distance);
+
+  /// Another value and the number that is added to it to give [v].
+  (ValueId, int)? _moved(ValueId? v) => switch (_graph.ops[v]) {
+    IntAdd(:final left, :final right) => switch ((
+      _literal(left),
+      _literal(right),
+    )) {
+      (_, final n?) => (left, n),
+      (final n?, _) => (right, n),
+      _ => null,
+    },
+    IntSubtract(:final left, :final right) => switch (_literal(right)) {
+      final n? when n != _least => (left, -n),
+      _ => null,
+    },
+    _ => null,
+  };
 
   int? _literal(ValueId? v) => switch (_graph.ops[v]) {
     IntLiteral(:final value) => value,
@@ -406,12 +392,11 @@ final class _Ranges(final MirFunction _body) {
   /// A base that is itself a sum with a number moves the distance.
   bool _measured(_Claim claim, int distance) {
     final _Claim(value: v, :base, :at) = claim;
-    if (_graph.ops[base] case IntAdd(:final left, :final right)) {
-      final n = _literal(right);
-      final total = n == null ? null : _sum(distance, n);
+    if (_moved(base) case (final from, final n)) {
+      final total = _sum(distance, n);
       return total != null &&
-          _moves(left, n!, at) &&
-          _holds(claim.of(v, left), total);
+          _moves(from, n, at) &&
+          _holds(claim.of(v, from), total);
     }
     return false;
   }
@@ -436,16 +421,13 @@ final class _Ranges(final MirFunction _body) {
     final _Claim(value: v, :base, :above, :at) = claim;
     bool within(int low, int high) =>
         _through(null, above ? low : high, claim, distance);
+    if (_moved(v) case (final from, final n)) {
+      return _moves(from, n, at) && _through(from, n, claim, distance);
+    }
     switch (_graph.ops[v]) {
       case IntLiteral(:final value):
         return within(value, value);
       case IntAdd(:final left, :final right):
-        if (_literal(right) case final n?) {
-          return _moves(left, n, at) && _through(left, n, claim, distance);
-        }
-        if (_literal(left) case final n?) {
-          return _moves(right, n, at) && _through(right, n, claim, distance);
-        }
         return above &&
             [left, right].every(
               (v) => _natural(v, at) && _atMost(v, null, _longest - 1, at),
@@ -453,9 +435,6 @@ final class _Ranges(final MirFunction _body) {
             (_through(left, 0, claim, distance) ||
                 _through(right, 0, claim, distance));
       case IntSubtract(:final left, :final right):
-        if (_literal(right) case final n? when n != _least) {
-          return _moves(left, -n, at) && _through(left, -n, claim, distance);
-        }
         if (!_natural(right, at)) return false;
         return above
             ? _atMost(right, left, 0, at) && within(0, 0)
