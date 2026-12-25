@@ -79,24 +79,16 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
 /// The first function of each form. The form of one that is alone with its
 /// shape is never made.
 final class _FirstOfForm(final Object? Function(Declaration)? _home) {
-  final _alike = <int, List<(MirFunction, _Form?)>>{};
+  final _alone = <int, MirFunction>{};
+  final _forms = <int, Map<_Form, Declaration>>{};
 
   /// The function that did what [body] does before, or [body] itself.
   Declaration of(MirFunction body) {
     final shape = Object.hashAll(body.blocks.map(_shapeOf));
-    final alike = _alike[shape];
-    if (alike == null) {
-      _alike[shape] = [(body, null)];
-      return body.declaration;
-    }
-    final form = _formOf(body);
-    for (final (i, (first, known)) in alike.indexed) {
-      final own = known ?? _formOf(first);
-      if (known == null) alike[i] = (first, own);
-      if (own == form) return first.declaration;
-    }
-    alike.add((body, form));
-    return body.declaration;
+    final first = _alone.putIfAbsent(shape, () => body);
+    if (identical(first, body)) return body.declaration;
+    final forms = _forms[shape] ??= {_formOf(first): first.declaration};
+    return forms.putIfAbsent(_formOf(body), () => body.declaration);
   }
 
   _Form _formOf(MirFunction body) => _Form(
