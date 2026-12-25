@@ -46,6 +46,10 @@
 ### Libraries
 
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
+- `HttpClient` throws an `HttpException` for a proxy configuration that names nothing, where it threw a `RangeError`. ([#616](https://github.com/medz/dartc/issues/616))
+- A class that extends `FileSystemEntity` inherits `delete` and `deleteSync`. ([#626](https://github.com/medz/dartc/issues/626))
+- `Socket.remoteAddress` throws once the socket is closed, as `address` does. ([#627](https://github.com/medz/dartc/issues/627))
+- `InterfaceAddress.broadcast` is null for IPv6 alone. Loopback and other interfaces without a broadcast address of their own had none. ([#628](https://github.com/medz/dartc/issues/628))
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 
 ## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
