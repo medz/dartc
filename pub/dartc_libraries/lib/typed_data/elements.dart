@@ -41,7 +41,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     final count = RangeError.checkValidRange(start, end, length) - start;
     final size = elementSizeInBytes;
     final copied = Bytes(count * size);
-    copied.copy(0, _bytes, offsetInBytes + start * size, count * size);
+    copied.copy(0, _bytes, start * size, count * size);
     return _over(copied, 0, count, count);
   }
 
@@ -99,12 +99,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     if (_sameBytes(iterable)) {
       final source = iterable as _View;
       final size = elementSizeInBytes;
-      _bytes.copy(
-        offsetInBytes + start * size,
-        source._bytes,
-        source.offsetInBytes + skipCount * size,
-        count * size,
-      );
+      _bytes.copy(start * size, source._bytes, skipCount * size, count * size);
       return;
     }
     for (var i = 0; i < count; i++) {
@@ -130,7 +125,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     for (var i = start; i < first; i++) {
       _put(i, value);
     }
-    final from = offsetInBytes + start * size;
+    final from = start * size;
     final bytes = (end - start) * size;
     var done = (first - start) * size;
     while (done < bytes) {

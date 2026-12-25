@@ -6,7 +6,7 @@ sealed class ScalarOp() extends MirOp {
   ScalarOp _reading(ValueId Function(ValueId) use) => switch (this) {
     IntLiteral() || NullLiteral() || Uncaught() => this,
     IntToDouble o => IntToDouble(use(o.value)),
-    DoubleToInt o => DoubleToInt(use(o.value)),
+    DoubleToInt o => DoubleToInt(o.direction, use(o.value)),
     DoubleRound o => DoubleRound(o.direction, use(o.value)),
     DoubleToSingle o => DoubleToSingle(use(o.value)),
     SingleToDouble o => SingleToDouble(use(o.value)),
@@ -67,6 +67,7 @@ sealed class ScalarOp() extends MirOp {
   Object get form => switch (this) {
     IntLiteral(:final value) => (IntLiteral, value),
     DoubleRound(:final direction) => (DoubleRound, direction),
+    DoubleToInt(:final direction) => (DoubleToInt, direction),
     BitCount(:final of) => (BitCount, of),
     SwapBytes(:final bytes) => (SwapBytes, bytes),
     DoubleProduct(:final mode) => (DoubleProduct, mode),
@@ -81,7 +82,6 @@ sealed class ScalarOp() extends MirOp {
     NullLiteral() ||
     Uncaught() ||
     IntToDouble() ||
-    DoubleToInt() ||
     DoubleToSingle() ||
     SingleToDouble() ||
     DoubleSqrt() ||
@@ -106,9 +106,10 @@ final class Uncaught() extends ScalarOp;
 
 final class IntToDouble(final ValueId value) extends ScalarOp;
 
-/// Rounds toward zero. A result out of range is the nearest int, and a NaN
-/// gives any int.
-final class DoubleToInt(final ValueId value) extends ScalarOp;
+/// The nearest whole number in one [direction]. One out of range is the nearest
+/// int, and a NaN gives any int.
+final class DoubleToInt(final Rounding direction, final ValueId value)
+    extends ScalarOp;
 
 /// The nearest whole number in one [direction], with the sign of [value].
 final class DoubleRound(final Rounding direction, final ValueId value)

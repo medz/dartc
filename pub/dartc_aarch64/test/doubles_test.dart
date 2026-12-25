@@ -23,6 +23,38 @@ void main() {
   test('binary64 loads pair in the floating register bank', _floatingPair);
   test('FMOV immediate requires the exact exponent and fraction', _immediate);
   test('a double changes its sign in its own register', _signOfDouble);
+  test('one instruction rounds a double in any direction', _rounding);
+}
+
+void _rounding() {
+  const v = ValueId.new;
+  List<int> code(WordOp op, {required bool returnsDouble}) => _words(
+    LirFunction(Declaration(library: 'test', name: 'round'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [(v(1), LoadWord(v(0), .word)), (v(2), op)],
+        Return(v(2)),
+      ),
+    ], signature: CallSignature(returnsDouble: returnsDouble)),
+  );
+
+  // FRINTM, FRINTP, FRINTZ and FRINTA, and FCVTMS, FCVTPS, FCVTZS and FCVTAS.
+  for (final (direction, toDouble, toInt) in [
+    (Rounding.down, 0x1e654000, 0x9e700000),
+    (Rounding.up, 0x1e64c000, 0x9e680000),
+    (Rounding.towardZero, 0x1e65c000, 0x9e780000),
+    (Rounding.nearest, 0x1e664000, 0x9e640000),
+  ]) {
+    expect(
+      code(RoundF64(direction, v(1)), returnsDouble: true),
+      contains(toDouble),
+    );
+    expect(
+      code(F64ToSignedI64(direction, v(1)), returnsDouble: false),
+      contains(toInt),
+    );
+  }
 }
 
 void _floatingPair() {

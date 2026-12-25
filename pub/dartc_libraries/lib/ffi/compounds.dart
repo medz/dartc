@@ -12,7 +12,7 @@ T _create<T extends NativeType>(int size, TypedData? data, int offset) {
   if (data == null) return _compoundAt(.new(size), 0);
   final start = offset * data.elementSizeInBytes;
   RangeError.checkValidRange(start, start + size, data.lengthInBytes);
-  return _compoundAt(bytesOf(data.buffer), data.offsetInBytes + start);
+  return _compoundAt(bytesOf(data), start);
 }
 
 /// Fields one after the other, as C lays them out.
@@ -40,7 +40,9 @@ extension StructPointer<T extends Struct> on Pointer<T> {
     Pointer<NativeFinalizerFunction> finalizer, {
     Pointer<Void>? token,
   }) => _compoundAt(
-    bytesOf(_externalBuffer(address, _sizeOf<T>(), finalizer, token)),
+    bytesOf(
+      _externalBuffer(address, _sizeOf<T>(), finalizer, token).asUint8List(),
+    ),
     0,
   );
 
@@ -81,7 +83,9 @@ extension UnionPointer<T extends Union> on Pointer<T> {
     Pointer<NativeFinalizerFunction> finalizer, {
     Pointer<Void>? token,
   }) => _compoundAt(
-    bytesOf(_externalBuffer(address, _sizeOf<T>(), finalizer, token)),
+    bytesOf(
+      _externalBuffer(address, _sizeOf<T>(), finalizer, token).asUint8List(),
+    ),
     0,
   );
 
