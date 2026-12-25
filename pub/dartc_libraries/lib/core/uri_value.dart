@@ -205,7 +205,7 @@ final class _Uri(
     if (scheme != 'http' && scheme != 'https') {
       throw StateError('Origin is only for http and https: $this');
     }
-    if (_hostStart == _hostEnd) throw StateError('No host: $this');
+    if (host.isEmpty) throw StateError('No host: $this');
     final start = _text.substring(0, _authorityStart);
     return start + _text.substring(_hostStart, _pathStart);
   }

@@ -195,3 +195,14 @@ int _borrowedLanes(_Kind kind, int slot) => switch (kind) {
   ),
   _ => 0,
 };
+
+/// The options of the pragma [name] at [element], or null if there is none.
+DartObject? _pragma(Element element, String name) {
+  for (final a in element.metadata.annotations) {
+    if (a.element?.enclosingElement?.name != 'pragma') continue;
+    final value = a.computeConstantValue();
+    if (value?.getField('name')?.toStringValue() != name) continue;
+    return value!.getField('options');
+  }
+  return null;
+}

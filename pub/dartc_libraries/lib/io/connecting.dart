@@ -20,7 +20,11 @@ final class _Connecting(
 
   /// The addresses that were not tried yet.
   List<InternetAddress> _addresses = const [];
-  SocketAddress? _source;
+
+  /// Where the connection comes from, as far as the program says. Without an
+  /// address it is any of the kind that the other side has.
+  _Address? _source;
+  var _sourcePort = 0;
   final _attempts = <_Attempt>{};
 
   /// Starts the next attempt when the last one takes long.
@@ -34,17 +38,13 @@ final class _Connecting(
 
   Future<void> _start(Object? source, int sourcePort) async {
     _checkPort(_port);
-    if (source != null || sourcePort != 0) {
-      final address = switch (source) {
-        null => null,
-        final InternetAddress address => address,
-        final String text => InternetAddress(text),
-        _ => throw ArgumentError.value(source, 'sourceAddress'),
-      };
-      _source = ((address ?? InternetAddress.anyIPv4) as _Address)._at(
-        _checkPort(sourcePort),
-      );
-    }
+    _source = switch (source) {
+      null => null,
+      final InternetAddress address => address,
+      final String text => InternetAddress(text),
+      _ => throw ArgumentError.value(source, 'sourceAddress'),
+    } as _Address?;
+    _sourcePort = _checkPort(sourcePort);
     final addresses = await _addressesOf(_host);
     _addresses = [
       ...addresses.where((address) => address.type != .IPv6),
@@ -71,8 +71,16 @@ final class _Connecting(
     final target = address._at(_port);
     final file = openSocket(target.family, .stream);
     if (file < 0) return _failed(address, -file);
-    final source = _source;
-    var result = source == null ? 0 : bindSocket(file, source);
+    final source =
+        _source ??
+        (_sourcePort == 0
+            ? null
+            : target.family == .ipv4
+            ? InternetAddress.anyIPv4
+            : InternetAddress.anyIPv6);
+    var result = source == null
+        ? 0
+        : bindSocket(file, (source as _Address)._at(_sourcePort));
     if (result >= 0) result = connectSocket(file, target);
     if (result >= 0) {
       _succeed(file, address);

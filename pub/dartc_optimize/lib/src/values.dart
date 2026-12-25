@@ -395,6 +395,7 @@ final class _Numbers(final MirFunction _body) {
         (final x, final n) when x != left => _moved(x, n + b),
         _ => null,
       },
+      IntAdd() => _highProduct(op),
       IntSubtract() when left != right => switch ((
         _distance(left),
         _distance(right),
@@ -419,7 +420,7 @@ final class _Numbers(final MirFunction _body) {
       LanesArithmetic(operation: .and) =>
         _unsignedLanes(_ops[left], _ops[right]) ??
             _unsignedLanes(_ops[right], _ops[left]),
-      IntOr() => _rotated(op, masked: false),
+      IntOr() => _rotated(op, masked: false) ?? _lowProduct(op),
       IntModulo() when b == 1 => _number(0),
       // Every int of this size is a double.
       IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _Other(

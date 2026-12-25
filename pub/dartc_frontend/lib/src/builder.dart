@@ -133,13 +133,6 @@ final class _Builder(
   }
 
   void _body(FunctionBody body) {
-    final operation = _machineOperation(element);
-    if (operation != null) {
-      final result = _primitive(operation, [
-        for (final p in element.formalParameters) _readVariable(p),
-      ]);
-      return _exit(_as(result, _result));
-    }
     switch (body) {
       case ExpressionFunctionBody(:final expression):
         _return(expression);

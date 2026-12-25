@@ -320,9 +320,8 @@ int _twice(int x) => x ^ (x >>> 32 | x << 32);
 // GHASH. A number is a polynomial modulo x^128 + x^7 + x^2 + x + 1. The first
 // bit of a block is its lowest coefficient, and the highest bit of its word.
 
-/// For the hash key H, which is the encrypted block of zeros, both of its words,
-/// their sum, and the three with their bits reversed. Each is split in four
-/// parts by [_product].
+/// Both words of the hash key H, which is the encrypted block of zeros, the low
+/// one first, and then both with their bits reversed.
 Int64List _factorsOf(Int64List keys) {
   final block = Uint32List(16), bits = Int64List(8);
   _pack(block, bits);
@@ -330,20 +329,11 @@ Int64List _factorsOf(Int64List keys) {
   _unpack(bits, block, 0);
   final data = ByteData.sublistView(block);
   final high = data.getInt64(0), low = data.getInt64(8);
-  final factors = Int64List(24);
-  var at = 0;
-  for (final word in [
-    low,
-    high,
-    low ^ high,
-    _reversed(low),
-    _reversed(high),
-    _reversed(low ^ high),
-  ]) {
-    for (var i = 0; i < 4; i++) {
-      factors[at++] = word & _every4th << i;
-    }
-  }
+  final factors = Int64List(4)
+    ..[0] = low
+    ..[1] = high
+    ..[2] = _reversed(low)
+    ..[3] = _reversed(high);
   block.fillRange(0, 16, 0);
   bits.fillRange(0, 8, 0);
   return factors;
@@ -358,7 +348,8 @@ void _hash(
   int start,
   int end,
 ) {
-  final f = factors;
+  final f0 = factors[0], f1 = factors[1];
+  final g0 = factors[2], g1 = factors[3];
   var low = sum[0], high = sum[1];
   for (var at = start; at < end; at += 16) {
     high ^= data.getInt64(at);
@@ -366,13 +357,12 @@ void _hash(
     // Three products give the four words of the whole one. What a product has
     // above 64 bits is, reversed, below 64 in the product of what is reversed.
     final lowBits = _reversed(low), highBits = _reversed(high);
-    final p0 = _product(low, f[0], f[1], f[2], f[3]);
-    final p1 = _product(high, f[4], f[5], f[6], f[7]);
-    final p2 = _product(low ^ high, f[8], f[9], f[10], f[11]) ^ p0 ^ p1;
-    final q0 = _product(lowBits, f[12], f[13], f[14], f[15]);
-    final q1 = _product(highBits, f[16], f[17], f[18], f[19]);
-    final q2 =
-        _product(lowBits ^ highBits, f[20], f[21], f[22], f[23]) ^ q0 ^ q1;
+    final p0 = _product(low, f0);
+    final p1 = _product(high, f1);
+    final p2 = _product(low ^ high, f0 ^ f1) ^ p0 ^ p1;
+    final q0 = _product(lowBits, g0);
+    final q1 = _product(highBits, g1);
+    final q2 = _product(lowBits ^ highBits, g0 ^ g1) ^ q0 ^ q1;
     var w0 = p0, w1 = _reversed(q0) >>> 1 ^ p2;
     var w2 = p1 ^ _reversed(q2) >>> 1, w3 = _reversed(q1) >>> 1;
     // The bits of both factors are reversed, so the product is one bit short.
@@ -396,14 +386,15 @@ void _hash(
 
 const _every4th = 0x1111111111111111;
 
-/// The low 64 bits of the product, without carries, of [x] and the word whose
-/// every fourth bit from bit `i` is in `yi`.
+/// The low 64 bits of the product, without carries, of [x] and [y].
 ///
-/// Among such bits, a sum in an ordinary product is at most 16, whose carries
-/// stay in the three bits that are dropped, or leave the word.
-int _product(int x, int y0, int y1, int y2, int y3) {
+/// Among every fourth bit of both, a sum in an ordinary product is at most 16,
+/// whose carries stay in the three bits that are dropped, or leave the word.
+int _product(int x, int y) {
   final x0 = x & _every4th, x1 = x & _every4th << 1;
   final x2 = x & _every4th << 2, x3 = x & _every4th << 3;
+  final y0 = y & _every4th, y1 = y & _every4th << 1;
+  final y2 = y & _every4th << 2, y3 = y & _every4th << 3;
   final z0 = x0 * y0 ^ x1 * y3 ^ x2 * y2 ^ x3 * y1;
   final z1 = x0 * y1 ^ x1 * y0 ^ x2 * y3 ^ x3 * y2;
   final z2 = x0 * y2 ^ x1 * y1 ^ x2 * y0 ^ x3 * y3;

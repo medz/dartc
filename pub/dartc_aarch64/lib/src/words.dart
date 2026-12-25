@@ -165,8 +165,9 @@ extension on FunctionEmitter {
               ? shiftRightSignedRegister(d, n, m)
               : shiftRightRegister(d, n, m),
         );
-      case MultiplyHighI64(:final left, :final right):
-        _words.add(multiplyHigh(d, _read(left, _left), _read(right, _right)));
+      case MultiplyHighI64(:final left, :final right, :final signed):
+        final n = _read(left, _left), m = _read(right, _right);
+        _words.add(multiplyHigh(d, n, m, signed: signed));
       default:
         throw StateError('No operation on bits: $op');
     }

@@ -382,12 +382,12 @@ enum Scalar() {
 }
 
 /// The tags that classify a general value. `none` and `boolean` are never
-/// allocated, and `boolean` follows `integer`. A String has one tag for each
+/// allocated, and `integer` follows `boolean`. A String has one tag for each
 /// code unit width.
 typedef GeneralTags = ({
   int none,
-  int integer,
   int boolean,
+  int integer,
   int floating,
   int narrow,
   int wide,

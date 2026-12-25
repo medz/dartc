@@ -271,8 +271,10 @@ void _trees() {
   assert(map[10.0] == null && map['a'] == null);
   assert(_throws<TypeError>(() => SplayTreeMap<Object, int>()[_Same()] = 1));
   final values = map.values.iterator..moveNext();
+  final entries = map.entries.iterator..moveNext();
   map[90] = 'changed';
   assert(values.current == '90' && values.moveNext() && values.current == '80');
+  assert(entries.current.key == 90 && entries.current.value == '90');
   final set = SplayTreeSet<String>((a, b) => a.length - b.length)
     ..addAll(['ccc', 'a', 'bb', 'b']);
   assert(_isList(set, ['a', 'bb', 'ccc']) && set.lookup('x') == 'a');

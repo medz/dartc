@@ -30,10 +30,8 @@ extension _NativeThreads on _Codegen {
     launchNanos: 5 * _launchNanos,
   );
 
-  /// What a collection needs to share its work. Windows gives the heap no
-  /// memory for as many places as the threads can need.
-  MarkingThreads? _tracers({required bool hasIsolates}) =>
-      _shares && _host != .windows
+  /// What a collection needs to share its work.
+  MarkingThreads? _tracers({required bool hasIsolates}) => _shares
       ? MarkingThreads(
           _host,
           _serviceSymbol,

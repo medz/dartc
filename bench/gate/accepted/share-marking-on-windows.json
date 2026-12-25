@@ -1,0 +1,6 @@
+{
+  "why": "Programs for Windows also mark a large heap with several threads, with which dart_style takes 18% less time on four processors. The compiler carries the code that takes and gives back the memory this needs there. No program for another system grows.",
+  "bytes": {
+    "dartc": 1904
+  }
+}
