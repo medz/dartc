@@ -105,6 +105,7 @@
 - A program that uses `Isolate.run` or a `ReceivePort` no longer holds a way to call each of its functions that takes one argument. Only a program that gives a `RawReceivePort` a handler does.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 - `clear` of a set empties it at once, where it removed one element after the other, and removing the key that was added last leaves nothing behind. Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time.
+- What a program does only where `Platform.isMacOS`, `Platform.isWindows` or another of these is true is no longer in the programs for other systems. A Linux program that runs an isolate only on macOS takes 648 bytes, where it took 92 KB.
 
 ## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
 
