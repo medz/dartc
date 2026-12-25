@@ -18,6 +18,26 @@ void main() {
     expect(packed.declaration, body.declaration);
   });
 
+  test('a packed function opens with what replaces its operations', () {
+    final forms = PackedForms();
+    final packed = forms.pack(
+      MirFunction(_callee, [
+        BasicBlock(_b(0), const [], [
+          (_v(0), IntLiteral(3)),
+          (_v(1), StaticCall(_callee, [_v(0)])),
+        ], Return(_v(1))),
+      ]),
+    );
+    forms.replace((op) => op is IntLiteral ? IntLiteral(op.value + 1) : op);
+    final [(_, number), (_, call)] = packed
+        .open(forms.operations)
+        .blocks
+        .single
+        .definitions;
+    expect((number as IntLiteral).value, 4);
+    expect(call.inputs, [_v(0)]);
+  });
+
   test('operations that differ only in what few phases read stay apart', () {
     final reads = [
       ClassTag(_v(0)),

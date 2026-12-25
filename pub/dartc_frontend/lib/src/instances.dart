@@ -32,7 +32,7 @@ final class _Instance(
 
   /// Whether the body has to be built.
   bool waits = false;
-  MirFunction? body;
+  BuiltFunction? body;
 }
 
 /// Whether one general word holds a value of [kind], whatever is known of it.
@@ -121,13 +121,13 @@ extension on LibraryMir {
 
   /// What stands for the member [id], which the code of other members calls
   /// but no object can be the receiver of.
-  MirFunction? _neverEntered(Declaration id) {
+  BuiltFunction? _neverEntered(Declaration id) {
     final instance = _instances[id];
     if (instance == null || !instance.waits) return null;
     final f = _Builder(instance.view, this, instance)
       .._begin(instance.kinds)
       .._current.end = Unreachable();
-    return f._finish(id);
+    return _packed(f._finish(id));
   }
 
   void _wait(_Instance instance) {

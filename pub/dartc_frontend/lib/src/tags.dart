@@ -147,38 +147,33 @@ extension on LibraryMir {
     );
   }
 
-  /// [body] with the numbers of the tags.
-  MirFunction _settled(MirFunction body) => body.withBlocks([
-    for (final b in body.blocks)
-      b.replacing(
-        (_, op) => switch (op) {
-          _TagNumber(:final value, :final from) => IntLiteral(
-            _tags[value] - _tags[from],
-          ),
-          _SoleBox(:final own, :final kind) => IntLiteral(
-            _boxesOf(kind).every((box) => box == own) ? 1 : 0,
-          ),
-          NewInstance(:final classTag?) when _tags[classTag] != classTag =>
-            NewInstance(
-              _tags[classTag],
-              op.fields,
-              storage: op.storage,
-              traced: op.traced,
-            ),
-          ClassTag(:final receiver, :final usual?) => ClassTag(
-            receiver,
-            usual: _tags[usual],
-          ),
-          FunctionTable(:final places, :final targets) => FunctionTable(
-            places.map((tag) => _tags[tag]),
-            targets,
-          ),
-          ConstantTable(:final places, :final targets) => ConstantTable(
-            places.map((tag) => _tags[tag]),
-            targets,
-          ),
-          _ => op,
-        },
+  /// [op] with the numbers of the tags.
+  MirOp _settled(MirOp op) => switch (op) {
+    _TagNumber(:final value, :final from) => IntLiteral(
+      _tags[value] - _tags[from],
+    ),
+    _SoleBox(:final own, :final kind) => IntLiteral(
+      _boxesOf(kind).every((box) => box == own) ? 1 : 0,
+    ),
+    NewInstance(:final classTag?) when _tags[classTag] != classTag =>
+      NewInstance(
+        _tags[classTag],
+        op.fields,
+        storage: op.storage,
+        traced: op.traced,
       ),
-  ]);
+    ClassTag(:final receiver, :final usual?) => ClassTag(
+      receiver,
+      usual: _tags[usual],
+    ),
+    FunctionTable(:final places, :final targets) => FunctionTable(
+      places.map((tag) => _tags[tag]),
+      targets,
+    ),
+    ConstantTable(:final places, :final targets) => ConstantTable(
+      places.map((tag) => _tags[tag]),
+      targets,
+    ),
+    _ => op,
+  };
 }
