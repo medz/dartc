@@ -18,10 +18,19 @@ final class _Linear(
     number + factor * other.number,
   );
 
+  /// What this is where the counter is [start].
+  _Linear at(_Linear start) => _Linear(terms, 0, number).plus(start, steps);
+
   bool get isNumber => terms.isEmpty && steps == 0;
   bool get isCounter => terms.isEmpty && steps == 1 && number == 0;
   bool get isZero => isNumber && number == 0;
 }
+
+/// What a counter can go up by, and how many times it something else can.
+const _steady = [1, 2, 4, 8];
+
+/// `steps` times a counter and `from`, which has to be below `limit`.
+typedef _Limit = ({_Linear from, int steps, ValueId limit});
 
 /// A loop whose trips all do the same and count up, and what every trip
 /// tests. A branch that only chooses between values is a choice of these.
@@ -37,12 +46,21 @@ final class _Loop._(
   final _linear = <ValueId, _Linear?>{};
   late final ValueId counter;
 
+  /// What the counter is before the first trip.
+  late final _Linear start;
+
   /// What a trip adds to the counter: a power of two up to eight.
   late final int step;
 
-  /// What the counter has to be below, and other conditions with whether
-  /// they have to hold.
-  final limits = <ValueId>{};
+  /// What each parameter that moves on by a number is.
+  final counters = <ValueId, _Linear>{};
+
+  /// What multiples of the counter with more added have to be below, and other
+  /// conditions with whether they have to hold.
+  final limits = <_Limit>[];
+
+  /// Other multiples with more added that have to begin at zero or above.
+  final starts = <_Linear>[];
   final conditions = <(ValueId, bool)>[];
 
   /// How much more than the counter a trip tests at most. From a step on, it
@@ -73,25 +91,46 @@ final class _Loop._(
   }
 
   bool _steps() {
-    _homes
-      ..addAll(header.parameters)
-      ..addAll(_inside.keys);
-    final counters = <(ValueId, ValueId)>[];
+    _homes.addAll(_inside.keys);
+    // What a trip begins with is fixed until it is known how that moves on.
+    final steps = <ValueId, int>{};
+    for (final (i, p) in header.parameters.indexed) {
+      final moved = linear(_back[i])?.plus(_Linear({p: 1}, 0, 0), -1);
+      if (moved != null && moved.isNumber) steps[p] = moved.number;
+    }
+    _linear.clear();
+    _homes.addAll(header.parameters);
     for (final (i, p) in header.parameters.indexed) {
       if (_sumOf(p, _back[i]) case final sum?) {
         sums.add(sum);
-      } else {
-        counters.add((p, _back[i]));
+        steps.remove(p);
+      } else if (!steps.containsKey(p)) {
+        return false;
       }
     }
-    if (counters.length != 1) return false;
-    final (first, next) = counters.single;
-    counter = first;
-    final sum = linear(next);
-    if (sum == null || sum.terms.isNotEmpty || sum.steps != 1) return false;
-    step = sum.number;
-    return const [1, 2, 4, 8].contains(step);
+    if (steps.isEmpty) return false;
+    final least = steps.values.reduce((a, b) => a < b ? a : b);
+    if (!_steady.contains(least)) return false;
+    step = least;
+    counter = steps.keys.firstWhere((p) => steps[p] == least);
+    start = _startOf(counter);
+    for (final MapEntry(key: p, value: n) in steps.entries) {
+      if (n % step != 0) return false;
+      final times = n ~/ step;
+      counters[p] = p == counter
+          ? _Linear(const {}, 1, 0)
+          : _startOf(p).plus(start, -times).plus(_Linear(const {}, times, 0));
+    }
+    return true;
   }
+
+  /// What [parameter] is before the first trip.
+  _Linear _startOf(ValueId parameter) => switch (entered[parameter]!) {
+    final v => switch (_ops[v]) {
+      ConstI64(:final bits) => _Linear(const {}, 0, bits),
+      _ => _Linear({v: 1}, 0, 0),
+    },
+  };
 
   bool _tests() {
     for (final (tested, holds) in tests) {
@@ -108,12 +147,11 @@ final class _Loop._(
       }
       if (condition is EqualI64) return false;
       if (holds) {
-        if (!_stays(right) || !_reads(left)) return false;
-        limits.add(right);
-      } else if (condition is SignedLessI64 && _reads(right, past: 1)) {
+        if (!_stays(right) || !_reads(left, right)) return false;
+      } else if (condition is SignedLessI64 &&
+          _stays(left) &&
+          _reads(right, left, past: 1)) {
         // What is not above a limit is one less than what is below it.
-        if (!_stays(left)) return false;
-        limits.add(left);
       } else if (!_isFromStart(condition)) {
         return false;
       }
@@ -124,22 +162,48 @@ final class _Loop._(
   /// Whether [v] is a sum of what no trip changes.
   bool _stays(ValueId v) => linear(v)?.steps == 0;
 
-  /// Whether [v] is the counter or up to two steps and [past] more. A limit is
-  /// then above all but [past] of that.
-  bool _reads(ValueId v, {int past = 0}) {
+  /// Adds that [v] has to be below [limit], or not above it if [past] is one,
+  /// if it goes up with the counter. A limit is then above all but [past] of
+  /// up to two steps more than the counter.
+  bool _reads(ValueId v, ValueId limit, {int past = 0}) {
     final sum = linear(v);
-    if (sum == null || sum.steps != 1 || sum.terms.isNotEmpty) return false;
+    if (sum == null || !_steady.contains(sum.steps)) return false;
     final more = sum.number - past;
-    if (sum.number < 0 || more > 2 * step) return false;
-    if (more > ahead) ahead = more;
+    final isNear =
+        sum.steps == 1 &&
+        sum.terms.isEmpty &&
+        sum.number >= 0 &&
+        more <= 2 * step;
+    var from = _Linear(const {}, 0, 0);
+    if (!isNear) {
+      _addStart(sum);
+      from = sum.plus(_Linear(const {}, sum.steps, 0), -1);
+    } else if (more > ahead) {
+      ahead = more;
+    }
+    final isKnown = limits.any(
+      (l) =>
+          l.limit == limit &&
+          l.steps == sum.steps &&
+          l.from.plus(from, -1).isZero,
+    );
+    if (!isKnown) limits.add((from: from, steps: sum.steps, limit: limit));
     return true;
   }
 
-  /// Whether [test] never holds, since the counter begins at zero or above.
-  bool _isFromStart(CompareI64 test) =>
-      test is SignedLessI64 &&
-      _number(test.right) == 0 &&
-      linear(test.left)?.isCounter == true;
+  /// Whether [test] never holds where all that it can read begins at zero or
+  /// above.
+  bool _isFromStart(CompareI64 test) {
+    final sum = linear(test.left);
+    if (test is! SignedLessI64 || _number(test.right) != 0) return false;
+    if (sum == null || !_steady.contains(sum.steps)) return false;
+    if (!sum.isCounter) _addStart(sum);
+    return true;
+  }
+
+  void _addStart(_Linear sum) {
+    if (starts.every((s) => !s.plus(sum, -1).isZero)) starts.add(sum);
+  }
 
   /// Whether [v] is a number or from outside the loop.
   bool _isFixed(ValueId v) => !_homes.contains(v) || this[v] is ConstI64;
@@ -158,7 +222,7 @@ final class _Loop._(
 
   /// How [v] follows from the counter, or null if it does not by sums alone.
   _Linear? linear(ValueId v) => _linear.putIfAbsent(v, () {
-    if (v == counter) return _Linear(const {}, 1, 0);
+    if (counters[v] case final known?) return known;
     if (!_isFixed(v) || this[v] is ConstI64) return _inLoop(v);
     return _Linear({v: 1}, 0, 0);
   });

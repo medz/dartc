@@ -107,10 +107,11 @@ extension on _Widening {
     final after = _names.block();
     go(_add(code, call), Edge(after), alone, after);
     final reached = _add(code, AddI64(first, bytes));
+    final count = shift == 0
+        ? reached
+        : _add(code, ShiftRightI64(reached, shift));
     final on = {
-      _loop.counter: shift == 0
-          ? reached
-          : _add(code, ShiftRightI64(reached, shift)),
+      ..._counted(count, code),
       for (final sum in _loop.sums)
         sum.parameter: _add(
           code,

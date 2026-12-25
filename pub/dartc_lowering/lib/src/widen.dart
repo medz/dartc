@@ -54,6 +54,9 @@ LirFunction widenLoops(
   );
 }
 
+/// Eight times a number of so many bits is a number with a sign.
+const _mostBits = 59;
+
 final class _Names(var int _value, var int _block) {
   ValueId value() => ValueId(_value++);
   BlockId block() => BlockId(_block++);
@@ -165,7 +168,7 @@ final class _Widening(
         ops.whereType<LoadWord>().firstOrNull?.width;
     if (width == null) return null;
     if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
-    if (width.bytes % _loop.step != 0) return null;
+    if (width.bytes % _loop.step != 0 || !_begins) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
       for (final known in [
@@ -195,6 +198,14 @@ final class _Widening(
     }
     return _enter(_loop.before, distances);
   }
+
+  /// Whether what is known before the loop allows it to begin.
+  bool get _begins => [
+    _loop.start,
+    for (final sum in _loop.starts) sum.at(_loop.start),
+    for (final (:from, steps: _, :limit) in _loop.limits)
+      if (!from.isZero) _loop.linear(limit)!,
+  ].every((first) => !first.isNumber || first.number >> _mostBits == 0);
 
   /// Whether a trip can reach what the first of two accesses that far apart
   /// does in a later one of the same lanes. Those of the next sixteen bytes
@@ -442,17 +453,32 @@ final class _Widening(
     // What the last trip that a step takes together tests beyond the first.
     final reach = 16 * _vectors ~/ _unit - _loop.step + _loop.ahead;
     final start = _loop.entered[_loop.counter]!;
-    final ValueId through;
-    if (_loop[start] case ConstI64(:final bits)
-        when bits >= 0 && bits < 1 << 62) {
-      through = _add(out, ConstI64(bits + reach));
-    } else {
-      // Neither this nor the sum is then negative.
-      final high = _add(out, ShiftRightI64(start, 62));
+    final low = [
+      if (_loop.start case _Linear(isNumber: false)) start,
+      for (final sum in _loop.starts)
+        if (sum.at(_loop.start) case final first when !first.isNumber)
+          _sum(first, out),
+      for (final (:from, steps: _, :limit) in _loop.limits)
+        if (_loop.linear(limit)! case final most
+            when !from.isZero && !most.isNumber)
+          _sum(most, out),
+    ];
+    if (low.isNotEmpty) {
+      // None of these is negative, and no sum of them wraps.
+      final any = low.reduce((a, b) => _add(out, OrI64(a, b)));
+      final high = _add(out, ShiftRightI64(any, _mostBits));
       require(_add(out, EqualI64(high, _add(out, ConstI64(0)))), true);
-      through = _add(out, AddI64(start, _add(out, ConstI64(reach))));
     }
-    final bounds = [for (final v in _loop.limits) _sum(_loop.linear(v)!, out)];
+    final through = _loop.start.isNumber
+        ? _add(out, ConstI64(_loop.start.number + reach))
+        : _add(out, AddI64(start, _add(out, ConstI64(reach))));
+    final bounds = [
+      for (final (:from, :steps, :limit) in _loop.limits)
+        if (_sum(_loop.linear(limit)!.plus(from, -1), out) case final bound)
+          steps == 1
+              ? bound
+              : _add(out, ShiftRightI64(bound, steps.bitLength - 1)),
+    ];
     final limit = bounds.reduce(
       (a, b) => _add(out, SelectI64(_add(out, SignedLessI64(b, a)), b, a)),
     );
@@ -524,8 +550,9 @@ final class _Widening(
     final rest = _names.block(), round = _round(trips, _trip, end, Edge(rest));
     final next = round.end.edges.first.arguments.first;
     final out = <(ValueId, WordOp)>[];
+    final count = shift == 0 ? next : _add(out, ShiftRightI64(next, shift));
     final reached = {
-      _loop.counter: shift == 0 ? next : _add(out, ShiftRightI64(next, shift)),
+      ..._counted(count, out),
       for (final sum in _loop.sums)
         sum.parameter: _total(sum, _loop.entered[sum.parameter]!, out),
     };
@@ -550,6 +577,16 @@ final class _Widening(
       Branch(more, again, rest),
     );
   }
+
+  /// What each parameter that moves on by a number is where the counter is
+  /// [count].
+  Map<ValueId, ValueId> _counted(ValueId count, List<(ValueId, WordOp)> out) =>
+      {
+        for (final MapEntry(key: p, value: sum) in _loop.counters.entries)
+          p: p == _loop.counter
+              ? count
+              : _sum(sum.at(_Linear({count: 1}, 0, 0)), out),
+      };
 
   /// The way into the loop that was there with what each parameter has reached.
   Edge _goOn(Map<ValueId, ValueId> reached) => Edge(_loop.header.id, [
