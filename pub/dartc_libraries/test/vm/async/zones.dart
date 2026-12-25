@@ -74,46 +74,92 @@ void _zones() {
   });
 }
 
+/// What a zone with [handlers] sees of callbacks that throw, given to the zone
+/// itself and then to the functions for the current zone.
+List<Object?> _runs(ZoneSpecification handlers) {
+  final seen = <Object?>[];
+  final zone = Zone.current
+      .fork(
+        specification: ZoneSpecification(
+          run: <R>(self, parent, zone, action) {
+            seen.add('run');
+            return parent.run(zone, action);
+          },
+          runUnary: <R, T>(self, parent, zone, action, argument) {
+            seen.add('unary');
+            return parent.runUnary(zone, action, argument);
+          },
+          handleUncaughtError: (self, parent, zone, error, trace) =>
+              seen.add(error),
+        ),
+      )
+      .fork(specification: handlers);
+  void work() {
+    seen.add(identical(Zone.current, zone));
+    throw 'x';
+  }
+
+  void tick(Timer timer) {
+    timer.cancel();
+    work();
+  }
+
+  run((_) => zone.scheduleMicrotask(work));
+  run((_) => zone.createTimer(Duration.zero, work));
+  run((_) => zone.createPeriodicTimer(Duration.zero, tick));
+  seen.add('current');
+  run((_) => zone.runGuarded(() => scheduleMicrotask(work)));
+  run((_) => zone.runGuarded(() => Timer(Duration.zero, work)));
+  run((_) => zone.runGuarded(() => Timer.periodic(Duration.zero, tick)));
+  return seen;
+}
+
 void _callbacks() {
-  test('a callback that a zone is given runs once by its run', () {
-    final seen = <Object?>[];
-    final zone = Zone.current.fork(
-      specification: ZoneSpecification(
-        run: <R>(self, parent, zone, action) {
-          seen.add('run');
-          return parent.run(zone, action);
+  const once = [
+    ...['run', true, 'x', 'run', true, 'x', 'unary', true, 'x', 'current'],
+    ...['run', 'run', true, 'x', 'run', 'run', true, 'x'],
+    ...['run', 'unary', true, 'x'],
+  ];
+  final forwards = ZoneSpecification(
+    scheduleMicrotask: (self, parent, zone, f) =>
+        parent.scheduleMicrotask(zone, f),
+    createTimer: (self, parent, zone, duration, f) =>
+        parent.createTimer(zone, duration, f),
+    createPeriodicTimer: (self, parent, zone, duration, f) =>
+        parent.createPeriodicTimer(zone, duration, f),
+  );
+
+  test('a zone runs each callback once, also after a handler', () {
+    expect(_runs(const ZoneSpecification()), once);
+    expect(_runs(forwards), once);
+  });
+
+  test('a handler can call what it gets from anywhere', () {
+    final seen = <Object?>[], waiting = <void Function()>[];
+    runZonedGuarded(
+      () {
+        void work() {
+          seen.add(Zone.current[#name]);
+          throw 'x';
+        }
+
+        scheduleMicrotask(work);
+        Timer.run(work);
+        // This one is called in the zone itself.
+        waiting.removeLast()();
+      },
+      (error, _) => seen.add(error),
+      zoneValues: {#name: 'here'},
+      zoneSpecification: ZoneSpecification(
+        scheduleMicrotask: (self, parent, zone, f) => waiting.add(f),
+        createTimer: (self, parent, zone, duration, f) {
+          waiting.add(f);
+          return parent.createTimer(zone, duration, () {});
         },
-        runUnary: <R, T>(self, parent, zone, action, argument) {
-          seen.add('unary');
-          return parent.runUnary(zone, action, argument);
-        },
-        handleUncaughtError: (self, parent, zone, error, trace) =>
-            seen.add(error),
       ),
     );
-    void work() {
-      seen.add(identical(Zone.current, zone));
-      throw 'x';
-    }
-
-    void tick(Timer timer) {
-      timer.cancel();
-      work();
-    }
-
-    run((_) => zone.scheduleMicrotask(work));
-    run((_) => zone.createTimer(Duration.zero, work));
-    run((_) => zone.createPeriodicTimer(Duration.zero, tick));
-    run((_) => zone.runGuarded(() => scheduleMicrotask(work)));
-    run((_) => zone.runGuarded(() => Timer(Duration.zero, work)));
-    run((_) => zone.runGuarded(() => Timer.periodic(Duration.zero, tick)));
-    expect(seen, [
-      for (final given in [true, false])
-        for (final kind in ['run', 'run', 'unary']) ...[
-          if (!given) 'run',
-          ...[kind, true, 'x'],
-        ],
-    ]);
+    waiting.single();
+    expect(seen, ['here', 'x', 'here', 'x']);
   });
 }
 

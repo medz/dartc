@@ -269,6 +269,21 @@ void _failedCancels() {
       }),
       [1, 'caught event', 'uncaught cancel'],
     );
+    // Both the subscription and its future cancel it here, for one error. What
+    // `onCancel` schedules belongs to the zone too.
+    expect(
+      run((log) {
+        runZonedGuarded(() {
+          StreamController<int>(onCancel: () => Future<void>.error('cancel'))
+            ..addError('event')
+            ..stream
+                .listen(log, cancelOnError: true)
+                .asFuture<void>()
+                .catchError((Object error) => log('caught $error'));
+        }, (error, _) => log('uncaught $error'));
+      }),
+      ['caught event', 'uncaught cancel'],
+    );
     expect(
       seen((source, log) {
         source.close();

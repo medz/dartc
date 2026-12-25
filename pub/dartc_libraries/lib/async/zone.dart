@@ -137,6 +137,21 @@ final class Zone {
     return false;
   }
 
+  /// What a handler gets for [registered]. The handler can call it from
+  /// anywhere, or have a zone run it, which then is in this one already.
+  void Function() _fromAnywhere(void Function() registered) =>
+      () => identical(_current, this)
+      ? _guard(registered)
+      : runGuarded(registered);
+
+  void _guard(void Function() action) {
+    try {
+      action();
+    } catch (error, stackTrace) {
+      handleUncaughtError(error, stackTrace);
+    }
+  }
+
   /// Runs what the event loop calls. An error in the root zone leaves the loop
   /// and so ends the program, unless something wants to know of it.
   void _start(void Function() action) {
