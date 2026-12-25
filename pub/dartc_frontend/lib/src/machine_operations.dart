@@ -11,16 +11,12 @@ const _machineOperations = {'multiplyHigh', 'carryOf'};
 String? _machineOperation(ExecutableElement function) {
   if (!function.isStatic) return null;
   final name = _pragma(function, 'dartc:machine')?.toStringValue();
-  final FunctionType(:returnType, :formalParameters, :typeParameters) =
-      function.type;
-  return _machineOperations.contains(name) &&
-          typeParameters.isEmpty &&
-          formalParameters.length == 2 &&
-          formalParameters.every((p) => p.isRequiredPositional) &&
-          [
-            returnType,
-            for (final p in formalParameters) p.type,
-          ].every((t) => t.isDartCoreInt && t.nullabilitySuffix == .none)
+  if (!_machineOperations.contains(name)) return null;
+  final result = function.returnType, parameters = function.formalParameters;
+  return result.isDartCoreInt &&
+          result.nullabilitySuffix == .none &&
+          parameters.length == 2 &&
+          parameters.every((p) => p.type == result)
       ? name
       : null;
 }
