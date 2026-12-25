@@ -1,0 +1,6 @@
+{
+  "why": "dartc holds a digest of the sources of every package here, compressed with its libraries. pub/tls is not in dartc, but its sources change the digest, and other digits may take some bytes more or less. No code of dartc changes.",
+  "bytes": {
+    "dartc": 16
+  }
+}
