@@ -106,6 +106,10 @@ final class _Leaf(final MirFunction body) {
   /// Whether what a call usually runs takes no more room than the call.
   late final brief = body.blocks.length > 1 && _room <= _callRoom;
 
+  /// Whether what a call usually runs takes so long that the call itself hardly
+  /// counts, so that a copy only takes room.
+  late final long = _room > 64;
+
   /// The same for the instructions that the body becomes, where some do what
   /// several operations say.
   late final small = _room - _parts <= _callRoom;

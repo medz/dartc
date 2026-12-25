@@ -316,7 +316,8 @@ final class LeafInliner(
         maxValues,
       );
 
-  /// Puts guarded bodies into the loops that call them, and into any place
+  /// Puts guarded bodies into the loops that call them, but for long ones that
+  /// others call too, and into any place
   /// where they take no more room than the call but for what rarely runs, or
   /// than the calls and the frame that only those need. None calls anything
   /// that a loop repeats, so one pass finds all.
@@ -331,7 +332,9 @@ final class LeafInliner(
         if (callee == null ||
             values + callee.body.valueLimit > maxValues ||
             block.cold ||
-            !callee.brief && !repeated.contains(block.id)) {
+            !callee.brief &&
+                (!repeated.contains(block.id) ||
+                    callee.long && _uses[op.target] != 1)) {
           continue;
         }
         calls[id] = callee.body;
