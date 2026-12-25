@@ -46,6 +46,7 @@
 
 ### Libraries
 
+- A program that shows the parts of a date no longer carries a regular expression engine, which was over 100 KB of about 141 KB. One that only uses UTC carries no time zones either and is another 10 KB smaller. Programs for Windows that use files or directories lose the same engine, over 100 KB.
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 
