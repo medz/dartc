@@ -343,7 +343,8 @@ final class _Resumed(final int field, final ValueId call);
 
 /// What [definitions] cost, one for each, three for the choice of a function
 /// or an object from a table and none for a record, whose fields are values
-/// of their own. A small number to add, to mask with, to compare with or
+/// of their own, or for the high half of a product whose low half is there too,
+/// as one instruction gives both. A small number to add, to mask with, to compare with or
 /// to shift by is part of the instruction that reads it, unless it is also
 /// [passed] on. So is the mask of 32 bits, which hardly anything else reads.
 int _size(
@@ -359,7 +360,7 @@ int _size(
   var size = definitions.length;
   for (final (_, op) in definitions) {
     if (op is SelectedFunction || op is SelectedConstant) size += 2;
-    if (op is ConstructRecord) size--;
+    if (op is ConstructRecord || _isOtherHalf(op, definitions)) size--;
     small.removeAll(switch (op) {
       IntAdd(:final left) ||
       IntSubtract(:final left) ||
@@ -375,3 +376,15 @@ int _size(
   }
   return size - small.length;
 }
+
+/// Whether [op] is the high half of a product that [definitions] also compute
+/// the low half of.
+bool _isOtherHalf(MirOp op, List<(ValueId, MirOp)> definitions) =>
+    op is IntMultiplyHigh &&
+    definitions.any(
+      (d) => switch (d.$2) {
+        IntMultiply(:final left, :final right) =>
+          left == op.left && right == op.right,
+        _ => false,
+      },
+    );
