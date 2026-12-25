@@ -15,7 +15,7 @@ base mixin _Integers<L extends TypedDataList<int>> on _Elements<int, L>
     if (other is! _TypedIntList) return [...this, ...other];
     final count = length + other.length;
     final List<int> sum = other.runtimeType == runtimeType
-        ? _over(Bytes(count * elementSizeInBytes), 0, count, count)
+        ? _over(Bytes(count * elementSizeInBytes), 0, count)
         : Int64List(count);
     return sum
       ..setRange(0, length, this)
@@ -31,7 +31,7 @@ base mixin _Integers<L extends TypedDataList<int>> on _Elements<int, L>
 
 /// A list of signed 8-bit integers.
 abstract final class Int8List implements _TypedIntList {
-  factory(int length) => _Int8List(_allocate(length, 1), 0, length, length);
+  factory(int length) => _Int8List(_allocate(length, 1), 0, length);
 
   factory fromList(List<int> elements) =>
       Int8List(elements.length)..setRange(0, elements.length, elements);
@@ -52,16 +52,12 @@ abstract final class Int8List implements _TypedIntList {
   Int8List sublist(int start, [int? end]);
 }
 
-final class _Int8List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Int8List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Int8List>, _Integers<Int8List>
     implements Int8List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 1;
@@ -73,8 +69,8 @@ final class _Int8List(
   void _put(int index, int value) => _bytes.set8(index, value);
 
   @override
-  Int8List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Int8List(bytes, offset, length, writable);
+  Int8List _over(Bytes bytes, int start, int length) =>
+      _Int8List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) =>
@@ -83,7 +79,7 @@ final class _Int8List(
 
 /// A list of unsigned 8-bit integers.
 abstract final class Uint8List implements _TypedIntList {
-  factory(int length) => _Uint8List(_allocate(length, 1), 0, length, length);
+  factory(int length) => _Uint8List(_allocate(length, 1), 0, length);
 
   factory fromList(List<int> elements) =>
       Uint8List(elements.length)..setRange(0, elements.length, elements);
@@ -104,16 +100,12 @@ abstract final class Uint8List implements _TypedIntList {
   Uint8List sublist(int start, [int? end]);
 }
 
-final class _Uint8List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Uint8List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Uint8List>, _Integers<Uint8List>
     implements Uint8List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 1;
@@ -125,8 +117,8 @@ final class _Uint8List(
   void _put(int index, int value) => _bytes.set8(index, value);
 
   @override
-  Uint8List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Uint8List(bytes, offset, length, writable);
+  Uint8List _over(Bytes bytes, int start, int length) =>
+      _Uint8List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) =>
@@ -135,8 +127,7 @@ final class _Uint8List(
 
 /// A list of unsigned 8-bit integers that takes the nearest one for other values.
 abstract final class Uint8ClampedList implements _TypedIntList {
-  factory(int length) =>
-      _Uint8ClampedList(_allocate(length, 1), 0, length, length);
+  factory(int length) => _Uint8ClampedList(_allocate(length, 1), 0, length);
 
   factory fromList(List<int> elements) =>
       Uint8ClampedList(elements.length)..setRange(0, elements.length, elements);
@@ -157,19 +148,15 @@ abstract final class Uint8ClampedList implements _TypedIntList {
   Uint8ClampedList sublist(int start, [int? end]);
 }
 
-final class _Uint8ClampedList(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Uint8ClampedList(super._bytes, super._start, super._length)
+    extends _View
     with
         ListBase<int>,
         _Elements<int, Uint8ClampedList>,
         _Integers<Uint8ClampedList>
     implements Uint8ClampedList {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 1;
@@ -182,8 +169,8 @@ final class _Uint8ClampedList(
       _bytes.set8(index, value < 0 ? 0 : (value > 255 ? 255 : value));
 
   @override
-  Uint8ClampedList _over(Bytes bytes, int offset, int length, int writable) =>
-      _Uint8ClampedList(bytes, offset, length, writable);
+  Uint8ClampedList _over(Bytes bytes, int start, int length) =>
+      _Uint8ClampedList(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) =>
@@ -192,7 +179,7 @@ final class _Uint8ClampedList(
 
 /// A list of signed 16-bit integers.
 abstract final class Int16List implements _TypedIntList {
-  factory(int length) => _Int16List(_allocate(length, 2), 0, length, length);
+  factory(int length) => _Int16List(_allocate(length, 2), 0, length);
 
   factory fromList(List<int> elements) =>
       Int16List(elements.length)..setRange(0, elements.length, elements);
@@ -213,16 +200,12 @@ abstract final class Int16List implements _TypedIntList {
   Int16List sublist(int start, [int? end]);
 }
 
-final class _Int16List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Int16List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Int16List>, _Integers<Int16List>
     implements Int16List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 2;
@@ -234,8 +217,8 @@ final class _Int16List(
   void _put(int index, int value) => _bytes.set16(index * 2, value);
 
   @override
-  Int16List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Int16List(bytes, offset, length, writable);
+  Int16List _over(Bytes bytes, int start, int length) =>
+      _Int16List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Int16List || source is Uint16List;
@@ -243,7 +226,7 @@ final class _Int16List(
 
 /// A list of unsigned 16-bit integers.
 abstract final class Uint16List implements _TypedIntList {
-  factory(int length) => _Uint16List(_allocate(length, 2), 0, length, length);
+  factory(int length) => _Uint16List(_allocate(length, 2), 0, length);
 
   factory fromList(List<int> elements) =>
       Uint16List(elements.length)..setRange(0, elements.length, elements);
@@ -264,16 +247,12 @@ abstract final class Uint16List implements _TypedIntList {
   Uint16List sublist(int start, [int? end]);
 }
 
-final class _Uint16List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Uint16List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Uint16List>, _Integers<Uint16List>
     implements Uint16List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 2;
@@ -285,8 +264,8 @@ final class _Uint16List(
   void _put(int index, int value) => _bytes.set16(index * 2, value);
 
   @override
-  Uint16List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Uint16List(bytes, offset, length, writable);
+  Uint16List _over(Bytes bytes, int start, int length) =>
+      _Uint16List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Uint16List || source is Int16List;
@@ -294,7 +273,7 @@ final class _Uint16List(
 
 /// A list of signed 32-bit integers.
 abstract final class Int32List implements _TypedIntList {
-  factory(int length) => _Int32List(_allocate(length, 4), 0, length, length);
+  factory(int length) => _Int32List(_allocate(length, 4), 0, length);
 
   factory fromList(List<int> elements) =>
       Int32List(elements.length)..setRange(0, elements.length, elements);
@@ -315,16 +294,12 @@ abstract final class Int32List implements _TypedIntList {
   Int32List sublist(int start, [int? end]);
 }
 
-final class _Int32List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Int32List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Int32List>, _Integers<Int32List>
     implements Int32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 4;
@@ -336,8 +311,8 @@ final class _Int32List(
   void _put(int index, int value) => _bytes.set32(index * 4, value);
 
   @override
-  Int32List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Int32List(bytes, offset, length, writable);
+  Int32List _over(Bytes bytes, int start, int length) =>
+      _Int32List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Int32List || source is Uint32List;
@@ -345,7 +320,7 @@ final class _Int32List(
 
 /// A list of unsigned 32-bit integers.
 abstract final class Uint32List implements _TypedIntList {
-  factory(int length) => _Uint32List(_allocate(length, 4), 0, length, length);
+  factory(int length) => _Uint32List(_allocate(length, 4), 0, length);
 
   factory fromList(List<int> elements) =>
       Uint32List(elements.length)..setRange(0, elements.length, elements);
@@ -366,16 +341,12 @@ abstract final class Uint32List implements _TypedIntList {
   Uint32List sublist(int start, [int? end]);
 }
 
-final class _Uint32List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Uint32List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Uint32List>, _Integers<Uint32List>
     implements Uint32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 4;
@@ -387,8 +358,8 @@ final class _Uint32List(
   void _put(int index, int value) => _bytes.set32(index * 4, value);
 
   @override
-  Uint32List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Uint32List(bytes, offset, length, writable);
+  Uint32List _over(Bytes bytes, int start, int length) =>
+      _Uint32List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Uint32List || source is Int32List;
@@ -396,7 +367,7 @@ final class _Uint32List(
 
 /// A list of 64-bit integers.
 abstract final class Int64List implements _TypedIntList {
-  factory(int length) => _Int64List(_allocate(length, 8), 0, length, length);
+  factory(int length) => _Int64List(_allocate(length, 8), 0, length);
 
   factory fromList(List<int> elements) =>
       Int64List(elements.length)..setRange(0, elements.length, elements);
@@ -417,16 +388,12 @@ abstract final class Int64List implements _TypedIntList {
   Int64List sublist(int start, [int? end]);
 }
 
-final class _Int64List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Int64List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Int64List>, _Integers<Int64List>
     implements Int64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 8;
@@ -438,8 +405,8 @@ final class _Int64List(
   void _put(int index, int value) => _bytes.set64(index * 8, value);
 
   @override
-  Int64List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Int64List(bytes, offset, length, writable);
+  Int64List _over(Bytes bytes, int start, int length) =>
+      _Int64List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Int64List || source is Uint64List;
@@ -448,7 +415,7 @@ final class _Int64List(
 /// A list of 64-bit integers. An `int` has 64 bits, so the elements read as in
 /// [Int64List].
 abstract final class Uint64List implements _TypedIntList {
-  factory(int length) => _Uint64List(_allocate(length, 8), 0, length, length);
+  factory(int length) => _Uint64List(_allocate(length, 8), 0, length);
 
   factory fromList(List<int> elements) =>
       Uint64List(elements.length)..setRange(0, elements.length, elements);
@@ -469,16 +436,12 @@ abstract final class Uint64List implements _TypedIntList {
   Uint64List sublist(int start, [int? end]);
 }
 
-final class _Uint64List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Uint64List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<int>, _Elements<int, Uint64List>, _Integers<Uint64List>
     implements Uint64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 8;
@@ -490,8 +453,8 @@ final class _Uint64List(
   void _put(int index, int value) => _bytes.set64(index * 8, value);
 
   @override
-  Uint64List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Uint64List(bytes, offset, length, writable);
+  Uint64List _over(Bytes bytes, int start, int length) =>
+      _Uint64List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Uint64List || source is Int64List;

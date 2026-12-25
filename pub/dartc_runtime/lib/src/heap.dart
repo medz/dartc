@@ -208,8 +208,7 @@ final class HeapPlan(
       ),
       _reportExhausted(pages),
       if (entries.contains(rememberStore)) _remember(),
-      if (entries.contains(releaseStorage))
-        _releaseArray(features, share: threads != null),
+      if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill().build(),
         _gather(),

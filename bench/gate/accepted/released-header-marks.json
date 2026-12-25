@@ -1,0 +1,16 @@
+{
+  "why": "An array that gives back its storage now computes which marks its header has, where it always wrote two. One mark too many made the program hand out the memory of a live object again. It takes a few instructions more in each program whose lists grow.",
+  "bytes": {
+    "dart_style": 16,
+    "dartc": 320,
+    "class_types": 16,
+    "record_list": 16,
+    "medium": 16,
+    "record_set": 16,
+    "record_sum": 32,
+    "sum": 32
+  },
+  "instructions": {
+    "run record_list": 66
+  }
+}

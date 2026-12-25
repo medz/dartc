@@ -178,10 +178,50 @@ void _checkBase64() {
   ]) {
     expect(() => base64.decode(wrong), throwsFormatException, reason: wrong);
   }
+  _checkBase64Decoding(bytes.sublist(0, 14));
+
   expect(base64.normalize('-_%2BA'), '+/+A');
   expect(base64.normalize('AA%3d%3D'), 'AA==');
   expect(base64.normalize('x_AA*', 1, 4), 'x/AA=*');
   expect(() => base64.normalize('AA='), throwsFormatException);
+}
+
+/// Decodes [bytes] cut anywhere, and names the character that is none.
+void _checkBase64Decoding(Uint8List bytes) {
+  final encoded = base64.encode(bytes);
+  for (var i = 0; i <= encoded.length; i++) {
+    for (var j = i; j <= encoded.length; j++) {
+      final results = <int>[];
+      base64.decoder.startChunkedConversion(
+          ChunkedConversionSink.withCallback(
+            (parts) => results.addAll(parts.expand((part) => part)),
+          ),
+        )
+        ..add(encoded.substring(0, i))
+        ..add(encoded.substring(i, j))
+        ..add(encoded.substring(j))
+        ..close();
+      expect(results, bytes);
+    }
+  }
+  // The character that is none is named, in a whole group and in the last one.
+  // Also one above 0xff, whose low byte is a sextet.
+  for (final (wrong, at) in [
+    ('*AAAAAAA', 0),
+    ('A*AAAAAA', 1),
+    ('AAAAAA*A', 6),
+    ('AAAA=AAA', 4),
+    ('AA\u0141AAAAA', 2),
+    ('AAA\u0141AAAA', 3),
+    ('AAAAA*==', 5),
+  ]) {
+    expect(
+      () => base64.decode(wrong),
+      throwsA(isA<FormatException>().having((e) => e.offset, 'offset', at)),
+      reason: wrong,
+    );
+  }
+  expect(base64.decoder.convert('*Zm9v*', 1, 5), 'foo'.codeUnits);
 }
 
 void _checkJsonText() {

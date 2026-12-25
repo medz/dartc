@@ -113,12 +113,12 @@ ValueId _endingAt(WordBlock b, ValueId marks, ValueId at) => b.add(
 ///
 /// Only a marked array takes part in anything: the next collection passes over
 /// a fresh one, and one outside the arena has no color. The marks go from the
-/// second word of them on, which leaves the header its own.
-///
-/// A mark that nothing has does no more than keep the space for it from use.
-/// But threads that [share] a trace take the first mark of an object for a
-/// sign that another of them has it.
-LirFunction _releaseArray(_Features features, {required bool share}) {
+/// second word of them on, which leaves the header its own. No other granule
+/// gets a mark: that would shorten a wide span, which has been handed out by
+/// its bounds, to a narrow one, which the search by marks takes for unused.
+/// And threads that trace together take the first mark of an object for a sign
+/// that another of them has it.
+LirFunction _releaseArray(_Features features) {
   final f = WordBuilder(releaseStorage);
   final entry = f.block(1), done = f.block();
   final array = entry.parameters.single;
@@ -180,8 +180,7 @@ LirFunction _releaseArray(_Features features, {required bool share}) {
   final rest = wide.add(
     SelectI64(wide.add(EqualI64(near, far)), kept, wide.number(0)),
   );
-  final both = wide.number(3 << 62);
-  final header = share ? _endingAt(wide, both, first) : both;
+  final header = _endingAt(wide, wide.number(3 << 62), first);
   wide.add(StoreWord(near, wide.add(OrI64(rest, header)), .word));
   wide.end = Jump(done.edge());
   return f.finish();
