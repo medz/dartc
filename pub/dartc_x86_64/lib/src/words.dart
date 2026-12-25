@@ -149,6 +149,13 @@ extension on _Emitter {
     _copy(d, result);
   }
 
+  Set<BlockId> _innermost(Map<BlockId, Set<BlockId>> loops) => {
+    for (final body in loops.values)
+      if (body.where(loops.containsKey).length == 1) ...body,
+  };
+
+  bool get _repeats => _inLoops.contains(_here);
+
   /// The register that has [value] for an instruction that keeps the upper half
   /// of its result register [d], and so waits for what was there last. In a loop
   /// that can be the result of the trip before, unless [value] comes to all of

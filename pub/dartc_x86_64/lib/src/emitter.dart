@@ -105,12 +105,7 @@ final class _Emitter(
 
   /// The block that the instructions are for, and those in innermost loops.
   late BlockId _here;
-  late final _inLoops = {
-    for (final body in function.dominators.loops.values)
-      if (body.where(function.dominators.loops.containsKey).length == 1)
-        ...body,
-  };
-  bool get _repeats => _inLoops.contains(_here);
+  late final _inLoops = _innermost(function.dominators.loops);
 
   /// The handlers that have code of their own.
   final _landings = <(CodeLabel, Edge)>[];
