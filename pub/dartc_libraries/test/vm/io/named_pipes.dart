@@ -98,6 +98,19 @@ Future<void> openFiles(File pipe) async {
     final outcome = operation();
     assert(await outcome.then((_) => false, onError: (_) => true));
   }
+  final other = await pipe.open(mode: FileMode.writeOnly);
+  for (final operation in [
+    () => reader.writeStringSync('x'),
+    () => other.readByteSync(),
+  ]) {
+    try {
+      operation();
+      assert(false);
+    } on FileSystemException {
+      // As it should be.
+    }
+  }
+  await other.close();
   await writer.close();
   assert((await reader.read(9)).isEmpty);
   assert(await reader.readByte() == -1);

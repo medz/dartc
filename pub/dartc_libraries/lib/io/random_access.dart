@@ -146,13 +146,14 @@ base class _OpenFile(@override final String path, final int _file)
     return _read(count);
   }
 
-  /// Returns when a read finds something. The system waits for that itself.
-  void _awaitBytes() {}
+  /// Returns when a read to [bytes] finds something. The system waits for that
+  /// itself.
+  void _awaitBytes(Bytes bytes) {}
 
   /// Reads as much of [count] as one call gives.
   Uint8List _read(int count) {
     final file = _free, bytes = Bytes.unset(count);
-    if (count > 0) _awaitBytes();
+    if (count > 0) _awaitBytes(bytes);
     final length = _checked(
       readFile(file, bytes, 0, count),
       'Cannot read file',
@@ -331,7 +332,9 @@ base class _OpenFile(@override final String path, final int _file)
 /// first writer of a pipe either.
 final class _NonBlockingFile(super.path, super._file) extends _OpenFile {
   @override
-  void _awaitBytes() {
-    if (_canWait) waitForFile(_file, forWriting: false);
+  void _awaitBytes(Bytes bytes) {
+    if (_canWait && _Steps._mustWait(_file, bytes)) {
+      waitForFile(_file, forWriting: false);
+    }
   }
 }
