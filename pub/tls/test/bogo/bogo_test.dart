@@ -14,6 +14,9 @@ const _source = 'https://boringssl.googlesource.com/boringssl';
 /// this.
 const _failure = 'TlsFailure:';
 
+/// What a server says to a client that is too new for it.
+const _isOlder = 'client did not offer any supported protocol versions';
+
 void main() {
   test('the servers of BoGo', () async {
     final work = Directory('.dart_tool/bogo/$_commit').absolute;
@@ -50,16 +53,25 @@ void _judge(File report, String output) {
       if ((value! as Map<String, Object?>)['actual'] == result) name,
   };
 
-  final failed = all('FAIL'),
-      expected = {for (final names in _differences.values) ...names};
-  for (final name in failed.difference(expected)) {
+  /// What the servers say of the case [name].
+  String reportOf(String name) {
     final at = output.indexOf('FAILED ($name)');
-    printOnFailure(output.substring(at).split('\nUNIMPLEMENTED').first);
+    return output
+        .substring(at)
+        .split(RegExp(r'\n(?:PASSED|FAILED|UNIMPLEMENTED) \('))
+        .first;
   }
+
+  // Many cases are there for each version, also for those before TLS 1.2.
+  final failed = {
+    for (final name in all('FAIL'))
+      if (!reportOf(name).contains(_isOlder)) name,
+  };
+  final expected = {for (final names in _differences.values) ...names};
+  failed.difference(expected).map(reportOf).forEach(printOnFailure);
   expect(failed, expected);
-  // The others ask for what the client does not have, among it older versions,
-  // or are for servers.
-  expect(all('PASS').length, greaterThanOrEqualTo(200));
+  // The others ask for what the client does not have, or are for servers.
+  expect(all('PASS').length, greaterThanOrEqualTo(450));
 }
 
 /// Fetches the source below [work], and builds what is in [runner] of it.
@@ -112,22 +124,52 @@ Map<String, List<String>> _errors(String runner) => {
 };
 
 /// The cases that end otherwise here, and why.
-const _differences = {
-  'TLS 1.2 is not there yet.': [
+final _differences = {
+  'The server has no version or no cipher that the client has.': [
     'Downgrade-TLS1-Client-TLS',
     'Downgrade-TLS11-Client-TLS',
-    'Downgrade-TLS12-Client-TLS',
+    'MaxCBCPadding',
     'MinimumVersion-Client-TLS1-TLS1-TLS',
     'MinimumVersion-Client-TLS1-TLS11-TLS',
-    'MinimumVersion-Client-TLS1-TLS12-TLS',
     'MinimumVersion-Client-TLS11-TLS11-TLS',
-    'MinimumVersion-Client-TLS11-TLS12-TLS',
-    'MinimumVersion-Client-TLS12-TLS12-TLS',
+    'MinimumVersion-Client2-TLS1-TLS1-TLS',
+    'MinimumVersion-Client2-TLS1-TLS11-TLS',
+    'MinimumVersion-Client2-TLS11-TLS11-TLS',
     'NoSSL3-Client-Unsolicited',
+    'RSAKeyUsage-Client-WantEncipherment-GotEnciphermentTLS12',
+    'TLS-TLS12-ECDHE_ECDSA_WITH_AES_128_CBC_SHA-LargeRecord',
+    'TLS-TLS12-ECDHE_ECDSA_WITH_AES_128_CBC_SHA256-LargeRecord',
+    'TLS-TLS12-ECDHE_ECDSA_WITH_AES_256_CBC_SHA-LargeRecord',
+    'TLS-TLS12-ECDHE_RSA_WITH_AES_128_CBC_SHA-LargeRecord',
+    'TLS-TLS12-ECDHE_RSA_WITH_AES_128_CBC_SHA256-LargeRecord',
+    'TLS-TLS12-ECDHE_RSA_WITH_AES_256_CBC_SHA-LargeRecord',
+    'TLS-TLS12-RSA_WITH_AES_128_CBC_SHA-LargeRecord',
+    'TLS-TLS12-RSA_WITH_AES_128_GCM_SHA256-LargeRecord',
+    'TLS-TLS12-RSA_WITH_AES_256_CBC_SHA-LargeRecord',
+    'TLS-TLS12-RSA_WITH_AES_256_GCM_SHA384-LargeRecord',
   ],
-  'A server says this only to who offers TLS 1.2.': [
-    'EMS-Forbidden-TLS13',
-    'RenegotiationInfo-Forbidden-TLS13',
+  'A server of TLS 1.2 has to say that it does not confuse connections '
+      '(RFC 9325, 3.5).': [
+    'EmptyExtensions-ServerHello-TLS12',
+    'OmitExtensions-ServerHello-TLS12',
+  ],
+  'What comes after the end of this side can still be read (RFC 9846, 6.1, and '
+      'RFC 5246, 7.2.1).': [
+    for (final way in ['', '-PackHandshake', '-SplitHandshakeRecords']) ...[
+      'Shutdown-Shim-ApplicationData-TLS-Async$way',
+      'Shutdown-Shim-ApplicationData-TLS-Sync$way',
+    ],
+  ],
+  'A wish for a handshake is ignored while there is one (RFC 5246, 7.4.1.1).': [
+    'StrayHelloRequest',
+    'StrayHelloRequest-Packed',
+  ],
+  'The client declines another handshake and goes on (RFC 5246, 7.4.1.1).': [
+    'Renegotiate-Client-Forbidden-1',
+    'Renegotiate-Client-NoIgnore',
+  ],
+  'This sign of an old JDK is in no standard.': [
+    'Client-RejectJDK11DowngradeRandom',
   ],
   'The version of a record says nothing (RFC 9846, 5.1).': [
     'CheckRecordVersion-TLS13',
@@ -136,17 +178,23 @@ const _differences = {
     // A compression, which there is none of.
     'TLS13-HRR-InvalidCompressionMethod',
     // What reads well and makes no sense, such as the same extension twice.
+    'DuplicateExtensionClient-TLS-TLS12',
     'DuplicateExtensionClient-TLS-TLS13',
     // An extension that is known, in a wrong message.
     'EncryptedExtensionsWithKeyShare-TLS13',
     // A certificate that is not one.
+    'GarbageCertificate-Client-TLS12',
     'GarbageCertificate-Client-TLS13',
     // A record that should be protected.
     'UnencryptedEncryptedExtensions',
   ],
   'The key of the certificate is refused before its signature.': [
     'Client-VerifyDefault-ECDSA_P521_SHA512-TLS13',
+    'Client-VerifyDefault-Ed25519-TLS12',
     'Client-VerifyDefault-Ed25519-TLS13',
+    'Client-VerifyDefault-ML-DSA-44-TLS12',
+    'Client-VerifyDefault-ML-DSA-65-TLS12',
+    'Client-VerifyDefault-ML-DSA-87-TLS12',
     'Ed25519DefaultDisable-NoAccept',
   ],
   'ML-DSA and ML-KEM are not there.': [
@@ -156,7 +204,9 @@ const _differences = {
     'PostQuantumEnabledByDefaultInClients',
   ],
   'Nobody can turn off a group or a kind of signature.': [
+    'CheckLeafCurve',
     'DisabledCurve-HelloRetryRequest-TLS13',
+    'UnsupportedCurve',
     'VerifyPreferences-Enforced',
     'VerifyPreferences-NoCommonAlgorithms',
   ],
@@ -165,11 +215,15 @@ const _differences = {
     'SendBogusAlertType',
     'SendWarningAlerts-TLS13',
   ],
-  'No session is resumed, so tickets are ignored (RFC 9846, 4.7.1).': [
+  'No session is resumed. So no server of TLS 1.2 sends a ticket, and those of '
+      'TLS 1.3 are ignored (RFC 9846, 4.7.1).': [
     'SendEmptySessionTicket-TLS13',
+    'SkipNewSessionTicket',
     'TLS13-Client-EmptyTicketFlags',
     'TLS13-Client-NonminimalTicketFlags',
     'TLS13-DuplicateTicketEarlyDataSupport',
+    'TrailingMessageData-NewSessionTicket-TLS',
+    'WrongMessageType-NewSessionTicket-TLS',
   ],
   'The client has no certificate, so it ignores which ones a server wants '
       '(RFC 9846, 4.3).': [
@@ -179,8 +233,14 @@ const _differences = {
   ],
   'Empty texts may hide how much is sent (RFC 9846, 5.1), and each costs the '
       'server as much.': [
+    'AlternateTooManyEmptyRecordsAndWarningAlerts',
     'SendEmptyRecords',
     'SendEmptyRecords-Async',
   ],
-  'The limit is higher.': ['SendUserCanceledAlerts-TooMany-TLS13'],
+  'The limit is higher.': [
+    'AlternateEmptyRecordsAndTooManyWarningAlerts',
+    'SendUserCanceledAlerts-TooMany-TLS13',
+    'SendWarningAlerts-TooMany',
+    'SendWarningAlerts-TooMany-Async',
+  ],
 };

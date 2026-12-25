@@ -4,16 +4,14 @@ library;
 
 import 'dart:typed_data';
 
-import 'certificate.dart';
 import 'channel.dart';
-import 'cipher_suite.dart';
 import 'failure.dart';
+import 'handshake.dart';
 import 'hello.dart';
 import 'hmac.dart';
 import 'key_schedule.dart';
 import 'message.dart';
 import 'signature.dart';
-import 'transcript.dart';
 
 /// What a client waits for.
 enum _Step() {
@@ -25,23 +23,21 @@ enum _Step() {
   nothing,
 }
 
-/// The part of a client after the server chose [_suite].
+/// The part of a client after the server chose [suite].
 final class Handshake13(
-  final Channel _channel,
-  final Transcript _said,
-  final ClientHello _hello,
-  final CipherSuite _suite,
+  super.channel,
+  super.said,
+  super.hello,
+  super.suite,
 
   /// What both sides share, which this overwrites.
   Uint8List shared, {
-
-  /// Gets each secret with its name, for those who want to read along.
-  required final void Function(String label, Uint8List secret) _log,
+  required super.log,
 
   /// How many records to protect with one key.
   required final int _recordsPerKey,
-}) {
-  final KeySchedule _schedule = KeySchedule(_suite.hash)..mix(shared);
+}) extends Handshake {
+  final KeySchedule _schedule = KeySchedule(suite.hash)..mix(shared);
 
   /// What the keys of each side come from.
   late Uint8List _own, _peer;
@@ -50,54 +46,47 @@ final class Handshake13(
   Uint8List? _next;
   var _step = _Step.extensions;
 
-  /// Whether the server wants to know who the client is.
-  var _isAsked = false;
-
   /// Whether the server wants this side to have a new key.
   var _owesUpdate = false;
-
-  /// The protocol that the server chose of those that the client may speak.
-  Uint8List? protocol;
-
-  /// The certificates of the server, its own first.
-  var certificates = const <Uint8List>[];
-  late final Certificate leaf;
 
   this {
     shared.fillRange(0, shared.length, 0);
     _own = _secret('c hs traffic', 'CLIENT_HANDSHAKE_TRAFFIC_SECRET');
     _peer = _secret('s hs traffic', 'SERVER_HANDSHAKE_TRAFFIC_SECRET');
-    _channel
+    channel
       // An alert about what follows the message of the server has the new key.
-      ..changeWriting(protectionOf(_suite, _own))
-      ..changeReading(protectionOf(_suite, _peer));
+      ..changeWriting(protectionOf(suite, _own))
+      ..changeReading(protectionOf(suite, _peer));
   }
 
   Uint8List _secret(String label, String name) {
-    final secret = _schedule.derive(label, _said.digest);
-    _log(name, secret);
+    final secret = _schedule.derive(label, said.digest);
+    log(name, secret);
     return secret;
   }
 
-  /// Whether the server has shown that it has the key of [leaf], and somebody
-  /// has to say whether that is enough.
-  bool get isJudging => _step == .verdict;
+  @override
+  TlsState get state => switch (_step) {
+    .verdict => .judging,
+    .nothing => .open,
+    _ => .shaking,
+  };
 
-  /// Takes the next [message] of the server.
+  @override
   void take(Uint8List message) {
     final fields = FieldReader.of(message);
     switch ((_step, message[0])) {
       case (.extensions, MessageType.encryptedExtensions):
-        _takeExtensions(fields.extensions());
+        takeExtensions(fields.extensions(), const {Extension.supportedGroups});
         fields.close();
         _step = .certificate;
-      case (.certificate, MessageType.certificateRequest) when !_isAsked:
-        _isAsked = true;
+      case (.certificate, MessageType.certificateRequest) when !isAsked:
+        isAsked = true;
         // Only a request after the handshake has a context.
         if (fields.list(1).isNotEmpty) throw _wrong;
         final wanted = fields.extensions();
         fields.close();
-        _hello.check(wanted, const {
+        hello.check(wanted, const {
           Extension.signatureAlgorithms,
         }, ignoresOthers: true);
         if (!wanted.containsKey(Extension.signatureAlgorithms)) {
@@ -110,14 +99,7 @@ final class Handshake13(
         _takeCertificates(fields);
         _step = .proof;
       case (.proof, MessageType.certificateVerify):
-        final key = leaf.key;
-        if (key == null || !leaf.maySign) {
-          throw const TlsFailure(
-            .unsupportedCertificate,
-            'The key of the server is weak, not known or not for signatures.',
-          );
-        }
-        checkSignature(fields, key, _signed());
+        checkSignature(fields, signerKey, _signed());
         _step = .finished;
       case (.finished, MessageType.finished):
         _finish(message);
@@ -132,21 +114,7 @@ final class Handshake13(
       default:
         throw unexpected;
     }
-    _said.add(message);
-  }
-
-  void _takeExtensions(Map<int, Uint8List> extensions) {
-    _hello.check(extensions, {
-      Extension.serverName,
-      Extension.supportedGroups,
-      Extension.protocols,
-    });
-    if (extensions[Extension.serverName]?.isNotEmpty ?? false) {
-      throw malformedMessage;
-    }
-    if (extensions[Extension.protocols] case final bytes?) {
-      protocol = _hello.chosenProtocol(bytes);
-    }
+    said.add(message);
   }
 
   void _takeCertificates(FieldReader fields) {
@@ -155,11 +123,9 @@ final class Handshake13(
     fields.close();
     while (!list.isEmpty) {
       found.add(list.list(3));
-      _hello.check(list.extensions(), const {});
+      hello.check(list.extensions(), const {});
     }
-    if (found.isEmpty) throw malformedMessage;
-    leaf = Certificate(found.first);
-    certificates = found;
+    keepCertificates(found);
   }
 
   /// What the server signs.
@@ -169,46 +135,43 @@ final class Handshake13(
       ...List.filled(64, 0x20),
       ...context.codeUnits,
       0,
-      ..._said.digest,
+      ...said.digest,
     ]);
   }
 
   /// Checks that the server saw the same messages, and goes on to the keys for
   /// texts.
   void _finish(Uint8List message) {
-    final code = finishedOf(_suite.hash, _peer, _said.digest);
+    final code = finishedOf(suite.hash, _peer, said.digest);
     if (!isSameCode(code, Uint8List.sublistView(message, messageHeader))) {
-      throw const TlsFailure(
-        .decryptError,
-        'Somebody changed what both sides said.',
-      );
+      throw changedHandshake;
     }
-    _said.add(message);
+    said.add(message);
     _schedule.mix();
     _peer.fillRange(0, _peer.length, 0);
     _peer = _secret('s ap traffic', 'SERVER_TRAFFIC_SECRET_0');
     _next = _secret('c ap traffic', 'CLIENT_TRAFFIC_SECRET_0');
     _schedule.clear();
-    _channel
-      ..changeReading(protectionOf(_suite, _peer))
+    channel
+      ..changeReading(protectionOf(suite, _peer))
       ..dropsChanges = false;
     _step = .verdict;
   }
 
-  /// Ends the handshake with a server that is to be trusted.
+  @override
   void accept() {
-    if (_isAsked) {
+    if (isAsked) {
       // No context and no certificate.
       final none = message(MessageType.certificate, [0, ...sized(3, [])]);
-      _said.add(none);
-      _channel.sendMessage(none);
+      said.add(none);
+      channel.sendMessage(none);
     }
-    final code = finishedOf(_suite.hash, _own, _said.digest);
+    final code = finishedOf(suite.hash, _own, said.digest);
     _own.fillRange(0, _own.length, 0);
     _own = _next!;
-    _channel
+    channel
       ..sendMessage(message(MessageType.finished, code))
-      ..changeWriting(protectionOf(_suite, _own));
+      ..changeWriting(protectionOf(suite, _own));
     _step = .nothing;
   }
 
@@ -217,23 +180,23 @@ final class Handshake13(
     final request = fields.number(1);
     fields.close();
     if (request > 1) throw _wrong;
-    _channel.countIdle();
-    _peer = nextSecret(_suite.hash, _peer);
-    _channel.changeReading(protectionOf(_suite, _peer));
+    channel.countIdle();
+    _peer = nextSecret(suite.hash, _peer);
+    channel.changeReading(protectionOf(suite, _peer));
     if (request == 1) _owesUpdate = true;
   }
 
-  /// Takes a new key for this side before the next text, if it is time.
+  @override
   void prepareText() {
-    if (!_owesUpdate && _channel.written < _recordsPerKey) return;
+    if (!_owesUpdate && channel.written < _recordsPerKey) return;
     _owesUpdate = false;
-    _own = nextSecret(_suite.hash, _own);
-    _channel
+    _own = nextSecret(suite.hash, _own);
+    channel
       ..sendMessage(message(MessageType.keyUpdate, [0]))
-      ..changeWriting(protectionOf(_suite, _own));
+      ..changeWriting(protectionOf(suite, _own));
   }
 
-  /// Overwrites the secrets.
+  @override
   void clear() {
     _schedule.clear();
     for (final secret in [_own, _peer, ?_next]) {

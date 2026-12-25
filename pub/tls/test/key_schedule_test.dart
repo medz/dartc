@@ -99,6 +99,8 @@ void main() {
     });
   }
 
+  test('the keys of TLS 1.2 are those of NIST', _vectors);
+
   test('both sides of TLS 1.2 have keys of their own', () {
     for (final suite in CipherSuite.values.where((it) => it.signer != null)) {
       final key = Uint8List(48),
@@ -111,4 +113,36 @@ void main() {
       expect(server.seal(23, Uint8List(10)), isNot(record));
     }
   });
+}
+
+void _vectors() {
+  var count = 0;
+  for (final vector in keysOfTls12()) {
+    final hash = switch (vector['hashAlg']) {
+      'SHA2-256' => Sha256.new,
+      'SHA2-384' => Sha512.sha384,
+      _ => Sha512.new,
+    };
+    void check(String secret, String label, List<String> seed, String name) {
+      final expected = field(vector, name);
+      final result = expand12(
+        hash,
+        field(vector, secret),
+        label,
+        bytesOf([for (final part in seed) vector[part]].join()),
+        expected.length,
+      );
+      expect(result, expected, reason: '${vector['tcId']}');
+    }
+
+    check('preMasterSecret', 'extended master secret', const [
+      'sessionHash',
+    ], 'masterSecret');
+    check('masterSecret', 'key expansion', const [
+      'serverRandom',
+      'clientRandom',
+    ], 'keyBlock');
+    count++;
+  }
+  expect(count, 120);
 }
