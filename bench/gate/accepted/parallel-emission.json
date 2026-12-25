@@ -1,0 +1,6 @@
+{
+  "why": "dartc writes the machine code of a large program in several isolates. Building dart_style takes 10% less time on four processors and dartc itself 14%. The compiler holds what isolates need, the packed form that functions go there in, and more general types since messages can hold them. No other program changes.",
+  "bytes": {
+    "dartc": 19856
+  }
+}

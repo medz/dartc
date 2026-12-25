@@ -74,7 +74,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. A standalone compiler keeps what the analyzer links of them in the [cache of the user](#outlines-of-the-dart-libraries). |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. `PackedForms` turns a finished MIR function into bytes and back. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 
@@ -458,9 +458,14 @@ every processor. Each call goes to the one that the processor can run, which is
 found out once. Other functions have one body.
 
 The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
-MIR before [selecting native work](#native-parallelism). It emits fragments
-in declaration order. The analyzer, its AST and mutable compiler state stay
-with their owner. [C callers](test/library_test.dart)
+MIR before [selecting native work](#native-parallelism). Then it no longer needs
+to see all functions at once, so in a large program several isolates share their
+[emission](pub/dartc_driver/lib/src/emission.dart). A function goes there
+[packed](pub/dartc_ir/lib/src/packed.dart) into a few bytes for each operation,
+with no more than the names that it refers to, and its fragments come back as
+soon as they are done. They are put in declaration order, so the program is the
+same with any number of isolates. The analyzer, its AST and mutable compiler
+state stay with their owner. [C callers](test/library_test.dart)
 
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
