@@ -54,6 +54,8 @@ void main() {
   });
 
   _updates();
+  _updatesInPlace();
+  _singleBits();
 }
 
 void _updates() {
@@ -76,6 +78,50 @@ void _updates() {
     expect(code(true).sublist(3, 6), [0x48, 0x8b, 0x07]);
   });
 
+  test('an in-place update can consume the source word in the add', () {
+    const id = Declaration(library: 'test', name: 'advance');
+    final builder = WordBuilder(id), block = builder.block(2);
+    final [base, delta] = block.parameters;
+    final word = block.add(LoadWord(base, .word));
+    final sum = block.add(AddI64(word, delta));
+    block.add(StoreWord(base, sum, .word, 8));
+    block.end = Return(base);
+    final fn = compileFunction(builder.finish(), id.name, (d) => d.name);
+    // MOV RAX, RDI then ADD RSI, [RAX]. The pointer is still the result.
+    expect(fn.code.skip(3).take(3), [0x48, 0x03, 0x30]);
+  });
+
+  test('a zero store outside initialization stays separate', () {
+    const id = Declaration(library: 'test', name: 'publish');
+    final f = WordBuilder(id), b = f.block(1);
+    final p = b.parameters.single, zero = b.number(0);
+    b.add(InitializeWord(p, zero));
+    b.add(StoreWord(p, zero, .word, 8));
+    b.end = Return(p);
+    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
+    // The two scalar writes use the returned address in RAX.
+    expect(bytes.skip(3), [
+      0x48,
+      0xc7,
+      0x00,
+      0,
+      0,
+      0,
+      0,
+      0x48,
+      0xc7,
+      0x40,
+      8,
+      0,
+      0,
+      0,
+      0,
+      0xc3,
+    ]);
+  });
+}
+
+void _updatesInPlace() {
   test('a word in memory takes a number or a register in place', () {
     const id = Declaration(library: 'test', name: 'update');
     const rdi = X64Assembler.rdi, rsi = X64Assembler.rsi;
@@ -137,7 +183,9 @@ void _updates() {
           a.binaryImmediateAt(.or, at, -0x10000000, narrow: narrow),
     );
   });
+}
 
+void _singleBits() {
   test('an instruction sets or turns one bit', () {
     const id = Declaration(library: 'test', name: 'bit');
     const rax = X64Assembler.rax, rsi = X64Assembler.rsi;
@@ -154,48 +202,6 @@ void _updates() {
         a.finish().text.bytes,
       );
     }
-  });
-
-  test('an in-place update can consume the source word in the add', () {
-    const id = Declaration(library: 'test', name: 'advance');
-    final builder = WordBuilder(id), block = builder.block(2);
-    final [base, delta] = block.parameters;
-    final word = block.add(LoadWord(base, .word));
-    final sum = block.add(AddI64(word, delta));
-    block.add(StoreWord(base, sum, .word, 8));
-    block.end = Return(base);
-    final fn = compileFunction(builder.finish(), id.name, (d) => d.name);
-    // MOV RAX, RDI then ADD RSI, [RAX]. The pointer is still the result.
-    expect(fn.code.skip(3).take(3), [0x48, 0x03, 0x30]);
-  });
-
-  test('a zero store outside initialization stays separate', () {
-    const id = Declaration(library: 'test', name: 'publish');
-    final f = WordBuilder(id), b = f.block(1);
-    final p = b.parameters.single, zero = b.number(0);
-    b.add(InitializeWord(p, zero));
-    b.add(StoreWord(p, zero, .word, 8));
-    b.end = Return(p);
-    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
-    // The two scalar writes use the returned address in RAX.
-    expect(bytes.skip(3), [
-      0x48,
-      0xc7,
-      0x00,
-      0,
-      0,
-      0,
-      0,
-      0x48,
-      0xc7,
-      0x40,
-      8,
-      0,
-      0,
-      0,
-      0,
-      0xc3,
-    ]);
   });
 }
 
