@@ -236,7 +236,12 @@ final class _SchannelSession(
       _credential,
       _hasContext ? _context : 0,
       _name,
-      _common | withoutOthers | tellsErrors | isStream | checksItself,
+      _common |
+          // Else the library would not ask for a certificate that it lacks.
+          (_withholds ? 0 : withoutOthers) |
+          tellsErrors |
+          isStream |
+          checksItself,
       0,
       0,
       _given.address,
