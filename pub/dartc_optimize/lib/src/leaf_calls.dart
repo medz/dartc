@@ -451,6 +451,13 @@ final class LeafInliner(
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
         } else if (moves && id != tail) {
+          // The tables tell of each call what the whole frame holds, so a body
+          // with many calls stays out of a function that is large already.
+          final values = callee.body.valueLimit;
+          if (values > maxValues ~/ 16 &&
+              nextValue + tailValues + values > maxValues ~/ 2) {
+            continue;
+          }
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }
