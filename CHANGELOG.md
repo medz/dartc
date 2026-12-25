@@ -26,6 +26,7 @@
 
 - **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
 - **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
+- **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes.
 
 ### 🧠 Memory
 
