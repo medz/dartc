@@ -22,7 +22,9 @@ What that is worth depends on the compiler:
   with each of several secrets, and every instruction it executes, and every
   address it reads or writes, must be the same from its start to its end. No
   division may take a secret. The check covers those secrets and that program,
-  so it is evidence, not a proof.
+  so it is evidence, not a proof. It does not see what a processor does ahead
+  of the program, one that fetches from what looks like an address in the data,
+  or one whose multiplication takes longer for some numbers.
 - **The Dart SDK**: not checked. The Dart VM compiles a function again while it
   runs, may turn a mask into a branch, and may allocate an object for a number
   beyond 2^62. Where it compresses pointers, that limit is 2^30.

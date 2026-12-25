@@ -19,11 +19,13 @@ final _uses = <String, List<int> Function(Uint8List secret)>{
   // length of the input needs another, go through all of a hash.
   'SHA-256': (secret) => (Sha256()..add(_fill(secret, 125))).close(),
   'SHA-384': (secret) => (Sha512.sha384()..add(_fill(secret, 250))).close(),
-  'HKDF': (secret) {
-    final key = hkdfExtract(Sha256.new, _public, secret);
-    return hkdfExpand(Sha256.new, key, _public, 80);
-  },
+  'HKDF': (secret) => _derive(Sha256.new, secret),
+  'HKDF with SHA-384': (secret) => _derive(Sha512.sha384, secret),
 };
+
+/// More bytes than two digests, which follow from [secret].
+Uint8List _derive(Hash Function() hash, Uint8List secret) =>
+    hkdfExpand(hash, hkdfExtract(hash, _public, secret), _public, 100);
 
 final _table = Uint8List(256), _public = Uint8List(32);
 

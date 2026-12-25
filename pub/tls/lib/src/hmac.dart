@@ -35,7 +35,12 @@ final class Hmac._(
   Uint8List of(List<Uint8List> parts) {
     final inner = _inner.copy();
     parts.forEach(inner.add);
-    return (_outer.copy()..add(inner.close())).close();
+    // With a key that others know, as the salt of [hkdfExtract] can be, this
+    // digest gives the code away.
+    final digest = inner.close();
+    final code = (_outer.copy()..add(digest)).close();
+    digest.fillRange(0, digest.length, 0);
+    return code;
   }
 
   /// Overwrites what tells of the key, after which there is no other code.

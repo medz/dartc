@@ -40,14 +40,14 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
   });
 
   // Every instruction and every address that a program reads or writes is the
-  // same for all secrets, from its start to its end, and no division takes a
-  // secret. An observer who shares the caches and the branch predictor of the
-  // processor learns nothing from them.
+  // same for some secrets, from its start to its end, and no division takes a
+  // secret. So these secrets do not show in the caches or in what the processor
+  // learns of branches. `pub/tls/SECURITY.md` says what this leaves open.
   group('no secret shows in', () {
     late final _Observer observer;
     setUpAll(() async => observer = await _Observer.build(work.path));
 
-    for (final use in ['SHA-256', 'SHA-384', 'HKDF']) {
+    for (final use in ['SHA-256', 'SHA-384', 'HKDF', 'HKDF with SHA-384']) {
       test(use, () async => expect(await observer.leakOf(use), isNull));
     }
 
