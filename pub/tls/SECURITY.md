@@ -21,8 +21,9 @@ What that is worth depends on the compiler:
 - **dartc**: checked for each change, on Linux x64 and ARM64. A program computes
   with each of several secrets, and every instruction it executes, and every
   address it reads or writes, must be the same from its start to its end. No
-  division may take a secret. The check covers those secrets and that program,
-  so it is evidence, not a proof. It does not see what a processor does ahead
+  division may take a secret. Valgrind also follows a secret through the
+  program, and reports any branch or address that it decides. The check covers
+  that program, so it is evidence, not a proof. It does not see what a processor does ahead
   of the program, one that fetches from what looks like an address in the data,
   or one whose multiplication takes longer for some numbers.
 - **The Dart SDK**: not checked. The Dart VM compiles a function again while it
