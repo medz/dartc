@@ -67,17 +67,13 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
   }
 
   late final int forClients = _acquire(isServer: false);
-  late final int forClientsWithoutOwn = _acquire(
-    isServer: false,
-    withOwn: false,
-  );
   late final int forServers = _acquire(isServer: true);
 
-  int _acquire({required bool isServer, bool withOwn = true}) {
+  int _acquire({required bool isServer}) {
     final lent = _Lent();
     var own = 0, key = 0, authorities = 0;
     try {
-      if (withOwn && _identity.key != null && _identity.chain.isNotEmpty) {
+      if (_identity.key != null && _identity.chain.isNotEmpty) {
         _closeStore(_storeOf(_identity.chain, (first) => own = first), 0);
         _offer(_identity.chain.skip(1));
         key = _keepKey(_identity, own, lent);
