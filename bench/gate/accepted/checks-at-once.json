@@ -1,0 +1,6 @@
+{
+  "why": "Several indices at equal distances are checked at once. SHA-256 executes 6.1% fewer instructions, AES-GCM of pub/tls 2.2%, ChaCha20 1.3% and a JPEG encoder and decoder 1.3%. Each of these programs gets smaller and none grows.",
+  "bytes": {
+    "dartc": 7000
+  }
+}

@@ -237,6 +237,7 @@ final class _Ranges(final MirFunction _body) {
       case IntLess(:final left, :final right) when holds:
         _bound(_upper, left, point, right, -1);
         _bound(_lower, right, point, left, 1);
+        _stopAt(left, point, right);
       case IntLess(:final left, :final right):
         _bound(_lower, left, point, right, 0);
         _bound(_upper, right, point, left, 0);
@@ -244,10 +245,12 @@ final class _Ranges(final MirFunction _body) {
         _bound(_upper, left, point, right, -1);
         _bound(_lower, left, point, null, 0);
         _bound(_lower, right, point, left, 1);
+        _stopAt(left, point, right);
         // A sum only wraps to an index from a negative word, which also is
         // at most as far beyond the length.
         if (_moved(left) case (final from, final n)) {
           _bound(_upper, from, point, right, -1 - n);
+          if (n > 0) _bound(_lower, from, point, null, -n);
         }
       default:
         break;
@@ -288,11 +291,6 @@ final class _Ranges(final MirFunction _body) {
         return _isNotZero(condition, at) ? true : null;
     }
   }
-
-  bool _isNotZero(ValueId v, _Point at) =>
-      _atLeast(v, null, 1, at) ||
-      _atMost(v, null, -1, at) ||
-      (_others[v]?.at(at) ?? const <ValueId>[]).any((o) => _literal(o) == 0);
 
   bool _natural(ValueId v, _Point at) => _atLeast(v, null, 0, at);
 
