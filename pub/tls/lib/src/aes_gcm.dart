@@ -64,7 +64,7 @@ final class AesGcm(Uint8List key) extends Aead {
   }
 
   @override
-  void clear() {
+  void erase() {
     _keys.fillRange(0, _keys.length, 0);
     _factors.fillRange(0, _factors.length, 0);
   }
@@ -101,7 +101,9 @@ const _added = [-1, -1, 0, 0, 0, -1, -1, 0];
 
 /// The keys of the rounds for [key].
 Int64List _schedule(Uint8List key) {
-  assert(key.length == 16 || key.length == 32);
+  if (key.length != 16 && key.length != 32) {
+    throw ArgumentError('A key has 16 or 32 bytes.');
+  }
   final given = key.length >> 2, rounds = given + 6;
   final words = Uint32List(4 * (rounds + 1));
   Uint8List.sublistView(words).setAll(0, key);

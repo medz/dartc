@@ -84,5 +84,17 @@ void main() {
       expect(hexOf(all.close()), sealedDigest);
       expect(aead.open(Uint8List(12), Uint8List(0), Uint8List(15)), isNull);
     });
+
+    test('$name with $keyBits bits needs a whole key and nonce', () {
+      final none = Uint8List(0), key = Uint8List(keyBits ~/ 8);
+      expect(() => cipher(Uint8List(key.length + 1)), throwsArgumentError);
+      expect(() => cipher(Uint8List(key.length - 1)), throwsArgumentError);
+      final aead = cipher(key), nonce = Uint8List(Aead.nonceBytes);
+      expect(() => aead.seal(none, none, none), throwsArgumentError);
+      expect(() => aead.open(none, none, key), throwsArgumentError);
+      aead.clear();
+      expect(() => aead.seal(nonce, none, none), throwsStateError);
+      expect(() => aead.open(nonce, none, key), throwsStateError);
+    });
   }
 }

@@ -14,7 +14,7 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
   final _state = Uint32List(16);
 
   this {
-    assert(key.length == 32);
+    if (key.length != 32) throw ArgumentError('A key has 32 bytes.');
     _state
       ..[0] = 0x61707865
       ..[1] = 0x3320646e
@@ -24,7 +24,6 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
   }
 
   void _start(Uint8List nonce, int block) {
-    assert(nonce.length == Aead.nonceBytes);
     _state[12] = block;
     Uint8List.sublistView(_state).setAll(52, nonce);
   }
@@ -65,7 +64,7 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
   }
 
   @override
-  void clear() => _state.fillRange(0, _state.length, 0);
+  void erase() => _state.fillRange(0, _state.length, 0);
 }
 
 const _word = 0xffffffff;
