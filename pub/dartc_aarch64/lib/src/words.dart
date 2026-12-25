@@ -19,8 +19,8 @@ extension on FunctionEmitter {
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
       case RoundF64(:final direction, :final value):
         _words.add(roundDouble(direction, d, _read(value, _doubleScratch)));
-      case F64ToSignedI64(:final value):
-        _words.add(doubleToSigned(d, _read(value, _doubleScratch)));
+      case F64ToSignedI64(:final direction, :final value):
+        _words.add(doubleToSigned(direction, d, _read(value, _doubleScratch)));
       case ProductF64():
         _product(d, operation);
       case BinaryF64(:final operation, :final left, :final right):

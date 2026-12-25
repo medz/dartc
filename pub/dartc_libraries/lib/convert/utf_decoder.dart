@@ -32,7 +32,7 @@ final class const Utf8Decoder({final bool _allowMalformed = false})
 /// the list is or would be. There 0xff stands for what is no byte, since it is
 /// never a part of UTF-8.
 (Bytes, int) _blockOf(List<int> list, int start, int end) {
-  if (list is Uint8List) return (bytesOf(list), list.offsetInBytes);
+  if (list is Uint8List) return (bytesOf(list), 0);
   final bytes = Bytes(end - start);
   for (var i = start; i < end; i++) {
     final value = list[i];

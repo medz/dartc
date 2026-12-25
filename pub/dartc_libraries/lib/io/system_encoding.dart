@@ -70,8 +70,8 @@ final class _PageEncoderSink(final Sink<List<int>> _sink)
 final class const _PageDecoder() extends Converter<List<int>, String> {
   @override
   String convert(List<int> input) {
-    final (bytes, start) = _memoryOf(_bytesFrom(input, 0, input.length));
-    return decodeFromPage(bytes, start, input.length);
+    final bytes = bytesOf(_bytesFrom(input, 0, input.length));
+    return decodeFromPage(bytes, 0, input.length);
   }
 
   @override

@@ -77,7 +77,7 @@ final class OpenSsl._() extends TlsLibrary {
     final size = data.length;
     // The pointer comes first, in the same block as the data.
     final block = allocateMemory(8 + size);
-    Bytes.at(block, 8 + size).copy(8, bytesOf(data), data.offsetInBytes, size);
+    Bytes.at(block, 8 + size).copy(8, bytesOf(data), 0, size);
     store64(block, block + 8);
     final object = read(block, size);
     freeMemory(block);
