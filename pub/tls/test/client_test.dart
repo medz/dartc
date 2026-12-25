@@ -342,6 +342,14 @@ void _end() {
     expect(client.takeOutput(), isNull);
   });
 
+  test('is answered during the handshake too', () {
+    final client = TlsClient(host: 'server.test')..takeOutput();
+    const end = [ContentType.alert, 3, 3, 0, 2, 1, 0];
+    client.add(.fromList(end));
+    expect(client.read, throwsAlert(.closeNotify));
+    expect(client.takeOutput(), end);
+  });
+
   test('comes with an alert', () {
     final (client, server) = _open();
     client.add(server.send(ContentType.alert, [1, 80]));

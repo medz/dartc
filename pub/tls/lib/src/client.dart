@@ -291,6 +291,7 @@ final class TlsClient._(
     if (isOld && level != 1 && level != 2) throw _strangeAlert;
     if (code == Alert.closeNotify.code) {
       if (state == .open) return _end();
+      _channel.sendAlert(.closeNotify);
     } else if (code == Alert.userCanceled.code || isOld && level == 1) {
       return _channel.countIdle();
     }
