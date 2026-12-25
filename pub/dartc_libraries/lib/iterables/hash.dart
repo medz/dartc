@@ -205,8 +205,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     return index;
   }
 
-  /// Makes room in this empty table for [count] keys, at least one, and no
-  /// others.
+  /// Makes room in this empty table for [count] keys and no others.
   void fit(int count) => _rebuild(Storage<K>(count), 0);
 
   /// Makes room for [count] more keys.
@@ -282,8 +281,19 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       enterAgain();
       return removeKey(key);
     }
+    final cells = _cells;
+    if (index == _used - 1 && _removed == null) {
+      // The table can become as it was before it had this key.
+      if (cells != null && cells.getUint32((cell + 1 & _mask) << 2) == 0) {
+        cells.set32(cell << 2, 0);
+        _keys.clear(index, index + 1);
+        _used = index;
+        _changes++;
+        return index;
+      }
+    }
     // No entry has the number zero, and the cell is not free.
-    _cells?.set32(cell << 2, -_mask - 1);
+    cells?.set32(cell << 2, -_mask - 1);
     _mark(index);
     return index;
   }
@@ -315,16 +325,16 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     if (_gone > before) _rebuild(_packKeys(count), count);
   }
 
-  void clear() {
-    if (_used == 0) return;
-    packEntries(0);
-    _cells = null;
-    _keys = Storage<K>.empty();
-    _removed = null;
-    _isShared = false;
-    _used = 0;
-    _gone = 0;
-    _changes++;
+  /// Gives back the memory of a table without keys, unless it is so little that
+  /// the next key can have it.
+  void shrink() {
+    if (count == 0 && capacity > 4) removeAllKeys();
+  }
+
+  void removeAllKeys() {
+    if (capacity == 0) return;
+    _used = _gone = 0;
+    fit(0);
   }
 
   int get changes => _changes;
