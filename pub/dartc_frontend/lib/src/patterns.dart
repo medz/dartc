@@ -14,7 +14,7 @@ typedef _ReadKey = ({
 typedef _Read = ({_Typed value, ValueId? done});
 
 /// One way into a block, with the values it brings and the reads it made.
-typedef _Way = (_Block, List<ValueId>, Map<_ReadKey, _Read>);
+typedef _Way = (OpenBlock, List<ValueId>, Map<_ReadKey, _Read>);
 
 /// What follows a test that a value does not pass.
 enum _Refuted() {
@@ -223,10 +223,7 @@ extension on _Builder {
 
   /// Leaves the match unless [test] holds.
   void _pass(_Matching m, ValueId test) {
-    final known = switch (_current.definitions.lastOrNull) {
-      (final id, IntLiteral(:final value)) when id == test => value,
-      _ => null,
-    };
+    final known = _constantOf(test);
     if (known != null && known != 0) return;
     switch (m.refuted) {
       case .leaves when known == 0:
@@ -501,8 +498,8 @@ extension on _Builder {
     }
   }
 
-  (_Block, List<ValueId>) _bringing(
-    _Block block,
+  (OpenBlock, List<ValueId>) _bringing(
+    OpenBlock block,
     List<ValueId> values,
     Map<_ReadKey, _Read> reads,
     List<(_ReadKey, _Kind, bool)> joined,

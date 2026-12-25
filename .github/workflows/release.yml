@@ -68,8 +68,6 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref }}
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       # The official dart runs the compiler of this checkout, which then builds
@@ -163,8 +161,6 @@ jobs:
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: cd pub/dartc && dart test
       # C, Swift and Java call what the archived compiler makes for this system
@@ -259,8 +255,6 @@ jobs:
           run-id: ${{ needs.checked.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - name: Check what would be published
         id: package
