@@ -112,7 +112,7 @@ final class _Routine(
           switch (alias) {
             TypeAliasElement(:final typeParameters, :final aliasedType) => [
               for (final t in (aliasedType as InterfaceType).typeArguments)
-                model.normalize(substitute(t, typeParameters, arguments)),
+                substitute(t, typeParameters, arguments).normal,
             ],
             null => [...types, ...arguments],
           },

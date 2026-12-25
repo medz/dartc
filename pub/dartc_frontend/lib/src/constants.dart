@@ -123,9 +123,7 @@ extension on LibraryMir {
     final function = value.function;
     if (function == null) return null;
     final (:element, :types, :alias) = function;
-    return _Routine(element, [
-      for (final t in types) model.normalize(t),
-    ], alias: alias);
+    return _Routine(element, [for (final t in types) t.normal], alias: alias);
   }
 
   _Class _constantClass(Constant value) {
@@ -388,7 +386,7 @@ extension on LibraryMir {
   /// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
   DartType _constantType(Constant value) {
     final type = value.type;
-    return type is InterfaceType ? model.normalize(type) : type;
+    return type is InterfaceType ? type.normal : type;
   }
 
   _Class _constantOwner(Constant value, InterfaceType type) {

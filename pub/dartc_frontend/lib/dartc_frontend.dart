@@ -158,8 +158,8 @@ final class LibraryMir(
       ? _DeferredParts(entry!.library)
       : null;
 
-  /// How each type is held.
-  final _kinds = <DartType, _Kind?>{};
+  /// How each type is held, in the order of the types.
+  final _kinds = <_Kind?>[];
 
   /// The functions asked for whose code is missing or out of date.
   final _waiting = <_Instance>[];

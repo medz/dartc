@@ -7,7 +7,14 @@ extension on LibraryMir {
   /// does not build. A function names no targets yet.
   _Kind? _declared(DartType? type) {
     if (type == null) return null;
-    return _kinds[type] ??= _kindFor(type);
+    final index = type.id.index;
+    if (index >= _kinds.length) _kinds.length = model.types.length;
+    return _kinds[index] ?? _keptKind(index, type);
+  }
+
+  _Kind? _keptKind(int index, DartType type) {
+    final kind = _kindFor(type);
+    return _kinds[index] = kind;
   }
 
   _Kind? _kindFor(DartType type) => switch (type) {

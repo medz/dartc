@@ -115,10 +115,28 @@ final class _Instances(
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is _Instances && other.key == key;
+      identical(this, other) ||
+      other is _Instances &&
+          other.nullable == nullable &&
+          other.isOwn == isOwn &&
+          _areSame(other.classes, classes) &&
+          _areSame(other.types, types);
+
+  static bool _areSame(List<Object> a, List<Object> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => key.hashCode;
+  late final int hashCode = Object.hash(
+    nullable,
+    isOwn,
+    Object.hashAll([for (final c in classes) c.tag]),
+    Object.hashAll([for (final t in types) t.id.index]),
+  );
 }
 
 bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
@@ -164,7 +182,6 @@ typedef _Message = ({
 /// superclass for each, which its place among them from the lowest tells.
 typedef _Layer = ({InterfaceType type, int nth});
 typedef _SuperOf = ({InterfaceElement element, int nth});
-
 
 final class const _FieldOf(final FieldElement field, [final int nth = 0]) {
   @override
@@ -373,9 +390,7 @@ final class _Class(
       ? layer.typeArguments
       : [
           for (final t in layer.typeArguments)
-            model.normalize(
-              substitute(t, [for (final p in parameters) p.own], own),
-            ),
+            substitute(t, [for (final p in parameters) p.own], own).normal,
         ];
 
   /// What the interface has for [message] without an implementation.

@@ -73,7 +73,7 @@ extension on LibraryMir {
     LibraryElement library,
     List<TypeParameterElement> bound,
   ) {
-    final normal = model.normalize(type);
+    final normal = type.normal;
     final key = normal.keyWithin(bound);
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
