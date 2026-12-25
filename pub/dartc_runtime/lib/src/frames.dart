@@ -45,15 +45,17 @@ final class FrameUses {
 /// A digit with its high bit set contributes seven bits to the XOR of
 /// consecutive program offsets. The terminal byte shares its seven bits
 /// between a PC gap and the offset bits left free by instruction alignment.
-/// The largest gap alone advances without pointing to a program.
+/// The largest gap alone advances without pointing to a program. The programs
+/// that most frames share come first, since the offset of one near the start
+/// has fewer digits.
 final class FrameTable(final int unit, {FrameUses? uses}) {
   static const _slice = 2048;
   late final _skip = 127 ~/ unit;
   final FrameUses _uses = uses ?? FrameUses.all();
   final _starts = <int>[];
   final _keys = BytesBuilder();
-  final _programs = BytesBuilder();
-  final _shared = <String, int>{};
+  final _frames = <(int, _Program)>[];
+  final _programs = <String, _Program>{};
   int _previous = 0, _plan = 0;
 
   void _prefix(int offset) {
@@ -70,9 +72,14 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       _compact = 192;
 
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
-    assert(pc >= _previous && pc % unit == 0);
+    assert(pc >= (_frames.lastOrNull?.$1 ?? 0) && pc % unit == 0);
     assert(_uses._registers?.containsAll(registers) ?? true);
     assert(_uses._slots || slots.isEmpty);
+    final text = String.fromCharCodes(_description(slots, registers, saved));
+    _frames.add((pc, (_programs[text] ??= _Program(text))..uses += 1));
+  }
+
+  void _key(int pc, int offset) {
     while (_starts.length <= pc ~/ _slice) {
       _previous = _starts.length * _slice;
       _plan = 0;
@@ -84,28 +91,45 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       _keys.addByte(_skip);
       gap -= _skip;
     }
-    final ops = _description(slots, registers, saved);
-    final offset = _place(ops);
     final xor = offset ^ _plan;
     if (xor >= unit) _prefix(xor ~/ unit);
     _plan = offset;
     _keys.addByte(gap + (xor % unit) * (_skip + 1));
   }
 
-  /// Where the table holds [ops]. The bytes of a description tell where it
-  /// stops, so it can be the last part of another. Hardly any end of more than
-  /// 32 bytes occurs twice.
-  int _place(List<int> ops) {
-    final text = String.fromCharCodes(ops);
-    if (_shared[text] case final offset?) return offset;
-    final start = _programs.length;
-    _programs.add(ops);
-    _shared[text] = start;
-    for (var i = max(1, ops.length - 32); i < ops.length; i++) {
-      _shared.putIfAbsent(text.substring(i), () => start + i);
+  /// Writes all programs to [out]. The bytes of one tell where it stops, so it
+  /// can be the last part of a longer one. Hardly any end of more than 32 bytes
+  /// occurs twice.
+  void _place(BytesBuilder out) {
+    final ends = <String, (_Program, int)>{}, wholes = <_Program>[];
+    final longestFirst = _programs.values.toList()
+      ..sort((a, b) => _order(b.text.length - a.text.length, a, b));
+    for (final p in longestFirst) {
+      final text = p.text;
+      if (ends[text] case (final whole, _)?) {
+        whole.uses += p.uses;
+        continue;
+      }
+      wholes.add(p);
+      for (var i = max(1, text.length - 32); i < text.length; i++) {
+        ends.putIfAbsent(text.substring(i), () => (p, i));
+      }
     }
-    return start;
+    int gain(_Program p, _Program other) => p.uses * other.text.length;
+    wholes.sort((a, b) => _order(gain(b, a) - gain(a, b), a, b));
+    for (final p in wholes) {
+      p.offset = out.length;
+      out.add(p.text.codeUnits);
+    }
+    for (final p in longestFirst) {
+      if (ends[p.text] case (final whole, final at)? when whole != p) {
+        p.offset = whole.offset + at;
+      }
+    }
   }
+
+  static int _order(int difference, _Program a, _Program b) =>
+      difference != 0 ? difference : a.text.compareTo(b.text);
 
   List<int> _description(
     List<int> slots,
@@ -187,6 +211,11 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   }
 
   Uint8List finish() {
+    final programs = BytesBuilder(copy: false);
+    _place(programs);
+    for (final (pc, program) in _frames) {
+      _key(pc, program.offset);
+    }
     final header = 4 * (_starts.length + 2);
     final data = BytesBuilder(copy: false)
       ..add(
@@ -197,9 +226,16 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
         ]).buffer.asUint8List(),
       )
       ..add(_keys.takeBytes())
-      ..add(_programs.takeBytes());
+      ..add(programs.takeBytes());
     return data.takeBytes();
   }
+}
+
+/// The bytes that describe one or more frames, as code units.
+final class _Program(final String text) {
+  /// How many frames have it, also as the last part of their own.
+  int uses = 0;
+  int offset = 0;
 }
 
 /// Only the bytes between consecutive slice starts can match the PC.
