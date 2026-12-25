@@ -110,8 +110,6 @@ jobs:
           run-id: ${{ needs.decide.outputs.packaged || github.run_id }}
           github-token: ${{ github.token }}
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - name: Write the page
         run: |
