@@ -76,7 +76,64 @@ bool _staysCall(List<(ValueId, MirOp)> definitions) {
       .any((op) => op is StaticCall);
 }
 
+/// Whether a loop calls something, if it calls a function that only calls a
+/// large one four times, and [others] calls outside of the loop do the same.
+bool _loopCalls(int others) {
+  final part = _body(
+    'part',
+    [_v(0)],
+    [for (var i = 0; i < 9; i++) (_v(i + 1), IntMultiply(_v(i), _v(i)))],
+  );
+  ValueId call(List<(ValueId, MirOp)> into, String target, ValueId argument) {
+    final id = _v(argument.index + 1);
+    into.add((id, StaticCall(_id(target), [argument])));
+    return id;
+  }
+
+  final parts = <(ValueId, MirOp)>[];
+  var result = _v(0);
+  for (var i = 0; i < 4; i++) {
+    result = call(parts, 'part', result);
+  }
+  final before = <(ValueId, MirOp)>[];
+  var last = _v(0);
+  for (var i = 0; i < others; i++) {
+    last = call(before, 'wrapper', last);
+  }
+  final next = others + 1;
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(_b(0), [_v(0)], before, Jump(Edge(_b(1), [last]))),
+    BasicBlock(
+      _b(1),
+      [_v(next)],
+      [(_v(next + 1), IntLess(_v(next), _v(0)))],
+      Branch(_v(next + 1), Edge(_b(2)), Edge(_b(3))),
+    ),
+    BasicBlock(_b(2), [], [
+      (_v(next + 2), StaticCall(_id('wrapper'), [_v(next)])),
+    ], Jump(Edge(_b(1), [_v(next + 2)]))),
+    BasicBlock(_b(3), [], [], Return(_v(next))),
+  ]);
+  final functions = [
+    part,
+    _body('wrapper', [_v(0)], parts),
+    caller,
+  ];
+  final inliner = LeafInliner({for (final f in functions) f.declaration: f});
+  final f = inliner.inline(caller, maxValues: 1000);
+  final repeated = {for (final loop in f.dominators.loops.values) ...loop};
+  return f.blocks.any(
+    (b) =>
+        repeated.contains(b.id) && b.definitions.any((d) => d.$2 is StaticCall),
+  );
+}
+
 void main() {
+  test('a loop takes in a small function with all that it calls', () {
+    expect(_loopCalls(1), isFalse);
+    expect(_loopCalls(40), isTrue);
+  });
+
   test('a table of equal functions gives way to a call of one', () {
     final left = _chosen([_calls('a', 9), _calls('b', 9)]);
     expect(left.whereType<Invoke>(), isEmpty);
