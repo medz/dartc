@@ -56,7 +56,11 @@ MirFunction _nonNullPaths(
   }
   final live = pruneScalars(_reachable(blocks));
   // The reads below compare values by name, so each has only one by then.
-  final joined = _renamed(body.withBlocks(_joinBlocks(live, aliases)), aliases);
+  final pruned = body.withBlocks(live);
+  final joined = _renamed(
+    pruned.withBlocks(_joinBlocks(pruned, aliases)),
+    aliases,
+  );
   final reads = _KnownReads(joined);
   return _renamed(reads.body, reads.aliases);
 }

@@ -75,6 +75,21 @@ final class Stop(final ValueId call, {final StopFrame frame = .any})
 /// if it does all the same.
 final class Unreachable() extends Transfer;
 
+/// What [use] gives for each of [values], or the list itself if nothing
+/// changes. It asks for each once, in order.
+List<ValueId> mapValues(List<ValueId> values, ValueId Function(ValueId) use) {
+  List<ValueId>? mapped;
+  for (var i = 0; i < values.length; i++) {
+    final own = values[i], next = use(own);
+    if (mapped != null) {
+      mapped.add(next);
+    } else if (next != own) {
+      mapped = values.sublist(0, i)..add(next);
+    }
+  }
+  return mapped ?? values;
+}
+
 /// Rewrites the values and block destinations of a control transfer. What
 /// stays the same is not copied.
 Transfer mapTransfer(
@@ -83,19 +98,17 @@ Transfer mapTransfer(
   BlockId Function(BlockId)? block,
 ]) {
   Edge edge(Edge e) {
-    final arguments = e.arguments.map(value).toList();
+    final arguments = mapValues(e.arguments, value);
     final to = block?.call(e.block) ?? e.block;
-    return to == e.block && sameValues(arguments, e.arguments)
+    return to == e.block && identical(arguments, e.arguments)
         ? e
         : Edge(to, arguments);
   }
 
   switch (end) {
     case Return(value: final id, :final rest):
-      final result = value(id), more = rest.map(value).toList();
-      return result == id && sameValues(more, rest)
-          ? end
-          : Return(result, more);
+      final result = value(id), more = mapValues(rest, value);
+      return result == id && identical(more, rest) ? end : Return(result, more);
     case Jump(edge: final e):
       final next = edge(e);
       return identical(next, e) ? end : Jump(next);

@@ -51,6 +51,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     outputs:
       code: ${{ steps.changed.outputs.code }}
       native: ${{ steps.changed.outputs.native }}
@@ -74,7 +75,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
           code=true
@@ -101,9 +102,13 @@ jobs:
             [ "${found:-0}" -gt 0 ]
           }
           full=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$FULL_LABEL" != true ] &&
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
             ! { [[ "$HEAD_REF" == ci/batch-* ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
-            full=false
+            # The event holds the labels from when it happened. A push just
+            # before the label can start its run last, which then replaces the
+            # run of the label.
+            full="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST" \
+              --jq 'any(.labels[]; .name == "ci:full")')"
           fi
           if [[ "$GITHUB_REF_NAME" == release/* ]]; then
             BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
@@ -138,6 +143,7 @@ jobs:
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
             both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
+            both+='|(pub/tls/.*|test/tls)_trust'
             both+='|pub/dartc_object/lib/src/(frames|native|pack|placement)'
             # Intel Macs are few: the daily run tests them.
             if grep -qE "^($both|pub/dartc_macos/|pub/dartc_object/lib/src/macho|test/mobile)" <<< "$changed"; then
@@ -368,6 +374,7 @@ jobs:
           test/mobile_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
           test/parallel_test.dart test/programs_test.dart
+          test/tls_trust_test.dart
         env:
           DARTC_PREPARE: ${{ matrix.target }}
           DARTC_OUTPUTS: build/outputs
@@ -518,7 +525,8 @@ jobs:
           test/library_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
           test/parallel_libraries_test.dart test/parallel_test.dart
-          test/programs_test.dart test/windows_test.dart
+          test/programs_test.dart test/tls_trust_test.dart
+          test/windows_test.dart
       - if: ${{ !cancelled() }}
         shell: bash
         run: *outputs

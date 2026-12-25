@@ -3,7 +3,7 @@ part of '../dartc_optimize.dart';
 /// Reads each place once while nothing can change it. A String never
 /// changes, so one read of its length serves every block it dominates.
 MirFunction _shareReads(MirFunction body) {
-  if (!_readsAgain(body)) return body;
+  if (_readAgain(body).isEmpty) return body;
   final dominators = body.dominators;
   final known = _KnownReads(_enterHeaders(body, dominators));
   final entered = known.body;

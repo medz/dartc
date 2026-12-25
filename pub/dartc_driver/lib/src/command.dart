@@ -104,7 +104,6 @@ extension on _Codegen {
     required Features? features,
   }) => () async {
     _prepare([root], bodies, features: features);
-    entered.removeWhere((id, _) => !bodies.containsKey(id));
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);

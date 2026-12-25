@@ -16,7 +16,7 @@ final class _PassedObjects(final MirFunction body) {
 
   /// The block of each new object and what that writes to its fields.
   final _made = <ValueId, (BlockId, Map<int, ValueId>)>{};
-  late final _arguments = _LoopGraph(body).arguments;
+  late final _arguments = body.arguments;
 
   /// The fields that nothing writes, by the block of the object.
   final _empty = <BlockId, List<(ValueId, MirOp)>>{};
@@ -49,7 +49,7 @@ final class _PassedObjects(final MirFunction body) {
       }
     }
     if (_made.isEmpty) return;
-    for (final p in _alwaysOf(_arguments, _made)) {
+    for (final p in _alwaysOf(body, _made)) {
       parameters[p] = {};
     }
     if (parameters.isEmpty) return;
@@ -99,7 +99,7 @@ final class _PassedObjects(final MirFunction body) {
     for (var count = -1; count != _refused.length + _last.length;) {
       count = _refused.length + _last.length;
       _refused.forEach(_made.remove);
-      final kept = _alwaysOf(_arguments, _made, except: _refused);
+      final kept = _alwaysOf(body, _made, except: _refused);
       parameters.removeWhere((p, _) => !kept.contains(p));
       for (final b in body.blocks) {
         for (final e in b.end.edges) {
@@ -294,14 +294,18 @@ final class _PassedObjects(final MirFunction body) {
   }
 }
 
-/// The parameters that have one of [made] on every way, by the [arguments] that
-/// the ways pass for each.
+/// The parameters of the blocks of [body] that have one of [made] on every way.
 Set<ValueId> _alwaysOf(
-  Map<ValueId, List<ValueId>> arguments,
+  MirFunction body,
   Map<ValueId, Object?> made, {
   Set<ValueId> except = const {},
 }) {
-  final always = arguments.keys.toSet()..removeAll(except);
+  final arguments = body.arguments;
+  final always = {
+    for (final b in body.blocks)
+      for (final p in b.parameters)
+        if (arguments[p] != null && !except.contains(p)) p,
+  };
   for (var count = -1; count != always.length;) {
     count = always.length;
     always.removeWhere(
