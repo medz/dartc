@@ -74,9 +74,15 @@ final class LeafInliner(
   /// How often the loops of functions of numbers run.
   final _counts = <Declaration, ScalarWork>{};
 
-  /// Names in [body] the function that each one it names became, and tells
-  /// what each call can write and gives.
+  /// Names in [body] the function that each one it names became, or that a
+  /// choice always gives, and tells what each call can write and gives.
   MirFunction _named(MirFunction body) {
+    _called(body).forEach(_settle);
+    final only = <ValueId, Declaration>{
+      for (final b in body.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is SelectedFunction) id: ?_only(op.table),
+    };
     MirOp named(MirOp op) => switch (op) {
       StaticCall(
         :final target,
@@ -92,22 +98,35 @@ final class LeafInliner(
           classTag: _classes[target],
           fails: fails || _failing.contains(target),
         ),
+      Invoke(:final function, :final arguments, :final signature)
+          when only.containsKey(function) =>
+        named(StaticCall(only[function]!, arguments, signature: signature)),
       _ => _naming(op, (id) => _equals[id] ?? id),
     };
-    _called(body).forEach(_settle);
-    if (!body.callees.any(
-      (id) =>
-          _equals.containsKey(id) ||
-          _writes.containsKey(id) ||
-          _classes.containsKey(id) ||
-          _failing.contains(id),
-    )) {
+    if (only.isEmpty &&
+        !body.callees.any(
+          (id) =>
+              _equals.containsKey(id) ||
+              _writes.containsKey(id) ||
+              _classes.containsKey(id) ||
+              _failing.contains(id),
+        )) {
       return body;
     }
     return body.withBlocks([
       for (final b in body.blocks) b.replacing((_, op) => named(op)),
     ]);
   }
+
+  /// The function that every class of [table] has, if there is only one. Those
+  /// for different classes can turn out to be equal.
+  Declaration? _only(Declaration table) =>
+      switch (TableOp.of(_bodies[table]!)) {
+        FunctionTable(:final targets) => {
+          for (final target in targets) _equals[target] ?? target,
+        }.singleOrNull,
+        _ => null,
+      };
 
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
@@ -422,10 +441,10 @@ final class LeafInliner(
     return moved.isEmpty ? small : _moveBodies(small, moved);
   }
 
-  /// What [definitions] cost, one for each and three for the choice of a
-  /// function or an object from a table. A small number to add, to compare with
-  /// or to shift by is part of the instruction that reads it, unless it is also
-  /// [passed] on.
+  /// What [definitions] cost, one for each, three for the choice of a function
+  /// or an object from a table and none for a record, whose fields are values
+  /// of their own. A small number to add, to compare with or to shift by is part
+  /// of the instruction that reads it, unless it is also [passed] on.
   static int _size(
     List<(ValueId, MirOp)> definitions, {
     Iterable<ValueId> passed = const [],
@@ -434,21 +453,22 @@ final class LeafInliner(
       for (final (id, op) in definitions)
         if (op case IntLiteral(:final value) when value.bitLength <= 12) id,
     }..removeAll(passed);
+    var size = definitions.length;
     for (final (_, op) in definitions) {
+      if (op is SelectedFunction || op is SelectedConstant) size += 2;
+      if (op is ConstructRecord) size--;
       small.removeAll(switch (op) {
         IntAdd(:final left) ||
         IntSubtract(:final left) ||
         IntLess(:final left) ||
+        IntBelow(:final left) ||
         WordEquals(:final left) ||
         IntShiftLeft(:final left) ||
         IntShiftRight(:final left) => [left],
         _ => op.inputs,
       });
     }
-    final selections = definitions.where(
-      (d) => d.$2 is SelectedFunction || d.$2 is SelectedConstant,
-    );
-    return definitions.length - small.length + 2 * selections.length;
+    return size - small.length;
   }
 
   /// The blocks that run on every trip of a loop or on some of them, unless
