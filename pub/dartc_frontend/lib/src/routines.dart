@@ -38,7 +38,9 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// function of its own, which runs on that object.
 ///
 /// A member of a mixin is a function for each time that a class applies it,
-/// the [nth] of them.
+/// the [nth] of them. The getter and setter of a late field are functions for
+/// each [place] where objects have it, as the fields of the superclass, which
+/// come first, differ between the classes that apply a mixin.
 ///
 /// A constructor without types is a generic function of them, or of the type
 /// parameters of the [alias] that named the class in another way. That alias
@@ -53,6 +55,7 @@ final class _Routine(
   final bool isBody = false,
   final TypeAliasElement? alias,
   final int nth = 0,
+  final _Field? place,
 }) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
@@ -84,8 +87,14 @@ final class _Routine(
       : this;
 
   /// The same code for other [types] of the same shape.
-  _Routine of(List<DartType> types) =>
-      _Routine(element, types, isBody: isBody, alias: alias, nth: nth);
+  _Routine of(List<DartType> types) => _Routine(
+    element,
+    types,
+    isBody: isBody,
+    alias: alias,
+    nth: nth,
+    place: place,
+  );
 
   /// The type parameters that nothing stands for yet.
   List<TypeParameterElement> get ownParameters => switch (alias) {
@@ -131,11 +140,12 @@ final class _Routine(
     final id = declarationOf(element);
     final arguments = shape.isEmpty ? '' : '[${shape.map(_typeKey).join(',')}]';
     final time = nth == 0 ? '' : '.$nth';
-    return arguments.isEmpty && time.isEmpty && !isBody
+    final at = place == null ? '' : '@${place!.slot}';
+    return arguments.isEmpty && time.isEmpty && at.isEmpty && !isBody
         ? id
         : Declaration(
             library: id.library,
-            name: '${id.name}$arguments$time${isBody ? '.body' : ''}',
+            name: '${id.name}$arguments$time$at${isBody ? '.body' : ''}',
           );
   }
 
@@ -147,6 +157,7 @@ final class _Routine(
           other.isBody == isBody &&
           other.alias == alias &&
           other.nth == nth &&
+          other.place?.slot == place?.slot &&
           other.shape.length == shape.length &&
           other.shape.indexed.every((t) => t.$2 == shape[t.$1]);
 
