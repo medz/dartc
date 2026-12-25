@@ -37,11 +37,11 @@ final class _Leaf(final MirFunction body) {
   /// unless it fails. Such a body takes about the time of the call.
   late final guarded = _guards && _usual.isEmpty;
 
-  /// The only call of a body that is like a guarded one but for it.
-  late final (ValueId, Declaration)? onward = switch (_usual) {
-    [(final id, StaticCall(:final target))] when _guards => (id, target),
-    _ => null,
-  };
+  /// The calls of a body that is like a guarded one but for them.
+  late final List<(ValueId, Declaration)> onward = [
+    if (_guards && _usual.every((d) => d.$2 is StaticCall))
+      for (final (id, op) in _usual) (id, (op as StaticCall).target),
+  ];
 
   /// Whether the body only chooses the function that runs in its place.
   late final chooses = switch ((body.blocks, _usual)) {

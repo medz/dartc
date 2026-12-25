@@ -337,19 +337,38 @@ final class LeafInliner(
     return calls.isEmpty ? function : _moveBodies(function, calls);
   }
 
-  /// The body of [target] if it is guarded or only chooses a function, with that of the only function
-  /// that it calls if both are.
+  /// The body of [target] if it is guarded or only chooses a function, with
+  /// those of the functions that it calls if all are guarded.
   _Leaf? _guarded(Declaration target) {
     final leaf = _leaf(target);
     if (leaf == null || leaf.guarded) return leaf;
     // Two copies take no more room than a function and two calls.
     if (leaf.chooses && _uses[target] == 2) return leaf;
-    if (leaf.onward case (final call, final next)?) {
-      if (_leaf(next) case final inner? when inner.guarded) {
-        return _Leaf(_moveBodies(leaf.body, {call: inner.body}));
-      }
+    final whole = _withCallees(leaf);
+    if (whole == null || leaf.onward.length == 1) return whole;
+    final copies = _uses[target] ?? 1;
+    return whole._room * copies <= _mostCopied ? whole : null;
+  }
+
+  /// Bodies with those of the functions that they call.
+  final _wholes = <_Leaf, _Leaf?>{};
+
+  /// What all copies of a body that calls several functions can take. One that
+  /// the whole program calls would make it larger for little.
+  static const _mostCopied = 512;
+
+  _Leaf? _withCallees(_Leaf leaf) {
+    if (_wholes.containsKey(leaf)) return _wholes[leaf];
+    // Functions that call each other find nothing here.
+    _wholes[leaf] = null;
+    final bodies = <ValueId, MirFunction>{};
+    for (final (call, next) in leaf.onward) {
+      final inner = _guarded(next);
+      if (inner == null || !inner.guarded) return null;
+      bodies[call] = inner.body;
     }
-    return null;
+    if (bodies.isEmpty) return null;
+    return _wholes[leaf] = _Leaf(_moveBodies(leaf.body, bodies));
   }
 
   /// Whether callers take [function] in place of a call, so that it has to
