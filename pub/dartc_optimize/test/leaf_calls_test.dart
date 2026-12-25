@@ -265,7 +265,114 @@ int _callsAround({required bool seen}) {
       .length;
 }
 
+/// Whether a call stays in a function that [callers] others call, to one that
+/// takes [more] operations than the call.
+bool _staysWith(int callers, {required int more}) {
+  // A call of one argument takes three operations.
+  final callee = _body(
+    'callee',
+    [_v(0)],
+    [for (var i = 0; i < more + 3; i++) (_v(i + 1), IntAdd(_v(i), _v(0)))],
+  );
+  final busy = _body(
+    'busy',
+    [_v(0)],
+    [
+      (_v(1), StaticCall(callee.declaration, [_v(0)])),
+      (_v(2), StaticCall(_id('inner'), [_v(1)])),
+      (_v(3), StaticCall(_id('inner'), [_v(2)])),
+      (_v(4), IntAdd(_v(3), _v(1))),
+    ],
+  );
+  final others = [
+    _calls('other', 2),
+    _body(
+      'last',
+      [_v(0)],
+      [
+        (_v(1), StaticCall(callee.declaration, [_v(0)])),
+        for (var i = 0; i < callers; i++)
+          (_v(i + 2), StaticCall(busy.declaration, [_v(i + 1)])),
+      ],
+    ),
+  ];
+  final inliner = LeafInliner({
+    for (final f in [callee, busy, ...others]) f.declaration: f,
+  });
+  return inliner
+      .inline(busy, maxValues: 100)
+      .callees
+      .contains(callee.declaration);
+}
+
+/// What is left of a function that calls `sole`, which nothing else does, where
+/// that [rarely] runs and is in a loop if it [repeats].
+MirFunction _alone({
+  bool rarely = false,
+  bool repeats = false,
+  bool multiplies = false,
+}) {
+  final sole = _body(
+    'sole',
+    [_v(0)],
+    [
+      for (var i = 0; i < 9; i++)
+        (_v(i + 1), StaticCall(_id('inner'), [_v(i)])),
+      if (multiplies) ...[
+        (_v(10), IntToDouble(_v(0))),
+        (_v(11), DoubleProduct(.values.first, _v(10), _v(10), _v(10))),
+        (_v(12), DoubleToInt(.values.first, _v(11))),
+      ],
+    ],
+  );
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(_b(0), [_v(0)], const [], Jump(Edge(_b(1), [_v(0)]))),
+    BasicBlock(
+      _b(1),
+      [_v(1)],
+      [(_v(2), IntLess(_v(1), _v(0)))],
+      Branch(_v(2), Edge(_b(2)), Edge(_b(3))),
+    ),
+    BasicBlock(
+      _b(2),
+      const [],
+      [
+        (_v(3), StaticCall(sole.declaration, [_v(1)])),
+        (_v(4), IntAdd(_v(3), _v(1))),
+      ],
+      repeats ? Jump(Edge(_b(1), [_v(4)])) : Return(_v(4)),
+      cold: rarely,
+    ),
+    BasicBlock(_b(3), const [], const [], Return(_v(1))),
+  ]);
+  final inliner = LeafInliner({
+    for (final f in [sole, caller]) f.declaration: f,
+  });
+  expect(inliner.hasSoleCall(caller), isTrue);
+  return inliner.inlineSole(caller, maxValues: 100);
+}
+
 void main() {
+  test('a function that many call takes in what adds little', () {
+    expect(_staysWith(3, more: 1), isTrue);
+    expect(_staysWith(4, more: 1), isFalse);
+    expect(_staysWith(8, more: 3), isTrue);
+    expect(_staysWith(12, more: 3), isFalse);
+    expect(_staysWith(99, more: 8), isFalse);
+    expect(_staysWith(99, more: 9), isTrue);
+  });
+
+  test('a function moves to its only call', () {
+    bool moves(MirFunction left) => !left.callees.contains(_id('sole'));
+    expect(moves(_alone()), isTrue);
+    expect(moves(_alone(repeats: true)), isTrue);
+    expect(moves(_alone(rarely: true)), isTrue);
+    // A loop keeps its registers.
+    expect(moves(_alone(rarely: true, repeats: true)), isFalse);
+    // The caller would get two bodies.
+    expect(moves(_alone(multiplies: true)), isFalse);
+  });
+
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
     expect(_loopCalls(40), isTrue);

@@ -41,5 +41,7 @@ extension SoleCalls on LeafInliner {
   );
 }
 
+/// Whether a target can have two bodies for [body], as fused products are not
+/// in every processor. A function that has none keeps its one body.
 bool _multiplies(MirFunction body) =>
     body.blocks.any((b) => b.definitions.any((d) => d.$2 is DoubleProduct));

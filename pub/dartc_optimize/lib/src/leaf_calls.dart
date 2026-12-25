@@ -416,6 +416,9 @@ final class LeafInliner(
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     late final wraps = _wraps(function), multiplies = _multiplies(function);
+    late final loops = function.dominators.loops.values;
+    bool looped(BasicBlock<MirOp> block) =>
+        loops.any((l) => l.contains(block.id));
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -431,12 +434,12 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        // What rarely runs stays out of the bodies that callers take. A target
-        // can have two bodies for a function that multiplies doubles.
+        // What rarely runs stays out of the bodies that callers take, and out
+        // of loops, which need the registers.
         final moves =
             !expose &&
             _movable(op, callee) &&
-            (isLast || !block.cold && !wraps) &&
+            (isLast ? !block.cold || !looped(block) : !block.cold && !wraps) &&
             (!callee.multiplies || multiplies);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
