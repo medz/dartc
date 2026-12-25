@@ -183,8 +183,8 @@ extension on _Emitter {
         a.sse(.sqrtsd, d - _xmm, _whole(value, d) - _xmm);
       case RoundF64(:final direction, :final value):
         _round(d, direction, value);
-      case F64ToSignedI64(:final value):
-        _truncate(d, _read(value, _floatTemp));
+      case F64ToSignedI64(:final direction, :final value):
+        _toInt(d, direction, _read(value, _floatTemp));
       case BinaryF64():
         _floating(d, op);
       case ProductF64():
@@ -226,26 +226,72 @@ extension on _Emitter {
     _copy(d, _dx);
   }
 
-  /// The conversion gives the least word for every input out of range.
-  void _truncate(int d, int value) {
-    final done = CodeLabel();
+  /// The conversion rounds toward zero and gives the least word for every input
+  /// out of range.
+  void _toInt(int d, Rounding direction, int value) {
+    final done = CodeLabel(), inRange = CodeLabel();
+    final whole = _floatRight - _xmm;
+    var x = value - _xmm;
+    if (direction == .nearest) {
+      _addHalf(whole, x, d);
+      x = whole;
+    }
     a
-      ..floatToInt(d, value - _xmm)
+      ..floatToInt(d, x)
       ..constant(_other, 1 << 63)
       ..binary(.cmp, d, _other)
-      ..jumpIf(.notEqual, done)
-      ..floatToBits(d, value - _xmm)
+      ..jumpIf(.notEqual, inRange)
+      ..floatToBits(d, x)
       ..shiftImmediate(.sar, d, 63)
       ..complement(_other)
-      ..binary(.xor, d, _other)
-      ..bind(done);
+      ..binary(.xor, d, _other);
+    if (direction != .down && direction != .up) return a.bind(inRange);
+    a
+      ..jump(done)
+      ..bind(inRange);
+    _fromInt(whole, d);
+    _stepOver(d, direction, x, whole);
+    a.bind(done);
+  }
+
+  /// Moves the word [d], which is [whole], to the other side of [x] if it is on
+  /// the wrong one. The comparison sets the carry for that.
+  void _stepOver(int d, Rounding direction, int x, int whole) {
+    if (direction == .down) {
+      a
+        ..sse(.ucomisd, x, whole)
+        ..binaryImmediate(.sbb, d, 0);
+    } else {
+      a
+        ..sse(.ucomisd, whole, x)
+        ..binaryImmediate(.adc, d, 0);
+    }
+  }
+
+  /// Makes [to] what is as far as one half from [x], away from zero. This adds
+  /// the greatest double below that, as the sum rounds up from a half on.
+  void _addHalf(int to, int x, int scratch) {
+    a
+      ..floatToBits(_other, x)
+      ..shiftImmediate(.shr, _other, 63)
+      ..shiftImmediate(.shl, _other, 63)
+      ..constant(scratch, 0x3fdfffffffffffff)
+      ..binary(.or, _other, scratch)
+      ..bitsToFloat(to, _other)
+      ..sse(.addsd, to, x);
   }
 
   /// ROUNDSD is optional on the baseline target. A double of at least 2^52 is
   /// whole. A smaller one goes through a word, which loses the sign of zero.
   void _round(int d, Rounding direction, ValueId value) {
     final done = CodeLabel(), x = d - _xmm, whole = _floatRight - _xmm;
-    _into(d, value);
+    if (direction == .nearest) {
+      final from = _read(value, d) - _xmm;
+      _addHalf(whole, from, _tmp);
+      a.sse(.movaps, x, whole);
+    } else {
+      _into(d, value);
+    }
     a
       ..floatToBits(_tmp, x)
       ..lea(_other, const Memory(_tmp, index: _tmp))
@@ -254,20 +300,9 @@ extension on _Emitter {
       ..jumpIf(.aboveOrEqual, done)
       ..floatToInt(_other, x);
     _fromInt(whole, _other);
-    // The comparison sets the carry if the word is on the wrong side.
-    switch (direction) {
-      case .down:
-        a
-          ..sse(.ucomisd, x, whole)
-          ..binaryImmediate(.sbb, _other, 0)
-          ..intToFloat(whole, _other);
-      case .up:
-        a
-          ..sse(.ucomisd, whole, x)
-          ..binaryImmediate(.adc, _other, 0)
-          ..intToFloat(whole, _other);
-      case .towardZero:
-        break;
+    if (direction == .down || direction == .up) {
+      _stepOver(_other, direction, x, whole);
+      a.intToFloat(whole, _other);
     }
     a
       ..shiftImmediate(.shr, _tmp, 63)

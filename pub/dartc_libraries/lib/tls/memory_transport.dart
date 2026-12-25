@@ -47,7 +47,7 @@ final class _MemoryTransport() {
       final first = _input.first;
       final rest = first.length - _at;
       final count = rest < wanted - done ? rest : wanted - done;
-      target.copy(done, bytesOf(first), first.offsetInBytes + _at, count);
+      target.copy(done, bytesOf(first), _at, count);
       done += count;
       _at += count;
       _available -= count;

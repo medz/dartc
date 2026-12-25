@@ -59,11 +59,10 @@ abstract interface class InternetAddress {
       if (path.isEmpty || path.contains(0)) {
         throw ArgumentError.value(address, 'address', 'Not a path');
       }
-      final (bytes, start) = _memoryOf(path);
       return _Address(
         SocketAddress(
           .unix,
-          Bytes(path.length)..copy(0, bytes, start, path.length),
+          Bytes(path.length)..copy(0, bytesOf(path), 0, path.length),
           0,
         ),
       );
@@ -90,11 +89,10 @@ abstract interface class InternetAddress {
     if (found == null || type != null && type != found) {
       throw ArgumentError.value(rawAddress, 'rawAddress', 'Not an address');
     }
-    final (bytes, start) = _memoryOf(rawAddress);
     return _Address(
       SocketAddress(
         AddressFamily.values[found._value],
-        Bytes(size)..copy(0, bytes, start, size),
+        Bytes(size)..copy(0, bytesOf(rawAddress), 0, size),
         0,
       ),
     );

@@ -19,8 +19,8 @@ part 'simd_integers.dart';
 part 'simd_lists.dart';
 part 'sort.dart';
 
-/// The memory behind [buffer].
-Bytes bytesOf(ByteBuffer buffer) => buffer._bytes;
+/// The memory of [data] from its first element on.
+Bytes bytesOf(TypedData data) => (data as _View)._bytes;
 
 /// Lets typed data share [bytes].
 ByteBuffer bufferOf(Bytes bytes) => ByteBuffer._(bytes, false);

@@ -89,8 +89,7 @@ final class const Base64Encoder._(final bool _urlSafe)
     if (input is! Uint8List) {
       return _text(_checkedBytes(input, start, end), 0, end - start);
     }
-    final from = input.offsetInBytes;
-    return _text(bytesOf(input), from + start, from + end);
+    return _text(bytesOf(input), start, end);
   }
 
   static Bytes _checkedBytes(List<int> input, int start, int end) {

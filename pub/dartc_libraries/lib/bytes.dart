@@ -5,8 +5,8 @@ library;
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/typed_data/views.dart' as views;
 
-/// The memory behind [list], a Uint8List that begins at its offsetInBytes.
-Bytes bytesOf(Object list) => views.bytesOf((list as views.Uint8List).buffer);
+/// The memory of [list], a Uint8List, from its first element on.
+Bytes bytesOf(Object list) => views.bytesOf(list as views.Uint8List);
 
 /// A Uint8List of the first [length] of [bytes].
 Object listOf(Bytes bytes, int length) =>

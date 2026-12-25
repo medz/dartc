@@ -143,9 +143,8 @@ abstract base class _EventSocket(int file) extends _SocketEvents {
   int get port => _local.port;
 
   Uint8List getRawOption(RawSocketOption option) {
-    final (bytes, start) = _memoryOf(option.value);
     final length = option.value.length;
-    final value = Bytes(length)..copy(0, bytes, start, length);
+    final value = Bytes(length)..copy(0, bytesOf(option.value), 0, length);
     final result = getSocketOption(_file, option.level, option.option, value);
     if (result < 0) throw _osError(-result);
     option.value.setAll(0, _listOf(value, length));
@@ -153,13 +152,12 @@ abstract base class _EventSocket(int file) extends _SocketEvents {
   }
 
   void setRawOption(RawSocketOption option) {
-    final (bytes, start) = _memoryOf(option.value);
     final result = setSocketOption(
       _file,
       option.level,
       option.option,
-      bytes,
-      start,
+      bytesOf(option.value),
+      0,
       option.value.length,
     );
     if (result < 0) throw _osError(-result);
@@ -238,8 +236,8 @@ final class _RawSocket(
   int write(List<int> buffer, [int offset = 0, int? count]) {
     final end = _checkPart(buffer, offset, count);
     if (_isClosed || _isWriteOver || end == offset) return 0;
-    final (bytes, start) = _memoryOf(_bytesFrom(buffer, offset, end));
-    return _written(writeSocket(_file, bytes, start, end - offset));
+    final bytes = bytesOf(_bytesFrom(buffer, offset, end));
+    return _written(writeSocket(_file, bytes, 0, end - offset));
   }
 
   int _written(int result) {
@@ -261,7 +259,7 @@ final class _RawSocket(
     final end = _checkPart(data, offset, count);
     if (end == offset) throw ArgumentError.value(count, 'count', 'No bytes');
     if (_isClosed || _isWriteOver) return 0;
-    final (bytes, start) = _memoryOf(_bytesFrom(data, offset, end));
+    final bytes = bytesOf(_bytesFrom(data, offset, end));
     final result = system.sendMessage(
       _file,
       [
@@ -269,7 +267,7 @@ final class _RawSocket(
           (message as _ControlMessage)._message,
       ],
       bytes,
-      start,
+      0,
       end - offset,
     );
     if (result >= 0) return result;

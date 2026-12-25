@@ -61,16 +61,16 @@ final class _Int8List(
     with ListBase<int>, _Elements<int, Int8List>, _Integers<Int8List>
     implements Int8List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 1;
 
   @override
-  int _get(int index) => _bytes.getInt8(offsetInBytes + index);
+  int _get(int index) => _bytes.getInt8(index);
 
   @override
-  void _put(int index, int value) => _bytes.set8(offsetInBytes + index, value);
+  void _put(int index, int value) => _bytes.set8(index, value);
 
   @override
   Int8List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -113,16 +113,16 @@ final class _Uint8List(
     with ListBase<int>, _Elements<int, Uint8List>, _Integers<Uint8List>
     implements Uint8List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 1;
 
   @override
-  int _get(int index) => _bytes.getUint8(offsetInBytes + index);
+  int _get(int index) => _bytes.getUint8(index);
 
   @override
-  void _put(int index, int value) => _bytes.set8(offsetInBytes + index, value);
+  void _put(int index, int value) => _bytes.set8(index, value);
 
   @override
   Uint8List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -169,19 +169,17 @@ final class _Uint8ClampedList(
         _Integers<Uint8ClampedList>
     implements Uint8ClampedList {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 1;
 
   @override
-  int _get(int index) => _bytes.getUint8(offsetInBytes + index);
+  int _get(int index) => _bytes.getUint8(index);
 
   @override
-  void _put(int index, int value) => _bytes.set8(
-    offsetInBytes + index,
-    value < 0 ? 0 : (value > 255 ? 255 : value),
-  );
+  void _put(int index, int value) =>
+      _bytes.set8(index, value < 0 ? 0 : (value > 255 ? 255 : value));
 
   @override
   Uint8ClampedList _over(Bytes bytes, int offset, int length, int writable) =>
@@ -224,17 +222,16 @@ final class _Int16List(
     with ListBase<int>, _Elements<int, Int16List>, _Integers<Int16List>
     implements Int16List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 2;
 
   @override
-  int _get(int index) => _bytes.getInt16(offsetInBytes + index * 2);
+  int _get(int index) => _bytes.getInt16(index * 2);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set16(offsetInBytes + index * 2, value);
+  void _put(int index, int value) => _bytes.set16(index * 2, value);
 
   @override
   Int16List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -276,17 +273,16 @@ final class _Uint16List(
     with ListBase<int>, _Elements<int, Uint16List>, _Integers<Uint16List>
     implements Uint16List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 2;
 
   @override
-  int _get(int index) => _bytes.getUint16(offsetInBytes + index * 2);
+  int _get(int index) => _bytes.getUint16(index * 2);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set16(offsetInBytes + index * 2, value);
+  void _put(int index, int value) => _bytes.set16(index * 2, value);
 
   @override
   Uint16List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -328,17 +324,16 @@ final class _Int32List(
     with ListBase<int>, _Elements<int, Int32List>, _Integers<Int32List>
     implements Int32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 4;
 
   @override
-  int _get(int index) => _bytes.getInt32(offsetInBytes + index * 4);
+  int _get(int index) => _bytes.getInt32(index * 4);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set32(offsetInBytes + index * 4, value);
+  void _put(int index, int value) => _bytes.set32(index * 4, value);
 
   @override
   Int32List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -380,17 +375,16 @@ final class _Uint32List(
     with ListBase<int>, _Elements<int, Uint32List>, _Integers<Uint32List>
     implements Uint32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 4;
 
   @override
-  int _get(int index) => _bytes.getUint32(offsetInBytes + index * 4);
+  int _get(int index) => _bytes.getUint32(index * 4);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set32(offsetInBytes + index * 4, value);
+  void _put(int index, int value) => _bytes.set32(index * 4, value);
 
   @override
   Uint32List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -432,17 +426,16 @@ final class _Int64List(
     with ListBase<int>, _Elements<int, Int64List>, _Integers<Int64List>
     implements Int64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 8;
 
   @override
-  int _get(int index) => _bytes.getInt64(offsetInBytes + index * 8);
+  int _get(int index) => _bytes.getInt64(index * 8);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set64(offsetInBytes + index * 8, value);
+  void _put(int index, int value) => _bytes.set64(index * 8, value);
 
   @override
   Int64List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -485,17 +478,16 @@ final class _Uint64List(
     with ListBase<int>, _Elements<int, Uint64List>, _Integers<Uint64List>
     implements Uint64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 8;
 
   @override
-  int _get(int index) => _bytes.getInt64(offsetInBytes + index * 8);
+  int _get(int index) => _bytes.getInt64(index * 8);
 
   @override
-  void _put(int index, int value) =>
-      _bytes.set64(offsetInBytes + index * 8, value);
+  void _put(int index, int value) => _bytes.set64(index * 8, value);
 
   @override
   Uint64List _over(Bytes bytes, int offset, int length, int writable) =>

@@ -66,8 +66,8 @@ final class _Writer(super.file, final String _path) extends Watcher {
   void _write(List<int> data) {
     final bytes = _bytesFrom(data, 0, data.length);
     _bytes = bytesOf(bytes);
-    _at = bytes.offsetInBytes;
-    _end = _at + bytes.length;
+    _at = 0;
+    _end = bytes.length;
     if (_continue()) return;
     _source!.pause();
     watch(forReading: false, forWriting: true);

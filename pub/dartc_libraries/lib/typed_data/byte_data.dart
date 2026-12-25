@@ -31,7 +31,7 @@ final class ByteData._(
   }
 
   new _of(ByteBuffer buffer, int offset, int length)
-    : this._(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this._(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 1;
@@ -42,7 +42,7 @@ final class ByteData._(
   /// The place in memory of the [size] bytes at [offset].
   int _read(int offset, int size) {
     if (offset < 0 || offset > _length - size) _outside(offset, size);
-    return offsetInBytes + offset;
+    return offset;
   }
 
   int _write(int offset, int size) {
@@ -50,7 +50,7 @@ final class ByteData._(
       if (_readOnly) _unmodifiable();
       _outside(offset, size);
     }
-    return offsetInBytes + offset;
+    return offset;
   }
 
   Never _outside(int offset, int size) =>

@@ -191,9 +191,9 @@ final class _OpenFile(@override final String path, final int _file)
   @override
   void writeFromSync(List<int> buffer, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, buffer.length);
-    final (memory, at) = _memoryOf(_bytesFrom(buffer, start, last));
+    final memory = bytesOf(_bytesFrom(buffer, start, last));
     _checked(
-      writeWholeFile(_free, memory, at, last - start),
+      writeWholeFile(_free, memory, 0, last - start),
       'Cannot write file',
       path,
     );

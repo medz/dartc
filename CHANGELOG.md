@@ -23,15 +23,18 @@
 - A small function that returns several values is part of its callers, as one with a single value was. A call that chooses among the classes of an object goes straight to the function where all of them turn out to have the same one.
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
 - On x64, a loop that converts numbers or rounds them no longer waits for the trip before at each conversion. Adding up `i / (i + 1.5) - (i * 0.5).floorToDouble()` takes a fifth of the time, and scaling the elements of a `Float32List` a quarter.
+- `round`, `roundToDouble`, `floor` and `ceil` of a double are operations of their own to dartc, and on ARM64 one instruction. On x64 they take 40% to 45% of the time.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
 - Loops over typed data that shift or multiply elements of up to 32 bits, or compute with those of a `Float32List`, take several elements at once. Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less, and multiplying the elements of an `Int32List` less than half.
 - Two shifts that turn a word of 32 bits, such as `x >>> 7 | x << 25 & 0xffffffff`, are one instruction where the high half of `x` is known to be zero. SHA-256 of `package:crypto` runs 12% fewer instructions on x64 and 15% fewer on ARM64, and one that is a single class 20% and 23% fewer.
+- A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
 
 ### Libraries
 
+- An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes.
 - On Linux, a client with a certificate and `onBadCertificate` or `badCertificateCallback` sends the certificate only after the callback accepts the server. It sent it first. ([#521](https://github.com/medz/dartc/pull/521))
 - Pausing a `Socket` in its data callback and making it secure within the same call no longer hangs. ([#526](https://github.com/medz/dartc/pull/526))
 - On Windows with TLS 1.3, a client no longer sends its certificate to a server that it rejects.
