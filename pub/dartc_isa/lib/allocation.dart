@@ -523,7 +523,8 @@ base class RegisterAllocation(
   /// and the scan starts again without those values.
   void _scan(Set<ValueId>? slotRoots) {
     final fixed = {...locations}, captured = [...saved];
-    if (!_allocate(slotRoots)) {
+    final order = _scanOrder();
+    if (!_allocate(order, slotRoots)) {
       locations
         ..clear()
         ..addAll(fixed);
@@ -532,19 +533,23 @@ base class RegisterAllocation(
         ..addAll(captured);
       _shelves.clear();
       slots = 0;
-      _allocate(slotRoots, spilled: _chooseSpills(slotRoots));
+      _allocate(order, slotRoots, spilled: _chooseSpills(slotRoots));
     }
     saved.sort();
   }
 
-  /// Without [spilled], stops at the first value that finds no register, and
+  /// Places the values in [order]. Without [spilled], stops at the first value that finds no register, and
   /// tells whether there was none. With it, such a value or one that costs less
   /// to keep in a slot gives way. Values live across a call can use preserved
   /// registers unless their frame must describe them after control has passed
   /// to a native caller.
-  bool _allocate(Set<ValueId>? slotRoots, {Set<ValueId>? spilled}) {
+  bool _allocate(
+    List<ValueId> order,
+    Set<ValueId>? slotRoots, {
+    Set<ValueId>? spilled,
+  }) {
     final active = <ValueId>[], inMemory = <ValueId>[];
-    for (final value in _scanOrder()) {
+    for (final value in order) {
       if (locations.containsKey(value)) continue;
       final start = _first[value.index];
       bool ended(ValueId other) => _last[other.index] < start;

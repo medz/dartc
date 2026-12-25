@@ -100,7 +100,7 @@ extension on RegisterAllocation {
         (held[at.register] ??= []).add(other);
       }
     }
-    int accesses(ValueId v) => _accesses[v] ?? 0;
+    int accesses(ValueId v) => _accesses[v.index];
     int? taken;
     ValueId? last;
     for (final MapEntry(key: register, value: values) in held.entries) {
