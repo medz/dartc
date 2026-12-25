@@ -58,18 +58,12 @@ extension _Optimizing on _Codegen {
         next.map(finished).toList().forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
+      // What moves is finished too, so nothing is left to simplify.
       final live = _references(bodies, roots);
-      for (final level in levels) {
-        final again = [
-          for (final id in level)
-            if (live.contains(id) && inliner.hasSoleCall(bodies[id]!))
-              if (inlined(id, inliner.inlineSole) case final next
-                  when !identical(next, bodies[id]))
-                next,
-        ];
-        if (again.isEmpty) continue;
-        final next = await _optimizedIn(optimizers, again);
-        next.forEach(inliner.update);
+      for (final id in levels.expand((level) => level)) {
+        if (!live.contains(id) || !inliner.hasSoleCall(bodies[id]!)) continue;
+        final next = inlined(id, inliner.inlineSole);
+        if (!identical(next, bodies[id])) inliner.update(numberValues(next));
       }
     } finally {
       optimizers?.stop();
