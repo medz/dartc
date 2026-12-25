@@ -29,9 +29,11 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # A newer run of the branch replaces this one, and starting this one
-          # again would cancel it.
+          # again would cancel it. A run that skipped every job, as for a label
+          # that CI ignores, replaces nothing.
           latest="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
-            -f branch="$BRANCH" -F per_page=1 --jq '.workflow_runs[0].id')"
+            -f branch="$BRANCH" -F per_page=20 \
+            --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0].id')"
           test "$latest" = "$RUN" || exit 0
           jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"

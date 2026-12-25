@@ -72,6 +72,22 @@ void main() {
     }, expected);
   }
 
+  // What a date needs to show its parts is small: the rules of the zones only
+  // for local time, and no regular expression to read them.
+  test('a date brings the time zone only for local time', () async {
+    Future<String> names(String date) async {
+      final executable = await buildSource('void main() => print($date.day);');
+      if (Platform.isWindows || preparing) return '';
+      final symbols = await Process.run('nm', [executable]);
+      expect(symbols.exitCode, 0, reason: '${symbols.stderr}');
+      expect(symbols.stdout, contains('main'));
+      return symbols.stdout as String;
+    }
+
+    expect(await names('DateTime.utc(2024)'), isNot(contains('Zone')));
+    expect(await names('DateTime.now()'), isNot(contains('RegExp')));
+  });
+
   for (final MapEntry(key: name, value: services) in _programs.entries) {
     test(name, () async {
       final executable = await buildSource(

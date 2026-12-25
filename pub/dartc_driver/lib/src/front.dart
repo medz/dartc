@@ -68,14 +68,5 @@ String _excerpt(AstNode node) {
   return '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`';
 }
 
-typedef _Position = ({String path, int line, int column});
-
-_Position _position(AstNode node) {
-  final unit = node.root as CompilationUnit;
-  final at = unit.lineInfo.getLocation(node.offset);
-  return (
-    path: unit.declaredFragment!.source.fullName,
-    line: at.lineNumber,
-    column: at.columnNumber,
-  );
-}
+Place _position(AstNode node) =>
+    placeAt(node.root as CompilationUnit, node.offset);

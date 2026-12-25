@@ -1,0 +1,6 @@
+{
+  "why": "Batch 1 of reviewed pull requests, measured together: dartc takes 1,488 bytes more than the commit they join, of which their own files allow 736. Each passed the gate alone; the rest is what they add up to. No program that the gate builds grows.",
+  "bytes": {
+    "dartc": 752
+  }
+}

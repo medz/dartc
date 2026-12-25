@@ -65,7 +65,7 @@ void main() {
   test('no outline depends on a statement that is not parsed', () async {
     final parsed = await _outlines(standard, complete: false);
     final expected = await _outlines(standard, complete: true);
-    expect(parsed, hasLength(8));
+    expect(parsed, hasLength(9));
     expect(parsed.keys, expected.keys);
     for (final MapEntry(key: path, value: bytes) in parsed.entries) {
       expect(cacheName(bytes), cacheName(expected[path]!), reason: path);
