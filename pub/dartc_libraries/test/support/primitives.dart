@@ -121,6 +121,14 @@ Halves equalSingles(Halves a, Halves b) => _ints(a.singles.equal(b.singles));
 Halves lessSingles(Halves a, Halves b) => _ints(a.singles.lessThan(b.singles));
 Halves atMostSingles(Halves a, Halves b) =>
     _ints(a.singles.lessThanOrEqual(b.singles));
+Halves aesRound(Halves a, Halves b) => throw UnsupportedError('aesRound');
+Halves aesLastRound(Halves a, Halves b) =>
+    throw UnsupportedError('aesLastRound');
+Halves polynomialLow(Halves a, Halves b) =>
+    throw UnsupportedError('polynomialLow');
+Halves polynomialHigh(Halves a, Halves b) =>
+    throw UnsupportedError('polynomialHigh');
+Halves takeBytes(Halves a, Halves b) => throw UnsupportedError('takeBytes');
 Halves addDoubles(Halves a, Halves b) => _doubles(a.doubles + b.doubles);
 Halves subtractDoubles(Halves a, Halves b) => _doubles(a.doubles - b.doubles);
 Halves multiplyDoubles(Halves a, Halves b) => _doubles(a.doubles * b.doubles);
@@ -289,6 +297,8 @@ double _finite(double value) =>
     value.isNaN ? 0 : value.clamp(-double.maxFinite, double.maxFinite);
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
+
+int processorFeatures() => 0;
 
 int carryOf(int sum, int term) =>
     (sum < 0) == (term < 0) ? (sum < term ? 1 : 0) : (term < 0 ? 1 : 0);

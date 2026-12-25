@@ -425,6 +425,7 @@ extension on _Builder {
       'isMobile' => _flag(sources.machine.isMobile),
       'isWindows' => _flag(sources.machine.isWindows),
       'isArm64' => _flag(sources.machine.isArm64),
+      'processorFeatures' => service(processorFeatures, []),
       'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),

@@ -13,6 +13,12 @@ const laneBytes = 16;
 /// What is done to each lane of sixteen bytes. Lanes that are floating have 32 or
 /// 64 bits, and each result is rounded to that. A product keeps its low bits and
 /// is of lanes of 16 or 32 bits.
+///
+/// The last ones take all sixteen bytes. A round of AES substitutes the bytes of
+/// a block, turns its rows, mixes its columns unless it is the last one, and adds
+/// the key. A polynomial product is of the low or the high halves, and carries
+/// nothing. [takeBytes] gives those bytes of the first operand whose numbers,
+/// below 16, are in the second.
 enum LaneArithmetic() {
   add,
   subtract,
@@ -30,6 +36,11 @@ enum LaneArithmetic() {
   equalFloating,
   lessFloating,
   lessOrEqualFloating,
+  aesRound,
+  aesLastRound,
+  polynomialLow,
+  polynomialHigh,
+  takeBytes,
 }
 
 /// Where the bits of each lane go. Those that come in are zeros, or copies of the

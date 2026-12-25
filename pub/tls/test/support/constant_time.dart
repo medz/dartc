@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:tls/src/aead.dart';
 import 'package:tls/src/aes_gcm.dart';
+import 'package:tls/src/aes_gcm_words.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
@@ -42,9 +43,15 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'public key of P-256': (secret) => Curve.p256.publicKey(secret..[0] = 1)!,
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
+  'AES-128-GCM without instructions': (secret) =>
+      _seal(AesGcmOfWords(secret.sublist(0, 16)), secret),
+  'AES-256-GCM without instructions': (secret) =>
+      _seal(AesGcmOfWords(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
       _open(ChaCha20Poly1305(secret), secret),
   'opening of AES-256-GCM': (secret) => _open(AesGcm(secret), secret),
+  'opening of AES-256-GCM without instructions': (secret) =>
+      _open(AesGcmOfWords(secret), secret),
   'refusal by ChaCha20-Poly1305': (secret) =>
       _refuse(ChaCha20Poly1305(_public), secret),
   'refusal by AES-256-GCM': (secret) => _refuse(AesGcm(_public), secret),

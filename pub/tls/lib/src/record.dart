@@ -140,7 +140,7 @@ final class Protection13(
 
   @override
   Uint8List seal(int type, Uint8List text) {
-    const at = 8, start = at - _headerBytes;
+    const at = 16, start = at - _headerBytes;
     final length = text.length + 1;
     final room = Uint8List(at + Aead.roomFor(length))..setAll(at, text);
     room[at + text.length] = type;
@@ -211,7 +211,8 @@ final class Protection12(
 
   @override
   Uint8List seal(int type, Uint8List text) {
-    final at = 8 + _given, start = 8 - _headerBytes, length = text.length;
+    const at = 16;
+    final start = at - _given - _headerBytes, length = text.length;
     final room = Uint8List(at + Aead.roomFor(length))..setAll(at, text);
     Protection._describe(
       Uint8List.sublistView(room, start),
@@ -219,7 +220,7 @@ final class Protection12(
       _given + length + Aead.tagBytes,
     );
     final additional = _additional(type, length), nonce = _next();
-    room.setRange(8, at, nonce, Aead.nonceBytes - _given);
+    room.setRange(at - _given, at, nonce, Aead.nonceBytes - _given);
     _aead.sealIn(nonce, additional, Uint8List.sublistView(room, at), length);
     return Uint8List.sublistView(room, start, at + length + Aead.tagBytes);
   }

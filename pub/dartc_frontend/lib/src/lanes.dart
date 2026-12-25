@@ -25,6 +25,11 @@ const _laneArithmetic = <String, (LaneArithmetic, AccessWidth)>{
   'andLanes': (.and, .word),
   'orLanes': (.or, .word),
   'xorLanes': (.xor, .word),
+  'aesRound': (.aesRound, .word),
+  'aesLastRound': (.aesLastRound, .word),
+  'polynomialLow': (.polynomialLow, .word),
+  'polynomialHigh': (.polynomialHigh, .word),
+  'takeBytes': (.takeBytes, .word),
 };
 
 extension on _Builder {

@@ -1,9 +1,17 @@
 part of '../dartc_frontend.dart';
 
 /// The operations of the machine that a function of `package:tls` can name with
-/// `@pragma('dartc:machine', name)`. They have the names of the functions of the
-/// core libraries that they are.
-const _machineOperations = {'multiplyHigh'};
+/// `@pragma('dartc:machine', name)`. They have the names of the functions in the
+/// core libraries that it calls instead.
+const _machineOperations = {
+  'cipherRound',
+  'hasCipherInstructions',
+  'highProduct',
+  'lastCipherRound',
+  'lowProduct',
+  'multiplyHigh',
+  'reversedBytes',
+};
 
 /// The operation that gives what [function] returns. Its body says the same in
 /// Dart for other compilers, and for a dartc that does not know the name.

@@ -46,8 +46,8 @@ abstract base class Aead() {
   }
 
   /// As [seal] for the text of [length] bytes at the start of [buffer], which
-  /// has [roomFor] them, starts at a multiple of four bytes, and is zero after
-  /// the text.
+  /// has [roomFor] them, starts at a multiple of 16 bytes, and is zero after the
+  /// text.
   void sealIn(
     Uint8List nonce,
     Uint8List additional,

@@ -8,6 +8,9 @@
   a fifth to a third less. With the Dart SDK, the curves of NIST and RSA are
   faster too, but X25519 can take a fifth longer.
 
+- AES-GCM uses the instructions for AES if dartc compiles it and the processor
+  has them. It is then about as fast as OpenSSL is with 128-bit registers.
+
 ## 0.0.0-dev.2
 
 All algorithms of the first version. There is still no public library and no

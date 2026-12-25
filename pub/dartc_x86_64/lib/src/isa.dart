@@ -111,6 +111,7 @@ final class X64Isa(final X64Abi abi) implements Isa {
   @override
   Map<String, Fragment Function()> get services => const {
     fusedProbeSymbol: fusedProbe,
+    featuresSymbol: features,
   };
 
   @override

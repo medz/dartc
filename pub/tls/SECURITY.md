@@ -18,6 +18,9 @@ another secret is. The code is written for that:
   curves of NIST are the exceptions. Their words, or products, have 64 bits.
   Whether the Dart VM allocates for one of these can depend on a secret, and so
   can the time.
+- Where the processor has instructions for AES and for products without carries,
+  AES-GCM takes them in a program that dartc compiles. Elsewhere it computes each
+  bit. Neither looks anything up in memory.
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
   them are public.
 
