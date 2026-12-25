@@ -103,7 +103,7 @@ int _scaledToDouble(int digits, int exponent) {
   final (high, low) = _powerOfTen(exponent);
   final carry = multiplyHigh(low, scaled);
   var second = high * scaled + carry;
-  var first = multiplyHigh(high, scaled) + _carried(second, carry);
+  var first = multiplyHigh(high, scaled) + carryOf(second, carry);
   var binary = _binaryExponent(exponent) + 1 - zeros;
   if (first >= 0) {
     first = first << 1 | second >>> 63;
