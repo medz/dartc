@@ -107,6 +107,9 @@ final class ObjectPlan({
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
   late final ProgramFacts _front;
 
+  /// The functions of a command until [command] opens them.
+  MirProgram? _read;
+
   LibraryMir _frontEnd(
     Program program,
     Model model,
@@ -127,9 +130,10 @@ final class ObjectPlan({
     splits: splits,
   );
 
-  void _accept(MirProgram program) {
-    _front = program.facts;
-    for (final body in program.functions) {
+  /// Opens the functions of [program].
+  void _open(MirProgram program) {
+    for (final function in program.functions) {
+      final body = function.code.open(program.operations);
       _functions[body.declaration] = body;
       _code._signatures?[body.declaration] = body.parameters.length;
       _nameBody(body.declaration);
@@ -191,7 +195,8 @@ final class ObjectPlan({
     if (entry == null) throw Refusal('no entry point');
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign, entry);
-    _accept(await mir.command());
+    final read = _read = await mir.command();
+    _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
 
@@ -204,6 +209,8 @@ final class ObjectPlan({
     // All that read the program is dead here. If it stayed until a collection
     // happens to be due, the code would be made beside it.
     collectNext();
+    _open(_read!);
+    _read = null;
     final root = _front.start!;
     final selected = _select([
       root,
@@ -235,7 +242,9 @@ final class ObjectPlan({
     final (:entries, :header) = _readCInterface(program, model, target);
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign);
-    _accept(await mir.library({for (final e in entries) e.element}));
+    final read = await mir.library({for (final e in entries) e.element});
+    _front = read.facts;
+    _open(read);
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (_front.refusals[body] case final refusal?) throw refusal;

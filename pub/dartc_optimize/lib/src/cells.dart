@@ -75,7 +75,7 @@ MirFunction _renamed(MirFunction body, Map<ValueId, ValueId> aliases) =>
 MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   final graph = _LoopGraph(body);
   final flow = _CellWrites(graph);
-  final reads = <(ValueId, BlockId, _Slot, ValueId?)>[];
+  final reads = <_CellRead>[];
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
@@ -88,7 +88,7 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
           if (owner == block.id ? value == null : op is ReadField) {
             cells.remove(area);
           } else {
-            reads.add((id, block.id, field, value));
+            reads.add(_CellRead(id, block.id, field, value));
           }
         case WriteCell(:final area, :final slot, :final value) ||
             WriteField(receiver: final area, field: final slot, :final value):
@@ -109,7 +109,7 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   if (cells.isEmpty) return body;
 
   final aliases = <ValueId, ValueId>{};
-  for (final (id, block, field, local) in reads) {
+  for (final _CellRead(:id, :block, :field, :local) in reads) {
     final owner = cells[field.$1];
     if (owner == null) continue;
     final word = local ?? flow.source(block, field, owner);
@@ -120,11 +120,18 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
     }
   }
   if (cells.isEmpty) return body;
-  for (final (id, _, field, _) in reads) {
+  for (final _CellRead(:id, :field) in reads) {
     if (!cells.containsKey(field.$1)) aliases.remove(id);
   }
   return _forwardCells(graph, cells, aliases);
 }
+
+final class _CellRead(
+  final ValueId id,
+  final BlockId block,
+  final _Slot field,
+  final ValueId? local,
+);
 
 final class _CellWrites(final _LoopGraph graph) {
   final writes = <(BlockId, _Slot), ValueId>{};
@@ -236,6 +243,9 @@ MirFunction _forwardCells(
 /// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
 /// worklist at most once, including loops.
 MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
+  if (!body.blocks.any((b) => b.definitions.any((d) => d.$2 is NewInstance))) {
+    return body;
+  }
   for (var f = _passFields(body); ;) {
     final locals = _dissolvable(f);
     if (locals.isEmpty) return f;

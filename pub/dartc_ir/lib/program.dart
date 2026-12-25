@@ -7,10 +7,20 @@ import 'ssa.dart';
 
 /// Nothing changes after a front end gives it, and nothing in it refers to the
 /// source, so whoever takes it can let the front end go. The [functions] are
-/// final, and each comes once.
+/// final, and each comes once. They open with [operations], and take little room
+/// until then.
 final class MirProgram(
   final ProgramFacts facts,
-  final Iterable<MirFunction> functions,
+  final List<MirOp> operations,
+  final List<BuiltFunction> functions,
+);
+
+/// The code of a function, how many operations it has, and the functions that
+/// it calls or references, each once.
+final class BuiltFunction(
+  final PackedFunction code,
+  final int operations,
+  final List<Declaration> callees,
 );
 
 /// A constant's fields in layout order. A referenced constant takes the

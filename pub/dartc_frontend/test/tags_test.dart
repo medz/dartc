@@ -52,9 +52,9 @@ void main() {
   late final List<MirFunction> functions;
 
   setUpAll(() async {
-    final (:mir, library: _) = await build(_program);
-    facts = mir.facts;
-    functions = mir.functions.toList();
+    final built = await build(_program);
+    facts = built.facts;
+    functions = built.functions;
     final ops = [
       for (final f in functions)
         for (final b in f.blocks)

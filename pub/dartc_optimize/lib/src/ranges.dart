@@ -6,12 +6,7 @@ part of '../dartc_optimize.dart';
 /// distance is below the width of a word takes only the low bits of that, which
 /// is what a shift of the target does.
 MirFunction _decideRanges(MirFunction body) {
-  bool compares(MirOp op) =>
-      op is IntBelow || op is IntLess || op is IntQuotient;
-  if (body.blocks.length < 3 ||
-      !body.blocks.any((b) => b.definitions.any((d) => compares(d.$2)))) {
-    return body;
-  }
+  if (body.blocks.length < 3 || !_comparesAgain(body)) return body;
   final ranges = _Ranges(body);
   final ends = {
     for (final b in body.blocks)

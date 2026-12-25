@@ -4,10 +4,10 @@ extension on LibraryMir {
   /// What later phases ask besides [functions]. [exports] have to be among
   /// them, and so does the [start].
   ProgramFacts _facts(
-    Iterable<MirFunction> functions,
+    Iterable<BuiltFunction> functions,
     Set<ExecutableElement> exports,
   ) {
-    final built = {for (final f in functions) f.declaration};
+    final built = {for (final f in functions) f.code.declaration};
     return ProgramFacts(
       start: start,
       eventLoop: eventLoop,
