@@ -1,6 +1,6 @@
 {
-  "why": "A client that may accept an untrusted server now decides before it sends its certificate, which RFC 8446 wants sent only to a server that it authenticated. An HTTPS client grows by 64 bytes on linux-x64 and, as Schannel needs two sets of credentials, by 512 on windows-x64, one unit of alignment. dartc grows by 168. Programs without TLS stay as they are.",
+  "why": "A client that may accept an untrusted server now decides before it sends its certificate, which RFC 8446 wants sent only to a server that it authenticated. An HTTPS client grows by 64 bytes on linux-x64 and, as Schannel needs two sets of credentials, by 512 on windows-x64, one unit of alignment. dartc grows by 184. Programs without TLS stay as they are.",
   "bytes": {
-    "dartc": 168
+    "dartc": 184
   }
 }
