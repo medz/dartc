@@ -1,0 +1,6 @@
+{
+  "why": "The compiler asks for a full collection once the program is read. Compiling dart_style peaks at 733 MB instead of 832.",
+  "bytes": {
+    "dartc": 32
+  }
+}

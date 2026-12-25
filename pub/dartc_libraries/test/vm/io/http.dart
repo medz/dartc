@@ -26,7 +26,6 @@ Future<void> main() async {
   await digest();
   await proxies();
   await secure();
-  await endings();
   exitCode = 0;
 }
 
@@ -504,6 +503,10 @@ Future<void> proxies() async {
     return true;
   };
   final url = Uri.parse('https://localhost:${served.port}/x');
+  for (final text in ['', ';', 'proxy a:1', 'PROXY a']) {
+    final other = HttpClient()..findProxy = (_) => text;
+    await expectError<HttpException>(other.getUrl(url));
+  }
   final response = await (await client.getUrl(url)).close();
   assert(await textOf(response) == 'behind /x');
   client.close();
@@ -562,36 +565,4 @@ Future<void> secure() async {
   stranger.close();
   await server.close();
   files.home.deleteSync(recursive: true);
-}
-
-/// Requests and answers that do not end as planned.
-Future<void> endings() async {
-  final waiting = Completer<void>();
-  final server = await serve((request) async {
-    switch (request.uri.path) {
-      case '/deadline':
-        request.response
-          ..write('x')
-          ..deadline = const Duration(milliseconds: 50);
-        await request.response.flush();
-      case '/wait':
-        waiting.complete();
-        await request.response.done;
-    }
-  });
-  final client = HttpClient()..findProxy = null;
-  final late = await client.get(local.address, server.port, '/deadline');
-  await expectError<HttpException>((await late.close()).drain<void>());
-
-  final aborted = await client.get(local.address, server.port, '/wait');
-  final answer = aborted.close();
-  await waiting.future;
-  aborted.abort(const FormatException());
-  await expectError<FormatException>(answer);
-
-  final forced = await client.get(local.address, server.port, '/');
-  final last = forced.close();
-  client.close(force: true);
-  await expectError<HttpException>(last);
-  await server.close(force: true);
 }

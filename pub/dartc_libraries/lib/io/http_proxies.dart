@@ -4,15 +4,20 @@ part of 'io.dart';
 typedef _Proxy = ({String host, int port, String? user});
 
 /// The proxies that [configuration] names in turn, null for none.
-List<_Proxy?> _proxiesOf(String configuration) => [
-  for (final part in configuration.split(';'))
-    if (part.trim() case final entry when entry.isNotEmpty)
-      entry == 'DIRECT'
-          ? null
-          : entry.startsWith('PROXY ')
-          ? _proxyOf(entry.substring(6).trim(), null)
-          : throw HttpException('Invalid proxy configuration $configuration'),
-];
+List<_Proxy?> _proxiesOf(String configuration) {
+  Never fail() =>
+      throw HttpException('Invalid proxy configuration $configuration');
+  final proxies = [
+    for (final part in configuration.split(';'))
+      if (part.trim() case final entry when entry.isNotEmpty)
+        entry == 'DIRECT'
+            ? null
+            : entry.startsWith('PROXY ')
+            ? _proxyOf(entry.substring(6).trim(), null)
+            : fail(),
+  ];
+  return proxies.isEmpty ? fail() : proxies;
+}
 
 /// Reads `user:password@host:port`, with [defaultPort] if there is no port.
 _Proxy _proxyOf(String text, int? defaultPort) {

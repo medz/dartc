@@ -1,0 +1,6 @@
+{
+  "why": "A test of a FutureOr<T>? against FutureOr<T> asks for the type itself, not for FutureOr<Object?>, which null has whatever T is. Null passed as a FutureOr<int>, and Completer<void>().complete() threw. Only the compiler grows.",
+  "bytes": {
+    "dartc": 248
+  }
+}

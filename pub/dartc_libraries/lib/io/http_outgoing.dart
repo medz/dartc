@@ -68,6 +68,11 @@ abstract base class _OutgoingMessage(
   /// The usual choice for a peer that knows chunks or not.
   _Framing _frameBody({required bool isEmpty}) {
     if (isEmpty && contentLength < 0) contentLength = 0;
+    if (_fields._minor > 0 && _fields.chunkedTransferEncoding) {
+      // They cannot go together, though names can set both.
+      _fields.removeAll(HttpHeaders.contentLengthHeader);
+      return .chunks;
+    }
     if (contentLength >= 0) return .length;
     if (_fields._minor > 0) {
       _fields.chunkedTransferEncoding = true;
@@ -83,14 +88,24 @@ abstract base class _OutgoingMessage(
   /// All was given to the socket.
   void _sent();
 
-  /// Whether nobody hears of [error].
-  bool _hides(Object error) => false;
+  /// The body goes to the socket from now on.
+  void _started() {}
+
+  /// Whether nobody hears that the peer is gone.
+  bool get _hidesLoss => false;
 
   /// Nothing more goes to the socket.
   void _failed(Object error, StackTrace trace);
 
   @override
-  Future<void> _drain() => _settle().then((_) => _writer.flush());
+  Future<void> _drain() => _settle().then(
+    (_) => _writer.flush(),
+    onError: (Object error, StackTrace trace) {
+      // Whoever flushes hears of the error that `done` has too.
+      _done.future.ignore();
+      Error.throwWithStackTrace(error, trace);
+    },
+  );
 
   @override
   Future close() {
@@ -101,8 +116,15 @@ abstract base class _OutgoingMessage(
 }
 
 /// Writes a message to a socket.
+///
+/// As an alarm it sends the head of a message that does not end soon. One that
+/// does goes to the socket as a whole, which takes one call of the system.
 final class _MessageWriter(final Socket _socket)
+    extends Alarm
     implements StreamConsumer<List<int>> {
+  /// Nanoseconds that the head waits for the rest.
+  static const _soon = 1000000;
+
   late final _OutgoingMessage _message;
 
   var _framing = _Framing.none;
@@ -132,12 +154,14 @@ final class _MessageWriter(final Socket _socket)
   StreamSubscription<List<int>>? _source;
   Completer<void>? _added;
 
-  /// Whether nothing more can be written, and why, if somebody has to know.
+  /// Whether nothing more can be written, and why, if somebody still has to
+  /// know.
   var _isOver = false;
   (Object, StackTrace)? _failure;
 
   void _check() {
     if (_failure case (final error, final trace)?) {
+      _failure = null;
       Error.throwWithStackTrace(error, trace);
     }
   }
@@ -149,11 +173,18 @@ final class _MessageWriter(final Socket _socket)
       _framing = _message._frame(isEmpty: isEmpty);
       _filter = _message._makeFilter(_framing);
       _writeHead();
+      if (!isEmpty) set(monotonicNanoseconds() + _soon);
     } catch (error, trace) {
       _fail(error, trace);
     }
-    _delivery.then<void>((_) {}, onError: _fail);
+    _delivery.then<void>((_) {
+      if (!_out.isClosed) lose(const SocketException.closed());
+    }, onError: lose);
   }
+
+  /// The connection takes no more.
+  void lose(Object error, [StackTrace? trace]) =>
+      _end(error, trace ?? StackTrace.current, isHidden: _message._hidesLoss);
 
   void _writeHead() {
     final head = StringBuffer('${_message._startLine}\r\n');
@@ -168,12 +199,7 @@ final class _MessageWriter(final Socket _socket)
   @override
   Future<void> addStream(Stream<List<int>> stream) {
     begin();
-    if (_isOver) {
-      return switch (_failure) {
-        (final error, final trace) => .error(error, trace),
-        null => .value(),
-      };
-    }
+    if (_isOver) return .sync(_check);
     final added = _added = Completer();
     _source = stream.listen(
       _write,
@@ -184,6 +210,7 @@ final class _MessageWriter(final Socket _socket)
       },
     );
     if (_out.hasListener && _out.isPaused) _source?.pause();
+    _message._started();
     return added.future;
   }
 
@@ -236,13 +263,18 @@ final class _MessageWriter(final Socket _socket)
     bytes.length < _mostBuffered ? _buffer.add(bytes) : _out.add(bytes);
   }
 
+  @override
+  void ring() => _push();
+
   void _push() {
+    cancel();
     if (_buffer.isNotEmpty && !_out.isClosed) _out.add(_buffer.takeBytes());
   }
 
   /// Completes when the socket has taken all so far.
   Future<void> flush() async {
     begin();
+    _message._started();
     if (!_isOver) {
       if (_filter case final filter?) _putFiltered(filter);
       _push();
@@ -255,8 +287,11 @@ final class _MessageWriter(final Socket _socket)
 
   @override
   Future<void> close() async {
+    _message._started();
     if (!_isOver) {
       if (_framing == .length && _count < _message.contentLength) {
+        // The peer sees that the body stops short of what the head tells.
+        _push();
         _fail(
           const HttpException('The body is shorter than its Content-Length'),
           StackTrace.current,
@@ -289,16 +324,25 @@ final class _MessageWriter(final Socket _socket)
     await _delivery;
   }
 
-  void _fail(Object error, StackTrace trace) {
+  void _fail(Object error, StackTrace trace) =>
+      _end(error, trace, isHidden: false);
+
+  /// Writes no more. If [isHidden], whoever writes does not hear why.
+  void _end(Object error, StackTrace trace, {required bool isHidden}) {
     if (_isOver) return;
     _isOver = true;
-    final isHidden = _message._hides(error);
-    if (!isHidden) _failure = (error, trace);
     _source?.cancel().ignore();
     if (!_out.isClosed) _out.close();
     _drained?.complete();
-    isHidden ? _added?.complete() : _added?.completeError(error, trace);
+    if (isHidden) {
+      _added?.complete();
+    } else if (_added case final added?) {
+      added.completeError(error, trace);
+    } else {
+      _failure = (error, trace);
+    }
     _source = _added = _drained = null;
+    if (isHidden && !_message._done.isCompleted) _message._done.complete();
     _message._failed(error, trace);
   }
 }
