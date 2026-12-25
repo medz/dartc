@@ -63,7 +63,7 @@ extension on _Emitter {
   }) {
     if (kind == .xor && _immediate(right) == -1) {
       _into(d, left);
-      a.complement(d);
+      a.complement(d, narrow: narrow);
       return false;
     } else if (_immediate(right) case final n?) {
       if (n == 255 && kind == .and) {
@@ -100,7 +100,7 @@ extension on _Emitter {
     if (alloc.constants[right] case final count?) {
       final n = count & 63;
       if (bits != null) {
-        _constant(d, bits << n);
+        _constant(d, narrow ? (bits << n).toUnsigned(32) : bits << n);
       } else {
         _into(d, left);
         if (n != 0) a.shiftImmediate(.shl, d, n, narrow: narrow);

@@ -47,9 +47,13 @@ Fragment compileFunction(
   ).emit(symbol),
 );
 
-/// A constant beyond 32 bits is no immediate, and a double never is one.
-bool _needsRegister(int bits, {required bool floating}) =>
-    floating ? bits != 0 : bits != bits.toSigned(32) && bits & (bits - 1) != 0;
+/// A constant beyond 32 bits is no immediate, and a double never is one. A
+/// move masks a word with its low half.
+bool _needsRegister(int bits, {required bool floating}) => floating
+    ? bits != 0
+    : bits != bits.toSigned(32) && bits & (bits - 1) != 0 && bits != _low;
+
+const _low = 0xffffffff;
 
 final class _Emitter(
   final LirFunction function,
@@ -427,13 +431,15 @@ final class _Emitter(
       case OrI64(:final left, :final right):
         return _logic(d, left, right, .or, narrow: narrow);
       case AndI64(:final left, :final right):
-        return _logic(d, left, right, .and, narrow: narrow);
+        final word = _masked(op);
+        if (word == null) return _logic(d, left, right, .and, narrow: narrow);
+        a.extend32(d, _read(word, _tmp), signed: false);
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, id, left, right, narrow: narrow);
       case ShiftRightByI64(:final left, :final right, :final signed):
         _shiftByRegister(signed ? .sar : .shr, d, id, left, right);
       case SubI64(:final left, :final right):
-        return _subtract(d, left, right);
+        return _subtract(d, left, right, narrow: narrow);
       case MulI64(:final left, :final right):
         _multiply(d, left, right, narrow: narrow);
       case MultiplyHighI64(:final left, :final right):

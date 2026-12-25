@@ -38,7 +38,7 @@ extension on _Emitter {
     }
     if (_slotOf(right) case final at?) {
       _into(d, left);
-      return a.multiplyAt(d, at);
+      return a.multiplyAt(d, at, narrow: narrow);
     }
     final r = _read(right, d == _other ? _tmp : _other);
     _into(d, left);
@@ -220,31 +220,31 @@ extension on _Emitter {
   }
 
   /// Whether ZF tells whether the difference is zero.
-  bool _subtract(int d, ValueId left, ValueId right) {
+  bool _subtract(int d, ValueId left, ValueId right, {required bool narrow}) {
     if (_immediate(right) case final n? when X64Assembler.isImmediate(-n)) {
       final from = _read(left, _tmp);
       if (from != d) {
-        a.lea(d, Memory(from, offset: -n));
+        a.lea(d, Memory(from, offset: -n), narrow: narrow);
         return false;
       }
       if (n == 1) {
-        a._reg(0xff, 1, d);
+        a._reg(0xff, 1, d, wide: !narrow);
       } else {
-        a.binaryImmediate(.sub, d, n);
+        a.binaryImmediate(.sub, d, n, narrow: narrow);
       }
       return true;
     } else if (_immediate(left) case final n?
         when n == 0 || alloc.locations[right] == Location.inRegister(d)) {
       _into(d, right);
-      a.neg(d);
-      if (n != 0) a.binaryImmediate(.add, d, n);
+      a.neg(d, narrow: narrow);
+      if (n != 0) a.binaryImmediate(.add, d, n, narrow: narrow);
     } else if (alloc.locations[right] == Location.inRegister(d) &&
         left != right) {
-      a.neg(d);
-      _apply(.add, d, left);
+      a.neg(d, narrow: narrow);
+      _apply(.add, d, left, narrow: narrow);
     } else {
       _into(d, left);
-      _apply(.sub, d, right);
+      _apply(.sub, d, right, narrow: narrow);
     }
     return true;
   }
@@ -265,9 +265,8 @@ extension on _Emitter {
     }
     final sign = op is AddI64 && alloc.uses(id) == 2;
     if (sign ||
-        (op is MulI64 ||
+        (_isLow(op) ||
                 op is AndI64 ||
-                op is AddI64 ||
                 op is StackSpace ||
                 op is Comparison && alloc.needed(id, op)) &&
             alloc.uses(id) == 1) {
@@ -293,6 +292,28 @@ extension on _Emitter {
         ? _clear(ops, i, op)
         : i;
   }
+
+  /// The word that [op] keeps the low half of. AND would take the mask from a
+  /// register, since its immediate extends the sign.
+  ValueId? _masked(WordOp op) => switch (op) {
+    ZeroExtendI32(:final value) => value,
+    AndI64(:final left, :final right) when alloc.constants[right] == _low =>
+      left,
+    AndI64(:final left, :final right) when alloc.constants[left] == _low =>
+      right,
+    _ => null,
+  };
+
+  /// Whether the low half of what [op] gives needs only that of each input, so
+  /// that [op] on 32 bits gives the same word as with a mask after it.
+  bool _isLow(WordOp op) => switch (op) {
+    ShiftLeftI64(:final right) => switch (alloc.constants[right]) {
+      final bits? => bits > 0 && bits < 32,
+      null => false,
+    },
+    AddI64() || SubI64() || MulI64() || OrI64() || XorI64() => true,
+    _ => false,
+  };
 
   // A wrapped sum and the selected word share a register. ADD, unlike
   // LEA, reports bit 63 in SF. CMOVL would also read OF, which describes
@@ -329,6 +350,10 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
+    if (_isLow(op) && _masked(use) == id) {
+      _operation(result, op);
+      return true;
+    }
     final narrow = _narrow.contains(result);
     if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
