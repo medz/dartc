@@ -13,7 +13,7 @@ Future<void> main() async {
     final files = Files(home.path);
     for (final (i, step) in [
       protocolsOfContexts, timeouts, cancellation, bufferedData, //
-      secureWebSockets,
+      secureWebSockets, distrust,
     ].indexed) {
       // Tells where an error comes from.
       stderr.writeln('Step $i');
@@ -28,14 +28,22 @@ Future<void> main() async {
   exitCode = 0;
 }
 
-/// A certificate of this system, which it signed itself.
+/// Certificates of a server and a client, which each signed itself.
 final class Files(final String home) {
   this {
-    const arguments =
-        'req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem '
-        '-days 9 -subj /CN=localhost -addext '
-        'subjectAltName=DNS:localhost,IP:127.0.0.1 '
-        '-addext extendedKeyUsage=serverAuth';
+    certify(
+      'req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem '
+      '-days 9 -subj /CN=localhost -addext '
+      'subjectAltName=DNS:localhost,IP:127.0.0.1 '
+      '-addext extendedKeyUsage=serverAuth',
+    );
+    certify(
+      'req -x509 -newkey rsa:2048 -nodes -keyout client.key -out client.pem '
+      '-days 9 -subj /CN=client',
+    );
+  }
+
+  void certify(String arguments) {
     final result = Process.runSync(
       'openssl',
       arguments.split(' '),
@@ -328,4 +336,51 @@ Future<void> secureWebSockets(Files files) async {
   );
   doubting.close(force: true);
   await server.close();
+}
+
+/// The program decides about a server that is not trusted before that server
+/// gets the certificate of this side.
+Future<void> distrust(Files files) async {
+  final client = SecurityContext()
+    ..useCertificateChain('${files.home}/client.pem')
+    ..usePrivateKey('${files.home}/client.key');
+  for (final version in ['-tls1_2', '-tls1_3']) {
+    for (final accepts in [false, true]) {
+      final free = await ServerSocket.bind('127.0.0.1', 0);
+      final port = free.port;
+      await free.close();
+      // It asks for a certificate and tells which one it got.
+      final server = await Process.start('openssl', [
+        's_server',
+        ...['-accept', '$port', '-cert', 'cert.pem', '-key', 'key.pem'],
+        ...[version, '-verify', '1', '-naccept', '1'],
+      ], workingDirectory: files.home);
+      final listens = Completer<void>();
+      final told = StringBuffer();
+      final ended = Future.wait([
+        for (final output in [server.stdout, server.stderr])
+          output.transform(utf8.decoder).forEach((text) {
+            told.write(text);
+            if (!listens.isCompleted && '$told'.contains('ACCEPT')) {
+              listens.complete();
+            }
+          }),
+      ]);
+      await listens.future;
+      try {
+        (await SecureSocket.connect(
+          'localhost',
+          port,
+          context: client,
+          onBadCertificate: (_) => accepts,
+        )).destroy();
+        assert(accepts);
+      } on CertificateException {
+        assert(!accepts);
+      }
+      await (server.exitCode, ended).wait;
+      // Versions of the program write the name with or without spaces.
+      assert('$told'.contains(RegExp('CN ?= ?client')) == accepts, '$told');
+    }
+  }
 }

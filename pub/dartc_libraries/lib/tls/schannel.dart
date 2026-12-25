@@ -289,17 +289,17 @@ final class _SchannelSession(
   @override
   bool shakeHands() {
     if (_isConnected) return true;
-    if (!_agree()) {
-      return _isInputOver
-          ? throw const TlsFailure('The other side ended the handshake')
-          : false;
+    final isDone = _agree();
+    if (!isDone && _isInputOver) {
+      throw const TlsFailure('The other side ended the handshake');
     }
-    _isConnected = true;
-    _judge();
-    return true;
+    // A client judges before what it made, its certificate with it, is sent.
+    if (isDone || !_request.isServer && _hasContext) _judge();
+    return _isConnected = isDone;
   }
 
   void _judge() {
+    if (certificate != null) return;
     const certificateOfOther = 0x53;
     final peer = _written(
       (place) => _askContext(_context, certificateOfOther, place),
@@ -317,6 +317,7 @@ final class _SchannelSession(
     if (reason == 0) return;
     final accepts = _request.acceptsAnyway;
     if (accepts == null || !accepts(der)) {
+      _output.clear();
       throw _schannelFailure(
         reason,
         'The certificate is not trusted',

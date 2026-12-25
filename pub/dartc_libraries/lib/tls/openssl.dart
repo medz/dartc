@@ -416,11 +416,12 @@ final class _OpenSslSession(
   @override
   bool shakeHands() {
     final result = _run(() => _sslDoHandshake(_connection));
-    if (result == 1) {
-      _judge();
-      return true;
+    final isDone = result == 1;
+    if (isDone || _sslError(_connection, result) == _wantsRead) {
+      // A client judges before what it wrote, its certificate with it, is sent.
+      if (isDone || !_request.isServer) _judge();
+      return isDone;
     }
-    if (_sslError(_connection, result) == _wantsRead) return false;
     final verdict = _sslVerifyResult(_connection);
     throw verdict == 0
         ? OpenSsl._failure('Handshake error')
@@ -428,11 +429,13 @@ final class _OpenSslSession(
   }
 
   void _judge() {
+    if (certificate != null) return;
     final reference = _sslPeerCertificate(_connection);
     if (reference == 0) return;
     final peer = certificate = OpenSsl._certificateBytes(reference);
     final verdict = _sslVerifyResult(_connection);
     if (verdict != 0 && !_request.acceptsAnyway!(peer)) {
+      _transport.takeOutput();
       throw _distrust(verdict);
     }
   }
