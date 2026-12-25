@@ -46,7 +46,7 @@
 
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
-- `clear` of a map or a set empties it at once, where it removed one key after the other, and removing the key that was added last leaves nothing behind. Walking a large document of `package:yaml`, which makes a small set for each lookup, takes 28% less time.
+- `clear` of a set empties it at once, where it removed one element after the other, and removing the key that was added last leaves nothing behind. Walking a large document of `package:yaml`, which makes a small set for each lookup, takes 28% less time.
 
 ## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
 
