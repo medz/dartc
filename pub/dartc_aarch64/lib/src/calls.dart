@@ -37,12 +37,17 @@ extension on FunctionEmitter {
     // throughout moves into registers (cycles go through x16).
     final through = site.through;
     final (:target, :moves) = _allocation.indirectMoves(
+      id,
       site,
       signature.indirectResult || through != null ? _right : 8,
     );
     if (_allocation.framedCalls.contains(id)) _enterFor(id);
     _moveAll(_allocation.shelve(id));
     _moveAll(moves);
+    if (_allocation.tailCalls.contains(id)) {
+      if (_framed) _restoreFrame();
+      return _words.add(jumpRegister(target));
+    }
     if (through == null) {
       _words.add(callRegister(target));
     } else {

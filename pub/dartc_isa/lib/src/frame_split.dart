@@ -64,7 +64,7 @@ bool _needsFrame(BasicBlock<WordOp> block) {
   };
   return block.definitions.any(
     (d) => switch (d.$2) {
-      CallDirect() => d.$1 != tail,
+      final CallOp call when _canEnd(call) => d.$1 != tail,
       CallOp() || StackSpace() || StackArguments() || FrameAddress() => true,
       _ => false,
     },

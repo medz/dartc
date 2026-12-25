@@ -10,10 +10,11 @@ LirFunction _lastCalls(LirFunction function) {
   final ends = <BlockId, Return>{};
   for (final b in function.blocks) {
     final ops = b.definitions.map((d) => d.$2);
-    if (ops.any((op) => op is StackSpace)) return function;
+    if (ops.any(_lends)) return function;
     if (b.end is! Jump || ops.whereType<CallOp>().length != 1) continue;
     final last = b.definitions.lastWhere((d) => d.$2 is! ResultLane);
-    if (last.$2 is! CallDirect) continue;
+    final call = last.$2;
+    if (call is! CallOp || !_canEnd(call)) continue;
     final results = [
       last.$1,
       for (final (v, op) in b.definitions)

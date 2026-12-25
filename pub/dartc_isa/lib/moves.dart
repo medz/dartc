@@ -75,8 +75,10 @@ extension ValueMoves on RegisterAllocation {
   );
 
   /// Call through the allocated address unless placing the arguments can
-  /// overwrite it. Otherwise move it as part of the same parallel copy.
+  /// overwrite it, or the frame that a last call leaves restores another
+  /// value there. Otherwise move it as part of the same parallel copy.
   ({int target, List<Move> moves}) indirectMoves(
+    ValueId call,
     CallAddress site,
     int scratch,
   ) {
@@ -86,6 +88,7 @@ extension ValueMoves on RegisterAllocation {
     if (at != null &&
         at.isRegister &&
         registers.words.contains(at.register) &&
+        !(tailCalls.contains(call) && saved.contains(at.register)) &&
         !moves.any((move) => move.to == at)) {
       return (target: at.register, moves: moves);
     }

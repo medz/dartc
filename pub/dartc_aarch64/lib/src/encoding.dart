@@ -157,6 +157,7 @@ int multiplyHigh(int d, int n, int m) => 0x9bc07c00 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
 int callRegister(int n) => 0xd63f0000 | n << 5;
+int jumpRegister(int n) => 0xd61f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
 
 int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
