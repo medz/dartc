@@ -430,7 +430,6 @@ void _damage() {
       .illegalParameter,
       .decryptError,
       .unexpectedMessage,
-      .unsupportedExtension,
       .badCertificate,
     ]),
   );
