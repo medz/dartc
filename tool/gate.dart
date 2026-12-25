@@ -25,7 +25,8 @@ With either, it fails if this one is larger or slower than bench/README.md
 allows. With --release, the file of the latest release, it also fails if the
 rises since that release add up to more. With --large, it also counts what
 building the compiler and dart_style executes, which takes some ten minutes and
-never fails. Needs Linux x64, gdb, gcc, curl, GNU time, nm and objdump.''';
+never fails. Needs Linux x64, gdb, gcc, curl, GNU time, nm, objdump and
+taskset.''';
 
 /// What commits accept, each in a file of its own, so that none conflicts with
 /// another: the reason in `why`, and by how much each value may grow.

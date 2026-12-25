@@ -11,6 +11,7 @@ import 'encoding.dart';
 part 'branches.dart';
 part 'frames.dart';
 part 'pairs.dart';
+part 'carries.dart';
 part 'calls.dart';
 part 'lanes.dart';
 part 'words.dart';
@@ -326,6 +327,8 @@ final class FunctionEmitter(
       case ReleaseWord(:final address, :final value):
         final base = _read(address, _left);
         _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
+      case Prefetch(:final address):
+        _words.add(0xf9800000 | (_read(address, _left) << 5)); // PRFM PLDL1KEEP
       case RetainReference():
         return;
       case LoadAcquire32(:final address):

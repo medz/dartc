@@ -186,6 +186,9 @@ int storeSized(int t, int n, int bytes, int scaled) =>
     n << 5 |
     (t & 31);
 
+/// ADC, which also adds the carry.
+int addWithCarry(int d, int n, int m) => 0x9a000000 | m << 16 | n << 5 | d;
+
 /// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
 

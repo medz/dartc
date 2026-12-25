@@ -1,0 +1,6 @@
+{
+  "why": "BigInt computes with whole words: a product takes from 40% to 50% of the time, and modPow half. The compiler grows by the code of both back ends that finds the two halves of a product and the carry of a sum. No other program grows, and none executes more instructions.",
+  "bytes": {
+    "dartc": 8192
+  }
+}

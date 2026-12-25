@@ -44,4 +44,22 @@ void main() {
       [isA<MulI64>(), isA<UnsignedDivideI64>()],
     );
   });
+
+  test('a product divides by a number in a loop', () {
+    const b = BlockId.new;
+    Iterable<WordOp> divide(BlockId next) =>
+        MirFunction(Declaration(library: 'test', name: 'quotient'), [
+          BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
+          BasicBlock(
+            b(1),
+            [v(1)],
+            [(v(2), IntLiteral(10)), (v(3), IntQuotient(v(1), v(2)))],
+            Branch(v(3), Edge(next, [v(3)]), Edge(b(2), [v(3)])),
+          ),
+          BasicBlock(b(2), [v(4)], [], Return(v(4))),
+        ]).lower().blocks.expand((block) => block.definitions).map((d) => d.$2);
+    expect(divide(b(1)).whereType<MultiplyHighI64>(), hasLength(1));
+    expect(divide(b(1)).whereType<DivideI64>(), isEmpty);
+    expect(divide(b(2)).whereType<SignedDivideI64>(), hasLength(1));
+  });
 }

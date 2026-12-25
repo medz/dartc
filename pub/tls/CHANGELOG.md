@@ -1,9 +1,13 @@
-## Unreleased
+## 0.0.0-dev.2
+
+All algorithms of the first version. There is still no public library and no
+handshake, and nobody outside the project has audited it.
 
 - ChaCha20-Poly1305.
 - X25519.
 - AES-128-GCM and AES-256-GCM.
 - P-256 for keys and signatures, and P-384 for signatures.
+- RSA signatures of PKCS #1 v1.5 and PSS.
 
 ## 0.0.0-dev.1
 

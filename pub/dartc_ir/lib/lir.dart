@@ -24,6 +24,7 @@ sealed class WordOp() implements Operation {
     DataAddress() ||
     ThreadPointer() ||
     FrameAddress() => const [],
+    Prefetch(address: final value) ||
     RetainReference(:final value) ||
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
@@ -111,7 +112,7 @@ sealed class WordOp() implements Operation {
       reads: MemoryKind.values,
       writes: MemoryKind.values,
     ),
-    RetainReference() => const Effects(result: .none),
+    Prefetch() || RetainReference() => const Effects(result: .none),
     CallOp(collects: true) => const Effects.call(),
     CallOp() => const Effects.call(collects: false),
   };
@@ -327,6 +328,10 @@ final class LoadAcquire32(final ValueId address) extends WordOp;
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])
     extends WordOp;
+
+/// Brings the line of the cache that holds [address] near, ahead of its first
+/// read. No program can observe it.
+final class Prefetch(final ValueId address) extends WordOp;
 
 /// A use for live ranges and stack maps. It issues no instruction.
 final class RetainReference(final ValueId value) extends WordOp;

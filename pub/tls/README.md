@@ -10,7 +10,7 @@ no library of the system, so a program will behave the same everywhere. It is
 for programs that the Dart SDK or [dartc](https://github.com/medz/dartc)
 compiles, not for the web.
 
-So far it holds some of the algorithms that TLS 1.3 needs:
+So far it holds the algorithms that TLS needs:
 
 | Algorithm | Library |
 | --- | --- |
@@ -20,6 +20,7 @@ So far it holds some of the algorithms that TLS 1.3 needs:
 | AES-128-GCM, AES-256-GCM | `src/aes_gcm.dart` |
 | X25519 | `src/x25519.dart` |
 | P-256 for keys and signatures, P-384 for signatures | `src/curve.dart` |
+| RSA signatures of PKCS #1 v1.5 and PSS | `src/rsa.dart` |
 
 They are not public. They exist for TLS, and are no library of cryptography for
 other uses.

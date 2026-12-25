@@ -77,7 +77,7 @@ base class Modulus(final Uint8List bytes) {
   /// [base] multiplied by itself as often as [exponent] says, whose bytes start
   /// with the highest. The time tells the exponent.
   Int64List power(Int64List base, Uint8List exponent) {
-    final result = Int64List.fromList(one);
+    final result = Int64List(size);
     var started = false;
     for (final byte in exponent) {
       for (var bit = 7; bit >= 0; bit--) {
@@ -87,6 +87,7 @@ base class Modulus(final Uint8List bytes) {
         started = true;
       }
     }
+    if (!started) result.setAll(0, one);
     return result;
   }
 
@@ -226,4 +227,20 @@ void _multiply(Int64List out, Int64List a, Int64List b) {
     out[at + 2] += a3 * b1 + a4 * b2;
     out[at + 3] += a4 * b1;
   }
+}
+
+/// Whether [a] is below [b] of the same length. The time tells them.
+bool isBelow(Uint8List a, Uint8List b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return a[i] < b[i];
+  }
+  return false;
+}
+
+/// Whether [a] and [b] of the same length are equal. The time tells it.
+bool areEqual(Uint8List a, Uint8List b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }

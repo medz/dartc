@@ -32,9 +32,15 @@
 - A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
 - A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
+- A choice whose arms join unlike numbers of strings, such as `short ? '$a$b' : '$a$b$c'`, keeps all parts of each. Both arms gave the shorter text, or dartc stopped with a `RangeError` where the first arm was the longer one. All releases since 0.8.0 have this error. ([#577](https://github.com/medz/dartc/issues/577))
 - A method that is passed on as a function value in a loop, after a call there whose error is caught, no longer crashes the program or gives a wrong result where that call throws. All releases since 0.8.0 have this error.
+- A program builds that uses a function of C as an object and also calls a function value with as many arguments of types that the function of C cannot take, as `Stream.fold` does. dartc stopped with "Bad state: No element". ([#583](https://github.com/medz/dartc/issues/583))
 - A list that grows no longer makes the program use memory twice that it had given to a large object behind the old elements, which changed the contents of live objects or crashed the program. All releases since 0.8.0 have this error.
+- Functions with `async`, `async*` or `sync*` in a generic class or a generic function build again where the program uses them with many types. dartc stopped with a `TypeError`. ([#576](https://github.com/medz/dartc/issues/576))
 - dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
+- A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
+- A case in a `switch` promotes a variable to an extension type that does not implement `Object` also after a case for `null`. `package:sqlite3` has such a switch and builds again. ([#575](https://github.com/medz/dartc/issues/575))
+- A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
@@ -43,6 +49,7 @@
 - A program with `dart:io` that passes the `address` of a typed list to C no longer fails to compile.
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
+- On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
 
 ### Libraries
 
