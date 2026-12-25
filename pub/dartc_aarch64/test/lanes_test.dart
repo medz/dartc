@@ -6,83 +6,72 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('lanes are read, combined and written at an index', () {
-    // Each repeats X2, loads from X0 plus X1 and stores there.
-    for (final (operation, width, repeat, combine) in [
-      (LaneArithmetic.add, AccessWidth.byte, 0x4e010c40, 0x4e208421),
-      (LaneArithmetic.add, AccessWidth.half, 0x4e020c40, 0x4e608421),
-      (LaneArithmetic.add, AccessWidth.word32, 0x4e040c40, 0x4ea08421),
-      (LaneArithmetic.add, AccessWidth.word, 0x4e080c40, 0x4ee08421),
-      (LaneArithmetic.subtract, AccessWidth.byte, 0x4e010c40, 0x6e208421),
-      (LaneArithmetic.subtract, AccessWidth.half, 0x4e020c40, 0x6e608421),
-      (LaneArithmetic.subtract, AccessWidth.word32, 0x4e040c40, 0x6ea08421),
-      (LaneArithmetic.subtract, AccessWidth.word, 0x4e080c40, 0x6ee08421),
-      (LaneArithmetic.and, AccessWidth.byte, 0x4e010c40, 0x4e201c21),
-      (LaneArithmetic.or, AccessWidth.half, 0x4e020c40, 0x4ea01c21),
-      (LaneArithmetic.xor, AccessWidth.word32, 0x4e040c40, 0x6e201c21),
-      (LaneArithmetic.addFloating, AccessWidth.word, 0x4e080c40, 0x4e60d421),
-      (
-        LaneArithmetic.subtractFloating,
-        AccessWidth.word,
-        0x4e080c40,
-        0x4ee0d421,
-      ),
-      (
-        LaneArithmetic.multiplyFloating,
-        AccessWidth.word,
-        0x4e080c40,
-        0x6e60dc21,
-      ),
-      (LaneArithmetic.divideFloating, AccessWidth.word, 0x4e080c40, 0x6e60fc21),
-      (LaneArithmetic.equal, AccessWidth.word32, 0x4e040c40, 0x6ea08c21),
-      (LaneArithmetic.greater, AccessWidth.word, 0x4e080c40, 0x4ee03421),
-      (
-        LaneArithmetic.greaterUnsigned,
-        AccessWidth.byte,
-        0x4e010c40,
-        0x6e203421,
-      ),
-      // FCMGT and FCMGE with the operands exchanged.
-      (LaneArithmetic.lessFloating, AccessWidth.word, 0x4e080c40, 0x6ee1e401),
-      (
-        LaneArithmetic.lessOrEqualFloating,
-        AccessWidth.word,
-        0x4e080c40,
-        0x6e61e401,
-      ),
-    ]) {
-      const v = ValueId.new, base = ValueId(0), by = ValueId(1);
-      final block = BasicBlock<WordOp>(
-        const BlockId(0),
-        [base, by, v(2)],
-        [
-          (v(3), RepeatLane(v(2), width)),
-          (v(4), AddI64(base, by)),
-          (v(5), LoadLanes(v(4))),
-          (v(6), BinaryLanes(operation, width, v(5), v(3))),
-          (v(7), AddI64(base, by)),
-          (v(8), StoreLanes(v(7), v(6))),
-          (v(9), StoreLanes(base, v(3))),
-        ],
-        Return(by),
-      );
-      final f = LirFunction(Declaration(library: 'test', name: 'lanes'), [
-        block,
-      ]);
-      final code = compileFunction(f, 'lanes', (d) => d.name).code;
-      final words = ByteData.sublistView(code);
-      expect(
-        [for (var i = 0; i < 16; i += 4) words.getUint32(i, .little)],
-        [repeat, 0x3ce16801, combine, 0x3ca16801],
-      );
-    }
-  });
+  test('lanes are read, combined and written at an index', _combined);
 
   test('vectors are read and written at the index of an element', _indexed);
+
+  test('lanes of 16 and 32 bits are shifted by a number', _shifts);
 
   test('neighbours add up until there are two words', _sums);
 
   test('a choice of lanes writes over one of what it reads', _choices);
+}
+
+void _combined() {
+  // Each repeats X2, loads from X0 plus X1 and stores there.
+  for (final (operation, width, repeat, combine) in [
+    (LaneArithmetic.add, AccessWidth.byte, 0x4e010c40, 0x4e208421),
+    (LaneArithmetic.add, AccessWidth.half, 0x4e020c40, 0x4e608421),
+    (LaneArithmetic.add, AccessWidth.word32, 0x4e040c40, 0x4ea08421),
+    (LaneArithmetic.add, AccessWidth.word, 0x4e080c40, 0x4ee08421),
+    (LaneArithmetic.subtract, AccessWidth.byte, 0x4e010c40, 0x6e208421),
+    (LaneArithmetic.subtract, AccessWidth.half, 0x4e020c40, 0x6e608421),
+    (LaneArithmetic.subtract, AccessWidth.word32, 0x4e040c40, 0x6ea08421),
+    (LaneArithmetic.subtract, AccessWidth.word, 0x4e080c40, 0x6ee08421),
+    (LaneArithmetic.multiply, AccessWidth.half, 0x4e020c40, 0x4e609c21),
+    (LaneArithmetic.multiply, AccessWidth.word32, 0x4e040c40, 0x4ea09c21),
+    (LaneArithmetic.and, AccessWidth.byte, 0x4e010c40, 0x4e201c21),
+    (LaneArithmetic.or, AccessWidth.half, 0x4e020c40, 0x4ea01c21),
+    (LaneArithmetic.xor, AccessWidth.word32, 0x4e040c40, 0x6e201c21),
+    (LaneArithmetic.addFloating, AccessWidth.word, 0x4e080c40, 0x4e60d421),
+    (LaneArithmetic.subtractFloating, AccessWidth.word, 0x4e080c40, 0x4ee0d421),
+    (LaneArithmetic.multiplyFloating, AccessWidth.word, 0x4e080c40, 0x6e60dc21),
+    (LaneArithmetic.divideFloating, AccessWidth.word, 0x4e080c40, 0x6e60fc21),
+    (LaneArithmetic.equal, AccessWidth.word32, 0x4e040c40, 0x6ea08c21),
+    (LaneArithmetic.greater, AccessWidth.word, 0x4e080c40, 0x4ee03421),
+    (LaneArithmetic.greaterUnsigned, AccessWidth.byte, 0x4e010c40, 0x6e203421),
+    // FCMGT and FCMGE with the operands exchanged.
+    (LaneArithmetic.lessFloating, AccessWidth.word, 0x4e080c40, 0x6ee1e401),
+    (
+      LaneArithmetic.lessOrEqualFloating,
+      AccessWidth.word,
+      0x4e080c40,
+      0x6e61e401,
+    ),
+  ]) {
+    const v = ValueId.new, base = ValueId(0), by = ValueId(1);
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [base, by, v(2)],
+      [
+        (v(3), RepeatLane(v(2), width)),
+        (v(4), AddI64(base, by)),
+        (v(5), LoadLanes(v(4))),
+        (v(6), BinaryLanes(operation, width, v(5), v(3))),
+        (v(7), AddI64(base, by)),
+        (v(8), StoreLanes(v(7), v(6))),
+        (v(9), StoreLanes(base, v(3))),
+      ],
+      Return(by),
+    );
+    final f = LirFunction(Declaration(library: 'test', name: 'lanes'), [block]);
+    final code = compileFunction(f, 'lanes', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    expect(
+      [for (var i = 0; i < 16; i += 4) words.getUint32(i, .little)],
+      [repeat, 0x3ce16801, combine, 0x3ca16801],
+    );
+  }
 }
 
 void _indexed() {
@@ -105,6 +94,35 @@ void _indexed() {
   // LDR and STR of a Q at [X0, X1, LSL #4].
   expect(words.getUint32(0, .little) & ~31, 0x3ce17800);
   expect(words.getUint32(4, .little) & ~31, 0x3ca17800);
+}
+
+void _shifts() {
+  for (final (shift, width, opcode) in [
+    (LaneShift.left, AccessWidth.half, 0x4f155400), // SHL
+    (LaneShift.left, AccessWidth.word32, 0x4f255400),
+    (LaneShift.right, AccessWidth.half, 0x6f1b0400), // USHR
+    (LaneShift.right, AccessWidth.word32, 0x6f3b0400),
+    (LaneShift.rightSigned, AccessWidth.half, 0x4f1b0400), // SSHR
+    (LaneShift.rightSigned, AccessWidth.word32, 0x4f3b0400),
+  ]) {
+    const v = ValueId.new;
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0)],
+      [
+        (v(1), ConstI64(5)),
+        (v(2), LoadLanes(v(0))),
+        (v(3), ShiftLanes(shift, v(2), v(1), width: width)),
+        (v(4), StoreLanes(v(0), v(3))),
+      ],
+      Return(v(0)),
+    );
+    final f = LirFunction(Declaration(library: 'test', name: 'shift'), [block]);
+    final code = compileFunction(f, 'shift', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    // Apart from the two registers.
+    expect(words.getUint32(4, .little) & ~0x3ff, opcode, reason: '$width');
+  }
 }
 
 void _sums() {

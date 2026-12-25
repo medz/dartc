@@ -23,6 +23,7 @@ List<int> _bytes(void Function(X64Assembler) body) {
 
 void main() {
   _testMasks();
+  _testConversions();
   test('a small number joins a word without a register of its own', () {
     for (final (alu, op) in [
       (Alu.or, (ValueId x, ValueId n) => OrI64(x, n)),
@@ -99,6 +100,18 @@ void main() {
 }
 
 void _testMasks() {
+  test('a rotation of 32 bits leaves zeros above', () {
+    final code = _code((b, x) => b.add(RotateRightI32(x, 7)));
+    expect(
+      code,
+      _bytes((a) {
+        a
+          ..mov(_rax, _rdi)
+          ..shiftImmediate(.ror, _rax, 7, narrow: true);
+      }),
+    );
+  });
+
   test('arithmetic under a mask of 32 bits takes 32 bits', () {
     final code = _code((b, x) {
       final sum = b.add(AddI64(x, x)), mask = b.number(0xffffffff);
@@ -146,6 +159,44 @@ void _testMasks() {
           ..lea(_rax, const Memory(_rdi, index: _rdi), narrow: true)
           ..binary(.add, _rax, _rdi, narrow: true);
       }),
+    );
+  });
+}
+
+void _testConversions() {
+  test('a conversion in a loop does not wait for the trip before', () {
+    // XORPS of a register with itself, then CVTSI2SD to it.
+    bool isFresh(List<int> code) {
+      final at = [
+        for (var i = 0; i + 4 < code.length; i++)
+          if (code[i] == 0xf2 && code[i + 2] == 0xf && code[i + 3] == 0x2a) i,
+      ].single;
+      final result = code[at + 4] >> 3 & 7;
+      return at >= 3 &&
+          code[at - 3] == 0xf &&
+          code[at - 2] == 0x57 &&
+          code[at - 1] == 0xc0 | result << 3 | result;
+    }
+
+    const id = Declaration(library: 'test', name: 'sum');
+    const signature = CallSignature(returnsDouble: true);
+    final f = WordBuilder(id);
+    final start = f.block(1), trip = f.block(2), done = f.block(1);
+    start.end = Jump(trip.edge([start.parameters.single, start.number(0)]));
+    final [left, sum] = trip.parameters;
+    final next = trip.add(BinaryF64(.add, sum, trip.add(SignedI64ToF64(left))));
+    final rest = trip.add(SubI64(left, trip.number(1)));
+    trip.end = Branch(rest, trip.edge([rest, next]), done.edge([next]));
+    done.end = Return(done.parameters.single);
+    final loop = f.finish(signature: signature);
+    expect(isFresh(compileFunction(loop, id.name, (d) => d.name).code), isTrue);
+
+    final once = WordBuilder(id), b = once.block(1);
+    b.end = Return(b.add(SignedI64ToF64(b.parameters.single)));
+    final body = once.finish(signature: signature);
+    expect(
+      isFresh(compileFunction(body, id.name, (d) => d.name).code),
+      isFalse,
     );
   });
 }

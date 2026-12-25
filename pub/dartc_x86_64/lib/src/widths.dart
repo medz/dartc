@@ -54,7 +54,7 @@ int _resultWidth(
     ConstI64(:final bits) => _widthOf(bits),
     LoadWord(width: .byte) => 8,
     LoadWord(width: .half) => 16,
-    LoadWord(width: .word32) || LoadAcquire32() => 32,
+    LoadWord(width: .word32) || LoadAcquire32() || RotateRightI32() => 32,
     Comparison() => 1,
     PopulationI64() || CountZerosI64() => 7,
     SwapBytesI64(:final width) => 8 * width.bytes,

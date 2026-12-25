@@ -145,6 +145,13 @@ const _imports = <String, Set<String>>{
     'dartc_isa/moves.dart',
     'dartc_object/dartc_object.dart',
   },
+  'tls': {},
+};
+
+/// The `dart:` libraries that a package may use, if not all of them. TLS takes
+/// and gives bytes, and leaves it to others to carry them.
+const _sdkImports = <String, Set<String>>{
+  'tls': {'convert', 'math', 'typed_data'},
 };
 
 /// What the tests of every package can use. The error of a failed check is an
@@ -295,9 +302,15 @@ String? _boundary(
   Directive directive,
 ) {
   if (uri.scheme == 'dart') {
-    return uri.path.startsWith('_')
-        ? 'use the public SDK, never a private SDK bridge'
-        : null;
+    if (uri.path.startsWith('_')) {
+      return 'use the public SDK, never a private SDK bridge';
+    }
+    final libraries = _sdkImports[owner];
+    return libraries == null ||
+            libraries.contains(uri.path) ||
+            !path.startsWith('pub/$owner/lib/')
+        ? null
+        : 'outside the libraries of the SDK that this package may use';
   }
   if (uri.scheme != 'package') {
     final location = root.resolve(path).resolveUri(uri).toString();

@@ -40,8 +40,10 @@ extension on _Widening {
     return _Mask(lanes, holds: true, floating: floating);
   }
 
-  bool _isZero(ValueId v) => switch (_loop[v]) {
-    ConstI64(bits: 0) => true,
+  bool _isZero(ValueId v) => _isNumber(v, 0);
+
+  bool _isNumber(ValueId v, int number) => switch (_loop[v]) {
+    ConstI64(:final bits) => bits == number,
     _ => false,
   };
 
@@ -259,7 +261,7 @@ extension on _Widening {
     var over = 0;
     for (final group in groups) {
       var lanes = group.id;
-      if (_agree(group, group)!) {
+      if (!_fits(group, false, false) && _agree(group, group)!) {
         lanes = _add(_trip, BinaryLanes(.xor, _width, lanes, _middle));
         over += (8 ~/ _width.bytes) << 8 * _width.bytes - 1;
       }

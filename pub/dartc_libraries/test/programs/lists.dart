@@ -6,6 +6,7 @@ void main() {
   _growth();
   _ranges();
   _searching();
+  _ends();
   _refusals();
   _sorting();
   _views();
@@ -26,6 +27,60 @@ void _creation() {
   final copy = List.of(source);
   source[0] = 9;
   assert(copy[0] == 1);
+}
+
+/// The members of a list that read its length themselves.
+// The calls of `forEach` and the negated `isEmpty` are what is tested.
+// ignore_for_file: avoid_function_literals_in_foreach_calls, prefer_is_not_empty
+void _ends() {
+  for (final list in [
+    <int>[],
+    List<int>.empty(),
+    const <int>[],
+    List<int>.unmodifiable(const []),
+  ]) {
+    assert(list.isEmpty && !list.isNotEmpty);
+    assert(_throws<StateError>(() => list.last));
+    list.forEach((_) => throw StateError('An empty list has no element'));
+  }
+  for (final list in [
+    [1, 2],
+    List.of([1, 2], growable: false),
+    const [1, 2],
+    List<int>.unmodifiable([1, 2]),
+    _Pair(),
+  ]) {
+    assert(!list.isEmpty && list.isNotEmpty && list.last == 2);
+    final seen = <int>[];
+    list.forEach(seen.add);
+    assert(_isList(seen, [1, 2]));
+  }
+  // The room that a list has past its length holds no last element.
+  final shrunk = [1, 2, 3]..length = 1;
+  assert(shrunk.last == 1);
+  final grown = [1];
+  assert(
+    _throws<ConcurrentModificationError>(
+      () => grown.forEach((x) => grown.add(x)),
+    ),
+  );
+  final cut = [1, 2];
+  assert(
+    _throws<ConcurrentModificationError>(
+      () => cut.forEach((_) => cut.removeLast()),
+    ),
+  );
+}
+
+class _Pair() extends ListBase<int> {
+  @override
+  int get length => 2;
+  @override
+  set length(int value) => throw UnsupportedError('A pair');
+  @override
+  int operator [](int index) => index + 1;
+  @override
+  void operator []=(int index, int value) => throw UnsupportedError('A pair');
 }
 
 void _growth() {
