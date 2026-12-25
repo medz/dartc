@@ -291,10 +291,8 @@ abstract interface class RawZLibFilter {
 
 Bytes? _dictionaryOf(List<int>? dictionary) {
   if (dictionary == null) return null;
-  final (bytes, start) = _memoryOf(
-    _bytesFrom(dictionary, 0, dictionary.length),
-  );
-  return Bytes(dictionary.length)..copy(0, bytes, start, dictionary.length);
+  final bytes = bytesOf(_bytesFrom(dictionary, 0, dictionary.length));
+  return Bytes(dictionary.length)..copy(0, bytes, 0, dictionary.length);
 }
 
 final class _CompressingFilter(final Compressor _compressor)
@@ -302,8 +300,7 @@ final class _CompressingFilter(final Compressor _compressor)
   @override
   void process(List<int> data, int start, int end) {
     RangeError.checkValidRange(start, end, data.length);
-    final (bytes, from) = _memoryOf(_bytesFrom(data, start, end));
-    _compressor.add(bytes, from, from + end - start);
+    _compressor.add(bytesOf(_bytesFrom(data, start, end)), 0, end - start);
   }
 
   @override
@@ -318,8 +315,7 @@ final class _DecompressingFilter(final Decompressor _decompressor)
   @override
   void process(List<int> data, int start, int end) {
     RangeError.checkValidRange(start, end, data.length);
-    final (bytes, from) = _memoryOf(_bytesFrom(data, start, end));
-    _decompressor.add(bytes, from, from + end - start);
+    _decompressor.add(bytesOf(_bytesFrom(data, start, end)), 0, end - start);
   }
 
   @override

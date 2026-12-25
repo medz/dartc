@@ -53,17 +53,16 @@ final class _Float32List(
     with ListBase<double>, _Elements<double, Float32List>, _Floats<Float32List>
     implements Float32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 4;
 
   @override
-  double _get(int index) => _bytes.getFloat32(offsetInBytes + index * 4);
+  double _get(int index) => _bytes.getFloat32(index * 4);
 
   @override
-  void _put(int index, double value) =>
-      _bytes.setFloat32(offsetInBytes + index * 4, value);
+  void _put(int index, double value) => _bytes.setFloat32(index * 4, value);
 
   @override
   Float32List _over(Bytes bytes, int offset, int length, int writable) =>
@@ -105,17 +104,16 @@ final class _Float64List(
     with ListBase<double>, _Elements<double, Float64List>, _Floats<Float64List>
     implements Float64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._bytes, offset, length, buffer._readOnly ? -1 : length);
+    : this(buffer._from(offset), offset, length, buffer._writable(length));
 
   @override
   int get elementSizeInBytes => 8;
 
   @override
-  double _get(int index) => _bytes.getFloat64(offsetInBytes + index * 8);
+  double _get(int index) => _bytes.getFloat64(index * 8);
 
   @override
-  void _put(int index, double value) =>
-      _bytes.setFloat64(offsetInBytes + index * 8, value);
+  void _put(int index, double value) => _bytes.setFloat64(index * 8, value);
 
   @override
   Float64List _over(Bytes bytes, int offset, int length, int writable) =>
