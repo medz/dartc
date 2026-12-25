@@ -74,9 +74,7 @@ LirFunction sinkOperands(LirFunction function) {
     if (ops[i] case (final id, LoadWord(:final address, width: .word))
         when uses[id.index] == 1 && others[id.index] > 0) {
       return constants[others[id.index] - 1] == 0 &&
-          (i == 0 ||
-              ops[i - 1].$1 != address ||
-              uses[address.index] > 1);
+          (i == 0 || ops[i - 1].$1 != address || uses[address.index] > 1);
     }
     return false;
   }

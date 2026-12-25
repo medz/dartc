@@ -186,6 +186,36 @@ void _updatesInPlace() {
 }
 
 void _singleBits() {
+  test('an operation on other words leaves the word before it alone', () {
+    const id = Declaration(library: 'test', name: 'others');
+    // What comes first is for the caller alone.
+    List<int> code(WordOp Function(WordBlock, ValueId, ValueId) first) {
+      final f = WordBuilder(id), b = f.block(3);
+      final [place, x, y] = b.parameters;
+      final result = b.add(first(b, place, x));
+      b.add(StoreWord(place, b.add(OrI64(x, y)), .word));
+      b.end = Return(result);
+      return compileFunction(f.finish(), id.name, (d) => d.name).code;
+    }
+
+    List<int> bytes(void Function(X64Assembler) body) {
+      final a = X64Assembler();
+      body(a);
+      return a.finish().text.bytes;
+    }
+
+    const rax = X64Assembler.rax, at = Memory(X64Assembler.rdi);
+    final loads = bytes((a) => a.load(rax, at));
+    final both = bytes((a) => a.store(X64Assembler.rsi, at)).join(' ');
+    final loaded = code((b, place, x) => LoadWord(place, .word));
+    expect(loaded.take(loads.length), loads);
+    expect(loaded.join(' '), contains(both));
+    final shifted = code((b, place, x) => ShiftLeftI64(b.number(1), x));
+    expect(shifted.join(' '), contains(both));
+    final sets = bytes((a) => a.setBit(X64Assembler.rdx, X64Assembler.rsi));
+    expect(shifted.join(' '), isNot(contains(sets.join(' '))));
+  });
+
   test('an instruction sets or turns one bit', () {
     const id = Declaration(library: 'test', name: 'bit');
     const rax = X64Assembler.rax, rsi = X64Assembler.rsi;
