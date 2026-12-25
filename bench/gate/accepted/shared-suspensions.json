@@ -1,0 +1,6 @@
+{
+  "why": "What starts a function that suspends sets up its receiver and what a local function captured, without which generic classes and functions with async did not build. Only dartc grows.",
+  "bytes": {
+    "dartc": 840
+  }
+}
