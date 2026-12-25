@@ -1,10 +1,10 @@
 part of 'core.dart';
 
-/// The digits of [radix] that one base-2^32 digit always holds, and the power
+/// The digits of [radix] that an [int] from zero always holds, and the power
 /// that they count up to.
 (int, int) _radixChunk(int radix) {
   var count = 1, power = radix;
-  while (power * radix <= _digitMask) {
+  while (power <= 0x7fffffffffffffff ~/ radix) {
     power *= radix;
     count++;
   }
@@ -13,8 +13,7 @@ part of 'core.dart';
 
 String _bigIntText(_BigInt value, int radix) {
   if (value._used == 0) return '0';
-  final bits =
-      32 * (value._used - 1) + value._digits[value._used - 1].bitLength;
+  final bits = 64 * (value._used - 1) + _bitsOf(value._digits[value._used - 1]);
   return radix & radix - 1 == 0
       ? _bitGroupText(value, bits, radix.bitLength - 1)
       : _dividedText(value, bits, radix);
@@ -27,15 +26,13 @@ String _bitGroupText(_BigInt value, int bits, int width) {
   final text = NarrowText(length);
   if (sign != 0) text[0] = 0x2d;
   final digits = value._digits, mask = (1 << width) - 1;
-  var held = 0, count = 0, next = 0;
-  for (var at = length - 1; at >= sign; at--) {
-    if (count < width && next < value._used) {
-      held |= digits[next++] << count;
-      count += 32;
+  for (var at = length - 1, bit = 0; at >= sign; at--, bit += width) {
+    final i = bit >> 6, from = bit & 63;
+    var group = digits[i] >>> from;
+    if (from + width > 64 && i + 1 < value._used) {
+      group |= digits[i + 1] << 64 - from;
     }
-    text[at] = _digitCharacter(held & mask);
-    held >>>= width;
-    count -= width;
+    text[at] = _digitCharacter(group & mask);
   }
   return text.finish();
 }
@@ -67,7 +64,7 @@ String _dividedText(_BigInt value, int bits, int radix) {
 
 void _writeChunk(NarrowText text, int start, int count, int value, int radix) {
   for (var at = start + count - 1; at >= start; at--) {
-    final quotient = value ~/ radix;
+    final quotient = radix == 10 ? value ~/ 10 : value ~/ radix;
     text[at] = _digitCharacter(value - quotient * radix);
     value = quotient;
   }
@@ -104,7 +101,7 @@ _BigInt? _parseMagnitude(
   bool negative,
 ) {
   final (count, _) = _radixChunk(radix);
-  final digits = _Digits(((end - at) * (radix - 1).bitLength >> 5) + 1);
+  final digits = _Digits(((end - at) * (radix - 1).bitLength >> 6) + 1);
   var used = 0;
   while (at < end) {
     final stop = end - at < count ? end : at + count;
