@@ -14,6 +14,7 @@
 - A record keeps its int and double fields as they are when it becomes an element, a key or an `Object`. They were objects of their own there, or numbers with a tag. A loop over a map with keys like `(String, int)` runs up to 35% fewer instructions, and one over a list of them 18% fewer.
 - A program that can print a list or a set takes up to 4 KB less, and one with lists of many kinds of records over 10% less, since the text of a list no longer needs a `join` for each kind of element.
 - Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
+- Where a function needs more values than there are registers, dartc looks at all of it to choose the ones that stay in memory. dart_style takes 0.7% fewer bytes and dartc 1.1%. On x64, dartc runs 13% fewer instructions to build a small program again.
 - What `cast` gives has one code for all lists, sets or maps that it can read, instead of one for each kind of element in them. dartc itself takes 3% fewer bytes.
 - A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
 

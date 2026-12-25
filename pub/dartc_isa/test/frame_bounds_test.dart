@@ -4,6 +4,8 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_object/dartc_object.dart' show Safepoint;
 import 'package:test/test.dart';
 
+import 'support/bank.dart';
+
 void main() {
   test('only a cold call stores and loads what it changes', _coldCall);
   test('the store of a parameter takes the space of a frame', _arrival);
@@ -40,20 +42,6 @@ void main() {
   test('collecting calls reuse the same spill slots', _pressure);
 }
 
-final _bank = RegisterFile(
-  words: [0, 1, 2, 3, 4],
-  doubles: [],
-  preserved: [2, 3, 4],
-  preservedDoubles: [],
-  bank: const [],
-  wordArguments: [0, 1, 2, 3, 4],
-  floatingArguments: [],
-  resultArea: 4,
-  context: 1,
-  wordResults: [0],
-  floatingResults: [],
-);
-
 /// A loop that calls in a cold block. Its parameters are the count and a
 /// word that the loop adds.
 void _coldCall() {
@@ -78,7 +66,7 @@ void _coldCall() {
           ),
           BasicBlock(b(3), [], [], Return(v(3))),
         ]),
-        _bank,
+        bank,
       );
 
   final aside = plan();
@@ -136,7 +124,7 @@ void _arrival() {
               cold: true,
             ),
         ]),
-        _bank,
+        bank,
         storesMakeFrames: storesMakeFrames,
       );
 
@@ -167,7 +155,7 @@ void _lastUse() {
       ], Jump(Edge(b(1), [reuse ? v(4) : v(3)]))),
       BasicBlock(b(3), [], [], Return(v(1))),
     ]);
-    return RegisterAllocation(run, _bank);
+    return RegisterAllocation(run, bank);
   }
 
   final alone = plan(false), shared = plan(true);
@@ -205,7 +193,7 @@ void _pressure() {
     BasicBlock(b(0), [v(0)], definitions, Jump(Edge(b(1)))),
     BasicBlock(b(1), [], [(result, LoadWord(area, .word))], Return(result)),
   ]);
-  final plan = RegisterAllocation(body, _bank);
+  final plan = RegisterAllocation(body, bank);
   expect(plan.slots, greaterThan(0));
   expect(plan.slots, lessThan(16));
 }

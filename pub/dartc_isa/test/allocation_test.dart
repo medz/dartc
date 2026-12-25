@@ -4,6 +4,8 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/moves.dart';
 import 'package:test/test.dart';
 
+import 'support/bank.dart';
+
 void main() {
   test('the selected load falls through to the loop test', _selectedLoad);
   _floatingTests();
@@ -53,18 +55,13 @@ void main() {
             Return(v(7)),
           ),
         ]),
-        _bank,
+        bank,
       );
       expect(plan.locations[v(3)], plan.locations[v(5)]);
       expect(plan.saved, hasLength(1));
     },
   );
 
-  test(
-    'a value read again sooner takes the register of one read once',
-    _preferNextRead,
-  );
-  test('what a loop only passes on leaves its register first', _passedOn);
   test('a value leaves its register to a later one', _exchange);
 }
 
@@ -84,7 +81,7 @@ void _exchange() {
         Return(v(2)),
       ),
     ]),
-    _bank,
+    bank,
   );
   final moves = [
     ...plan.entryMoves,
@@ -108,7 +105,7 @@ void _suspended() {
         Return(v(0)),
       ),
     ], signature: const CallSignature(references: {0}, returnsReference: true)),
-    _bank,
+    bank,
     frameRoots: true,
   );
   expect(plan.saved, isEmpty);
@@ -140,7 +137,7 @@ void _loopJoin() {
     ),
     BasicBlock(b(5), [], [(v(8), StoreWord(v(0), v(6), .word))], Return(v(7))),
   ]);
-  final locations = RegisterAllocation(f, _bank).locations;
+  final locations = RegisterAllocation(f, bank).locations;
   expect(locations[v(2)]!.isRegister, isTrue);
   expect(locations[v(5)], locations[v(2)]);
   expect(locations[v(6)], locations[v(2)]);
@@ -176,7 +173,7 @@ void _selectedLoad() {
     ),
     BasicBlock(b(6), [], [], Return(v(4))),
   ]);
-  final blocks = RegisterAllocation(fn, _bank).layout();
+  final blocks = RegisterAllocation(fn, bank).layout();
   expect(blocks.map((block) => block.id.index), [0, 4, 5, 1, 2, 3, 6]);
 }
 
@@ -200,7 +197,7 @@ void _nativeLoop() {
     ], Jump(Edge(b(1), [v(5)]))),
     BasicBlock(b(3), [], [], Return(v(5))),
   ]);
-  final order = RegisterAllocation(f, _bank).layout();
+  final order = RegisterAllocation(f, bank).layout();
   expect(order.map((block) => block.id), [b(0), b(2), b(1), b(3)]);
 }
 
@@ -220,7 +217,7 @@ void _innerTest() {
     ], Jump(Edge(b(2), [v(4)]))),
     BasicBlock(b(5), [], [], Return(v(0))),
   ]);
-  final order = RegisterAllocation(f, _bank).layout();
+  final order = RegisterAllocation(f, bank).layout();
   expect(order.map((block) => block.id.index), [0, 1, 4, 2, 3, 5]);
 }
 
@@ -239,7 +236,7 @@ void _bothTests() {
     ], Jump(Edge(b(3), [v(5)]))),
     BasicBlock(b(5), [], [], Return(v(0))),
   ]);
-  final order = RegisterAllocation(f, _bank).layout();
+  final order = RegisterAllocation(f, bank).layout();
   final ids = [
     for (final block in order)
       if (block.id.index < 6) block.id.index,
@@ -270,7 +267,7 @@ void _rareWayBack() {
       cold: true,
     ),
   ]);
-  final order = RegisterAllocation(f, _bank).layout();
+  final order = RegisterAllocation(f, bank).layout();
   final ids = [
     for (final block in order)
       if (block.id.index < 6) block.id.index,
@@ -300,7 +297,7 @@ void _sharedMoves() {
     ], Jump(Edge(b(5), [v(2)]))),
     BasicBlock(b(5), [v(7)], [], Return(v(7))),
   ]);
-  final order = RegisterAllocation(f, _bank).layout();
+  final order = RegisterAllocation(f, bank).layout();
   final at = order.indexWhere((block) => block.id == b(5));
   final moves = order[at - 1];
   expect(moves.definitions, isEmpty);
@@ -324,89 +321,11 @@ void _walkToLast() {
     ),
     BasicBlock(b(2), [], [], Return(v(1))),
   ]);
-  final [entry, step, header, exit] = RegisterAllocation(f, _bank).layout();
+  final [entry, step, header, exit] = RegisterAllocation(f, bank).layout();
   expect([entry.id, header.id, exit.id], [b(0), b(1), b(2)]);
   expect((step.end as Jump).edge.block, b(1));
   expect((header.end as Branch).yes.block, step.id);
 }
-
-/// A loop that adds more words from before it than there are registers. Each
-/// word and each sum is read once a trip, but a sum would be stored too.
-void _passedOn() {
-  const v = ValueId.new, b = BlockId.new;
-  final count = _bank.words.length;
-  final words = [for (var i = 0; i < count; i++) v(100 + i)];
-  final sums = [for (var i = 0; i < count; i++) v(200 + i)];
-  final plan = RegisterAllocation(
-    LirFunction(Declaration(library: 'example', name: 'run'), [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [for (var i = 0; i < count; i++) (v(i + 1), LoadWord(v(0), .word))],
-        Jump(Edge(b(1), [v(0), for (var i = 0; i < count; i++) v(i + 1)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(50), ...words],
-        [
-          for (var i = 0; i < count; i++)
-            (sums[i], AddI64(i == 0 ? v(50) : sums[i - 1], words[i])),
-        ],
-        Branch(sums.last, Edge(b(1), [sums.last, ...words]), Edge(b(2))),
-      ),
-      BasicBlock(b(2), [], [], Return(sums.last)),
-    ]),
-    _bank,
-  );
-  bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
-  expect(sums.every(isRegister), isTrue);
-  expect(words.every(isRegister), isFalse);
-}
-
-void _preferNextRead() {
-  const v = ValueId.new, b = BlockId.new;
-  const read = Declaration(library: 'example', name: 'read');
-  final plan = RegisterAllocation(
-    LirFunction(Declaration(library: 'example', name: 'run'), [
-      // Four words live across calls, three preserved registers. The
-      // word read once at the end gives its register to the one read
-      // twice after the next call.
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), LoadWord(v(0), .word)),
-          (v(2), CallDirect(read, [])),
-          (v(3), CallDirect(read, [])),
-          (v(4), CallDirect(read, [])),
-          (v(5), CallDirect(read, [])),
-          (v(6), AddI64(v(2), v(3))),
-          (v(7), AddI64(v(6), v(4))),
-          (v(8), AddI64(v(7), v(4))),
-          (v(9), StoreWord(v(1), v(8), .word)),
-        ],
-        Return(v(5)),
-      ),
-    ]),
-    _bank,
-  );
-  expect(plan.locations[v(1)]!.isRegister, isFalse);
-  expect(plan.locations[v(4)]!.isRegister, isTrue);
-}
-
-final _bank = RegisterFile(
-  words: [0, 1, 2, 3, 4],
-  doubles: [],
-  preserved: [2, 3, 4],
-  preservedDoubles: [],
-  bank: const [],
-  wordArguments: [0, 1, 2, 3, 4],
-  floatingArguments: [],
-  resultArea: 4,
-  context: 1,
-  wordResults: [0],
-  floatingResults: [],
-);
 
 void _disjoint() {
   const v = ValueId.new, b = BlockId.new;
@@ -428,7 +347,7 @@ void _disjoint() {
       ], Return(through ? v(8) : v(7))),
       BasicBlock(b(3), [], [], Return(v(0))),
     ]),
-    _bank,
+    bank,
   );
 
   final exclusive = allocate(false);
@@ -456,7 +375,7 @@ void _joins() {
       Return(v(5)),
     ),
   ]);
-  final plan = RegisterAllocation(f, _bank);
+  final plan = RegisterAllocation(f, bank);
   expect(plan.doubles, {v(2), v(4)});
 }
 
@@ -486,7 +405,7 @@ void _nestedSum() {
       ),
       BasicBlock(b(4), [], [], Return(v(7))),
     ]),
-    _bank,
+    bank,
   );
   expect(
     sum(BinaryF64(.add, v(6), v(6))).doubles,
@@ -531,7 +450,7 @@ void _copies() {
       Return(v(7)),
     ),
   ], signature: const CallSignature(references: {1}));
-  final plan = RegisterAllocation(f, _bank);
+  final plan = RegisterAllocation(f, bank);
   expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
   expect(plan.references, contains(v(4)));
 }

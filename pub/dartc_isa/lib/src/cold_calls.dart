@@ -156,34 +156,4 @@ extension ColdCalls on RegisterAllocation {
         where(registers.preserves) ??
         _registerFor(value, pool, busy);
   }
-
-  /// How often each value would be stored and loaded if it had no register,
-  /// first in the innermost loops. What a loop only passes on stays in its slot.
-  Map<ValueId, int> _countAccesses() {
-    final accesses = <ValueId, int>{};
-    for (final block in function.blocks) {
-      if (block.cold) continue;
-      final depth = _dominators.around(block.id).length;
-      final trips = 1 << 4 * min(depth, 8);
-      void count(ValueId v) => accesses[v] = (accesses[v] ?? 0) + trips;
-      for (final (id, op) in block.definitions) {
-        count(id);
-        op.inputs.expand(_read).forEach(count);
-      }
-      (switch (block.end) {
-        Branch(:final condition) => _read(condition),
-        Return(:final inputs) => inputs.expand(_read),
-        Jump() || Catch() || Stop() || Unreachable() => const <ValueId>[],
-      }).forEach(count);
-      for (final edge in block.end.edges) {
-        for (final (i, v) in edge.arguments.indexed) {
-          final parameter = blockParameters[edge.block]![i];
-          if (v == parameter) continue;
-          count(parameter);
-          _read(v).forEach(count);
-        }
-      }
-    }
-    return accesses;
-  }
 }

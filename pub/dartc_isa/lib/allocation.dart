@@ -22,6 +22,8 @@ part 'src/loop_order.dart';
 part 'src/operands.dart';
 part 'src/products.dart';
 part 'src/recolor.dart';
+part 'src/scan.dart';
+part 'src/spills.dart';
 part 'src/updates.dart';
 part 'src/uses.dart';
 part 'src/registers.dart';
@@ -494,79 +496,6 @@ base class RegisterAllocation(
           }
         }
       }
-    }
-  }
-
-  List<ValueId> _scanOrder() {
-    // A value takes the same place whatever its number, if it is passed.
-    final passed = {for (final (i, p) in function.parameters.indexed) p: i};
-    int rank(ValueId v) => passed[v] ?? passed.length + v.index;
-    return [
-      for (var i = 0; i < _first.length; i++)
-        if (_first[i] >= 0) ValueId(i),
-    ]..sort((a, b) {
-      final byStart = _first[a.index] - _first[b.index];
-      if (byStart != 0) return byStart;
-      // Give a block parameter with an incoming register the first
-      // chance to keep it. A literal can be written anywhere.
-      bool incoming(ValueId v) =>
-          _partners[v]?.any(_hints.containsKey) ?? false;
-      final x = incoming(a), y = incoming(b);
-      if (x != y) return x ? -1 : 1;
-      return rank(a).compareTo(rank(b));
-    });
-  }
-
-  /// Gives each live value a register for its whole interval, or a slot.
-  /// Values live across a call can use preserved registers unless their
-  /// frame must describe them after control has passed to a native caller.
-  void _scan(Set<ValueId>? slotRoots) {
-    final active = <ValueId>[], inMemory = <ValueId>[];
-    for (final value in _scanOrder()) {
-      if (locations.containsKey(value)) continue;
-      final start = _first[value.index];
-      bool ended(ValueId other) => _last[other.index] < start;
-      active.removeWhere(ended);
-      inMemory.removeWhere(ended);
-      final others = active.where((other) => _meet(value, other)).toList();
-      // Only a value that needs a slot has to know these.
-      final all = others.followedBy(inMemory.where((v) => _meet(value, v)));
-      if (slotRoots?.contains(value) == true) {
-        locations[value] = .inSlot(_slotFor(value, all));
-        inMemory.add(value);
-        continue;
-      }
-      final pool = _poolOf(value), busy = _busy(value, others);
-      final fixed = _divided(value);
-      var register =
-          _interruptions.containsKey(value) && !_preserve.contains(value)
-          ? _interruptedRegister(value, pool, busy)
-          : _registerFor(value, pool, busy);
-      if (register == null) {
-        register = _evict(value, pool.where((r) => !fixed.contains(r)), others);
-        bool isOut(ValueId other) => !locations[other]!.isRegister;
-        inMemory.addAll(active.where(isOut));
-        active.removeWhere(isOut);
-      }
-      if (register == null) {
-        locations[value] = _memoryFor(value, all);
-        inMemory.add(value);
-      } else {
-        _take(value, register, all);
-        active.add(value);
-      }
-    }
-    saved.sort();
-  }
-
-  /// Keeps [value] in [register], which the function saves if its caller
-  /// needs it, and gives it a slot if a cold call changes the register.
-  void _take(ValueId value, int register, Iterable<ValueId> others) {
-    locations[value] = .inRegister(register);
-    if (registers.preserves(register)) {
-      if (!saved.contains(register)) saved.add(register);
-    } else if (_losses(value, register) != 0) {
-      _shelves[value] = _slotFor(value, others);
     }
   }
 }

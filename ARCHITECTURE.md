@@ -969,6 +969,12 @@ takes no more instructions than their branches. On x64 it would take more bytes,
 so the branches stay there.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
+Where registers run out, dartc [chooses the values for
+slots](pub/dartc_isa/lib/src/spills.dart) from all points of the function that
+need too many, so one value that is rarely used while others come and go leaves
+its register to all of them. What a slot costs is the stores and loads, as often
+as their blocks are estimated to run. The scan then starts again without these
+values. A function that never runs out is scanned once.
 A value that only [cold calls](pub/dartc_isa/lib/src/cold_calls.dart) interrupt may
 stay in a register that they change. Each of them stores and loads it. On ARM64
 the entry can store a parameter instead: that takes the space of a frame which

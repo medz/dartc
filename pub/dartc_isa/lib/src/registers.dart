@@ -100,7 +100,7 @@ extension on RegisterAllocation {
         (held[at.register] ??= []).add(other);
       }
     }
-    int accesses(ValueId v) => _accesses[v] ?? 0;
+    int accesses(ValueId v) => _accesses[v.index];
     int? taken;
     ValueId? last;
     for (final MapEntry(key: register, value: values) in held.entries) {
@@ -360,6 +360,21 @@ final class RegisterFile({
     SwapLanes(:final value) ||
     ShiftLanes(:final value) => [value],
     _ => const [],
+  };
+
+  /// Whether [op] takes no more instructions if [input] is in a slot: the load
+  /// replaces a move, or arithmetic reads it there.
+  bool readsSlot(WordOp op, ValueId input) => switch (op) {
+    CopyI64() || CallDirect() || CallAddress() => true,
+    AddI64() ||
+    SubI64() ||
+    MulI64() ||
+    AndI64() ||
+    OrI64() ||
+    XorI64() ||
+    CompareI64() => memoryArithmetic,
+    BinaryF64(:final right) => memoryArithmetic && input == right,
+    _ => false,
   };
 
   /// The operand of [op] that has to leave the register of the result first, if
