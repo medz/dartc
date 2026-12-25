@@ -107,7 +107,9 @@ void main() {
 
   test('tests, tools and CI are written in Dart', () {
     // C stays where tests call compiled Dart from C.
-    expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
+    // install.sh runs before there is a Dart SDK or a dartc.
+    final scripts = _sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']);
+    expect(scripts.where((path) => path != 'install.sh'), isEmpty);
   });
 
   test('files have at most 600 lines and functions at most 80', () {

@@ -306,6 +306,27 @@ Future<void> rawPorts() async {
     port.sendPort.send(null);
   });
   check(identical(await zone.future, Zone.root), 'the root zone');
+  // A handler can take less than any message.
+  final text = Completer<String>(), narrow = RawReceivePort();
+  narrow.handler = (String message) {
+    narrow.close();
+    text.complete(message);
+  };
+  narrow.sendPort.send('text');
+  check(await text.future == 'text', 'a handler of strings');
+  // A port that never came to be does not keep the program either.
+  for (final take in [
+    () => narrow.handler = () {},
+    () => RawReceivePort(() {}),
+  ]) {
+    try {
+      take();
+    } on ArgumentError catch (error) {
+      check(error.name == 'handler', 'the name of a wrong handler');
+      continue;
+    }
+    throw StateError('A handler without a parameter was taken.');
+  }
   // An open port does not keep the program if it says so.
   RawReceivePort().keepIsolateAlive = false;
 }

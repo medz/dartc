@@ -97,7 +97,7 @@ void choice() {
   const old = TlsAbilities('old', newest: .tls12, logged: {.tls12});
   void log(String line) {}
   final any = TlsIdentity(), strict = TlsIdentity(needsTls13: true);
-  const plain = TlsRequest(host: 'a');
+  final plain = TlsRequest(host: 'a');
   final logs = TlsRequest(host: 'a', keyLog: log);
   for (final (all, identity, request, expected) in [
     // The newest version wins, else the first library.

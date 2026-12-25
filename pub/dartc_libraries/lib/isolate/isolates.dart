@@ -36,8 +36,8 @@ final class Isolate {
     String? debugName,
   }) {
     final result = Completer<R>();
-    final port = RawReceivePort();
-    port.handler = (Object? outcome) {
+    final port = _RawReceivePort();
+    port._handler = (outcome) {
       port.close();
       switch (outcome) {
         case _Result(:final value):
@@ -157,7 +157,7 @@ final class Isolate {
     controller = StreamController.broadcast(
       sync: true,
       onListen: () {
-        final opened = port = RawReceivePort((Object? message) {
+        final opened = port = _RawReceivePort((message) {
           final [error as String, trace as String] = message as List<Object?>;
           final remote = RemoteError(error, trace);
           controller.addError(remote, remote.stackTrace);

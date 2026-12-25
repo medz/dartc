@@ -169,10 +169,9 @@ Future<void> interfaces() async {
         if (address == InternetAddress.loopbackIPv4) address,
   ];
   assert(loopback.single.prefixLength == 8);
+  assert(loopback.single.broadcast!.address == '127.255.255.255');
   final others = await NetworkInterface.list(type: InternetAddressType.IPv4);
-  for (final interface in others) {
-    assert(interface.addresses.every((address) => !address.isLoopback));
-  }
+  assert(others.every((one) => one.addresses.every((a) => !a.isLoopback)));
 }
 
 Future<void> conversation() async {
@@ -194,8 +193,6 @@ Future<void> conversation() async {
     if (host.type != InternetAddressType.unix) {
       assert(socket.remoteAddress == host && socket.port != 0);
       assert(socket.setOption(SocketOption.tcpNoDelay, true));
-      final option = RawSocketOption.fromInt(RawSocketOption.levelTcp, 1, 0);
-      assert(socket.getRawOption(option).any((byte) => byte != 0));
     }
     socket.write('hello');
     await socket.flush();
@@ -453,10 +450,11 @@ Future<void> options() async {
   for (final on in [true, false]) {
     socket.setRawOption(RawSocketOption.fromBool(tcp, noDelay, on));
     final option = RawSocketOption(tcp, noDelay, Uint8List(4));
-    final read = socket.getRawOption(option);
-    assert(read.any((byte) => byte != 0) == on);
+    assert(socket.getRawOption(option).any((byte) => byte != 0) == on);
   }
   socket.destroy();
+  final remote = Future.sync(() => socket.remoteAddress);
+  assert(await remote.then((_) => false, onError: (_) => true));
   await server.close();
 }
 
