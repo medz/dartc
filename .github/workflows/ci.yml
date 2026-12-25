@@ -122,8 +122,6 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       - run: dart test test/code_rules_test.dart
