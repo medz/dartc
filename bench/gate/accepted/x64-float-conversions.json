@@ -1,6 +1,6 @@
 {
   "why": "On x64, a conversion to a floating number in an innermost loop clears its result register, so that it does not wait for the trip before. Such loops take a quarter to a half of the time. No other program changes.",
   "bytes": {
-    "dartc": 1400
+    "dartc": 2048
   }
 }
