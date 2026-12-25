@@ -19,6 +19,7 @@
 - A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
 - `dartc` installed by `dart pub global activate` now says that this way of installing does not work and names the ways that do, where it failed with a stack trace about a missing `dartc_invoke`. That command does not run the build hook that bundles the compiler. ([#518](https://github.com/medz/dartc/pull/518))
 - A function that ends with a call to a function value or to a member chosen by the class of the object jumps there, as it did to a function it names. It keeps no frame for such a call. Formatting with dart_style runs 2.5% fewer instructions, and dartc itself 2.9% fewer.
+- A small function that returns several values is part of its callers, as one with a single value was. A call that chooses among the classes of an object goes straight to the function where all of them turn out to have the same one.
 
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
