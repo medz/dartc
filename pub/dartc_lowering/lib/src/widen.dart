@@ -5,6 +5,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart'
     show divideTrips, jobRecord, rangeRecord;
 
+import 'unused.dart';
+
 part 'counted_loop.dart';
 part 'divided_loops.dart';
 part 'lane_folds.dart';
@@ -42,9 +44,14 @@ LirFunction widenLoops(
     for (final loop in wide)
       loop.before.id: _Widening(loop, names, orders, division).build(),
   };
-  return LirFunction(function.declaration, [
-    for (final b in function.blocks) ...ways[b.id] ?? [b],
-  ], signature: function.signature);
+  // The end of a trip can pass on a word that nothing reads, which no lanes do.
+  return LirFunction(
+    function.declaration,
+    withoutUnused([
+      for (final b in function.blocks) ...ways[b.id] ?? [b],
+    ]),
+    signature: function.signature,
+  );
 }
 
 final class _Names(var int _value, var int _block) {
