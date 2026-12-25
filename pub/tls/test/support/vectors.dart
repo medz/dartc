@@ -59,11 +59,15 @@ List<Uint8List> certificatesOf(Object? certificates) => [
 Map<String, Object?> _vectors(String path, String digest) {
   final file = File('.dart_tool/vectors/$digest.json');
   if (!file.existsSync()) {
-    // Suites that run together may fetch the same file.
+    // Suites that run together may fetch the same file, also in one process.
     file.parent.createSync(recursive: true);
-    final fetched = '${file.path}.$pid';
-    _fetch(path, fetched);
-    File(fetched).renameSync(file.path);
+    final own = file.parent.createTempSync();
+    try {
+      _fetch(path, '${own.path}/fetched');
+      File('${own.path}/fetched').renameSync(file.path);
+    } finally {
+      own.deleteSync(recursive: true);
+    }
   }
   final bytes = file.readAsBytesSync();
   final found = hexOf((Sha256()..add(bytes)).close());
