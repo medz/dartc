@@ -16,6 +16,18 @@ class const FileMode._(final int _flags, final bool _isAppended) {
 
   /// For writing alone, at the end of the file.
   static const writeOnlyAppend = FileMode._(OpenFlags.write, true);
+
+  /// How to open a file that nobody is going to read. A pipe that is open for
+  /// reading too would not wait for a reader, and lose what it holds.
+  FileMode get _withoutReading => switch (this) {
+    write => writeOnly,
+    append => writeOnlyAppend,
+    _ => this,
+  };
+
+  int get _creation => identical(this, read)
+      ? 0
+      : OpenFlags.create | (_isAppended ? 0 : OpenFlags.truncate);
 }
 
 /// How [RandomAccessFile.lock] locks a file.
@@ -91,8 +103,8 @@ abstract interface class File implements FileSystemEntity {
   Future<List<String>> readAsLines({Encoding encoding = utf8});
   List<String> readAsLinesSync({Encoding encoding = utf8});
 
-  /// Writes [bytes] and closes the file. With [flush], the device has them
-  /// afterwards.
+  /// Writes [bytes], which must stay as they are until then, and closes the
+  /// file. With [flush], the device has them afterwards.
   Future<File> writeAsBytes(
     List<int> bytes, {
     FileMode mode = FileMode.write,
@@ -125,6 +137,7 @@ final class _File(super.path, super._name) extends _Entity implements File {
 
   // All may read and write, unless the process masks that.
   static const _forAll = 0x1b6;
+  static const _allRights = 0x1ff;
 
   FileStatus get _known =>
       _status(followsLinks: true) ??
@@ -176,7 +189,8 @@ final class _File(super.path, super._name) extends _Entity implements File {
       _delete(recursive, _isExpected, ErrorCode.isDirectory);
 
   @override
-  Future<File> copy(String newPath) => _later(() => copySync(newPath));
+  Future<File> copy(String newPath) =>
+      _Copying(this, _File(newPath, toCString(newPath))).start();
 
   @override
   File copySync(String newPath) {
@@ -191,7 +205,7 @@ final class _File(super.path, super._name) extends _Entity implements File {
         openFile(
           toCString(newPath),
           OpenFlags.write | OpenFlags.create,
-          status.mode & 0x1ff,
+          status.mode & _allRights,
         ),
         message,
         newPath,
@@ -253,26 +267,42 @@ final class _File(super.path, super._name) extends _Entity implements File {
   int _open(int flags, String message) =>
       _checked(openFile(_name, flags, _forAll), message, path);
 
-  /// Opens the file for [mode], with the position where writing starts.
-  int _openFor(FileMode mode) {
-    final isRead = identical(mode, FileMode.read);
-    final creation = isRead
-        ? 0
-        : OpenFlags.create | (mode._isAppended ? 0 : OpenFlags.truncate);
-    final file = _open(mode._flags | creation, 'Cannot open file');
+  /// Opens the file without a wait. Null for a pipe that has no reader yet.
+  int? _openAtOnce(int flags, String message, int rights) {
+    final file = openFile(_name, flags | OpenFlags.nonBlocking, rights);
+    return file == -ErrorCode.noDevice &&
+            _status(followsLinks: true)?.kind == .pipe
+        ? null
+        : _checked(file, message, path);
+  }
+
+  static const _cannotOpen = 'Cannot open file';
+
+  /// Opens the file for [mode].
+  int _openFor(FileMode mode) =>
+      _prepared(_open(mode._flags | mode._creation, _cannotOpen), mode);
+
+  /// [file] with the position where [mode] starts.
+  int _prepared(int file, FileMode mode) {
     // What is no file of a file system has no end.
     if (mode._isAppended) seekFile(file, 0, .end);
+    if (!identical(mode, FileMode.read)) _letReadersLeave(file);
     // The system refuses to write one.
-    if (isRead && FileStatus.ofFile(file)?.kind == .directory) {
+    if (identical(mode, FileMode.read) &&
+        FileStatus.ofFile(file)?.kind == .directory) {
       closeFile(file);
-      throw _failure(ErrorCode.isDirectory, 'Cannot open file', path);
+      throw _failure(ErrorCode.isDirectory, _cannotOpen, path);
     }
     return file;
   }
 
   @override
   Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
-      _later(() => openSync(mode: mode));
+      _Opening<RandomAccessFile>(
+        this,
+        mode,
+        (file) => _NonBlockingFile(path, file),
+      ).start();
 
   @override
   RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
@@ -290,7 +320,7 @@ final class _File(super.path, super._name) extends _Entity implements File {
   Stream<List<int>> _contents(int start, int? end) async* {
     // A pipe opens at once and then waits for a writer.
     final file = await _later(
-      () => _open(OpenFlags.read | OpenFlags.nonBlocking, 'Cannot open file'),
+      () => _open(OpenFlags.read | OpenFlags.nonBlocking, _cannotOpen),
     );
     if (start > 0) {
       final result = seekFile(file, start, .start);
@@ -308,17 +338,17 @@ final class _File(super.path, super._name) extends _Entity implements File {
       throw ArgumentError.value(mode, 'mode', 'Does not write');
     }
     return IOSink(
-      _Output(() => _later(() => _openFor(mode)), path),
+      _Output(_Opening(this, mode._withoutReading, (file) => file).start, path),
       encoding: encoding,
     );
   }
 
   @override
-  Future<Uint8List> readAsBytes() => _later(readAsBytesSync);
+  Future<Uint8List> readAsBytes() => _BytesReading(this).start();
 
   @override
   Uint8List readAsBytesSync() {
-    final file = _open(OpenFlags.read, 'Cannot open file');
+    final file = _open(OpenFlags.read, _cannotOpen);
     final (bytes, length) = readRest(file, FileStatus.ofFile(file)!.size);
     closeFile(file);
     _checked(length, 'Cannot read file', path);
@@ -327,11 +357,13 @@ final class _File(super.path, super._name) extends _Entity implements File {
 
   @override
   Future<String> readAsString({Encoding encoding = utf8}) =>
-      _later(() => readAsStringSync(encoding: encoding));
+      _TextReading(this, encoding).start();
 
   @override
-  String readAsStringSync({Encoding encoding = utf8}) {
-    final bytes = readAsBytesSync();
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      _decode(readAsBytesSync(), encoding);
+
+  String _decode(Uint8List bytes, Encoding encoding) {
     try {
       return encoding.decode(bytes);
     } on FormatException catch (error) {
@@ -345,21 +377,26 @@ final class _File(super.path, super._name) extends _Entity implements File {
 
   @override
   Future<List<String>> readAsLines({Encoding encoding = utf8}) =>
-      _later(() => readAsLinesSync(encoding: encoding));
+      _LinesReading(this, encoding).start();
 
   @override
   List<String> readAsLinesSync({Encoding encoding = utf8}) =>
-      const LineSplitter().convert(readAsStringSync(encoding: encoding));
+      _linesIn(readAsBytesSync(), encoding);
+
+  List<String> _linesIn(Uint8List bytes, Encoding encoding) =>
+      const LineSplitter().convert(_decode(bytes, encoding));
 
   @override
   Future<File> writeAsBytes(
     List<int> bytes, {
     FileMode mode = FileMode.write,
     bool flush = false,
-  }) => _later(() {
-    writeAsBytesSync(bytes, mode: mode, flush: flush);
-    return this;
-  });
+  }) => _WholeWriting(
+    this,
+    _bytesFrom(bytes, 0, bytes.length),
+    mode._withoutReading,
+    flushes: flush,
+  ).start();
 
   @override
   void writeAsBytesSync(
@@ -367,7 +404,7 @@ final class _File(super.path, super._name) extends _Entity implements File {
     FileMode mode = FileMode.write,
     bool flush = false,
   }) {
-    final file = openSync(mode: mode);
+    final file = openSync(mode: mode._withoutReading);
     try {
       file.writeFromSync(bytes);
       if (flush) file.flushSync();
