@@ -1,6 +1,6 @@
 {
   "why": "Reading the addresses of the interfaces on Linux also looks at how far each reaches, so that only link-local ones get a scope. dartc holds that code.",
   "bytes": {
-    "dartc": 32
+    "dartc": 64
   }
 }
