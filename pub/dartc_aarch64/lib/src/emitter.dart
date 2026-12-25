@@ -78,6 +78,9 @@ final class FunctionEmitter(
   /// and how another instruction shifts that itself.
   (ValueId value, int word, int register, int form)? _shiftSource;
 
+  /// Turned low halves and what logic makes of them, with zeros above.
+  final _turned = <ValueId>{};
+
   /// The value that holds one bit of another, the word that selects it, the
   /// register and the bit.
   (ValueId value, int word, int register, int bit)? _bitSource;
@@ -448,9 +451,9 @@ final class FunctionEmitter(
               : 0xd53bd040 | d, // MRS Xd, TPIDR_EL0
         );
       case OrI64(:final left, :final right):
-        _logic(.orr, d, left, right);
+        _logic(id, .orr, d, left, right);
       case XorI64(:final left, :final right):
-        _logic(.eor, d, left, right);
+        _logic(id, .eor, d, left, right);
       case AndI64(:final left, :final right):
         _mask(id, d, left, right);
       case ShiftLeftI64(:final left, :final right):

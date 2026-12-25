@@ -29,10 +29,7 @@ extension on FunctionEmitter {
       _words.add(complement(d, _read(right, _right)));
       return false;
     }
-    if (_takeShift(right, left, halves: _allocation.constants[left] != 0) case (
-      final m,
-      final form,
-    )) {
+    if (_takeShift(right, left) case (final m, final form)) {
       _words.add(subRegisters(d, _wordRegister(left, _left), m) | form);
       return true;
     }
@@ -223,7 +220,7 @@ extension on FunctionEmitter {
 
   void _mask(ValueId id, int d, ValueId left, ValueId right) {
     if (_narrow(d, left, right)) return;
-    _logic(.and, d, left, right);
+    _logic(id, .and, d, left, right);
     _flagSource = (id, _words.length - 1, settingAndFlags);
     _bitSource = _selectedBit(id, left, right);
   }

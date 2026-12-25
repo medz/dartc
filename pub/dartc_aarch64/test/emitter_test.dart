@@ -84,6 +84,8 @@ void main() {
     expect(_words(fn), [0x13801c00, 0xd65f03c0]);
   });
 
+  test('logic turns the operand that it alone reads', _turnedOperands);
+
   test('a predicted hit falls through to the walk test', _walk);
 
   test('a mask and a shift select a bit field in one operation', _fields);
@@ -517,6 +519,42 @@ void _operands() {
   // Logic cannot extend a half, and what another instruction reads stays.
   expect(made(half, XorI64(v(3), v(1))), hasLength(3));
   expect(made(left, XorI64(v(3), v(1)), keep: true), hasLength(4));
+}
+
+void _turnedOperands() {
+  const v = ValueId.new;
+  List<int> made(List<(ValueId, WordOp)> definitions) => _words(
+    LirFunction(Declaration(library: 'test', name: 'turned'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        definitions,
+        Return(definitions.last.$1),
+      ),
+    ]),
+  );
+  // EOR X0, X1, X0, ROR #7, but no ADD does that.
+  final turned = (v(2), RotateRightI64(v(0), 7));
+  expect(made([turned, (v(3), XorI64(v(2), v(1)))]), [0xcac01c20, 0xd65f03c0]);
+  expect(made([turned, (v(3), AddI64(v(2), v(1)))]), hasLength(3));
+  // Low halves turn where the other operand is one that was turned as well:
+  // ROR W1, W0, #2; EOR W1, W1, W0, ROR #13; EOR W0, W1, W0, ROR #22.
+  final low = [
+    (v(2), RotateRightI32(v(0), 2)),
+    (v(3), RotateRightI32(v(0), 13)),
+  ];
+  expect(
+    made([
+      ...low,
+      (v(4), XorI64(v(2), v(3))),
+      (v(5), RotateRightI32(v(0), 22)),
+      (v(6), XorI64(v(4), v(5))),
+    ]),
+    [0x13800801, 0x4ac03421, 0x4ac05820, 0xd65f03c0],
+  );
+  // The high half of X1 has to stay, and AND also sets flags.
+  expect(made([low.last, (v(4), XorI64(v(1), v(3)))]), hasLength(3));
+  expect(made([...low, (v(4), AndI64(v(2), v(3)))]), hasLength(4));
 }
 
 void _sums() {

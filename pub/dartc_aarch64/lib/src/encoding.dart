@@ -146,6 +146,13 @@ int leftBy(int bits) => bits << 10;
 int rightBy(int bits, {required bool signed}) =>
     (signed ? 2 : 1) << 22 | bits << 10;
 
+/// Logic can also turn its second register to the right.
+int turnedBy(int bits) => 3 << 22 | bits << 10;
+
+/// The same for low halves, which clears the bit that selects whole registers.
+/// So a form changes the bits of an instruction instead of setting them.
+int turnedLowBy(int bits) => 1 << 31 | turnedBy(bits);
+
 /// ADD and SUB can extend the low half of their second register, as SXTW does.
 /// Other operations have no such form.
 const extending = 1 << 21 | 0xc000;

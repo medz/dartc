@@ -42,14 +42,13 @@ extension on FunctionEmitter {
 
   /// The shift of [value] by the word before, which is taken back for the
   /// instruction that alone reads it. That reads the register and shifts it by
-  /// the form, and [other] is its first
-  /// operand. One that adds or subtracts can also extend a low half.
-  (int, int)? _takeShift(ValueId value, ValueId other, {bool halves = false}) {
+  /// the form, and [other] is its first operand.
+  (int, int)? _takeShift(ValueId value, ValueId other, [Logic? logic]) {
     if (_shiftSource case (final id, final word, final register, final form)
         when id == value &&
             word == _words.length - 1 &&
             _allocation.uses(value) == 1 &&
-            (halves || form != extending) &&
+            _takes(form, other, logic) &&
             (register != _left || _resident(other) != null)) {
       _dropLast();
       return (register, form);
@@ -57,22 +56,36 @@ extension on FunctionEmitter {
     return null;
   }
 
+  /// Whether [logic], or without one an instruction that adds or subtracts,
+  /// can shift by [form]. Only the latter extend a low half, to which the zero
+  /// register would be SP, and only logic turns. On low halves alone that leaves zeros above, which is right where
+  /// [other] has them too. AND would tell another sign by its flags.
+  bool _takes(int form, ValueId other, Logic? logic) {
+    if (form == extending) {
+      return logic == null && _allocation.constants[other] != 0;
+    }
+    if (form < turnedBy(0)) return true;
+    if (logic == null) return false;
+    return form < turnedLowBy(0) || logic != .and && _turned.contains(other);
+  }
+
   /// Adds two words, of which either can be shifted.
   int _sum(int d, ValueId left, ValueId right) {
     for (final (first, second) in [(left, right), (right, left)]) {
-      if (_takeShift(second, first, halves: true) case (final m, final form)) {
+      if (_takeShift(second, first) case (final m, final form)) {
         return addRegisters(d, _read(first, _left), m) | form;
       }
     }
     return addRegisters(d, _read(left, _left), _read(right, _right));
   }
 
-  void _logic(Logic logic, int d, ValueId left, ValueId right) {
+  void _logic(ValueId id, Logic logic, int d, ValueId left, ValueId right) {
     final constants = _allocation.constants;
     if (!constants.containsKey(left) && !constants.containsKey(right)) {
       for (final (first, second) in [(left, right), (right, left)]) {
-        if (_takeShift(second, first) case (final m, final form)) {
-          _words.add(logic.registers(d, _read(first, _left), m) | form);
+        if (_takeShift(second, first, logic) case (final m, final form)) {
+          _words.add(logic.registers(d, _read(first, _left), m) ^ form);
+          if (form >= turnedLowBy(0)) _turned.add(id);
           return;
         }
       }
@@ -113,11 +126,11 @@ extension on FunctionEmitter {
   /// Compares two words and gives the condition for [kind], which is another
   /// one if they change places.
   Condition _compareWords(ValueId left, ValueId right, Condition kind) {
-    if (_takeShift(right, left, halves: true) case (final m, final form)) {
+    if (_takeShift(right, left) case (final m, final form)) {
       _words.add(compareRegisters(_read(left, _left), m) | form);
       return kind;
     }
-    if (_takeShift(left, right, halves: true) case (final m, final form)) {
+    if (_takeShift(left, right) case (final m, final form)) {
       _words.add(compareRegisters(_read(right, _left), m) | form);
       return switch (kind) {
         .lt => .gt,
@@ -132,9 +145,14 @@ extension on FunctionEmitter {
   void _bits(ValueId id, int d, WordOp op) {
     switch (op) {
       case RotateRightI64(:final value, :final bits):
-        _words.add(rotateRight(d, _read(value, _left), bits));
+        final n = _read(value, _left);
+        _words.add(rotateRight(d, n, bits));
+        _shiftSource = (id, _words.length - 1, n, turnedBy(bits));
       case RotateRightI32(:final value, :final bits):
-        _words.add(rotateRightLow(d, _read(value, _left), bits));
+        final n = _read(value, _left);
+        _words.add(rotateRightLow(d, n, bits));
+        _shiftSource = (id, _words.length - 1, n, turnedLowBy(bits));
+        _turned.add(id);
       case ShiftRightI64(:final value, :final bits, :final signed):
         final n = _read(value, _left);
         _words.add(
