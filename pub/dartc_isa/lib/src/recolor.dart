@@ -41,11 +41,10 @@ final class _Exchange(final RegisterAllocation _plan) {
     };
   }
 
-  /// The address of the isolate, or of a word in it, is in a register that the
-  /// scan does not hand out. Nothing writes it anywhere else, so it stays.
+  /// The address of the isolate stays where it is, as nothing writes it to
+  /// another register.
   int? _registerOf(ValueId value) => switch (_locations[value]) {
-    final at?
-        when at.isRegister && _plan._poolOf(value).contains(at.register) =>
+    final at? when at.isRegister && at.register != _plan._isolateBase =>
       at.register,
     _ => null,
   };
