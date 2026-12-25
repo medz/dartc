@@ -1,11 +1,11 @@
 {
   "why": "Patterns take two groups of ECMAScript 2025, which programs with a RegExp hold. Callbacks of microtasks and timers run through the handlers of their zone, and an error of a cancel that nobody waits for is reported, as the documentation of dart:async says.",
   "bytes": {
-    "dart_style": 1256,
-    "dartc": 496,
-    "medium": 112
+    "dart_style": 1508,
+    "dartc": 400,
+    "medium": 128
   },
   "instructions": {
-    "run medium": 7
+    "run medium": 31
   }
 }
