@@ -35,6 +35,7 @@ const _programs = {
   'io/signals': {'processes'},
   'io/sockets': {'processes', 'sockets'},
   'io/tls': {'processes', 'sockets'},
+  'io/tls_connections': {'processes', 'sockets', 'compression'},
   'io/tls_versions': {'processes', 'sockets'},
   'io/watching': {'changes'},
   'io/web_sockets': {'sockets', 'compression'},

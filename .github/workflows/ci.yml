@@ -45,7 +45,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
             test -n "$changed" || code=false
-            both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system)/'
+            both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
+            both+='|pub/dartc_libraries/test/vm/io/tls'
             both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
             both+='|pub/dartc_object/lib/src/(frames|native|pack|placement)'
             # Intel Macs are few: main tests them.
