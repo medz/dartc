@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 import 'package:tls/src/aead.dart';
 import 'package:tls/src/cipher_suite.dart';
+import 'package:tls/src/input.dart';
 import 'package:tls/src/record.dart';
 
 import 'support/records.dart';
@@ -31,44 +32,44 @@ void _arrival() {
     ];
     final all = [for (final text in records) ..._plain(text)];
     for (final step in [1, 2, 5, 7, 311, all.length]) {
-      final reader = RecordReader(), found = <List<int>>[];
+      final input = Input(), found = <List<int>>[];
       for (var at = 0; at < all.length; at += step) {
         final end = at + step < all.length ? at + step : all.length;
-        reader.add(Uint8List.fromList(all.sublist(at, end)));
+        input.add(Uint8List.fromList(all.sublist(at, end)));
         for (
-          var record = reader.next(longestText);
+          var record = nextRecord(input, longestText);
           record != null;
-          record = reader.next(longestText)
+          record = nextRecord(input, longestText)
         ) {
           found.add(record.sublist(5));
         }
       }
       expect(found, records);
-      expect(reader.isEmpty, isTrue);
+      expect(input.length, 0);
     }
   });
 
   test('may wait until somebody reads it', () {
-    final reader = RecordReader();
+    final input = Input();
     for (var i = 0; i < 3000; i++) {
-      reader.add(_plain(Uint8List(50)..fillRange(0, 50, i & 255)));
+      input.add(_plain(Uint8List(50)..fillRange(0, 50, i & 255)));
     }
     for (var i = 0; i < 3000; i++) {
-      expect(reader.next(longestText)?.sublist(5), everyElement(i & 255));
+      expect(nextRecord(input, longestText)?.sublist(5), everyElement(i & 255));
     }
-    expect(reader.next(longestText), isNull);
+    expect(nextRecord(input, longestText), isNull);
   });
 
   test('has a limit', () {
-    final reader = RecordReader()..add(Uint8List.fromList([22, 3, 3, 1, 1]));
-    expect(() => reader.next(256), throwsAlert(.recordOverflow));
-    expect(reader.next(257), isNull);
+    final input = Input()..add(Uint8List.fromList([22, 3, 3, 1, 1]));
+    expect(() => nextRecord(input, 256), throwsAlert(.recordOverflow));
+    expect(nextRecord(input, 257), isNull);
   });
 
   test('is of TLS', () {
     for (final first in [0, 19, 24, 0x48, 255]) {
-      final reader = RecordReader()..add(Uint8List.fromList([first]));
-      expect(() => reader.next(256), throwsAlert(.unexpectedMessage));
+      final input = Input()..add(Uint8List.fromList([first]));
+      expect(() => nextRecord(input, 256), throwsAlert(.unexpectedMessage));
     }
   });
 }
@@ -96,7 +97,9 @@ void _suite(CipherSuite suite) {
       final changed = Uint8List.fromList(record)..[i] ^= 1;
       expect(
         () => _protection(suite).open(changed),
-        throwsAlert(.badRecordMac),
+        throwsAlert(
+          suite.signer == null && i == 0 ? .unexpectedMessage : .badRecordMac,
+        ),
         reason: '$i',
       );
     }

@@ -2,7 +2,7 @@
 library;
 
 /// What TLS tells the other side about a failure.
-/// [RFC 8446](https://www.rfc-editor.org/rfc/rfc9846#section-6)
+/// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#section-6)
 enum Alert(final int code) {
   /// Nothing more follows, which is no failure.
   closeNotify(0),

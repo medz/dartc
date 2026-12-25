@@ -127,6 +127,9 @@ sealed class PublicKey() {
     return curve == null ? null : _CurvePublicKey(curve, key);
   }
 
+  /// The curve of the key, or null if it is of RSA.
+  Curve? get curve;
+
   /// Whether [signature] is one of [data] by the owner of this key.
   bool verify(
     SignatureAlgorithm algorithm,
@@ -136,6 +139,9 @@ sealed class PublicKey() {
 }
 
 final class _RsaPublicKey(final RsaKey _key) extends PublicKey {
+  @override
+  Curve? get curve => null;
+
   @override
   bool verify(
     SignatureAlgorithm algorithm,
@@ -151,7 +157,7 @@ final class _RsaPublicKey(final RsaKey _key) extends PublicKey {
   }
 }
 
-final class _CurvePublicKey(final Curve _curve, final Uint8List _point)
+final class _CurvePublicKey(@override final Curve curve, final Uint8List _point)
     extends PublicKey {
   @override
   bool verify(
@@ -170,12 +176,12 @@ final class _CurvePublicKey(final Curve _curve, final Uint8List _point)
     } on TlsFailure {
       return false;
     }
-    final length = _curve.bytes;
+    final length = curve.bytes;
     if (r.length > length || s.length > length) return false;
     Uint8List padded(Uint8List number) =>
         Uint8List(length)..setAll(length - number.length, number);
     final digest = (algorithm.hash()..add(data)).close();
-    return _curve.verify(_point, digest, padded(r), padded(s));
+    return curve.verify(_point, digest, padded(r), padded(s));
   }
 }
 

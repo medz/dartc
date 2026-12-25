@@ -176,6 +176,10 @@ jobs:
             echo '::endgroup::'
           done
           exit "$failed"
+      # What pub/tls says to the servers of BoringSSL. The runner has Go.
+      - if: needs.scope.outputs.tls == 'true' && matrix.part == 1
+        working-directory: pub/tls
+        run: dart test -P bogo
 
   # What the compiler builds may not grow, and what it and its programs execute
   # may not rise, without a recorded reason. See bench/README.md.
