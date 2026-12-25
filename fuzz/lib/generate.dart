@@ -1,6 +1,7 @@
 import 'dart:math';
 
 part 'branches.dart';
+part 'calls.dart';
 part 'growth.dart';
 
 /// A Dart program that [seed] chooses. It prints what it computes and always
@@ -10,9 +11,10 @@ part 'growth.dart';
 ///
 /// Each statement and declaration has its own line, which the reducer
 /// removes.
-String generate(int seed) => switch (seed % 4) {
+String generate(int seed) => switch (seed % 5) {
   1 => _Branches(Random(seed)),
   3 => _Growth(Random(seed)),
+  4 => _Calls(Random(seed)),
   _ => _Generator(Random(seed)),
 }.program();
 
@@ -43,12 +45,17 @@ enum _Type(final String name, final List<String> literals) {
 /// mutable.
 typedef _Variable = ({String name, _Type type, bool mutable});
 
+const _note = '''
+int state = 1;
+int note(int x) => state = (state * 31 + x) & 0xffffffff;
+''';
+
 /// What every program declares: one call site reaches several classes, whose
 /// methods read and write fields, and a value of each representation passes
 /// through `Object?`.
-const _prelude = r'''
-int state = 1;
-int note(int x) => state = (state * 31 + x) & 0xffffffff;
+const _prelude =
+    '$_note'
+    r'''
 abstract class Op() {
   int apply(int x);
 }

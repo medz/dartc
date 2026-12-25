@@ -188,21 +188,39 @@ extension on _Builder {
           : _typeCall('_nullableType', [_typeOfWord(word)]);
     }
     final shaped = sources._shapedType(type, bound);
-    return _typeCall('_madeType', [
-      _object(shaped.form, objects.own('_TypeForm', const [])),
-      _typeList(shaped.arguments, shaped.bound),
-      _flag(shaped.isNullable),
-    ]);
+    final form = _object(shaped.form, objects.own('_TypeForm', const []));
+    final arguments = [
+      for (final t in shaped.arguments) _typeOfWord(_typeWord(t, shaped.bound)),
+    ];
+    return type.isDartAsyncFutureOr
+        ? _typeCall('_madeFutureOr', [
+            form,
+            arguments.single,
+            _flag(shaped.isNullable),
+          ])
+        : _madeType(form, arguments, isNullable: shaped.isNullable).word;
   }
 
-  _Typed _typeOfWord(ValueId word) => .of(sources._typeKind, word);
+  /// The type of [form], which is not that of FutureOr, with [arguments].
+  _Typed _madeType(
+    _Typed form,
+    List<_Typed> arguments, {
+    bool isNullable = false,
+  }) => switch (arguments) {
+    [final a] || [final a, _] => _callOwn('_madeOf', const [], [
+      form,
+      a,
+      arguments.length == 1 ? _null : arguments[1],
+      _flag(isNullable),
+    ]),
+    _ => _callOwn('_madeType', const [], [
+      form,
+      _filledList('_UnmodifiableList', sources._anyType, arguments),
+      _flag(isNullable),
+    ]),
+  };
 
-  _Typed _typeList(
-    List<DartType> types, [
-    List<TypeParameterElement> bound = const [],
-  ]) => _filledList('_UnmodifiableList', sources._anyType, [
-    for (final t in types) _typeOfWord(_typeWord(t, bound)),
-  ]);
+  _Typed _typeOfWord(ValueId word) => .of(sources._typeKind, word);
 
   /// Calls what the libraries have for types.
   ValueId _typeCall(String name, List<_Typed> arguments) =>
