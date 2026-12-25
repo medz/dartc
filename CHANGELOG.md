@@ -43,6 +43,7 @@
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
 - A program with `dart:io` that passes the `address` of a typed list to C no longer fails to compile.
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
+- A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 
 ### Libraries
 

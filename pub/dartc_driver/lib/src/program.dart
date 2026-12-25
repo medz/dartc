@@ -580,6 +580,9 @@ PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
   // committed.
   anonymous: host == .linux ? 0x4020 : 0x1000,
   commit: host == .windows ? protectPages : null,
+  // The pages that macOS takes with madvise count as resident until another
+  // process needs memory.
+  discard: host == .darwin ? null : discardPages,
   release: release,
 );
 
