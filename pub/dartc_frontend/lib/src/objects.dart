@@ -361,7 +361,7 @@ extension on _Builder {
     final classes = kind.classes;
     return _selectByTag(
       [for (final c in classes) (c.tag, lookup(c))],
-      () => _define(ClassTag(receiver.word)),
+      () => _define(ClassTag(receiver.word, usual: objects.usual(classes))),
       (_, from, to) {
         final own = classes.sublist(from, to);
         final self = receiver.as(_Instances(own));

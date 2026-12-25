@@ -3,6 +3,17 @@ part of 'core.dart';
 /// The int of [source], between spaces, or null if it is none or out of
 /// range.
 int? _parseInt(String source, int? radix) {
+  // Up to 18 decimal digits and nothing else fit, whatever they are.
+  final length = source.length;
+  if (radix == null && length > 0 && length <= 18) {
+    var value = 0, at = 0;
+    for (; at < length; at++) {
+      final digit = _unitAt(source, at) ^ 0x30;
+      if (digit > 9) break;
+      value = value * 10 + digit;
+    }
+    if (at == length) return value;
+  }
   if (radix != null) RangeError.checkValueInInterval(radix, 2, 36, 'radix');
   final end = _endOfText(source);
   var at = _startOfText(source, end);
