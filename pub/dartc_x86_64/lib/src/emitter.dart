@@ -445,8 +445,8 @@ final class _Emitter(
         return _subtract(d, left, right, narrow: narrow);
       case MulI64(:final left, :final right):
         _multiply(d, left, right, narrow: narrow);
-      case MultiplyHighI64(:final left, :final right):
-        _multiplyHigh(d, left, right);
+      case MultiplyHighI64():
+        _multiplyHigh(d, op);
       case DivideI64():
         _divide(d, op);
       case SubProductI64():

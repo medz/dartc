@@ -32,6 +32,7 @@ extension on _Numbers {
 
   ValueId _unmasked(ValueId v) => switch (_ops[v]) {
     IntAnd(:final left, :final right) when _literal(right) == _low => left,
+    IntAnd(:final left, :final right) when _literal(left) == _low => right,
     _ => v,
   };
 

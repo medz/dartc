@@ -26,7 +26,11 @@ sealed class ScalarOp() extends MirOp {
     IntAnd o => IntAnd(use(o.left), use(o.right)),
     IntOr o => IntOr(use(o.left), use(o.right)),
     IntXor o => IntXor(use(o.left), use(o.right)),
-    IntMultiplyHigh o => IntMultiplyHigh(use(o.left), use(o.right)),
+    IntMultiplyHigh o => IntMultiplyHigh(
+      use(o.left),
+      use(o.right),
+      signed: o.signed,
+    ),
     IntCarry o => IntCarry(use(o.left), use(o.right)),
     IntModulo o => IntModulo(use(o.left), use(o.right)),
     IntQuotient o => IntQuotient(use(o.left), use(o.right)),
@@ -80,6 +84,7 @@ sealed class ScalarOp() extends MirOp {
     DoublesOf(:final upper) => (DoublesOf, upper),
     ShiftedLanes(:final shift) => (ShiftedLanes, shift),
     IntShiftRight(:final signed) => (IntShiftRight, signed),
+    IntMultiplyHigh(:final signed) => (IntMultiplyHigh, signed),
     NullLiteral() ||
     Uncaught() ||
     IntToDouble() ||
@@ -163,8 +168,12 @@ final class IntOr(super.left, super.right) extends BinaryWord;
 
 final class IntXor(super.left, super.right) extends BinaryWord;
 
-/// The upper word of the product of two unsigned words.
-final class IntMultiplyHigh(super.left, super.right) extends BinaryWord;
+/// The upper word of the product of two words, which are [signed] or not.
+final class IntMultiplyHigh(
+  super.left,
+  super.right, {
+  final bool signed = false,
+}) extends BinaryWord;
 
 /// One if the left word is less than the right one, both without signs, or else
 /// zero. This is what a sum of 64 bits carries, where the left word is the sum

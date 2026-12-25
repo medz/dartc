@@ -152,9 +152,7 @@ final class _TreeEntries<K, V>(final SplayTreeMap<K, V> _map)
   bool get isEmpty => _map.isEmpty;
 }
 
-final class _ValueWalk<K, V>(super._tree)
-    extends _NodeWalk<K, _MapNode<K, V>>
-    implements Iterator<V> {
+base class _MapWalk<K, V>(super._tree) extends _NodeWalk<K, _MapNode<K, V>> {
   /// The value that the node had when it was reached.
   V? _value;
 
@@ -164,16 +162,20 @@ final class _ValueWalk<K, V>(super._tree)
     _value = _node?.value;
     return hasNode;
   }
+}
 
+final class _ValueWalk<K, V>(super._tree)
+    extends _MapWalk<K, V>
+    implements Iterator<V> {
   @override
   V get current => _value as V;
 }
 
 final class _EntryWalk<K, V>(super._tree)
-    extends _NodeWalk<K, _MapNode<K, V>>
+    extends _MapWalk<K, V>
     implements Iterator<MapEntry<K, V>> {
   @override
-  MapEntry<K, V> get current => MapEntry<K, V>(_node!.key, _node!.value);
+  MapEntry<K, V> get current => MapEntry<K, V>(_node!.key, _value as V);
 }
 
 /// A set in the order of its elements.

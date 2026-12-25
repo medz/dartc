@@ -104,7 +104,7 @@ MirFunction _sum({
   final inliner = LeafInliner(
     {for (final body in bodies) body.declaration: body},
     roots: {_caller, bodies.last.declaration},
-    tags: (none: 0, integer: 1, boolean: 2, floating: 3, narrow: 4, wide: 5),
+    tags: (none: 0, boolean: 1, integer: 2, floating: 3, narrow: 4, wide: 5),
   );
   late MirFunction result;
   for (final body in bodies.take(2)) {

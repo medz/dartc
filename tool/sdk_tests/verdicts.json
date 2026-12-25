@@ -206,16 +206,6 @@
     "reason": "The wording of errors is not specified.",
     "basis": "https://api.dart.dev/dart-core/Error-class.html"
   },
-  "corelib/splay_tree_test": {
-    "digest": "b9774e0603fd0c76",
-    "failures": [
-      "Expect.equals(expected: <42>, actual: <2>, 'current getter not consistent: 42 -> 2') fails."
-    ],
-    "verdict": "defect",
-    "reason": "current changes when the map is updated.",
-    "basis": "https://api.dart.dev/dart-core/Iterator/current.html",
-    "issue": 632
-  },
   "corelib/string_operator_multiply_test": {
     "digest": "14399e5edea8431c",
     "failures": [
@@ -611,16 +601,6 @@
     "verdict": "detail",
     "reason": "CertificateException is documented for a certificate that cannot be verified.",
     "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
-  },
-  "standalone/io/file_copy_test": {
-    "digest": "acb17d1789646fc2",
-    "failures": [
-      "timeout"
-    ],
-    "verdict": "defect",
-    "reason": "An asynchronous file operation blocks the event loop.",
-    "basis": "https://api.dart.dev/dart-io/File-class.html",
-    "issue": 617
   },
   "standalone/io/file_error2_test": {
     "digest": "fffb2bc86ebee4fa",
@@ -1115,16 +1095,6 @@
     "reason": "The type of the error is not specified.",
     "basis": "https://api.dart.dev/dart-io/SecurityContext/usePrivateKey.html"
   },
-  "standalone/io/socket_addrinfo_test": {
-    "digest": "23b8af15f599eb3a",
-    "failures": [
-      "asyncExpectThrows<SocketException>(lookup 0177.0.0.1): Did not throw. Got: [InternetAddress('177.0.0.1', IPv4)]"
-    ],
-    "verdict": "defect",
-    "reason": "A name server is asked for numbers that are neither an address nor a name.",
-    "basis": "https://www.rfc-editor.org/rfc/rfc1123#section-2.1",
-    "issue": 702
-  },
   "standalone/io/socket_arguments_test": {
     "digest": "110b6fc14b4d2c3c",
     "failures": [
@@ -1178,16 +1148,6 @@
     "verdict": "detail",
     "reason": "The address of a server socket is the one it uses, not the text that was looked up.",
     "basis": "https://api.dart.dev/dart-io/ServerSocket/address.html"
-  },
-  "standalone/io/socket_local_port_test": {
-    "digest": "18c9b55c850fa088",
-    "failures": [
-      "SocketException: Cannot connect (OS Error: Invalid argument, errno = 22), address = ::1, port"
-    ],
-    "verdict": "defect",
-    "reason": "A sourcePort without a sourceAddress binds to IPv4 also for a target of IPv6.",
-    "basis": "https://api.dart.dev/dart-io/Socket/connect.html",
-    "issue": 701
   },
   "standalone/io/socket_source_address_test": {
     "digest": "65df5ab9c4674ae3",

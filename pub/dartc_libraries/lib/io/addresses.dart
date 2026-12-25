@@ -276,10 +276,31 @@ final class _Lookup(final String _host, final InternetAddressType _type) {
       _known.addAll([parseAddress('127.0.0.1')!, parseAddress('::1')!]);
       return;
     }
+    if (_endsInNumber(_host)) return;
     queries = [
       if (_type != .IPv6) NameQuery(_host, NameRecord.ipv4),
       if (_type != .IPv4) NameQuery(_host, NameRecord.ipv6),
     ];
+  }
+
+  /// Whether the last label of [host] is a number, which no name has. Others
+  /// read such a text as an address, and a server may do so too.
+  /// https://www.rfc-editor.org/rfc/rfc1123#section-2.1
+  static bool _endsInNumber(String host) {
+    final end = host.endsWith('.') ? host.length - 1 : host.length;
+    if (end == 0) return false;
+    var at = host.lastIndexOf('.', end - 1) + 1;
+    final isHexadecimal =
+        host.startsWith('0x', at) || host.startsWith('0X', at);
+    if (isHexadecimal) at += 2;
+    for (; at < end; at++) {
+      final unit = host.codeUnitAt(at) | 0x20;
+      final isDigit =
+          unit >= 0x30 && unit <= 0x39 ||
+          isHexadecimal && unit >= 0x61 && unit <= 0x66;
+      if (!isDigit) return false;
+    }
+    return true;
   }
 
   final _known = <SocketAddress>[];
