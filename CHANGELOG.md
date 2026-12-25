@@ -13,7 +13,8 @@
 - **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
 - **dartc writes machine code on several processors.** On four of them, building `dart_style` takes 10% less time and dartc itself 14% less.
-- **The collector marks with several threads** on Linux and macOS, for heaps of 8 MB or more. Formatting a large file with dart_style takes 27% less time on four processors.
+- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 5% to 6% fewer.
+- **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
 - **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
 - **Loops over typed data take several elements at once.** Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less.
@@ -22,12 +23,19 @@
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
+- **A product of 128 bits takes one instruction**, in any package that works out its upper 64 bits from the halves of the factors, as hash functions, random numbers and arithmetic with large numbers do. `package:xxh3` takes a third less time for 128 bytes. [What the compiler finds](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md#arithmetic-with-an-instruction-of-its-own).
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
+- **`contains`, `indexOf`, `indexWhere` and `every` of a usual list read it themselves.** dartc runs 1% fewer instructions to build a small program.
+- **Whether an object is a usual list takes one comparison**, where it took up to five. Each for-in loop over a `List` and many methods ask it. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.
+- **The class of any value takes one instruction less to find**, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes. Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
 
 ### 📦 Size
 
 - **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
 - **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
+- **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
+- **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
+- **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
@@ -41,7 +49,10 @@
 
 ### 🐛 Fixes
 
+- **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
+- **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
 - **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
+- **A Dart function that C calls as several types gets its arguments right in each.** `Pointer.fromFunction` of one function as `Int64 Function(Int8)` and as `Int64 Function(Int64)` gave the same code for both, which read every argument as an `Int8`.
 - **Extension members work on values that can only be null**, such as `firstOrNull` of an `Iterable<Never>`. Each use threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))
 - **Functions can return a null-aware call on a `Null`**, such as `() => none?.close()`. dartc refused them. ([#612](https://github.com/medz/dartc/issues/612))
 - **Closures in static methods and factory constructors can write fields** of an object of the same class, such as `(value) => counter.count = value`. dartc refused them. ([#643](https://github.com/medz/dartc/pull/643))
@@ -51,13 +62,30 @@
 - **`Future.onError` takes each result of the static type**, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
 - **An error whose `toString` throws ends only its isolate**, not the process. `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
 - **`List.copyRange` asks of each element whether the target can hold it**, not of the list. ([#629](https://github.com/medz/dartc/issues/629))
-- **Views follow what they show.** `elementAt` and `last` of a cast set or queue cast one element, the keys of `asMap()` follow the list, and an iterator over the values of a `SplayTreeMap` keeps its `current`. ([#630](https://github.com/medz/dartc/issues/630), [#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
+- **Views follow what they show.** `elementAt` and `last` of a cast set or queue cast one element, the keys of `asMap()` follow the list, and an iterator over the values or entries of a `SplayTreeMap` keeps its `current`. ([#630](https://github.com/medz/dartc/issues/630), [#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
 - **`RegExp` has two more groups of ECMAScript:** `(?i:a)` changes flags for a part of a pattern, and groups in different alternatives can share a name. A Unicode pattern that starts between the two units of a character starts with that character. ([#633](https://github.com/medz/dartc/issues/633), [#634](https://github.com/medz/dartc/issues/634))
-- **URIs without a host keep their first slash:** `s:a/..` is `s:/`. `host` keeps the brackets of an address of a version after 6, and the default port as an argument is the same as none. ([#635](https://github.com/medz/dartc/issues/635), [#636](https://github.com/medz/dartc/issues/636), [#637](https://github.com/medz/dartc/issues/637))
+- **URIs without a host keep their first slash:** `s:a/..` is `s:/`. `host` keeps the brackets of an address of a version after 6, and the default port as an argument is the same as none. `origin` throws a `StateError` for one without a host. ([#635](https://github.com/medz/dartc/issues/635), [#636](https://github.com/medz/dartc/issues/636), [#637](https://github.com/medz/dartc/issues/637), [#690](https://github.com/medz/dartc/issues/690))
 - **Errors name files of the standard library in their package**, such as `package:dartc_libraries/core/int.dart`, not below a `/dartc` directory that does not exist. ([#598](https://github.com/medz/dartc/pull/598))
 - **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
 - **`RawDatagramSocket.bind` takes an IPv6 address on Windows**, where it failed for each of them with error 10022.
 - **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
+- **Pipes and large files no longer stop a program** that uses the methods of `File` and `RandomAccessFile` that return a future. One that wrote a pipe with a name and then read it waited for ever, and to read 200 MB held up timers and connections for 80 ms, now 2 ms at a time. On Linux `flush` waits for the device in parts too, about 13 ms at a time after 200 MB instead of 100. ([#617](https://github.com/medz/dartc/issues/617), [#648](https://github.com/medz/dartc/issues/648))
+- **On macOS, what a program reads from a pipe with a name ends** when the last writer leaves, the standard input too. A program started with `< pipe` never saw the end of it.
+- **`File.writeAsString`, `writeAsBytes` and `openWrite` open the file for writing alone.** A pipe without a reader took what they wrote and lost it.
+- **HTTP bodies of the wrong length fail once**, where the program hears of it. A second error reached nobody and could end a server. The other side sees that a short body was cut off. ([#613](https://github.com/medz/dartc/issues/613), [#614](https://github.com/medz/dartc/issues/614))
+- **`HttpResponse.done` and `close` complete when the client goes away.** They never did. ([#615](https://github.com/medz/dartc/issues/615))
+- **`request.pipe(response)` sends the whole body back.** It sent none.
+- **The head of an HTTP message goes out at the first write**, within a millisecond, as the documentation says. It waited for 8 KB, a `flush` or the end.
+- **An error that `badCertificateCallback` throws is that of the connection.** It was uncaught, and the connection never completed. ([#620](https://github.com/medz/dartc/issues/620))
+- **A `Socket` given to `SecureSocket.secure` or `secureServer` takes no more data.** What went to it could go around the encryption. ([#621](https://github.com/medz/dartc/issues/621))
+- **A secure socket closed just after the other side did ends without an error** if it sent and has everything. ([#622](https://github.com/medz/dartc/issues/622))
+- **Futures that a `whenComplete` action returns keep their error in an error zone**, as `runZonedGuarded` makes one, and so do those of another kind that `then` gets. The future that waited for them never completed.
+- **`Timer.periodic` with a period of zero lets other timers go off.** They waited for ever.
+- **`Socket.connect` with a `sourcePort` reaches IPv6 addresses.** It took a source of IPv4 for each. ([#701](https://github.com/medz/dartc/issues/701))
+- **`HttpClient` counts the requests of digest authentication for each nonce** if several start together. Two of them had the same count, which a strict server takes for a replay. ([#706](https://github.com/medz/dartc/issues/706))
+- **`InternetAddress.lookup` fails for a name that ends in a number**, such as `127.1` or `0177.0.0.1`. It asked a name server, which can answer with another address than other programs take it for. ([#702](https://github.com/medz/dartc/issues/702))
+- **`Process` finds a program in the `PATH` of its `environment` argument** on Linux. It looked at that of the calling program. ([#661](https://github.com/medz/dartc/issues/661))
+- **`Socket.remoteAddress` throws once the socket is closed**, `InterfaceAddress.broadcast` is null for IPv6 alone, a class that extends `FileSystemEntity` inherits `delete`, and `HttpClient` throws an `HttpException` for a proxy configuration that names nothing. ([#627](https://github.com/medz/dartc/issues/627), [#628](https://github.com/medz/dartc/issues/628), [#626](https://github.com/medz/dartc/issues/626), [#616](https://github.com/medz/dartc/issues/616))
 
 ### 🚧 Known issues
 

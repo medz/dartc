@@ -124,6 +124,21 @@ int synchronizeFile(int file) => _retried(
       : systemCall(_Call.synchronize, file),
 );
 
+/// Waits until the device has [count] bytes of [file] from [at] on, while
+/// twice as many after them start their way there, so that it never runs out
+/// of work. Only [synchronizeFile] brings the size and place of them there too.
+/// An error is told once, so that the latter may not know of it. Only Linux has
+/// this.
+int synchronizePart(int file, int at, int count) {
+  if (isDarwin || isWindows) return 0;
+  const start = 2;
+  const startAndWait = 7;
+  systemCall(_Call.synchronizePart, file, at + count, 2 * count, start);
+  return _retried(
+    () => systemCall(_Call.synchronizePart, file, at, count, startAndWait),
+  );
+}
+
 int _control(int file, int command, int argument) => isDarwin
     ? _checked(_fcntl(file, command, argument))
     : systemCall(_Call.control, file, command, argument);
@@ -217,7 +232,7 @@ int lockFile(
 /// tells how many are likely.
 (Bytes, int) readRest(int file, int expected) {
   // One byte more finds the end without another block.
-  final contents = _Contents(file, expected + 1);
+  final contents = FileContents(file, expected + 1);
   while (contents.readMore()) {
     if (contents._isEmpty) waitForFile(file, forWriting: false);
   }
@@ -227,20 +242,20 @@ int lockFile(
 /// What is left of [first] and of [second], which are read as they become
 /// ready. Closes them.
 ((Bytes, int), (Bytes, int)) readBoth(int first, int second) {
-  final (one, other) = (_Contents(first, 4096), _Contents(second, 4096));
+  final (one, other) = (FileContents(first, 4096), FileContents(second, 4096));
   final open = [one, other];
   while (open.isNotEmpty) {
-    final ready = _waitForAny([for (final contents in open) contents._file]);
+    final ready = _waitForAny([for (final contents in open) contents.file]);
     for (var i = open.length - 1; i >= 0; i--) {
       if (!ready[i] || open[i].readMore()) continue;
-      closeFile(open.removeAt(i)._file);
+      closeFile(open.removeAt(i).file);
     }
   }
   return (one.result, other.result);
 }
 
 /// What was read of a file so far.
-final class _Contents(final int _file, int size) {
+final class FileContents(final int file, int size) {
   var _bytes = Bytes(size);
   var _length = 0;
   var _error = 0;
@@ -248,13 +263,15 @@ final class _Contents(final int _file, int size) {
   /// Whether the file had nothing at the last attempt.
   var _isEmpty = false;
 
-  /// Reads once. False at the end or after an error.
-  bool readMore() {
+  /// Reads once, but no more than [most] bytes. False at the end or after an
+  /// error.
+  bool readMore([int most = _any]) {
     if (_length == _bytes.length) {
       final larger = _length < 65536 ? 65536 : 2 * _length;
       _bytes = Bytes(larger)..copy(0, _bytes, 0, _length);
     }
-    final count = readFile(_file, _bytes, _length, _bytes.length - _length);
+    final room = _bytes.length - _length;
+    final count = readFile(file, _bytes, _length, room < most ? room : most);
     _isEmpty = count == -ErrorCode.again;
     if (_isEmpty) return true;
     if (count < 0) _error = count;
@@ -262,6 +279,15 @@ final class _Contents(final int _file, int size) {
     _length += count;
     return true;
   }
+
+  static const _any = 1 << 62;
+
+  bool get isEmpty => _isEmpty;
+  Bytes get bytes => _bytes;
+  int get length => _length;
+
+  /// Reads to the beginning again.
+  void clear() => _length = 0;
 
   (Bytes, int) get result => (_bytes, _error < 0 ? _error : _length);
 }
@@ -281,6 +307,11 @@ int copyContents(int source, int target) {
   }
 }
 
+/// Whether a read or a write of [file] would not wait. At the end of a file or
+/// after an error it would not.
+bool isFileReady(int file, {required bool forWriting}) =>
+    _waitForAny([file], forWriting: forWriting, most: 0)[0];
+
 /// Waits until [file] can be read or written, for descriptors that do not wait
 /// themselves. Waits no longer than [most] nanoseconds unless it is negative.
 void waitForFile(int file, {required bool forWriting, int most = -1}) {
@@ -296,6 +327,7 @@ List<bool> _waitForAny(
   if (isWindows) {
     return _waitForRecords(files, forWriting: forWriting, most: most);
   }
+  if (isDarwin) return _selected(files, forWriting: forWriting, most: most);
   // Each is a `struct pollfd` with the file, the events to wait for and those
   // that happened.
   const input = 1;
@@ -307,21 +339,53 @@ List<bool> _waitForAny(
       ..set32(8 * i, file)
       ..set16(8 * i + 4, forWriting ? output : input);
   }
-  if (isDarwin) {
-    // Milliseconds, of which a part counts as a whole.
-    final left = most < 0 ? -1 : (most + 999999) ~/ 1000000;
-    _poll(addressOf(entries), count, left);
-  } else {
-    final time = Bytes(16)
-      ..set64(0, most ~/ 1000000000)
-      ..set64(8, most % 1000000000);
-    systemCall(
-      _Call.poll,
-      addressOf(entries),
-      count,
-      most < 0 ? 0 : addressOf(time),
-      0,
-    );
-  }
+  final time = Bytes(16)
+    ..set64(0, most ~/ 1000000000)
+    ..set64(8, most % 1000000000);
+  systemCall(
+    _Call.poll,
+    addressOf(entries),
+    count,
+    most < 0 ? 0 : addressOf(time),
+    0,
+  );
   return [for (var i = 0; i < count; i++) entries.getInt16(8 * i + 6) != 0];
+}
+
+/// The same on macOS, where `poll` does not tell that the other side of a pipe
+/// with a name was closed. This does until a read finds the end, and then waits
+/// for the next writer.
+List<bool> _selected(
+  List<int> files, {
+  required bool forWriting,
+  required int most,
+}) {
+  final end = files.reduce((a, b) => a > b ? a : b) + 1;
+  // A bit for each descriptor.
+  final set = Bytes((end + 31) ~/ 32 * 4);
+  for (final file in files) {
+    set.set8(file ~/ 8, set.getUint8(file ~/ 8) | 1 << file % 8);
+  }
+  // Microseconds, of which a part counts as a whole.
+  final left = (most + 999) ~/ 1000;
+  final time = Bytes(16)
+    ..set64(0, left ~/ 1000000)
+    ..set64(8, left % 1000000);
+  final place = addressOf(set);
+  final result = _checked(
+    _select(
+      end,
+      forWriting ? 0 : place,
+      forWriting ? place : 0,
+      0,
+      most < 0 ? 0 : addressOf(time),
+    ),
+  );
+  // An error leaves the bits. That of a signal makes no file ready, any other
+  // comes again with the read or write.
+  return [
+    for (final file in files)
+      result != -ErrorCode.interrupted &&
+          set.getUint8(file ~/ 8) >> file % 8 & 1 != 0,
+  ];
 }

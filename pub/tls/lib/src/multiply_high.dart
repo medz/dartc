@@ -2,7 +2,6 @@
 library;
 
 /// The upper 64 bits of the product of two words without signs.
-@pragma('dartc:machine', 'multiplyHigh')
 @pragma('vm:prefer-inline')
 int multiplyHigh(int a, int b) {
   const half = 0xffffffff;

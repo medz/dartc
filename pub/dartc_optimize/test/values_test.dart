@@ -207,8 +207,8 @@ void _null() {
 void _tags() {
   const tags = (
     none: 0,
-    integer: 1,
-    boolean: 2,
+    boolean: 1,
+    integer: 2,
     floating: 3,
     narrow: 4,
     wide: 5,

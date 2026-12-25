@@ -35,6 +35,7 @@ part 'src/members.dart';
 part 'src/names.dart';
 part 'src/parallel.dart';
 part 'src/passed_objects.dart';
+part 'src/products.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
@@ -209,20 +210,7 @@ final class _LoopGraph(final MirFunction body) {
   BlockTable<BasicBlock<MirOp>> get blocks => body.blockTable;
   ValueTable<MirOp> get ops => body.operations;
   BlockTable<List<BasicBlock<MirOp>>> get incoming => body.incoming;
-  late final arguments = _arguments();
-
-  Map<ValueId, List<ValueId>> _arguments() {
-    final sources = <ValueId, List<ValueId>>{};
-    for (final b in body.blocks) {
-      for (final e in b.end.edges) {
-        final parameters = blocks[e.block]!.parameters;
-        for (final (i, arg) in e.arguments.indexed) {
-          (sources[parameters[i]] ??= []).add(arg);
-        }
-      }
-    }
-    return sources;
-  }
+  ValueTable<List<ValueId>> get arguments => body.arguments;
 }
 
 /// A result returned directly or through an identity block. Tail calls
@@ -362,8 +350,8 @@ ValueId? _reassembled(
 
 MirFunction _joinPaths(MirFunction body) {
   final aliases = <ValueId, ValueId>{};
-  final blocks = _joinBlocks(body.blocks, aliases);
-  if (blocks.length == body.blocks.length) return body;
+  final blocks = _joinBlocks(body, aliases);
+  if (identical(blocks, body.blocks)) return body;
   final joined = body.withBlocks(blocks);
   final named = aliases.isEmpty
       ? joined
@@ -374,22 +362,22 @@ MirFunction _joinPaths(MirFunction body) {
 /// A block that only one jump reaches continues the block of that jump. Its
 /// parameters are other names for the arguments, added to [aliases].
 List<BasicBlock<MirOp>> _joinBlocks(
-  List<BasicBlock<MirOp>> live,
+  MirFunction body,
   Map<ValueId, ValueId> aliases,
 ) {
-  final byId = tableOf(live), entries = BlockTable<int>();
-  entries[live.first.id] = 1;
-  for (final b in live) {
-    for (final e in b.end.edges) {
-      entries[e.block] = (entries[e.block] ?? 0) + 1;
-    }
+  final first = body.blocks.first.id;
+  BasicBlock<MirOp>? next(Transfer end) {
+    if (end is! Jump) return null;
+    final id = end.edge.block;
+    return id != first && body.incoming[id]!.length == 1
+        ? body.blockTable[id]
+        : null;
   }
-  BasicBlock<MirOp>? next(Transfer end) =>
-      end is Jump && entries[end.edge.block] == 1 ? byId[end.edge.block] : null;
-  final joined = {for (final b in live) ?next(b.end)?.id};
-  if (joined.isEmpty) return live;
+
+  final joined = {for (final b in body.blocks) ?next(b.end)?.id};
+  if (joined.isEmpty) return body.blocks;
   return [
-    for (final b in live)
+    for (final b in body.blocks)
       if (!joined.contains(b.id)) _continued(b, next, aliases),
   ];
 }
@@ -470,7 +458,6 @@ void forwardVoidExits(
 /// The functions whose results [f] returns beside null, or null if it returns
 /// anything else.
 Set<Declaration>? _returned(MirFunction f) {
-  late final arguments = _LoopGraph(f).arguments;
   final values = {
     for (final b in f.blocks)
       if (b.end case Return(:final value)) value,
@@ -485,7 +472,7 @@ Set<Declaration>? _returned(MirFunction f) {
         targets.add(target);
       default:
         // A handler gets what was thrown from no edge.
-        final passed = arguments[value];
+        final passed = f.arguments[value];
         if (passed == null || f.parameters.contains(value)) return null;
         pending.addAll(passed.where(values.add));
     }

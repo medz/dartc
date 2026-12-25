@@ -138,27 +138,59 @@ final class FunctionBody<O extends Operation>(
     final next = FunctionBody(declaration, blocks, signature: signature);
     if (next.blocks.length != this.blocks.length) return next;
     for (var i = 0; i < next.blocks.length; i++) {
-      if (!identical(next.blocks[i], this.blocks[i])) return next;
+      if (!identical(next.blocks[i], this.blocks[i])) {
+        if (_dominators != null && _hasPathsOf(next)) {
+          next._dominators = _dominators;
+        }
+        return next;
+      }
     }
     return this;
   }
 
+  /// Whether [other], with as many blocks, has the same ones at the same
+  /// places with the same edges, so that the same paths lead through it.
+  bool _hasPathsOf(FunctionBody<O> other) {
+    for (var i = 0; i < blocks.length; i++) {
+      final a = blocks[i], b = other.blocks[i];
+      if (identical(a, b)) continue;
+      if (a.id != b.id) return false;
+      if (identical(a.end, b.end)) continue;
+      final from = a.end.edges, to = b.end.edges;
+      if (from.length != to.length) return false;
+      for (var e = 0; e < from.length; e++) {
+        if (from[e].block != to[e].block) return false;
+      }
+    }
+    return true;
+  }
+
   /// This function without the answers below, which take more room than it
-  /// does. One that waits for the next phase needs none.
+  /// does. One that waits for the next phase needs none but its callees.
   FunctionBody<O> get atRest =>
-      FunctionBody(declaration, blocks, signature: signature);
+      FunctionBody(declaration, blocks, signature: signature)
+        .._callees = _callees;
 
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
   /// The declarations this function calls or references.
   /// Each is here once.
-  late final List<Declaration> callees = List.unmodifiable({
-    for (final block in blocks)
-      for (final (_, operation) in block.definitions) ...operation.callees,
-  });
+  List<Declaration> get callees => _callees ??= _findCallees();
+  List<Declaration>? _callees;
 
-  late final Dominators<O> dominators = Dominators(blocks);
+  List<Declaration> _findCallees() {
+    final found = <Declaration>{};
+    for (final b in blocks) {
+      for (final (_, op) in b.definitions) {
+        found.addAll(op.callees);
+      }
+    }
+    return found.isEmpty ? const [] : .unmodifiable(found);
+  }
+
+  Dominators<O> get dominators => _dominators ??= Dominators(blocks);
+  Dominators<O>? _dominators;
 
   /// The blocks, what defines each value and the blocks with an edge to each
   /// one, once for each edge.
@@ -166,13 +198,38 @@ final class FunctionBody<O extends Operation>(
   late final ValueTable<O> operations = _operations();
   late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
 
-  /// The blocks that read each value.
-  late final Map<ValueId, Set<BlockId>> readers = _readers();
+  /// What the edges pass to each parameter.
+  late final ValueTable<List<ValueId>> arguments = _arguments();
 
-  Map<ValueId, Set<BlockId>> _readers() {
-    final readers = <ValueId, Set<BlockId>>{};
+  ValueTable<List<ValueId>> _arguments() {
+    final passed = ValueTable<List<ValueId>>(valueLimit);
     for (final b in blocks) {
-      void read(ValueId v) => (readers[v] ??= {}).add(b.id);
+      for (final Edge(:block, :arguments) in b.end.edges) {
+        if (arguments.isEmpty) continue;
+        final parameters = blockTable[block]!.parameters;
+        for (var i = 0; i < arguments.length; i++) {
+          (passed[parameters[i]] ??= []).add(arguments[i]);
+        }
+      }
+    }
+    return passed;
+  }
+
+  /// The blocks that read each value, each once.
+  late final ValueTable<List<BlockId>> readers = _readers();
+
+  ValueTable<List<BlockId>> _readers() {
+    final readers = ValueTable<List<BlockId>>(valueLimit);
+    for (final b in blocks) {
+      void read(ValueId v) {
+        final known = readers[v];
+        if (known == null) {
+          readers[v] = [b.id];
+        } else if (known.last != b.id) {
+          known.add(b.id);
+        }
+      }
+
       for (final (_, op) in b.definitions) {
         op.inputs.forEach(read);
       }
@@ -325,12 +382,12 @@ enum Scalar() {
 }
 
 /// The tags that classify a general value. `none` and `boolean` are never
-/// allocated, and `boolean` follows `integer`. A String has one tag for each
+/// allocated, and `integer` follows `boolean`. A String has one tag for each
 /// code unit width.
 typedef GeneralTags = ({
   int none,
-  int integer,
   int boolean,
+  int integer,
   int floating,
   int narrow,
   int wide,

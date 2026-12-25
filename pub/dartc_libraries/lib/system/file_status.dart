@@ -69,6 +69,10 @@ final class FileStatus._(final Bytes _bytes) {
     _ => .other,
   };
 
+  /// Whether this is a pipe of a file system on macOS, where others are on no
+  /// device.
+  bool get isNamedPipe => isDarwin && kind == .pipe && _device != 0;
+
   /// Whether both are the same file.
   bool isSame(FileStatus other) =>
       _inode == other._inode && _device == other._device;

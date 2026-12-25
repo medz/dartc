@@ -76,6 +76,28 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
   b.definitions.lastOrNull?.$2.runtimeType,
 );
 
+/// The first function of each form. The form of one that is alone with its
+/// shape is never made.
+final class _FirstOfForm(final Object? Function(Declaration)? _home) {
+  final _alone = <int, MirFunction>{};
+  final _forms = <int, Map<_Form, Declaration>>{};
+
+  /// The function that did what [body] does before, or [body] itself.
+  Declaration of(MirFunction body) {
+    final shape = Object.hashAll(body.blocks.map(_shapeOf));
+    final first = _alone.putIfAbsent(shape, () => body);
+    if (identical(first, body)) return body.declaration;
+    final forms = _forms[shape] ??= {_formOf(first): first.declaration};
+    return forms.putIfAbsent(_formOf(body), () => body.declaration);
+  }
+
+  _Form _formOf(MirFunction body) => _Form(
+    body.blocks,
+    signature: (body.signature, _home?.call(body.declaration)),
+    self: body.declaration,
+  );
+}
+
 /// Joins paths and gives equal blocks one place. A choice between equal blocks
 /// is none, which can make the block before them equal to another.
 MirFunction _joinEqual(MirFunction body) {
@@ -91,10 +113,14 @@ MirFunction _joinEqual(MirFunction body) {
 /// and so does a value that another block reads.
 MirFunction _shareEqual(MirFunction body) {
   if (body.blocks.length < 3) return body;
-  final homes = ValueTable<BlockId>(body.valueLimit), shapes = <int, int>{};
+  final shapes = [for (final b in body.blocks) _shapeOf(b)];
+  final counts = <int, int>{};
+  for (final shape in shapes) {
+    counts[shape] = (counts[shape] ?? 0) + 1;
+  }
+  if (counts.length == shapes.length) return body;
+  final homes = ValueTable<BlockId>(body.valueLimit);
   for (final b in body.blocks) {
-    final shape = _shapeOf(b);
-    shapes[shape] = (shapes[shape] ?? 0) + 1;
     for (final p in b.parameters) {
       homes[p] = b.id;
     }
@@ -102,7 +128,6 @@ MirFunction _shareEqual(MirFunction body) {
       homes[id] = b.id;
     }
   }
-  if (shapes.length == body.blocks.length) return body;
   final read = <BlockId>{};
   for (final b in body.blocks) {
     void reads(ValueId v) {
@@ -119,8 +144,9 @@ MirFunction _shareEqual(MirFunction body) {
   final warm = <BlockId>{}, known = <BlockId, BasicBlock<MirOp>>{};
   BlockId place(BlockId id) => shared[id] ?? id;
   // What a block leads to has its place before the block itself.
-  for (final b in body.blocks.skip(1).toList().reversed) {
-    if (shapes[_shapeOf(b)] == 1 ||
+  for (var i = body.blocks.length - 1; i > 0; i--) {
+    final b = body.blocks[i];
+    if (counts[shapes[i]] == 1 ||
         b.end is Catch ||
         read.contains(b.id) ||
         caught.contains(b.id) ||

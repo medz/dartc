@@ -51,8 +51,8 @@ Iterable<MirOp> _operations(MirFunction f) =>
 
 const _signature = CallSignature(references: {0});
 
-/// `for (i = 0; i < n; i++) sum += element(object, i)`, after the operation
-/// [before] and where the class is [below] a number, if there are such.
+/// `for (i = 0; i < n; i++) sum += element(object, i)`, where sum starts with
+/// [before] and the class is [below] a number, if there are such.
 MirFunction _sum({
   int? usual = 9,
   bool calls = false,
@@ -72,7 +72,7 @@ MirFunction _sum({
           (_v(5), IntLiteral(below ?? 1)),
           (_v(6), IntLess(_v(4), _v(5))),
         ],
-        Branch(_v(6), Edge(_b(1), [_v(2), _v(2)]), Edge(_b(3), [_v(3)])),
+        Branch(_v(6), Edge(_b(1), [_v(2), _v(3)]), Edge(_b(3), [_v(3)])),
       ),
       BasicBlock(
         _b(1),
@@ -104,7 +104,7 @@ MirFunction _sum({
   final inliner = LeafInliner(
     {for (final body in bodies) body.declaration: body},
     roots: {_caller, bodies.last.declaration},
-    tags: (none: 0, integer: 1, boolean: 2, floating: 3, narrow: 4, wide: 5),
+    tags: (none: 0, boolean: 1, integer: 2, floating: 3, narrow: 4, wide: 5),
   );
   late MirFunction result;
   for (final body in bodies.take(2)) {

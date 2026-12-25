@@ -164,6 +164,43 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
     }
   }
 
+  // What ListBase would read with two calls for each element.
+  @override
+  bool contains(Object? element) {
+    final length = _length;
+    for (var i = 0; i < length; i++) {
+      if (_slots[i] == element) return true;
+      if (_length != length) throwChanged(this);
+    }
+    return false;
+  }
+
+  @override
+  bool every(bool Function(E element) test) {
+    final length = _length;
+    for (var i = 0; i < length; i++) {
+      if (!test(_slots[i])) return false;
+      if (_length != length) throwChanged(this);
+    }
+    return true;
+  }
+
+  @override
+  int indexOf(Object? element, [int start = 0]) {
+    for (var i = start < 0 ? 0 : start; i < _length; i++) {
+      if (_slots[i] == element) return i;
+    }
+    return -1;
+  }
+
+  @override
+  int indexWhere(bool Function(E element) test, [int start = 0]) {
+    for (var i = start < 0 ? 0 : start; i < _length; i++) {
+      if (test(_slots[i])) return i;
+    }
+    return -1;
+  }
+
   /// The element at an [index] that is in range, as only the list itself knows
   /// how it holds one.
   E _at(int index) => _slots[index];

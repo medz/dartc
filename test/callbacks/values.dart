@@ -81,7 +81,20 @@ void direct() {
   sort(numbers, 5, 4, Pointer.fromFunction<Order>(descending, 0));
   print(list);
   print(count(Pointer.fromFunction<Test>(Tests.isOdd, false), 250, 260));
+  // C calls one function as three types, with 400 for each.
+  print([
+    for (final entry in [
+      Pointer.fromFunction<Int64 Function(Int8)>(same, 0),
+      Pointer.fromFunction<Int64 Function(Uint8)>(same, 0),
+      Pointer.fromFunction<Int64 Function(Int64)>(same, 0),
+    ])
+      entry
+          .cast<NativeFunction<Int64 Function(Int64)>>()
+          .asFunction<int Function(int)>()(numbers[0] * 80),
+  ]);
 }
+
+int same(int n) => n;
 
 void closures() {
   final scale = [0.5, 2.0];

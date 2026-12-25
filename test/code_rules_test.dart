@@ -57,6 +57,14 @@ void main() {
     expect(collectedNumberRecords(sources), isEmpty);
   });
 
+  test('the compiler treats all packages of programs alike', () {
+    final sources = _sources(['pub/dartc*.dart']);
+    expect(
+      namedPackages(sources.where((path) => path.split('/')[2] == 'lib')),
+      isEmpty,
+    );
+  });
+
   test('the front end names what only one library declares', () {
     expect(
       ambiguousNames(

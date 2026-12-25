@@ -10,6 +10,7 @@ import 'client.dart';
 import 'failure.dart';
 import 'roots.dart';
 import 'system_roots.dart';
+import 'system_trust.dart';
 
 /// Decides about a server that [failure] speaks against, which sent
 /// [certificates], its own first.
@@ -25,14 +26,15 @@ typedef BadCertificate = bool Function(
 final class TlsSocket._(
   final Socket _socket,
   final TlsClient _client,
-  final TlsRoots _roots,
+
+  /// Whom to trust, or null for those that the system trusts.
+  final TlsRoots? _roots,
   final BadCertificate? _onBadCertificate,
   StreamSubscription<Uint8List>? subscription,
 ) extends Stream<Uint8List> implements Socket {
   /// Connects to [port] of [host], a name or an [InternetAddress], whose
   /// certificate has to be for that host and has to come from one of [roots].
-  /// Those of the system are the default. Only Linux and Android have them in
-  /// files, so elsewhere [roots] are needed.
+  /// Without them, it is one that the system trusts.
   ///
   /// [onBadCertificate] may accept a certificate nevertheless. The client may
   /// speak one of [protocols], the best first. [keyLog] gets lines by which
@@ -126,7 +128,7 @@ final class TlsSocket._(
     final secured = TlsSocket._(
       socket,
       client,
-      roots ?? _systemRoots,
+      roots,
       onBadCertificate,
       subscription,
     );
@@ -164,6 +166,9 @@ final class TlsSocket._(
   late final IOSink _sink = IOSink(_writer);
 
   var _isWorking = false, _reads = true, _isOver = false;
+
+  /// Whether the system has not yet told if it trusts the server.
+  var _asksSystem = false;
 
   /// Why nothing goes on, if something went wrong.
   Object? _error;
@@ -212,9 +217,7 @@ final class TlsSocket._(
         if (isOpen && !_opened.isCompleted) _opened.complete(this);
         if (text != null) {
           _texts.add(text);
-        } else if (_client.state == .judging) {
-          _judge();
-        } else {
+        } else if (_client.state != .judging || !_judge()) {
           break;
         }
       }
@@ -231,13 +234,35 @@ final class TlsSocket._(
 
   /// Lets the system keep what nobody wants yet.
   void _wait() {
-    final waits = _opened.isCompleted && _texts.isPaused;
+    final waits = _asksSystem || _opened.isCompleted && _texts.isPaused;
     if (waits == _input.isPaused) return;
     waits ? _input.pause() : _input.resume();
   }
 
-  void _judge() {
-    final failure = _client.judge(_roots, now: DateTime.now());
+  /// Decides about the server, or tells that the system still has to.
+  bool _judge() {
+    if (_asksSystem) return false;
+    final now = DateTime.now(), roots = _roots;
+    final answer = systemJudges && roots == null
+        ? judgeBySystem(_client.certificates, host: _client.host, now: now)
+        : _client.judge(roots ?? _systemRoots, now: now);
+    if (answer is! Future<TlsFailure?>) {
+      _decide(answer);
+      return true;
+    }
+    _asksSystem = true;
+    answer
+        .then((failure) {
+          _asksSystem = false;
+          if (_isOver) return;
+          _decide(failure);
+          _work();
+        })
+        .catchError(_fail);
+    return false;
+  }
+
+  void _decide(TlsFailure? failure) {
     if (failure == null ||
         (_onBadCertificate?.call(failure, _client.certificates) ?? false)) {
       return _client.accept();

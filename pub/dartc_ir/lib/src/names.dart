@@ -12,7 +12,7 @@ final class const Declaration({
       other is Declaration && name == other.name && library == other.library;
 
   @override
-  int get hashCode => Object.hash(library, name);
+  int get hashCode => library.hashCode * 31 + name.hashCode;
 
   @override
   String toString() => '$library $name';
