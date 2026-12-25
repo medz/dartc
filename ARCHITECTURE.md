@@ -970,6 +970,33 @@ trip takes one branch less. What leads back only through a rare block is outside
 of the loop for this. Edges into one block that need the same moves share
 them.
 
+### Operations of the machine in packages
+
+A package cannot import `primitives.dart`, as it also runs on other
+implementations of Dart. It names an operation at a small function instead, and
+the front end [puts the operation in place of the body](pub/dartc_frontend/lib/src/machine_operations.dart):
+
+```dart
+/// The upper 64 bits of the product of two words without signs.
+@pragma('dartc:machine', 'multiplyHigh')
+int multiplyHigh(int a, int b) {
+  final x = a & 0xffffffff, y = a >>> 32, u = b & 0xffffffff, v = b >>> 32;
+  final middle = y * u + (x * u >>> 32);
+  final other = x * v + (middle & 0xffffffff);
+  return y * v + (middle >>> 32) + (other >>> 32);
+}
+```
+
+The body is the specification. It must return what the operation returns, so
+the annotation changes how fast the function is and nothing else. A name that
+dartc does not know, or a function with other parameters than the operation,
+is compiled as it is written.
+
+| Name | What it returns for two ints |
+| --- | --- |
+| `multiplyHigh` | The upper 64 bits of the product, both taken as words without signs. |
+| `carryOf` | 1 if the first is less than the second, both taken as words without signs, or else 0. That is the carry of a sum and one of its terms. |
+
 ### Native ISA contract
 
 The [assembler interface](pub/dartc_isa/lib/dartc_isa.dart) takes physical

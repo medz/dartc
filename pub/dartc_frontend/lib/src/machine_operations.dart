@@ -26,10 +26,13 @@ String? _machineOperation(ExecutableElement function) {
     final parameters = function.formalParameters;
     final fits =
         function.typeParameters.isEmpty &&
-        function.returnType.isDartCoreInt &&
+        _isInt(function.returnType) &&
         parameters.length == 2 &&
-        parameters.every((p) => p.isRequiredPositional && p.type.isDartCoreInt);
+        parameters.every((p) => p.isRequiredPositional && _isInt(p.type));
     return fits ? _machineOperations[name] : null;
   }
   return null;
 }
+
+bool _isInt(DartType type) =>
+    type.isDartCoreInt && type.nullabilitySuffix == .none;
