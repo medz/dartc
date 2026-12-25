@@ -20,13 +20,15 @@ Map<Declaration, MirFunction> placeInstances(
 }
 
 bool _needsPlacement(MirFunction body) => body.blocks.any(
-  (b) => b.definitions.any(
-    (d) => switch (d.$2) {
-      NewInstance(storage: .unlessEscaping) ||
-      NewByteList(storage: .unlessEscaping) => true,
-      _ => false,
-    },
-  ),
+  (b) =>
+      (b.has(.object) || b.has(.bytes)) &&
+      b.definitions.any(
+        (d) => switch (d.$2) {
+          NewInstance(storage: .unlessEscaping) ||
+          NewByteList(storage: .unlessEscaping) => true,
+          _ => false,
+        },
+      ),
 );
 
 /// A longer list costs more to clear than to allocate, and frames stay small.
@@ -38,9 +40,7 @@ MirFunction _placed(
   Map<int, InstanceEdges> layouts,
 ) {
   // A frame ends at the first suspension.
-  final suspends = body.blocks.any(
-    (b) => b.definitions.any((d) => d.$2 is Suspend),
-  );
+  final suspends = body.has(.suspension);
   final bounds = _LoopBounds(body);
   bool leaves(ValueId id) => suspends || escapes.outlives(body.declaration, id);
   MirOp place(ValueId id, MirOp op) {

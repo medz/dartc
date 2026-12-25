@@ -60,11 +60,12 @@ final class LeafInliner(
 
   Iterable<Declaration> _calls(MirFunction body) => [
     for (final b in body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op case StaticCall(:final target))
-          _equals[target] ?? target
-        else if (op case FunctionOp(:final named))
-          for (final target in named) _equals[target] ?? target,
+      if (b.names)
+        for (final (_, op) in b.definitions)
+          if (op case StaticCall(:final target))
+            _equals[target] ?? target
+          else if (op case FunctionOp(:final named))
+            for (final target in named) _equals[target] ?? target,
   ];
 
   /// What a call to each function can write.
@@ -203,8 +204,7 @@ final class LeafInliner(
         : _Leaf(body);
   });
 
-  static bool _readsFrame(MirFunction body) =>
-      body.blocks.any((b) => b.definitions.any((d) => d.$2 is FrameRecord));
+  static bool _readsFrame(MirFunction body) => body.has(.frame);
 
   /// Bring a fresh result into its sole caller before placement. Leave
   /// the producers themselves unchanged so a copied call retains its target.
@@ -230,7 +230,10 @@ final class LeafInliner(
     if (makers.isEmpty) return _bodies;
     final result = {..._bodies};
     for (final f in _bodies.values) {
-      if (makers.containsKey(f.declaration)) continue;
+      if (makers.containsKey(f.declaration) ||
+          !f.callees.any(makers.containsKey)) {
+        continue;
+      }
       final calls = <ValueId, (StaticCall, _Leaf)>{
         for (final block in f.blocks)
           for (final (id, op) in block.definitions)

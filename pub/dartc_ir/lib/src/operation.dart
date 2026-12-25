@@ -9,6 +9,29 @@ abstract interface class Operation() {
 
   /// The functions of the program that it names.
   List<Declaration> get callees;
+
+  /// What phases look for that this is, if anything. One that names a function
+  /// tells.
+  Trait? get trait;
+}
+
+/// A kind of operation that few blocks have. A block keeps which ones are in
+/// it, so a phase that looks for one passes over the others at no cost.
+enum Trait({final bool names = false}) {
+  call(names: true),
+  invocation,
+  selection(names: true),
+  activation(names: true),
+  suspension,
+
+  /// Names a function in any other way.
+  reference(names: true),
+  frame,
+  object,
+  bytes,
+  classTag,
+  binding,
+  uncaught,
 }
 
 enum Result() {

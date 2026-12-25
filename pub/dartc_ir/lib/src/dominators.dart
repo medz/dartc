@@ -1,7 +1,7 @@
 part of '../ssa.dart';
 
 /// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O>(Iterable<BasicBlock<O>> body) {
+final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// The reached blocks. Only a loop's back edge leads to an earlier one.
   late final List<BlockId> order;
 
@@ -64,7 +64,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   );
 
   /// A depth-first walk gives the blocks in reverse postorder.
-  static List<BlockId> _reached<O>(
+  static List<BlockId> _reached<O extends Operation>(
     BasicBlock<O> first,
     List<BasicBlock<O>?> blocks,
   ) {
@@ -235,7 +235,9 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
 }
 
 /// Makes every block that all paths reach through a cold one cold too.
-List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
+List<BasicBlock<O>> coolDominated<O extends Operation>(
+  List<BasicBlock<O>> blocks,
+) {
   final cold = {
     for (final b in blocks)
       if (b.cold) b.id,

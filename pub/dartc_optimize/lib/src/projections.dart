@@ -8,8 +8,11 @@ MirFunction projectGeneralWords(
   Map<Declaration, MirFunction> functions,
   int? Function(String) constantTag,
 ) {
-  if (body.blocks.any((b) => b.definitions.any((d) => d.$2 is ClassTag))) {
+  if (body.has(.classTag)) {
     body = _nonNullPaths(body, constantTag: constantTag);
+  }
+  if (!body.callees.any((id) => functions[id]?.parameters.length == 1)) {
+    return body;
   }
   final observers = <ValueId, List<(ValueId, MirFunction)>>{};
   final seen = <ValueId>{...body.parameters};
