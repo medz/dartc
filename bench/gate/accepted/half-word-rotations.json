@@ -1,0 +1,6 @@
+{
+  "why": "Two shifts that turn a word of 32 bits become one instruction. SHA-256 executes 12% to 20% fewer instructions and building hello again 2.8% fewer. The compiler gains the operation in both of its representations and for both processors, and the proof that the high half of the word is zero. With #525 and #527 it stays as large as before them.",
+  "bytes": {
+    "dartc": 3300
+  }
+}

@@ -410,9 +410,10 @@ final class _Emitter(
         _onDoubles(d, op);
       case LaneWord(:final value, :final index):
         _takeLane(d, value, index);
-      case RotateRightI64(:final value, :final bits):
+      case RotateRightI64(:final value, :final bits) ||
+          RotateRightI32(:final value, :final bits):
         _into(d, value);
-        a.shiftImmediate(.ror, d, bits);
+        a.shiftImmediate(.ror, d, bits, narrow: op is RotateRightI32);
       case ShiftRightI64():
         return _shiftRight(d, op);
       case PopulationI64(:final value):
