@@ -190,7 +190,9 @@ extension on _Builder {
     final checks = dynamicCall || !_takes(function.type, args);
     if (!kind.isOpen) {
       final value = _callTargets(
-        _callees(kind, args, types, dynamicCall: dynamicCall, checks: checks),
+        dynamicCall
+            ? kind.targets
+            : _callees(kind, args, types.length, checks: checks),
         function.word,
         args,
         types,

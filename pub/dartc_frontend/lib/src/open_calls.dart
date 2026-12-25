@@ -40,16 +40,10 @@ extension on _Builder {
       values,
       result,
       (f, words, types) {
-        final (:own, :general) = f._takers(
-          f._callees(
-            kind,
-            args,
-            types,
-            dynamicCall: dynamicCall,
-            checks: checks,
-          ),
-          args,
-        );
+        final callees = dynamicCall
+            ? f._targetsOf(kind)
+            : f._callees(kind, args, types.length, checks: checks);
+        final (:own, :general) = f._takers(callees, args);
         _Typed callGeneral() => f._callOpen(
           words.first,
           [
@@ -93,19 +87,16 @@ extension on _Builder {
   static bool _isSpread(_Kind kind) =>
       kind.lanes.length > 1 && _representable(kind);
 
-  /// The functions of [kind] that a call can reach. If it is no [dynamicCall],
-  /// its static type says how many type arguments and which parameters they
-  /// have. If it also needs no [checks], each argument fits.
+  /// The functions of [kind] that a call with [args] and [count] type arguments
+  /// can reach, as the static type of the function says how many of both they
+  /// take. Each argument also fits if the call needs no [checks].
   /// [Function subtypes](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L228-L250)
   List<_Target> _callees(
     _Functions kind,
     List<_Argument> args,
-    List<DartType> types, {
-    required bool dynamicCall,
+    int count, {
     required bool checks,
   }) {
-    final all = _targetsOf(kind);
-    if (dynamicCall) return all;
     bool takes(_Target t) => switch (_takenKinds(t, args)) {
       final kinds? =>
         checks ||
@@ -113,8 +104,8 @@ extension on _Builder {
       null => false,
     };
     return [
-      for (final t in all)
-        if (t.routine.ownParameters.length == types.length && takes(t)) t,
+      for (final t in _targetsOf(kind))
+        if (t.routine.ownParameters.length == count && takes(t)) t,
     ];
   }
 
