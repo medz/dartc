@@ -37,7 +37,7 @@ applies the analyzer patch in `patches/`.
 | `dart analyze --fatal-infos` | Analyzes the workspace. |
 | `dart test` | Runs the tests of the product. Each package in `pub/`, and `fuzz/`, has its own. |
 | `dart test --tags native` | Runs what every supported host must pass. |
-| `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. |
+| `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. The host needs IPv6 and DNS. The Conformance workflow runs it every week, and by hand on any branch. |
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
@@ -105,7 +105,7 @@ cannot show that.
 
 | What is tested | Where |
 | --- | --- |
-| The language | co19, through `test/conformance_test.dart`. A run-time test passes by exiting normally, a static error test by being refused at a marked line. |
+| The language | co19, through `test/conformance_test.dart`. A run-time test passes by exiting normally, and an asynchronous one also by saying that it finished; a static error test by being refused at a marked line. |
 | Decisions and regressions | `test/programs`: decisions against the official `dart`, each with its `// official:` line, and programs that fuzzing found. Each prints what its `.out` file holds. |
 | The command and C callers | The other tests in `test/`. An object test names the functions that the compiler must build. |
 | A package | `pub/<package>/test/`, through the documented entry points of the package. |

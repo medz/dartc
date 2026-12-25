@@ -13,6 +13,33 @@ List<int> _words(LirFunction fn) {
 
 void main() {
   test('a sum adds the carry of the one before', _carries);
+  test('a product leaves the flags to the sum that carries', () {
+    const v = ValueId.new;
+    final words = _words(
+      LirFunction(const Declaration(library: 'test', name: 'accumulate'), [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), MulI64(v(0), v(1))),
+            (v(4), AddI64(v(3), v(2))),
+            (v(5), MultiplyHighI64(v(0), v(1))),
+            (v(6), UnsignedLessI64(v(4), v(2))),
+            (v(7), AddI64(v(5), v(6))),
+            (v(8), StoreWord(v(0), v(4), .word)),
+          ],
+          Return(v(7)),
+        ),
+      ]),
+    );
+    // MUL, UMULH, ADDS and CINC, where MADD would keep the sum waiting.
+    expect(words.take(4).map((w) => w & 0xffe0fc00), [
+      0x9b007c00,
+      0x9bc07c00,
+      0xab000000,
+      0x9a803400,
+    ]);
+  });
 }
 
 void _carries() {
