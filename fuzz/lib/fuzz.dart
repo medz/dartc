@@ -32,13 +32,9 @@ final class Judge(final Directory work) {
   final _libraries = StandardLibraries.read(
     Directory.current.uri.resolve('../'),
   );
-  late final _sources = Sources(
-    work.resolveSymbolicLinksSync(),
-    _libraries,
-    packages: Directory.current.uri
-        .resolve('../.dart_tool/package_config.json')
-        .toFilePath(),
-  );
+  final _packages = Directory.current.uri
+      .resolve('../.dart_tool/package_config.json')
+      .toFilePath();
   var _count = 0;
 
   Future<Verdict> judge(String source) async {
@@ -66,7 +62,7 @@ final class Judge(final Directory work) {
         path,
         _libraries,
         CompileOptions(target: _target, collectsAlways: collectsAlways),
-        program: await _sources.load(File(path).resolveSymbolicLinksSync()),
+        packages: _packages,
       );
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {

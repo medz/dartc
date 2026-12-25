@@ -35,11 +35,7 @@ extension on _Numbers {
     if ((_upper(highest.left), _upper(highest.right)) case (final a?, final b?)
         when a.signed == b.signed &&
             carries.any((last) => _carriesAll(carries, last.word, a, b))) {
-      return _WithValue(
-        a.word,
-        b.word,
-        (x, y) => IntMultiplyHigh(x, y, signed: a.signed),
-      );
+      return _Other(IntMultiplyHigh(a.word, b.word, signed: a.signed));
     }
     return null;
   }
@@ -98,7 +94,7 @@ extension on _Numbers {
         if (_ops[lowest] case IntMultiply(:final left, :final right)) {
           final a = _masked(left), b = _masked(right);
           if (a != null && b != null && _addsMiddle(middle, lowest, a, b)) {
-            return _WithValue(a, b, IntMultiply.new);
+            return _Other(IntMultiply(a, b));
           }
         }
       }

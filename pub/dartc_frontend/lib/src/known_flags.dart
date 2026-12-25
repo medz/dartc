@@ -7,20 +7,19 @@ extension on LibraryMir {
   /// What a getter without a receiver gives, if its body tells, or that of
   /// another one that it asks, up to [depth] of them.
   bool? _flagOf(GetterElement get, [int depth = 4]) {
-    if (_isPrimitive(get)) return _machineFlag(get.name!);
+    if (_isPrimitive(get)) return _machineFlag(get.name);
     if (depth == 0 ||
         get.isOriginVariable ||
         get.isExternal ||
+        get.isAsynchronous ||
+        get.body.isNone ||
         !get.returnType.isDartCoreBool) {
       return null;
     }
-    return switch (_bodyOf(get)) {
-      ExpressionFunctionBody(:final expression, keyword: null) => _known(
-        expression,
-        depth - 1,
-      ),
-      _ => null,
-    };
+    final source = get.source, body = get.body;
+    return source.kind(body) == .expressionBody
+        ? _known(source, source.left(body), depth - 1)
+        : null;
   }
 
   bool? _machineFlag(String name) => switch (name) {
@@ -31,25 +30,30 @@ extension on LibraryMir {
     _ => null,
   };
 
-  bool? _known(Expression node, int depth) => switch (node) {
-    BooleanLiteral(:final value) => value,
-    ParenthesizedExpression(:final expression) => _known(expression, depth),
-    PrefixExpression(:final operator, :final operand)
-        when operator.lexeme == '!' =>
-      switch (_known(operand, depth)) {
-        final value? => !value,
-        null => null,
-      },
-    BinaryExpression(:final operator, :final leftOperand, :final rightOperand)
-        when operator.lexeme == '&&' || operator.lexeme == '||' =>
-      switch ((_known(leftOperand, depth), operator.lexeme == '||')) {
-        (null, _) => null,
-        (final left?, final or) =>
-          left == or ? left : _known(rightOperand, depth),
-      },
-    Identifier(element: final GetterElement get)
-        when get.isStatic || get.enclosingElement is LibraryElement =>
-      _flagOf(get, depth),
-    _ => null,
-  };
+  bool? _known(Source source, Node node, int depth) {
+    bool? of(Node part) => _known(source, part, depth);
+    switch (source.kind(node)) {
+      case .trueLiteral:
+        return true;
+      case .falseLiteral:
+        return false;
+      case .parenthesized:
+        return of(source.left(node));
+      case .not:
+        final value = of(source.left(node));
+        return value == null ? null : !value;
+      case final kind && (.both || .either):
+        final left = of(source.left(node));
+        if (left == null) return null;
+        return left == (kind == .either) ? left : of(source.right(node));
+      case .name || .property:
+        final get = source.meant(node);
+        return get is GetterElement &&
+                (get.isStatic || get.enclosingElement is LibraryElement)
+            ? _flagOf(get, depth)
+            : null;
+      default:
+        return null;
+    }
+  }
 }

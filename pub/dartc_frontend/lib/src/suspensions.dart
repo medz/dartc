@@ -70,22 +70,21 @@ extension on _Builder {
   /// [collection].
   /// [Element type](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2165-L2198)
   DartType _elementOf(InterfaceElement collection) {
-    final provider = library.typeProvider;
-    var type = library.typeSystem.promoteToNonNull(routine.returnType);
+    var type = model.promoteToNonNull(routine.returnType);
     while (type is InterfaceType && type.isDartAsyncFutureOr) {
-      type = library.typeSystem.promoteToNonNull(type.typeArguments.single);
+      type = model.promoteToNonNull(type.typeArguments.single);
     }
     return type is InterfaceType
         ? type.asInstanceOf(collection)?.typeArguments.single ??
-              provider.dynamicType
-        : provider.dynamicType;
+              model.dynamicType
+        : model.dynamicType;
   }
 
   /// Builds [id], which is one of the functions for a body with `sync*`.
-  MirFunction generator(FunctionBody body, Declaration id, List<_Kind> types) {
+  MirFunction generator(Declaration id, List<_Kind> types) {
     final part = sources._parts[id];
     if (part != null) _last = types.last.lanes.length;
-    final element = [_elementOf(library.typeProvider.iterableElement)];
+    final element = [_elementOf(model.iterableElement)];
     final iterable = objects.own('GeneratedIterable', element);
     final iterator = objects.own('GeneratedIterator', element);
     final calls = _fieldNamed(iterator, '_body').kind as _Suspended;
@@ -101,7 +100,7 @@ extension on _Builder {
         _exit(_activate(.body, id, arguments, calls));
       case .body:
         _iterator = _parameters(types, _Value.boolean).last.as(iterator.kind);
-        _body(body);
+        _body();
     }
     return _finish(id);
   }
@@ -110,18 +109,17 @@ extension on _Builder {
       cls.fields.entries.firstWhere((f) => f.key.field.name == name).value;
 
   /// Whether every path through [node] returned.
-  bool _yield(YieldStatement node) {
-    final type = _elementOf(library.typeProvider.iterableElement),
-        provider = library.typeProvider;
-    if (node.star == null) {
-      _suspendWith(_evaluated(node.expression, type));
+  bool _yield(Node node) {
+    final type = _elementOf(model.iterableElement);
+    if (source.kind(node) == .yielding) {
+      _suspendWith(_evaluated(source.left(node), type));
       return false;
     }
-    return _each(node, node.expression, as: provider.iterableType(type), (
+    return _each(node, source.left(node), as: model.iterableType(type), (
       value,
       own,
     ) {
-      _suspendWith(_checked(type, value, source: own));
+      _suspendWith(_checked(type, value, own: own));
       return false;
     });
   }
@@ -155,27 +153,22 @@ extension on _Builder {
 
   /// The type of the object that the future of this function completes with.
   DartType get _futureType {
-    final provider = library.typeProvider;
     DartType valueOf(DartType type) => switch (type) {
       VoidType() || DynamicType() => type,
       InterfaceType(typeArguments: [final value])
           when type.isDartAsyncFuture || type.isDartAsyncFutureOr =>
         value,
-      InterfaceType() when type.nullabilitySuffix != .none => valueOf(
-        library.typeSystem.promoteToNonNull(type),
+      InterfaceType() when type.isNullable => valueOf(
+        model.promoteToNonNull(type),
       ),
-      _ => provider.objectQuestionType,
+      _ => model.objectQuestionType,
     };
     // The normal form of FutureOr<Object> no longer says what it is.
     return routine.resolve(valueOf(routine.element.returnType));
   }
 
   /// Builds [id], which is one of the functions for a body with `async`.
-  MirFunction asynchronous(
-    FunctionBody body,
-    Declaration id,
-    List<_Kind> types,
-  ) {
+  MirFunction asynchronous(Declaration id, List<_Kind> types) {
     if (sources._parts[id] == null) {
       final values = _beginWithin(types),
           begin = objects.ownFunction('_begin', [_futureType]);
@@ -189,19 +182,19 @@ extension on _Builder {
     final result = _declared(_futureType) ?? (throw const _OutsideSlice());
     final future = objects.own('_Future', [_futureType]);
     _future = _parameters(types, result).last.as(future.kind);
-    _body(body);
+    _body();
     return _finish(id, results: const [.pointer]);
   }
 
   /// [Await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899)
-  _Typed _await(AwaitExpression node) =>
-      _waitFor(_expression(node.expression), node.staticType!);
+  _Typed _await(Node operand, DartType type) =>
+      _waitFor(_expression(operand), type);
 
   /// Waits for [value], where the result has the type [type]. One that is no
   /// future stays in the body, which then waits only for its turn.
   _Typed _waitFor(_Typed value, DartType type) {
     type = scope.resolve(type);
-    final future = library.typeProvider.futureType(type);
+    final future = model.futureType(type);
     if (_future case final own?
         when _answerOf(_hasType(value, future)) == false) {
       _define(Suspend(_callOwn('_nextTurn', [_futureType], [own]).word));
@@ -224,9 +217,9 @@ extension on _Builder {
 
   /// The object that a return of [expression] settles the future with.
   /// [Return](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L451-L462)
-  _Typed _settling(Expression expression) {
+  _Typed _settling(Node expression) {
     final value = _expression(expression), type = _futureType;
-    final future = library.typeProvider.futureType(scope.resolve(type));
+    final future = model.futureType(scope.resolve(type));
     final waits = _hasType(value, future);
     return _checked(type, switch (_answerOf(waits)) {
       true => _waitFor(value, type),

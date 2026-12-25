@@ -85,7 +85,7 @@ extension on _Builder {
   void _exitForObject(_Typed value, _Typed wanted) {
     final types = {for (final c in _covered()) c: sources._typeOf(c)};
     final table = _typeTable(types);
-    if (table == null || !types.values.any(_isOpen)) return;
+    if (table == null || !types.values.any((t) => t.isOpen)) return;
     final object = value.word;
     final tags = {for (final c in types.keys) c.tag};
     final isObject = _matchTags(

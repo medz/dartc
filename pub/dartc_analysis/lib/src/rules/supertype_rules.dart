@@ -1,0 +1,274 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
+import '../declarations.dart';
+import '../headers.dart';
+import '../ids.dart';
+import '../libraries.dart';
+import '../program.dart';
+import '../types.dart';
+import '../variance.dart';
+import 'constructor_source.dart';
+
+/// The words behind which the types above a class are.
+enum _Clause() {
+  extending,
+  mixing,
+  on,
+  implementing,
+}
+
+/// Finds types that can not be above a class.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
+final class SupertypeRules(final Program _program) {
+  Types get _types => _program.types;
+  Declarations get _declarations => _program.declarations;
+  Headers get _headers => _program.headers;
+
+  void check(ClassId id) {
+    final file = _declarations.fileOf(id), tree = file.tree;
+    final node = _declarations.nodeOf(id);
+    final parts = ClassParts(tree.rightPlace(node));
+    final all = <(Node, TypeId, _Clause)>[];
+    void add(Place list, Iterable<TypeId> types, _Clause clause) {
+      for (final (index, type) in types.take(tree.count(list)).indexed) {
+        all.add((tree.itemNode(list, index), type, clause));
+      }
+    }
+
+    final superclass = parts.superclass(tree), on = parts.on(tree);
+    if (!superclass.isNone) {
+      all.add((superclass, _headers.superclassOf(id), .extending));
+    }
+    final interfaces = _headers.interfacesOf(id);
+    add(parts.mixins(tree), _headers.mixinsOf(id), .mixing);
+    add(on, interfaces, .on);
+    add(parts.interfaces(tree), interfaces.skip(tree.count(on)), .implementing);
+    for (final (node, type, clause) in all) {
+      _checkVariance(id, file, node, type);
+      final problem = _declarations.kind(id) == .extensionType
+          ? null
+          : _problemWith(id, _types.classOf(type), clause);
+      if (problem != null) file.failAt(node, problem);
+      final arguments = _types.arguments(type);
+      if (!_program.bounds.isRegular(_types.classOf(type), arguments)) {
+        file.failAt(node, 'A type argument is not below its bound.');
+      }
+    }
+    _checkRepeated(id, file, all);
+    if (_declarations.kind(id) == .extensionType) return;
+    _checkMarks(id);
+    _checkMixins(id, file, all);
+    if (_declarations.modifiers(id).has(.mixin)) _checkMixinClass(id);
+    if (_isBelowEnum(id)) _checkEnum(id);
+  }
+
+  Library _libraryOf(ClassId id) => _declarations.libraryOf(id);
+  Modifiers _modifiersOf(ClassId id) => _declarations.modifiers(id);
+
+  static final _closed = Modifiers.base | .isFinal;
+
+  /// Why the class [id] can not have [other] behind a word, or null if it can.
+  String? _problemWith(ClassId id, ClassId other, _Clause clause) {
+    final isOther = _libraryOf(id) != _libraryOf(other);
+    final modifiers = _modifiersOf(other);
+    switch (_declarations.kind(other)) {
+      case .enumeration:
+        return 'An enum can not be above another class.';
+      case .extensionType:
+        return 'An extension type can not be above a class.';
+      case .mixin when clause == .extending:
+        return 'A mixin can not be extended.';
+      case .classLike when clause == .mixing && !modifiers.has(.mixin):
+        if (!_isOldMixin(id, other)) return 'This class is no mixin.';
+      default:
+    }
+    if (isOther && modifiers.has(.sealed)) {
+      return 'This is sealed in another library.';
+    }
+    if (_ignoresMarks(id, other)) return null;
+    if (isOther && modifiers.has(.isFinal)) {
+      return 'This is final in another library.';
+    }
+    if (isOther && clause == .extending && modifiers.has(.interface)) {
+      return 'This is an interface of another library.';
+    }
+    if (clause != .implementing) return null;
+    for (final above in [
+      other,
+      ..._headers.supertypesOf(other).map(_types.classOf),
+    ]) {
+      if (_libraryOf(above) != _libraryOf(id) &&
+          _modifiersOf(above).has(_closed) &&
+          !_ignoresMarks(id, above)) {
+        return 'This can not be implemented in another library.';
+      }
+    }
+    return null;
+  }
+
+  bool _isOld(ClassId id) => !_libraryOf(id).version.hasClassModifiers;
+
+  /// Whether [other] comes with the language, and [id] is older than the words
+  /// that tell what others can do with it. A few could never be above others.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L983-L1008)
+  bool _ignoresMarks(ClassId id, ClassId other) =>
+      _isOld(id) && _libraryOf(other).isSystem && !_values.contains(other);
+
+  late final _values = {
+    for (final name in const ['num', 'int', 'double', 'bool', 'String', 'Null'])
+      _program.coreClass(name),
+  };
+
+  /// Whether [id] can mix in the class [other], which does not say so, since it
+  /// is from a time when no class did.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
+  bool _isOldMixin(ClassId id, ClassId other) =>
+      (_isOld(other) || _ignoresMarks(id, other)) &&
+      _headers.superclassOf(other) == _headers.objectType &&
+      _headers.mixinsOf(other).isEmpty &&
+      _declarations
+          .inside(other)
+          .every(
+            (member) =>
+                _declarations.kind(member) != .constructor ||
+                _declarations.modifiers(member).has(.factory),
+          );
+
+  /// Checks that a class below a base or final one tells that, too.
+  void _checkMarks(ClassId id) {
+    if (_isOld(id)) return;
+    if (_declarations.kind(id) == .enumeration) return;
+    if (_modifiersOf(id).has(_closed | .sealed)) return;
+    for (final type in _headers.supertypesOf(id)) {
+      final above = _types.classOf(type);
+      if (!_modifiersOf(above).has(_closed)) continue;
+      final name = _program.names.text(_declarations.name(above));
+      _declarations.fail(
+        id,
+        "This has to be base, final or sealed, as '$name' above is.",
+      );
+    }
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5169-L5173)
+  void _checkRepeated(
+    ClassId id,
+    SourceFile file,
+    List<(Node, TypeId, _Clause)> all,
+  ) {
+    final seen = {_types.classOf(_headers.superclassOf(id))};
+    for (final (node, type, clause) in all) {
+      if (clause == .implementing && !seen.add(_types.classOf(type))) {
+        file.failAt(node, 'This is already above the class.');
+      }
+    }
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5194-L5197)
+  void _checkVariance(ClassId id, SourceFile file, Node node, TypeId type) {
+    final (first, count) = _headers.variablesOf(id);
+    for (var i = 0; i < count; i++) {
+      final variable = VariableId(first.index + i);
+      final variance = _types.varianceOf(variable, type);
+      if (variance == .none || variance == .covariant) continue;
+      final name = _program.names.text(_types.nameOf(variable));
+      file.failAt(node, "'$name' is behind a parameter here.");
+    }
+  }
+
+  // Mixins.
+
+  /// Checks that each mixin is applied to what it is on.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6093-L6106)
+  void _checkMixins(
+    ClassId id,
+    SourceFile file,
+    List<(Node, TypeId, _Clause)> all,
+  ) {
+    final isEnum = _declarations.kind(id) == .enumeration;
+    final below = [
+      _headers.superclassOf(id),
+      if (isEnum) _types.interface(_headers.enumClass),
+    ];
+    final subtypes = _program.algebra.subtypes;
+    for (final (node, type, clause) in all) {
+      if (clause != .mixing) continue;
+      final mixin = _types.classOf(type);
+      if (_declarations.kind(mixin) == .mixin) {
+        for (final wanted in _headers.requiredBy(type)) {
+          if (below.any((type) => subtypes.isSubtype(type, wanted))) continue;
+          final text = _program.texts.of(wanted);
+          file.failAt(node, "This mixin is on '$text', which is not here.");
+        }
+      }
+      if (isEnum && _declarations.inside(mixin).any(_program.members.isField)) {
+        file.failAt(node, 'A mixin of an enum has no fields.');
+      }
+      below.add(type);
+    }
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L836-L878)
+  void _checkMixinClass(ClassId id) {
+    final mixins = _headers.mixinsOf(id).length;
+    final isPlain = _modifiersOf(id).has(.application)
+        ? mixins == 1
+        : mixins == 0;
+    if (!isPlain || _headers.superclassOf(id) != _headers.objectType) {
+      _declarations.fail(id, 'A mixin class is directly below Object.');
+    }
+    for (final constructor in _declarations.inside(id)) {
+      if (_declarations.kind(constructor) != .constructor) continue;
+      if (_declarations.modifiers(constructor).has(.factory)) continue;
+      if (_isTrivial(constructor)) continue;
+      _declarations.fail(
+        constructor,
+        'A constructor of a mixin class does nothing.',
+      );
+    }
+  }
+
+  bool _isTrivial(DeclarationId constructor) {
+    final own = ConstructorSource(_program, constructor);
+    return !own.modifiers.has(.external) &&
+        own.parameters.isEmpty &&
+        own.initializers.isEmpty &&
+        own.bodies.isEmpty;
+  }
+
+  // Enums.
+
+  bool _isBelowEnum(ClassId id) => _headers
+      .supertypesOf(id)
+      .any((type) => _types.classOf(type) == _headers.enumClass);
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
+  void _checkEnum(ClassId id) {
+    final isEnum = _declarations.kind(id) == .enumeration;
+    if (!isEnum && !_declarations.isAbstractClass(id)) {
+      _declarations.fail(id, 'Only an enum or an abstract class is an Enum.');
+    }
+    for (final name in const ['index', 'hashCode', '==']) {
+      final key = _program.names.add(name).index << 2 | Slot.get.index;
+      final own = isEnum
+          ? _program.members.findImplementation(id, key)
+          : _declarations.find(id, key);
+      if (own == .none || _declarations.isStatic(own)) continue;
+      final owner = _declarations.ownerOf(own);
+      if (owner == _headers.object || _declarations.isAbstract(own)) continue;
+      _declarations.fail(
+        owner == id ? own : id,
+        "The '$name' of an enum can not be another one.",
+      );
+    }
+    for (final slot in const [Slot.get, Slot.set]) {
+      final key = _declarations.valuesName.index << 2 | slot.index;
+      final own = _program.members.find(id, key);
+      if (own == .none) continue;
+      _declarations.fail(
+        _declarations.ownerOf(own) == id ? own : id,
+        "The 'values' of an enum is a list of those.",
+      );
+    }
+  }
+}

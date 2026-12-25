@@ -142,7 +142,7 @@ extension on _Builder {
     }
     return [
       for (final p in _parametersFor(args, parameters))
-        sources._declared(sources._closureOf(p.type)),
+        sources._declared(p.type.closure),
     ];
   }
 

@@ -5,7 +5,7 @@ extension on _Builder {
   /// The object for [type].
   _Typed _typeValue(DartType type) {
     type = scope.resolve(type);
-    return _isOpen(type)
+    return type.isOpen
         ? _typeOfWord(_typeWord(type))
         : _object(sources._typeObject(type, library), sources._typeClass);
   }
@@ -52,11 +52,8 @@ extension on _Builder {
       _Value.optionalString ||
       _Value.optionalBoolean => _choose(
         _isNull(value)!,
-        () => _typeValue(library.typeProvider.nullType),
-        () => _runtimeType(
-          _present(value, library.typeProvider.objectType),
-          isShown: isShown,
-        ),
+        () => _typeValue(model.nullType),
+        () => _runtimeType(_present(value, model.objectType), isShown: isShown),
       ),
       _Functions(nullable: false, isOpen: true) => _defer(
         Declaration(library: 'dartc:functions', name: '${kind.key}.$how'),
@@ -112,13 +109,13 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: _isOpen(type) ? null : sources._typeObject(type, library),
+          c.tag: type.isOpen ? null : sources._typeObject(type, library),
       },
       (tabled) => _selectByTag(
         [
           for (final MapEntry(key: c, value: type) in types.entries)
             if (!tabled.contains(c.tag))
-              (c.tag, (_isOpen(type) ? c : null, type)),
+              (c.tag, (type.isOpen ? c : null, type)),
         ],
         () => tag,
         (answer, _, _) {
@@ -137,7 +134,7 @@ extension on _Builder {
     final table = _typeTable(types);
     if (table == null) return null;
     final type = _typeAt(table, object);
-    if (!types.values.any(_isOpen)) return type;
+    if (!types.values.any((t) => t.isOpen)) return type;
     return _callOwn('_typeWithin', const [], [type, _typeFields(object)]);
   }
 
@@ -171,7 +168,7 @@ extension on _Builder {
   bool _isSmallerTable(List<(int, DartType)> types) {
     const place = 4, gap = 1, comparison = 10, constant = 6, made = 120;
     final distinct = {for (final (_, type) in types) type};
-    final open = distinct.where(_isOpen);
+    final open = distinct.where((t) => t.isOpen);
     var compared = 0;
     for (final (i, (_, type)) in types.indexed) {
       if (i == 0 || type != types[i - 1].$2) compared += comparison;
@@ -189,8 +186,8 @@ extension on _Builder {
   /// [type] with the numbers of the fields that hold them in the instances of
   /// [c] for the type parameters of [c].
   DartType _byFields(_Reified c, DartType type) {
-    if (!_isOpen(type)) return type;
-    final named = variablesOf(type).toSet();
+    if (!type.isOpen) return type;
+    final named = type.variables;
     final held = [
       for (final (i, p) in c.parameters.take(c.arguments.length).indexed)
         if (named.contains(p.held)) (i, p.held),
@@ -198,12 +195,7 @@ extension on _Builder {
     return substitute(
       type,
       [for (final (_, p) in held) p],
-      [
-        for (final (i, _) in held)
-          sources
-              ._number(sources._slotOf(c, i))
-              .instantiate(nullabilitySuffix: .none),
-      ],
+      [for (final (i, _) in held) sources._number(sources._slotOf(c, i)).type],
     );
   }
 
@@ -287,7 +279,7 @@ extension on _Builder {
     if (kind is! _Record || kind.nullable) return _coreType(kind);
     final types = [for (final f in kind.fields) ?_onlyType(f)];
     if (types.length < kind.fields.length) return null;
-    return recordType(types.sublist(0, kind.positional), {
+    return model.recordType(types.sublist(0, kind.positional), {
       for (final (i, name) in kind.names.indexed)
         name: types[kind.positional + i],
     });
@@ -295,10 +287,9 @@ extension on _Builder {
 
   /// What the types of all records with the shape of [kind] have in common.
   _Typed _recordForm(_Record kind) {
-    final provider = library.typeProvider;
-    final shape = recordType(
-      List.filled(kind.positional, provider.objectType),
-      {for (final name in kind.names) name: provider.objectType},
+    final shape = model.recordType(
+      List.filled(kind.positional, model.objectType),
+      {for (final name in kind.names) name: model.objectType},
     );
     final form = sources._shapedType(shape, const []).form;
     return _object(form, objects.own('_TypeForm', const []));

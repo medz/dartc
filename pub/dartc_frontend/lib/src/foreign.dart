@@ -11,7 +11,7 @@ typedef ForeignField = ({
   bool isVariable,
 });
 
-/// Native declaration facts supplied by the driver. AST nodes and elements
+/// Native declaration facts supplied by the driver. Nodes and elements
 /// are used only while resolving the original source, never during emission.
 abstract interface class ForeignTypes() {
   /// How C holds a value of the type [type] of `dart:ffi`.
@@ -27,12 +27,12 @@ abstract interface class ForeignTypes() {
 
   /// A native name must survive conversion to a C string without aliasing
   /// a different name. Never fall back to a truncated or replaced string.
-  void checkName(String name, AstNode at);
+  void checkName(String name, Site at);
   Declaration codeAsset(String? id);
 
   /// What finds the symbol that the annotation of [target] names, and where
   /// its address stays.
-  ({Declaration resolver, String slot})? symbol(Element target, AstNode at);
+  ({Declaration resolver, String slot})? symbol(Element target, Site at);
   ForeignPrototype? prototype(ExecutableElement target);
 
   /// The function of the system that the annotation of [target] names, if the
@@ -40,12 +40,12 @@ abstract interface class ForeignTypes() {
   Declaration? imported(Element target);
 }
 
-bool _isForeign(Element? element) => '${element?.library?.uri}' == 'dart:ffi';
+bool _isForeign(Element? element) => element?.library.isForeign ?? false;
 
 bool _ffi(DartType? type, String name) =>
     type is InterfaceType &&
     type.element.name == name &&
-    type.nullabilitySuffix == .none &&
+    !type.isNullable &&
     _isForeign(type.element);
 
 /// Whether [e] gives the address of the number or `bool` that is its receiver.
@@ -62,23 +62,15 @@ bool _isExternal(ExecutableElement e) =>
     e.isExternal ||
     e is PropertyAccessorElement &&
         e.isOriginVariable &&
-        switch (e.variable) {
-          FieldElement(:final isExternal) => isExternal,
-          TopLevelVariableElement(:final isExternal) => isExternal,
-          _ => false,
-        };
+        e.variable!.isExternal;
 
 /// Whether an annotation says where C has [e].
-bool _isNative(Element e) =>
-    switch (e) {
-      PropertyAccessorElement(isOriginVariable: true, :final variable) =>
-        variable,
-      _ => e,
-    }.metadata.annotations.any(
-      (a) =>
-          _isForeign(a.element) &&
-          a.element?.enclosingElement?.name == 'Native',
-    );
+bool _isNative(ExecutableElement e) {
+  final variable = e is PropertyAccessorElement ? e.variable : null;
+  return (variable?.annotations ?? e.annotations).any(
+    (a) => a.isForeign('Native'),
+  );
+}
 
 /// Whether objects of [type] are views of memory of C.
 bool _isCompound(InterfaceElement type) =>
@@ -87,9 +79,7 @@ bool _isCompound(InterfaceElement type) =>
 /// Whether C holds a value of [type] as an address.
 bool _isForeignObject(DartType type) =>
     _ffi(type, 'Pointer') ||
-    type is InterfaceType &&
-        type.nullabilitySuffix == .none &&
-        _isCompound(type.element);
+    type is InterfaceType && !type.isNullable && _isCompound(type.element);
 
 /// Whether C has a handle for a value of [type].
 bool _isObject(DartType type) => type is InterfaceType && type.isDartCoreObject;
@@ -107,7 +97,7 @@ extension on _Builder {
 
   /// A new object of the library class of [type].
   _Typed _newForeign(DartType type, Map<String, _Typed> values) {
-    final own = library.typeSystem.promoteToNonNull(type) as InterfaceType;
+    final own = model.promoteToNonNull(type) as InterfaceType;
     final cls = objects.at(own);
     return _newObject(cls, {
       for (final f in cls.fields.keys)
@@ -294,7 +284,7 @@ extension on _Builder {
     if (sources.foreign?.imported(target) case final function?) {
       return _define(FunctionReference(function));
     }
-    final found = sources.foreign?.symbol(target, at!);
+    final found = sources.foreign?.symbol(target, site!);
     if (found == null) return null;
     final slot = _define(ForeignSlot(found.slot));
     final cached = _define(ReadCell(slot, 0));
@@ -315,7 +305,7 @@ extension on _Builder {
 
   /// Reads the external variable of [accessor], or writes [value] to it.
   _Typed _externalVariable(PropertyAccessorElement accessor, [_Typed? value]) {
-    final variable = accessor.variable;
+    final variable = accessor.variable!;
     final field = sources.foreign?.variable(variable);
     final address = field == null ? null : _symbolAddress(variable);
     if (address == null) throw const _OutsideSlice();
@@ -355,15 +345,11 @@ extension on _Builder {
   _Typed _foreignCall(
     ExecutableElement target,
     List<DartType> types,
-    ArgumentList list,
+    Node node,
   ) {
+    final given = source.values(node);
     if (target.name == 'addressOf') {
-      final named = switch (list.arguments.single) {
-        SimpleIdentifier(:final element) => element,
-        PrefixedIdentifier(:final identifier) => identifier.element,
-        PropertyAccess(:final propertyName) => propertyName.element,
-        _ => null,
-      };
+      final named = source.meant(given.single);
       final symbol = switch (named) {
         PropertyAccessorElement(:final variable) => variable,
         _ => named,
@@ -371,22 +357,16 @@ extension on _Builder {
       final address = symbol == null ? null : _symbolAddress(symbol);
       if (address == null) throw const _OutsideSlice();
       final pointer = target.type.returnType as InterfaceType;
-      return _pointerTo(
-        pointer.element.instantiate(
-          typeArguments: types,
-          nullabilitySuffix: .none,
-        ),
-        address,
-      );
+      return _pointerTo(pointer.element.instantiate(types), address);
     }
-    final args = [for (final a in _arguments(list)) a.value];
+    final args = [for (final a in _arguments(node)) a.value];
     if (target.name == '_deliver') return _deliver(args);
     final [type, ...] = types;
     return switch (target.name) {
       'isolateLocal' || 'fromFunction' => _localCallback(
         type as FunctionType,
         args.first,
-        _failure(list.arguments.elementAtOrNull(1)),
+        _failure(given.elementAtOrNull(1)),
         isCallable: target.name == 'isolateLocal',
       ),
       'listener' => _listener(type as FunctionType, args.first),
@@ -437,15 +417,13 @@ extension on _Builder {
 
   /// The address of [place], a field of a struct or union, or an element of an
   /// array or of typed data. Its value is not read.
-  _Typed _placeAddress(Expression place) {
-    if (place case IndexExpression(:final target?, :final index)) {
+  _Typed _placeAddress(Node place) {
+    if (source.kind(place) == .element) {
+      final target = source.left(place), index = source.right(place);
       final values = _receiver(target);
       _lend(values);
-      final at = _as(
-        _evaluated(index, library.typeProvider.intType),
-        _Value.integer,
-      );
-      return switch (target.staticType) {
+      final at = _as(_evaluated(index, model.intType), _Value.integer);
+      return switch (source.type(target)) {
         InterfaceType(:final typeArguments) && final type
             when _ffi(type, 'Array') =>
           _callOwn('_addressInArray', const [], [
@@ -456,10 +434,9 @@ extension on _Builder {
         _ => _callOwn('_addressInList', const [], [values, at]),
       };
     }
-    final (source, member) = _selection(place);
-    final compound = _receiver(source);
+    final compound = _receiver(_selection(place).$1);
     _lend(compound);
-    final variable = (member.element as GetterElement).variable;
+    final variable = (source.meant(place) as GetterElement).variable;
     final field = sources.foreign!.field(variable as FieldElement);
     if (field == null) throw const _OutsideSlice();
     return _callOwn('_addressInCompound', const [], [
@@ -495,12 +472,12 @@ extension on _Builder {
 
 /// Libraries that the build supplies.
 extension on _Builder {
-  /// The library that DynamicLibrary.codeAsset opens for [source], if its ID is
+  /// The library that DynamicLibrary.codeAsset opens for [node], if its ID is
   /// known. It needs no comparison while the program runs.
-  _Typed? _codeAsset(DartType type, Expression source) {
-    final id = source.computeConstantValue()?.value?.toStringValue();
+  _Typed? _codeAsset(DartType type, Node node) {
+    final id = source.constantOr(node)?.text;
     if (id == null) return null;
-    sources.foreign!.checkName(id, source);
+    sources.foreign!.checkName(id, (source: source, node: node));
     final handle = _resolveAsset(sources.foreign!.codeAsset(id), const []);
     return _newForeign(type, {'_handle': _integer(handle)});
   }

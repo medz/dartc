@@ -55,6 +55,14 @@ final class _Builder(
   /// initializer is for.
   late Element declaring = element;
   LibraryElement get library => scope.library;
+  Model get model => sources.model;
+
+  /// The source that is read.
+  Source get source => _source ??= element.source;
+  Source? _source;
+
+  /// Whether what is read has to be constant.
+  bool _isConstant = false;
 
   _Objects get objects => sources._objects;
 
@@ -79,7 +87,14 @@ final class _Builder(
   _Caught? _caught;
 
   /// The innermost node being built, where a refusal stops.
-  AstNode? at;
+  Site? get site => _node.isNone ? null : (source: _place!, node: _node);
+  Node _node = .none;
+  Source? _place;
+
+  void _seeAt(Node node, [Source? place]) {
+    _node = node;
+    _place = place ?? source;
+  }
 
   /// What the function under construction gives.
   late _Kind _result;
@@ -93,7 +108,7 @@ final class _Builder(
 
   Declaration request(_Routine target, List<_Kind> types) {
     final id = sources._request(target, types, origin);
-    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+    if (!_node.isNone) sources.uses.putIfAbsent(id, () => site!);
     return id;
   }
 
@@ -110,6 +125,12 @@ final class _Builder(
   _Breakable? _breakable;
   _TestedReceiver? _tested;
 
+  /// The labels in front of statements.
+  final _labels = <Node, Set<NameId>>{};
+
+  /// The target of the innermost cascade.
+  _Typed? _cascaded;
+
   /// The variables in scope. A shared one is in a [_Box].
   final _locals = <Element, _Typed>{};
   // A scope retains bindings, not their initial values. The receiver has
@@ -122,49 +143,45 @@ final class _Builder(
   OpenBlock _block([int parameters = 0]) => block(parameters);
   ValueId _define(MirOp operation) => add(operation);
 
-  MirFunction build(
-    FunctionBody body,
-    Declaration declaration,
-    List<_Kind> types,
-  ) {
+  MirFunction build(Declaration declaration, List<_Kind> types) {
     _parameters(types);
-    _body(body);
+    _body();
     return _finish(declaration);
   }
 
-  void _body(FunctionBody body) {
-    switch (body) {
-      case ExpressionFunctionBody(:final expression):
-        _return(expression);
-      case BlockFunctionBody(:final block):
-        if (!_statement(block)) {
-          at = body;
-          if (_void) {
-            _finishVoid();
-          } else if (library.typeSystem.isNullable(routine.returnType)) {
-            _exit(_as(_null, _result));
-          } else {
-            throw const _OutsideSlice();
-          }
-        }
-      case EmptyFunctionBody() when _isPrimitive(element):
-        final result = _primitive(element.name!, [
-          for (final p in element.formalParameters) _readVariable(p),
-        ]);
-        _void ? _finishVoid() : _exit(_as(result, _result));
-      case EmptyFunctionBody() when _isNative(element):
-        at = body;
-        final result = _callExternal(element, [
-          for (final p in element.formalParameters) _readVariable(p),
-        ]);
-        _void ? _finishVoid() : _exit(_as(result, _result));
-      case EmptyFunctionBody():
-        at = body;
-        _exit(_as(_withoutBody(), _result));
-      default:
-        at = body;
-        throw const _OutsideSlice();
+  /// The values of all parameters.
+  List<_Typed> get _taken => [
+    for (final p in element.formalParameters) _readVariable(p),
+  ];
+
+  /// Runs the body of [element].
+  void _body() {
+    final body = element.body;
+    if (body.isNone || source.kind(body) == .noBody) return _bodyless(body);
+    if (source.kind(body) == .expressionBody) {
+      return _return(source.left(body));
     }
+    if (_statement(body)) return;
+    _seeAt(body);
+    if (_void) {
+      _finishVoid();
+    } else if (model.isNullable(routine.returnType)) {
+      _exit(_as(_null, _result));
+    } else {
+      throw const _OutsideSlice();
+    }
+  }
+
+  void _bodyless(Node body) {
+    final isPrimitive = _isPrimitive(element);
+    if (!isPrimitive) _seeAt(body);
+    if (!isPrimitive && !_isNative(element)) {
+      return _exit(_as(_withoutBody(), _result));
+    }
+    final result = isPrimitive
+        ? _primitive(element.name, _taken)
+        : _callExternal(element, _taken);
+    _void ? _finishVoid() : _exit(_as(result, _result));
   }
 
   /// What a function without a body does: it redirects, or its receiver has
@@ -229,7 +246,7 @@ final class _Builder(
         _initialize(p, _fromC(value.word, routine.typeOf(p)));
       } else if (value.kind != _Value.arguments) {
         _initialize(p, value);
-      } else if (_names(sources._bodyOf(element)!).contains(p)) {
+      } else if (_names(source, element.body).contains(p)) {
         _initialize(p, _commandArguments(value));
       }
     }
@@ -262,7 +279,7 @@ final class _Builder(
 
   /// A cast may observe the object that an expression gives, even through a
   /// void result.
-  void _return(Expression expression) {
+  void _return(Node expression) {
     final kind = _result;
     if (_future != null) return _exit(_as(_settling(expression), kind));
     if (_void) {
@@ -326,15 +343,17 @@ final class _Builder(
   }
 
   /// What [build] gives for [node], which a refusal inside it names.
-  T _building<T>(AstNode node, T Function() build) {
-    final outer = at;
-    at = node;
+  T _building<T>(Node node, T Function() build) {
+    final outer = _node, place = _place;
+    _seeAt(node);
     try {
       final result = build();
-      at = outer;
+      _node = outer;
+      _place = place;
       return result;
     } on _Abrupt {
-      at = outer;
+      _node = outer;
+      _place = place;
       rethrow;
     }
   }

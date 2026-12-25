@@ -8,68 +8,57 @@ final class _Construction(final Map<_FieldOf, _Field> places) {
 }
 
 extension on _Builder {
-  _Typed _construct(InstanceCreationExpression node) {
-    _checkTypeLoaded(node.constructorName.type);
-    return _constructed(
-      node.constructorName.element,
-      node,
-      node.argumentList,
-      constant: node.isConst,
-    );
-  }
-
-  _Typed _constructed(
-    ConstructorElement? named,
-    Expression node,
-    ArgumentList list, {
-    required bool constant,
-  }) {
-    var c = named?.baseElement;
-    if (c == null) throw const _OutsideSlice();
-    if (constant) return _constant(node.computeConstantValue()?.value);
+  /// The object that the call [node] of a constructor makes.
+  _Typed _construct(Node node) {
+    final callee = source.left(node);
+    _checkLoaded(callee);
+    // What stands before a selector that asks for null has it in its type.
+    final type = model.promoteToNonNull(source.type(node)) as InterfaceType;
+    final c = source.constructor(node, type);
     if (_isForeign(c) && c.name == 'codeAsset') {
-      final id = list.arguments.single.argumentExpression;
-      if (_codeAsset(node.staticType!, id) case final known?) return known;
+      final id = source.values(node).single;
+      if (_codeAsset(type, id) case final known?) return known;
     }
     if (_isForeign(c) && c.isExternal) {
-      final made = scope.resolve(node.staticType!) as InterfaceType;
-      return _foreignCall(c, made.typeArguments, list);
+      final made = scope.resolve(type) as InterfaceType;
+      return _foreignCall(c, made.typeArguments, node);
     }
-    if (_declared(node.staticType) case final _Storage kind) {
-      final args = [for (final a in _arguments(list)) a.value];
+    if (_declared(type) case final _Storage kind) {
+      final args = [for (final a in _arguments(node)) a.value];
       return _createStorage(kind, c.name, args);
     }
-    if (_MemoryType.named(c.enclosingElement.name) case final type?
+    if (_MemoryType.named(c.enclosingElement.name) case final memory?
         when _isPrimitive(c)) {
-      final args = [for (final a in _arguments(list)) a.value];
-      return _newMemory(type, c.name, args);
+      final args = [for (final a in _arguments(node)) a.value];
+      return _newMemory(memory, c.name, args);
     }
     if (c.isExternal && _Observer.of(c.enclosingElement) != null) {
-      final type = scope.resolve(node.staticType!) as InterfaceType;
-      return _observe(type, [for (final a in _arguments(list)) a.value]);
+      return _observe(scope.resolve(type) as InterfaceType, [
+        for (final a in _arguments(node)) a.value,
+      ]);
     }
     final target = _Routine(c, [
-      for (final t in (node.staticType as InterfaceType).typeArguments)
-        scope.resolve(t),
+      for (final t in type.typeArguments) scope.resolve(t),
     ]);
-    return _instantiate(target, _bindArguments(target, _arguments(list)));
+    return _instantiate(target, _bindArguments(target, _arguments(node)));
   }
 
   /// The constructor that a redirecting factory hands its arguments to.
   /// [Redirecting factories](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4738-L4751)
-  _Routine _redirection(_Routine factory, ConstructorElement next) => _Routine(
-    next.baseElement,
-    [for (final t in next.returnType.typeArguments) factory.resolve(t)],
-  );
+  _Routine _redirection(
+    _Routine factory,
+    ConstructorElement next,
+    InterfaceType type,
+  ) => _Routine(next, [for (final t in type.typeArguments) factory.resolve(t)]);
 
   /// Direct calls and constructor tear-offs build the same object. A small
   /// one is built where it is wanted.
   _Typed _instantiate(_Routine target, List<_Typed> args) {
     final c = target.element as ConstructorElement;
     if (c.isFactory) {
-      final next = c.redirectedConstructor;
-      if (next == null) return _staticCall(target, args);
-      final to = _redirection(target, next);
+      final redirection = c.redirection;
+      if (redirection == null) return _staticCall(target, args);
+      final to = _redirection(target, redirection.$1, redirection.$2);
       final passed = [
         for (final (i, p) in c.formalParameters.indexed)
           (name: p.isNamed ? p.name : null, value: args[i]),
@@ -135,8 +124,11 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope, declaring);
+    final outer = (routine, scope, declaring, _source, _tested, _isConstant);
     scope = inner;
+    _source = null;
+    _tested = null;
+    _isConstant = false;
     if (inner is _Routine) {
       routine = inner;
       declaring = inner.element;
@@ -147,6 +139,9 @@ extension on _Builder {
       routine = outer.$1;
       scope = outer.$2;
       declaring = outer.$3;
+      _source = outer.$4;
+      _tested = outer.$5;
+      _isConstant = outer.$6;
     }
   }
 
@@ -156,30 +151,30 @@ extension on _Builder {
     _Construction parts,
   ) {
     final c = target.element as ConstructorElement;
-    final source = sources._declarations.constructors[c];
     _connect(c);
     closures.plan(c);
     for (final (i, p) in c.formalParameters.indexed) {
       _initialize(p, args[i]);
     }
-    final initializers = source?.initializers ?? const [];
-    if (initializers.firstOrNull
-        case RedirectingConstructorInvocation(:final argumentList) &&
-            final at) {
-      return _building(at, () {
-        final next = _Routine(at.element!.baseElement, target.types);
-        final bound = _bindArguments(next, _arguments(argumentList));
+    final initializers = c.initializers;
+    if (initializers case [final first, ...]
+        when source.kind(first) == .thisInitializer) {
+      return _building(first, () {
+        final to = source.constructor(first, c.enclosingElement.thisType);
+        final next = _Routine(to, target.types);
+        final bound = _bindArguments(next, _arguments(first));
         _within(next, () => _initializeWith(next, bound, parts));
       });
     }
     _initializeFields(c.enclosingElement, 0, parts);
-    for (final p
-        in c.formalParameters.whereType<FieldFormalParameterElement>()) {
-      _setField(parts, _own(p.field!), _readVariable(p));
+    for (final p in c.formalParameters) {
+      if (p.field case final field?) {
+        _setField(parts, _own(field), _readVariable(p));
+      }
     }
     final superArgs = <_Argument>[
       for (final p in c.formalParameters)
-        if (c.isOriginMixinApplication || p is SuperFormalParameterElement)
+        if (c.isOriginMixinApplication || p.isSuper)
           (name: p.isNamed ? p.name : null, value: _readVariable(p)),
     ];
     for (final init in initializers) {
@@ -189,8 +184,7 @@ extension on _Builder {
       final type = target.returnType as InterfaceType;
       _initializeSuper(c, type, superArgs, parts);
     }
-    if (source?.body case BlockFunctionBody(:final block)
-        when block.statements.isNotEmpty) {
+    if (_hasStatements(c)) {
       final words = [
         for (final p in sources._bodyParameters(target)) _locals[p]!,
       ];
@@ -200,21 +194,18 @@ extension on _Builder {
     }
   }
 
-  void _initializer(
-    ConstructorInitializer init,
-    _Construction parts,
-    List<_Argument> superArgs,
-  ) {
-    switch (init) {
-      case ConstructorFieldInitializer(:final fieldName, :final expression):
-        _assignField(
-          parts,
-          _own(fieldName.element as FieldElement),
-          expression,
+  void _initializer(Node init, _Construction parts, List<_Argument> superArgs) {
+    switch (source.kind(init)) {
+      case .fieldInitializer:
+        final name = source.text(source.tree.leftName(init));
+        final owner = element.enclosingElement as InterfaceElement;
+        final field = owner.fields.firstWhere(
+          (f) => f.name == name && !f.isStatic,
         );
-      case SuperConstructorInvocation(:final argumentList):
-        superArgs.insertAll(0, _arguments(argumentList));
-      case AssertInitializer():
+        _assignField(parts, _own(field), source.right(init));
+      case .superInitializer:
+        superArgs.insertAll(0, _arguments(init));
+      case .asserting:
         _assert(init);
       default:
         throw const _OutsideSlice();
@@ -238,13 +229,13 @@ extension on _Builder {
       )) {
         _within(
           _ClassScope(
-            _withArguments(mixin, cls._given(mixin, type.typeArguments)),
+            withArguments(mixin, cls._given(mixin, type.typeArguments)),
           ),
           () => _initializeFields(mixin.element, nth, parts),
         );
       }
     }
-    final parent = c.superConstructor?.baseElement, base = type.superclass;
+    final parent = c.superConstructor, base = type.superclass;
     if (parent == null || base == null) throw const _OutsideSlice();
     if (base.isDartCoreObject) return;
     final next = _Routine(parent, base.typeArguments);
@@ -254,30 +245,32 @@ extension on _Builder {
 
   /// The initializing expressions of the fields that [e] itself declares.
   void _initializeFields(InterfaceElement e, int nth, _Construction parts) {
-    for (final v
-        in sources._declarations.fields[e] ?? const <VariableDeclaration>[]) {
-      final field = v.declaredFragment!.element as FieldElement;
-      if (v.initializer case final init? when !field.isLate) {
-        closures.plan(field);
-        final outer = declaring;
-        declaring = field;
-        _building(
-          init,
-          () => _assignField(parts, (field: field, nth: nth), init),
-        );
-        declaring = outer;
-      }
+    for (final field in e.fields) {
+      final init = field.initializer;
+      if (field.isStatic || field.isLate || init.isNone) continue;
+      closures.plan(field);
+      final outer = (declaring, _source, _tested);
+      declaring = field;
+      _source = field.source;
+      _tested = null;
+      _building(
+        init,
+        () => _assignField(parts, (field: field, nth: nth), init),
+      );
+      declaring = outer.$1;
+      _source = outer.$2;
+      _tested = outer.$3;
     }
   }
 
-  void _assignField(_Construction parts, _FieldOf field, Expression value) =>
+  void _assignField(_Construction parts, _FieldOf field, Node value) =>
       _setField(parts, field, _evaluated(value, field.field.type));
 
   void _setField(_Construction parts, _FieldOf field, _Typed value) =>
       parts.fields[field] = _as(value, parts.places[field]!.kind);
 
   /// A [field] that a constructor names, which no mixin has.
-  _FieldOf _own(FieldElement field) => (field: field.baseElement, nth: 0);
+  _FieldOf _own(FieldElement field) => (field: field, nth: 0);
 
   /// A fresh object of [cls] with the type arguments [types], if it does not
   /// have those of its class.
@@ -314,7 +307,7 @@ extension on _Builder {
         _writeField(object, place, _zero(place.kind));
       }
     }
-    final type = _withArguments(cls.type, types ?? cls.arguments);
+    final type = withArguments(cls.type, types ?? cls.arguments);
     return _Typed(cls.kind, [object], type, type);
   }
 
@@ -358,39 +351,37 @@ extension on _Builder {
       final value = values[i + 1];
       value.kind is _Box ? _bind(p, value) : _initialize(p, value);
     }
-    final body =
-        sources._declarations.constructors[element]!.body as BlockFunctionBody;
-    if (!_statement(body.block)) _finishVoid();
+    if (!_statement(element.body)) _finishVoid();
     return _finish(id);
   }
 }
 
-/// The elements that [node] names.
-Set<Element> _names(AstNode node) {
-  final names = _Names();
-  node.accept(names);
-  return names.elements;
+/// The variables and functions inside of a body that [node] names.
+Set<Element> _names(Source source, Node node) {
+  final names = <Element>{};
+  void see(Node node) {
+    final body = source.body;
+    for (final meaning in [body.meaning(node), body.written(node)]) {
+      if (meaning.kind == .local) names.add(source.local(meaning.local));
+    }
+    eachPart(source.tree, node, see);
+  }
+
+  if (!node.isNone) see(node);
+  return names;
 }
 
-final class _Names() extends RecursiveAstVisitor<void> {
-  final elements = <Element>{};
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.element case final e?) elements.add(e);
-  }
-
-  @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    if (node.writeElement case final e?) elements.add(e);
-    super.visitAssignmentExpression(node);
-  }
+/// Whether the body of [c] does something.
+bool _hasStatements(ConstructorElement c) {
+  if (c.body.isNone) return false;
+  final tree = c.source.tree;
+  return tree.kind(c.body) == .block && tree.count(tree.leftPlace(c.body)) > 0;
 }
 
 extension on LibraryMir {
   /// The parameters that the body names. A shared one stays shared.
   List<FormalParameterElement> _bodyParameters(_Routine target) {
-    final named = _names(_declarations.constructors[target.element]!.body!);
+    final named = _names(target.element.source, target.element.body);
     return [
       for (final p in target.element.formalParameters)
         if (named.contains(p)) p,
@@ -403,42 +394,44 @@ extension on LibraryMir {
       _objects.plain[c] ??= _movesArguments(c);
 
   bool _movesArguments(ConstructorElement c) {
-    final source = _declarations.constructors[c];
-    final fields = _declarations.fields[c.enclosingElement];
-    if (fields == null || c.redirectedConstructor != null) return false;
-    final parent = c.superConstructor?.baseElement;
-    return c.enclosingElement.mixins.isEmpty &&
+    final owner = c.enclosingElement;
+    final fields = owner.fields.where((f) => !f.isStatic && !f.isParameter);
+    if (c.redirectedConstructor != null) return false;
+    final parent = c.superConstructor;
+    return owner.mixins.isEmpty &&
         fields.length <= 6 &&
-        fields.every(
-          (f) => f.declaredFragment!.element.isLate || _isMove(f.initializer),
-        ) &&
+        fields.every((f) => f.isLate || _isMove(f, f.initializer)) &&
         c.formalParameters.length <= 6 &&
-        (source?.initializers ?? const []).every(
-          (init) => switch (init) {
-            ConstructorFieldInitializer(:final expression) => _isMove(
-              expression,
-            ),
-            SuperConstructorInvocation(:final argumentList) =>
-              argumentList.arguments.every(
-                (a) => _isMove(a.argumentExpression),
-              ),
-            _ => false,
-          },
-        ) &&
-        (c.enclosingElement is ExtensionTypeElement ||
+        c.initializers.every((node) => _onlyMoves(c, node)) &&
+        (owner is ExtensionTypeElement ||
             parent != null &&
                 (parent.enclosingElement.thisType.isDartCoreObject ||
                     _isPlain(parent)));
   }
 
-  bool _isMove(Expression? e) => switch (e) {
-    null ||
-    IntegerLiteral() ||
-    DoubleLiteral() ||
-    BooleanLiteral() ||
-    ast.NullLiteral() ||
-    SimpleStringLiteral() => true,
-    SimpleIdentifier(element: FormalParameterElement()) => true,
-    _ => false,
-  };
+  bool _onlyMoves(ConstructorElement c, Node initializer) {
+    final source = c.source;
+    return switch (source.kind(initializer)) {
+      .fieldInitializer => _isMove(c, source.right(initializer)),
+      .superInitializer =>
+        source.values(initializer).every((a) => _isMove(c, source.named(a).$2)),
+      _ => false,
+    };
+  }
+
+  /// Whether [node] in the source of [owner] is a literal or a parameter.
+  bool _isMove(Element owner, Node node) {
+    if (node.isNone) return true;
+    final source = switch (owner) {
+      FieldElement(:final source) => source,
+      final ConstructorElement c => c.source,
+      _ => throw const _OutsideSlice(),
+    };
+    return switch (source.kind(node)) {
+      .integer || .floating || .trueLiteral || .falseLiteral => true,
+      .nullLiteral || .string => true,
+      .name => source.localAt(node) is FormalParameterElement,
+      _ => false,
+    };
+  }
 }

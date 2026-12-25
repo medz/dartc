@@ -20,21 +20,25 @@ extension on _Builder {
     return slots.value.kind as _Storage;
   }
 
-  _Typed _listLiteral(ListLiteral node) {
-    if (node.isConst) return _constant(node.computeConstantValue()?.value);
-    final type = scope.resolve(node.staticType!) as InterfaceType;
+  /// Whether [element] of a collection gives one value and is that.
+  bool _isValue(Node element) => switch (source.kind(element)) {
+    .spread || .nullSpread || .nullAware || .mapEntry => false,
+    .branch || .forLoop || .forIn || .awaitForIn => false,
+    _ => true,
+  };
+
+  _Typed _listLiteral(Node node) {
+    final type = scope.resolve(source.type(node)) as InterfaceType;
     final element = type.typeArguments.single;
-    final elements = node.elements;
-    final first = elements.takeWhile((e) => e is Expression).toList();
-    final values = [
-      for (final e in first) _evaluated(e as Expression, element),
-    ];
+    final elements = source.all(source.tree.rightPlace(node));
+    final first = elements.takeWhile(_isValue).toList();
+    final values = [for (final e in first) _evaluated(e, element)];
     final rest = elements.skip(first.length);
-    final sure = elements.whereType<Expression>().length;
+    final sure = elements.where(_isValue).length;
     // The room for what is there in any case, and for the first other element
     // if that is a list.
     final spread = sure == 0 ? null : rest.firstOrNull;
-    if (spread is! SpreadElement || spread.isNullAware) {
+    if (spread == null || source.kind(spread) != .spread) {
       final list = _filledList(
         '_GrowableList',
         element,
@@ -44,8 +48,8 @@ extension on _Builder {
       _addElements(list, type, rest);
       return list;
     }
-    final source = _expression(spread.expression);
-    final given = _spreadOf(spread, type, source);
+    final value = _expression(source.left(spread));
+    final given = _spreadOf(spread, type, value);
     final count = _callOwn('_countOf', const [], [given]);
     final list = _filledList(
       '_GrowableList',
@@ -81,102 +85,93 @@ extension on _Builder {
     List<DartType> types,
     List<_Typed> arguments,
   ) => _instantiate(
-    _Routine(objects.ownClass(name).unnamedConstructor!, types),
+    _Routine(objects.ownClass(name).getConstructor('new')!, types),
     arguments,
   );
 
-  _Typed _setOrMapLiteral(SetOrMapLiteral node) {
-    if (node.isConst) return _constant(node.computeConstantValue()?.value);
-    final type = scope.resolve(node.staticType!) as InterfaceType;
+  _Typed _setOrMapLiteral(Node node) {
+    final type = scope.resolve(source.type(node)) as InterfaceType;
     final types = type.typeArguments;
-    final name = node.isMap ? '_HashMap' : '_HashSet';
-    final keying = objects.ownClass(name).unnamedConstructor!.formalParameters;
+    final name = type.isDartCoreMap ? '_HashMap' : '_HashSet';
+    final made = objects.ownClass(name).getConstructor('new')!;
+    final keying = made.formalParameters;
     final result = _createOwn(name, types, keying.map(_default).toList());
+    final elements = source.all(source.tree.rightPlace(node));
     // A table begins with room for four.
-    final entries = node.elements.where(
-      (e) => e is Expression || e is MapLiteralEntry,
+    final entries = elements.where(
+      (e) => _isValue(e) || source.kind(e) == .mapEntry,
     );
     if (entries.length > 4) {
       _send(result, _message(.method, 'reserve'), [
         (name: null, value: _number(entries.length)),
-      ], library.typeProvider.voidType);
+      ], model.voidType);
     }
-    _addElements(result, type, node.elements);
+    _addElements(result, type, elements);
     return result;
   }
 
-  void _addElements(
-    _Typed to,
-    InterfaceType type,
-    Iterable<CollectionElement> elements,
-  ) {
+  void _addElements(_Typed to, InterfaceType type, Iterable<Node> elements) {
     for (final element in elements) {
       _addElement(to, type, element);
     }
   }
 
   /// Adds what [node] gives to the collection [to] of the class [type].
-  void _addElement(_Typed to, InterfaceType type, CollectionElement node) {
-    bool leaves(CollectionElement? inner) =>
-        inner != null &&
+  void _addElement(_Typed to, InterfaceType type, Node node) {
+    final tree = source.tree;
+    final left = source.left(node), right = source.right(node);
+    bool leaves(Node inner) =>
+        !inner.isNone &&
         _normal(() {
               _addElement(to, type, inner);
               return true;
             }) ==
             null;
 
-    switch (node) {
-      case final Expression value:
-        final [element] = type.typeArguments;
-        _send(to, _message(.method, 'add'), [
-          (name: null, value: _evaluated(value, element)),
-        ], library.typeProvider.voidType);
-      case NullAwareElement(:final value):
-        final given = _expression(value), absent = _isNull(given);
-        final own = library.typeSystem.promoteToNonNull(value.staticType!);
+    switch (source.kind(node)) {
+      case .nullAware:
+        final given = _expression(left), absent = _isNull(given);
+        final own = model.promoteToNonNull(_typeOf(left));
         void present() => _send(to, _message(.method, 'add'), [
           (name: null, value: _present(given, own)),
-        ], library.typeProvider.voidType);
+        ], model.voidType);
         _unless(absent, node, present);
-      case MapLiteralEntry():
+      case .mapEntry:
         _addEntry(to, type, node);
-      case SpreadElement():
+      case .spread || .nullSpread:
         _addAll(to, type, node);
-      case IfElement():
+      case .branch:
+        final parts = tree.rightPlace(node);
         _branch(
           node,
-          node.expression,
-          node.caseClause,
-          () => leaves(node.thenElement),
-          () => leaves(node.elseElement),
+          left,
+          () => leaves(tree.nodeAt(parts, 0)),
+          () => leaves(tree.nodeAt(parts, 1)),
         );
-      case ForElement(
-            forLoopParts: final ForEachParts parts,
-            body: Expression(),
-            awaitKeyword: null,
-          )
-          when type.isDartCoreList:
+      case .forIn when type.isDartCoreList && _isValue(right):
         // Every trip that comes to an end adds one element.
         _forEach(
           node,
-          parts,
-          () => leaves(node.body),
-          before: (source) {
-            if (source.kind case final _Instances kind
+          () => leaves(right),
+          before: (given) {
+            if (given.kind case final _Instances kind
                 when _ownLists(kind).isNotEmpty) {
-              _callOwn('_makeRoom', type.typeArguments, [to, source]);
+              _callOwn('_makeRoom', type.typeArguments, [to, given]);
             }
           },
         );
-      case ForElement():
-        _for(node, node.forLoopParts, () => leaves(node.body));
+      case .forLoop || .forIn || .awaitForIn:
+        _for(node, () => leaves(right));
       default:
-        throw const _OutsideSlice();
+        final [element] = type.typeArguments;
+        _send(to, _message(.method, 'add'), [
+          (name: null, value: _evaluated(node, element)),
+        ], model.voidType);
     }
   }
 
   /// Runs [then], a part of [node], if [test] is zero or missing.
-  void _unless(ValueId? test, AstNode node, void Function() then) {
+  void _unless(ValueId? test, Node node, void Function() then) {
     if (test == null) return then();
     final variables = _modified(node), before = _values(variables);
     final skip = _block(), run = _block();
@@ -192,27 +187,23 @@ extension on _Builder {
     ]);
   }
 
-  void _addEntry(_Typed to, InterfaceType type, MapLiteralEntry node) {
+  void _addEntry(_Typed to, InterfaceType type, Node node) {
     final [keyType, valueType] = type.typeArguments;
     // A null-aware part leaves out the whole entry, and what follows it is
     // not evaluated.
-    void part(
-      Expression source,
-      DartType type,
-      bool isNullAware,
-      void Function(_Typed) next,
-    ) {
-      if (!isNullAware) return next(_evaluated(source, type));
-      final given = _expression(source), absent = _isNull(given);
-      final own = library.typeSystem.promoteToNonNull(source.staticType!);
-      void present() => next(_present(given, own));
+    void part(Node given, DartType type, void Function(_Typed) next) {
+      if (source.kind(given) != .nullAware) {
+        return next(_evaluated(given, type));
+      }
+      final operand = source.left(given);
+      final value = _expression(operand), absent = _isNull(value);
+      final own = model.promoteToNonNull(_typeOf(operand));
+      void present() => next(_present(value, own));
       _unless(absent, node, present);
     }
 
-    part(node.key, keyType, node.keyQuestion != null, (key) {
-      part(node.value, valueType, node.valueQuestion != null, (value) {
-        _put(to, key, value);
-      });
+    part(source.left(node), keyType, (key) {
+      part(source.right(node), valueType, (value) => _put(to, key, value));
     });
   }
 
@@ -220,56 +211,50 @@ extension on _Builder {
     map,
     _message(.method, '[]='),
     [(name: null, value: key), (name: null, value: value)],
-    library.typeProvider.voidType,
+    model.voidType,
   );
 
   /// [Spreads](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10203-L10330)
-  void _addAll(_Typed to, InterfaceType type, SpreadElement node) {
-    final source = _expression(node.expression);
-    if (source.kind == _Value.nullValue) return;
-    final absent = node.isNullAware ? _isNull(source) : null;
+  void _addAll(_Typed to, InterfaceType type, Node node) {
+    final value = _expression(source.left(node));
+    if (value.kind == _Value.nullValue) return;
+    final absent = source.kind(node) == .nullSpread ? _isNull(value) : null;
     _unless(
       absent,
       node,
-      () => _addSpread(to, type, node, _spreadOf(node, type, source)),
+      () => _addSpread(to, type, node, _spreadOf(node, type, value)),
     );
   }
 
-  DartType _typeOf(SpreadElement node) => library.typeSystem.promoteToNonNull(
-    scope.resolve(node.expression.staticType!),
-  );
+  DartType _spreadIn(Node node) =>
+      model.promoteToNonNull(scope.resolve(_typeOf(source.left(node))));
 
-  /// [source], which is not null, as what a collection of the class [type] can
+  /// [value], which is not null, as what a collection of the class [type] can
   /// go through.
-  _Typed _spreadOf(SpreadElement node, InterfaceType type, _Typed source) {
-    final provider = library.typeProvider, any = provider.dynamicType;
+  _Typed _spreadOf(Node node, InterfaceType type, _Typed value) {
+    final any = model.dynamicType;
     final iterated = type.isDartCoreMap
-        ? provider.mapType(any, any)
-        : provider.iterableDynamicType;
-    final own = _typeOf(node);
-    return _checked(iterated, _present(source, own), source: own);
+        ? model.mapType(any, any)
+        : model.iterableDynamicType;
+    final own = _spreadIn(node);
+    return _checked(iterated, _present(value, own), own: own);
   }
 
   /// Adds what [given] has, which is not null.
-  void _addSpread(
-    _Typed to,
-    InterfaceType type,
-    SpreadElement node,
-    _Typed given,
-  ) {
-    final own = _typeOf(node), provider = library.typeProvider;
+  void _addSpread(_Typed to, InterfaceType type, Node node, _Typed given) {
+    final own = _spreadIn(node);
     if (own is InterfaceType && _isSubtype(own, _spreadType(type))) {
       _send(to, _message(.method, 'addAll'), [
         (name: null, value: given),
-      ], provider.voidType);
+      ], model.voidType);
       return;
     }
     if (type.isDartCoreMap) return _addPairs(to, type, node, given, own);
     final [element] = type.typeArguments;
     _eachOf(node, given, own, (value, from) {
       _send(to, _message(.method, 'add'), [
-        (name: null, value: _checked(element, value, source: from)),
-      ], provider.voidType);
+        (name: null, value: _checked(element, value, own: from)),
+      ], model.voidType);
       return false;
     });
   }
@@ -278,20 +263,18 @@ extension on _Builder {
   void _addPairs(
     _Typed to,
     InterfaceType type,
-    AstNode node,
+    Node node,
     _Typed from,
     DartType own,
   ) {
-    final provider = library.typeProvider;
     final map = own is InterfaceType
-        ? own.asInstanceOf(provider.mapElement)
+        ? own.asInstanceOf(model.mapElement)
         : null;
-    final given =
-        map?.typeArguments ?? [provider.dynamicType, provider.dynamicType];
-    final entry = provider.mapElement.library
+    final given = map?.typeArguments ?? [model.dynamicType, model.dynamicType];
+    final entry = model.mapElement.library
         .getClass('MapEntry')!
-        .instantiate(typeArguments: given, nullabilitySuffix: .none);
-    final entries = provider.iterableType(entry);
+        .instantiate(given);
+    final entries = model.iterableType(entry);
     final all = _send(from, _message(.getter, 'entries'), const [], entries);
     _eachOf(node, all, entries, (value, _) {
       _Typed part(int i) => _checked(
@@ -302,20 +285,19 @@ extension on _Builder {
           const [],
           given[i],
         ),
-        source: given[i],
+        own: given[i],
       );
       _send(to, _message(.method, '[]='), [
         (name: null, value: part(0)),
         (name: null, value: part(1)),
-      ], provider.voidType);
+      ], model.voidType);
       return false;
     });
   }
 
   /// What the method addAll of a collection of the class [type] takes.
-  DartType _spreadType(InterfaceType type) => type.isDartCoreMap
-      ? type
-      : library.typeProvider.iterableType(type.typeArguments.single);
+  DartType _spreadType(InterfaceType type) =>
+      type.isDartCoreMap ? type : model.iterableType(type.typeArguments.single);
 }
 
 /// [For-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18470-L18560)
@@ -323,22 +305,22 @@ extension on _Builder {
   /// Each element is bound to a fresh variable, or goes to a variable that
   /// was there. [before] gets what the loop goes through.
   bool _forEach(
-    AstNode node,
-    ForEachParts parts,
+    Node node,
     bool Function() body, {
     void Function(_Typed source)? before,
   }) {
+    final parts = source.tree.leftPlace(node);
+    final target = source.tree.nodeAt(parts, 0);
+    final values = source.tree.nodeAt(parts, 1);
     final retained = _bindings;
     bool each(_Typed value, DartType type) {
-      _bindElement(parts, value, type);
+      _bindElement(target, value, type);
       return body();
     }
 
-    final returns = switch (node) {
-      ForStatement(awaitKeyword: _?) ||
-      ForElement(awaitKeyword: _?) => _eachEvent(node, parts.iterable, each),
-      _ => _each(node, parts.iterable, each, before: before),
-    };
+    final returns = source.kind(node) == .awaitForIn
+        ? _eachEvent(node, values, each)
+        : _each(node, values, each, before: before);
     if (!returns) _lastUses(retained);
     _retained?.length = retained;
     return returns;
@@ -346,57 +328,54 @@ extension on _Builder {
 
   /// Runs [body] for each element of [iterable], which has the type [as].
   bool _each(
-    AstNode node,
-    Expression iterable,
+    Node node,
+    Node iterable,
     bool Function(_Typed value, DartType type) body, {
     DartType? as,
     void Function(_Typed source)? before,
   }) {
-    final provider = library.typeProvider;
-    final own = scope.resolve(iterable.staticType!);
-    final source = _checked(
-      as ?? provider.iterableDynamicType,
+    final own = scope.resolve(_typeOf(iterable));
+    final values = _checked(
+      as ?? model.iterableDynamicType,
       _expression(iterable),
-      source: own,
+      own: own,
     );
-    before?.call(source);
-    return _eachOf(node, source, own, body);
+    before?.call(values);
+    return _eachOf(node, values, own, body);
   }
 
   /// Runs [body] for each element of [source], which has the type [own].
   bool _eachOf(
-    AstNode node,
+    Node node,
     _Typed source,
     DartType own,
     bool Function(_Typed value, DartType type) body,
   ) {
-    final provider = library.typeProvider;
     final element = switch (own) {
       InterfaceType() =>
-        own.asInstanceOf(provider.iterableElement)?.typeArguments.single,
+        own.asInstanceOf(model.iterableElement)?.typeArguments.single,
       _ => null,
     };
     if (source.kind case final _Instances kind
         when kind.types.isEmpty && _ownLists(kind).length == kind.length) {
-      return _readList(node, source, element ?? provider.dynamicType, body);
+      return _readList(node, source, element ?? model.dynamicType, body);
     }
     if (_mayBeList(own, source.kind)) {
-      return _walk(node, source, element ?? provider.dynamicType, body);
+      return _walk(node, source, element ?? model.dynamicType, body);
     }
-    final getter = provider.iterableElement.getGetter('iterator')!;
+    final getter = model.iterableElement.getGetter('iterator')!;
     final iterator = _send(
       source,
       _message(.getter, 'iterator'),
       const [],
-      (getter.returnType as InterfaceType).element.instantiate(
-        typeArguments: [element ?? provider.dynamicType],
-        nullabilitySuffix: .none,
-      ),
+      (getter.returnType as InterfaceType).element.instantiate([
+        element ?? model.dynamicType,
+      ]),
     );
     return _loop(
       node,
       () {
-        final type = element ?? provider.dynamicType;
+        final type = element ?? model.dynamicType;
         return body(
           _send(iterator, _message(.getter, 'current'), const [], type),
           type,
@@ -407,7 +386,7 @@ extension on _Builder {
           iterator,
           _message(.method, 'moveNext'),
           const [],
-          provider.boolType,
+          model.boolType,
         ).word,
       ),
     );
@@ -417,7 +396,7 @@ extension on _Builder {
   /// reads and only the run tells, as [kind] admits others.
   bool _mayBeList(DartType own, _Kind kind) {
     if (own is! InterfaceType ||
-        own.asInstanceOf(library.typeProvider.listElement) == null ||
+        own.asInstanceOf(model.listElement) == null ||
         kind is! _Instances) {
       return false;
     }
@@ -439,7 +418,7 @@ extension on _Builder {
   /// the libraries, by an index. What this type of a list tells about how it
   /// holds the elements gets lost in an iterator.
   bool _readList(
-    AstNode node,
+    Node node,
     _Typed source,
     DartType element,
     bool Function(_Typed value, DartType type) body,
@@ -448,7 +427,7 @@ extension on _Builder {
       source,
       _message(.getter, 'length'),
       const [],
-      library.typeProvider.intType,
+      model.intType,
     );
     final read = (
       access: _Access.method,
@@ -457,7 +436,7 @@ extension on _Builder {
       types: const <DartType>[],
       isOwn: false,
     );
-    final index = freshVariable('index');
+    final index = model.freshVariable('index');
     _locals[index] = _integer(_literal(0));
     late _Typed at;
     final returns = _loop(
@@ -480,7 +459,7 @@ extension on _Builder {
   /// Runs [body] for each [element] of [source], which has no iterator if it is
   /// a list, but an index here.
   bool _walk(
-    AstNode node,
+    Node node,
     _Typed source,
     DartType element,
     bool Function(_Typed value, DartType type) body,
@@ -488,7 +467,7 @@ extension on _Builder {
     final kind = _declared(element) ?? (throw const _OutsideSlice());
     final types = [element], walk = _callOwn('_startWalk', types, [source]);
     final walked = _fieldOf(walk, 0), length = _fieldOf(walk, 1);
-    final index = freshVariable('index');
+    final index = model.freshVariable('index');
     _locals[index] = _integer(_literal(0));
     late _Typed value;
     final returns = _loop(
@@ -513,8 +492,7 @@ extension on _Builder {
   /// [element] the same way. Then the list need not tell how to read one, and
   /// all elements that are held the same way share this function.
   _Typed _nextHeld(DartType element, List<_Typed> place) {
-    final provider = library.typeProvider;
-    final type = _isExact(element) ? element : provider.objectQuestionType;
+    final type = isExact(element) ? element : model.objectQuestionType;
     final list = objects.own('_GrowableList', [element]);
     final slots = _fieldNamed(list, '_slots'), kind = slots.kind as _Storage;
     final result = _Record(2, const [], [_Value.integer, kind.item]);
@@ -556,45 +534,31 @@ extension on _Builder {
   /// same way. A list of a subtype can hold numbers in its own way, and null
   /// in a record as if it were one.
   bool _isHeldAlike(DartType type) {
-    final system = library.typeSystem;
     // Whether every value of [t] is an object, which makes one of a record.
     bool isObject(DartType t) =>
-        system.isNonNullable(t) &&
+        model.isNonNullable(t) &&
         (t is RecordType
-            ? _fieldTypes(t).any(isObject)
-            : !_isExact(t) && !_admitsScalars(t, library));
-    if (!_isExact(type)) {
-      return isObject(type) ||
-          type is! RecordType && !_admitsScalars(type, library);
+            ? t.fields.any(isObject)
+            : !isExact(t) && !admitsScalars(t));
+    if (!isExact(type)) {
+      return isObject(type) || type is! RecordType && !admitsScalars(type);
     }
-    return system.isNonNullable(type) &&
+    return model.isNonNullable(type) &&
         (type is RecordType
-            ? _fieldTypes(type).every(_isHeldAlike)
+            ? type.fields.every(_isHeldAlike)
             : !type.isDartCoreNum);
   }
 
-  void _bindElement(ForEachParts parts, _Typed value, DartType type) {
-    switch (parts) {
-      case ForEachPartsWithDeclaration(:final loopVariable):
-        final v = loopVariable.declaredFragment!.element;
-        _initialize(v, _checked(v.type, value, source: type));
-      case ForEachPartsWithPattern(:final pattern):
-        _destructured(pattern, value);
-      case ForEachPartsWithIdentifier(:final identifier):
-        final place = switch (identifier.element) {
-          final VariableElement v => _variablePlace(v),
-          final SetterElement setter when _ownerless(setter) => _globalPlace(
-            setter,
-            null,
-          ),
-          final SetterElement setter => _Place(
-            setter.formalParameters.single.type,
-            () => throw const _OutsideSlice(),
-            (value) => _field(_this!, null, setter, value),
-          ),
-          _ => throw const _OutsideSlice(),
-        };
-        place.write(_checked(place.type, value, source: type));
+  void _bindElement(Node target, _Typed value, DartType type) {
+    switch (source.kind(target)) {
+      case .loopVariable:
+        final v = source.variableAt(target);
+        _initialize(v, _checked(v.type, value, own: type));
+      case .declareFinal || .declareVar:
+        _destructured(source.left(target), value);
+      default:
+        final place = _placeOf(target);
+        place.write(_checked(place.type, value, own: type));
     }
   }
 }

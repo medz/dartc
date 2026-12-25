@@ -2,36 +2,36 @@ part of '../dartc_frontend.dart';
 
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
-  _Typed _applied(FunctionExpressionInvocation node) {
-    final function = _expression(node.function);
-    if (node.element case final MethodElement call) {
-      final args = _arguments(node.argumentList);
-      return _isExtension(call)
-          ? _extensionCall(
-              call,
-              function,
-              args,
-              source: node.function,
-              types: node.typeArgumentTypes,
-            )
-          : _send(
-              function,
-              _message(.method, 'call', node.typeArgumentTypes),
-              args,
-              (node.staticInvokeType as FunctionType).returnType,
-            );
+  _Typed _applied(Node node, Node callee) {
+    final function = _expression(callee), types = source.arguments(node);
+    if (source.meant(node) case final MethodElement call) {
+      final args = _arguments(node);
+      if (_isExtension(call)) {
+        return _extensionCall(
+          call,
+          function,
+          args,
+          target: callee,
+          types: types,
+        );
+      }
+      final type = substitute(call.returnType, call.typeParameters, types);
+      final receiver = model.interfaceOf(source.type(callee));
+      final owner = receiver.asInstanceOf(
+        call.enclosingElement as InterfaceElement,
+      )!;
+      return _send(
+        function,
+        _message(.method, 'call', types),
+        args,
+        substitute(type, owner.element.typeParameters, owner.typeArguments),
+      );
     }
-    final type = node.function.staticType!;
     return _lent(() {
-      final args = _arguments(node.argumentList);
-      return type is FunctionType
-          ? _callFunction(
-              function,
-              args,
-              node.staticType!,
-              types: node.typeArgumentTypes ?? const [],
-            )
-          : _callValue(function, args, node.typeArgumentTypes);
+      final args = _arguments(node);
+      return _typeOf(callee) is FunctionType
+          ? _callFunction(function, args, source.type(node), types: types)
+          : _callValue(function, args, types);
     });
   }
 
@@ -42,7 +42,7 @@ extension on _Builder {
   List<int?>? _argumentSlots(
     ExecutableElement target,
     Iterable<String?> names, {
-    List<FormalParameterElement>? parameters,
+    List<Parameter>? parameters,
   }) {
     final positional = <int>[], named = <String, int>{};
     for (final (i, name) in names.indexed) {
@@ -129,10 +129,8 @@ extension on _Builder {
 
   bool _isCovariant(FormalParameterElement p, {required bool byClass}) =>
       switch (p.enclosingElement) {
-        final ExecutableElement e
-            when e is MethodElement || e is SetterElement =>
-          p.isCovariant ||
-              byClass && isCovariant(e, e.formalParameters.indexOf(p)),
+        MethodElement() ||
+        SetterElement() => byClass ? p.isChecked : p.isCovariant,
         _ => false,
       };
 
@@ -149,7 +147,7 @@ extension on _Builder {
         _Functions(type: final own?, :final nullable),
         final _Functions promised && _Functions(:final type?),
       )
-          when !library.typeSystem.isBelow(own, type) =>
+          when !model.isSubtypeOf(own, type) =>
         value.as(promised._or(nullable: nullable)),
       _ when sources._specializes(formal) => value,
       _ => _as(value, formal),
@@ -157,21 +155,27 @@ extension on _Builder {
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting
-  /// factory comes from the constructor it leads to.
+  /// factory comes from the constructor it leads to, and one for a constructor
+  /// above can have it from there.
+  /// [Super parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/super-parameters/feature-specification.md#L85-L87)
   _Typed _default(FormalParameterElement p) {
     if (p.enclosingElement case ConstructorElement(
       isFactory: true,
       :final formalParameters,
       redirectedConstructor: final next?,
     )) {
-      final parameters = next.baseElement.formalParameters;
+      final parameters = next.formalParameters;
       return _default(
         p.isNamed
             ? parameters.firstWhere((q) => q.name == p.name)
             : parameters[formalParameters.indexOf(p)],
       );
     }
-    return p.hasDefaultValue ? _constant(p.computeConstantValue()) : _null;
+    if (p.byDefault.isNone) {
+      final above = p.above;
+      return above == null || above.isRequired ? _null : _default(above);
+    }
+    return _constant(p.owner.source.constant(p.byDefault));
   }
 
   /// A [function object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
@@ -235,9 +239,9 @@ extension on _Builder {
   }
 
   /// Which of [formals] takes each of [args].
-  List<FormalParameterElement> _parametersFor(
+  List<Parameter> _parametersFor(
     List<_Argument> args,
-    List<FormalParameterElement> formals,
+    List<Parameter> formals,
   ) {
     final positional = formals.where((p) => p.isPositional).iterator;
     return [
@@ -257,7 +261,7 @@ extension on _Builder {
     (.method || .call, 'call') => _callFunction(
       function,
       args,
-      library.typeProvider.dynamicType,
+      model.dynamicType,
       types: message.types,
       dynamicCall: true,
     ),
@@ -325,20 +329,19 @@ extension on _Builder {
   /// [routine], whose own type arguments have to be within the bounds. A
   /// receiver can have narrower ones than its static type says.
   _Routine _bounding(_Routine routine) {
-    final own = switch (routine.element) {
-      ConstructorElement(:final enclosingElement) => enclosingElement,
-      final function => function,
+    final parameters = switch (routine.element) {
+      ConstructorElement(:final enclosingElement) =>
+        enclosingElement.typeParameters,
+      final function => function.typeParameters,
     };
-    final parameters = own.typeParameters;
     final arguments = routine.types.skip(
       routine.types.length - parameters.length,
     );
     for (final (i, argument) in arguments.indexed) {
       final declared = parameters[i].bound;
-      if (declared == null) continue;
       final bound = routine.resolve(declared);
-      if (library.typeSystem.isBelow(argument, bound)) continue;
-      if (!_isOpen(argument) && !_isOpen(bound)) _fail(.typeError);
+      if (model.isSubtypeOf(argument, bound)) continue;
+      if (!argument.isOpen && !bound.isOpen) _fail(.typeError);
       _require(_isSubtypeWord(_typeWord(argument), bound), .typeError);
     }
     return routine;
@@ -369,27 +372,21 @@ extension on _Builder {
         : _staticCall(target, [?self, ...bound]);
   }
 
-  _Typed _call(
-    ExecutableElement target,
-    ArgumentList list, [
-    List<DartType>? types,
-  ]) {
+  _Typed _call(ExecutableElement target, Node node, List<DartType> types) {
     if (target.library.isDartCore) {
       switch (target.name) {
         case 'print' when !sources._redirectsPrint:
           _prints = true;
-          return _print(list.arguments.single.argumentExpression);
+          return _print(source.values(node).single);
         case 'identical':
-          final [a, b] = _arguments(list);
+          final [a, b] = _arguments(node);
           return _boolean(_identical(a.value, b.value));
       }
     }
-    final given = [
-      for (final t in types ?? const <DartType>[]) scope.resolve(t),
-    ];
+    final given = [for (final t in types) scope.resolve(t)];
     if (_isPrimitive(target)) {
-      final args = [for (final a in _arguments(list)) a.value];
-      return switch (target.name!) {
+      final args = [for (final a in _arguments(node)) a.value];
+      return switch (target.name) {
         'known' => _knownAs(given.single, args.single),
         'entryOf' => _callOwn('_entryOf', given, args),
         'codeForThreads' => _wordFunction(
@@ -402,17 +399,17 @@ extension on _Builder {
       };
     }
     if (target.isExternal && _isForeign(target)) {
-      return _foreignCall(target, given, list);
+      return _foreignCall(target, given, node);
     }
     if (_isNative(target)) {
       return _lent(
         () =>
-            _callExternal(target, [for (final a in _arguments(list)) a.value]),
+            _callExternal(target, [for (final a in _arguments(node)) a.value]),
       );
     }
-    final routine = _Routine(target.baseElement, given);
+    final routine = _Routine(target, given);
     if (!sources._supports(routine)) throw const _OutsideSlice();
-    return _staticCall(routine, _bindArguments(routine, _arguments(list)));
+    return _staticCall(routine, _bindArguments(routine, _arguments(node)));
   }
 
   /// [An external function that has no body](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2816-L2821)

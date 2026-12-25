@@ -26,16 +26,13 @@ extension on _Builder {
   _Routine? _promisedBy(InterfaceType type, _Message message) {
     final (:access, :name, library: from, :types, isOwn: _) = message;
     final e = type.element.getInterfaceMember(
-      .forLibrary(from, access == .setter ? '$name=' : name),
+      from,
+      name,
+      isSetter: access == .setter,
     );
     if (e == null || access == .call) return null;
-    final owner = type.asInstanceOf(
-      e.baseElement.enclosingElement as InterfaceElement,
-    )!;
-    return _Routine(e.baseElement, [
-      ...owner.typeArguments,
-      ...types,
-    ]).canonical;
+    final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
+    return _Routine(e, [...owner.typeArguments, ...types]).canonical;
   }
 
   /// How a function that serves all calls gives a [result] where those that
@@ -64,7 +61,7 @@ extension on _Builder {
     ),
     (final _Instances own, final _Instances kind)
         when sources._boundsOf(own).every((t) => _isSubtype(t, type)) &&
-            (!own.nullable || library.typeSystem.isNullable(type)) =>
+            (!own.nullable || model.isNullable(type)) =>
       _as(value, kind),
     _ => value,
   };
@@ -109,7 +106,7 @@ extension on _Builder {
           words.first.as(_Instances(classes)),
           own,
           passed,
-          f.library.typeProvider.voidType,
+          model.voidType,
           after: after,
           held: given,
         );

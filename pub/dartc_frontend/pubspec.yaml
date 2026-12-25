@@ -1,5 +1,5 @@
 name: dartc_frontend
-description: Translates resolved Dart to MIR.
+description: Translates the functions of a Dart program to MIR.
 publish_to: none
 resolution: workspace
 
@@ -7,11 +7,18 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  analyzer: 14.7.0
+  dartc_analysis:
+    path: ../dartc_analysis
+  dartc:
+    path: ../dartc
+  dartc_ffi:
+    path: ../dartc_ffi
   dartc_ir:
     path: ../dartc_ir
-  dartc_sources:
-    path: ../dartc_sources
+  dartc_syntax:
+    path: ../dartc_syntax
 
 dev_dependencies:
+  dartc_sources:
+    path: ../dartc_sources
   test: ^1.33.0

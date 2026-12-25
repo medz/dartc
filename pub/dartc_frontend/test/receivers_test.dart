@@ -1,34 +1,15 @@
-import 'dart:io';
-
-import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction;
 import 'package:dartc_ir/ssa.dart' show Unreachable;
-import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
-/// The program [source] and the functions that the front end builds for it.
-Future<(Uri, List<MirFunction>)> _build(String source) async {
-  final dir = Directory.systemTemp.createTempSync('dartc-receivers-');
-  addTearDown(() => dir.deleteSync(recursive: true));
-  final file = File('${dir.path}/main.dart')..writeAsStringSync(source);
-  final program = await Program.load(
-    file.path,
-    StandardLibraries.read(Directory.current.uri.resolve('../../')),
-  );
-  final mir = LibraryMir(
-    machine: (isDarwin: true, isMobile: false, isWindows: false, isArm64: true),
-    program.sources,
-    entry: program.library.entryPoint!,
-  );
-  return (program.library.uri, [...(await mir.command()).functions]);
-}
+import 'support/build.dart';
 
 /// What the front end builds for each member of the program [source], by name.
 Future<Map<String, MirFunction>> _membersOf(String source) async {
-  final (library, functions) = await _build(source);
+  final (:library, :mir) = await build(source);
   return {
-    for (final f in functions)
-      if (f.declaration.library == '$library')
+    for (final f in mir.functions)
+      if (f.declaration.library == library)
         f.declaration.name.split('<').first: f,
   };
 }
@@ -73,7 +54,7 @@ void main() { print(<Node>[First()].first.visit()); }
       for (final n in names) 'class $n extends Low<int> { $n() : super(1); }',
     ].join('\n');
     final objects = names.map((n) => '$n()').join(', ');
-    final (_, functions) = await _build('''
+    final (:mir, library: _) = await build('''
 abstract class Shelf<T> {
   int get room;
   int twice() => room + room;
@@ -87,7 +68,7 @@ void main() {
 }
 ''');
     // An Empty is a Shelf<int>, but it runs the code of Shelf<Never>.
-    final room = functions.singleWhere(
+    final room = mir.functions.singleWhere(
       (f) => f.declaration.name.contains(RegExp(r'^\*Shelf.*getter room')),
     );
     expect(

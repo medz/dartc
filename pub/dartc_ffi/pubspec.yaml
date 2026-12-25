@@ -1,5 +1,5 @@
 name: dartc_ffi
-description: Describes what C sees of a program, and writes it as a header.
+description: Describes native types and how each system passes them.
 publish_to: none
 resolution: workspace
 
@@ -7,7 +7,6 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  analyzer: 14.7.0
   dartc:
     path: ../dartc
 

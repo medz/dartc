@@ -9,9 +9,6 @@ enum _Access() {
   call,
 }
 
-String _symbolText(SymbolLiteral node) =>
-    node.components.map((p) => p.lexeme).join('.');
-
 extension on _Builder {
   _Typed _symbol(String name, LibraryElement? from) =>
       _object(sources._symbolObject(name, from), sources._symbolClass);
@@ -28,7 +25,6 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
   ) {
-    final provider = library.typeProvider;
     final (:access, :name, library: from, :types, isOwn: _) = message;
     final names = [
       for (final a in args)
@@ -47,19 +43,19 @@ extension on _Builder {
         access == .call ? _Access.method.index : access.index,
       ),
       fields['memberName']!: _symbol(symbol, from),
-      fields['typeArguments']!: types.any(_isOpen)
-          ? _filledList('_UnmodifiableList', provider.typeType, [
+      fields['typeArguments']!: types.any((t) => t.isOpen)
+          ? _filledList('_UnmodifiableList', model.typeType, [
               for (final t in types) _typeOfWord(_typeWord(t)),
             ])
-          : _objectList(provider.typeType, [
+          : _objectList(model.typeType, [
               for (final t in types) sources._typeObject(t, library),
             ]),
       fields['_arguments']!: _filledList(
         '_UnmodifiableList',
-        provider.dynamicType,
+        model.dynamicType,
         values,
       ),
-      fields['_names']!: _objectList(provider.symbolType, names),
+      fields['_names']!: _objectList(model.symbolType, names),
     });
     final given = [(name: null, value: invocation)];
     return handler == null
@@ -67,7 +63,7 @@ extension on _Builder {
             receiver,
             _message(.method, 'noSuchMethod'),
             given,
-            provider.dynamicType,
+            model.dynamicType,
           )
         : _callMember(handler, receiver, given);
   }
@@ -98,12 +94,9 @@ extension on _Builder {
       receiver,
       (
         access: access,
-        name: e.name!,
+        name: e.name,
         library: e.library,
-        types: [
-          for (final p in e.typeParameters)
-            target.resolve(p.instantiate(nullabilitySuffix: .none)),
-        ],
+        types: [for (final p in e.typeParameters) target.resolve(p.type)],
         isOwn: false,
       ),
       [
@@ -137,11 +130,11 @@ extension on _Builder {
   }
 
   /// Evaluates the arguments before looking up the method.
-  _Typed _dynamicMethod(_Typed receiver, MethodInvocation node) {
-    final args = _arguments(node.argumentList);
+  _Typed _dynamicMethod(_Typed receiver, Node node, String name) {
+    final args = _arguments(node);
     return _dynamicSend(
       receiver,
-      _message(.method, node.methodName.name, node.typeArgumentTypes),
+      _message(.method, name, source.arguments(node)),
       args,
     );
   }

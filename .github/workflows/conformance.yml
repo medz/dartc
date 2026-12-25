@@ -27,7 +27,6 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language third_party/co19
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - run: dart run patchwork apply
       # Each of the 16 parts reads the libraries anew, which keeps the memory
       # of a process within what the host has for four of them.
       - run: |

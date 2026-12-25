@@ -68,6 +68,40 @@ d(); //# 02: continued''');
     expect(open('2', 'one'), ['corelib/a_test']);
   });
 
+  test('a failure that has an issue runs again', () {
+    Judgment judgment(String verdict) => Judgment({
+      'digest': '1',
+      'failures': ['one'],
+      'verdict': verdict,
+      'reason': '',
+    });
+    TestResult result(Outcome outcome, [String? failure]) =>
+        (digest: '1', outcome: outcome, failure: failure);
+    final results = Results(
+      release: '3.14.0',
+      commit: '',
+      dartc: '',
+      tests: {
+        'passes': result(Outcome.pass),
+        'defect': result(Outcome.fail, 'one'),
+        'fixed defect': result(Outcome.pass),
+        'detail': result(Outcome.fail, 'one'),
+        'other detail': result(Outcome.fail, 'two'),
+        'not judged': result(Outcome.fail, 'one'),
+        'official': result(Outcome.official, 'one'),
+      },
+    );
+    expect(
+      unsettled(results, {
+        'defect': judgment('defect'),
+        'fixed defect': judgment('defect'),
+        'detail': judgment('detail'),
+        'other detail': judgment('detail'),
+      }),
+      {'defect', 'other detail', 'not judged'},
+    );
+  });
+
   test('each verdict says why, and a defect names its issue', () {
     for (final MapEntry(key: name, value: judgment)
         in Judgment.read().entries) {

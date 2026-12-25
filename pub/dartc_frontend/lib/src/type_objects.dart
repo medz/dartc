@@ -66,8 +66,8 @@ extension on LibraryMir {
     LibraryElement library,
     List<TypeParameterElement> bound,
   ) {
-    final normal = normalize(type, library.typeSystem);
-    final key = _typeKey(normal, bound);
+    final normal = model.normalize(type);
+    final key = normal.keyWithin(bound);
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
     final arguments = [
@@ -89,7 +89,7 @@ extension on LibraryMir {
       _bits(shaped.isNullable ? 1 : 0),
       _bits(hash),
       // No range of tags. `_typeWithin` takes this for a type to fill.
-      _bits(_isOpen(normal, bound.toSet()) ? -1 : 0),
+      _bits(normal.isOpenBeyond(bound) ? -1 : 0),
       _bits(0),
     ]);
     return _runtimeTypes[key] = (
@@ -102,7 +102,7 @@ extension on LibraryMir {
   /// Gives the types that a program can show what `_describedText` reads.
   void _showTypes() {
     for (final (:word, hash: _, :type) in _runtimeTypes.values) {
-      if (_isOpen(type)) continue;
+      if (type.isOpen) continue;
       _constants.data[word.reference]!.fields
         ..length = _textSlot
         ..addAll([if (!_makesTypes) _address(_string(typeText(type)).symbol)]);
@@ -116,14 +116,14 @@ extension on LibraryMir {
     if (!_testsTypes) return;
     final values = [
       for (final c in _objects.created) ([c.tag], _boundOf(c)),
-      ([for (final box in _madeBoxes) box.tag], _provider.recordType),
-      ([for (final t in _closures.targets) t.tag], _provider.functionType),
+      ([for (final box in _madeBoxes) box.tag], model.recordClass),
+      ([for (final t in _closures.targets) t.tag], model.functionClass),
       if (_general case final tags?) ...[
-        ([tags.none], _provider.nullType),
-        ([tags.integer], _provider.intType),
-        ([tags.boolean], _provider.boolType),
-        ([tags.floating], _provider.doubleType),
-        ([tags.narrow, tags.wide], _provider.stringType),
+        ([tags.none], model.nullType),
+        ([tags.integer], model.intType),
+        ([tags.boolean], model.boolType),
+        ([tags.floating], model.doubleType),
+        ([tags.narrow, tags.wide], model.stringType),
       ],
     ];
     final below = <InterfaceElement, List<(List<int>, InterfaceType)>>{};
@@ -136,7 +136,7 @@ extension on LibraryMir {
       }
     }
     for (final (:word, hash: _, :type) in _runtimeTypes.values) {
-      if (_isOpen(type)) continue;
+      if (type.isOpen) continue;
       final candidates = switch (type) {
         FunctionType() || RecordType() => const <(List<int>, InterfaceType)>[],
         InterfaceType(:final element) when !type.isDartAsyncFutureOr =>
@@ -146,10 +146,9 @@ extension on LibraryMir {
       final within = {
         for (final (tags, own) in [
           ...candidates,
-          if (type.nullabilitySuffix != .none)
-            ...?below[_provider.nullType.element],
+          if (type.isNullable) ...?below[model.nullType.element],
         ])
-          if (_system.isSubtypeOf(own, type)) ...tags,
+          if (model.isSubtypeOf(own, type)) ...tags,
       };
       if (within.isEmpty) continue;
       final ranges = [
@@ -189,11 +188,11 @@ extension on LibraryMir {
       form: _form(sort, key, type),
       arguments: arguments,
       bound: own,
-      isNullable: type.nullabilitySuffix != .none,
+      isNullable: type.isNullable,
     );
     switch (type) {
       case DynamicType() || VoidType():
-        return shaped(.top, type.getDisplayString());
+        return shaped(.top, type.key);
       case NeverType():
         return shaped(.bottom, 'Never');
       case TypeParameterType(:final element):
@@ -201,9 +200,9 @@ extension on LibraryMir {
         final number = i < 0 ? _numbered.indexOf(element) : i - bound.length;
         return shaped(.parameter, '$number');
       case RecordType():
-        final names = type.namedFields.map((f) => f.name).join(',');
+        final names = type.namedFields.map((f) => f.name!).join(',');
         final count = type.positionalFields.length;
-        return shaped(.recordShape, '$count{$names}', _fieldTypes(type), bound);
+        return shaped(.recordShape, '$count{$names}', type.fields, bound);
       case FunctionType(:final typeParameters, :final formalParameters):
         if (typeParameters.isNotEmpty) _namesGenericFunctions = true;
         final names = [
@@ -217,8 +216,7 @@ extension on LibraryMir {
           [
             type.returnType,
             for (final p in formalParameters) p.type,
-            for (final p in typeParameters)
-              p.bound ?? _provider.objectQuestionType,
+            for (final p in typeParameters) p.bound,
           ],
           own,
         );
@@ -236,8 +234,6 @@ extension on LibraryMir {
             : _Sort.declared;
         final name = '${element.name} ${element.library.uri}';
         return shaped(sort, name, typeArguments, bound);
-      default:
-        throw const _OutsideSlice();
     }
   }
 
@@ -267,10 +263,12 @@ extension on LibraryMir {
     // The type arguments of supertypes can add forms.
     for (var i = 0; i < _forms.length; i++) {
       final (symbol: _, :sort, key: _, :type) = _forms[i];
-      final own = _formSupertypes(sort, type, library.typeProvider);
+      final own = _formSupertypes(sort, type);
       if (type is InterfaceType) known.add(type.element);
       for (final t in own.followedBy(
-        waiting.remove(type.element) ?? const [],
+        type is InterfaceType
+            ? waiting.remove(type.element) ?? const <InterfaceType>[]
+            : const <InterfaceType>[],
       )) {
         if (sort != .declared || known.contains(t.element)) {
           _typeObject(t, library);
@@ -296,9 +294,8 @@ extension on LibraryMir {
     Set<InterfaceElement> known,
   ) {
     final library = _objects.ownClass('_TypeForm').library;
-    final provider = library.typeProvider;
     final name = switch (type) {
-      InterfaceType(:final element) => element.name!,
+      InterfaceType(:final element) => element.name,
       _ when sort == .top || sort == .bottom => key,
       _ => '',
     };
@@ -310,9 +307,9 @@ extension on LibraryMir {
             : _formHashes[_constants.reserve('${sort.name} $key')]!,
       ),
       _address(_string(name).symbol),
-      _shapeOf(type, provider),
+      _shapeOf(type),
       _constantList(_anyType, [
-        for (final t in _formSupertypes(sort, type, provider))
+        for (final t in _formSupertypes(sort, type))
           if (known.contains(t.element)) _typeObject(t, library),
       ]),
     ];
@@ -320,12 +317,12 @@ extension on LibraryMir {
 
   /// The constant for what [type] takes or holds, which is nothing unless it is
   /// one of functions or records.
-  _Word _shapeOf(DartType type, TypeProvider provider) {
+  _Word _shapeOf(DartType type) {
     var names = const Iterable<String>.empty(), required = const <bool>[];
     var positional = 0, needed = 0, parameters = 0;
     switch (type) {
       case RecordType(:final positionalFields, :final namedFields):
-        names = namedFields.map((f) => f.name);
+        names = namedFields.map((f) => f.name!);
         required = [for (final _ in namedFields) false];
         positional = positionalFields.length;
       case FunctionType(:final formalParameters, :final typeParameters):
@@ -335,17 +332,19 @@ extension on LibraryMir {
         positional = formalParameters.length - named.length;
         needed = formalParameters.where((p) => p.isRequiredPositional).length;
         parameters = typeParameters.length;
+      default:
+        break;
     }
     final c = _shapeClass;
     _objects.create(c);
     return _address(
       _constants.add(c.tag, [
-        _constantList(provider.stringType, [
+        _constantList(model.stringType, [
           for (final n in names) _address(_string(n).symbol),
         ]),
         _bits(positional),
         _bits(needed),
-        _constantList(provider.boolType, [
+        _constantList(model.boolType, [
           for (final r in required) _bits(r ? 1 : 0),
         ]),
         _bits(parameters),
@@ -355,22 +354,15 @@ extension on LibraryMir {
 
   /// The type of null for Never, the future for a FutureOr, and otherwise the
   /// types that a class implements.
-  Iterable<InterfaceType> _formSupertypes(
-    _Sort sort,
-    DartType type,
-    TypeProvider provider,
-  ) {
-    if (sort == .bottom) return [provider.nullType];
+  Iterable<InterfaceType> _formSupertypes(_Sort sort, DartType type) {
+    if (sort == .bottom) return [model.nullType];
     if (sort == .futureOr) {
-      return [
-        provider.futureType(_number(0).instantiate(nullabilitySuffix: .none)),
-      ];
+      return [model.futureType(_number(0).type)];
     }
     if (sort != .declared || !_testsTypes) return const [];
     final element = (type as InterfaceType).element;
     final numbers = [
-      for (final (i, _) in element.typeParameters.indexed)
-        _number(i).instantiate(nullabilitySuffix: .none),
+      for (final (i, _) in element.typeParameters.indexed) _number(i).type,
     ];
     return [
       for (final t in element.allSupertypes)
@@ -382,7 +374,7 @@ extension on LibraryMir {
   /// The type parameter that goes by the number [i].
   TypeParameterElement _number(int i) {
     while (_numbered.length <= i) {
-      _numbered.add(freshVariable('\$${_numbered.length}'));
+      _numbered.add(model.freshVariable('\$${_numbered.length}'));
     }
     return _numbered[i];
   }
