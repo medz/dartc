@@ -374,7 +374,7 @@ bool _setBounds(_Types parameters, _RuntimeType a, _RuntimeType b) {
 /// The text of [type], which only its shape decides, so equal types have the
 /// same one. A function names its type parameters by number, after as many of
 /// the functions around it as [outer] says.
-String _describe(_RuntimeType type, int outer) {
+String _describeType(_RuntimeType type, int outer) {
   final form = type._form, types = type._arguments, sort = form._sort;
   final shape = form._shape;
   if (sort == .parameter) return _orNull('T${outer + form._hash}', type);
@@ -389,7 +389,7 @@ String _describe(_RuntimeType type, int outer) {
     final bound = types._at(i);
     // This is the bound of a parameter that declares none.
     if (bound._form._sort != .object || !bound._isNullable) {
-      text += ' extends ${_describe(bound, all)}';
+      text += ' extends ${_describeType(bound, all)}';
     }
     if (i == types.length - 1) text += '>';
   }
@@ -405,13 +405,13 @@ String _describe(_RuntimeType type, int outer) {
       close = '])';
     }
     if (isNamed && shape._required._at(i - named)) text += 'required ';
-    text += _describe(types._at(i), all);
+    text += _describeType(types._at(i), all);
     if (isNamed) text += ' ${shape._names._at(i - named)}';
   }
   if (sort == .recordShape && end == 1 && named == 1) text += ',';
   text += close;
   if (!isFunction) return _orNull(text, type);
-  text += ' => ${_describe(types._at(0), all)}';
+  text += ' => ${_describeType(types._at(0), all)}';
   return type._isNullable ? '($text)?' : text;
 }
 
