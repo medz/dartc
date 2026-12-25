@@ -95,10 +95,17 @@ extension on _Builder {
     final resolved = call.methodName.element, name = call.methodName.name;
     final args = _arguments(call.argumentList);
     if (resolved == null) throw const _OutsideSlice();
-    final result = switch (call.staticInvokeType) {
+    var result = switch (call.staticInvokeType) {
       FunctionType(:final returnType) => returnType,
       _ => library.typeProvider.dynamicType,
     };
+    // `remainder` and `clamp` on numbers declare `num`, and the type of the
+    // call can be narrower, without the null of a short circuit.
+    // [Method invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14466-L14472)
+    if ((name == 'remainder' || name == 'clamp') &&
+        result == library.typeProvider.numType) {
+      result = library.typeSystem.promoteToNonNull(call.staticType!);
+    }
     return _send(
       receiver,
       _message(.method, name, call.typeArgumentTypes),

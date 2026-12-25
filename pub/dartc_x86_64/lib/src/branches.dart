@@ -96,18 +96,26 @@ final class _Layout(List<_Branch> branches) {
   }
 }
 
-/// A block reached only by the true edge of a word test can use that
-/// SSA value directly. An entry, a second incoming edge (even one from
-/// the same branch) or a test of another word gives no such fact.
+/// The scans of a word in a block that only a test of the word leads to, where
+/// it is not zero. An entry, a second incoming edge (even one from the same
+/// branch) or a test of another word gives no such fact.
 Set<ValueId> _guardedScans(LirFunction function) {
+  final ops = function.operations;
+  ValueId? tested(Branch end, BlockId next) {
+    if (end.yes.block == next) return end.condition;
+    if (ops[end.condition] case EqualI64(:final left, :final right)) {
+      if (ops[right] case ConstI64(bits: 0)) return left;
+    }
+    return null;
+  }
+
   final tests = <BlockId, ValueId?>{function.blocks.first.id: null};
   for (final block in function.blocks) {
     final end = block.end;
     for (final edge in end.edges) {
       final next = edge.block;
-      tests[next] =
-          !tests.containsKey(next) && end is Branch && end.yes.block == next
-          ? end.condition
+      tests[next] = !tests.containsKey(next) && end is Branch
+          ? tested(end, next)
           : null;
     }
   }
