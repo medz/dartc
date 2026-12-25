@@ -1,0 +1,6 @@
+{
+  "why": "A program with isolates and NativeCallable.isolateLocal aborted without MIR simplification: the exchange of registers moved the address of the isolate to a register that nothing wrote. The check that leaves it where it is takes these bytes.",
+  "bytes": {
+    "dartc": 128
+  }
+}
