@@ -1,6 +1,7 @@
 {
-  "why": "Functions that many others call take in small functions outside of loops too, and a function with only one call moves there. dartc is 6.2 KB smaller and runs 1.9% fewer instructions to build medium, YAML 4.9% fewer, Markdown 3.4% fewer and hash tables 13% fewer. The other programs keep their size or lose 96 bytes. The one instruction of class_types is where it starts.",
+  "why": "Functions that many others call take in small functions outside of loops too, and a function with only one call moves there. dartc is 7.7 KB larger and runs 1.8% fewer instructions to build medium, YAML 4.9% fewer, Markdown 3.4% fewer and hash tables 13% fewer. The other programs keep their size or lose 96 bytes. The one instruction of class_types is where it starts.",
   "bytes": {
+    "dartc": 7684,
     "dart_style": 1984,
     "class_types": 16,
     "medium": 64
