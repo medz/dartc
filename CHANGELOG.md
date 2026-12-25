@@ -1,10 +1,12 @@
 ## [0.8.3](https://github.com/medz/dartc/compare/v0.8.2...v0.8.3) — 2026-12-25
 
-Fixes of 0.8.0 to 0.8.2.
+Fixes of 0.8.0 to 0.8.2. The first two made programs that were built without a word go wrong: build them again.
 
+- A program could be given the same memory twice after a list in it grew, so that the contents of live objects changed or the program crashed. ([#567](https://github.com/medz/dartc/pull/567))
 - A program whose loop catches an error of a call and later passes a method as a function value, such as `call(shape.describe)`, no longer crashes with a segmentation fault. dartc built it without a word. ([#552](https://github.com/medz/dartc/pull/552))
 - dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it. ([#548](https://github.com/medz/dartc/pull/548))
 - dartc no longer fails with "Bad state: Too many elements" for a program that imports `dart:io` and takes the `address` of a typed list.
+- dartc no longer fails with a `RangeError` or "Not supported yet" for a call of a function value whose static type rules out some of the functions that it could be, such as generic functions. ([#561](https://github.com/medz/dartc/pull/561))
 
 ## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
 
