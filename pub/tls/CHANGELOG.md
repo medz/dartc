@@ -1,3 +1,9 @@
+## Unreleased
+
+- Certificates of servers: reading them, the path to a root, the names and their
+  limits, and the roots of Linux and Android.
+- X25519, P-256, P-384 and RSA take between a third and two thirds less time.
+
 ## 0.0.0-dev.2
 
 All algorithms of the first version. There is still no public library and no

@@ -34,8 +34,8 @@ final class _Leaf(final MirFunction body) {
   );
 
   /// Whether every call runs the same operations, without a call of its own,
-  /// unless it fails. Such a body takes about the time of the call.
-  late final guarded = straight && _usual.isEmpty;
+  /// unless it fails, and few enough for the time of the call to count.
+  late final guarded = straight && _usual.isEmpty && _room <= 64;
 
   /// The calls of a body that is like a guarded one but for them.
   late final List<(ValueId, Declaration)> onward = [
@@ -105,10 +105,6 @@ final class _Leaf(final MirFunction body) {
 
   /// Whether what a call usually runs takes no more room than the call.
   late final brief = body.blocks.length > 1 && _room <= _callRoom;
-
-  /// Whether what a call usually runs takes so long that the call itself hardly
-  /// counts, so that a copy only takes room.
-  late final long = _room > 64;
 
   /// The same for the instructions that the body becomes, where some do what
   /// several operations say.

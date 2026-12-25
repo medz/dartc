@@ -1,0 +1,205 @@
+/// The public keys of certificates, and the signatures that they check.
+library;
+
+import 'dart:typed_data';
+
+import 'curve.dart';
+import 'der.dart';
+import 'failure.dart';
+import 'hash.dart';
+import 'rsa.dart';
+
+/// How a signature is made.
+enum SignatureScheme() {
+  /// RSA with the padding of PKCS #1 v1.5.
+  pkcs1,
+
+  /// RSA with the padding of PSS.
+  pss,
+
+  /// A curve of NIST.
+  ecdsa,
+}
+
+/// A way to make signatures, with a hash.
+final class SignatureAlgorithm(
+  final SignatureScheme scheme,
+  final Hash Function() hash,
+) {
+  /// What the encoded [identifier] names, or null if signatures of that kind
+  /// are not to be trusted or not known. That includes all with SHA-1.
+  static SignatureAlgorithm? of(Uint8List identifier) {
+    final parts = DerReader(identifier).read(Tag.sequence);
+    final id = parts.value(Tag.identifier);
+    if (_isBelow(id, _pkcs1)) {
+      if (id.last == 10) return _pss(parts.read(Tag.sequence));
+      final hash = switch (id.last) {
+        11 => Sha256.new,
+        12 => Sha512.sha384,
+        13 => Sha512.new,
+        _ => null,
+      };
+      if (hash == null) return null;
+      _nothing(parts);
+      return .new(.pkcs1, hash);
+    }
+    if (!_isBelow(id, _ecdsa)) return null;
+    final hash = switch (id.last) {
+      2 => Sha256.new,
+      3 => Sha512.sha384,
+      4 => Sha512.new,
+      _ => null,
+    };
+    if (hash == null) return null;
+    parts.close();
+    return .new(.ecdsa, hash);
+  }
+
+  /// PSS with [parameters], or null if they are not those that TLS uses: one
+  /// hash for all, and a salt as long as its digest.
+  static SignatureAlgorithm? _pss(DerReader parameters) {
+    DerReader? next(int tag) => parameters.readIf(tag);
+    final own = next(0xa0)?.read(Tag.sequence);
+    final mask = next(0xa1)?.read(Tag.sequence);
+    final salt = next(0xa2)?.count(256);
+    // What is left out is for SHA-1.
+    if (own == null || mask == null || salt == null) return null;
+    if (!parameters.isEmpty) return null;
+    if (!isSame(mask.value(Tag.identifier), _mask)) return null;
+    final (hash, bytes) = _hash(own);
+    if (hash == null || _hash(mask.read(Tag.sequence)).$1 != hash) return null;
+    return salt == bytes ? .new(.pss, hash) : null;
+  }
+
+  /// The hash that [identifier] names, if it is known, and the length of its
+  /// digests.
+  static (Hash Function()?, int) _hash(DerReader identifier) {
+    final id = identifier.value(Tag.identifier);
+    _nothing(identifier);
+    if (!_isBelow(id, _sha2)) return (null, 0);
+    return switch (id.last) {
+      1 => (Sha256.new, 32),
+      2 => (Sha512.sha384, 48),
+      3 => (Sha512.new, 64),
+      _ => (null, 0),
+    };
+  }
+}
+
+/// A key that checks signatures.
+sealed class PublicKey() {
+  /// The key that the encoded [information] of a certificate holds, or null if
+  /// it is damaged, too weak or of a kind that is not known.
+  static PublicKey? of(Uint8List information) {
+    try {
+      return _read(information);
+    } on TlsFailure {
+      return null;
+    }
+  }
+
+  static PublicKey? _read(Uint8List information) {
+    final parts = DerReader(information).read(Tag.sequence);
+    final algorithm = parts.read(Tag.sequence), key = parts.bits();
+    parts.close();
+    final id = algorithm.value(Tag.identifier);
+    if (_isBelow(id, _pkcs1) && id.last == 1) {
+      _nothing(algorithm);
+      final reader = DerReader(key), numbers = reader.read(Tag.sequence);
+      reader.close();
+      final modulus = numbers.positive(), exponent = numbers.positive();
+      numbers.close();
+      // The key keeps both, and the bytes of a certificate belong to others.
+      final rsa = RsaKey.of(
+        Uint8List.fromList(modulus),
+        Uint8List.fromList(exponent),
+      );
+      return rsa == null ? null : _RsaPublicKey(rsa);
+    }
+    if (!isSame(id, _elliptic) || algorithm.tag != Tag.identifier) return null;
+    final name = algorithm.value(Tag.identifier);
+    algorithm.close();
+    final curve = isSame(name, _p256)
+        ? Curve.p256
+        : isSame(name, _p384)
+        ? Curve.p384
+        : null;
+    return curve == null ? null : _CurvePublicKey(curve, key);
+  }
+
+  /// Whether [signature] is one of [data] by the owner of this key.
+  bool verify(
+    SignatureAlgorithm algorithm,
+    Uint8List data,
+    Uint8List signature,
+  );
+}
+
+final class _RsaPublicKey(final RsaKey _key) extends PublicKey {
+  @override
+  bool verify(
+    SignatureAlgorithm algorithm,
+    Uint8List data,
+    Uint8List signature,
+  ) {
+    final hash = algorithm.hash, digest = (hash()..add(data)).close();
+    return switch (algorithm.scheme) {
+      .pkcs1 => _key.verify(digest, signature),
+      .pss => _key.verifyPss(hash, digest, signature),
+      .ecdsa => false,
+    };
+  }
+}
+
+final class _CurvePublicKey(final Curve _curve, final Uint8List _point)
+    extends PublicKey {
+  @override
+  bool verify(
+    SignatureAlgorithm algorithm,
+    Uint8List data,
+    Uint8List signature,
+  ) {
+    if (algorithm.scheme != .ecdsa) return false;
+    final Uint8List r, s;
+    try {
+      final reader = DerReader(signature), numbers = reader.read(Tag.sequence);
+      reader.close();
+      r = numbers.positive();
+      s = numbers.positive();
+      numbers.close();
+    } on TlsFailure {
+      return false;
+    }
+    final length = _curve.bytes;
+    if (r.length > length || s.length > length) return false;
+    Uint8List padded(Uint8List number) =>
+        Uint8List(length)..setAll(length - number.length, number);
+    final digest = (algorithm.hash()..add(data)).close();
+    return _curve.verify(_point, digest, padded(r), padded(s));
+  }
+}
+
+/// Reads the parameters of an algorithm that has none, which may be written as
+/// nothing. [RFC 4055](https://www.rfc-editor.org/rfc/rfc4055#section-5)
+void _nothing(DerReader parameters) {
+  if (parameters.readIf(Tag.nothing) case final empty?) empty.close();
+  parameters.close();
+}
+
+/// Whether the identifier [id] is that of [parent] and one more number below
+/// 128.
+bool _isBelow(Uint8List id, List<int> parent) =>
+    id.length == parent.length + 1 &&
+    isSame(Uint8List.sublistView(id, 0, parent.length), parent);
+
+/// The identifiers of the algorithms of PKCS #1 start so, those of ECDSA with
+/// SHA-2, and those of SHA-2.
+const _pkcs1 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1];
+const _ecdsa = [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3];
+const _sha2 = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2];
+
+/// The identifiers of the mask of PSS, of keys of curves, and of the curves.
+const _mask = [..._pkcs1, 8];
+const _elliptic = [0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1];
+const _p256 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7];
+const _p384 = [0x2b, 0x81, 4, 0, 0x22];

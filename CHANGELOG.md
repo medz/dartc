@@ -33,6 +33,7 @@
 - A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
 - A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
 - A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
+- The table that tells the collector where the references of each frame are takes less room, as what most frames share comes first in it. Programs take up to 0.2% fewer bytes.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.

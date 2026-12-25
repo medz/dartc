@@ -216,10 +216,9 @@ void main() {
     expect(_loopCalls(40), isTrue);
   });
 
-  test('a loop calls a long function that others call too', () {
-    expect(_loopCalls(1, size: 16), isFalse);
-    expect(_loopCalls(1, size: 17), isTrue);
-    expect(_loopCalls(0, size: 17), isFalse);
+  test('a loop calls a long function', () {
+    expect(_loopCalls(1, size: 64), isFalse);
+    expect(_loopCalls(1, size: 65), isTrue);
   });
 
   test('a function takes in reads of elements if it then needs no frame', () {

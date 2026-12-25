@@ -114,7 +114,7 @@ extension on _Builder {
     if (kind.nullable && !library.typeSystem.isNullable(type)) return false;
     if (type is! RecordType) {
       final record = library.typeProvider.recordType;
-      return library.typeSystem.isSubtypeOf(record, type);
+      return library.typeSystem.isBelow(record, type);
     }
     final types = _fieldTypes(type);
     return _hasShape(kind, type) &&
