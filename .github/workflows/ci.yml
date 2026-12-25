@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
     paths-ignore: ['**.md']
+  # Every suite on every host, once a day where main has changed.
+  schedule:
+    - cron: '47 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,20 +15,28 @@ permissions:
 
 # A new push to a pull request replaces its run. On main one run goes at a time
 # and only the newest commit waits for it, so merges share the runners of macOS
-# and Windows. A run started by hand, as before a release, waits for no other.
+# and Windows. A run started by hand, as before a release, or by the clock waits
+# for no other.
 concurrency:
-  group: ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: >-
+    ci-${{ (github.event_name == 'workflow_dispatch' ||
+    github.event_name == 'schedule') && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # main and a run by hand test every host. A pull request runs the native
-  # suites on Linux, and on macOS or Windows only if it changes what differs
-  # there: the backends, what binds a program to its system, or that system's
-  # own code. Documents and workflows alone run no native suite. A release
-  # branch, run by hand, is held to the same rules for what it changes since
-  # the release before it.
+  # A pull request runs the native suites on Linux, and on macOS or Windows only
+  # if it changes what differs there: the backends, what binds a program to its
+  # system, or that system's own code. Documents and workflows alone run no
+  # native suite. What was tested is not tested again in full: a push to main is
+  # held to these rules for what it changes since the last commit that passed,
+  # and a release branch, run by hand, for what it changes since the release
+  # before it. Every host runs every suite once a day, and for any other run by
+  # hand.
   scope:
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     outputs:
       code: ${{ steps.changed.outputs.code }}
       tls: ${{ steps.changed.outputs.tls }}
@@ -42,26 +53,39 @@ jobs:
       - id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           code=true
           tls=true
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
           suites=
+          passed() {
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f branch=main -f event="$1" -f status=success -F per_page=1 \
+              --jq '.workflow_runs[0].head_sha // empty'
+          }
           if [[ "$GITHUB_REF_NAME" == release/* ]]; then
             BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            BASE="$(passed push)"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] &&
+            [ "$(passed schedule)" = "$GITHUB_SHA" ]; then
+            code=false tls=false macos='[]' windows='[]'
           fi
           if [ -n "$BASE" ]; then
             # The shared suites are left to Linux.
             suites='--exclude-tags shared'
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
-            test -n "$changed" || code=false
+            # main always has its Linux suites and the gate, whose measure its
+            # pull requests start from.
+            test -n "$changed" || test "$GITHUB_EVENT_NAME" = push || code=false
             grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
             both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
             both+='|pub/dartc_object/lib/src/(frames|native|pack|placement)'
-            # Intel Macs are few: main tests them.
+            # Intel Macs are few: the daily run tests them.
             if grep -qE "^($both|pub/dartc_macos/|pub/dartc_object/lib/src/macho|test/mobile)" <<< "$changed"; then
               macos='["macos_arm64"]'
             else
@@ -392,7 +416,9 @@ jobs:
   # A failure on main has no pull request to show it.
   report:
     needs: [portable, gate, native, macos, windows]
-    if: ${{ failure() && github.event_name == 'push' }}
+    if: >-
+      ${{ failure() && (github.event_name == 'push' ||
+      github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     permissions:
       issues: write
