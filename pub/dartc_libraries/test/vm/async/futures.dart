@@ -7,6 +7,7 @@ import '../../support/async.dart';
 
 void main() {
   group('order', _order);
+  group('timers', _timers);
   group('futures', _futures);
   group('completers', _completers);
   group('several', _several);
@@ -53,6 +54,20 @@ void _order() {
     );
   });
 
+  test('a listener that comes late still waits for a microtask', () {
+    expect(
+      run((log) {
+        final done = Future.value(1)..then((_) => log('a'));
+        scheduleMicrotask(() => log('b'));
+        done.then((_) => log('c'));
+        log('body');
+      }),
+      ['body', 'a', 'b', 'c'],
+    );
+  });
+}
+
+void _timers() {
   test('a periodic timer counts the periods that passed', () {
     // A loaded host may hold back any tick, so each is bounded from below only.
     void busy() {
@@ -83,18 +98,6 @@ void _order() {
       });
     });
     expect(active, [true, false]);
-  });
-
-  test('a listener that comes late still waits for a microtask', () {
-    expect(
-      run((log) {
-        final done = Future.value(1)..then((_) => log('a'));
-        scheduleMicrotask(() => log('b'));
-        done.then((_) => log('c'));
-        log('body');
-      }),
-      ['body', 'a', 'b', 'c'],
-    );
   });
 }
 
