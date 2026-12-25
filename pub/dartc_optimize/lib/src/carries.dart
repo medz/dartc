@@ -9,10 +9,10 @@ extension on _Numbers {
     final left = _turned(op.left);
     if (left == null) return null;
     if (_literal(op.right) case final n?) {
-      return _WithNumber(left, n ^ _lowest, IntCarry.new);
+      return _Other(IntCarry(left, _added(n ^ _lowest)));
     }
     final right = _turned(op.right);
-    return right == null ? null : _WithValue(left, right, IntCarry.new);
+    return right == null ? null : _Other(IntCarry(left, right));
   }
 
   /// The word that [v] is with another highest bit, which adding the lowest
