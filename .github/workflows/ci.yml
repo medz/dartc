@@ -79,9 +79,7 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - run: >-
-          dart test --exclude-tags native test/code_rules_test.dart
-          test/command_test.dart test/assets_test.dart
+      - run: dart test --exclude-tags native test
       - if: needs.scope.outputs.code == 'true'
         run: |
           failed=0
