@@ -10,7 +10,7 @@ no library of the system, so a program will behave the same everywhere. It is
 for programs that the Dart SDK or [dartc](https://github.com/medz/dartc)
 compiles, not for the web.
 
-So far it holds some of the algorithms that TLS 1.3 needs:
+So far it holds the algorithms that TLS needs:
 
 | Algorithm | Library |
 | --- | --- |
