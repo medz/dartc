@@ -317,6 +317,8 @@ final class _SchannelSession(
     if (reason == 0) return;
     final accepts = _request.acceptsAnyway;
     if (accepts == null || !accepts(der)) {
+      // With TLS 1.3 the certificate of a client still waits to be sent.
+      if (!_request.isServer) _output.clear();
       throw _schannelFailure(
         reason,
         'The certificate is not trusted',

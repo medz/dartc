@@ -103,6 +103,10 @@ final class _Emitter(
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
 
+  /// The block that the instructions are for, and those in innermost loops.
+  late BlockId _here;
+  late final _inLoops = _innermost(function.dominators.loops);
+
   /// The handlers that have code of their own.
   final _landings = <(CodeLabel, Edge)>[];
 
@@ -111,6 +115,7 @@ final class _Emitter(
     _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
+      _here = block.id;
       if (alloc.caught.contains(block.id)) _regainStack();
       _zero = null;
       final ops = block.definitions;

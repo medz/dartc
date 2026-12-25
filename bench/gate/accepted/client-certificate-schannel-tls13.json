@@ -1,0 +1,6 @@
+{
+  "why": "A Schannel client that rejects the server now drops what it had not sent yet, its certificate with it. It takes one call more, in programs with TLS for Windows and in the sources that dartc holds, which grows by 16 bytes.",
+  "bytes": {
+    "dartc": 64
+  }
+}
