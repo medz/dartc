@@ -20,11 +20,10 @@ extension on _Builder {
   }
 
   /// Runs [each] with [value] as each of the kinds that the program makes
-  /// general, unless [admits] excludes that. It gives a result unless it
-  /// returned on each path.
+  /// general, unless [admits] excludes that, and returns what it gives.
   void _perFamily(
     ValueId value,
-    _Typed? Function(_Typed single) each, {
+    _Typed Function(_Typed single) each, {
     bool Function(_Class type)? admits,
     bool byShape = false,
   }) {
@@ -39,21 +38,24 @@ extension on _Builder {
         ].any((t) => admits(objects.core(t)));
     final tag = _define(isObject ? ClassTag(value) : ValueTag(value, tags));
     final present = _presentTags;
-    void on(Iterable<int> own, _Class type, _Typed Function() single) {
+    void leave(_Typed Function() result) {
+      try {
+        _exit(result());
+      } on _Abrupt {
+        // This kind ends in a throw.
+      }
+    }
+
+    void on(Iterable<int> own, _Class type, _Typed Function() result) {
       if (own.isEmpty || !(admits?.call(type) ?? true)) return;
-      _onTrue(_matchTags(present, () => tag, own.toSet()).word, () {
-        try {
-          if (each(single()) case final result?) _exit(result);
-        } on _Abrupt {
-          // This kind ends in a throw.
-        }
-      });
+      final isOwn = _matchTags(present, () => tag, own.toSet());
+      _onTrue(isOwn.word, () => leave(result));
     }
 
     on(
       [tags.narrow, tags.wide],
       objects.core(types.stringType),
-      () => .of(_Value.string, value),
+      () => each(.of(_Value.string, value)),
     );
     for (final (own, type, kind, scalar) in [
       (tags.integer, types.intType, _Value.integer, Scalar.integer),
@@ -62,37 +64,36 @@ extension on _Builder {
     ]) {
       if (!scalars.contains(scalar)) continue;
       final single = FromGeneral(value, scalar);
-      on([own], objects.core(type), () => .of(kind, _define(single)));
+      on([own], objects.core(type), () => each(.of(kind, _define(single))));
     }
     if (_covered(admits) case [final first, ...] && final classes) {
       final kind = _Instances(classes);
-      on([for (final c in classes) c.tag], first, () => .of(kind, value));
+      on([for (final c in classes) c.tag], first, () => each(.of(kind, value)));
     }
-    for (final boxes in sources._boxesByShape) {
-      if (byShape && boxes.length > 1) {
-        on(
-          [for (final box in boxes) box.tag],
-          objects.core(types.recordType),
-          () => _unboxed(value, boxes.first.kind.general),
-        );
-        continue;
-      }
-      for (final box in boxes) {
-        on(
-          [box.tag],
-          objects.core(types.recordType),
-          () => _fieldsIn(value, box),
-        );
-      }
-    }
+    final boxes = sources._boxesByTag(byShape: byShape);
+    on(
+      [for (final (tag, _) in boxes) tag],
+      objects.core(types.recordType),
+      () => _selectByTag(boxes, () => tag, (own, _, _) {
+        final record = own.length == 1
+            ? _fieldsIn(value, own.single)
+            : _unboxed(value, own.first.kind.general);
+        _exit(each(record));
+        throw const _Abrupt();
+      }),
+    );
     final functions = _anyFunctions;
     on(
       [for (final t in functions) t.tag],
       objects.core(types.functionType),
-      () => .of(_Functions(functions), value),
+      () => each(.of(_Functions(functions), value)),
     );
-    on([tags.none], objects.core(types.nullType), () => _null);
-    _end(_zero(_result));
+    // Nothing but null is left.
+    if (admits?.call(objects.core(types.nullType)) ?? true) {
+      leave(() => each(_null));
+    } else {
+      _end(_zero(_result));
+    }
   }
 
   /// Calls the member for [message] of a value of any kind that has one.
