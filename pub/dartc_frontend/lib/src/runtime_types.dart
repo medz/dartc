@@ -24,6 +24,15 @@ extension on _Builder {
         return .of(_Value.string, f._define(text));
       });
 
+  /// Whether the types of generic functions are compared. Without any, the
+  /// code for that goes away.
+  _Typed _hasGenericFunctions() => _defer(
+    _genericFunctionsGeneral,
+    const [],
+    _Value.boolean,
+    (f, _) => f._flag(f.sources._hasGenericFunctions),
+  );
+
   /// The class of [value] with its type arguments, as Object.runtimeType
   /// gives it if it [isShown]. Otherwise it can be one that the libraries keep
   /// to themselves.

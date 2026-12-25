@@ -1,7 +1,7 @@
 part of '../dartc_lowering.dart';
 
 /// Bytes needed by this UTF-8 view, including its length word.
-int textFrameBytes(IntegerText text) => 8 + text.maximum;
+int _textFrameBytes(IntegerText text) => 8 + text.maximum;
 
 extension on IntegerText {
   int get maximum => literals.fold(
@@ -40,7 +40,7 @@ extension on _Lowering {
   // Inputs have already been evaluated from left to right. Place the
   // results backwards so each conversion can end at the previous start.
   WordOp _integerText(IntegerText op) {
-    final size = textFrameBytes(op);
+    final size = _textFrameBytes(op);
     final end = _offset(_add(StackSpace(size)), size);
     var start = end;
     for (var i = op.values.length; i >= 0; i--) {

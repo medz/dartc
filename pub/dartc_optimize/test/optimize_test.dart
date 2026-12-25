@@ -46,8 +46,6 @@ void main() {
   });
 
   test('a recurrence can keep high bits only until its first observer', _bits);
-  test('a checked recurrence needs equal pure updates', _checked);
-  test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a field that a loop writes becomes a value of the loop', _loopObject);
@@ -57,7 +55,6 @@ void main() {
   test('only a process exit can cut the error continuation', _exits);
 
   test('a null through a join ends the caller too', _joinedNulls);
-  test('an opaque call invalidates the binding at the back edge', _binding);
   test(
     'binding aliases follow dominance even in reverse block order',
     _reverseAliases,
@@ -82,41 +79,6 @@ void _backEdge() {
     BasicBlock(b(2), [], [], Return(v(2))),
   ]);
   expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
-}
-
-void _binding() {
-  const v = ValueId.new, b = BlockId.new;
-  const get = Declaration(library: 'test', name: 'get');
-  const unknown = Declaration(library: 'test', name: 'effect');
-  const word = (getter: get, lane: 0, traced: false);
-  final read = MirFunction(get, [
-    BasicBlock(b(0), [], [(v(0), ReadBinding(word))], Return(v(0))),
-  ]);
-  MirFunction loop(bool effect) {
-    final body = MirFunction(_sum, [
-      BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
-      BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
-      BasicBlock(b(2), [], [
-        (v(2), StaticCall(get, [])),
-        (v(3), IntLiteral(1)),
-        (v(4), IntAdd(v(2), v(3))),
-        (v(5), WriteBinding(word, v(4))),
-        if (effect) (v(6), StaticCall(unknown, [])),
-        (v(7), IntSubtract(v(1), v(3))),
-      ], Jump(Edge(b(1), [v(7)]))),
-      BasicBlock(b(3), [], [], Return(v(1))),
-    ]);
-    return LeafInliner({get: read, _sum: body})
-        .inlineMembers(maxValues: 100, initialized: {get})[_sum]!;
-  }
-
-  final carried = loop(false).blocks;
-  expect(carried.first.definitions.single.$2, isA<ReadBinding>());
-  expect(carried[1].parameters, hasLength(2));
-  expect((carried[2].end as Jump).edge.arguments, [v(7), v(4)]);
-  final interrupted = loop(true).blocks;
-  expect(interrupted.first.definitions, isEmpty);
-  expect(interrupted[2].definitions.first.$2, isA<ReadBinding>());
 }
 
 void _references() {
@@ -253,42 +215,6 @@ void _dispatch() {
   expect(reads(WriteField(v(3), 0, v(2))), 1);
   expect(reads(WriteField(v(1), 0, v(2))), 2);
   expect(reads(StaticCall(effect, [v(0)], signature: signature)), 2);
-}
-
-void _prefixes() {
-  const v = ValueId.new, b = BlockId.new;
-  final loop = MirFunction(_sum, [
-    BasicBlock(
-      b(0),
-      [v(0), v(1)],
-      [(v(2), IntLiteral(0))],
-      Jump(Edge(b(1), [v(2), v(1), v(2)])),
-    ),
-    BasicBlock(
-      b(1),
-      [v(3), v(4), v(5)],
-      [(v(6), IntLess(v(3), v(0)))],
-      Branch(v(6), Edge(b(2)), Edge(b(3))),
-    ),
-    BasicBlock(b(2), [], [
-      (v(7), IntLiteral(1)),
-      (v(8), IntAdd(v(3), v(7))),
-      (v(9), IntLiteral(31)),
-      (v(10), IntMultiply(v(4), v(9))),
-      (v(11), IntAdd(v(10), v(3))),
-      (v(12), IntLiteral(255)),
-      (v(13), IntAnd(v(11), v(12))),
-      (v(14), IntAdd(v(5), v(13))),
-    ], Jump(Edge(b(1), [v(8), v(13), v(14)]))),
-    BasicBlock(b(3), [], [(v(15), IntAdd(v(4), v(5)))], Return(v(15))),
-  ]);
-  // The native runningSum fixture in test/language/calls.dart compares both
-  // target forms to a scalar result, including the last partial group.
-  final grouped = loop.optimize(addShift: 3);
-  expect(grouped.blocks, hasLength(6));
-  expect(grouped.blocks[1].parameters, hasLength(4));
-  // A shifted add can perform the scalar step with a shift of five.
-  expect(loop.optimize(addShift: 5).blocks, hasLength(4));
 }
 
 void _bits() {
@@ -464,46 +390,6 @@ void _constantTags() {
   expect((joined(3) as IntLiteral).value, 3);
   expect(joined(7), isA<ClassTag>());
   expect(joined(null), isA<ClassTag>());
-}
-
-void _checked() {
-  const v = ValueId.new, b = BlockId.new;
-  const effect = Declaration(library: 'test', name: 'effect');
-  MirFunction loop({bool call = false, bool differ = false}) =>
-      MirFunction(_sum, [
-        BasicBlock(
-          b(0),
-          [v(0), v(1), v(2)],
-          [(v(3), IntLiteral(0))],
-          Jump(Edge(b(1), [v(3), v(1), v(2)])),
-        ),
-        BasicBlock(
-          b(1),
-          [v(4), v(5), v(6)],
-          [(v(7), IntLess(v(4), v(0)))],
-          Branch(v(7), Edge(b(2)), Edge(b(4))),
-        ),
-        BasicBlock(b(2), [], [
-          (v(8), IntAdd(v(5), v(4))),
-          (v(9), differ ? IntSubtract(v(6), v(4)) : IntAdd(v(6), v(4))),
-          if (call) (v(10), StaticCall(effect, [v(4)])),
-          (v(11), WordEquals(v(8), v(9))),
-        ], Branch(v(11), Edge(b(3)), Edge(b(4)))),
-        BasicBlock(b(3), [], [
-          (v(12), IntLiteral(1)),
-          (v(13), IntAdd(v(4), v(12))),
-        ], Jump(Edge(b(1), [v(13), v(8), v(9)]))),
-        BasicBlock(b(4), [], [], Return(v(4))),
-      ]).optimize();
-
-  final entry = loop().blocks.first;
-  final guard = entry.end as Branch;
-  final equal = entry.definitions.last.$2 as WordEquals;
-  expect([equal.left, equal.right], [v(1), v(2)]);
-  expect(guard.no.block, b(1));
-  expect(guard.no.arguments, [v(3), v(1), v(2)]);
-  expect(loop(call: true).blocks.first.end, isA<Jump>());
-  expect(loop(differ: true).blocks.first.end, isA<Jump>());
 }
 
 void _sizes() {

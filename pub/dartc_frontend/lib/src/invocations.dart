@@ -42,8 +42,6 @@ extension on _Builder {
     final cls = objects.own('_MissedCall', const []);
     final fields = {for (final f in cls.fields.keys) f.field.name: f};
     final symbol = access == .setter ? '$name=' : name;
-    // The program can take what it reads from their list for any object.
-    if (types.isNotEmpty) sources._makeGeneral(sources._typeClass.kind);
     final invocation = _newObject(cls, {
       fields['_access']!: _number(
         access == .call ? _Access.method.index : access.index,

@@ -420,6 +420,7 @@ int compareExchange(int address, int expected, int value) {
 
 int loadShared(int address) => loadInt64(address);
 
+bool hasGenericFunctions() => true;
 bool receivesFromC() => false;
 bool servesHandles() => false;
 int allocateMemory(int bytes) => _allocate(1, bytes).address;

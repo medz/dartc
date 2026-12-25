@@ -4,7 +4,7 @@ part of 'collection.dart';
 /// `add`, which a subclass gives. The `add` here needs a nullable [E].
 abstract mixin class const ListBase<E>() implements List<E> {
   /// Handles a list that holds itself.
-  static String listToString(List<Object?> list) => fullText(list, '[', ']');
+  static String listToString(List<Object?> list) => listText(list);
 
   @override
   Iterator<E> get iterator => IndexedIterator<E>(this);

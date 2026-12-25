@@ -32,25 +32,6 @@ extension _BindingPlan on ObjectPlan {
       }
       return f.atRest;
     });
-    if (_front.generalTags != null) {
-      locals.updateAll((_, body) {
-        var available = _frameStorage;
-        final output = projectStringOutputs(
-          body,
-          locals,
-          reserve: (text) {
-            final size = textFrameBytes(text);
-            if (size > available) return false;
-            available -= size;
-            return true;
-          },
-        );
-        if (!identical(output, body)) {
-          _code._verifyMir(output, .libraryOptimization, structured: true);
-        }
-        return output;
-      });
-    }
     return locals;
   }
 

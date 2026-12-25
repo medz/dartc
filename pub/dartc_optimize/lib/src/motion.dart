@@ -9,44 +9,6 @@ MirFunction _moveOut(MirFunction body) {
   return loops.before.isEmpty ? body : loops.rebuild(motion.definitions);
 }
 
-/// Steps an index of a list that is a product with the counter of a loop,
-/// instead of multiplying for it on every iteration.
-MirFunction _stepProducts(MirFunction body) {
-  if (body.blocks.length < 3) return body;
-  final loops = _Entered(body);
-  final steps = [for (final header in loops.headers) ?_Steps.of(loops, header)]
-      .where((s) => s.carried.isNotEmpty)
-      .toList();
-  if (steps.isEmpty) return body;
-  final aliases = <ValueId, ValueId>{}, byHeader = <BlockId, _Steps>{};
-  final definitions = {for (final b in body.blocks) b.id: b.definitions};
-  for (final s in steps) {
-    byHeader[s.header.id] = s;
-    definitions[s.latch.id] = [...definitions[s.latch.id]!, ...s.advances];
-    for (final c in s.carried) {
-      aliases[c.value] = c.parameter;
-    }
-  }
-  final stepped = loops.rebuild(
-    definitions,
-    parameters: (header) => [
-      for (final c in byHeader[header]?.carried ?? const <_Carried>[])
-        c.parameter,
-    ],
-    arguments: (header, {required inside}) => [
-      for (final c in byHeader[header]?.carried ?? const <_Carried>[])
-        inside ? c.next : c.first,
-    ],
-  );
-  final named = _substitute(
-    stepped,
-    const {},
-    stepped.valueLimit,
-    aliases: aliases,
-  );
-  return named.withBlocks(pruneScalars(named.blocks));
-}
-
 /// The loops of a function that one edge enters, outer ones first, and what
 /// is to run on those edges.
 final class _Entered(final MirFunction body) {
@@ -102,11 +64,7 @@ final class _Entered(final MirFunction body) {
     return id;
   }
 
-  MirFunction rebuild(
-    Map<BlockId, List<(ValueId, MirOp)>> definitions, {
-    List<ValueId> Function(BlockId)? parameters,
-    List<ValueId> Function(BlockId, {required bool inside})? arguments,
-  }) {
+  MirFunction rebuild(Map<BlockId, List<(ValueId, MirOp)>> definitions) {
     var label = body.blockLimit;
     final entries = <BlockId, BasicBlock<MirOp>>{};
     final rebuilt = <BasicBlock<MirOp>>[];
@@ -115,30 +73,19 @@ final class _Entered(final MirFunction body) {
       Edge pass(Edge edge) {
         final loop = dominators.loops[edge.block];
         if (loop == null) return edge;
-        final inside = loop.contains(b.id);
-        final whole = Edge(edge.block, [
-          ...edge.arguments,
-          ...?arguments?.call(edge.block, inside: inside),
-        ]);
-        final extra = inside ? null : before[edge.block];
-        if (extra == null) return whole;
+        final extra = loop.contains(b.id) ? null : before[edge.block];
+        if (extra == null) return edge;
         if (b.end is Jump) {
           own.addAll(extra);
-          return whole;
+          return edge;
         }
         final entry = BlockId(label++);
-        entries[edge.block] = BasicBlock(entry, [], extra, Jump(whole));
+        entries[edge.block] = BasicBlock(entry, [], extra, Jump(edge));
         return Edge(entry);
       }
 
       final end = b.end.mapEdges(pass);
-      rebuilt.add(
-        b.changed(
-          parameters: [...b.parameters, ...?parameters?.call(b.id)],
-          definitions: own,
-          end: end,
-        ),
-      );
+      rebuilt.add(b.changed(definitions: own, end: end));
     }
     return body.withBlocks([
       for (final b in rebuilt) ...[?entries[b.id], b],
@@ -265,149 +212,3 @@ final class _Motion(final _Entered _loops) {
 }
 
 /// A value that a header's parameter takes over from a definition.
-final class _Carried(
-  final ValueId value,
-  final ValueId parameter, {
-  required final ValueId first,
-  required final ValueId next,
-});
-
-/// The products in one loop that grow by the same number on each iteration.
-final class _Steps._(
-  final _Entered _loops,
-  final BasicBlock<MirOp> header,
-  final BasicBlock<MirOp> latch,
-) {
-  final carried = <_Carried>[];
-  final advances = <(ValueId, MirOp)>[];
-  final _before = <(ValueId, MirOp)>[];
-
-  /// The counters with their steps, and the sums and products of them.
-  final _counters = <ValueId, ValueId>{}, _linear = <ValueId, bool>{};
-  late final _loop = _loops.loop(header.id);
-  late final _ops = _loops.graph.ops;
-
-  static _Steps? of(_Entered loops, BlockId id) {
-    final loop = loops.loop(id), graph = loops.graph;
-    final latch = graph.incoming[id]!
-        .where((b) => loop.contains(b.id))
-        .singleOrNull;
-    if (latch == null || loops.calls(id)) return null;
-    return _Steps._(loops, graph.blocks[id]!, latch).._find();
-  }
-
-  Edge _edge(BasicBlock<MirOp> from) =>
-      from.end.edges.firstWhere((e) => e.block == header.id);
-
-  bool _fixed(ValueId v) =>
-      _ops[v] is IntLiteral || !_loop.contains(_loops.homes[v]);
-
-  void _find() {
-    final back = _edge(latch).arguments;
-    for (final (i, p) in header.parameters.indexed) {
-      if (_ops[back[i]] case IntAdd(:final left, :final right)
-          when left == p && _fixed(right)) {
-        _counters[p] = right;
-      }
-    }
-    if (_counters.isEmpty) return;
-    final indices = <ValueId>{};
-    for (final id in _loop) {
-      for (final (_, op) in _loops.graph.blocks[id]!.definitions) {
-        if (op
-            case ReadElement(:final index) ||
-                WriteElement(:final index) ||
-                ReadByte(:final index) ||
-                WriteByte(:final index)) {
-          indices.add(index);
-        }
-      }
-    }
-    for (final id in _loops.dominators.inOrder(header.id)) {
-      final always = _loops.dominators.dominates(id, latch.id);
-      for (final (v, op) in _loops.graph.blocks[id]!.definitions) {
-        final product = _multiplied(op);
-        if (product == null) continue;
-        if (product && always && indices.contains(v)) {
-          _carry(v);
-        } else {
-          _linear[v] = product;
-        }
-      }
-    }
-    if (_before.isNotEmpty) {
-      (_loops.before[header.id] ??= []).addAll(_before);
-    }
-  }
-
-  /// Whether a product is part of [op], which is linear in the counters, or
-  /// null if it is not linear.
-  bool? _multiplied(MirOp op) {
-    bool? part(ValueId v) =>
-        _counters.containsKey(v) || _fixed(v) ? false : _linear[v];
-    switch (op) {
-      case IntAdd(:final left, :final right) ||
-          IntSubtract(:final left, :final right):
-        final a = part(left), b = part(right);
-        return a == null || b == null ? null : a || b;
-      case IntMultiply(:final left, :final right)
-          when _fixed(left) || _fixed(right):
-        return part(left) == null || part(right) == null
-            ? null
-            // A register can be scaled by a literal where it is used.
-            : _ops[left] is! IntLiteral && _ops[right] is! IntLiteral;
-      default:
-        return null;
-    }
-  }
-
-  void _carry(ValueId v) {
-    final parameter = ValueId(_loops.next++);
-    final first = _at(v, _before, start: true);
-    final step = _at(v, _before, start: false);
-    final next = _loops.define(advances, IntAdd(parameter, step));
-    carried.add(_Carried(v, parameter, first: first, next: next));
-    // Later sums can use it like a counter of its own.
-    _counters[v] = step;
-  }
-
-  /// Each block makes the literals it needs.
-  ValueId _ahead(ValueId v, List<(ValueId, MirOp)> out) => switch (_ops[v]) {
-    final IntLiteral literal => _loops.define(out, literal),
-    _ => v,
-  };
-
-  /// What [v] is on entry, or by how much it grows on each iteration.
-  ValueId _at(ValueId v, List<(ValueId, MirOp)> out, {required bool start}) {
-    if (_counters[v] case final step?) {
-      if (!start) return _ahead(step, out);
-      final i = header.parameters.indexOf(v);
-      if (i >= 0) return _edge(_loops.entering(header.id)!).arguments[i];
-      return carried.firstWhere((c) => c.value == v).first;
-    }
-    if (_fixed(v)) {
-      return start ? _ahead(v, out) : _loops.define(out, IntLiteral(0));
-    }
-    final BinaryWord(:left, :right) = _ops[v]! as BinaryWord;
-    return switch (_ops[v]) {
-      IntMultiply() => _loops.define(
-        out,
-        IntMultiply(
-          _at(left, out, start: start || _fixed(left)),
-          _at(right, out, start: start || _fixed(right)),
-        ),
-      ),
-      IntAdd() => _loops.define(
-        out,
-        IntAdd(_at(left, out, start: start), _at(right, out, start: start)),
-      ),
-      _ => _loops.define(
-        out,
-        IntSubtract(
-          _at(left, out, start: start),
-          _at(right, out, start: start),
-        ),
-      ),
-    };
-  }
-}
