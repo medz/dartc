@@ -23,6 +23,7 @@ Future<void> main(List<String> arguments) async {
       between,
       systemRoots,
       release,
+      distrust,
     ].indexed) {
       stderr.writeln('Step $i');
       // One that waits for ever would leave no word of where.
@@ -341,4 +342,59 @@ Future<void> release(String home) async {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   await peer.stop();
+}
+
+/// The program decides about a server that is not trusted before that server
+/// gets the certificate of this side.
+Future<void> distrust(String home) async {
+  final made = Process.runSync(
+    'openssl',
+    ('req -x509 -newkey rsa:2048 -nodes -keyout client.key -out client.pem '
+            '-days 9 -subj /CN=client')
+        .split(' '),
+    workingDirectory: home,
+  );
+  assert(made.exitCode == 0, '${made.stderr}');
+  final client = SecurityContext()
+    ..useCertificateChain('$home/client.pem')
+    ..usePrivateKey('$home/client.key');
+  for (final version in ['-tls1_2', '-tls1_3']) {
+    for (final accepts in [false, true]) {
+      final free = await ServerSocket.bind('127.0.0.1', 0);
+      final port = free.port;
+      await free.close();
+      // It asks for a certificate and tells which one it got.
+      final server = await Process.start('openssl', [
+        's_server',
+        ...['-accept', '$port', '-cert', 'cert.pem', '-key', 'cert.key'],
+        ...[version, '-verify', '1', '-naccept', '1'],
+      ], workingDirectory: home);
+      final listens = Completer<void>();
+      final told = StringBuffer();
+      final ended = Future.wait([
+        for (final output in [server.stdout, server.stderr])
+          output.transform(utf8.decoder).forEach((text) {
+            told.write(text);
+            if (!listens.isCompleted && '$told'.contains('ACCEPT')) {
+              listens.complete();
+            }
+          }),
+      ]);
+      await listens.future;
+      try {
+        (await SecureSocket.connect(
+          'localhost',
+          port,
+          context: client,
+          onBadCertificate: (_) => accepts,
+        )).destroy();
+        assert(accepts);
+      } on CertificateException {
+        assert(!accepts);
+      }
+      await (server.exitCode, ended).wait;
+      // Versions of the program write the name with or without spaces.
+      assert('$told'.contains(RegExp('CN ?= ?client')) == accepts, '$told');
+    }
+  }
 }
