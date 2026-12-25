@@ -16,7 +16,9 @@ base class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
 
   late final _bytes = StreamController<Uint8List>(
     onListen: _resume,
-    onPause: () => _raw.readEventsEnabled = false,
+    onPause: () {
+      if (!_isOver) _raw.readEventsEnabled = false;
+    },
     onResume: _resume,
     onCancel: () {
       if (!_isOver) _raw.shutdown(.receive);

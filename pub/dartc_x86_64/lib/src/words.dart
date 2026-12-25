@@ -149,15 +149,38 @@ extension on _Emitter {
     _copy(d, result);
   }
 
+  Set<BlockId> _innermost(Map<BlockId, Set<BlockId>> loops) => {
+    for (final body in loops.values)
+      if (body.where(loops.containsKey).length == 1) ...body,
+  };
+
+  bool get _repeats => _inLoops.contains(_here);
+
+  /// The register that has [value] for an instruction that keeps the upper half
+  /// of its result register [d], and so waits for what was there last. In a loop
+  /// that can be the result of the trip before, unless [value] comes to all of
+  /// [d] first.
+  int _whole(ValueId value, int d) {
+    if (!_repeats) return _read(value, d);
+    _into(d, value);
+    return d;
+  }
+
+  void _fromInt(int x, int from) {
+    if (_repeats) a.sse(.xorps, x, x);
+    a.intToFloat(x, from);
+  }
+
   void _onDoubles(int d, WordOp op) {
     switch (op) {
       case SignedI64ToF64(:final value):
-        a.intToFloat(d - _xmm, _read(value, _tmp));
+        final from = _read(value, _tmp);
+        _fromInt(d - _xmm, from);
       case ConvertFloat(:final value, :final narrow):
-        final from = _read(value, _floatTemp) - _xmm;
+        final from = _whole(value, d) - _xmm;
         a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
       case SqrtF64(:final value):
-        a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+        a.sse(.sqrtsd, d - _xmm, _whole(value, d) - _xmm);
       case RoundF64(:final direction, :final value):
         _round(d, direction, value);
       case F64ToSignedI64(:final value):
@@ -229,8 +252,8 @@ extension on _Emitter {
       ..shiftImmediate(.shr, _other, 53)
       ..binaryImmediate(.cmp, _other, 1075)
       ..jumpIf(.aboveOrEqual, done)
-      ..floatToInt(_other, x)
-      ..intToFloat(whole, _other);
+      ..floatToInt(_other, x);
+    _fromInt(whole, _other);
     // The comparison sets the carry if the word is on the wrong side.
     switch (direction) {
       case .down:

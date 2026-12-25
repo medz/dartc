@@ -306,16 +306,20 @@ Future<void> rawEvents(Files files) async {
 Future<void> upgrade(Files files) async {
   final listening = await ServerSocket.bind('127.0.0.1', 0);
   final server = listening.first.then((socket) async {
-    final first = Completer<Uint8List>();
+    socket.write('OK');
+    await socket.flush();
+    final secured = Completer<SecureSocket>();
     late final StreamSubscription<Uint8List> words;
     words = socket.listen((data) {
       words.pause();
-      first.complete(data);
+      assert(utf8.decode(data.sublist(0, 5)) == 'START');
+      // Before the call that hands the words over returns.
+      final rest = data.sublist(5);
+      secured.complete(
+        SecureSocket.secureServer(socket, files.server(), bufferedData: rest),
+      );
     });
-    assert(utf8.decode(await first.future) == 'START');
-    socket.write('OK');
-    await socket.flush();
-    final secure = await SecureSocket.secureServer(socket, files.server());
+    final secure = await secured.future;
     assert(
       await fails<SocketException>(() => socket.setOption(.tcpNoDelay, true)),
     );

@@ -241,6 +241,8 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
+      # What test/tls_test.dart watches programs with.
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
       # How fast a runner is says nothing about the compiler.
       - run: dart test --tags native --timeout 4x test pub/dartc_command
 

@@ -409,6 +409,7 @@ final class FunctionEmitter(
     final d = _target(id);
     switch (op) {
       case RotateRightI64() ||
+          RotateRightI32() ||
           ShiftRightI64() ||
           ShiftRightByI64() ||
           MultiplyHighI64() ||

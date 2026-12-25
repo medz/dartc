@@ -1,0 +1,165 @@
+@Tags(['native', 'shared'])
+@Timeout(Duration(minutes: 6))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// What `pub/tls` says of itself on the Dart VM must be true of programs that
+/// dartc builds, and here its use of secrets is judged too.
+void main() {
+  // Below the package, whose configuration names what the programs import.
+  final work = Directory('.dart_tool/tls-suite').absolute
+    ..createSync(recursive: true);
+  tearDownAll(() => work.deleteSync(recursive: true));
+
+  test('the tests of the package pass when dartc compiles them', () async {
+    final files = [
+      for (final file in Directory('pub/tls/test').listSync())
+        if (file.path.endsWith('_test.dart')) file.absolute.uri,
+    ];
+    final main = File('${work.path}/main.dart')
+      ..writeAsStringSync('''
+${[for (final (i, file) in files.indexed) "import '$file' as t$i;"].join('\n')}
+
+void main() {
+${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
+}
+''');
+    expect(files, isNotEmpty);
+    final executable = await buildByCommand(
+      main.path,
+      flags: ['--enable-asserts'],
+    );
+    await expectRuns(executable);
+  });
+
+  // Every instruction and every address that a program reads or writes is the
+  // same for some secrets, from its start to its end, and no division takes a
+  // secret. So these secrets do not show in the caches or in what the processor
+  // learns of branches. `pub/tls/SECURITY.md` says what this leaves open.
+  group('no secret shows in', () {
+    late final _Observer observer;
+    setUpAll(() async => observer = await _Observer.build(work.path));
+
+    for (final use in ['SHA-256', 'SHA-384', 'HKDF', 'HKDF with SHA-384']) {
+      test(use, () async => expect(await observer.leakOf(use), isNull));
+    }
+
+    test('nothing but where a program shows it', () async {
+      expect(await observer.leakOf('nothing'), isNull);
+      for (final leak in ['a branch', 'an index', 'a division']) {
+        expect(await observer.leakOf(leak), isNotNull, reason: leak);
+      }
+    });
+  }, testOn: 'linux');
+}
+
+/// Watches `pub/tls/test/support/constant_time.dart` compute with secrets.
+final class _Observer._(
+  final String _work,
+
+  /// Where the file of the program says that it starts, and that it divides.
+  final int _entry,
+  final Set<int> _divisions,
+) {
+  static Future<_Observer> build(String work) async {
+    final program = '$work/program';
+    final built = await command([
+      'pub/tls/test/support/constant_time.dart',
+      '--threads=1',
+      '-o',
+      program,
+    ]);
+    expect(built, (code: 0, output: '', errors: ''));
+    final header = await _read('readelf', ['-h', program]);
+    final code = await _read('objdump', ['-d', '--no-show-raw-insn', program]);
+    int address(RegExpMatch found) => int.parse(found[1]!, radix: 16);
+    return _Observer._(
+      work,
+      address(RegExp('Entry point.* 0x([0-9a-f]+)').firstMatch(header)!),
+      RegExp(
+        r'^ *([0-9a-f]+):\s+(?:i?div[bwlq]?|[us]div)\s',
+        multiLine: true,
+      ).allMatches(code).map(address).toSet(),
+    );
+  }
+
+  /// The divisions of the program that does nothing with its secret.
+  late final _harmless = _divisionsOf('nothing', '$_work/nothing');
+
+  /// The first sign of a secret in what the program does for [use], or null.
+  Future<String?> leakOf(String use) async {
+    final [first, other] = ['$_work/first', '$_work/other'];
+    final divisions = await _divisionsOf(use, first);
+    for (final division in divisions.difference(await _harmless)) {
+      return 'the division at 0x${division.toRadixString(16)}';
+    }
+    for (final secret in _secrets.skip(1)) {
+      await _trace(use, secret, other);
+      final compared = await Process.run('cmp', [first, other]);
+      if (compared.exitCode != 0) return '${compared.stdout}';
+    }
+    return null;
+  }
+
+  /// Lets the program use [secret] and writes its instructions, reads and
+  /// writes to [log], a line for each.
+  Future<void> _trace(String use, List<int> secret, String log) async {
+    final given = File('$_work/secret')..writeAsBytesSync(secret);
+    // Each run has the program and its memory at the same addresses.
+    await _read('setarch', [
+      '--addr-no-randomize',
+      'valgrind',
+      '--quiet',
+      '--tool=lackey',
+      '--basic-counts=no',
+      '--trace-mem=yes',
+      '--log-file=$log',
+      '$_work/program',
+      use,
+      given.path,
+      '$_work/result',
+    ]);
+  }
+
+  /// The divisions that the program executes for [use]. It leaves its trace in
+  /// [log].
+  Future<Set<int>> _divisionsOf(String use, String log) async {
+    await _trace(use, _secrets.first, log);
+    final found = <int>{};
+    int? base;
+    await for (final line in File(
+      log,
+    ).openRead().transform(ascii.decoder).transform(const LineSplitter())) {
+      if (!line.startsWith('I')) continue;
+      final at = int.parse(line.substring(3, line.indexOf(',')), radix: 16);
+      base ??= at - _entry;
+      if (_divisions.contains(at - base)) found.add(at - base);
+    }
+    return found;
+  }
+}
+
+/// All zeros, all ones, and some of both.
+final _secrets = [
+  List.filled(32, 0),
+  List.filled(32, 255),
+  for (final seed in [1, 2])
+    [
+      for (var (i, random) = (0, Random(seed)); i < 32; i++)
+        random.nextInt(256),
+    ],
+];
+
+/// What [executable] prints, which must exit normally.
+Future<String> _read(String executable, List<String> arguments) async {
+  final run = await Process.run(executable, arguments);
+  expect(run.exitCode, 0, reason: '$executable: ${run.stderr}');
+  return run.stdout as String;
+}

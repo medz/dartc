@@ -98,19 +98,25 @@ void _held() {
 
 void _small() {
   expect(_callsOf(IntAdd.new).whereType<StaticCall>(), isEmpty);
+  expect(_callsOf(IntAnd.new).whereType<StaticCall>(), isEmpty);
   expect(_callsOf(IntMultiply.new).whereType<StaticCall>(), hasLength(2));
+  // A mask of 32 bits is part of its instruction too, and others are not.
+  int calls(int mask) =>
+      _callsOf(IntAnd.new, mask).whereType<StaticCall>().length;
+  expect(calls(0xffffffff), 0);
+  expect(calls(0xfffffffff), 2);
 }
 
 /// What a function that calls [_call] twice does, if the body of [_call]
-/// applies [op] with a small number three times.
-Iterable<MirOp> _callsOf(MirOp Function(ValueId, ValueId) op) {
+/// applies [op] with [number] or a small one three times.
+Iterable<MirOp> _callsOf(MirOp Function(ValueId, ValueId) op, [int? number]) {
   final callee = MirFunction(_call, [
     BasicBlock(
       b(0),
       [v(0)],
       [
         for (var i = 0; i < 3; i++) ...[
-          (v(2 * i + 1), IntLiteral(i + 3)),
+          (v(2 * i + 1), IntLiteral(number ?? i + 3)),
           (v(2 * i + 2), op(v(2 * i), v(2 * i + 1))),
         ],
       ],

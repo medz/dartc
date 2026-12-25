@@ -70,6 +70,7 @@ void main() {
     expect(_checks(start: -1, step: -1, more: above), 0);
     expect(_checks(start: 0, step: -1, more: above), 1);
   });
+  test('one index inside shows another that is as far below', _near);
   test('a dividend known to be even or not negative is shifted', () {
     expect(_halves((x, one) => IntAnd(x, one)), isTrue);
     expect(_halves((x, zero) => IntLess(x, zero), limit: 0), isTrue);
@@ -133,4 +134,52 @@ bool _halves(
     ], Return(v(4))),
   ]).optimize();
   return !f.operations.values.any((op) => op is IntQuotient);
+}
+
+void _near() {
+  // Two elements before that of the counter, and then another one.
+  int checks({required int start, required int next}) {
+    const v = ValueId.new, b = BlockId.new;
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLiteral(start))],
+        Jump(Edge(b(1), [v(2)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(3)],
+        [
+          (v(4), IntLiteral(2)),
+          (v(5), IntSubtract(v(3), v(4))),
+          (v(6), ElementCount(v(0), bytes: 8)),
+          (v(7), IntBelow(v(5), v(6))),
+        ],
+        Branch(v(7), Edge(b(2)), Edge(b(4))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(8), IntLiteral(next)),
+        (v(9), IntAdd(v(3), v(8))),
+        (v(10), IntBelow(v(9), v(6))),
+      ], Branch(v(10), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(11), IntLiteral(1)),
+        (v(12), IntAdd(v(3), v(11))),
+        (v(13), IntLess(v(12), v(1))),
+      ], Branch(v(13), Edge(b(1), [v(12)]), Edge(b(4)))),
+      BasicBlock(b(4), [], [], Return(v(0))),
+    ], signature: const CallSignature(references: {0}, returnsReference: true));
+    return f
+        .optimize()
+        .blocks
+        .expand((b) => b.definitions)
+        .where((d) => d.$2 is IntBelow)
+        .length;
+  }
+
+  expect(checks(start: 16, next: -7), 1);
+  expect(checks(start: 7, next: -7), 1);
+  expect(checks(start: 6, next: -7), 2);
+  expect(checks(start: 16, next: -1), 2);
 }

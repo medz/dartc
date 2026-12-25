@@ -24,6 +24,10 @@ const d0 = 32;
 int rotateRight(int d, int n, int bits) =>
     0x93c00000 | n << 16 | bits << 10 | n << 5 | d;
 
+/// ROR of the low half of the register, with zeros above.
+int rotateRightLow(int d, int n, int bits) =>
+    0x13800000 | n << 16 | bits << 10 | n << 5 | d;
+
 int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
 
 /// REV of the whole register, or of its low half with zeros above.

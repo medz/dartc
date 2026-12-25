@@ -103,6 +103,10 @@ final class _Emitter(
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
 
+  /// The block that the instructions are for, and those in innermost loops.
+  late BlockId _here;
+  late final _inLoops = _innermost(function.dominators.loops);
+
   /// The handlers that have code of their own.
   final _landings = <(CodeLabel, Edge)>[];
 
@@ -111,6 +115,7 @@ final class _Emitter(
     _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
+      _here = block.id;
       if (alloc.caught.contains(block.id)) _regainStack();
       _zero = null;
       final ops = block.definitions;
@@ -410,9 +415,10 @@ final class _Emitter(
         _onDoubles(d, op);
       case LaneWord(:final value, :final index):
         _takeLane(d, value, index);
-      case RotateRightI64(:final value, :final bits):
+      case RotateRightI64(:final value, :final bits) ||
+          RotateRightI32(:final value, :final bits):
         _into(d, value);
-        a.shiftImmediate(.ror, d, bits);
+        a.shiftImmediate(.ror, d, bits, narrow: op is RotateRightI32);
       case ShiftRightI64():
         return _shiftRight(d, op);
       case PopulationI64(:final value):
