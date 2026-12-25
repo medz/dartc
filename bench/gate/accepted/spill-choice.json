@@ -1,0 +1,9 @@
+{
+  "why": "What leaves registers is chosen for the whole function, by an estimate of how often each block runs, so no program is larger, dart_style and dartc are 0.7% and 1.1% smaller, and kept, class_types and the three record programs run 1.1% to 4.5% fewer instructions. The estimate is wrong in a few places: the collector runs 1.4% more instructions for trees, and medium and two others run a few more once.",
+  "instructions": {
+    "run medium": 189,
+    "run record_sum": 1,
+    "run sum": 1,
+    "run trees": 565551
+  }
+}
