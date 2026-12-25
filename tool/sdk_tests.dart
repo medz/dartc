@@ -53,7 +53,10 @@ Future<void> main(List<String> arguments) async {
   final results = Results(
     release: checkout.release,
     commit: checkout.commit,
-    dartc: _git(['rev-parse', 'HEAD']).trim(),
+    // The rest still waits for what changed since then.
+    dartc: names.isNotEmpty && before != null
+        ? before.dartc
+        : _git(['rev-parse', 'HEAD']).trim(),
     tests: {
       for (final test in tests)
         test.name: ?ran[test.name] ?? before?.tests[test.name],

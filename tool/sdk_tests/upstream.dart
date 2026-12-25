@@ -65,6 +65,16 @@ int _compare((int, int, int) a, (int, int, int) b) {
 final class Checkout(final String root, final String release) {
   late final String commit = _git(['rev-parse', 'HEAD'], root).trim();
 
+  /// The names that Git has for the contents of the files, by path. They do not
+  /// change with what the checkout changes in them.
+  late final Map<String, String> _objects = {
+    for (final line in _git([
+      ...['ls-tree', '-r', '-z', '--format=%(objectname) %(path)', 'HEAD'],
+      ...['tests', 'pkg'],
+    ], root).split('\u0000'))
+      if (line.split(' ') case [final object, final path]) path: object,
+  };
+
   /// The packages of this repository and those that the tests import.
   String get packages => '$root/packages.json';
 
@@ -183,10 +193,9 @@ final class Checkout(final String root, final String release) {
     final files = _files(path);
     final source = files[path]!;
     final digest = Sha256();
-    for (final name in files.keys.toList()..sort()) {
-      digest
-        ..add(utf8.encode('${name.substring(root.length)}\n'))
-        ..add(File(name).readAsBytesSync());
+    for (final file in files.keys.toList()..sort()) {
+      final name = file.substring(root.length + 1);
+      digest.add(utf8.encode('$name ${_objects[name]}\n'));
     }
     final name = path.substring('$root/tests/'.length, path.length - 5);
     final test = (
