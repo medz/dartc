@@ -38,8 +38,8 @@ typedef MirFunction = FunctionBody<MirOp>;
 sealed class MirOp() implements Operation {
   /// The same operation on other values, or itself where they are its own.
   MirOp withInputs(ValueId Function(ValueId) use) {
-    final own = inputs, read = [for (final value in own) use(value)];
-    return !_isItsForm && sameValues(read, own) ? this : _on(read);
+    final own = inputs, read = mapValues(own, use);
+    return identical(read, own) && !_isItsForm ? this : _on(read);
   }
 
   /// The same operation on [values], one for each that this one reads.

@@ -52,21 +52,21 @@ _Place? _readPlace(MirOp op) => switch (op) {
   _ => null,
 };
 
-/// Whether [body] can find what it reads from an earlier read or store: in a
-/// loop, or if it reads or stores a place of the same kind elsewhere.
-bool _readsAgain(MirFunction body) {
-  final found = <_PlaceKind>{}, read = <_PlaceKind>{};
+/// The kinds of places that [body] can find from an earlier read or store: what
+/// it reads if it has a loop, or else what it also reads or stores elsewhere.
+Set<_PlaceKind> _readAgain(MirFunction body) {
+  final found = <_PlaceKind>{}, read = <_PlaceKind>{}, again = <_PlaceKind>{};
   var loops = false;
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
       final kind = _PlaceKind.used(op);
       if (kind == null) continue;
       if (op is! WriteField && op is! WriteElement) read.add(kind);
-      if (!found.add(kind) && read.contains(kind)) return true;
+      if (!found.add(kind) && read.contains(kind)) again.add(kind);
     }
     loops |= b.end.edges.any((e) => e.block.index <= b.id.index);
   }
-  return loops && read.isNotEmpty;
+  return loops ? read : again;
 }
 
 /// What some operations can change. Different values can name one object,
@@ -214,6 +214,7 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 final class _KnownReads(final MirFunction _source) {
   late final _graph = _LoopGraph(_source);
   late final _loops = _Loops(_graph, _source.dominators);
+  late final _kinds = _readAgain(_source);
   final aliases = <ValueId, ValueId>{};
   final _out = <BlockId, _Known>{};
   final _parameters = <BlockId, Map<_Place, ValueId>>{};
@@ -241,7 +242,7 @@ final class _KnownReads(final MirFunction _source) {
         ]);
 
   this {
-    if (_readsAgain(_source)) {
+    if (_kinds.isNotEmpty) {
       _follow(propose: true);
       // Losing one parameter can only lose others.
       while (_retract()) {
@@ -253,16 +254,20 @@ final class _KnownReads(final MirFunction _source) {
 
   ValueId _use(ValueId v) => aliases[v] ?? v;
 
-  _Place _named(_Place p) => _Place(
-    _use(p.owner),
-    field: p.field,
-    index: switch (p.index) {
-      final index? => _use(index),
-      null => null,
-    },
-    reference: p.reference,
-    span: p.span,
-  );
+  _Place _named(_Place p) {
+    final _Place(:owner, :index) = p;
+    if (!aliases.containsKey(owner) &&
+        (index == null || !aliases.containsKey(index))) {
+      return p;
+    }
+    return _Place(
+      _use(owner),
+      field: p.field,
+      index: index == null ? null : _use(index),
+      reference: p.reference,
+      span: p.span,
+    );
+  }
 
   void _follow({required bool propose}) {
     aliases.clear();
@@ -393,7 +398,10 @@ final class _KnownReads(final MirFunction _source) {
   }
 
   void _step(_Known known, ValueId v, MirOp op) {
+    final kind = _PlaceKind.used(op);
+    final isFollowed = kind != null && _kinds.contains(kind);
     if (_readPlace(op) case final read?) {
+      if (!isFollowed) return;
       final place = _named(read);
       if (known[place] case final first?) {
         aliases[v] = first;
@@ -403,6 +411,7 @@ final class _KnownReads(final MirFunction _source) {
       return;
     }
     known.pass(op, _loops);
+    if (!isFollowed) return;
     final (place, value) = switch (op) {
       WriteField(
         :final receiver,

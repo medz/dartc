@@ -87,12 +87,19 @@ extension on RegisterAllocation {
         : const [];
   }
 
-  /// The registers that [value] cannot have while [others] are kept.
-  Set<int> _busy(ValueId value, List<ValueId> others) => {
-    ..._divided(value),
-    for (final other in others)
-      if (locations[other]! case final at when at.isRegister) at.register,
-  };
+  /// The registers that [value] cannot have while [others] are kept, a bit for
+  /// each.
+  int _busy(ValueId value, List<ValueId> others) {
+    var busy = 0;
+    for (final register in _divided(value)) {
+      busy |= 1 << register;
+    }
+    for (final other in others) {
+      final at = locations[other]!;
+      if (at.isRegister) busy |= 1 << at.register;
+    }
+    return busy;
+  }
 
   /// Takes a register in [pool] from the value among [holders] that a slot
   /// costs least, if that is less than for [value], and moves it to one.
@@ -131,10 +138,8 @@ extension on RegisterAllocation {
           other,
     ];
     final slot = _shelves.remove(value);
-    final free = _registerFor(value, _poolOf(value), {
-      register,
-      ..._busy(value, others),
-    });
+    final busy = _busy(value, others) | 1 << register;
+    final free = _registerFor(value, _poolOf(value), busy);
     if (free != null) {
       _take(value, free, others);
     } else {
@@ -146,8 +151,9 @@ extension on RegisterAllocation {
 
   /// Prefer an ABI argument or result, then an assigned neighbour on an
   /// edge. Either choice saves a move only if the register is available.
-  int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
-    bool available(int r) => pool.contains(r) && !busy.contains(r);
+  int? _registerFor(ValueId value, List<int> pool, int busy) {
+    bool isFree(int r) => busy >> r & 1 == 0;
+    bool available(int r) => isFree(r) && pool.contains(r);
     // Updating a loop's value in place saves a move on every trip. An ABI
     // register would save just one after the loop.
     if (locations[_nextTrips[value]] case final at?
@@ -177,7 +183,7 @@ extension on RegisterAllocation {
       }
     }
     if (saved != null) return saved;
-    final free = pool.where((r) => !busy.contains(r));
+    final free = pool.where(isFree);
     if (locations[_avoided[value]] case final at? when at.isRegister) {
       final other = free.where((r) => r != at.register).firstOrNull;
       if (other != null &&

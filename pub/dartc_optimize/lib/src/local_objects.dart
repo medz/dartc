@@ -69,7 +69,7 @@ final class _LocalObjects(
 ) {
   late final _ops = function.operations;
   late final _blocks = function.blockTable;
-  late final _arguments = _LoopGraph(function).arguments;
+  late final _arguments = function.arguments;
   late final _ends = _LoopEnds(function);
 
   /// The bodies for the calls of each such object.
@@ -99,7 +99,7 @@ final class _LocalObjects(
       }
     }
     if (found.isEmpty) return;
-    final joined = _alwaysOf(_arguments, found);
+    final joined = _alwaysOf(function, found);
     for (final p in joined) {
       found[p] = {};
     }
