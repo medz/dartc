@@ -9,6 +9,55 @@ void main() {
   _order();
   _hashes();
   _booleans();
+  _integers();
+}
+
+/// Texts of an int on both sides of the 18 digits that are read in one loop.
+void _integers() {
+  for (final (text, value) in [
+    ('0', 0),
+    ('007', 7),
+    ('123456789012345678', 123456789012345678),
+    ('999999999999999999', 999999999999999999),
+    ('1000000000000000000', 1000000000000000000),
+    ('000000000000000000001', 1),
+    ('9223372036854775807', _largest),
+    ('-9223372036854775808', _smallest),
+    ('-12', -12),
+    ('+12', 12),
+    (' 12 ', 12),
+    ('\t-12\n', -12),
+    ('12\u00a0', 12),
+    ('0x1f', 31),
+    ('-0X1F', -31),
+    ('0xffffffffffffffff', -1),
+  ]) {
+    assert(int.parse(text) == value && int.tryParse(text) == value, text);
+  }
+  for (final text in [
+    '',
+    ' ',
+    '-',
+    '+',
+    '0x',
+    '1x',
+    '12a',
+    'a12',
+    '1 2',
+    '1.0',
+    '1e3',
+    '--1',
+    '- 1',
+    '\u0661',
+    '1\u0131',
+    '9223372036854775808',
+    '-9223372036854775809',
+    '0x10000000000000000',
+  ]) {
+    assert(int.tryParse(text) == null, text);
+    assert(_throws<FormatException>(() => int.parse(text)), text);
+  }
+  assert(int.parse('12', radix: 3) == 5 && int.tryParse('9', radix: 9) == null);
 }
 
 void _bits() {
