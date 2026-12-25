@@ -10,27 +10,38 @@ import 'dart:typed_data';
 import 'aead.dart';
 
 final class ChaCha20Poly1305(Uint8List key) extends Aead {
-  /// Constants, the key, the number of the next block and the nonce.
-  final _state = Uint32List(16);
+  /// Constants, the key, the number of a block and the nonce. Each word is there
+  /// for four blocks that follow one another, whose numbers differ.
+  final _state = Int32x4List(16);
 
   this {
     if (key.length != 32) throw ArgumentError('A key has 32 bytes.');
     _state
-      ..[0] = 0x61707865
-      ..[1] = 0x3320646e
-      ..[2] = 0x79622d32
-      ..[3] = 0x6b206574;
-    Uint8List.sublistView(_state).setAll(16, key);
+      ..[0] = Int32x4.splat(0x61707865)
+      ..[1] = Int32x4.splat(0x3320646e)
+      ..[2] = Int32x4.splat(0x79622d32)
+      ..[3] = Int32x4.splat(0x6b206574);
+    _put(4, key);
   }
 
-  void _start(Uint8List nonce, int block) {
-    _state[12] = block;
-    Uint8List.sublistView(_state).setAll(52, nonce);
+  /// Makes [bytes] the words of the state from [at] on.
+  void _put(int at, Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    for (var i = 0; i < bytes.length; i += 4) {
+      _state[at + (i >> 2)] = Int32x4.splat(data.getInt32(i, Endian.little));
+    }
   }
 
-  void _encrypt(Uint8List nonce, Uint8List buffer, int length) {
-    _start(nonce, 1);
-    _chacha20(_state, Uint32List.sublistView(buffer), length + 63 >> 6);
+  /// Combines the text in [buffer] with the blocks after the first one, of which
+  /// [start] has three.
+  void _encrypt(Int32x4List start, Uint8List buffer, int length) {
+    final data = Int32x4List.sublistView(buffer);
+    for (var i = 0; i < 12; i++) {
+      data[i] ^= start[4 + i];
+    }
+    for (var at = 12; at << 4 < length; at += 16) {
+      _chacha20(_state, data, at);
+    }
     buffer.fillRange(length, buffer.length, 0);
   }
 
@@ -42,11 +53,13 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
     int length, {
     required bool opens,
   }) {
-    if (!opens) _encrypt(nonce, buffer, length);
+    _state[12] = Int32x4(0, 1, 2, 3);
+    _put(13, nonce);
+    final start = Int32x4List(16);
+    _chacha20(_state, start, 0);
+    if (!opens) _encrypt(start, buffer, length);
     // The first block of the cipher is a key for one tag.
-    final key = Uint32List(16);
-    _start(nonce, 0);
-    _chacha20(_state, key, 1);
+    final key = Uint32List.sublistView(start, 0, 4);
     final words = _polynomial(key);
     final aside = Uint8List(additional.length + 15 & -16)
       ..setAll(0, additional);
@@ -57,85 +70,124 @@ final class ChaCha20Poly1305(Uint8List key) extends Aead {
       ..setUint64(8, length, Endian.little);
     _poly1305(words, lengths, 16);
     final tag = _tag(words, key);
-    if (opens) _encrypt(nonce, buffer, length);
-    key.fillRange(0, key.length, 0);
+    if (opens) _encrypt(start, buffer, length);
+    start.fillRange(0, start.length, Int32x4.splat(0));
     words.fillRange(0, words.length, 0);
     return tag;
   }
 
   @override
-  void erase() => _state.fillRange(0, _state.length, 0);
+  void erase() => _state.fillRange(0, _state.length, Int32x4.splat(0));
 }
 
 const _word = 0xffffffff;
 
-/// Combines the next [blocks] blocks that [state] gives with those of [data].
-void _chacha20(Uint32List state, Uint32List data, int blocks) {
-  for (var at = 0; at < 16 * blocks; at += 16) {
-    var a0 = state[0], a1 = state[1], a2 = state[2], a3 = state[3];
-    var b0 = state[4], b1 = state[5], b2 = state[6], b3 = state[7];
-    var c0 = state[8], c1 = state[9], c2 = state[10], c3 = state[11];
-    var d0 = state[12], d1 = state[13], d2 = state[14], d3 = state[15];
-    for (var i = 0; i < 10; i++) {
-      // A quarter round on each column.
-      d0 = _turn(d0 ^ (a0 = a0 + b0 & _word), 16);
-      b0 = _turn(b0 ^ (c0 = c0 + d0 & _word), 20);
-      d0 = _turn(d0 ^ (a0 = a0 + b0 & _word), 24);
-      b0 = _turn(b0 ^ (c0 = c0 + d0 & _word), 25);
-      d1 = _turn(d1 ^ (a1 = a1 + b1 & _word), 16);
-      b1 = _turn(b1 ^ (c1 = c1 + d1 & _word), 20);
-      d1 = _turn(d1 ^ (a1 = a1 + b1 & _word), 24);
-      b1 = _turn(b1 ^ (c1 = c1 + d1 & _word), 25);
-      d2 = _turn(d2 ^ (a2 = a2 + b2 & _word), 16);
-      b2 = _turn(b2 ^ (c2 = c2 + d2 & _word), 20);
-      d2 = _turn(d2 ^ (a2 = a2 + b2 & _word), 24);
-      b2 = _turn(b2 ^ (c2 = c2 + d2 & _word), 25);
-      d3 = _turn(d3 ^ (a3 = a3 + b3 & _word), 16);
-      b3 = _turn(b3 ^ (c3 = c3 + d3 & _word), 20);
-      d3 = _turn(d3 ^ (a3 = a3 + b3 & _word), 24);
-      b3 = _turn(b3 ^ (c3 = c3 + d3 & _word), 25);
-      // The same on the diagonals.
-      d3 = _turn(d3 ^ (a0 = a0 + b1 & _word), 16);
-      b1 = _turn(b1 ^ (c2 = c2 + d3 & _word), 20);
-      d3 = _turn(d3 ^ (a0 = a0 + b1 & _word), 24);
-      b1 = _turn(b1 ^ (c2 = c2 + d3 & _word), 25);
-      d0 = _turn(d0 ^ (a1 = a1 + b2 & _word), 16);
-      b2 = _turn(b2 ^ (c3 = c3 + d0 & _word), 20);
-      d0 = _turn(d0 ^ (a1 = a1 + b2 & _word), 24);
-      b2 = _turn(b2 ^ (c3 = c3 + d0 & _word), 25);
-      d1 = _turn(d1 ^ (a2 = a2 + b3 & _word), 16);
-      b3 = _turn(b3 ^ (c0 = c0 + d1 & _word), 20);
-      d1 = _turn(d1 ^ (a2 = a2 + b3 & _word), 24);
-      b3 = _turn(b3 ^ (c0 = c0 + d1 & _word), 25);
-      d2 = _turn(d2 ^ (a3 = a3 + b0 & _word), 16);
-      b0 = _turn(b0 ^ (c1 = c1 + d2 & _word), 20);
-      d2 = _turn(d2 ^ (a3 = a3 + b0 & _word), 24);
-      b0 = _turn(b0 ^ (c1 = c1 + d2 & _word), 25);
-    }
-    data
-      ..[at] ^= a0 + state[0]
-      ..[at + 1] ^= a1 + state[1]
-      ..[at + 2] ^= a2 + state[2]
-      ..[at + 3] ^= a3 + state[3]
-      ..[at + 4] ^= b0 + state[4]
-      ..[at + 5] ^= b1 + state[5]
-      ..[at + 6] ^= b2 + state[6]
-      ..[at + 7] ^= b3 + state[7]
-      ..[at + 8] ^= c0 + state[8]
-      ..[at + 9] ^= c1 + state[9]
-      ..[at + 10] ^= c2 + state[10]
-      ..[at + 11] ^= c3 + state[11]
-      ..[at + 12] ^= d0 + state[12]
-      ..[at + 13] ^= d1 + state[13]
-      ..[at + 14] ^= d2 + state[14]
-      ..[at + 15] ^= d3 + state[15];
-    state[12]++;
+/// Combines 16 vectors of [data] from [at] on with the next four blocks that
+/// [state] gives. A variable has one word of each of them.
+void _chacha20(Int32x4List state, Int32x4List data, int at) {
+  // The bits that a turn to the left brings to the right.
+  final m16 = Int32x4.splat(0xffff), m12 = Int32x4.splat(0xfff);
+  final m8 = Int32x4.splat(0xff), m7 = Int32x4.splat(0x7f);
+  var a0 = state[0], a1 = state[1], a2 = state[2], a3 = state[3];
+  var b0 = state[4], b1 = state[5], b2 = state[6], b3 = state[7];
+  var c0 = state[8], c1 = state[9], c2 = state[10], c3 = state[11];
+  var d0 = state[12], d1 = state[13], d2 = state[14], d3 = state[15];
+  for (var i = 0; i < 10; i++) {
+    // A quarter round on each column.
+    d0 = _turn(d0 ^ (a0 += b0), 16, m16);
+    b0 = _turn(b0 ^ (c0 += d0), 12, m12);
+    d0 = _turn(d0 ^ (a0 += b0), 8, m8);
+    b0 = _turn(b0 ^ (c0 += d0), 7, m7);
+    d1 = _turn(d1 ^ (a1 += b1), 16, m16);
+    b1 = _turn(b1 ^ (c1 += d1), 12, m12);
+    d1 = _turn(d1 ^ (a1 += b1), 8, m8);
+    b1 = _turn(b1 ^ (c1 += d1), 7, m7);
+    d2 = _turn(d2 ^ (a2 += b2), 16, m16);
+    b2 = _turn(b2 ^ (c2 += d2), 12, m12);
+    d2 = _turn(d2 ^ (a2 += b2), 8, m8);
+    b2 = _turn(b2 ^ (c2 += d2), 7, m7);
+    d3 = _turn(d3 ^ (a3 += b3), 16, m16);
+    b3 = _turn(b3 ^ (c3 += d3), 12, m12);
+    d3 = _turn(d3 ^ (a3 += b3), 8, m8);
+    b3 = _turn(b3 ^ (c3 += d3), 7, m7);
+    // The same on the diagonals.
+    d3 = _turn(d3 ^ (a0 += b1), 16, m16);
+    b1 = _turn(b1 ^ (c2 += d3), 12, m12);
+    d3 = _turn(d3 ^ (a0 += b1), 8, m8);
+    b1 = _turn(b1 ^ (c2 += d3), 7, m7);
+    d0 = _turn(d0 ^ (a1 += b2), 16, m16);
+    b2 = _turn(b2 ^ (c3 += d0), 12, m12);
+    d0 = _turn(d0 ^ (a1 += b2), 8, m8);
+    b2 = _turn(b2 ^ (c3 += d0), 7, m7);
+    d1 = _turn(d1 ^ (a2 += b3), 16, m16);
+    b3 = _turn(b3 ^ (c0 += d1), 12, m12);
+    d1 = _turn(d1 ^ (a2 += b3), 8, m8);
+    b3 = _turn(b3 ^ (c0 += d1), 7, m7);
+    d2 = _turn(d2 ^ (a3 += b0), 16, m16);
+    b0 = _turn(b0 ^ (c1 += d2), 12, m12);
+    d2 = _turn(d2 ^ (a3 += b0), 8, m8);
+    b0 = _turn(b0 ^ (c1 += d2), 7, m7);
   }
+  _combine(
+    data,
+    at,
+    a0 + state[0],
+    a1 + state[1],
+    a2 + state[2],
+    a3 + state[3],
+  );
+  _combine(
+    data,
+    at + 1,
+    b0 + state[4],
+    b1 + state[5],
+    b2 + state[6],
+    b3 + state[7],
+  );
+  _combine(
+    data,
+    at + 2,
+    c0 + state[8],
+    c1 + state[9],
+    c2 + state[10],
+    c3 + state[11],
+  );
+  _combine(
+    data,
+    at + 3,
+    d0 + state[12],
+    d1 + state[13],
+    d2 + state[14],
+    d3 + state[15],
+  );
+  state[12] += Int32x4.splat(4);
 }
 
-/// [x], of 32 bits, turned right by [n].
+/// The words of [x] turned left by [n]. [mask] has the lowest [n] bits. With it,
+/// `>>` does the same as `>>>`, for which the Dart VM has no instruction.
 @pragma('vm:prefer-inline')
-int _turn(int x, int n) => x >>> n | x << 32 - n & _word;
+Int32x4 _turn(Int32x4 x, int n, Int32x4 mask) => x << n | x >> 32 - n & mask;
+
+/// Combines four words of each of four blocks with [data], where the first
+/// block has its words [at] a vector, and the next one four vectors later. The
+/// first words of all blocks are in [a], the second ones in [b], and so on.
+@pragma('vm:prefer-inline')
+void _combine(
+  Int32x4List data,
+  int at,
+  Int32x4 a,
+  Int32x4 b,
+  Int32x4 c,
+  Int32x4 d,
+) {
+  final ab = a.shuffleMix(b, Int32x4.xyxy), cd = c.shuffleMix(d, Int32x4.xyxy);
+  final ba = a.shuffleMix(b, Int32x4.zwzw), dc = c.shuffleMix(d, Int32x4.zwzw);
+  data
+    ..[at] ^= ab.shuffleMix(cd, Int32x4.xzxz)
+    ..[at + 4] ^= ab.shuffleMix(cd, Int32x4.ywyw)
+    ..[at + 8] ^= ba.shuffleMix(dc, Int32x4.xzxz)
+    ..[at + 12] ^= ba.shuffleMix(dc, Int32x4.ywyw);
+}
 
 const _limb = 0x3ffffff;
 

@@ -1,3 +1,8 @@
+## Unreleased
+
+- ChaCha20-Poly1305 takes a third less time with dartc and three fifths less with
+  the Dart SDK, on x64. Four blocks are encrypted at once, with vectors.
+
 ## 0.0.0-dev.3
 
 The first version that opens connections. Nobody outside the project has audited
