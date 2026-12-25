@@ -93,6 +93,8 @@ extension on LibraryMir {
 
   bool get _hasGenericFunctions => _ask(() => [_namesGenericFunctions]).single;
 
+  bool get _hasFutureOr => _ask(() => [_namesFutureOr]).single;
+
   /// Builds the deferred functions among [reached] again whose code is out of
   /// date. Tells whether there were any.
   bool _renew(Set<Declaration> reached) {
