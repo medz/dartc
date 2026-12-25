@@ -12,20 +12,17 @@ extension on _Builder {
                 Declaration(library: 'dartc:types', name: 'any is of a type'),
                 [value, wanted],
                 _Value.boolean,
-                (f, words) {
-                  final [value, wanted] = words;
-                  f._exitForCovered(value, wanted);
-                  f._exitForCovered(value, wanted, isSecond: true);
-                  return f._isOther(value, wanted);
-                },
+                (f, words) => f._isCoveredBy(words.first, words.last),
               )
-            : _choose(
-                _isCovered(value, wanted),
-                () => _flag(true),
-                () => _isOther(value, wanted),
-              ))
+            : _isCoveredBy(value, wanted))
         .word;
   }
+
+  _Typed _isCoveredBy(_Typed value, _Typed wanted) => _choose(
+    _isCovered(value, wanted),
+    () => _flag(true),
+    () => _isOther(value, wanted),
+  );
 
   /// Whether [value] has the type [wanted], which mostly covers its tag. Only
   /// another tag needs the own type of [value].
@@ -40,22 +37,20 @@ extension on _Builder {
       _Value.boolean,
       (f, words) {
         final [value, wanted] = words;
+        if (f._canBeList(value.kind)) {
+          f._onTrue(
+            f._isCovered(value, wanted, isSecond: true),
+            () => f._exit(f._flag(true)),
+          );
+        }
         if (value.kind == _Value.managed) {
           f._exitForRecord(value, wanted);
           f._exitForObject(value, wanted);
-        } else if (f._canBeList(value.kind)) {
-          f._exitForCovered(value, wanted, isSecond: true);
         }
         return f._hasOwnType(value, wanted);
       },
     );
   }
-
-  void _exitForCovered(_Typed value, _Typed wanted, {bool isSecond = false}) =>
-      _onTrue(
-        _isCovered(value, wanted, isSecond: isSecond),
-        () => _exit(_flag(true)),
-      );
 
   /// Whether the tag of [value] is in the first range that [wanted] covers, or
   /// in the second one.
