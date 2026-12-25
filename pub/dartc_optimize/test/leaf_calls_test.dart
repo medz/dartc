@@ -378,6 +378,36 @@ void main() {
     expect(_moves(ends: true, more: true), isTrue);
   });
 
+  test('a call of what turned out to fail ends its path', () {
+    final fails = _body(
+      'fails',
+      [_v(0)],
+      [
+        (_v(1), StaticCall(throwObject, [_v(0)])),
+      ],
+    );
+    final caller = MirFunction(_id('caller'), [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [(_v(1), IntLess(_v(0), _v(0)))],
+        Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+      ),
+      BasicBlock(_b(1), const [], [
+        (_v(2), StaticCall(fails.declaration, [_v(0)])),
+      ], Jump(Edge(_b(2)))),
+      BasicBlock(_b(2), const [], const [], Return(_v(0))),
+    ]);
+    final inliner = LeafInliner({
+      for (final f in [fails, caller]) f.declaration: f,
+    });
+    inliner.update(fails);
+    final block = inliner.inlineSole(caller, maxValues: 100).blocks[1];
+    expect(block.cold, isTrue);
+    expect(block.end, isA<Return>());
+    expect(block.definitions.single.$2, isA<StaticCall>());
+  });
+
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
     expect(_loopCalls(40), isTrue);
