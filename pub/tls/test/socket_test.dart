@@ -165,6 +165,7 @@ void _waits(Server Function() make) {
       host.input.pause();
       final isLetGo = Completer<void>();
       final source = StreamController<List<int>>(onCancel: isLetGo.complete);
+      client.add([0]);
       final sent = expectLater(
         client.addStream(source.stream),
         throwsA(isA<SocketException>()),

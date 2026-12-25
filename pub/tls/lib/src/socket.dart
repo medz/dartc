@@ -278,6 +278,7 @@ final class TlsSocket._(
     _input.cancel();
     _texts.close();
     _output.close();
+    _writer._stop?.call(_error ?? _over, StackTrace.current);
     _makeRoom();
     if (!_done.isCompleted) {
       _error == null ? _done.complete() : _done.completeError(_error!);
@@ -358,16 +359,19 @@ final class TlsSocket._(
   int get remotePort => _socket.remotePort;
 }
 
+const _over = SocketException('The connection is over');
+
 /// Protects what goes to the server, as fast as the system takes it.
 final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
   /// How much to protect before the system gets it.
   static const _part = 1 << 16;
 
-  static const _over = SocketException('The connection is over');
-
   /// The stream that somebody gave to the socket. The sink makes others, and
   /// waits for each of them until it ends it itself.
   Stream<List<int>>? given;
+
+  /// Ends the use of [given].
+  void Function(Object error, StackTrace trace)? _stop;
 
   @override
   Future<void> addStream(Stream<List<int>> stream) async {
@@ -389,10 +393,13 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
       onError: stop,
       onDone: done.complete,
     );
-    if (identical(stream, given)) {
-      _to.done.then((_) => stop(_over, StackTrace.current), onError: stop);
+    final isGiven = identical(stream, given);
+    if (isGiven) _stop = stop;
+    try {
+      await done.future;
+    } finally {
+      if (isGiven) given = _stop = null;
     }
-    await done.future;
     if (_to._error case final error?) throw error;
   }
 
