@@ -404,7 +404,13 @@ final class _Lowering(
 
   /// Ends the current block where [source] leaves the one it came from.
   void _finishBlock(Transfer source) {
-    var end = _lowerTransfer(_chooseField(source), _add);
+    final chosen = _chooseField(source);
+    var end = switch (chosen) {
+      Branch(:final yes, :final no)
+          when yes.block == no.block && !_differInLanes(yes, no) =>
+        _lowerTransfer(chosen, _add),
+      _ => chosen,
+    };
     end = _carryCursor(end);
     end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {
@@ -458,6 +464,16 @@ final class _Lowering(
   };
 
   late final _bounds = _LoopBounds(function);
+
+  /// The values of sixteen bytes, more than a select can take.
+  late final _sixteens = function.lanes;
+
+  /// Whether [yes] and [no], which lead to one block, pass it different lanes.
+  bool _differInLanes(Edge yes, Edge no) =>
+      _sixteens.isNotEmpty &&
+      yes.arguments.indexed.any(
+        (v) => v.$2 != no.arguments[v.$1] && _sixteens.contains(v.$2),
+      );
 
   WordOp _space(int bytes) {
     if (_frames == null || _result == null) return StackSpace(bytes);

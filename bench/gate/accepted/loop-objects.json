@@ -1,0 +1,7 @@
+{
+  "why": "A loop that adds up vectors or other small objects keeps them in registers, and makes one object where it ends. Loops over Float32x4 and Int32x4 take between a fifth and two fifths of the time. dartc grows by the two passes that find such values, of which some 4 KB are places between its tables. In dart_style, one function of the YAML scanner computes with the fields of two objects instead of making these.",
+  "bytes": {
+    "dartc": 14668,
+    "dart_style": 144
+  }
+}

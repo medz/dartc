@@ -58,15 +58,18 @@ void _privateCell() {
 }
 
 /// Counts to the argument in an object that each trip makes, or in one that it
-/// writes to or lets another function see.
+/// writes to or lets another function see. One that something sees only after
+/// the loop is made there.
 void _madeAnew() {
   const v = ValueId.new, b = BlockId.new;
   const see = Declaration(library: 'test', name: 'see');
-  for (final (extra, objects) in <(MirOp?, int)>[
-    (null, 0),
-    (WriteField(v(3), 0, v(0), size: 1), 2),
-    (StaticCall(see, [v(3)]), 2),
-    (WordEquals(v(3), v(2)), 2),
+  for (final (extra, after, objects) in <(MirOp?, MirOp?, int)>[
+    (null, null, 0),
+    (null, StaticCall(see, [v(3)]), 1),
+    (WriteField(v(3), 0, v(0), size: 1), null, 2),
+    (StaticCall(see, [v(3)]), null, 2),
+    (StaticCall(see, [v(3)]), StaticCall(see, [v(3)]), 2),
+    (WordEquals(v(3), v(2)), null, 2),
   ]) {
     final body = MirFunction(Declaration(library: 'test', name: 'count'), [
       BasicBlock(
@@ -94,11 +97,17 @@ void _madeAnew() {
       ], Jump(Edge(b(1), [v(9)]))),
       BasicBlock(b(3), [], [
         (v(10), ReadField(v(3), 0, size: 1)),
+        if (after != null) (v(11), after),
       ], Return(v(10))),
     ]);
     final result = dissolveObjects(body, maxValues: 100);
     final values = result.operations.values;
     expect(values.whereType<NewInstance>(), hasLength(objects));
     if (extra == null) expect(values.whereType<ReadField>(), isEmpty);
+    if (objects == 1) {
+      final [(made, _), (_, store), ...] = result.blocks.last.definitions;
+      expect(store, isA<WriteField>().having((w) => w.receiver, 'of', made));
+      expect(values.whereType<StaticCall>().single.arguments, [made]);
+    }
   }
 }

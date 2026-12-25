@@ -238,7 +238,7 @@ extension on _Lowering {
         final a = through(yes), c = through(no);
         for (final (x, y) in [(yes, no), (a, no), (yes, c), (a, c)]) {
           if (x == null || y == null || x.block != y.block) continue;
-          if (isMixed(x, y)) continue;
+          if (isMixed(x, y) || _differInLanes(x, y)) continue;
           if (x != yes) absorbed.add(yes.block);
           if (y != no) absorbed.add(no.block);
           folded[b.id] = _chosen(condition, x, y);
