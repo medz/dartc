@@ -1,0 +1,7 @@
+{
+  "why": "String.fromCharCodes copies the bytes of a Uint8List as a block, in a twentieth of the time. Only programs that have both grow, by that code; dart_style and the compiler are such programs.",
+  "bytes": {
+    "dartc": 2048,
+    "dart_style": 256
+  }
+}
