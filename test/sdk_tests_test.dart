@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../tool/sdk_tests/libraries.dart';
 import '../tool/sdk_tests/results.dart';
 import '../tool/sdk_tests/upstream.dart';
 
@@ -24,6 +25,15 @@ d(); //# 02: continued''');
       },
     );
     expect(variants['02']!.outcomes, {'compile-time error'});
+  });
+
+  test('a change runs the tests of each library that holds or imports it', () {
+    expect(affectedAreas(['io/socket.dart']), {'standalone'});
+    expect(
+      affectedAreas(['utf8.dart']),
+      containsAll(['corelib', 'lib/convert']),
+    );
+    expect(affectedAreas(['compression/inflater.dart']), {'standalone'});
   });
 
   test('a verdict ends when the test or its failure changes', () {

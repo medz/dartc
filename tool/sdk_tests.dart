@@ -8,6 +8,7 @@ library;
 
 import 'dart:io';
 
+import 'sdk_tests/libraries.dart' as libraries;
 import 'sdk_tests/programs.dart';
 import 'sdk_tests/results.dart';
 import 'sdk_tests/upstream.dart';
@@ -85,38 +86,19 @@ List<UpstreamTest> _named(List<UpstreamTest> tests, List<String> names) {
 /// The tests that differ from those in [before], and those of the libraries
 /// that dartc changed since.
 List<UpstreamTest> _changed(List<UpstreamTest> tests, Results before) {
-  const root = 'pub/dartc_libraries/lib/';
-  final changed = {
-    for (final path in _git([
-      'diff',
-      '--name-only',
-      before.dartc,
-      'HEAD',
-      '--',
-      root,
-    ]).split('\n'))
-      if (path.isNotEmpty) _areaOf(path.substring(root.length)),
-  };
+  final changes = _git([
+    ...['diff', '--name-only', before.dartc, 'HEAD', '--', libraries.root],
+  ]).split('\n').where((path) => path.isNotEmpty);
+  final areas = libraries.affectedAreas(
+    changes.map((path) => path.substring(libraries.root.length + 1)),
+  );
   return [
     for (final test in tests)
       if (before.tests[test.name]?.digest != test.digest ||
-          changed.any((area) => test.name.startsWith('$area/')))
+          areas.any((area) => test.name.startsWith('$area/')))
         test,
   ];
 }
-
-/// Where the tests of the library that the file at [path] is part of are. What
-/// several libraries share is left to those of dart:core.
-String _areaOf(String path) => switch (path.split('/').first) {
-  final name && ('async' || 'collection' || 'convert' || 'isolate') =>
-    'lib/$name',
-  final name && ('math' || 'typed_data') => 'lib/$name',
-  'changes' || 'compression' || 'digests.dart' => 'standalone',
-  'io' || 'system' || 'tls' => 'standalone',
-  'event_loop.dart' => 'lib/async',
-  'mailbox.dart' || 'mailbox_lives.dart' || 'threads.dart' => 'lib/isolate',
-  _ => 'corelib',
-};
 
 /// The results of [tests]. One that fails without a verdict also runs with the
 /// official `dart`.
