@@ -1,0 +1,7 @@
+{
+  "why": "A subscription whose source has ended already passes on its done event at once again, where it waited for a future of a value. That takes a test of the future. The walk over the entries of a sorted map also keeps the value that it reached.",
+  "bytes": {
+    "dart_style": 140,
+    "dartc": 80
+  }
+}
