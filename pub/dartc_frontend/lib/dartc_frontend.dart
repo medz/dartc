@@ -386,7 +386,7 @@ final class LibraryMir(
   final _borrowed = <int, int>{};
   final _unsendable = <InterfaceElement, bool>{};
 
-  late final _tags = _Tags(_objects.firstTag + _objects.elements.length);
+  late final _tags = _Tags(_objects.endTag);
 
   /// The tag of objects with [edges], which is [tag] or else a new one.
   int _traced(InstanceEdges edges, {int borrowed = 0, int? tag}) {

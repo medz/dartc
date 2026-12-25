@@ -556,9 +556,7 @@ extension on _Builder {
         final general = {for (final t in closures.opened) t.tag};
         return sources._tags.ranges(
           tags,
-          (tag) =>
-              objects.unused.contains(tag) ||
-              _Tags.isFunction(tag) && !general.contains(tag),
+          (tag) => _Tags.isFunction(tag) && !general.contains(tag),
         );
       }),
     );
