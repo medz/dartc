@@ -21,7 +21,9 @@ jobs:
   # main and a run by hand test every host. A pull request runs the native
   # suites on Linux, and on macOS or Windows only if it changes what differs
   # there: the backends, what binds a program to its system, or that system's
-  # own code. Documents and workflows alone run no native suite.
+  # own code. Documents and workflows alone run no native suite. A release
+  # branch, run by hand, is held to the same rules for what it changes since
+  # the release before it.
   scope:
     runs-on: ubuntu-24.04
     outputs:
@@ -30,6 +32,7 @@ jobs:
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
       targets: ${{ steps.changed.outputs.targets }}
+      suites: ${{ steps.changed.outputs.suites }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,7 +47,13 @@ jobs:
           tls=true
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          suites=
+          if [[ "$GITHUB_REF_NAME" == release/* ]]; then
+            BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
+          fi
+          if [ -n "$BASE" ]; then
+            # The shared suites are left to Linux.
+            suites='--exclude-tags shared'
             changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github')"
             test -n "$changed" || code=false
             grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
@@ -67,6 +76,7 @@ jobs:
             echo "macos=$macos"
             echo "windows=$windows"
             echo "targets=$(jq -cn "$macos + $windows")"
+            echo "suites=$suites"
           } | tee -a "$GITHUB_OUTPUT"
 
   # What no host changes: the rules of the code and the contract of each
@@ -211,8 +221,8 @@ jobs:
         shard: [0, 1]
     runs-on: ubuntu-24.04
     env:
-      # What the job of the host leaves out of a pull request.
-      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+      # What the job of the host leaves out.
+      SUITES: ${{ needs.scope.outputs.suites }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -281,8 +291,7 @@ jobs:
     runs-on: ${{ matrix.target == 'macos_arm64' && 'macos-latest' || 'macos-15-intel' }}
     env:
       DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
-      # A pull request leaves the shared suites to Linux.
-      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+      SUITES: ${{ needs.scope.outputs.suites }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -343,8 +352,7 @@ jobs:
         target: ${{ fromJSON(needs.scope.outputs.windows) }}
     runs-on: ${{ matrix.target == 'windows_x64' && 'windows-latest' || 'windows-11-arm' }}
     env:
-      # A pull request leaves the shared suites to Linux.
-      SUITES: ${{ github.event_name == 'pull_request' && '--exclude-tags shared' || '' }}
+      SUITES: ${{ needs.scope.outputs.suites }}
       DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
     steps:
       - run: git config --global core.autocrlf false
