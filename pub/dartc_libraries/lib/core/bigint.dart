@@ -143,13 +143,14 @@ final class _BigInt implements BigInt {
 
   _BigInt operator *(covariant _BigInt other) {
     final m = _used, n = other._used;
-    final out = _Digits(m + n);
+    final length = 2 * (_wordsOf(m) + _wordsOf(n));
+    final out = _Digits(length);
     if (identical(_digits, other._digits)) {
       _squareDigits(out, _digits, m);
     } else {
       _multiplyDigits(out, _digits, m, other._digits, n);
     }
-    return _BigInt(isNegative != other.isNegative, m + n, out);
+    return _BigInt(isNegative != other.isNegative, length, out);
   }
 
   double operator /(covariant _BigInt other) => toDouble() / other.toDouble();

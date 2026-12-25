@@ -290,6 +290,9 @@ double _finite(double value) =>
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
 
+int carryOf(int sum, int term) =>
+    (sum < 0) == (term < 0) ? (sum < term ? 1 : 0) : (term < 0 ? 1 : 0);
+
 int multiplyHigh(int a, int b) =>
     ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)
         .toSigned(64)

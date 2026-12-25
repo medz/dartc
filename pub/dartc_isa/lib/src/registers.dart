@@ -55,9 +55,14 @@ extension on RegisterAllocation {
     final bank = registers.division;
     if (bank == null) return;
     final (id, op) = defs[i];
-    if (op is MultiplyHighI64) {
+    if (op is MulI64 || op is MultiplyHighI64) {
+      final high = op is MulI64 ? highHalf(defs, i) : id;
+      if (high == null || op is! MulI64 && highHalf(defs, i - 1) != null) {
+        return;
+      }
       _divides.add(position);
-      _hints[id] = bank.remainder;
+      if (op is MulI64) _hints[id] = bank.quotient;
+      _hints[high] = bank.remainder;
       return;
     }
     final divisor = constants[(op as DivideI64).right];

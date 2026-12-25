@@ -12,6 +12,7 @@ import 'package:tls/src/aes_gcm.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
+import 'package:tls/src/rsa.dart';
 import 'package:tls/src/x25519.dart';
 
 /// As much as a record of TLS holds.
@@ -35,6 +36,12 @@ final _digest = Sha256().close(), _long = Uint8List(48)..fillRange(0, 48, 0x5a);
 final _point = Curve.p256.publicKey(_key)!;
 final _point384 = Curve.p384.publicKey(_long)!;
 
+final _signature = Uint8List(256)..fillRange(0, 256, 0x5a);
+final _rsa = RsaKey.of(
+  Uint8List(256)..fillRange(0, 256, 255),
+  Uint8List.fromList([1, 0, 1]),
+)!;
+
 /// What a handshake does once or twice.
 final _steps = <String, void Function()>{
   'X25519': () => x25519PublicKey(_key),
@@ -42,6 +49,7 @@ final _steps = <String, void Function()>{
   // A wrong signature takes as long as a right one.
   'P-256 signature': () => Curve.p256.verify(_point, _digest, _key, _key),
   'P-384 signature': () => Curve.p384.verify(_point384, _digest, _long, _long),
+  'RSA-2048 signature': () => _rsa.verify(_digest, _signature),
 };
 
 void main(List<String> arguments) {
