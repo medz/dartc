@@ -312,8 +312,7 @@ final class _SchannelSession(
     final reason = _objects.judge(peer, _request.host);
     _freeCertificate(peer);
     if (reason == 0) return;
-    final accepts = _request.acceptsAnyway;
-    if (accepts == null || !accepts(der)) {
+    if (!_request._accepts(der)) {
       // With TLS 1.3 the certificate of a client still waits to be sent.
       if (!_request.isServer) _output.clear();
       throw _schannelFailure(

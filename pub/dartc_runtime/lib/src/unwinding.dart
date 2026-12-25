@@ -9,16 +9,22 @@ typedef _Exit = (int saved, int distance);
 /// The bytes before the ends in an [UnwindTable].
 const _unwindHeader = 16;
 
-/// The units of an [UnwindTable] and its numbers of [width]. A call has at least
-/// two bytes, so the unit of its last byte, which has two to the power of [unit]
-/// bytes, tells it from every other call: four bytes on ARM64 and two on x64.
-final class const UnwindLayout._(final int unit, final AccessWidth width) {
-  /// The code has at most [ranges] and those of the runtime, which adds fewer
-  /// than 64 functions.
-  factory({required int unit, required int ranges}) {
-    final most = _unwindHeader + ranges + 64;
-    return ._(unit, most < 1 << 16 ? .half : .word32);
-  }
+/// The units of an [UnwindTable] and the widths of its [starts] and of the
+/// [numbers] of its exits. A call has at least two bytes, so the unit of its
+/// last byte, which has two to the power of [unit] bytes, tells it from every
+/// other call: four bytes on ARM64 and two on x64.
+final class const UnwindLayout._(
+  final int unit,
+  final AccessWidth starts,
+  final AccessWidth numbers,
+) {
+  /// The code has at most [ranges] with [exits] and those of the runtime, which
+  /// adds fewer than 64 functions.
+  factory({required int unit, required int ranges, required int exits}) => ._(
+    unit,
+    _unwindHeader + ranges + 64 < 1 << 16 ? .half : .word32,
+    exits + 64 < 1 << 8 ? .byte : .half,
+  );
 
   /// A part of the code has 128 units.
   int get part => unit + 7;
@@ -68,7 +74,7 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
             exits.addAll([exit.$1, exit.$2]);
             return exits.length ~/ 2;
           });
-    final UnwindLayout(:unit, :width, :part) = layout;
+    final UnwindLayout(:unit, :part) = layout;
     final starts = <int>[], ends = <int>[], own = <int>[];
     for (final (until, exit) in _ranges(end)) {
       final last = until - 1;
@@ -81,11 +87,14 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
     starts.add(_unwindHeader + ends.length);
     // Eight ends are read at once, also after the last.
     ends.addAll(Uint8List(8 + (-ends.length & 3)));
-    List<int> bytes(List<int> values) => width == .half
-        ? Uint16List.fromList(values).buffer.asUint8List()
-        : Uint32List.fromList(values).buffer.asUint8List();
-    final ownAt = _unwindHeader + ends.length + starts.length * width.bytes;
-    final last = ownAt + own.length * width.bytes, padding = -last & 3;
+    List<int> bytes(List<int> values, AccessWidth width) => switch (width) {
+      .byte => values,
+      .half => Uint16List.fromList(values).buffer.asUint8List(),
+      _ => Uint32List.fromList(values).buffer.asUint8List(),
+    };
+    final ownAt =
+        _unwindHeader + ends.length + starts.length * layout.starts.bytes;
+    final last = ownAt + own.length * layout.numbers.bytes, padding = -last & 3;
     return Uint8List.fromList([
       ...Uint32List.fromList([
         end,
@@ -94,8 +103,8 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
         last + padding,
       ]).buffer.asUint8List(),
       ...ends,
-      ...bytes(starts),
-      ...bytes(own),
+      ...bytes(starts, layout.starts),
+      ...bytes(own, layout.numbers),
       ...Uint8List(padding),
       ...Uint32List.fromList(exits).buffer.asUint8List(),
     ]);
@@ -127,7 +136,7 @@ LirFunction handlerSearch(
     entry,
     entry.add(DataAddress(unwindEntries)),
     entry.offset(entry.add(DataAddress(anchor)), 1),
-    layout.width,
+    layout.numbers,
   );
   entry.end = Jump(walk.edge([returning, record]));
 
@@ -147,11 +156,11 @@ LirFunction handlerSearch(
     own,
     reports ? lost : null,
     features,
-    layout.width,
+    layout.numbers,
   );
   final passed = _pastMark(f, inside, address, frame, object, mark);
   final (known, range) = _rangeOf(f, passed, call, image, layout);
-  final UnwindLayout(:width) = layout;
+  final width = layout.numbers;
   final number = known.add(
     LoadWord(known.advance(image.numbers, range, width.bytes), width),
   );
@@ -300,7 +309,7 @@ _UnwindImage _unwindImage(
 ) {
   const each = 0x0101010101010101;
   final search = f.block(1), known = f.block();
-  final UnwindLayout(:unit, :width, :part) = layout;
+  final UnwindLayout(:unit, starts: width, :part) = layout;
   final start = from.advance(
     image.starts,
     from.add(ShiftRightI64(call, part)),

@@ -4,7 +4,7 @@ import 'cache.dart';
 
 /// The `dart:` libraries that programs can use.
 final class StandardLibraries(
-  /// Dart files by their paths below `lib/`, and the language's `version`.
+  /// Dart files by their paths below `lib/`.
   final Map<String, String> files, {
 
   /// What the [cache] calls the outline that the analyzer links of each file,
@@ -22,8 +22,6 @@ final class StandardLibraries(
   static StandardLibraries read(Uri checkout) {
     final lib = Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'));
     return StandardLibraries({
-      _version: File.fromUri(checkout.resolve('pub/dartc_libraries/$_version'))
-          .readAsStringSync(),
       for (final path in [
         for (final file in lib.listSync(recursive: true))
           if (file.path.endsWith('.dart'))
@@ -47,7 +45,12 @@ final class StandardLibraries(
     'typed_data',
   ];
 
-  static const _version = 'version';
+  /// The version of the language that dartc compiles, which is also that of a
+  /// library that names none.
+  static const language = '3.14';
+
+  /// [language] as the version of a release, which tools expect to read.
+  static const _version = '$language.0';
 
   /// Where the analyzer finds the libraries, which no real file is below.
   static final place = pathOf('');
@@ -74,18 +77,19 @@ final class StandardLibraries(
   /// [Configurable URIs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
   static Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
-    'dart.vm.product': 'true',
+    ..._facts,
     ...declared,
   };
+
+  static const _facts = {'dart.vm.product': 'true', 'dart.version': _version};
 
   /// Gives each file with its path below [place] to [add], and what the
   /// analyzer reads about the libraries. `dart:dartc.` begins the names of
   /// those that are no part of the language.
   void install(void Function(String path, String text) add) {
-    files.forEach((path, text) {
-      if (path != _version) add(pathOf('lib/$path'), text);
-    });
-    describe(_mains, files[_version]!, (path, text) => add(pathOf(path), text));
+    void put(String path, String text) => add(pathOf(path), text);
+    files.forEach((path, text) => put('lib/$path', text));
+    describe(_mains, put);
   }
 
   /// What follows `dart:` in the name of each library.
@@ -98,14 +102,13 @@ final class StandardLibraries(
         public.contains(name) ? name : 'dartc.$name': path,
   };
 
-  /// Gives what the analyzer reads about libraries of the language [version],
-  /// whose main files below `lib/` are [mains], with its path to [add].
+  /// Gives what the analyzer reads about libraries whose main files below
+  /// `lib/` are [mains], with its path to [add].
   static void describe(
     Map<String, String> mains,
-    String version,
     void Function(String path, String text) add,
   ) {
-    add(_version, version);
+    add('version', _version);
     add('lib/_internal/allowed_experiments.json', _experiments);
     add(
       'lib/_internal/sdk_library_metadata/lib/libraries.dart',
