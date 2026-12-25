@@ -1,0 +1,7 @@
+{
+  "why": "A loop runs only as far as the indices that each trip checks first are in range, instead of checking them on each trip. SHA-256 executes 8.1% fewer instructions, a JPEG encoder and decoder 3.2% and package:yaml 0.2%. A cold copy of the first checks makes the trip that fails.",
+  "bytes": {
+    "dartc": 13000,
+    "dart_style": 100
+  }
+}
