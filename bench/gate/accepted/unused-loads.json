@@ -1,0 +1,6 @@
+{
+  "why": "The code of medium is 24 bytes smaller, but the padding before the runtime grows by more. The compiler loses 8,428 bytes and dart_style 608, and building medium runs 0.16% fewer instructions.",
+  "bytes": {
+    "medium": 24
+  }
+}
