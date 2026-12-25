@@ -75,7 +75,10 @@ void main() {
     Future<String> names(String date) async {
       final executable = await buildSource('void main() => print($date.day);');
       if (Platform.isWindows || preparing) return '';
-      return (await Process.run('nm', [executable])).stdout as String;
+      final symbols = await Process.run('nm', [executable]);
+      expect(symbols.exitCode, 0, reason: '${symbols.stderr}');
+      expect(symbols.stdout, contains('main'));
+      return symbols.stdout as String;
     }
 
     expect(await names('DateTime.utc(2024)'), isNot(contains('Zone')));
