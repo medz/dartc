@@ -44,6 +44,7 @@ part 'src/rotation.dart';
 part 'src/scalars.dart';
 part 'src/separate.dart';
 part 'src/shifts.dart';
+part 'src/sole_calls.dart';
 part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/unit_texts.dart';

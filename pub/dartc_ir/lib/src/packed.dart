@@ -2,10 +2,15 @@ part of '../mir.dart';
 
 /// What packed functions share: each operation once, whatever it reads and
 /// wherever it stands.
-final class PackedForms() {
-  /// What the packed functions need to open again.
+final class PackedForms([Iterable<MirOp> known = const []]) {
+  /// What the packed functions need to open again. Those known from the
+  /// start come first.
   final operations = <MirOp>[];
   final _places = <Object, int>{};
+
+  this {
+    known.forEach(_placeOf);
+  }
 
   /// The place of an operation that does all that [op] does.
   int _placeOf(MirOp op) =>
@@ -50,7 +55,9 @@ final class PackedFunction._(
   /// About how much there is to do for it.
   int get size => _bytes.length;
 
-  MirFunction open(List<MirOp> operations) => _Opening(operations, this).body;
+  /// The function, with the name and signature of [of] if it was made of that.
+  MirFunction open(List<MirOp> operations, {MirFunction? of}) =>
+      _Opening(operations, this, of).body;
 }
 
 /// How a packed block ends.
@@ -144,14 +151,15 @@ final class _Packing(final PackedForms _forms) {
 final class _Opening(
   final List<MirOp> _operations,
   final PackedFunction _function,
+  final MirFunction? _origin,
 ) {
   late final _bytes = _function._bytes;
   int _at = 0, _last = 0;
 
   late final body = MirFunction(
-    _function.declaration,
+    _origin?.declaration ?? _function.declaration,
     _several(_block),
-    signature: _function.signature,
+    signature: _origin?.signature ?? _function.signature,
   );
 
   List<T> _several<T>(T Function() next) =>

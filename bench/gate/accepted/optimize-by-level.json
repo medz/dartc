@@ -1,0 +1,16 @@
+{
+  "why": "dartc optimizes the functions of a large program in several isolates. Building dartc by itself takes 15% less time on four processors and dart_style 7% less. For that, all functions of a level see the same bodies of others, and a last round inlines calls that became the only ones, which makes programs smaller but takes 2% more instructions in a small one. The compiler holds what starts, feeds and awaits the isolates. In sum and record_sum a function that reads the argument is now called once at the start instead of copied into main. In class_types the comparison of two texts moves into its only caller, and 62 of the bytes align what follows.",
+  "bytes": {
+    "dartc": 19500,
+    "class_types": 112
+  },
+  "instructions": {
+    "run record_sum": 15,
+    "run sum": 15,
+    "build medium": 31000000,
+    "build medium again": 28000000
+  },
+  "allocated": {
+    "build medium": 2700000
+  }
+}
