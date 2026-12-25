@@ -39,6 +39,7 @@
 
 ### 🐛 Fixes
 
+- **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
 - **Extension members work on values that can only be null**, such as `firstOrNull` of an `Iterable<Never>`. Each use threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))
 - **Functions can return a null-aware call on a `Null`**, such as `() => none?.close()`. dartc refused them. ([#612](https://github.com/medz/dartc/issues/612))
 - **Closures in static methods and factory constructors can write fields** of an object of the same class, such as `(value) => counter.count = value`. dartc refused them. ([#643](https://github.com/medz/dartc/pull/643))
