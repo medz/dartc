@@ -212,13 +212,13 @@ void _hash(
   var hash = sum[0], at = start;
   for (; at + _together <= end; at += _together) {
     var low = Int32x4(0, 0, 0, 0), middle = low, high = low;
-    for (var i = 0; i < _together; i++) {
-      final x = reversedBytes(blocks[at + i]) ^ hash, y = powers[i];
+    for (var i = _together - 1; i >= 0; i--) {
+      var x = reversedBytes(blocks[at + i]);
+      if (i == 0) x ^= hash;
+      final y = powers[i];
       low ^= lowProduct(x, y);
       high ^= highProduct(x, y);
       middle ^= lowProduct(_withOther(x), powers[i + _together]);
-      // Only the first block takes the sum so far.
-      hash = Int32x4(0, 0, 0, 0);
     }
     hash = _reduced(low, middle, high);
   }
