@@ -111,6 +111,9 @@ final class _LibraryReader(
   final bool Function(Uri source) _skipsBodies,
 ) {
   late final _parser = Parser(_names);
+
+  /// What each source is read into before it is copied.
+  final _tree = Tree();
   final libraries = <Uri, Library>{};
   final _toRead = <Library>[];
 
@@ -147,15 +150,14 @@ final class _LibraryReader(
       }
       throw ProgramFailure(uri, 0, 'There is no such source.');
     }
-    final tree = Tree();
     try {
       final unit = _parser.parse(
-        tree,
+        _tree,
         source,
         version: _sources.versionOf(uri),
         skipsBodies: _skipsBodies(uri),
       );
-      return SourceFile(uri, tree, unit);
+      return SourceFile(uri, Tree.of(_tree), unit);
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
     }

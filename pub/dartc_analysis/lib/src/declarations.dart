@@ -98,8 +98,7 @@ final class Declarations(final Names names, final List<Library> libraries) {
     if (modifiers(id).has(.external)) return false;
     if (kind(id) != .function) return modifiers(id).has(.abstract);
     final tree = fileOf(id).tree;
-    final parts = FunctionParts(tree.rightPlace(nodeOf(id)));
-    return tree.kind(parts.body(tree)) == .noBody;
+    return !FunctionParts(tree.rightPlace(nodeOf(id))).hasBody(tree);
   }
 
   /// The first number behind [id] that is not inside of it.

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'kind.dart';
 import 'modifiers.dart';
 import 'names.dart';
+import 'parser.dart';
 import 'version.dart';
 
 /// The number of a node in a [Tree].
@@ -20,21 +21,47 @@ extension type const Place(int index) {
 /// The syntax of one source, in columns: a node is a number, and the garbage
 /// collector has nothing to follow. The parts of a node have lower numbers
 /// than it has, and all between its first part and it belong to it.
-final class Tree() {
-  Uint8List _source = Uint8List(0);
-  Uint8List _kinds = Uint8List(1 << 10);
-  Uint32List _starts = Uint32List(1 << 10);
-  Uint32List _lefts = Uint32List(1 << 10);
-  Uint32List _rights = Uint32List(1 << 10);
-  Uint32List _more = Uint32List(1 << 10);
+final class Tree {
+  new()
+    : _source = Uint8List(0),
+      _kinds = Uint8List(1 << 10),
+      _starts = Uint32List(1 << 10),
+      _lefts = Uint32List(1 << 10),
+      _rights = Uint32List(1 << 10),
+      _more = Uint32List(1 << 10),
+      _annotated = [];
+
+  /// A copy of [other] that takes no more memory than it needs.
+  new of(Tree other)
+    : _source = other._source,
+      _kinds = other._kinds.sublist(0, other._length),
+      _starts = other._starts.sublist(0, other._length),
+      _lefts = other._lefts.sublist(0, other._length),
+      _rights = other._rights.sublist(0, other._length),
+      _more = other._more.sublist(0, other._moreLength),
+      _length = other._length,
+      _moreLength = other._moreLength,
+      _annotated = other._annotated.isEmpty ? [] : [...other._annotated],
+      version = other.version,
+      _bodies = other._bodies;
+
+  Uint8List _source;
+  Uint8List _kinds;
+  Uint32List _starts;
+  Uint32List _lefts;
+  Uint32List _rights;
+  Uint32List _more;
   int _length = 1;
   int _moreLength = 1;
 
   /// Nodes and the places of their annotations, in order.
-  final _annotated = <int>[];
+  final List<int> _annotated;
 
   /// The version of the language that the source is in.
   LanguageVersion version = .latest;
+
+  /// What reads the bodies that were skipped.
+  Parser? _bodies;
 
   Uint8List get source => _source;
   int get length => _length;
@@ -61,6 +88,17 @@ final class Tree() {
   /// The number [index] of a record.
   int field(Place record, int index) => _more[record.index + index];
   Node nodeAt(Place record, int index) => Node(field(record, index));
+
+  /// The body of a function that is at [index] of its [record]. If it was
+  /// skipped, it is read now, and its nodes are behind all others.
+  Node bodyAt(Place record, int index) {
+    final node = nodeAt(record, index);
+    if (kind(node) != .skippedBody) return node;
+    final body = _bodies!.parseBody(this, left(node), right(node));
+    _more[record.index + index] = body.index;
+    return body;
+  }
+
   Place placeAt(Place record, int index) => Place(field(record, index));
   Modifiers modifiersAt(Place record, int index) =>
       Modifiers(field(record, index));
@@ -86,8 +124,10 @@ final class Tree() {
     return Place.none;
   }
 
-  /// Takes everything out, to hold the syntax of [source] next.
-  void clear(Uint8List source) {
+  /// Takes everything out, to hold the syntax of [source] next, whose bodies
+  /// [bodies] reads later if they are skipped.
+  void clear(Uint8List source, [Parser? bodies]) {
+    _bodies = bodies;
     _source = source;
     _length = 1;
     _moreLength = 1;
@@ -190,14 +230,17 @@ extension type const FunctionParts(Place place) {
 
   /// Nothing for a getter.
   Place parameters(Tree tree) => tree.placeAt(place, 3);
-  Node body(Tree tree) => tree.nodeAt(place, 4);
+  Node body(Tree tree) => tree.bodyAt(place, 4);
+
+  /// Whether there is something to run, which is not read for that.
+  bool hasBody(Tree tree) => tree.kind(tree.nodeAt(place, 4)) != .noBody;
 }
 
 extension type const ConstructorParts(Place place) {
   Modifiers modifiers(Tree tree) => tree.modifiersAt(place, 0);
   Place parameters(Tree tree) => tree.placeAt(place, 1);
   Place initializers(Tree tree) => tree.placeAt(place, 2);
-  Node body(Tree tree) => tree.nodeAt(place, 3);
+  Node body(Tree tree) => tree.bodyAt(place, 3);
 
   /// The constructor that a factory only stands for.
   Node target(Tree tree) => tree.nodeAt(place, 4);

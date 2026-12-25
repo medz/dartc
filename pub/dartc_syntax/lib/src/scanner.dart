@@ -24,6 +24,9 @@ final class Tokens() {
   /// [Token.stringHead].
   int closing(int at) => _pairs[at];
 
+  /// The place in the source where the word [at] ends, in bytes.
+  int end(int at) => _pairs[at];
+
   /// Reads the tokens of [source], which is UTF-8, from [start] to [end].
   /// [onLineComment] learns where each comment of one line is.
   void scan(
@@ -149,7 +152,7 @@ final class _Scanner(
     }
     if (_isNameStart(unit)) {
       _skipName();
-      _tokens._add(_wordAt(_source, start, _at), start);
+      _word(_wordAt(_source, start, _at), start);
     } else if (_isDigit(unit) || unit == 0x2e && _isDigit(_peek(1))) {
       _number();
     } else if (unit == 0x27 || unit == 0x22) {
@@ -158,6 +161,12 @@ final class _Scanner(
     } else {
       _operator(unit);
     }
+  }
+
+  /// Adds the word from [start] to this place.
+  void _word(Token kind, int start) {
+    final at = _tokens._add(kind, start);
+    _tokens._pairs[at] = _at;
   }
 
   void _skipName() {
@@ -314,7 +323,7 @@ final class _Scanner(
             !word.isName && word != .thisWord) {
           _fail(r'A name or { has to follow $.', name);
         }
-        _tokens._add(word, name);
+        _word(word, name);
         start = _at;
       }
     }
@@ -408,26 +417,19 @@ final class _Scanner(
   };
 }
 
-/// Where the name ends that starts at [start].
-int nameEnd(Uint8List source, int start) {
-  var end = start + 1;
-  while (end < source.length && _isNamePart(source[end])) {
-    end++;
-  }
-  return end;
-}
-
 bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
 bool _isHexadecimal(int unit) =>
     _isDigit(unit) || (unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x66;
 
-bool _isNameStart(int unit) =>
-    (unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x7a ||
-    unit == 0x5f ||
-    unit == 0x24;
+bool _isNameStart(int unit) => _isNamePart(unit) && !_isDigit(unit);
 
-bool _isNamePart(int unit) => _isNameStart(unit) || _isDigit(unit);
+/// Letters, digits, `_` and `$`, which are bits of the two halves of ASCII.
+bool _isNamePart(int unit) =>
+    unit < 0x80 &&
+    (unit < 0x40 ? 0x3ff001000000000 : 0x7fffffe87fffffe) >> (unit & 0x3f) &
+            1 !=
+        0;
 
 /// The words with a kind of their own by their [_wordHash]. Those with the same
 /// one follow each other.

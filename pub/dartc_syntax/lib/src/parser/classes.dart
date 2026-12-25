@@ -169,7 +169,9 @@ extension on Parser {
       );
       return _ofHeader(.extensionType, header, parts);
     }
-    if (_nameAt(_at) == .type) _fail('An extension can not have this name.');
+    if (_kind == .identifier && _nameAt(_at) == .type) {
+      _fail('An extension can not have this name.');
+    }
     final hasName = _kind != .less && (_kind != .onWord || _ahead() == .onWord);
     final place = hasName ? _place : start;
     final name = hasName ? _typeIdentifier() : NameId.none;

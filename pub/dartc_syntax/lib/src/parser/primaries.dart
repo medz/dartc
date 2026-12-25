@@ -125,9 +125,7 @@ extension on Parser {
       } else if (_kind == .thisWord) {
         _push(_literal(.thisExpression));
       } else {
-        // The name ends where the text behind it starts.
-        final name = _nameFrom(_place, _tokens.start(_at + 1));
-        _push(_tree.add(.name, _place, name.index));
+        _push(_tree.add(.name, _place, _nameAt(_at).index));
         _advance();
       }
       _items.add(_place);

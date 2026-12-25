@@ -97,7 +97,11 @@ final class _Loader(
 ) {
   Program load() {
     try {
-      final tables = analysis.Program(_disk, _disk.nameOf(_entry));
+      final tables = analysis.Program(
+        _disk,
+        _disk.nameOf(_entry),
+        skipsBodies: _disk.isSystem,
+      );
       final libraries = _closure(tables.libraries.root);
       // Names that several libraries give are found out here.
       tables.scopes;

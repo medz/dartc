@@ -35,7 +35,7 @@ extension on Inference {
         _statements(_tree.leftPlace(node));
       case .expressionStatement:
         _inferUnused(left);
-      case .empty || .noBody || .skippedBody:
+      case .empty || .noBody:
         break;
       case .variables:
         _variables(node);

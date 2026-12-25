@@ -61,8 +61,8 @@ final class Parser(final Names _names) {
 
   /// Reads a whole [source], which is UTF-8, into [tree]. It is in the given
   /// [version] of the language unless it asks for another one. With
-  /// [skipsBodies], the bodies of its functions are only places, for
-  /// [parseBody].
+  /// [skipsBodies], the bodies of its functions are read when they are asked
+  /// for.
   Node parse(
     Tree tree,
     Uint8List source, {
@@ -70,7 +70,8 @@ final class Parser(final Names _names) {
     bool skipsBodies = false,
   }) {
     _skipsBodies = skipsBodies;
-    _start(tree, source, 0, source.length);
+    tree.clear(source, skipsBodies ? this : null);
+    _start(tree, 0, source.length);
     _version = tree.version = .of(source, _place) ?? version;
     if (!_version.hasNullSafety) {
       _fail('This is in a version of the language without null safety.');
@@ -78,21 +79,22 @@ final class Parser(final Names _names) {
     return _unit();
   }
 
-  /// Reads the body of a function that [parse] skipped into [tree].
-  Node parseBody(Tree tree, Uint8List source, int start, int end) {
+  /// Reads the body of a function that [parse] skipped, which is from [start]
+  /// to [end] of the source, into the same [tree].
+  Node parseBody(Tree tree, int start, int end) {
     _skipsBodies = false;
-    _start(tree, source, start, end);
+    _start(tree, start, end);
     _version = tree.version;
     return _body(.member).body;
   }
 
-  void _start(Tree tree, Uint8List source, int start, int end) {
-    _tree = tree..clear(source);
+  void _start(Tree tree, int start, int end) {
+    _tree = tree;
     _items.clear();
     _isAsync = _isGenerator = false;
     _allowsFunctions = true;
     _colons = 0;
-    _tokens.scan(source, start, end);
+    _tokens.scan(tree.source, start, end);
     _goTo(0);
   }
 
@@ -137,12 +139,7 @@ final class Parser(final Names _names) {
 
   /// The name of the token [at].
   NameId _nameAt(int at) {
-    final source = _tree.source, start = _tokens.start(at);
-    return _nameFrom(start, nameEnd(source, start));
-  }
-
-  NameId _nameFrom(int start, int end) {
-    final name = _names.find(_tree.source, start, end);
+    final name = _names.find(_tree.source, _tokens.start(at), _tokens.end(at));
     return name == .wildcard && !_version.hasWildcards ? .underscore : name;
   }
 

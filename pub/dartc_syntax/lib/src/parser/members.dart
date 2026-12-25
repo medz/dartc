@@ -177,7 +177,11 @@ extension on Parser {
   Node _primaryBody() {
     _since(3, 13, _place);
     final start = _expect(.thisWord), initializers = _initializers();
+    // It is always read, as few classes have one.
+    final skipsBodies = _skipsBodies;
+    _skipsBodies = false;
     final (:body, :modifiers) = _body(.member);
+    _skipsBodies = skipsBodies;
     if (modifiers != .none || _tree.kind(body) == .expressionBody) {
       _fail('The body of a constructor is a plain block.');
     }
