@@ -25,6 +25,7 @@ Future<void> main() async {
     exit(1);
   }
   home.deleteSync(recursive: true);
+  stderr.writeln('Done');
   exitCode = 0;
 }
 
@@ -301,8 +302,11 @@ Future<void> secureWebSockets(Files files) async {
   HttpClient client(SecurityContext context) =>
       HttpClient(context: context)..findProxy = null;
 
+  // A run that stops here tells what it reached.
+  stderr.writeln('bound');
   final trusting = client(files.client);
   final webSocket = await WebSocket.connect(url, customClient: trusting);
+  stderr.writeln('connected');
   // More than a record holds.
   final data = Uint8List.fromList([for (var i = 0; i < 100000; i++) i & 0xff]);
   webSocket
@@ -318,6 +322,7 @@ Future<void> secureWebSockets(Files files) async {
     }
   }
   assert(count == 2);
+  stderr.writeln('echoed');
   trusting.close();
 
   final doubting = client(SecurityContext());
@@ -326,6 +331,8 @@ Future<void> secureWebSockets(Files files) async {
       () => WebSocket.connect(url, customClient: doubting),
     ),
   );
+  stderr.writeln('refused');
   doubting.close(force: true);
   await server.close();
+  stderr.writeln('closed');
 }
