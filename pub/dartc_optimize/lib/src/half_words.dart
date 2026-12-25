@@ -24,10 +24,33 @@ extension on _Numbers {
           _literal(rest) == 32 - n &&
           _unmasked(same) == x &&
           _isLow(word, {})) {
-        return _WithNumber(x, n, IntRotateRight32.new);
+        return _Other(IntRotateRight32(x, count));
       }
     }
     return null;
+  }
+
+  /// The shift to the right that fills with zeros, for one of which [mask]
+  /// takes just the bits that were there.
+  _Simpler? _unsigned(MirOp? shift, int mask) {
+    if (shift is! IntShiftRight) return null;
+    final IntShiftRight(:left, :right) = shift;
+    final n = _literal(right) ?? 0;
+    return n > 0 && n < 64 && mask == -1 >>> n
+        ? _Other(IntShiftRight(left, right, signed: false))
+        : null;
+  }
+
+  _Simpler? _unsignedLanes(MirOp? shift, MirOp? mask) {
+    if (shift is! ShiftedLanes || mask is! JoinedHalves) return null;
+    final ShiftedLanes(:lanes, :count) = shift;
+    final n = _literal(count) ?? 0, lane = _low >> n, half = lane << 32 | lane;
+    return shift.shift != .left &&
+            n > 0 &&
+            _literal(mask.left) == half &&
+            _literal(mask.right) == half
+        ? _Other(ShiftedLanes(.right, lanes, count))
+        : null;
   }
 
   ValueId _unmasked(ValueId v) => switch (_ops[v]) {
