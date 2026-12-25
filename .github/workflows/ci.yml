@@ -34,13 +34,13 @@ jobs:
   # is labelled ci:full, or as a batch: a branch ci/batch-* of this repository
   # that holds several pull requests, which are tested once and then merged.
   #
-  # The rest is the native suites on Linux x64, and on Linux ARM64, macOS or
-  # Windows only if the change touches what differs there, and the gate.
+  # The rest is the native suites on Linux x64 and ARM64, those on macOS or
+  # Windows if the change touches what differs there, and the gate.
   # Documents, install scripts and what writes release notes run none of it, and
   # a change to pub/tls alone, which the compiler does not depend on, runs only
   # its native test.
   #
-  # A push to main whose tree a batch passed runs only the gate, which keeps the
+  # A push to main whose tree a pull request passed in full runs only the gate, which keeps the
   # measure that pull requests start from. Otherwise it is held to these rules
   # for what it changes since the last commit that passed, and a release branch,
   # run by hand, for what it changes since the release before it. Every host
@@ -62,7 +62,7 @@ jobs:
       windows: ${{ steps.changed.outputs.windows }}
       targets: ${{ steps.changed.outputs.targets }}
       suites: ${{ steps.changed.outputs.suites }}
-      linux: ${{ steps.changed.outputs.linux }}
+      tree: ${{ steps.changed.outputs.tree }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -86,24 +86,19 @@ jobs:
           macos='["macos_arm64","macos_x64"]'
           windows='["windows_x64","windows_arm64"]'
           suites=
-          linux='["ubuntu-24.04-arm","ubuntu-24.04"]'
           passed() {
             gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f branch=main -f event="$1" -f status=success -F per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty'
           }
-          # Whether a batch of this repository passed with this very tree.
+          # Whether a pull request of this repository passed in full with this
+          # very tree, which `mark` records.
           tested() {
-            local tree sha
-            tree="$(git rev-parse 'HEAD^{tree}')"
-            for sha in $(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f event=pull_request -f status=success -F per_page=50 \
-              --jq '.workflow_runs[] | select((.head_branch | startswith("ci/batch-")) and .head_repository.full_name == env.GITHUB_REPOSITORY) | .head_sha'); do
-              if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$sha" --jq .tree.sha)" = "$tree" ]; then
-                return 0
-              fi
-            done
-            return 1
+            local found
+            found="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+              -f name="tested-$(git rev-parse 'HEAD^{tree}')" \
+              --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
+            [ "${found:-0}" -gt 0 ]
           }
           if [[ "$GITHUB_REF_NAME" == release/* ]]; then
             BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
@@ -145,17 +140,6 @@ jobs:
             grep -qE "^($both|pub/dartc_windows/|pub/dartc_object/lib/src/coff|test/windows)" <<< "$changed" ||
               windows='[]'
           fi
-          # A pull request leaves ARM64 to main, which runs it, unless it changes
-          # what compiles, links or runs a program differently on a processor.
-          arm='pubspec|patches/|test/support/|test/native_|test/tls|pub/tls/'
-          arm+='|pub/dartc_(aarch64|assets|driver|ffi|hooks|isa|linker|linux|lowering|object|runtime|x86_64)/'
-          arm+='|pub/dartc_libraries/lib/(ffi|io|isolate|system|tls)/'
-          arm+='|pub/dartc_libraries/lib/(mailbox|mailbox_lives|primitives|threads)\.dart'
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml &&
-            ! grep -qE "^($arm)" <<< "$changed"; then
-            linux='["ubuntu-24.04"]'
-          fi
           if [ -n "$BASE" ] && [ -n "$changed" ] &&
             ! grep -qvE '^(pub/tls/|test/tls)' <<< "$changed" &&
             git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate/accepted; then
@@ -178,7 +162,7 @@ jobs:
             echo "windows=$windows"
             echo "targets=$(jq -cn "$macos + $windows")"
             echo "suites=$suites"
-            echo "linux=$linux"
+            echo "tree=$(git rev-parse 'HEAD^{tree}')"
           } | tee -a "$GITHUB_OUTPUT"
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
@@ -237,6 +221,23 @@ jobs:
             echo '::endgroup::'
           done
           exit "$failed"
+
+  # A pull request's tree that passed all the suites and the gate, for `scope`
+  # to find on main. It is the tree of the merge commit that was checked out.
+  mark:
+    needs: [scope, portable, gate, native, macos, windows]
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'pull_request' &&
+      needs.gate.result == 'success' && needs.native.result == 'success' &&
+      needs.scope.outputs.shards == '[0,1,2]' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "$GITHUB_RUN_ID" > run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tested-${{ needs.scope.outputs.tree }}
+          path: run
+          retention-days: 7
 
   # What the compiler builds may not grow, and what it and its programs execute
   # may not rise, without a recorded reason. See bench/README.md.
@@ -372,7 +373,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(needs.scope.outputs.linux) }}
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
         shard: ${{ fromJSON(needs.scope.outputs.shards) }}
     runs-on: ${{ matrix.runner }}
     steps:

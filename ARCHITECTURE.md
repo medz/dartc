@@ -257,8 +257,8 @@ CI runs the quick checks of a pull request: the rules of the code and the tests
 that build nothing for the machine. It runs the rest for a pull request labelled
 `ci:full` and for a batch, a `ci/batch-*` branch that holds several pull requests
 to be tested once and then merged. What runs where, and which changes run
-nothing, is listed in [the workflow](.github/workflows/ci.yml). A tree that a
-batch passed is not tested again on `main`, beyond the gate. A release branch is
+nothing, is listed in [the workflow](.github/workflows/ci.yml). A tree that
+passed in full is not tested again on `main`, beyond the gate. A release branch is
 held to what changed since the last release, and every host runs every suite
 once a day and for a run started by hand on any other branch.
 
