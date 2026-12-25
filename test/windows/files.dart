@@ -33,6 +33,9 @@ void _paths() {
     (r'\a', r'\', false),
     (r'a/b\\c', 'a/b', false),
     ('a', '.', false),
+    ('', '.', false),
+    ('C:a', '.', false),
+    ('1:/a', '1:', false),
   ]) {
     assert(FileSystemEntity.parentOf(path) == parent, path);
     assert(File(path).isAbsolute == isAbsolute, path);

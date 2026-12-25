@@ -22,7 +22,9 @@ class DateTime implements Comparable<DateTime> {
   static const int november = 11;
   static const int december = 12;
   static const int monthsPerYear = 12;
-  final bool isUtc;
+
+  /// The local time, or null for UTC.
+  final _LocalTime? _zone;
 
   /// Microseconds since the start of 1970 in UTC.
   final int microsecondsSinceEpoch;
@@ -45,7 +47,7 @@ class DateTime implements Comparable<DateTime> {
          second,
          millisecond,
          microsecond,
-         isUtc: false,
+         const _LocalTime(),
        );
   DateTime.utc(
     int year, [
@@ -65,7 +67,7 @@ class DateTime implements Comparable<DateTime> {
          second,
          millisecond,
          microsecond,
-         isUtc: true,
+         null,
        );
   DateTime._at(
     int year,
@@ -75,23 +77,26 @@ class DateTime implements Comparable<DateTime> {
     int minute,
     int second,
     int millisecond,
-    int microsecond, {
-    required this.isUtc,
-  }) : microsecondsSinceEpoch = _checked(
-         _timeOf(
-           year,
-           month,
-           day,
-           hour,
-           minute,
-           second,
-           millisecond,
-           microsecond,
-           isUtc,
-         ),
-       );
-  DateTime.now() : this._(wallMicroseconds(), false);
-  DateTime.timestamp() : this._(wallMicroseconds(), true);
+    int microsecond,
+    _LocalTime? zone,
+  ) : this._(
+        _checked(
+          _timeOf(
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+            zone,
+          ),
+        ),
+        zone,
+      );
+  DateTime.now() : this._(wallMicroseconds(), const _LocalTime());
+  DateTime.timestamp() : this._(wallMicroseconds(), null);
   DateTime.fromMillisecondsSinceEpoch(
     int millisecondsSinceEpoch, {
     bool isUtc = false,
@@ -103,13 +108,17 @@ class DateTime implements Comparable<DateTime> {
                _farthest ~/ 1000,
                'millisecondsSinceEpoch',
              ),
-         isUtc,
+         _zoneOf(isUtc),
        );
   DateTime.fromMicrosecondsSinceEpoch(
     int microsecondsSinceEpoch, {
     bool isUtc = false,
-  }) : this._(_checked(microsecondsSinceEpoch), isUtc);
-  DateTime._(this.microsecondsSinceEpoch, this.isUtc);
+  }) : this._(_checked(microsecondsSinceEpoch), _zoneOf(isUtc));
+  DateTime._(this.microsecondsSinceEpoch, this._zone);
+
+  static _LocalTime? _zoneOf(bool isUtc) => isUtc ? null : const _LocalTime();
+
+  bool get isUtc => _zone == null;
 
   static DateTime parse(String formattedString) =>
       tryParse(formattedString) ??
@@ -141,7 +150,7 @@ class DateTime implements Comparable<DateTime> {
     int second,
     int millisecond,
     int microsecond,
-    bool isUtc,
+    _LocalTime? zone,
   ) {
     // Carrying first keeps the products small.
     final milliseconds = millisecond + floorDivide(microsecond, 1000);
@@ -158,7 +167,7 @@ class DateTime implements Comparable<DateTime> {
     if (days.abs() > 100000001) return _farthest + 1;
     final clock = 3600 * (hours % 24) + 60 * (minutes % 60) + seconds % 60;
     final local = 86400 * days + clock;
-    final time = isUtc ? local : _timeOfLocal(local);
+    final time = zone == null ? local : _timeOfLocal(zone, local);
     return time * _perSecond +
         1000 * (milliseconds % 1000) +
         microsecond % 1000;
@@ -167,10 +176,9 @@ class DateTime implements Comparable<DateTime> {
   /// The seconds in UTC at which a clock here shows [local]. If it does twice,
   /// this is the first of them. If the clock skips [local], this is when it
   /// would have shown it without the change.
-  static int _timeOfLocal(int local) {
+  static int _timeOfLocal(_LocalTime zone, int local) {
     // Changes are further apart, so one of these offsets applies.
     const day = 86400;
-    final zone = localTimeZone;
     final before = zone.offsetAt(local - day);
     final after = zone.offsetAt(local + day);
     final isAfter =
@@ -195,16 +203,16 @@ class DateTime implements Comparable<DateTime> {
       microsecondsSinceEpoch.compareTo(other.microsecondsSinceEpoch);
 
   DateTime toLocal() =>
-      isUtc ? DateTime._(microsecondsSinceEpoch, false) : this;
-  DateTime toUtc() => isUtc ? this : DateTime._(microsecondsSinceEpoch, true);
+      isUtc ? DateTime._(microsecondsSinceEpoch, const _LocalTime()) : this;
+  DateTime toUtc() => isUtc ? this : DateTime._(microsecondsSinceEpoch, null);
 
-  DateTime add(Duration duration) => DateTime.fromMicrosecondsSinceEpoch(
-    microsecondsSinceEpoch + duration.inMicroseconds,
-    isUtc: isUtc,
+  DateTime add(Duration duration) => DateTime._(
+    _checked(microsecondsSinceEpoch + duration.inMicroseconds),
+    _zone,
   );
-  DateTime subtract(Duration duration) => DateTime.fromMicrosecondsSinceEpoch(
-    microsecondsSinceEpoch - duration.inMicroseconds,
-    isUtc: isUtc,
+  DateTime subtract(Duration duration) => DateTime._(
+    _checked(microsecondsSinceEpoch - duration.inMicroseconds),
+    _zone,
   );
   Duration difference(DateTime other) => Duration(
     microseconds: microsecondsSinceEpoch - other.microsecondsSinceEpoch,
@@ -213,9 +221,9 @@ class DateTime implements Comparable<DateTime> {
   int get millisecondsSinceEpoch => floorDivide(microsecondsSinceEpoch, 1000);
 
   int get _seconds => floorDivide(microsecondsSinceEpoch, _perSecond);
-  int get _offset => isUtc ? 0 : localTimeZone.offsetAt(_seconds);
+  int get _offset => _zone?.offsetAt(_seconds) ?? 0;
 
-  String get timeZoneName => isUtc ? 'UTC' : localTimeZone.nameAt(_seconds);
+  String get timeZoneName => _zone?.nameAt(_seconds) ?? 'UTC';
   Duration get timeZoneOffset => Duration(seconds: _offset);
 
   /// What a clock here shows, as the time at which one in UTC shows the same.
@@ -290,8 +298,15 @@ extension DateTimeCopyWith on DateTime {
     second ?? this.second,
     millisecond ?? this.millisecond,
     microsecond ?? this.microsecond,
-    isUtc: isUtc ?? this.isUtc,
+    DateTime._zoneOf(isUtc ?? this.isUtc),
   );
+}
+
+/// The local time zone, as a `DateTime` holds it. Its rules are read, and a
+/// program carries them, only if a `DateTime` asks about a time.
+final class const _LocalTime() {
+  int offsetAt(int time) => localTimeZone.offsetAt(time);
+  String nameAt(int time) => localTimeZone.nameAt(time);
 }
 
 /// Reads the forms of ISO 8601 that `DateTime.parse` lists.
@@ -375,6 +390,7 @@ final class _DateReader {
         if (offset == null || !_isDone) return null;
       }
     }
+    final zone = DateTime._zoneOf(offset != null);
     final time = DateTime._timeOf(
       year,
       month,
@@ -384,11 +400,9 @@ final class _DateReader {
       second,
       0,
       microsecond,
-      offset != null,
+      zone,
     );
-    return time.abs() > DateTime._farthest
-        ? null
-        : DateTime._(time, offset != null);
+    return time.abs() > DateTime._farthest ? null : DateTime._(time, zone);
   }
 
   /// The microseconds after a point or a comma, or zero without one. Digits

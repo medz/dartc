@@ -1,0 +1,778 @@
+ArgumentError.checkNotNull: static T <T>(T?, [String?])
+ArgumentError.invalidValue: get dynamic
+ArgumentError.message: get dynamic
+ArgumentError.name: get String?
+ArgumentError.new: ArgumentError ([dynamic, String?])
+ArgumentError.notNull: ArgumentError ([String?])
+ArgumentError.value: ArgumentError (dynamic, [String?, dynamic])
+ArgumentError: class is Error
+AssertionError.message: get Object?
+AssertionError.new: AssertionError ([Object?])
+AssertionError: class is Error
+BigInt.%: BigInt (BigInt)
+BigInt.&: BigInt (BigInt)
+BigInt.*: BigInt (BigInt)
+BigInt.+: BigInt (BigInt)
+BigInt.-: BigInt (BigInt)
+BigInt./: double (BigInt)
+BigInt.<: bool (BigInt)
+BigInt.<<: BigInt (int)
+BigInt.<=: bool (BigInt)
+BigInt.>: bool (BigInt)
+BigInt.>=: bool (BigInt)
+BigInt.>>: BigInt (int)
+BigInt.^: BigInt (BigInt)
+BigInt.abs: BigInt ()
+BigInt.bitLength: get int
+BigInt.from: factory BigInt (num)
+BigInt.gcd: BigInt (BigInt)
+BigInt.isEven: get bool
+BigInt.isNegative: get bool
+BigInt.isOdd: get bool
+BigInt.isValidInt: get bool
+BigInt.modInverse: BigInt (BigInt)
+BigInt.modPow: BigInt (BigInt, BigInt)
+BigInt.one: static get BigInt
+BigInt.parse: static BigInt (String, {int? radix})
+BigInt.pow: BigInt (int)
+BigInt.remainder: BigInt (BigInt)
+BigInt.sign: get int
+BigInt.toDouble: double ()
+BigInt.toInt: int ()
+BigInt.toRadixString: String (int)
+BigInt.toSigned: BigInt (int)
+BigInt.toUnsigned: BigInt (int)
+BigInt.tryParse: static BigInt? (String, {int? radix})
+BigInt.two: static get BigInt
+BigInt.unary-: BigInt ()
+BigInt.zero: static get BigInt
+BigInt.|: BigInt (BigInt)
+BigInt.~/: BigInt (BigInt)
+BigInt.~: BigInt ()
+BigInt: final class is Comparable<BigInt>
+Comparable.compare: static int (Comparable<dynamic>, Comparable<dynamic>)
+Comparable.compareTo: int (T)
+Comparable.new: Comparable<T> ()
+Comparable: abstract interface class<T>
+Comparator: typedef<T> int Function(T, T)
+ConcurrentModificationError.modifiedObject: get Object?
+ConcurrentModificationError.new: ConcurrentModificationError ([Object?])
+ConcurrentModificationError: class is Error
+DateTime.add: DateTime (Duration)
+DateTime.april: static get int = 4
+DateTime.august: static get int = 8
+DateTime.day: get int
+DateTime.daysPerWeek: static get int = 7
+DateTime.december: static get int = 12
+DateTime.difference: Duration (DateTime)
+DateTime.february: static get int = 2
+DateTime.friday: static get int = 5
+DateTime.fromMicrosecondsSinceEpoch: DateTime (int, {bool isUtc = false})
+DateTime.fromMillisecondsSinceEpoch: DateTime (int, {bool isUtc = false})
+DateTime.hour: get int
+DateTime.isAfter: bool (DateTime)
+DateTime.isAtSameMomentAs: bool (DateTime)
+DateTime.isBefore: bool (DateTime)
+DateTime.isUtc: get bool
+DateTime.january: static get int = 1
+DateTime.july: static get int = 7
+DateTime.june: static get int = 6
+DateTime.march: static get int = 3
+DateTime.may: static get int = 5
+DateTime.microsecond: get int
+DateTime.microsecondsSinceEpoch: get int
+DateTime.millisecond: get int
+DateTime.millisecondsSinceEpoch: get int
+DateTime.minute: get int
+DateTime.monday: static get int = 1
+DateTime.month: get int
+DateTime.monthsPerYear: static get int = 12
+DateTime.new: DateTime (int, [int = 1, int = 1, int = 0, int = 0, int = 0, int = 0, int = 0])
+DateTime.november: static get int = 11
+DateTime.now: DateTime ()
+DateTime.october: static get int = 10
+DateTime.parse: static DateTime (String)
+DateTime.saturday: static get int = 6
+DateTime.second: get int
+DateTime.september: static get int = 9
+DateTime.subtract: DateTime (Duration)
+DateTime.sunday: static get int = 7
+DateTime.thursday: static get int = 4
+DateTime.timeZoneName: get String
+DateTime.timeZoneOffset: get Duration
+DateTime.timestamp: DateTime ()
+DateTime.toIso8601String: String ()
+DateTime.toLocal: DateTime ()
+DateTime.toUtc: DateTime ()
+DateTime.tryParse: static DateTime? (String)
+DateTime.tuesday: static get int = 2
+DateTime.utc: DateTime (int, [int = 1, int = 1, int = 0, int = 0, int = 0, int = 0, int = 0])
+DateTime.wednesday: static get int = 3
+DateTime.weekday: get int
+DateTime.year: get int
+DateTime: class is Comparable<DateTime>
+DateTimeCopyWith.copyWith: DateTime ({bool? isUtc, int? day, int? hour, int? microsecond, int? millisecond, int? minute, int? month, int? second, int? year})
+DateTimeCopyWith: extension on DateTime
+Deprecated.extend: const Deprecated ([String?])
+Deprecated.implement: const Deprecated ([String?])
+Deprecated.instantiate: const Deprecated ([String?])
+Deprecated.message: get String?
+Deprecated.mixin: const Deprecated ([String?])
+Deprecated.new: const Deprecated (String?)
+Deprecated.optional: const Deprecated ([String?])
+Deprecated.subclass: const Deprecated ([String?])
+Deprecated: class
+Duration.*: Duration (num)
+Duration.+: Duration (Duration)
+Duration.-: Duration (Duration)
+Duration.<: bool (Duration)
+Duration.<=: bool (Duration)
+Duration.>: bool (Duration)
+Duration.>=: bool (Duration)
+Duration.abs: Duration ()
+Duration.hoursPerDay: static get int = 24
+Duration.inDays: get int
+Duration.inHours: get int
+Duration.inMicroseconds: get int
+Duration.inMilliseconds: get int
+Duration.inMinutes: get int
+Duration.inSeconds: get int
+Duration.isNegative: get bool
+Duration.microsecondsPerDay: static get int = 86400000000
+Duration.microsecondsPerHour: static get int = 3600000000
+Duration.microsecondsPerMillisecond: static get int = 1000
+Duration.microsecondsPerMinute: static get int = 60000000
+Duration.microsecondsPerSecond: static get int = 1000000
+Duration.millisecondsPerDay: static get int = 86400000
+Duration.millisecondsPerHour: static get int = 3600000
+Duration.millisecondsPerMinute: static get int = 60000
+Duration.millisecondsPerSecond: static get int = 1000
+Duration.minutesPerDay: static get int = 1440
+Duration.minutesPerHour: static get int = 60
+Duration.new: const Duration ({int days = 0, int hours = 0, int microseconds = 0, int milliseconds = 0, int minutes = 0, int seconds = 0})
+Duration.secondsPerDay: static get int = 86400
+Duration.secondsPerHour: static get int = 3600
+Duration.secondsPerMinute: static get int = 60
+Duration.unary-: Duration ()
+Duration.zero: static get Duration = Duration
+Duration.~/: Duration (int)
+Duration: class is Comparable<Duration>
+Enum.compareByIndex: static int <T extends Enum>(T, T)
+Enum.compareByName: static int <T extends Enum>(T, T)
+Enum.index: get int
+Enum.new: Enum ()
+Enum: abstract interface class
+EnumByName.asNameMap: Map<String, T> ()
+EnumByName.byName: T (String)
+EnumByName: extension<T extends Enum> on Iterable<T>
+EnumName.name: get String
+EnumName: extension on Enum
+Error.new: Error ()
+Error.safeToString: static String (Object?)
+Error.stackTrace: get StackTrace?
+Error.throwWithStackTrace: static Never (Object, StackTrace)
+Error: class
+Exception.new: factory Exception ([dynamic])
+Exception: abstract interface class
+Expando.[]: T? (Object)
+Expando.[]=: void (Object, T?)
+Expando.name: get String?
+Expando.new: Expando<T> ([String?])
+Expando: final class<T extends Object>
+Finalizer.attach: void (Object, T, {Object? detach})
+Finalizer.detach: void (Object)
+Finalizer.new: factory Finalizer<T> (void Function(T))
+Finalizer: final class<T>
+FormatException.message: get String
+FormatException.new: const FormatException ([String = '', dynamic, int?])
+FormatException.offset: get int?
+FormatException.source: get dynamic
+FormatException: class is Exception
+Function.apply: static dynamic (Function, List<dynamic>?, [Map<Symbol, dynamic>?])
+Function: final class
+Future.any: static Future<T> <T>(Iterable<Future<T>>)
+Future.asStream: Stream<T> ()
+Future.catchError: Future<T> (Function, {bool Function(Object)? test})
+Future.delayed: factory Future<T> (Duration, [FutureOr<T> Function()?])
+Future.doWhile: static Future<void> (FutureOr<bool> Function())
+Future.error: factory Future<T> (Object, [StackTrace?])
+Future.forEach: static Future<void> <T>(Iterable<T>, FutureOr<dynamic> Function(T))
+Future.microtask: factory Future<T> (FutureOr<T> Function())
+Future.new: factory Future<T> (FutureOr<T> Function())
+Future.pause: static Future<void> ([Duration = Duration])
+Future.sync: factory Future<T> (FutureOr<T> Function())
+Future.syncValue: factory Future<T> (T)
+Future.then: Future<R> <R>(FutureOr<R> Function(T), {Function? onError})
+Future.timeout: Future<T> (Duration, {FutureOr<T> Function()? onTimeout})
+Future.value: factory Future<T> ([FutureOr<T>?])
+Future.wait: static Future<List<T>> <T>(Iterable<Future<T>>, {bool eagerError = false, void Function(T)? cleanUp})
+Future.whenComplete: Future<T> (FutureOr<void> Function())
+Future: abstract interface class<T>
+FutureExtensions.ignore: void ()
+FutureExtensions.onError: Future<T> <E extends Object>(FutureOr<T> Function(E, StackTrace), {bool Function(E)? test})
+FutureExtensions: extension<T> on Future<T>
+FutureIterable.wait: get Future<List<T>>
+FutureIterable: extension<T> on Iterable<Future<T>>
+FutureRecord2.wait: get Future<(T1, T2)>
+FutureRecord2: extension<T1, T2> on (Future<T1>, Future<T2>)
+FutureRecord3.wait: get Future<(T1, T2, T3)>
+FutureRecord3: extension<T1, T2, T3> on (Future<T1>, Future<T2>, Future<T3>)
+FutureRecord4.wait: get Future<(T1, T2, T3, T4)>
+FutureRecord4: extension<T1, T2, T3, T4> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>)
+FutureRecord5.wait: get Future<(T1, T2, T3, T4, T5)>
+FutureRecord5: extension<T1, T2, T3, T4, T5> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>)
+FutureRecord6.wait: get Future<(T1, T2, T3, T4, T5, T6)>
+FutureRecord6: extension<T1, T2, T3, T4, T5, T6> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>)
+FutureRecord7.wait: get Future<(T1, T2, T3, T4, T5, T6, T7)>
+FutureRecord7: extension<T1, T2, T3, T4, T5, T6, T7> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>)
+FutureRecord8.wait: get Future<(T1, T2, T3, T4, T5, T6, T7, T8)>
+FutureRecord8: extension<T1, T2, T3, T4, T5, T6, T7, T8> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>, Future<T8>)
+FutureRecord9.wait: get Future<(T1, T2, T3, T4, T5, T6, T7, T8, T9)>
+FutureRecord9: extension<T1, T2, T3, T4, T5, T6, T7, T8, T9> on (Future<T1>, Future<T2>, Future<T3>, Future<T4>, Future<T5>, Future<T6>, Future<T7>, Future<T8>, Future<T9>)
+IndexError.check: static int (int, int, {Object? indexable, String? message, String? name})
+IndexError.end: get int
+IndexError.indexable: get Object?
+IndexError.invalidValue: get int
+IndexError.length: get int
+IndexError.new: IndexError (int, dynamic, [String?, String?, int?])
+IndexError.start: get int
+IndexError.withLength: IndexError (int, int, {Object? indexable, String? message, String? name})
+IndexError: class is ArgumentError, Error, RangeError
+IntegerDivisionByZeroException.new: const IntegerDivisionByZeroException ()
+IntegerDivisionByZeroException: class is Error, Exception, UnsupportedError
+Invocation.genericMethod: factory Invocation (Symbol, Iterable<Type>?, Iterable<Object?>?, [Map<Symbol, Object?>?])
+Invocation.getter: factory Invocation (Symbol)
+Invocation.isAccessor: get bool
+Invocation.isGetter: get bool
+Invocation.isMethod: get bool
+Invocation.isSetter: get bool
+Invocation.memberName: get Symbol
+Invocation.method: factory Invocation (Symbol, Iterable<Object?>?, [Map<Symbol, Object?>?])
+Invocation.namedArguments: get Map<Symbol, dynamic>
+Invocation.new: Invocation ()
+Invocation.positionalArguments: get List<dynamic>
+Invocation.setter: factory Invocation (Symbol, Object?)
+Invocation.typeArguments: get List<Type>
+Invocation: abstract class
+Iterable.any: bool (bool Function(E))
+Iterable.cast: Iterable<R> <R>()
+Iterable.castFrom: static Iterable<T> <S, T>(Iterable<S>)
+Iterable.contains: bool (Object?)
+Iterable.elementAt: E (int)
+Iterable.empty: const factory Iterable<E> ()
+Iterable.every: bool (bool Function(E))
+Iterable.expand: Iterable<T> <T>(Iterable<T> Function(E))
+Iterable.first: get E
+Iterable.firstWhere: E (bool Function(E), {E Function()? orElse})
+Iterable.fold: T <T>(T, T Function(T, E))
+Iterable.followedBy: Iterable<E> (Iterable<E>)
+Iterable.forEach: void (void Function(E))
+Iterable.generate: factory Iterable<E> (int, [E Function(int)?])
+Iterable.isEmpty: get bool
+Iterable.isNotEmpty: get bool
+Iterable.iterableToFullString: static String (Iterable<dynamic>, [String = '(', String = ')'])
+Iterable.iterableToShortString: static String (Iterable<dynamic>, [String = '(', String = ')'])
+Iterable.iterator: get Iterator<E>
+Iterable.join: String ([String = ''])
+Iterable.last: get E
+Iterable.lastWhere: E (bool Function(E), {E Function()? orElse})
+Iterable.length: get int
+Iterable.map: Iterable<T> <T>(T Function(E))
+Iterable.new: const Iterable<E> ()
+Iterable.reduce: E (E Function(E, E))
+Iterable.single: get E
+Iterable.singleWhere: E (bool Function(E), {E Function()? orElse})
+Iterable.skip: Iterable<E> (int)
+Iterable.skipWhile: Iterable<E> (bool Function(E))
+Iterable.take: Iterable<E> (int)
+Iterable.takeWhile: Iterable<E> (bool Function(E))
+Iterable.toList: List<E> ({bool growable = true})
+Iterable.toSet: Set<E> ()
+Iterable.where: Iterable<E> (bool Function(E))
+Iterable.whereType: Iterable<T> <T>()
+Iterable.withIterator: factory Iterable<E> (Iterator<E> Function())
+Iterable: abstract mixin class<E>
+IterableExtensions.elementAtOrNull: T? (int)
+IterableExtensions.firstOrNull: get T?
+IterableExtensions.indexed: get Iterable<(int, T)>
+IterableExtensions.lastOrNull: get T?
+IterableExtensions.singleOrNull: get T?
+IterableExtensions: extension<T> on Iterable<T>
+Iterator.current: get E
+Iterator.moveNext: bool ()
+Iterator.new: Iterator<E> ()
+Iterator: abstract interface class<E>
+List.+: List<E> (List<E>)
+List.[]: E (int)
+List.[]=: void (int, E)
+List.add: void (E)
+List.addAll: void (Iterable<E>)
+List.asMap: Map<int, E> ()
+List.cast: List<R> <R>()
+List.castFrom: static List<T> <S, T>(List<S>)
+List.clear: void ()
+List.copyRange: static void <T>(List<T>, int, List<T>, [int?, int?])
+List.empty: factory List<E> ({bool growable = false})
+List.fillRange: void (int, int, [E?])
+List.filled: factory List<E> (int, E, {bool growable = false})
+List.first=: set void (E)
+List.from: factory List<E> (Iterable<Object?>, {bool growable = true})
+List.generate: factory List<E> (int, E Function(int), {bool growable = true})
+List.getRange: Iterable<E> (int, int)
+List.indexOf: int (E, [int = 0])
+List.indexWhere: int (bool Function(E), [int = 0])
+List.insert: void (int, E)
+List.insertAll: void (int, Iterable<E>)
+List.last=: set void (E)
+List.lastIndexOf: int (E, [int?])
+List.lastIndexWhere: int (bool Function(E), [int?])
+List.length=: set void (int)
+List.of: factory List<E> (Iterable<E>, {bool growable = true})
+List.remove: bool (Object?)
+List.removeAt: E (int)
+List.removeLast: E ()
+List.removeRange: void (int, int)
+List.removeWhere: void (bool Function(E))
+List.replaceRange: void (int, int, Iterable<E>)
+List.retainWhere: void (bool Function(E))
+List.reversed: get Iterable<E>
+List.setAll: void (int, Iterable<E>)
+List.setRange: void (int, int, Iterable<E>, [int = 0])
+List.shuffle: void ([Random?])
+List.sort: void ([int Function(E, E)?])
+List.sublist: List<E> (int, [int?])
+List.unmodifiable: factory List<E> (Iterable<dynamic>)
+List.unmodifiableOf: factory List<E> (Iterable<E>)
+List.writeIterable: static void <T>(List<T>, int, Iterable<T>)
+List: abstract interface class<E> is Iterable<E>
+Map.[]: V? (Object?)
+Map.[]=: void (K, V)
+Map.addAll: void (Map<K, V>)
+Map.addEntries: void (Iterable<MapEntry<K, V>>)
+Map.cast: Map<RK, RV> <RK, RV>()
+Map.castFrom: static Map<K2, V2> <K, V, K2, V2>(Map<K, V>)
+Map.clear: void ()
+Map.containsKey: bool (Object?)
+Map.containsValue: bool (Object?)
+Map.entries: get Iterable<MapEntry<K, V>>
+Map.forEach: void (void Function(K, V))
+Map.from: factory Map<K, V> (Map<dynamic, dynamic>)
+Map.fromEntries: factory Map<K, V> (Iterable<MapEntry<K, V>>)
+Map.fromIterable: factory Map<K, V> (Iterable<dynamic>, {K Function(dynamic)? key, V Function(dynamic)? value})
+Map.fromIterables: factory Map<K, V> (Iterable<K>, Iterable<V>)
+Map.identity: factory Map<K, V> ()
+Map.isEmpty: get bool
+Map.isNotEmpty: get bool
+Map.keys: get Iterable<K>
+Map.length: get int
+Map.map: Map<K2, V2> <K2, V2>(MapEntry<K2, V2> Function(K, V))
+Map.new: factory Map<K, V> ()
+Map.of: factory Map<K, V> (Map<K, V>)
+Map.putIfAbsent: V (K, V Function())
+Map.remove: V? (Object?)
+Map.removeWhere: void (bool Function(K, V))
+Map.unmodifiable: factory Map<K, V> (Map<dynamic, dynamic>)
+Map.unmodifiableOf: factory Map<K, V> (Map<K, V>)
+Map.update: V (K, V Function(V), {V Function()? ifAbsent})
+Map.updateAll: void (V Function(K, V))
+Map.values: get Iterable<V>
+Map: abstract interface class<K, V>
+MapEntry.key: get K
+MapEntry.new: const factory MapEntry<K, V> (K, V)
+MapEntry.value: get V
+MapEntry: final class<K, V>
+Match.[]: String? (int)
+Match.end: get int
+Match.group: String? (int)
+Match.groupCount: get int
+Match.groups: List<String?> (List<int>)
+Match.input: get String
+Match.new: Match ()
+Match.pattern: get Pattern
+Match.start: get int
+Match: abstract interface class
+Never
+NoSuchMethodError.withInvocation: factory NoSuchMethodError (Object?, Invocation)
+NoSuchMethodError: class is Error
+Null: final class
+NullableIterableExtensions.nonNulls: get Iterable<T>
+NullableIterableExtensions: extension<T extends Object> on Iterable<T?>
+Object.==: bool (Object)
+Object.hash: static int (Object?, Object?, [Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private, Object? = private])
+Object.hashAll: static int (Iterable<Object?>)
+Object.hashAllUnordered: static int (Iterable<Object?>)
+Object.hashCode: get int
+Object.new: const Object ()
+Object.noSuchMethod: dynamic (Invocation)
+Object.runtimeType: get Type
+Object.toString: String ()
+Object: class
+OutOfMemoryError.new: const OutOfMemoryError ()
+OutOfMemoryError: final class is Error
+ParallelWaitError.errors: get E
+ParallelWaitError.new: ParallelWaitError<V, E> (V, E, {AsyncError? defaultError, int? errorCount})
+ParallelWaitError.values: get V
+ParallelWaitError: class<V, E> is Error
+Pattern.allMatches: Iterable<Match> (String, [int = 0])
+Pattern.matchAsPrefix: Match? (String, [int = 0])
+Pattern.new: Pattern ()
+Pattern: abstract interface class
+RangeError.checkNotNegative: static int (int, [String?, String?])
+RangeError.checkValidIndex: static int (int, dynamic, [String?, int?, String?])
+RangeError.checkValidRange: static int (int, int?, int, [String?, String?, String?])
+RangeError.checkValueInInterval: static int (int, int, int, [String?, String?])
+RangeError.end: get num?
+RangeError.index: factory RangeError (int, dynamic, [String?, String?, int?])
+RangeError.invalidValue: get num?
+RangeError.new: RangeError (dynamic)
+RangeError.range: RangeError (num, int?, int?, [String?, String?])
+RangeError.start: get num?
+RangeError.value: RangeError (num, [String?, String?])
+RangeError: class is ArgumentError, Error
+Record: final class
+RegExp.allMatches: Iterable<RegExpMatch> (String, [int = 0])
+RegExp.escape: static String (String)
+RegExp.firstMatch: RegExpMatch? (String)
+RegExp.hasMatch: bool (String)
+RegExp.isCaseSensitive: get bool
+RegExp.isDotAll: get bool
+RegExp.isMultiLine: get bool
+RegExp.isUnicode: get bool
+RegExp.new: factory RegExp (String, {bool caseSensitive = true, bool dotAll = false, bool multiLine = false, bool unicode = false})
+RegExp.pattern: get String
+RegExp.stringMatch: String? (String)
+RegExp: abstract interface class is Pattern
+RegExpMatch.groupNames: get Iterable<String>
+RegExpMatch.namedGroup: String? (String)
+RegExpMatch.new: RegExpMatch ()
+RegExpMatch.pattern: get RegExp
+RegExpMatch: abstract interface class is Match
+RuneIterator.at: RuneIterator (String, int)
+RuneIterator.currentAsString: get String
+RuneIterator.currentSize: get int
+RuneIterator.movePrevious: bool ()
+RuneIterator.new: RuneIterator (String)
+RuneIterator.rawIndex: get int
+RuneIterator.rawIndex=: set void (int)
+RuneIterator.reset: void ([int = 0])
+RuneIterator.string: get String
+RuneIterator: final class is Iterator<int>
+Runes.iterator: get RuneIterator
+Runes.new: Runes (String)
+Runes.string: get String
+Runes: final class is Iterable<int>
+Set.add: bool (E)
+Set.addAll: void (Iterable<E>)
+Set.cast: Set<R> <R>()
+Set.castFrom: static Set<T> <S, T>(Set<S>, {Set<R> Function<R>()? newSet})
+Set.clear: void ()
+Set.containsAll: bool (Iterable<Object?>)
+Set.difference: Set<E> (Set<Object?>)
+Set.from: factory Set<E> (Iterable<dynamic>)
+Set.identity: factory Set<E> ()
+Set.intersection: Set<E> (Set<Object?>)
+Set.lookup: E? (Object?)
+Set.new: factory Set<E> ()
+Set.of: factory Set<E> (Iterable<E>)
+Set.remove: bool (Object?)
+Set.removeAll: void (Iterable<Object?>)
+Set.removeWhere: void (bool Function(E))
+Set.retainAll: void (Iterable<Object?>)
+Set.retainWhere: void (bool Function(E))
+Set.union: Set<E> (Set<E>)
+Set.unmodifiable: factory Set<E> (Iterable<E>)
+Set: abstract interface class<E> is Iterable<E>
+Sink.add: void (T)
+Sink.close: void ()
+Sink.new: Sink<T> ()
+Sink: abstract interface class<T>
+StackOverflowError.new: const StackOverflowError ()
+StackOverflowError: final class is Error
+StackTrace.current: static get StackTrace
+StackTrace.empty: static get StackTrace = private
+StackTrace.fromString: factory StackTrace (String)
+StackTrace.new: StackTrace ()
+StackTrace: abstract interface class
+StateError.message: get String
+StateError.new: StateError (String)
+StateError: class is Error
+Stopwatch.elapsed: get Duration
+Stopwatch.elapsedMicroseconds: get int
+Stopwatch.elapsedMilliseconds: get int
+Stopwatch.elapsedTicks: get int
+Stopwatch.frequency: get int
+Stopwatch.isRunning: get bool
+Stopwatch.new: Stopwatch ()
+Stopwatch.reset: void ()
+Stopwatch.start: void ()
+Stopwatch.stop: void ()
+Stopwatch: class
+Stream.any: Future<bool> (bool Function(T))
+Stream.asBroadcastStream: Stream<T> ({void Function(StreamSubscription<T>)? onCancel, void Function(StreamSubscription<T>)? onListen})
+Stream.asyncExpand: Stream<E> <E>(Stream<E>? Function(T))
+Stream.asyncMap: Stream<E> <E>(FutureOr<E> Function(T))
+Stream.cast: Stream<R> <R>()
+Stream.castFrom: static Stream<T> <S, T>(Stream<S>)
+Stream.contains: Future<bool> (Object?)
+Stream.distinct: Stream<T> ([bool Function(T, T)?])
+Stream.drain: Future<E> <E>([E?])
+Stream.elementAt: Future<T> (int)
+Stream.empty: const factory Stream<T> ({bool broadcast})
+Stream.error: factory Stream<T> (Object, [StackTrace?])
+Stream.eventTransformed: factory Stream<T> (Stream<dynamic>, EventSink<dynamic> Function(EventSink<T>))
+Stream.every: Future<bool> (bool Function(T))
+Stream.expand: Stream<S> <S>(Iterable<S> Function(T))
+Stream.first: get Future<T>
+Stream.firstWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.fold: Future<S> <S>(S, S Function(S, T))
+Stream.forEach: Future<void> (void Function(T))
+Stream.fromFuture: factory Stream<T> (Future<T>)
+Stream.fromFutures: factory Stream<T> (Iterable<Future<T>>)
+Stream.fromIterable: factory Stream<T> (Iterable<T>)
+Stream.handleError: Stream<T> (Function, {bool Function(dynamic)? test})
+Stream.isBroadcast: get bool
+Stream.isEmpty: get Future<bool>
+Stream.join: Future<String> ([String = ''])
+Stream.last: get Future<T>
+Stream.lastWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.length: get Future<int>
+Stream.listen: StreamSubscription<T> (void Function(T)?, {Function? onError, bool? cancelOnError, void Function()? onDone})
+Stream.map: Stream<S> <S>(S Function(T))
+Stream.multi: factory Stream<T> (void Function(MultiStreamController<T>), {bool isBroadcast = false})
+Stream.new: const Stream<T> ()
+Stream.periodic: factory Stream<T> (Duration, [T Function(int)?])
+Stream.pipe: Future<dynamic> (StreamConsumer<T>)
+Stream.reduce: Future<T> (T Function(T, T))
+Stream.single: get Future<T>
+Stream.singleWhere: Future<T> (bool Function(T), {T Function()? orElse})
+Stream.skip: Stream<T> (int)
+Stream.skipWhile: Stream<T> (bool Function(T))
+Stream.take: Stream<T> (int)
+Stream.takeWhile: Stream<T> (bool Function(T))
+Stream.timeout: Stream<T> (Duration, {void Function(EventSink<T>)? onTimeout})
+Stream.toList: Future<List<T>> ()
+Stream.toSet: Future<Set<T>> ()
+Stream.transform: Stream<S> <S>(StreamTransformer<T, S>)
+Stream.value: factory Stream<T> (T)
+Stream.where: Stream<T> (bool Function(T))
+Stream: abstract mixin class<T>
+String.*: String (int)
+String.+: String (String)
+String.[]: String (int)
+String.codeUnitAt: int (int)
+String.codeUnits: get List<int>
+String.contains: bool (Pattern, [int = 0])
+String.endsWith: bool (String)
+String.fromCharCode: factory String (int)
+String.fromCharCodes: factory String (Iterable<int>, [int = 0, int?])
+String.fromEnvironment: const factory String (String, {String defaultValue = ''})
+String.indexOf: int (Pattern, [int = 0])
+String.isEmpty: get bool
+String.isNotEmpty: get bool
+String.lastIndexOf: int (Pattern, [int?])
+String.length: get int
+String.padLeft: String (int, [String = ' '])
+String.padRight: String (int, [String = ' '])
+String.replaceAll: String (Pattern, String)
+String.replaceAllMapped: String (Pattern, String Function(Match))
+String.replaceFirst: String (Pattern, String, [int = 0])
+String.replaceFirstMapped: String (Pattern, String Function(Match), [int = 0])
+String.replaceRange: String (int, int?, String)
+String.runes: get Runes
+String.split: List<String> (Pattern)
+String.splitMapJoin: String (Pattern, {String Function(Match)? onMatch, String Function(String)? onNonMatch})
+String.startsWith: bool (Pattern, [int = 0])
+String.substring: String (int, [int?])
+String.toLowerCase: String ()
+String.toUpperCase: String ()
+String.trim: String ()
+String.trimLeft: String ()
+String.trimRight: String ()
+String: final class is Comparable<String>, Pattern
+StringBuffer.clear: void ()
+StringBuffer.isEmpty: get bool
+StringBuffer.isNotEmpty: get bool
+StringBuffer.length: get int
+StringBuffer.new: StringBuffer ([Object = ''])
+StringBuffer: class is StringSink
+StringSink.new: StringSink ()
+StringSink.write: void (Object?)
+StringSink.writeAll: void (Iterable<dynamic>, [String = ''])
+StringSink.writeCharCode: void (int)
+StringSink.writeln: void ([Object? = ''])
+StringSink: abstract interface class
+Symbol.empty: static get Symbol = Symbol
+Symbol.new: const factory Symbol (String)
+Symbol.unaryMinus: static get Symbol = Symbol
+Symbol: abstract class
+Type.new: Type ()
+Type: abstract interface class
+TypeError.new: TypeError ()
+TypeError: class is Error
+UnimplementedError.new: UnimplementedError ([String?])
+UnimplementedError: class is Error, UnsupportedError
+UnsupportedError.message: get String?
+UnsupportedError.new: UnsupportedError (String)
+UnsupportedError: class is Error
+Uri.authority: get String
+Uri.base: static get Uri
+Uri.data: get UriData?
+Uri.dataFromBytes: factory Uri (List<int>, {Map<String, String>? parameters, String mimeType = 'application/octet-stream', bool percentEncoded = false})
+Uri.dataFromString: factory Uri (String, {Encoding? encoding, Map<String, String>? parameters, String? mimeType, bool base64 = false})
+Uri.decodeComponent: static String (String)
+Uri.decodeFull: static String (String)
+Uri.decodeQueryComponent: static String (String, {Encoding encoding = Utf8Codec})
+Uri.directory: factory Uri (String, {bool? windows})
+Uri.encodeComponent: static String (String)
+Uri.encodeFull: static String (String)
+Uri.encodeQueryComponent: static String (String, {Encoding encoding = Utf8Codec})
+Uri.file: factory Uri (String, {bool? windows})
+Uri.fragment: get String
+Uri.hasAbsolutePath: get bool
+Uri.hasAuthority: get bool
+Uri.hasEmptyPath: get bool
+Uri.hasFragment: get bool
+Uri.hasPort: get bool
+Uri.hasQuery: get bool
+Uri.hasScheme: get bool
+Uri.host: get String
+Uri.http: factory Uri (String, [String, Map<String, dynamic>?])
+Uri.https: factory Uri (String, [String, Map<String, dynamic>?])
+Uri.isAbsolute: get bool
+Uri.isScheme: bool (String)
+Uri.new: factory Uri ({Iterable<String>? pathSegments, Map<String, dynamic>? queryParameters, String? fragment, String? host, String? path, String? query, String? scheme, String? userInfo, int? port})
+Uri.normalizePath: Uri ()
+Uri.origin: get String
+Uri.parse: static Uri (String, [int = 0, int?])
+Uri.parseIPv4Address: static List<int> (String, [int = 0, int?])
+Uri.parseIPv6Address: static List<int> (String, [int = 0, int?])
+Uri.path: get String
+Uri.pathSegments: get List<String>
+Uri.port: get int
+Uri.query: get String
+Uri.queryParameters: get Map<String, String>
+Uri.queryParametersAll: get Map<String, List<String>>
+Uri.removeFragment: Uri ()
+Uri.replace: Uri ({Iterable<String>? pathSegments, Map<String, dynamic>? queryParameters, String? fragment, String? host, String? path, String? query, String? scheme, String? userInfo, int? port})
+Uri.resolve: Uri (String)
+Uri.resolveUri: Uri (Uri)
+Uri.scheme: get String
+Uri.splitQueryString: static Map<String, String> (String, {Encoding encoding = Utf8Codec})
+Uri.toFilePath: String ({bool? windows})
+Uri.tryParse: static Uri? (String, [int = 0, int?])
+Uri.userInfo: get String
+Uri: abstract interface class
+UriData.charset: get String
+UriData.contentAsBytes: Uint8List ()
+UriData.contentAsString: String ({Encoding? encoding})
+UriData.contentText: get String
+UriData.fromBytes: factory UriData (List<int>, {Map<String, String>? parameters, String mimeType = 'application/octet-stream', bool percentEncoded = false})
+UriData.fromString: factory UriData (String, {Encoding? encoding, Map<String, String>? parameters, String? mimeType, bool base64 = false})
+UriData.fromUri: factory UriData (Uri)
+UriData.isBase64: get bool
+UriData.isCharset: bool (String)
+UriData.isEncoding: bool (Encoding)
+UriData.isMimeType: bool (String)
+UriData.mimeType: get String
+UriData.parameters: get Map<String, String>
+UriData.parse: static UriData (String)
+UriData.uri: get Uri
+UriData: final class
+WeakReference.new: factory WeakReference<T> (T)
+WeakReference.target: get T?
+WeakReference: final class<T extends Object>
+bool.&: bool (bool)
+bool.^: bool (bool)
+bool.fromEnvironment: const factory bool (String, {bool defaultValue = false})
+bool.hasEnvironment: const factory bool (String)
+bool.parse: static bool (String, {bool caseSensitive = true})
+bool.tryParse: static bool? (String, {bool caseSensitive = true})
+bool.|: bool (bool)
+bool: final class
+deprecated: static get Deprecated = Deprecated
+double.%: double (num)
+double.*: double (num)
+double.+: double (num)
+double.-: double (num)
+double.abs: double ()
+double.infinity: static get double = Infinity
+double.maxFinite: static get double = 1.7976931348623157e+308
+double.minPositive: static get double = 5e-324
+double.nan: static get double = NaN
+double.negativeInfinity: static get double = -Infinity
+double.parse: static double (String)
+double.remainder: double (num)
+double.sign: get double
+double.tryParse: static double? (String)
+double.unary-: double ()
+double: final class is Comparable<num>, num
+dynamic
+identical: static bool (Object?, Object?)
+identityHashCode: static int (Object?)
+int.&: int (int)
+int.<<: int (int)
+int.>>: int (int)
+int.>>>: int (int)
+int.^: int (int)
+int.abs: int ()
+int.bitLength: get int
+int.fromEnvironment: const factory int (String, {int defaultValue = 0})
+int.gcd: int (int)
+int.isEven: get bool
+int.isOdd: get bool
+int.modInverse: int (int)
+int.modPow: int (int, int)
+int.oneBitCount: get int
+int.parse: static int (String, {int? radix})
+int.sign: get int
+int.toRadixString: String (int)
+int.toSigned: int (int)
+int.toUnsigned: int (int)
+int.trailingZeroBitCount: get int
+int.tryParse: static int? (String, {int? radix})
+int.unary-: int ()
+int.|: int (int)
+int.~: int ()
+int: final class is Comparable<num>, num
+num.%: num (num)
+num.*: num (num)
+num.+: num (num)
+num.-: num (num)
+num./: double (num)
+num.<: bool (num)
+num.<=: bool (num)
+num.>: bool (num)
+num.>=: bool (num)
+num.abs: num ()
+num.ceil: int ()
+num.ceilToDouble: double ()
+num.clamp: num (num, num)
+num.floor: int ()
+num.floorToDouble: double ()
+num.isFinite: get bool
+num.isInfinite: get bool
+num.isNaN: get bool
+num.isNegative: get bool
+num.new: num ()
+num.parse: static num (String, [num Function(String)?])
+num.remainder: num (num)
+num.round: int ()
+num.roundToDouble: double ()
+num.sign: get num
+num.toDouble: double ()
+num.toInt: int ()
+num.toStringAsExponential: String ([int?])
+num.toStringAsFixed: String (int)
+num.toStringAsPrecision: String (int)
+num.truncate: int ()
+num.truncateToDouble: double ()
+num.tryParse: static num? (String)
+num.unary-: num ()
+num.~/: int (num)
+num: abstract sealed class is Comparable<num>
+override: static get Object = private
+pragma.name: get String
+pragma.new: const factory pragma (String, [Object?])
+pragma.options: get Object?
+pragma: final class
+print: static void (Object?)
