@@ -155,10 +155,10 @@ extension on RegisterAllocation {
   };
 
   /// Settles what calls need of this frame. A callee can read storage that it
-  /// borrows until it returns.
+  /// borrows until it returns, and arguments that a call of C has on the stack.
   void _lendWords() {
     final definitions = function.blocks.expand((b) => b.definitions);
-    if (definitions.any((d) => d.$2 is StackSpace && uses(d.$1) != 0)) {
+    if (definitions.any((d) => _lends(d.$2) && uses(d.$1) != 0)) {
       tailCalls.clear();
     }
     final home = registers.homeWords;
@@ -286,12 +286,12 @@ extension on RegisterAllocation {
   ValueId? _tail(List<(ValueId, WordOp)> definitions, Return end) {
     final at = definitions.length - end.inputs.length;
     if (at < 0) return null;
-    if (definitions[at] case (final id, final CallDirect call)) {
+    if (definitions[at] case (final id, final CallOp call) when _canEnd(call)) {
       for (final (i, value) in end.inputs.indexed) {
         if (laneOf(id, i) != value) return null;
       }
       final ours = registers.results(function.signature);
-      final theirs = registers.results(call.signature);
+      final theirs = registers.results(_signatureOf(call));
       if (ours.length == theirs.length &&
           ours.indexed.every((r) => r.$2 == theirs[r.$1]) &&
           _passesInRegisters(call)) {
@@ -301,10 +301,30 @@ extension on RegisterAllocation {
     return null;
   }
 
-  bool _passesInRegisters(CallDirect call) => registers
-      .arguments(call.arguments.length, call.signature)
+  bool _passesInRegisters(CallOp call) => registers
+      .arguments(call.arguments.length, _signatureOf(call))
       .every((a) => a.isRegister);
 }
+
+/// Whether [op] is the address of words of this frame for a callee.
+bool _lends(WordOp op) => switch (op) {
+  StackSpace() => true,
+  StackArguments(:final outgoing) => outgoing != 0,
+  _ => false,
+};
+
+CallSignature _signatureOf(CallOp call) => switch (call) {
+  CallDirect(:final signature) ||
+  CallAddress(abi: final signature?) => signature,
+  _ => const CallSignature(),
+};
+
+/// Whether a jump can take the place of [call]. One through another function
+/// or to a variadic one needs registers that a jump does not have.
+bool _canEnd(CallOp call) => switch (call) {
+  CallDirect() => true,
+  CallAddress(:final through, :final variadic) => through == null && !variadic,
+};
 
 /// The inputs of [op] that a call takes in registers for doubles.
 Set<int> _doublesOf(WordOp op) => switch (op) {
