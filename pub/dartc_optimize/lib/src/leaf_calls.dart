@@ -397,6 +397,13 @@ final class LeafInliner(
           ]) <=
           2 + function.parameters.length;
 
+  /// Whether [body] can move into a function with so many [values]. The tables
+  /// tell of each call what the whole frame holds, so a body with many calls
+  /// stays out of a function that is large already.
+  static bool _hasRoom(int values, MirFunction body, int maxValues) =>
+      body.valueLimit <= maxValues ~/ 16 ||
+      values + body.valueLimit <= maxValues * 5 ~/ 8;
+
   MirFunction _inline(
     MirFunction function,
     int maxValues,
@@ -450,7 +457,9 @@ final class LeafInliner(
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
-        } else if (moves && id != tail) {
+        } else if (moves &&
+            id != tail &&
+            _hasRoom(nextValue + tailValues, callee.body, maxValues)) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }
