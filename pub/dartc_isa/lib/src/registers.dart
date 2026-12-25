@@ -350,6 +350,7 @@ final class RegisterFile({
     ShiftRightByI64(:final left) => [left],
     ShiftRightI64(:final value) ||
     RotateRightI64(:final value) ||
+    RotateRightI32(:final value) ||
     SwapBytesI64(:final value) => [value],
     AndI64(:final left, :final right) ||
     OrI64(:final left, :final right) ||
