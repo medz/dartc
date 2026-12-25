@@ -85,13 +85,8 @@ final class _BigInt implements BigInt {
       // The negation of the least integer is its magnitude as unsigned bits.
       _BigInt.fromBits(value < 0, value < 0 ? -value : value);
 
-  factory _BigInt.fromBits(bool isNegative, int magnitude) => _BigInt(
-    isNegative,
-    2,
-    _Digits(2)
-      ..[0] = magnitude
-      ..[1] = magnitude >>> 32,
-  );
+  factory _BigInt.fromBits(bool isNegative, int magnitude) =>
+      _BigInt(isNegative, 1, _Digits(1)..[0] = magnitude);
 
   factory _BigInt.fromDouble(double value) {
     if (!value.isFinite) throw UnsupportedError('$value is not an integer');
@@ -102,9 +97,9 @@ final class _BigInt implements BigInt {
     if (exponent <= 0) {
       return _BigInt.fromBits(value < 0, mantissa >>> -exponent);
     }
-    final digits = _Digits((exponent >> 5) + 3);
+    final digits = _Digits((exponent >> 6) + 2);
     final parts = _BigInt.fromBits(false, mantissa);
-    _shiftLeftDigits(digits, parts._digits, 2, exponent >> 5, exponent & 31);
+    _shiftLeftDigits(digits, parts._digits, 1, exponent >> 6, exponent & 63);
     return _BigInt(value < 0, digits.length, digits);
   }
 
@@ -143,14 +138,13 @@ final class _BigInt implements BigInt {
 
   _BigInt operator *(covariant _BigInt other) {
     final m = _used, n = other._used;
-    final length = 2 * (_wordsOf(m) + _wordsOf(n));
-    final out = _Digits(length);
+    final out = _Digits(m + n);
     if (identical(_digits, other._digits)) {
       _squareDigits(out, _digits, m);
     } else {
       _multiplyDigits(out, _digits, m, other._digits, n);
     }
-    return _BigInt(isNegative != other.isNegative, length, out);
+    return _BigInt(isNegative != other.isNegative, m + n, out);
   }
 
   double operator /(covariant _BigInt other) => toDouble() / other.toDouble();
@@ -194,7 +188,7 @@ final class _BigInt implements BigInt {
   /// integer, and returns the remainder.
   _BigInt _divideInto(_Digits? quotient, _BigInt divisor) {
     final m = _used, n = divisor._used;
-    final shift = 32 - divisor._digits[n - 1].bitLength;
+    final shift = leadingZeros(divisor._digits[n - 1]);
     final scaled = _Digits(n + 1);
     _shiftLeftDigits(scaled, divisor._digits, n, 0, shift);
     final rest = _Digits(m + 1);
@@ -207,15 +201,15 @@ final class _BigInt implements BigInt {
   _BigInt operator <<(int shiftAmount) {
     RangeError.checkNotNegative(shiftAmount, 'shiftAmount');
     if (_used == 0) return this;
-    final digits = shiftAmount >> 5;
+    final digits = shiftAmount >> 6;
     final out = _Digits(_used + digits + 1);
-    _shiftLeftDigits(out, _digits, _used, digits, shiftAmount & 31);
+    _shiftLeftDigits(out, _digits, _used, digits, shiftAmount & 63);
     return _BigInt(isNegative, out.length, out);
   }
 
   _BigInt operator >>(int shiftAmount) {
     RangeError.checkNotNegative(shiftAmount, 'shiftAmount');
-    final digits = shiftAmount >> 5;
+    final digits = shiftAmount >> 6;
     if (digits >= _used) return _BigInt.fromInt(isNegative ? -1 : 0);
     // Rounding down a negative number can carry into one more digit.
     final length = _used - digits;
@@ -225,7 +219,7 @@ final class _BigInt implements BigInt {
       _digits,
       _used,
       digits,
-      shiftAmount & 31,
+      shiftAmount & 63,
     );
     if (isNegative && dropped) _increment(out);
     return _BigInt(isNegative, length + 1, out);
@@ -234,7 +228,7 @@ final class _BigInt implements BigInt {
   /// Adds one to [digits], whose highest digit is zero.
   static void _increment(_Digits digits) {
     var i = 0;
-    while (digits[i] == _digitMask) {
+    while (digits[i] == -1) {
       digits[i++] = 0;
     }
     digits[i] = digits[i] + 1;
@@ -343,7 +337,7 @@ final class _BigInt implements BigInt {
   /// The number of bits that a two's complement integer needs beside its sign.
   int get bitLength {
     if (_used == 0) return 0;
-    final length = 32 * (_used - 1) + _digits[_used - 1].bitLength;
+    final length = 64 * (_used - 1) + _bitsOf(_digits[_used - 1]);
     return isNegative && _isPowerOfTwo ? length - 1 : length;
   }
 
@@ -396,7 +390,7 @@ final class _BigInt implements BigInt {
     return result;
   }
 
-  bool _bit(int index) => _digits[index >> 5] >> (index & 31) & 1 != 0;
+  bool _bit(int index) => _digits[index >> 6] >>> (index & 63) & 1 != 0;
 
   _BigInt modInverse(covariant _BigInt modulus) {
     _checkModulus(modulus);
@@ -434,21 +428,21 @@ final class _BigInt implements BigInt {
   _BigInt toUnsigned(int width) {
     RangeError.checkNotNegative(width, 'width');
     if (!isNegative && bitLength <= width) return this;
-    final length = width + 31 >> 5;
+    final length = width + 63 >> 6;
     final out = _Digits(length);
     if (isNegative) {
       // Negate the magnitude, which is zero above its last digit.
       var borrow = 0;
       for (var i = 0; i < length; i++) {
-        if (i < _used) borrow -= _digits[i];
-        out[i] = borrow;
-        borrow >>= 32;
+        final digit = i < _used ? _digits[i] : 0;
+        out[i] = -digit - borrow;
+        if (digit != 0) borrow = 1;
       }
     } else {
       out.copy(0, _digits, 0, length);
     }
-    if (width & 31 != 0) {
-      out[length - 1] = out[length - 1] & (1 << (width & 31)) - 1;
+    if (width & 63 != 0) {
+      out[length - 1] = out[length - 1] & (1 << (width & 63)) - 1;
     }
     return _BigInt(false, length, out);
   }
@@ -462,18 +456,14 @@ final class _BigInt implements BigInt {
     return low - (one << width);
   }
 
-  bool get isValidInt => _used < 2 || bitLength < 64;
+  bool get isValidInt => _used == 0 || _used == 1 && bitLength < 64;
 
   /// This integer, or the nearest [int].
   int toInt() {
     if (!isValidInt) {
       return isNegative ? -0x8000000000000000 : 0x7fffffffffffffff;
     }
-    final magnitude = switch (_used) {
-      0 => 0,
-      1 => _digits[0],
-      _ => _digits[1] << 32 | _digits[0],
-    };
+    final magnitude = _used == 0 ? 0 : _digits[0];
     return isNegative ? -magnitude : magnitude;
   }
 
@@ -487,10 +477,9 @@ final class _BigInt implements BigInt {
     // Keep 62 bits and one that tells whether a lower bit is set. Converting
     // them rounds once, and the power of two is exact.
     final shift = length - 62;
-    final digits = shift >> 5, out = _Digits(_used - digits);
-    final dropped = _shiftRightDigits(out, _digits, _used, digits, shift & 31);
-    final high = out[1] << 32 | out[0];
-    final scaled = (high << 1 | (dropped ? 1 : 0)).toDouble();
+    final digits = shift >> 6, out = _Digits(_used - digits);
+    final dropped = _shiftRightDigits(out, _digits, _used, digits, shift & 63);
+    final scaled = (out[0] << 1 | (dropped ? 1 : 0)).toDouble();
     final power = doubleFromBits(shift - 1 + 1023 << 52);
     return isNegative ? -scaled * power : scaled * power;
   }

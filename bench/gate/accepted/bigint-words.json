@@ -1,0 +1,7 @@
+{
+  "why": "BigInt holds digits of 64 bits throughout. A division takes a quarter of the time, a decimal text a fifth, and modPow of 2,048 bits a third. The text and the parsing of doubles use divisions and texts of BigInt for the numbers that lie between two results, so programs without BigInt carry the inverse that a division multiplies by. No program executes more instructions.",
+  "bytes": {
+    "dart_style": 416,
+    "dartc": 800
+  }
+}
