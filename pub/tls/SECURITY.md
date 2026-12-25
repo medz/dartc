@@ -13,8 +13,8 @@ another secret is. The code is written for that:
   never the distance of a shift.
 - Secrets are in lists of a fixed type and size, such as `Uint32List`.
 - A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
-  holds without an object of its own. SHA-384 and SHA-512 are the exception.
-  Their words have 64 bits.
+  holds without an object of its own. SHA-384, SHA-512 and AES-GCM are the
+  exceptions. Their words have 64 bits.
 
 What that is worth depends on the compiler:
 

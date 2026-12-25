@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:tls/src/aead.dart';
+import 'package:tls/src/aes_gcm.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
@@ -33,6 +34,9 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'HKDF with SHA-384': (secret) => _derive(Sha512.sha384, secret),
   'ChaCha20-Poly1305': (secret) => _seal(ChaCha20Poly1305(secret), secret),
   'X25519': x25519PublicKey,
+  'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
+  'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
+  'opening of AES-256-GCM': (secret) => _open(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
       _open(ChaCha20Poly1305(secret), secret),
 };

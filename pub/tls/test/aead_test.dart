@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:tls/src/aead.dart';
+import 'package:tls/src/aes_gcm.dart';
 import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/hash.dart';
 
@@ -17,6 +18,17 @@ final _ciphers = [
     256,
     'a3e79814dd7c4c893bc855ae1a7a9ff94f2bd12ddae5b24deeef4b1dabe07761',
   ),
+  for (final (keyBits, digest) in [
+    (128, 'ebbf0ba54dd2faed3d7ae8fa066c5a77582bd74f57b2ebaec6eb0a1371464eb4'),
+    (256, '64c80ef23b461bcaaaa6ee80f41952bb562052fbdaac2c5320d91c9252e62226'),
+  ])
+    (
+      AesGcm.new,
+      'aes_gcm',
+      '985e5ecc172e181eaf49e89508b9470dcf478002eb7e8559c707eb42dc97dfe7',
+      keyBits,
+      digest,
+    ),
 ];
 
 /// Texts that end anywhere in a block, and one that fills a record.

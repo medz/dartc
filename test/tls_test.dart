@@ -55,6 +55,8 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'HKDF',
       'HKDF with SHA-384',
       'ChaCha20-Poly1305',
+      'AES-128-GCM',
+      'AES-256-GCM',
       'X25519',
     ]) {
       test(use, () async {
@@ -64,9 +66,12 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
     }
 
     // Whether it succeeds is a choice that follows from secrets, and is none.
-    test('opening of ChaCha20-Poly1305', () async {
-      expect(await observer.leakOf('opening of ChaCha20-Poly1305'), isNull);
-    });
+    for (final use in [
+      'opening of ChaCha20-Poly1305',
+      'opening of AES-256-GCM',
+    ]) {
+      test(use, () async => expect(await observer.leakOf(use), isNull));
+    }
 
     test('nothing but where a program shows it', () async {
       expect(await observer.leakOf('nothing'), isNull);
