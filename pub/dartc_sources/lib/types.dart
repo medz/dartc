@@ -347,3 +347,12 @@ String _listed(
   String close,
 ) =>
     '(${[...first, if (rest.isNotEmpty) '$open${rest.join(', ')}$close'].join(', ')})';
+
+/// What a caller keeps about [type], as [setFacts] left it. Types without a
+/// name, arguments or fields keep nothing.
+Object? factsOf(DartType type) => (type as TypeImpl).facts;
+void setFacts(DartType type, Object facts) => (type as TypeImpl).facts = facts;
+
+/// What a caller keeps about all types of [system], as [make] made it.
+Object factsOfSystem(TypeSystem system, Object Function() make) =>
+    (system as TypeSystemImpl).facts ??= make();

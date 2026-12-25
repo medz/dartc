@@ -327,7 +327,7 @@ extension on _Builder {
 
   /// Calls through a type have to cover the functions of [kind] from now on.
   void _opened(_Functions kind) {
-    closures.opened.addAll(kind.targets);
+    kind.targets.forEach(closures.open);
   }
 
   /// A source promotion says more than Function, but never narrows a function
@@ -366,7 +366,7 @@ extension on _Builder {
       substitute(declared, owner.typeParameters, _leastOf(receiver, owner)),
     );
     final system = library.typeSystem;
-    return system.isSubtypeOf(least, type)
+    return system.isBelow(least, type)
         ? type
         : system.leastUpperBound(type, least);
   }
