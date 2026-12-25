@@ -55,6 +55,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'HKDF',
       'HKDF with SHA-384',
       'ChaCha20-Poly1305',
+      'X25519',
     ]) {
       test(use, () async {
         expect(await observer.leakOf(use), isNull);
