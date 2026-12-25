@@ -268,6 +268,9 @@ void _several() {
       result(() => Future.doWhile(() => ++count == 5 ? throw 'x' : true)),
       ['x'],
     );
+    bool again() => ++count < 9 || (throw 'y');
+    expect(result(() => Future.doWhile(() => after<bool>(1, again))), ['y']);
+    expect(count, 9);
   });
 
   test('wait on a record gives every result', () {
