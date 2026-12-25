@@ -477,7 +477,9 @@ reads its own elements without asking which list it is. Where reachable code ask
 [objects](pub/dartc_frontend/lib/src/reified.dart) hold it and calls pass it as
 a word more. A program that never asks has none of these words. The word is the
 address of a type, and equal types have the same address where the compiler
-knows them. A test compares the addresses before it calls the
+knows them. Types that a program makes mostly have too: each isolate finds the
+last ones by their hash codes before it makes another, so the many objects of
+one type share it. A test compares the addresses before it calls the
 [subtype relation](pub/dartc_libraries/lib/core/type.dart), and tests only what
 the static type leaves open. A
 [constructor](pub/dartc_frontend/lib/src/constructors.dart) evaluates every
@@ -666,6 +668,15 @@ values. A slot that is cleared never keeps its element alive.
 The collector never moves an object. A loop therefore computes the address
 of a list's first element [once](pub/dartc_lowering/lib/src/arrays.dart),
 while the storage itself stays a root.
+
+The heap is one range of addresses that grows while what lives needs it. After a
+peak the program goes on in all of it, since collections are rarer with more
+room. Once it went without the peak for as long as it had run before, a full
+collection [gives the empty pages back](pub/dartc_runtime/lib/src/peaks.dart) to
+the system and lowers what the program may use before the next one. It waits
+longer if it still needs a good part of the peak. Memory that was used once is
+never taken for zero again, because a system can ignore what it is told about
+pages.
 
 A constant list is read-only data. The hash codes of keys are not known to
 the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.dart),

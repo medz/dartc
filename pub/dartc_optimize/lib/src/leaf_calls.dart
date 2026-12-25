@@ -77,6 +77,9 @@ final class LeafInliner(
   /// Functions that no call returns from.
   final _failing = <Declaration>{};
 
+  /// Functions that return nothing but null.
+  final _nulls = <Declaration>{};
+
   /// Functions that nothing enters.
   final _never = <Declaration>{};
 
@@ -148,6 +151,7 @@ final class LeafInliner(
       _failing.add(id);
     }
     if (_isNeverEntered(body)) _never.add(id);
+    if (_givesNull(body)) _nulls.add(id);
     if (roots.contains(id) || _activatedOnes.contains(id)) return;
     final form = _Form(
       body.blocks,
@@ -314,8 +318,8 @@ final class LeafInliner(
 
   /// Puts guarded bodies into the loops that call them, and into any place
   /// where they take no more room than the call but for what rarely runs, or
-  /// than the call and the frame that only it needs. None
-  /// calls anything that a loop repeats, so one pass finds all.
+  /// than the calls and the frame that only those need. None calls anything
+  /// that a loop repeats, so one pass finds all.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
@@ -343,7 +347,8 @@ final class LeafInliner(
         calls[id] = callee.body;
       }
     }
-    return calls.isEmpty ? function : _moveBodies(function, calls);
+    final whole = calls.isEmpty ? function : _moveBodies(function, calls);
+    return _withoutFrame(whole, maxValues) ?? whole;
   }
 
   /// The body of [target] if it is guarded or only chooses a function, with

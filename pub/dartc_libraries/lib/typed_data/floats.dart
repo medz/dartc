@@ -13,7 +13,7 @@ base mixin _Floats<L extends TypedDataList<double>> on _Elements<double, L>
     if (other is! _TypedFloatList) return [...this, ...other];
     final count = length + other.length;
     final List<double> sum = other.runtimeType == runtimeType
-        ? _over(Bytes(count * elementSizeInBytes), 0, count, count)
+        ? _over(Bytes(count * elementSizeInBytes), 0, count)
         : Float64List(count);
     return sum
       ..setRange(0, length, this)
@@ -23,7 +23,7 @@ base mixin _Floats<L extends TypedDataList<double>> on _Elements<double, L>
 
 /// A list of 32-bit floating-point numbers.
 abstract final class Float32List implements _TypedFloatList {
-  factory(int length) => _Float32List(_allocate(length, 4), 0, length, length);
+  factory(int length) => _Float32List(_allocate(length, 4), 0, length);
 
   factory fromList(List<double> elements) =>
       Float32List(elements.length)..setRange(0, elements.length, elements);
@@ -44,16 +44,12 @@ abstract final class Float32List implements _TypedFloatList {
   Float32List sublist(int start, [int? end]);
 }
 
-final class _Float32List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Float32List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<double>, _Elements<double, Float32List>, _Floats<Float32List>
     implements Float32List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 4;
@@ -65,8 +61,8 @@ final class _Float32List(
   void _put(int index, double value) => _bytes.setFloat32(index * 4, value);
 
   @override
-  Float32List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Float32List(bytes, offset, length, writable);
+  Float32List _over(Bytes bytes, int start, int length) =>
+      _Float32List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Float32List;
@@ -74,7 +70,7 @@ final class _Float32List(
 
 /// A list of 64-bit floating-point numbers.
 abstract final class Float64List implements _TypedFloatList {
-  factory(int length) => _Float64List(_allocate(length, 8), 0, length, length);
+  factory(int length) => _Float64List(_allocate(length, 8), 0, length);
 
   factory fromList(List<double> elements) =>
       Float64List(elements.length)..setRange(0, elements.length, elements);
@@ -95,16 +91,12 @@ abstract final class Float64List implements _TypedFloatList {
   Float64List sublist(int start, [int? end]);
 }
 
-final class _Float64List(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View
+final class _Float64List(super._bytes, super._start, super._length)
+    extends _View
     with ListBase<double>, _Elements<double, Float64List>, _Floats<Float64List>
     implements Float64List {
   new of(ByteBuffer buffer, int offset, int length)
-    : this(buffer._from(offset), offset, length, buffer._writable(length));
+    : this(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 8;
@@ -116,8 +108,8 @@ final class _Float64List(
   void _put(int index, double value) => _bytes.setFloat64(index * 8, value);
 
   @override
-  Float64List _over(Bytes bytes, int offset, int length, int writable) =>
-      _Float64List(bytes, offset, length, writable);
+  Float64List _over(Bytes bytes, int start, int length) =>
+      _Float64List(bytes, start, length);
 
   @override
   bool _sameBytes(Object source) => source is Float64List;

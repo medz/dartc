@@ -8,6 +8,7 @@ final _toWide = windowsFunction('MultiByteToWideChar');
 final _fromWide = windowsFunction('WideCharToMultiByte');
 final _virtualAllocate = windowsFunction('VirtualAlloc');
 final _virtualFree = windowsFunction('VirtualFree');
+final _virtualDiscard = windowsFunction('DiscardVirtualMemory');
 final _processHeap = windowsFunction('GetProcessHeap');
 final _heapAllocate = windowsFunction('HeapAlloc');
 final _heapFree = windowsFunction('HeapFree');
@@ -60,6 +61,7 @@ final _serviceCalls = {
   _fromWide: 8,
   _virtualAllocate: 4,
   _virtualFree: 3,
+  _virtualDiscard: 2,
   _processHeap: 0,
   _heapAllocate: 3,
   _heapFree: 3,
@@ -128,6 +130,10 @@ Map<Declaration, LirFunction Function()> _services({
     final [commit, access] = [b.number(0x1000), b.number(4)];
     final at = b.call(_virtualAllocate, [address, bytes, commit, access]);
     return b.add(EqualI64(at, b.number(0)));
+  }),
+  discardPages: () => _wrap(discardPages, 3, (b, p) {
+    final [address, bytes, _] = p;
+    return b.call(_virtualDiscard, [address, bytes]);
   }),
   unmapPages: () => _wrap(unmapPages, 2, (b, p) {
     final [address, _] = p;

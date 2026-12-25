@@ -239,6 +239,7 @@ final _serviceCalls = {
   ...workerStackCalls,
   mapPages: 6,
   unmapPages: 2,
+  discardPages: 3,
   protectPages: 3,
   _signalMask: 4,
   cloneThread: 3,

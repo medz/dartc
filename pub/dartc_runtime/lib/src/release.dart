@@ -47,8 +47,8 @@ LirFunction growingService() {
   unless(last, last.add(SignedLessI64(room, added)), here);
 
   final after = endOf(here, count);
-  here.add(StoreWord(heap, after, .word, _cursor));
-  here.add(StoreWord(array, count, .word, heapFormat.count));
+  here.write(heap, _cursor, after);
+  here.write(array, heapFormat.count, count);
   here.end = Branch(shift, clear.edge(), same.edge());
   clear.add(
     CallDirect(fillBytes, [end, clear.number(0), clear.distance(end, after)]),
@@ -101,13 +101,21 @@ LirFunction growingService() {
   return (next, next.parameters.single);
 }
 
+/// The highest [marks] of a word, moved so that they end with that of the byte
+/// [at] from the start of the heap.
+ValueId _endingAt(WordBlock b, ValueId marks, ValueId at) => b.add(
+  ShiftLeftI64(marks, b.add(SubI64(b.number(-1), b.shiftedRight(at, 3)))),
+);
+
 /// Gives back what an array holds before a collection finds that it is dead.
 /// Its header stays, for a stale root may still name it, and says that there
 /// are no elements.
 ///
 /// Only a marked array takes part in anything: the next collection passes over
 /// a fresh one, and one outside the arena has no color. The marks go from the
-/// second word of them on, which leaves the header its own.
+/// second word of them on, which leaves the header its own. No other granule
+/// gets a mark: that would shorten a wide span, which has been handed out by
+/// its bounds, to a narrow one, which the search by marks takes for unused.
 LirFunction _releaseArray(_Features features) {
   final f = WordBuilder(releaseStorage);
   final entry = f.block(1), done = f.block();
@@ -132,11 +140,11 @@ LirFunction _releaseArray(_Features features) {
   );
   final count = old.add(LoadWord(array, .word, heapFormat.count));
   final bytes = old.add(MulI64(stride, count));
-  old.add(StoreWord(array, old.number(0), .word, heapFormat.count));
+  old.write(array, heapFormat.count, old.number(0));
   final heap = old.add(DataAddress(heapState));
   void less(int slot, ValueId bytes) {
     final sum = old.add(LoadWord(heap, .word, slot));
-    old.add(StoreWord(heap, old.add(SubI64(sum, bytes)), .word, slot));
+    old.write(heap, slot, old.add(SubI64(sum, bytes)));
   }
 
   less(_old, bytes);
@@ -157,25 +165,21 @@ LirFunction _releaseArray(_Features features) {
   final lines = wide.offset(start, _work - 8);
   final near = wide.add(SubProductI64(lines, next, wide.number(8)));
   final far = wide.add(SubProductI64(lines, to, wide.number(8)));
-  final foot = wide.add(
-    ShiftLeftI64(
-      wide.number(-1),
-      wide.add(SubI64(wide.number(-1), wide.shiftedRight(last, 3))),
-    ),
-  );
+  final foot = _endingAt(wide, wide.number(-1), last);
   final kept = wide.add(
     AndI64(
       wide.add(LoadWord(far, .word)),
       wide.add(SubI64(wide.number(-1), foot)),
     ),
   );
-  wide.add(StoreWord(far, kept, .word));
+  wide.write(far, 0, kept);
   // The word stood for all between the ends, unless it is the last one. The
   // header may reach two granules into it.
   final rest = wide.add(
     SelectI64(wide.add(EqualI64(near, far)), kept, wide.number(0)),
   );
-  wide.add(StoreWord(near, wide.add(OrI64(rest, wide.number(3 << 62))), .word));
+  final header = _endingAt(wide, wide.number(3 << 62), first);
+  wide.write(near, 0, wide.add(OrI64(rest, header)));
   wide.end = Jump(done.edge());
   return f.finish();
 }

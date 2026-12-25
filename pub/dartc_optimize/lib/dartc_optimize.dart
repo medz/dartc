@@ -23,6 +23,7 @@ part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';
 part 'src/fitted_calls.dart';
+part 'src/frameless.dart';
 part 'src/half_words.dart';
 part 'src/joined_values.dart';
 part 'src/known.dart';

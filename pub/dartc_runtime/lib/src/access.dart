@@ -31,6 +31,8 @@ LirFunction _countCollections() {
 }
 
 extension WordMemory on WordBlock {
+  ValueId sum(ValueId a, ValueId b) => add(AddI64(a, b));
+  ValueId less(ValueId a, ValueId b) => add(SignedLessI64(a, b));
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));
   ValueId shiftedRight(ValueId value, int bits) =>
@@ -39,11 +41,9 @@ extension WordMemory on WordBlock {
   ValueId advance(ValueId base, ValueId index, int stride) =>
       add(SubProductI64(base, index, number(-stride)));
 
-  ValueId larger(ValueId a, ValueId b) =>
-      add(SelectI64(add(SignedLessI64(a, b)), b, a));
+  ValueId larger(ValueId a, ValueId b) => add(SelectI64(less(a, b), b, a));
 
-  ValueId smaller(ValueId a, ValueId b) =>
-      add(SelectI64(add(SignedLessI64(a, b)), a, b));
+  ValueId smaller(ValueId a, ValueId b) => add(SelectI64(less(a, b), a, b));
 
   ValueId chunks(ValueId size) => scaled(
     add(UnsignedDivideI64(offset(size, _chunk - 1), number(_chunk))),
@@ -62,12 +62,12 @@ extension WordMemory on WordBlock {
       add(UnsignedLessI64(wordIndex(base, address), wordIndex(base, end)));
 
   ValueId word32(ValueId base, ValueId index) =>
-      add(LoadWord(add(AddI64(base, add(MulI64(index, number(4))))), .word32));
+      add(LoadWord(sum(base, add(MulI64(index, number(4)))), .word32));
 
   ValueId plan(ValueId object, [ValueId? table]) {
     table ??= add(DataAddress(heapLayouts));
     final tag = add(LoadWord(object, heapFormat.tagWidth));
-    return add(AddI64(table, word32(table, tag)));
+    return sum(table, word32(table, tag));
   }
 
   ValueId details(ValueId layout, ValueId count) =>
@@ -83,7 +83,7 @@ extension WordMemory on WordBlock {
 
   ValueId extent(ValueId layout, ValueId object, ValueId stride) {
     final fixed = add(LoadWord(layout, .word32));
-    return add(AddI64(fixed, add(MulI64(stride, elements(object, stride)))));
+    return sum(fixed, add(MulI64(stride, elements(object, stride))));
   }
 }
 

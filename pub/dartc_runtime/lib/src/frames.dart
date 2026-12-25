@@ -85,15 +85,26 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
       gap -= _skip;
     }
     final ops = _description(slots, registers, saved);
-    final offset = _shared.putIfAbsent(String.fromCharCodes(ops), () {
-      final start = _programs.length;
-      _programs.add(ops);
-      return start;
-    });
+    final offset = _place(ops);
     final xor = offset ^ _plan;
     if (xor >= unit) _prefix(xor ~/ unit);
     _plan = offset;
     _keys.addByte(gap + (xor % unit) * (_skip + 1));
+  }
+
+  /// Where the table holds [ops]. The bytes of a description tell where it
+  /// stops, so it can be the last part of another. Hardly any end of more than
+  /// 32 bytes occurs twice.
+  int _place(List<int> ops) {
+    final text = String.fromCharCodes(ops);
+    if (_shared[text] case final offset?) return offset;
+    final start = _programs.length;
+    _programs.add(ops);
+    _shared[text] = start;
+    for (var i = max(1, ops.length - 32); i < ops.length; i++) {
+      _shared.putIfAbsent(text.substring(i), () => start + i);
+    }
+    return start;
   }
 
   List<int> _description(
