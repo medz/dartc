@@ -28,6 +28,7 @@ part 'src/spans.dart';
 part 'src/references.dart';
 part 'src/storage.dart';
 part 'src/text.dart';
+part 'src/writer.dart';
 
 /// Operations on Dart values. An `int` is a 64-bit two's complement integer,
 /// as on every native target.

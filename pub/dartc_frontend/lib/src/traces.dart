@@ -55,7 +55,7 @@ extension on _Builder {
     );
     if (own.isEmpty) return;
     final tag = _define(ValueTag(object, _tags));
-    late final _Block stored;
+    late final OpenBlock stored;
     _onTag(tag, [for (final c in own) c.tag], () {
       _staticCall(_Routine(record, const []), [
         .of(_Instances(own), object),
