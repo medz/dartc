@@ -16,6 +16,18 @@ final class _RecordBox(final _Record kind, final int tag) {
     for (final _ in kind.fields) const _Numbers(),
   ];
 
+  /// Two bits for the kind of each field, from the lowest on.
+  int get kinds => kind.fields.reversed.fold(
+    0,
+    (bits, field) =>
+        bits << 2 |
+        switch (field) {
+          _Value.integer => 2,
+          _Value.floating => 3,
+          _ => 1,
+        },
+  );
+
   /// Whether a record of the kind [other], of the same shape, can be in one.
   bool holds(_Record other) {
     if (!isMade) return false;

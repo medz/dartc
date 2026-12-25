@@ -9,18 +9,14 @@ Map<Declaration, MirFunction> _bindReads(
 ) {
   if (lazy.isEmpty) return bodies;
   final observed = <Declaration>{};
-  final calls = <Declaration, Set<Declaration>>{};
+  final calls = <Declaration, List<Declaration>>{};
   for (final body in bodies.values) {
-    final targets = calls[body.declaration] = <Declaration>{};
-    for (final block in body.blocks) {
-      for (final (_, op) in block.definitions) {
-        if (op case StaticCall(:final target)) {
-          if (lazy[target]?.single != null) {
-            observed.add(target);
-          } else if (bodies.containsKey(target)) {
-            targets.add(target);
-          }
-        }
+    final targets = calls[body.declaration] = <Declaration>[];
+    for (final target in body.callees) {
+      if (lazy[target]?.single != null) {
+        observed.add(target);
+      } else if (bodies.containsKey(target)) {
+        targets.add(target);
       }
     }
   }
@@ -40,7 +36,7 @@ Map<Declaration, MirFunction> _bindReads(
   }
   while (pending.isNotEmpty) {
     final id = pending.next();
-    flow.follow(bodies[id]!, entries[id]!, (_, op, bound) {
+    void look(MirOp op, _Bound bound) {
       if (op case FunctionOp(:final named)) {
         for (final target in named) {
           enter(target, flow.nothing);
@@ -52,8 +48,23 @@ Map<Declaration, MirFunction> _bindReads(
           enter(target, bound);
         }
       }
-      return false;
-    });
+    }
+
+    final body = bodies[id]!, entry = entries[id]!;
+    if (flow.changes(body)) {
+      flow.follow(body, entry, (_, op, bound) {
+        look(op, bound);
+        return false;
+      });
+    } else if (body.onlyCalls) {
+      for (final target in body.callees) {
+        enter(target, entry);
+      }
+    } else {
+      for (final (_, op) in flow.steps(body).expand((s) => s)) {
+        look(op, entry);
+      }
+    }
   }
   return {
     for (final body in bodies.values)
@@ -80,7 +91,7 @@ final class _Pending(Iterable<Declaration> first) {
 }
 
 Map<Declaration, Set<Declaration>> _callers(
-  Map<Declaration, Set<Declaration>> calls,
+  Map<Declaration, List<Declaration>> calls,
 ) {
   final users = <Declaration, Set<Declaration>>{};
   for (final MapEntry(key: caller, value: targets) in calls.entries) {
@@ -262,34 +273,40 @@ final class _BindingFlow(
   };
   late final nothing = _Bound(_numbers.length);
 
-  /// What each body binds on every return.
-  late final _returns = {for (final id in _bodies.keys) id: nothing};
+  /// What each body binds on every return, if anything.
+  final _returns = <Declaration, _Bound>{};
 
-  /// The operations of each block that bind something or name a function.
-  late final _steps = {
-    for (final MapEntry(key: id, value: body) in _bodies.entries)
-      id: [
-        for (final b in body.blocks) [...b.definitions.where(_matters)],
-      ],
-  };
+  final _steps = <Declaration, List<List<(ValueId, MirOp)>>>{};
+
+  /// The operations of each block of [body] that bind something or name a
+  /// function.
+  List<List<(ValueId, MirOp)>> steps(MirFunction body) =>
+      _steps[body.declaration] ??= [
+        for (final b in body.blocks)
+          b.names || b.has(.binding)
+              ? [...b.definitions.where(_matters)]
+              : const [],
+      ];
 
   bool _matters((ValueId, MirOp) definition) => switch (definition.$2) {
     WriteBinding(:final word) => _numbers.containsKey(word.getter),
-    final op => op.callees.isNotEmpty,
+    final op => op.trait?.names ?? false,
   };
 
-  void findReturns(Map<Declaration, Set<Declaration>> calls) {
-    final users = _callers(calls);
+  void findReturns(Map<Declaration, List<Declaration>> calls) {
+    late final users = _callers(calls);
     for (final component in _calleeFirst(calls.keys, (id) => calls[id]!)) {
       final pending = _Pending(component);
       while (pending.isNotEmpty) {
-        final id = pending.next();
+        final id = pending.next(), body = _bodies[id]!;
+        if (!changes(body)) continue;
         final (:returns, reached: _) = follow(
-          _bodies[id]!,
+          body,
           nothing,
           (_, _, _) => false,
         );
-        if (returns == null || !_Bound.of(returns).meet(_returns[id]!)) {
+        if (returns == null ||
+            !_Bound.of(returns).meet(_returns[id] ?? nothing)) {
           continue;
         }
         _returns[id] = returns;
@@ -297,6 +314,13 @@ final class _BindingFlow(
       }
     }
   }
+
+  /// Whether something in [body] can bind a getter.
+  bool changes(MirFunction body) =>
+      body.has(.binding) ||
+      body.callees.any(
+        (id) => _numbers.containsKey(id) || _returns.containsKey(id),
+      );
 
   /// Whether [call] runs a getter that is [bound].
   bool binds(StaticCall call, _Bound bound) => switch (_numbers[call.target]) {
@@ -316,7 +340,7 @@ final class _BindingFlow(
     final reached = BlockTable<_Bound>(body.blockLimit);
     reached[body.blocks.first.id] = _Bound.of(entry);
     _Bound? returns;
-    final steps = _steps[body.declaration]!;
+    final steps = this.steps(body);
     for (final (i, block) in body.blocks.indexed) {
       final at = reached[block.id];
       if (at == null) continue;
@@ -366,6 +390,7 @@ final class _BindingFlow(
     _Bound entry,
     Map<Declaration, LazyVariable> lazy,
   ) {
+    if (!body.callees.any(_numbers.containsKey)) return body;
     final found = <ValueId>{};
     final (returns: _, :reached) = follow(body, entry, (id, op, bound) {
       final reads = op is StaticCall && binds(op, bound);

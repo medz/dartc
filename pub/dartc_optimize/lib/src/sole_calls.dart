@@ -1,29 +1,73 @@
 part of '../dartc_optimize.dart';
 
-/// Functions that are called once only after others moved or went away.
+/// Functions that only one call enters, which can move there.
 extension SoleCalls on LeafInliner {
-  /// Whether [body] has the only call of some function, which another
-  /// [inline] can move there. It saves one call for all of [body] again, so a
-  /// large one is not worth the time. What a loop of numbers calls stays as it
-  /// is for threads to share.
-  bool hasSoleCall(MirFunction body) =>
-      !_scalars.contains(body.declaration) &&
-      body.valueLimit <= _mostRepeated &&
-      body.blocks.any(_callsAlone);
+  /// Whether the call to [callee] is the only way into it, so that inlining
+  /// moves the body and saves the call.
+  bool _movable(StaticCall call, _Leaf callee) =>
+      _uses[call.target] == 1 &&
+      !roots.contains(call.target) &&
+      !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
-  static const _mostRepeated = 256;
+  /// Tells of a call in [function] whether the callee can move there.
+  bool Function(ValueId, StaticCall, _Leaf) _moves(
+    MirFunction function, {
+    required bool isLast,
+  }) {
+    late final wraps = _wraps(function), multiplies = _multiplies(function);
+    return (id, call, callee) =>
+        _movable(call, callee) &&
+        (isLast ? !callee.needsFrameIn(function, id) : !wraps) &&
+        (!callee.multiplies || multiplies);
+  }
+
+  /// Moves the functions into [body] that nothing else calls. This comes last,
+  /// as a call can become the only one after others moved or went away, and as
+  /// no function takes in [body] any more. What a loop of numbers calls stays as
+  /// it is for threads to share.
+  MirFunction inlineSole(MirFunction body, {required int maxValues}) {
+    final alone =
+        !_scalars.contains(body.declaration) && body.blocks.any(_callsAlone);
+    if (!alone && !body.blocks.any(_endsUnknown)) return body;
+    final known = _endFailures(_named(body));
+    if (!alone) return known;
+    return _endFailures(_inline(known, maxValues, _sole, isLast: true));
+  }
+
+  /// Whether [block] calls what never returns and was made before that was
+  /// known, as functions that call each other are.
+  bool _endsUnknown(BasicBlock<MirOp> block) => block.definitions.any(
+    (d) => switch (d.$2) {
+      StaticCall(:final target, fails: false) => _failing.contains(target),
+      _ => false,
+    },
+  );
+
+  /// The body for [call] if no other enters it. One that only fails stays, and
+  /// so does one of numbers alone, whose own calls threads can share.
+  _Leaf? _sole(StaticCall call) =>
+      _uses[call.target] == 1 &&
+          !_failing.contains(call.target) &&
+          !_scalars.contains(call.target)
+      ? _leaf(call.target)
+      : null;
 
   bool _callsAlone(BasicBlock<MirOp> block) =>
       !block.cold &&
       block.definitions.any(
         (d) => switch (d.$2) {
-          final StaticCall call
-              when _uses[call.target] == 1 && !block.catches(d.$1) =>
-            switch (_leaf(call.target)) {
-              final callee? => _movable(call, callee),
-              null => false,
-            },
+          final StaticCall call when !block.catches(d.$1) => switch (_sole(
+            call,
+          )) {
+            final callee? => _movable(call, callee),
+            null => false,
+          },
           _ => false,
         },
       );
 }
+
+/// Whether a target can have two bodies for [body], as fused products are not
+/// in every processor. A function that has none keeps its one body.
+bool _multiplies(MirFunction body) =>
+    body.blocks.any((b) => b.definitions.any((d) => d.$2 is DoubleProduct));

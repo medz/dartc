@@ -41,7 +41,9 @@ void _put<T extends Object>(List<T?> items, int at, T item) {
   items[at] = item;
 }
 
-BlockTable<BasicBlock<O>> tableOf<O>(List<BasicBlock<O>> blocks) {
+BlockTable<BasicBlock<O>> tableOf<O extends Operation>(
+  List<BasicBlock<O>> blocks,
+) {
   var limit = 0;
   for (final b in blocks) {
     if (b.id.index >= limit) limit = b.id.index + 1;

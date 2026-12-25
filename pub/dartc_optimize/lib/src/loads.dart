@@ -242,6 +242,7 @@ final class _KnownReads(final MirFunction _source) {
         ]);
 
   this {
+    if (_kinds.isEmpty) return;
     if (_loops.dominators.loops.isNotEmpty || _meetsAgain()) {
       _follow(propose: true);
       // Losing one parameter can only lose others.

@@ -182,13 +182,16 @@ final class FunctionBody<O extends Operation>(
   List<Declaration> _findCallees() {
     final found = <Declaration>{};
     for (final b in blocks) {
+      if (!b.names) continue;
       for (final (_, op) in b.definitions) {
-        final callees = op.callees;
-        if (callees.isNotEmpty) found.addAll(callees);
+        if (op.trait?.names ?? false) found.addAll(op.callees);
       }
     }
     return found.isEmpty ? const [] : .unmodifiable(found);
   }
+
+  /// Whether an operation here is a [trait].
+  bool has(Trait trait) => blocks.any((b) => b.has(trait));
 
   Dominators<O> get dominators => _dominators ??= Dominators(blocks);
   Dominators<O>? _dominators;
@@ -297,7 +300,7 @@ final class FunctionBody<O extends Operation>(
 
 /// A [cold] block is rarely run: it keeps its place for analyses, and code
 /// for it comes after the rest of the function.
-final class BasicBlock<O>._(
+final class BasicBlock<O extends Operation>._(
   final BlockId id,
   final List<ValueId> parameters,
   final List<(ValueId, O)> definitions,
@@ -347,6 +350,25 @@ final class BasicBlock<O>._(
       }
     }
     return replaced == null ? this : changed(definitions: replaced);
+  }
+
+  /// Whether an operation here is a [trait].
+  bool has(Trait trait) => _traits >> trait.index & 1 != 0;
+
+  /// Whether an operation here names a function.
+  bool get names => _traits & _naming != 0;
+  static const _naming = 1 << 62;
+
+  late final int _traits = _findTraits();
+
+  int _findTraits() {
+    var traits = 0;
+    for (final (_, op) in definitions) {
+      if (op.trait case final trait?) {
+        traits |= 1 << trait.index | (trait.names ? _naming : 0);
+      }
+    }
+    return traits;
   }
 
   /// Whether [id] is a call here whose exceptions go to a handler. Only the

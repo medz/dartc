@@ -55,11 +55,13 @@ MirFunction _calling(
   Declaration Function(Declaration) name,
 ) => body.callees.any((id) => name(id) != id)
     ? body.withBlocks([
-        for (final b in body.blocks) b.replacing((_, op) => _naming(op, name)),
+        for (final b in body.blocks)
+          b.names ? b.replacing((_, op) => _naming(op, name)) : b,
       ])
     : body;
 
 MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
+  _ when op.callees.every((id) => name(id) == id) => op,
   StaticCall o => StaticCall(
     name(o.target),
     o.arguments,
@@ -88,8 +90,9 @@ MirOp _naming(MirOp op, Declaration Function(Declaration) name) => switch (op) {
 Set<Declaration> _activated(Iterable<MirFunction> bodies) => {
   for (final body in bodies)
     for (final b in body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op is Activate) op.target,
+      if (b.has(.activation))
+        for (final (_, op) in b.definitions)
+          if (op is Activate) op.target,
 };
 
 /// The function that [body] only calls with its own parameters.

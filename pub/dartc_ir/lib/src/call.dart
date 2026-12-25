@@ -223,8 +223,13 @@ int? failureIn(BasicBlock<MirOp> b) {
 }
 
 extension MirCalls on MirFunction {
+  /// Whether it names functions only to call them.
+  bool get onlyCalls =>
+      !has(.selection) && !has(.activation) && !has(.reference);
+
   Iterable<BindingWord> get bindingWords sync* {
     for (final block in blocks) {
+      if (!block.has(.binding)) continue;
       for (final (_, op) in block.definitions) {
         if (op case ReadBinding(:final word) || WriteBinding(:final word)) {
           yield word;

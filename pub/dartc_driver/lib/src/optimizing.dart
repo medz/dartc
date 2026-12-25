@@ -7,6 +7,9 @@ const _batchSize = 1 << 8;
 /// A program with fewer operations is optimized before isolates start.
 const _optimizerSize = 1 << 15;
 
+/// A function with more values is not optimized again for what moved into it.
+const _mostRepeated = 1 << 10;
+
 extension _Optimizing on _Codegen {
   /// Optimizes each function after those that it calls. All of a level see the
   /// same bodies of others, so where and when one is optimized does not matter.
@@ -17,9 +20,12 @@ extension _Optimizing on _Codegen {
     Suspensions suspensions,
     MirFunction Function(MirFunction) split,
   ) async {
-    MirFunction inlined(MirFunction whole) {
+    MirFunction inlined(
+      MirFunction whole,
+      MirFunction Function(MirFunction, {required int maxValues}) inline,
+    ) {
       final body = suspensions.expand(whole);
-      final next = inliner.inline(body, maxValues: _maxInlined);
+      final next = inline(body, maxValues: _maxInlined);
       if (!identical(next, body)) {
         _verifyMir(next, .libraryOptimization, closed: true);
       }
@@ -50,26 +56,28 @@ extension _Optimizing on _Codegen {
       for (final level in levels) {
         final next = await _optimizedIn(
           optimizers,
-          level.map((id) => inlined(inliner.bodyOf(id)!)),
+          level.map((id) => inlined(inliner.bodyOf(id)!, inliner.inline)),
           finished,
         );
         next.forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
-      final live = _references(inliner.bodyOf, roots);
-      for (final level in levels) {
-        final again = [
-          for (final id in level)
-            if (live.contains(id))
-              if (inliner.bodyOf(id)! case final body
-                  when inliner.hasSoleCall(body))
-                if (inlined(body) case final next when !identical(next, body))
-                  next,
-        ];
-        if (again.isEmpty) continue;
-        final next = await _optimizedIn(optimizers, again, (body) => body);
-        next.forEach(inliner.update);
+      final live = _references(inliner.bodyOf, roots), small = <Declaration>[];
+      for (final id in levels.expand((level) => level)) {
+        if (!live.contains(id)) continue;
+        final body = inliner.bodyOf(id)!;
+        final next = inlined(body, inliner.inlineSole);
+        if (identical(next, body)) continue;
+        final numbered = numberValues(next);
+        inliner.update(numbered);
+        if (numbered.valueLimit <= _mostRepeated) small.add(id);
       }
+      // What moves is finished too, so there is little left to simplify.
+      final again = await _optimizedIn(optimizers, [
+        for (final id in small)
+          if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
+      ], (body) => body);
+      again.forEach(inliner.update);
     } finally {
       optimizers?.stop();
     }

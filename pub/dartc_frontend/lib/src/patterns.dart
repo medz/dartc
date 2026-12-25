@@ -2,12 +2,23 @@ part of '../dartc_frontend.dart';
 
 /// Names one read of a matched value, or of what an earlier read gave.
 /// [Invocation keys](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L3289-L3318)
-typedef _ReadKey = ({
-  Object? parent,
-  String member,
-  Element? extension,
-  Object? argument,
-});
+final class const _ReadKey(
+  final Object? parent,
+  final String member, {
+  final Element? extension,
+  final Object? argument,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      other is _ReadKey &&
+      member == other.member &&
+      extension == other.extension &&
+      argument == other.argument &&
+      parent == other.parent;
+
+  @override
+  int get hashCode => Object.hash(parent, member, extension, argument);
+}
 
 /// What a read gave. If `done` is not null, it says whether the read has
 /// happened on the way here.
@@ -47,20 +58,7 @@ final class _Matching(
   final assigned = <(VariableElement, _Typed)>[];
 }
 
-const _ReadKey _matchedValue = (
-  parent: null,
-  member: 'this',
-  extension: null,
-  argument: null,
-);
-
-_ReadKey _readKey(
-  Object parent,
-  String member, {
-  Element? extension,
-  Object? argument,
-}) =>
-    (parent: parent, member: member, extension: extension, argument: argument);
+const _matchedValue = _ReadKey(null, 'this');
 
 /// Finds the reads and the variables of patterns before any is built.
 final class _PatternReads(final Source source) {
@@ -104,7 +102,7 @@ final class _PatternReads(final Source source) {
           visit(source.fieldPattern(f), source.fieldKey(parent, f, i));
         }
       case .listPattern:
-        _add(_readKey(parent, 'length'));
+        _add(_ReadKey(parent, 'length'));
         final elements = source.all(tree.rightPlace(pattern));
         for (final (key, item) in source.elementKeys(parent, elements)) {
           if (!item.isNone) visit(item, _add(key));
@@ -144,7 +142,7 @@ extension on Source {
       kind(field) == .fieldPattern ? right(field) : field;
 
   /// Without a name the field of a record is the one at [index].
-  _ReadKey fieldKey(Object parent, Node field, [int? index]) => _readKey(
+  _ReadKey fieldKey(Object parent, Node field, [int? index]) => _ReadKey(
     parent,
     kind(field) == .fieldPattern ? fieldName(field) : '$index',
     extension: switch (meant(field)?.enclosingElement) {
@@ -154,9 +152,9 @@ extension on Source {
   );
 
   _ReadKey constantKey(Object parent, Node constant) =>
-      _readKey(parent, 'constant==', argument: constantOr(constant));
+      _ReadKey(parent, 'constant==', argument: constantOr(constant));
 
-  _ReadKey relationalKey(Object parent, Node pattern) => _readKey(
+  _ReadKey relationalKey(Object parent, Node pattern) => _ReadKey(
     parent,
     _relations[kind(pattern)]!,
     argument: constantOr(left(pattern)),

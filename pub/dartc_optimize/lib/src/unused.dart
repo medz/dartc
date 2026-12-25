@@ -5,6 +5,9 @@ extension UnusedFunctions on LeafInliner {
   MirFunction? bodyOf(Declaration id) =>
       _unused[id]?.open(_packed.operations) ?? _bodies[id];
 
+  /// Whether nothing calls [id] any longer.
+  bool isUnused(Declaration id) => _unused.containsKey(id);
+
   void _putAway(Declaration id, MirFunction body) {
     _unused[id] = _packed.pack(body);
     _bodies[id] = MirFunction(id, const []);
