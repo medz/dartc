@@ -33,26 +33,49 @@ LirFunction widenLoops(
   if (function.signature.changes != null) return function;
   final loops = function.dominators.loops;
   if (loops.isEmpty) return function;
+  final names = _Names(function.valueLimit, function.blockLimit);
   final wide = [
     for (final MapEntry(key: header, value: body) in loops.entries)
       if (!body.any((b) => b != header && loops.containsKey(b)))
-        ?_Loop.at(function, header, body),
+        ?_Loop.at(function, header, body, names),
   ];
   if (wide.isEmpty) return function;
-  final names = _Names(function.valueLimit, function.blockLimit);
-  final ways = {
-    for (final loop in wide)
-      loop.before.id: _Widening(loop, names, orders, division).build(),
-  };
+  final ways = <BlockId, List<BasicBlock<WordOp>>>{};
+  final landings = <BlockId, _Landing>{};
+  for (final loop in wide) {
+    final way = _Widening(loop, names, orders, division).build();
+    if (way == null) continue;
+    ways[loop.before.id] = way;
+    if (loop.landing case final landing?) landings[loop.header.id] = landing;
+  }
   // The end of a trip can pass on a word that nothing reads, which no lanes do.
   return LirFunction(
     function.declaration,
     withoutUnused([
-      for (final b in function.blocks) ...ways[b.id] ?? [b],
+      for (final b in function.blocks) ...[
+        ...?ways[landings[b.id]?.block],
+        ...ways[b.id] ?? [if (landings.isEmpty) b else _landing(b, landings)],
+      ],
     ]),
     signature: function.signature,
   );
 }
+
+/// [b] with its ways into loops from outside leading to what is before these.
+BasicBlock<WordOp> _landing(
+  BasicBlock<WordOp> b,
+  Map<BlockId, _Landing> landings,
+) => b.changed(
+  end: b.end.mapEdges(
+    (edge) => switch (landings[edge.block]) {
+      final landing? when !landing.inside.contains(b.id) => Edge(
+        landing.block,
+        [for (final i in landing.differ) edge.arguments[i]],
+      ),
+      _ => edge,
+    },
+  ),
+);
 
 /// Eight times a number of so many bits is a number with a sign.
 const _mostBits = 59;
@@ -477,7 +500,10 @@ final class _Widening(
         if (_sum(_loop.linear(limit)!.plus(from, -1), out) case final bound)
           steps == 1
               ? bound
-              : _add(out, ShiftRightI64(bound, steps.bitLength - 1)),
+              : _add(
+                  out,
+                  ShiftRightI64(bound, steps.bitLength - 1, signed: true),
+                ),
     ];
     final limit = bounds.reduce(
       (a, b) => _add(out, SelectI64(_add(out, SignedLessI64(b, a)), b, a)),

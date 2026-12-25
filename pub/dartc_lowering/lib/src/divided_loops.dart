@@ -47,7 +47,11 @@ extension on _Widening {
   }
 
   bool _isMove(WordOp op) => switch (op) {
-    LoadLanes() || StoreLanes() || AddI64() || RetainReference() => true,
+    LoadLanes() ||
+    StoreLanes() ||
+    SwapLanes() ||
+    AddI64() ||
+    RetainReference() => true,
     _ => false,
   };
 
