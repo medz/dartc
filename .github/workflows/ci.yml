@@ -122,8 +122,6 @@ jobs:
           persist-credentials: false
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       - if: matrix.part == 0
@@ -171,8 +169,6 @@ jobs:
           # A pull request is checked out merged, after the commit it joins.
           fetch-depth: 2
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: sudo apt-get update && sudo apt-get install -y gdb time
       # The counter of instructions, which tool/gate.dart fetches once.
       - uses: actions/cache@v4
@@ -267,8 +263,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       - run: >-
@@ -304,8 +298,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       # What test/tls_test.dart watches programs with.
@@ -341,8 +333,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
@@ -404,8 +394,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       - uses: actions/download-artifact@v8
