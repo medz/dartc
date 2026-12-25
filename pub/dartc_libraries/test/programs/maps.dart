@@ -212,6 +212,28 @@ void _constants() {
   final casts = <num, Object>{1: 'a'}.cast<int, String>();
   casts[2] = 'b';
   assert(casts[2] == 'b' && _isList(casts.keys, [1, 2]));
+  final wide = <int, double>{1: 0.5}.cast<Object, Object>();
+  for (final change in [
+    () => wide['a'] = 1.5,
+    () => wide[1] = 'a',
+    () => wide.putIfAbsent(2, () => 'a'),
+    () => wide.putIfAbsent('a', () => 1.5),
+    () => wide.update(1, (_) => 'a'),
+    () => wide.updateAll((_, _) => 'a'),
+  ]) {
+    assert(_throws<TypeError>(change) && wide.length == 1 && wide[1] == 0.5);
+  }
+  assert(wide.update(1, (value) => (value as double) + 1) == 1.5);
+  assert(wide.update(2, (value) => value, ifAbsent: () => 2.5) == 2.5);
+  assert(wide.putIfAbsent(2, () => 3.5) == 2.5 && _isList(wide.keys, [1, 2]));
+  final fixed = Map<int, int>.unmodifiable({1: 2}).cast<Object, Object>();
+  for (final change in [
+    () => fixed.putIfAbsent(1, () => 3),
+    () => fixed.update(1, (_) => throw StateError('')),
+    () => fixed.updateAll((_, _) => throw StateError('')),
+  ]) {
+    assert(_throws<UnsupportedError>(change));
+  }
 }
 
 void _trees() {
@@ -313,6 +335,8 @@ void _sets() {
   assert('$set' == '{a, b}' && set.skip(1).single == 'b');
   final wide = <Object>{1}.cast<int>()..add(2);
   assert(_isList(wide.toSet()..add(3), [1, 2, 3]) && wide.length == 2);
+  final objects = {1}.cast<Object>();
+  assert(_throws<TypeError>(() => objects.add('a')) && objects.length == 1);
 }
 
 bool _isList(Iterable<Object?> actual, Iterable<Object?> expected) {
