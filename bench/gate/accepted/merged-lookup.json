@@ -1,0 +1,12 @@
+{
+  "why": "A hash table is looked up by one function, which makes lookups in programs that do many up to 28% faster and runs a tenth fewer instructions in the record_set and record_map programs. That function has a copy for each type of key that it is asked with, which grows the compiler, dart_style, record_set and medium, and medium runs 400 more instructions for the test whether a lookup adds its key.",
+  "bytes": {
+    "dartc": 35744,
+    "dart_style": 1300,
+    "record_set": 80,
+    "medium": 96
+  },
+  "instructions": {
+    "run medium": 427
+  }
+}

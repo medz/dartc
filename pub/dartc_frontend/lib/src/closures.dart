@@ -229,7 +229,7 @@ final class _Closures(final LibraryMir sources) {
           sources._traced(
             edges,
             borrowed: borrowed,
-            tag: sources._tags.take(type, true),
+            tag: sources._tags.take(type, .function),
           ),
           held.fold(0, (n, c) => n + c.kind.lanes.length),
           edges,
