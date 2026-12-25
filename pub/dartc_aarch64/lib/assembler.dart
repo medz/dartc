@@ -151,7 +151,7 @@ final class Arm64Assembler() extends Assembler {
   void pushFrame() => _emit(a64.pushFrame);
   void popFrame() => _emit(a64.popFrame);
   void callRegister(int n) => _emit(a64.callRegister(n));
-  void jumpRegister(int n) => _registers(0xd61f0000, 0, n);
+  void jumpRegister(int n) => _emit(a64.jumpRegister(n));
   void ret() => _emit(a64.returnToLink);
 
   @override

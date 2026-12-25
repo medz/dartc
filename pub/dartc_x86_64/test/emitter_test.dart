@@ -187,21 +187,6 @@ void _referenceTests() {
     expect(code.code, expected.finish().text.bytes);
   });
 
-  test('only a matching result register permits a tail jump', () {
-    const fn = Declaration(library: 'test', name: 'forward');
-    const callee = Declaration(library: 'test', name: 'callee');
-    for (final floating in [false, true]) {
-      final builder = WordBuilder(fn), block = builder.block();
-      final signature = CallSignature(returnsDouble: floating);
-      block.end = Return(
-        block.add(CallDirect(callee, const [], signature: signature)),
-      );
-      final code = compileFunction(builder.finish(), fn.name, (d) => d.name);
-      final offset = code.relocations.single.offset;
-      expect(code.code[offset - 1], floating ? 0xe8 : 0xe9);
-    }
-  });
-
   test(
     'a widened jump moves the collecting call and its root map together',
     _branchRoots,

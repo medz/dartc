@@ -369,9 +369,10 @@ void _indirect() {
     );
   }
 
-  expect(call(1), contains(0xd63f0020)); // BLR X1
-  // MOV X8, X0 before MOV X0, X1, then BLR X8.
-  expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
+  // Nothing follows the call, so a jump takes its place: BR X1.
+  expect(call(1), [0xd61f0020]);
+  // MOV X8, X0 before MOV X0, X1, then BR X8.
+  expect(call(0), [0xaa0003e8, 0xaa0103e0, 0xd61f0100]);
 }
 
 void _acquire() {
