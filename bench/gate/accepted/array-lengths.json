@@ -1,0 +1,7 @@
+{
+  "why": "A loop takes the length of an array once. Formatting a document with package:markdown executes 5% fewer instructions, and matching regular expressions 0.5% fewer. The matcher of regular expressions keeps the length in one more register.",
+  "bytes": {
+    "dart_style": 64,
+    "dartc": 288
+  }
+}

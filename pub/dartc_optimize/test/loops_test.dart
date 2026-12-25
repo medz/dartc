@@ -9,6 +9,7 @@ void main() {
   test('counters that move together are one', () => _counters(1, 1));
   test('counters with different steps stay apart', () => _counters(2, 2));
   test('a loop reads a fixed field once, behind its first test', _testAhead);
+  test('a loop takes the length of an array once', _countsOnce);
   test('a loop that moves elements out of the way moves all at once', _shifts);
   test('the last of two calls to itself becomes a loop', _lastCall);
 }
@@ -104,6 +105,30 @@ void _testAhead() {
   expect(loop, isNot(contains(reads.single)));
   // The block that enters it all still reads nothing.
   expect(reads.single, isNot(b(0)));
+}
+
+/// `while (i < array.length) i += array[i];`
+void _countsOnce() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_sum, [
+    BasicBlock(b(0), [v(0)], [(v(1), IntLiteral(0))], Jump(Edge(b(1), [v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [(v(4), ElementCount(v(0), bytes: 8)), (v(5), IntLess(v(3), v(4)))],
+      Branch(v(5), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(2), ReadElement(v(0), v(3), reference: false)),
+      (v(6), IntAdd(v(3), v(2))),
+    ], Jump(Edge(b(1), [v(6)]))),
+    BasicBlock(b(3), [], [], Return(v(3))),
+  ], signature: const CallSignature(references: {0})).optimize();
+  final loop = Dominators(f.blocks).loops.values.single;
+  bool counts(BasicBlock<MirOp> b) =>
+      b.definitions.any((d) => d.$2 is ElementCount);
+  expect(f.blocks.where(counts), hasLength(1));
+  expect(loop, isNot(contains(f.blocks.singleWhere(counts).id)));
 }
 
 /// `for (; first < n; first += step) list[first + to] = list[first];`, or
