@@ -23,6 +23,7 @@ abstract final class double extends num {
   external double floorToDouble();
   external double ceilToDouble();
   external double truncateToDouble();
+  external double roundToDouble();
   String toString() => _doubleText(this);
 
   /// Equal to the hash code of an int with the same value.
@@ -110,21 +111,13 @@ abstract final class double extends num {
       ? -1.0
       : this;
 
-  double roundToDouble() {
-    final whole = truncateToDouble();
-    // Keeps the sign of a zero, and an infinity as it is.
-    if (!((this - whole).abs() >= 0.5)) return whole;
-    return isNegative ? whole - 1.0 : whole + 1.0;
-  }
-
-  int round() => roundToDouble().truncate();
-  int floor() => floorToDouble().truncate();
-  int ceil() => ceilToDouble().truncate();
   int toInt() => truncate();
+  int truncate() => truncated(_finite);
+  int floor() => floored(_finite);
+  int ceil() => ceiled(_finite);
+  int round() => rounded(_finite);
   double toDouble() => this;
 
-  int truncate() {
-    if (!isFinite) throw UnsupportedError('Infinity or NaN toInt');
-    return truncated(this);
-  }
+  double get _finite =>
+      isFinite ? this : throw UnsupportedError('Infinity or NaN toInt');
 }

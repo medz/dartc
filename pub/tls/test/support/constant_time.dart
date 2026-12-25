@@ -5,27 +5,47 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:tls/src/aead.dart';
+import 'package:tls/src/chacha20_poly1305.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
 
 /// Each use of a secret, by name.
-final _uses = <String, List<int> Function(Uint8List secret)>{
+final uses = <String, List<int> Function(Uint8List secret)>{
   // What the check must find, and what it must not.
   'a branch': (secret) => secret[0] > 127 ? [secret[1] * secret[2]] : secret,
+  'a rare branch': (secret) =>
+      secret[0] << 16 | secret[1] << 8 | secret[2] == 0x123456 ? [1] : secret,
   'an index': (secret) => [_table[secret[0]]],
   'a division': (secret) => [secret[0] ~/ (secret[1] | 1)],
-  'nothing': (secret) => secret,
+  // The library divides the length of a view by the size of its elements.
+  'nothing': (secret) {
+    ByteData.sublistView(secret);
+    Uint8List.sublistView(Uint32List.sublistView(secret));
+    return secret;
+  },
   // The algorithms. Inputs that are longer than a block, and end so that the
   // length of the input needs another, go through all of a hash.
   'SHA-256': (secret) => (Sha256()..add(_fill(secret, 125))).close(),
   'SHA-384': (secret) => (Sha512.sha384()..add(_fill(secret, 250))).close(),
   'HKDF': (secret) => _derive(Sha256.new, secret),
   'HKDF with SHA-384': (secret) => _derive(Sha512.sha384, secret),
+  'ChaCha20-Poly1305': (secret) => _seal(ChaCha20Poly1305(secret), secret),
+  'opening of ChaCha20-Poly1305': (secret) =>
+      _open(ChaCha20Poly1305(secret), secret),
 };
 
 /// More bytes than two digests, which follow from [secret].
 Uint8List _derive(Hash Function() hash, Uint8List secret) =>
     hkdfExpand(hash, hkdfExtract(hash, _public, secret), _public, 100);
+
+/// Seals a text made of [secret].
+Uint8List _seal(Aead aead, Uint8List secret) =>
+    aead.seal(Uint8List(Aead.nonceBytes), _public, _fill(secret, 150));
+
+/// Opens what [_seal] gives. Whether that succeeds is no secret.
+Uint8List _open(Aead aead, Uint8List secret) =>
+    aead.open(Uint8List(Aead.nonceBytes), _public, _seal(aead, secret))!;
 
 final _table = Uint8List(256), _public = Uint8List(32);
 
@@ -42,5 +62,5 @@ Uint8List _fill(Uint8List secret, int length) {
 /// so nothing else that the program does may depend on it.
 void main(List<String> arguments) {
   final [use, secret, result] = arguments;
-  File(result).writeAsBytesSync(_uses[use]!(File(secret).readAsBytesSync()));
+  File(result).writeAsBytesSync(uses[use]!(File(secret).readAsBytesSync()));
 }

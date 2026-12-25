@@ -137,9 +137,10 @@ final class SqrtF64(final ValueId value) extends ComputeOp;
 final class RoundF64(final Rounding direction, final ValueId value)
     extends ComputeOp;
 
-/// Rounds toward zero and gives the nearest word if that is out of range.
-/// Which word a NaN gives depends on the target.
-final class F64ToSignedI64(final ValueId value) extends ComputeOp;
+/// The nearest whole number in one [direction], or the nearest word if that is
+/// out of range. Which word a NaN gives depends on the target.
+final class F64ToSignedI64(final Rounding direction, final ValueId value)
+    extends ComputeOp;
 
 /// Zero if either is a NaN.
 sealed class CompareF64(super.left, super.right) extends Comparison;
