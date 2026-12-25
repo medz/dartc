@@ -19,6 +19,9 @@ final class LeafInliner(
   /// What a function is loaded with, if it is not there from the start. Only
   /// functions with the same one stand for each other.
   final Object? Function(Declaration)? _home,
+
+  /// Those that a value of any kind has, if the program has such values.
+  final GeneralTags? _tags,
 }) {
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
@@ -31,6 +34,12 @@ final class LeafInliner(
 
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
+
+  /// Functions whose loops [DividedLoops] has seen.
+  final _seen = <Declaration>{};
+
+  /// Functions for a first argument of one class, by the tag of that.
+  final _chosenBodies = <(Declaration, int), MirFunction?>{};
 
   late final _uses = _callCounts();
 

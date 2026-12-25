@@ -10,6 +10,10 @@ extension ChosenCalls on LeafInliner {
     Set<Declaration> inlined, {
     required int maxValues,
   }) {
+    if (_divided(function, maxValues) case final divided?) {
+      _replace(divided);
+      return inline(divided, maxValues: maxValues);
+    }
     final chosen = <ValueId, StaticCall>{};
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {

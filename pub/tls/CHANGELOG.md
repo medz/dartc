@@ -1,6 +1,8 @@
 ## Unreleased
 
 - ChaCha20-Poly1305.
+- X25519.
+- AES-128-GCM and AES-256-GCM.
 
 ## 0.0.0-dev.1
 
