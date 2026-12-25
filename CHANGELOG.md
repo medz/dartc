@@ -1,4 +1,4 @@
-## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-24
+## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
 - Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself. ([#498](https://github.com/medz/dartc/pull/498))
 - A program that finds no memory for its heap says so. On Linux and macOS it then ends with exit code 1, as when its stack is exhausted, where it was aborted before.
