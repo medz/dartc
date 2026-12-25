@@ -146,6 +146,7 @@ final class _Crowds(
   /// The points where registers are short, first those that lack most.
   final shortages = <_Shortage>[];
   final needs = <ValueId, List<_Need>>{};
+  final _reaches = <ValueId, int>{};
 
   /// By point and kind, how many more values there are than registers.
   final _excess = <int>[];
@@ -162,6 +163,7 @@ final class _Crowds(
   /// and the point from which the block needs it, or -1.
   late final _sorts = Uint8List(_plan.function.valueLimit);
   late final _from = _plan._points();
+  late final _divides = _plan._divides.toSet();
   static const _known = 1 << _kinds;
 
   this {
@@ -244,7 +246,7 @@ final class _Crowds(
         _plan._read(input).forEach(enter);
       }
       final position = _plan._start[block.id.index] + 1 + 2 * i;
-      if (_plan._divides.contains(position)) mark(taken: 2);
+      if (_divides.contains(position)) mark(taken: 2);
     }
     for (final p in block.parameters) {
       if (_plan.uses(p) != 0) enter(p);
@@ -266,8 +268,10 @@ final class _Crowds(
       _excess[_kinds * shortage.point + shortage.kind] > 0;
 
   /// At how many points [value] is needed.
-  int reach(ValueId value) =>
-      needs[value]!.fold(0, (sum, n) => sum + n.to - n.from + 1);
+  int reach(ValueId value) => _reaches[value] ??= needs[value]!.fold(
+    0,
+    (sum, need) => sum + need.to - need.from + 1,
+  );
 
   /// Notes that [change] more values want a register wherever [value] does.
   void add(ValueId value, int change) {
