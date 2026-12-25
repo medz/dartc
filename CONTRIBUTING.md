@@ -94,7 +94,9 @@ why on a line that starts with `// official:`.
   [native parallel](ARCHITECTURE.md#native-parallelism) behavior: both the
   work that may run in parallel and the work that must stay serial. See
   [native acceptance](ARCHITECTURE.md#native-acceptance).
-- **Match optimized C** in speed and size. Beating it is not a goal.
+- **Speed first, with no loss of size or memory.** Where a program is slower
+  from dartc than from the Dart SDK, find out why and get ahead of it. Optimized
+  C is a reference, and the gaps to it are recorded.
 
 ## Tests
 
@@ -131,9 +133,11 @@ and put the numbers in the pull request:
   peak RSS of the affected programs, from
   `dart run bench/compare.dart --with=<dartc> <before> <after>` with a
   compiler built from each commit;
-- the same work in optimized C, and in assembly where an author would write
-  other code than the C compiler does, as [native
-  references](bench/README.md#native-references).
+- the same programs compiled by the Dart SDK, as `dart run bench/run.dart`
+  does for those in `bench/programs`;
+- where it tells what is left to gain, the same work in optimized C, and in
+  assembly where an author would write other code than the C compiler does, as
+  [native references](bench/README.md#native-references).
 
 A gain counts when it exceeds what the earlier commit shows against itself
 by twice the spread of the runs. Report the cases that got slower too. A
