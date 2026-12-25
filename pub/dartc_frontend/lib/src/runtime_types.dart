@@ -83,21 +83,43 @@ extension on _Builder {
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
       ),
-      final _Record record => _recordType(value, record, isShown: isShown),
-      _ => _defer(
-        Declaration(library: 'dartc:members', name: 'any.$how'),
-        [_toGeneral(value)],
-        sources._typeKind,
-        (f, words) {
-          f._perFamily(
-            words.single.word,
-            (single) => f._runtimeType(single, isShown: isShown),
-          );
-          return null;
-        },
+      final _Record record => _recordType(
+        value,
+        record,
+        (field) => _runtimeType(field, isShown: isShown),
       ),
+      _ => _anyRuntimeType(value, _flag(isShown)),
     };
   }
+
+  /// [_runtimeType] of any [value], where a boolean tells whether it [isShown].
+  /// Records are most of the code, and only their fields can ask for that.
+  _Typed _anyRuntimeType(_Typed value, _Typed isShown) => switch (value.kind) {
+    final _Record record when !record.nullable => _recordType(
+      value,
+      record,
+      (field) => _anyRuntimeType(field, isShown),
+    ),
+    _Instances(nullable: false) => _choose(
+      isShown.word,
+      () => _runtimeType(value),
+      () => _runtimeType(value, isShown: false),
+    ),
+    final kind when _onlyType(kind) != null => _runtimeType(value),
+    _Functions(nullable: false) => _runtimeType(value),
+    _ => _defer(
+      const Declaration(library: 'dartc:members', name: 'any.runtimeType'),
+      [_toGeneral(value), isShown],
+      sources._typeKind,
+      (f, words) {
+        f._perFamily(
+          words.first.word,
+          (single) => f._anyRuntimeType(single, words.last),
+        );
+        return null;
+      },
+    ),
+  };
 
   /// The type of [object], which each class or function that it can be of
   /// tells.
@@ -295,11 +317,12 @@ extension on _Builder {
     return _object(form, objects.own('_TypeForm', const []));
   }
 
-  /// A record has the types of its fields.
-  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
-    return _madeType(_recordForm(kind), [
-      for (final (i, _) in kind.fields.indexed)
-        _runtimeType(_fieldOf(value, i), isShown: isShown),
-    ]);
-  }
+  /// A record has the types of its fields, which [typeOf] gives.
+  _Typed _recordType(
+    _Typed value,
+    _Record kind,
+    _Typed Function(_Typed field) typeOf,
+  ) => _madeType(_recordForm(kind), [
+    for (final (i, _) in kind.fields.indexed) typeOf(_fieldOf(value, i)),
+  ]);
 }

@@ -41,14 +41,11 @@ abstract interface class List<E> implements Iterable<E> {
     return _List<E>._sized(slots, length, growable);
   }
 
-  factory List.unmodifiable(Iterable elements) => List<E>.unmodifiableOf(
-    elements is Iterable<E> ? elements : CastIterable<E>(elements),
-  );
+  factory List.unmodifiable(Iterable elements) =>
+      _UnmodifiableList<E>._over(List<E>.from(elements, growable: false));
 
-  factory List.unmodifiableOf(Iterable<E> elements) {
-    final list = known<_List<E>>(List<E>.of(elements, growable: false));
-    return _UnmodifiableList<E>(list._slots, list._length);
-  }
+  factory List.unmodifiableOf(Iterable<E> elements) =>
+      _UnmodifiableList<E>._over(List<E>.of(elements, growable: false));
 
   static List<T> castFrom<S, T>(List<S> source) => CastList<S, T>(source);
 
@@ -385,6 +382,12 @@ final class _FixedList<E> extends _List<E> with FixedLength<E> {
 final class _UnmodifiableList<E> extends _List<E>
     with FixedLength<E>, UnmodifiableElements<E> {
   _UnmodifiableList(super._slots, super._length);
+
+  /// The elements of [list], which nothing else has.
+  factory _UnmodifiableList._over(List<E> list) {
+    final own = known<_List<E>>(list);
+    return _UnmodifiableList<E>(own._slots, own._length);
+  }
 }
 
 /// How much room a list literal makes for [elements] before it adds them.
