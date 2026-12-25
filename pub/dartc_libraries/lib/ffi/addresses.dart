@@ -3,8 +3,8 @@ part of 'ffi.dart';
 // An address is an argument of a call. The compiler keeps the memory of the
 // object alive until that returns.
 
-Bytes _memoryOf(TypedData data) => bytesOf(data);
-int _startOf(TypedData data) => addressOf(_memoryOf(data));
+Bytes _memoryUnder(TypedData data) => bytesOf(data);
+int _startOf(TypedData data) => addressOf(_memoryUnder(data));
 
 extension Int8ListAddress on Int8List {
   Pointer<Int8> get address => ._(_startOf(this));

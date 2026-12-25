@@ -476,7 +476,7 @@ extension on _Builder {
     _lenders.add(
       _isCompound(type) || type.name == 'Array'
           ? _compoundSpan(object).owner
-          : _spanOf(_callOwn('_memoryOf', const [], [object])).owner,
+          : _spanOf(_callOwn('_memoryUnder', const [], [object])).owner,
     );
   }
 
