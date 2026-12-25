@@ -55,7 +55,9 @@ extension MirOptimization on MirFunction {
     final units = _compareUnits(numbered);
     final shared = _foldLocalValues(_shareCalls(_shareReads(units)));
     // Where the passes so far changed nothing, numbering again changes nothing.
-    final known = identical(shared, ended) ? shared : _numberValues(shared);
+    final known = _nonNullPaths(
+      identical(shared, ended) ? shared : _numberValues(shared),
+    );
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);
     final branches = _decideRanges(locals);
