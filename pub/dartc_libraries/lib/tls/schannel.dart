@@ -96,8 +96,19 @@ final class _SchannelSession(
   static const _lacksCertificate = 0x90320;
   static const _agreesAgain = 0x90321;
 
-  late final int _credential = _request.isServer
+  /// Whether the library does not have the certificate of this side yet, so
+  /// that it asks for it before it sends one. A client that may accept what is
+  /// not trusted decides about the other side then.
+  late var _withholds =
+      !_request.isServer &&
+      _request.acceptsAnyway != null &&
+      _identity.key != null &&
+      _identity.chain.isNotEmpty;
+
+  late int _credential = _request.isServer
       ? _objects.forServers
+      : _withholds
+      ? _objects.forClientsWithoutOwn
       : _objects.forClients;
 
   /// The handle of the connection, once the library made one.
@@ -272,6 +283,10 @@ final class _SchannelSession(
           _waits = _start == _end;
         case _incomplete:
           _waits = true;
+        case _lacksCertificate when _withholds:
+          _judge();
+          _withholds = false;
+          _credential = _objects.forClients;
         case _lacksCertificate when !_goesWithout:
           _goesWithout = true;
         // Then the connection has none.
@@ -289,13 +304,14 @@ final class _SchannelSession(
   @override
   bool shakeHands() {
     if (_isConnected) return true;
-    final isDone = _agree();
-    if (!isDone && _isInputOver) {
-      throw const TlsFailure('The other side ended the handshake');
+    if (!_agree()) {
+      return _isInputOver
+          ? throw const TlsFailure('The other side ended the handshake')
+          : false;
     }
-    // A client judges before what it made, its certificate with it, is sent.
-    if (isDone || !_request.isServer && _hasContext) _judge();
-    return _isConnected = isDone;
+    _isConnected = true;
+    _judge();
+    return true;
   }
 
   void _judge() {
@@ -317,7 +333,6 @@ final class _SchannelSession(
     if (reason == 0) return;
     final accepts = _request.acceptsAnyway;
     if (accepts == null || !accepts(der)) {
-      _output.clear();
       throw _schannelFailure(
         reason,
         'The certificate is not trusted',
