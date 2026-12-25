@@ -41,8 +41,15 @@ extension on _Emitter {
     }
     final place = alloc.locations[carry.sum]!;
     final d = place.isRegister ? place.register : _tmp;
-    _into(d, carry.word);
-    a.binaryImmediate(.adc, d, 0);
+    final (:word, :other, sum: _, test: _, next: _) = carry;
+    if (other == null) {
+      _into(d, word);
+      a.binaryImmediate(.adc, d, 0);
+    } else {
+      final turned = alloc.locations[other] == Location.inRegister(d);
+      _into(d, turned ? other : word);
+      _apply(.adc, d, turned ? word : other, narrow: false);
+    }
     if (!place.isRegister) _store(d, place);
     return carry.next;
   }

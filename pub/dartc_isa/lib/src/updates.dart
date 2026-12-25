@@ -185,11 +185,11 @@ extension WordUpdates on RegisterAllocation {
   }
 
   /// The sum after the comparison at [i] that alone reads what this gives, so
-  /// that it adds a carry, and the first definition after it.
-  ({ValueId sum, ValueId word, UnsignedLessI64 test, int next})? carry(
-    List<(ValueId, WordOp)> defs,
-    int i,
-  ) {
+  /// that it adds a carry to a word, and the first definition after it. If
+  /// nothing but another sum after that reads it, it is this one, with the
+  /// `other` word.
+  ({ValueId sum, ValueId word, ValueId? other, UnsignedLessI64 test, int next})?
+  carry(List<(ValueId, WordOp)> defs, int i) {
     final (bit, test) = defs[i];
     if (test is! UnsignedLessI64 ||
         uses(bit) != 1 ||
@@ -203,7 +203,23 @@ extension WordUpdates on RegisterAllocation {
         when left == bit || right == bit) {
       final word = left == bit ? right : left;
       if (constants.containsKey(word) || doubles.contains(sum)) return null;
-      return (sum: sum, word: word, test: test, next: j + 1);
+      final k = _neededFrom(defs, j + 1);
+      if (k < defs.length && uses(sum) == 1) {
+        if (defs[k] case (final total, AddI64(:final left, :final right))
+            when left == sum || right == sum) {
+          final other = left == sum ? right : left;
+          if (!constants.containsKey(other) && !doubles.contains(total)) {
+            return (
+              sum: total,
+              word: word,
+              other: other,
+              test: test,
+              next: k + 1,
+            );
+          }
+        }
+      }
+      return (sum: sum, word: word, other: null, test: test, next: j + 1);
     }
     return null;
   }
