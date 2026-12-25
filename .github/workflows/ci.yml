@@ -245,6 +245,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       # How fast a runner is says nothing about the compiler.
       - run: dart test --tags native --timeout 4x test pub/dartc_command
+      - run: cd fuzz && dart test --tags native
 
   macos:
     needs: [scope, prepare]

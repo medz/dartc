@@ -7,8 +7,8 @@ final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
   /// The bytes of a view from [offset] on.
   Bytes _from(int offset) => _bytes.from(offset);
 
-  /// How many of its [length] elements a view can write, or -1.
-  int _writable(int length) => _readOnly ? -1 : length;
+  /// What such a view says of its start.
+  int _startOf(int offset) => _readOnly ? ~offset : offset;
 
   Uint8List asUint8List([int offsetInBytes = 0, int? length]) =>
       _Uint8List.of(this, offsetInBytes, _elements(offsetInBytes, length, 1));
@@ -116,18 +116,23 @@ abstract final class TypedData() {
 /// The bytes from [offsetInBytes] on that hold [_length] elements. [_bytes]
 /// begins with the first of these, so that an access adds only its index.
 ///
-/// Reads compare an index with [_length] and writes with [_writable], which is
-/// negative for a read-only view, so that neither needs another check.
+/// All bits of its offset are inverted in the [_start] of a read-only view. Such
+/// a view has no [_writable] elements, so that a write compares its index once,
+/// as a read does.
 abstract base class _View(
   final Bytes _bytes,
-  @override final int offsetInBytes,
+  final int _start,
   final int _length,
-  final int _writable,
 ) implements TypedData {
+  final int _writable = _start < 0 ? 0 : _length;
+
+  @override
+  int get offsetInBytes => _start < 0 ? ~_start : _start;
+
   @override
   int get lengthInBytes => _length * elementSizeInBytes;
 
-  bool get _readOnly => _writable < 0;
+  bool get _readOnly => _start < 0;
 
   @override
   ByteBuffer get buffer => ByteBuffer._(_bytes.from(-offsetInBytes), _readOnly);
@@ -159,13 +164,13 @@ Bytes _allocate(int length, int size) {
   return (offset, bytes ~/ size);
 }
 
-Never _badIndex(int index, int length, Object indexable) =>
-    throw IndexError.withLength(index, length, indexable: indexable);
+Never _badIndex(int index, _View view) =>
+    throw IndexError.withLength(index, view._length, indexable: view);
 
 /// The failure of a write at [index] of a view that cannot take it.
 Never _badWrite(int index, _View view) {
   if (view._readOnly) _unmodifiable();
-  _badIndex(index, view._length, view);
+  _badIndex(index, view);
 }
 
 Never _unmodifiable() =>

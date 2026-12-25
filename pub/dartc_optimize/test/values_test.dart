@@ -97,19 +97,17 @@ void _held() {
 }
 
 void _small() {
-  expect(_callsOf(IntAdd.new).whereType<StaticCall>(), isEmpty);
-  expect(_callsOf(IntAnd.new).whereType<StaticCall>(), isEmpty);
-  expect(_callsOf(IntMultiply.new).whereType<StaticCall>(), hasLength(2));
+  expect(_callsOf(IntAdd.new), 0);
+  expect(_callsOf(IntAnd.new), 0);
+  expect(_callsOf(IntMultiply.new), 2);
   // A mask of 32 bits is part of its instruction too, and others are not.
-  int calls(int mask) =>
-      _callsOf(IntAnd.new, mask).whereType<StaticCall>().length;
-  expect(calls(0xffffffff), 0);
-  expect(calls(0xfffffffff), 2);
+  expect(_callsOf(IntAnd.new, 0xffffffff), 0);
+  expect(_callsOf(IntAnd.new, 0xfffffffff), 2);
 }
 
-/// What a function that calls [_call] twice does, if the body of [_call]
-/// applies [op] with [number] or a small one three times.
-Iterable<MirOp> _callsOf(MirOp Function(ValueId, ValueId) op, [int? number]) {
+/// How many of two calls to [_call] stay in a function with a third call, if the
+/// body of [_call] applies [op] with [number] or a small one three times.
+int _callsOf(MirOp Function(ValueId, ValueId) op, [int? number]) {
   final callee = MirFunction(_call, [
     BasicBlock(
       b(0),
@@ -130,16 +128,21 @@ Iterable<MirOp> _callsOf(MirOp Function(ValueId, ValueId) op, [int? number]) {
       [
         (v(2), StaticCall(_call, [v(0)])),
         (v(3), StaticCall(_call, [v(1)])),
-        (v(4), IntAdd(v(2), v(3))),
+        (
+          v(4),
+          StaticCall(const Declaration(library: 'test', name: 'third'), [v(0)]),
+        ),
+        (v(5), IntAdd(v(2), v(3))),
       ],
-      Return(v(4)),
+      Return(v(5)),
     ),
   ]);
   return LeafInliner({_call: callee, _name: caller})
       .inline(caller, maxValues: 100)
       .blocks
       .expand((b) => b.definitions)
-      .map((d) => d.$2);
+      .where((d) => d.$2.callees.contains(_call))
+      .length;
 }
 
 ValueId v(int i) => ValueId(i);

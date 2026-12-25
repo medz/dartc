@@ -482,6 +482,7 @@ final class LibraryMir(
 
   /// Whether a type object has the type of a generic function in it.
   bool _namesGenericFunctions = false;
+  bool _namesFutureOr = false;
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};
