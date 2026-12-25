@@ -1,6 +1,6 @@
 {
-  "why": "Int32x4 and other small objects stay in registers in functions that were too large to take in all that uses them. ChaCha20 over four blocks at once takes a third of the time in some programs. No program that the gate builds changes.",
+  "why": "Int32x4 and other small objects stay in registers in functions that were too large to take in all that uses them. ChaCha20 over four blocks at once takes a third of the time in some programs. No program that the gate builds changes. 144 of the bytes are the limit that keeps functions which each call the one before twice from being copied without end.",
   "bytes": {
-    "dartc": 32
+    "dartc": 176
   }
 }
