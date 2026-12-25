@@ -18,6 +18,7 @@ part 'src/constructions.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/decided.dart';
+part 'src/divided.dart';
 part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';

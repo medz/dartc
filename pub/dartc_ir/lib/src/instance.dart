@@ -6,7 +6,7 @@ sealed class InstanceOp() extends MirOp {
   InstanceOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstantReference() || NewInstance() => this,
     NewChain o => NewChain(use(o.length), o.classTag, o.link, o.values),
-    ClassTag o => ClassTag(use(o.receiver)),
+    ClassTag o => ClassTag(use(o.receiver), usual: o.usual),
     IdentityHash o => IdentityHash(use(o.receiver)),
     ReadField o => ReadField(
       use(o.receiver),
@@ -96,7 +96,13 @@ final class NewChain(
   final List<int?> values = .unmodifiable(values);
 }
 
-final class ClassTag(final ValueId receiver) extends InstanceOp;
+/// The number of the class of an object.
+final class ClassTag(
+  final ValueId receiver, {
+
+  /// The one that most objects have which get here, if that is known.
+  final int? usual,
+}) extends InstanceOp;
 
 /// The identity hash of a non-null object with a stable address.
 final class IdentityHash(final ValueId receiver) extends InstanceOp;
