@@ -41,6 +41,7 @@
 
 ### 🐛 Fixes
 
+- **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
 - **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
 - **Extension members work on values that can only be null**, such as `firstOrNull` of an `Iterable<Never>`. Each use threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))
 - **Functions can return a null-aware call on a `Null`**, such as `() => none?.close()`. dartc refused them. ([#612](https://github.com/medz/dartc/issues/612))
