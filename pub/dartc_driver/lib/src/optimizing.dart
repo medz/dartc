@@ -2,7 +2,7 @@ part of '../dartc_driver.dart';
 
 /// How many operations go to an isolate at once. A level with fewer than twice
 /// as many is done sooner than any message comes back.
-const _batchSize = 1 << 10;
+const _batchSize = 1 << 8;
 
 /// A program with fewer operations is optimized before isolates start.
 const _optimizerSize = 1 << 15;
@@ -51,8 +51,9 @@ extension _Optimizing on _Codegen {
         final next = await _optimizedIn(
           optimizers,
           level.map((id) => inlined(inliner.bodyOf(id)!)),
+          finished,
         );
-        next.map(finished).toList().forEach(inliner.update);
+        next.forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
       final live = _references(inliner.bodyOf, roots);
@@ -66,7 +67,7 @@ extension _Optimizing on _Codegen {
                   next,
         ];
         if (again.isEmpty) continue;
-        final next = await _optimizedIn(optimizers, again);
+        final next = await _optimizedIn(optimizers, again, (body) => body);
         next.forEach(inliner.update);
       }
     } finally {
@@ -74,22 +75,32 @@ extension _Optimizing on _Codegen {
     }
   }
 
-  /// Optimizes [bodies], of which none depends on another.
+  /// Optimizes [bodies], of which none depends on another, and gives what
+  /// [finished] makes of each.
   Future<List<MirFunction>> _optimizedIn(
     _Optimizers? optimizers,
     Iterable<MirFunction> bodies,
+    MirFunction Function(MirFunction) finished,
   ) async {
-    final own = <MirFunction>[], read = <MirFunction>[];
-    for (final body in bodies) {
+    final own = <MirFunction>[], read = <MirFunction>[], all = <MirFunction>[];
+    MirFunction reads(MirFunction body) {
       own.add(body);
       read.add(readConstantFields(body, _constantField));
+      return read.last;
     }
-    final next = optimizers == null
-        ? _simplifiedHere(read)
-        : await optimizers.all(read);
-    return [
-      for (final (i, body) in own.indexed) _settled(body, read[i], next[i]),
-    ];
+
+    void take(MirFunction next) {
+      final i = all.length;
+      all.add(finished(_settled(own[i], read[i], next)));
+    }
+
+    final given = bodies.map(reads);
+    if (optimizers == null) {
+      _simplifiedHere(given.toList()).forEach(take);
+    } else {
+      await optimizers.each(given, take);
+    }
+    return all;
   }
 
   MirFunction _optimized(MirFunction body) {
@@ -231,23 +242,41 @@ final class _Optimizers._(final int _count) {
     }
   });
 
-  /// Optimizes [bodies], here if they are few.
-  Future<List<MirFunction>> all(List<MirFunction> bodies) async {
-    if (_sizeOf(bodies) < 2 * _batchSize) {
-      return _simplifiedHere(bodies);
-    }
-    final sent = <int, _Batch>{}, next = bodies.toList();
-    for (var first = 0; first < bodies.length;) {
-      final batch = _Batch.of(bodies, first);
+  /// Optimizes [bodies], here if they are few, and gives each to [take] in
+  /// order. The isolates start on the first ones while this still makes the
+  /// others, and optimize the last ones while [take] has the first.
+  Future<void> each(
+    Iterable<MirFunction> bodies,
+    void Function(MirFunction) take,
+  ) async {
+    final all = <MirFunction>[], sent = <_Batch>[];
+    var waiting = 0;
+    void send() {
+      final batch = _Batch.of(all, sent.lastOrNull?.end ?? 0);
       _isolates[sent.length % _count].send(batch);
-      sent[first] = batch;
-      first = batch.end;
+      sent.add(batch);
+      waiting -= _sizeOf(all.getRange(batch.first, batch.end));
     }
-    while (sent.isNotEmpty) {
-      final reply = await _next() as _Batch;
-      sent.remove(reply.first)!.open(reply, next);
+
+    for (final body in bodies) {
+      all.add(body);
+      waiting += _sizeOf([body]);
+      if (sent.isEmpty && waiting < 2 * _batchSize) continue;
+      while (waiting >= _batchSize) {
+        send();
+      }
     }
-    return next;
+    if (sent.isEmpty) return _simplifiedHere(all).forEach(take);
+    if (sent.last.end < all.length) send();
+    final replies = <int, _Batch>{};
+    for (final batch in sent) {
+      while (!replies.containsKey(batch.first)) {
+        final reply = await _next() as _Batch;
+        replies[reply.first] = reply;
+      }
+      batch.open(replies.remove(batch.first)!, all);
+      all.getRange(batch.first, batch.end).forEach(take);
+    }
   }
 }
 
