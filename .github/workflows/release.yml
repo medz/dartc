@@ -38,13 +38,21 @@ jobs:
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        # A run of a tag may itself have packaged nothing.
+        # A run of a tag may itself have packaged nothing, and an artifact of
+        # a run may have expired or been deleted: each target has two.
         run: |
           run="$(gh api -X GET \
             "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" \
             -f head_sha="$GITHUB_SHA" -f status=success -F per_page=100 \
             --jq '[.workflow_runs[] |
               select(.head_branch | test("^v[0-9]") | not)][0].id // empty')"
+          if [ -n "$run" ]; then
+            kept="$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not) |
+                select(.name | test("^(release|pub-native)-"))] | length')"
+            test "$kept" = 12 || run=
+          fi
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
   # Every host makes the code of all targets. Building dartc needs more memory
