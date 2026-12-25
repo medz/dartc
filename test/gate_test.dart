@@ -178,8 +178,17 @@ void main() {
       }
     });
 
-    test('is set by main alone', () {
+    test('may fall in a change but not rise', () {
       final before = compiler(1000, limit);
+      for (final lower in [
+        const SizeLimit(1000, 1000, loan: 49),
+        const SizeLimit(1000, 990, loan: 50),
+      ]) {
+        expect(
+          gate.judge(before, compiler(1000, lower), null).failures,
+          isEmpty,
+        );
+      }
       for (final edited in [
         compiler(1000, const SizeLimit(1000, 1000, loan: 51)),
         compiler(1000, limit, counted: ['reason.json']),
@@ -226,15 +235,23 @@ void main() {
       );
     });
 
-    test('falls by half of what main lost, once', () {
+    test('follows the lowest size of a small program', () {
       var limit = const SizeLimit(1000, 1000);
+      for (final (size, bytes) in [(1000, 1000), (900, 900), (940, 900)]) {
+        limit = limit.after(size);
+        expect(limit.bytes, bytes, reason: 'at $size');
+      }
+    });
+
+    test('leaves a large program half of what it lost, up to 0.5%', () {
+      var limit = const SizeLimit(6000000, 6000000);
       for (final (size, bytes) in [
-        (1000, 1000),
-        (900, 950),
-        (900, 950),
-        (940, 950),
-        (900, 950),
-        (800, 900),
+        (6000000, 6000000),
+        (5980000, 5990000),
+        (5980000, 5990000),
+        (5989000, 5990000),
+        (5980000, 5990000),
+        (5600000, 5628000),
       ]) {
         limit = limit.after(size);
         expect(limit.bytes, bytes, reason: 'at $size');

@@ -60,26 +60,39 @@ String tableOf(Map<String, Object?>? before, Map<String, Object?> after) {
   return rows.join('\n');
 }
 
+/// The bytes from which a program counts as large. Only a large one has room.
+const _large = 1 << 20;
+
+/// The most room of a large program, as a part of its size.
+const _room = 0.005;
+
 /// The most bytes that a file may have. Half of what it lost since it had
-/// [start] bytes, when it had the [lowest], is taken off for good.
+/// [start] bytes, when it had the [lowest], is room to grow into, but no more
+/// than [_room]. All else that it lost is taken off for good.
 ///
-/// A [loan] is room for growth that was agreed on before the limits were set,
-/// or that a fix needed. Of it, [owed] bytes were in use when main was last
-/// looked at. What main loses of these is paid back and not lent again.
+/// A [loan] is room that a fix needed. Of it, [owed] bytes were in use when
+/// main was last looked at. What main loses of these is paid back and not lent
+/// again.
 final class const SizeLimit(
   final int start,
   final int lowest, {
   final int loan = 0,
   final int owed = 0,
 }) {
-  int get bytes => (start + lowest) ~/ 2 + loan;
+  int get bytes => _own(lowest) + loan;
+
+  int _own(int least) {
+    if (least < _large) return least;
+    final half = (start - least) ~/ 2, most = (least * _room).floor();
+    return least + (half < most ? half : most);
+  }
 
   /// The limit once main has [size] bytes, of which fixes that were not counted
   /// yet added up to [fixes]. They are lent only what they do not find room for.
   SizeLimit after(int size, {int fixes = 0}) {
     final lent = loan + (size - bytes).clamp(0, fixes);
     final least = size < lowest ? size : lowest;
-    final owes = (size - (start + least) ~/ 2).clamp(0, lent);
+    final owes = (size - _own(least)).clamp(0, lent);
     final paid = owes < owed ? owed - owes : 0;
     return SizeLimit(start, least, loan: lent - paid, owed: owes);
   }
@@ -207,14 +220,15 @@ String _otherPart(
       '${now < was ? '${was - now} less' : '${now - was} more'}.';
 }
 
-/// Whether [after] changes the limits of [before] other than by taking some out.
-bool _editsLimits(Limits before, Limits after) =>
+/// Whether [after] raises a limit of [before] or sets a new one. It may lower
+/// one or take it out.
+bool _raisesLimits(Limits before, Limits after) =>
     jsonEncode(before.counted) != jsonEncode(after.counted) ||
     after.bytes.entries.any(
-      (e) => jsonEncode(e.value) != jsonEncode(before.bytes[e.key]),
+      (e) => e.value.bytes > (before.bytes[e.key]?.bytes ?? 0),
     );
 
-/// Which sizes [after] raises over their limit, and whether it edits limits.
+/// Which sizes [after] raises over their limit, and whether it raises limits.
 List<String> _overLimits(
   Map<String, Object?> before,
   Map<String, Object?> after,
@@ -224,10 +238,10 @@ List<String> _overLimits(
   final old = valuesOf(before, 'bytes'), now = valuesOf(after, 'bytes');
   final failures = <String>[];
   if (before['limits'] != null &&
-      _editsLimits(Limits.of(before['limits']), limits)) {
+      _raisesLimits(Limits.of(before['limits']), limits)) {
     failures.add(
-      '- bench/gate/limits.json: only the daily run on main sets limits. A '
-      'change may take one out.',
+      '- bench/gate/limits.json: only the daily run on main sets or raises '
+      'limits. A change may lower one or take it out.',
     );
   }
   for (final MapEntry(key: name, value: limit) in limits.bytes.entries) {
