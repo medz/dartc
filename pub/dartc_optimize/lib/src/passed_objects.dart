@@ -26,9 +26,16 @@ final class _PassedObjects(final MirFunction body) {
   /// with what makes one.
   final _last = <ValueId, NewInstance?>{};
 
+  /// What has to stay an object.
+  final _refused = <ValueId>{};
+
   /// What writes the fields of each object.
   final _stores = <ValueId, List<WriteField>>{};
   late final _ends = _LoopEnds(body);
+  late final _homes = {
+    for (final b in body.blocks)
+      for (final p in b.parameters) p: b.id,
+  };
 
   this {
     _find();
@@ -46,67 +53,105 @@ final class _PassedObjects(final MirFunction body) {
       parameters[p] = {};
     }
     if (parameters.isEmpty) return;
-    final blocks = body.blockTable, refused = <ValueId>{};
-    void use(ValueId v, BlockId block) {
-      if (!parameters.containsKey(v)) {
-        refused.add(v);
-      } else if (_ends.follows(v, block)) {
-        _last[v] = null;
-      } else {
-        refused.add(v);
-      }
-    }
-
     for (final b in body.blocks) {
       for (final (_, op) in b.definitions) {
         switch (op) {
           case ReadField(weak: false) || IsNull():
             break;
           case ClassTag(:final receiver):
-            if (!_made.containsKey(receiver)) use(receiver, b.id);
+            if (!_made.containsKey(receiver)) _use(receiver, b.id);
           case final WriteField op &&
               WriteField(:final receiver, :final field, :final value):
-            use(value, b.id);
+            _use(value, b.id);
             (_stores[receiver] ??= []).add(op);
             final made = _made[receiver];
-            made?.$1 == b.id ? made!.$2[field] = value : refused.add(receiver);
+            made?.$1 == b.id ? made!.$2[field] = value : _refused.add(receiver);
           default:
             for (final v in op.inputs) {
-              use(v, b.id);
+              _use(v, b.id);
             }
         }
       }
       switch (b.end) {
         case Return(:final inputs):
           for (final v in inputs) {
-            use(v, b.id);
+            _use(v, b.id);
           }
         case Branch(:final condition):
-          use(condition, b.id);
+          _use(condition, b.id);
         case Jump() || Catch() || Stop() || Unreachable():
           break;
       }
     }
-    for (var count = -1; count != refused.length;) {
-      count = refused.length;
-      refused.forEach(_made.remove);
-      final kept = _alwaysOf(_arguments, _made, except: refused);
+    _settle();
+  }
+
+  /// [block] needs [v] as an object.
+  void _use(ValueId v, BlockId block) {
+    parameters.containsKey(v) && _ends.follows(v, block)
+        ? _last[v] = null
+        : _refused.add(v);
+  }
+
+  /// Leaves only the parameters whose fields can take their place.
+  void _settle() {
+    final blocks = body.blockTable;
+    for (var count = -1; count != _refused.length + _last.length;) {
+      count = _refused.length + _last.length;
+      _refused.forEach(_made.remove);
+      final kept = _alwaysOf(_arguments, _made, except: _refused);
       parameters.removeWhere((p, _) => !kept.contains(p));
       for (final b in body.blocks) {
         for (final e in b.end.edges) {
           for (final (i, p) in blocks[e.block]!.parameters.indexed) {
-            if (!parameters.containsKey(p)) use(e.arguments[i], b.id);
+            final v = e.arguments[i];
+            if (!parameters.containsKey(p)) {
+              _use(v, b.id);
+            } else if (_last.containsKey(v) && _ends.follows(v, b.id)) {
+              // The fields it had may not be those of the object any more.
+              _refused.add(v);
+            }
           }
         }
       }
-      if (refused.length != count) continue;
-      _last.updateAll((p, _) => parameters.containsKey(p) ? _likeAll(p) : null);
-      refused.addAll([
+      if (_refused.length + _last.length != count) continue;
+      _last.updateAll(
+        (p, _) => parameters.containsKey(p) && _isApart(p) ? _likeAll(p) : null,
+      );
+      _refused.addAll([
         for (final MapEntry(key: p, value: op) in _last.entries)
           if (op == null) p,
       ]);
     }
     _last.removeWhere((p, _) => !parameters.containsKey(p));
+  }
+
+  /// Whether the object that is made where the loop of [parameter] ends can take
+  /// the place of the one there: nothing that follows knows that by another
+  /// name. What follows may change it, or ask whether two are the same.
+  bool _isApart(ValueId parameter) {
+    final end = _ends.of(parameter)!, makes = _makes(parameter);
+    final others = [
+      ...makes,
+      for (final p in parameters.keys)
+        if (p != parameter && _makes(p).any(makes.contains)) p,
+    ];
+    return !others.any((v) => _isReadAfter(end, v));
+  }
+
+  /// Whether a block that [end] leads to reads [value] as it was at [end].
+  bool _isReadAfter(BlockId end, ValueId value) {
+    final readers = body.readers[value] ?? const <BlockId>{};
+    final home = _made[value]?.$1 ?? _homes[value];
+    final seen = {home}, pending = [end];
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (readers.contains(id)) return true;
+      for (final Edge(:block) in body.blockTable[id]!.end.edges) {
+        if (seen.add(block)) pending.add(block);
+      }
+    }
+    return false;
   }
 
   /// What makes one of the objects that [parameter] can be, or null if they are
@@ -120,7 +165,8 @@ final class _PassedObjects(final MirFunction body) {
       (m) =>
           m.classTag == op?.classTag &&
           m.fields == op?.fields &&
-          m.storage == op?.storage,
+          m.storage == op?.storage &&
+          m.traced.isEmpty,
     );
     return alike ? op : null;
   }
@@ -203,8 +249,12 @@ final class _PassedObjects(final MirFunction body) {
           ),
       ]);
     }
-    MirOp? read(ValueId id, MirOp op) {
+    MirOp? read(BlockId block, ValueId id, MirOp op) {
       switch (op) {
+        // Something may have written to the object since it was made.
+        case ReadField(:final receiver)
+            when _last.containsKey(receiver) && _ends.follows(receiver, block):
+          return op;
         case ReadField(:final receiver, :final field)
             when parameters.containsKey(receiver):
           aliases[id] = parameters[receiver]![field]!;
@@ -235,7 +285,7 @@ final class _PassedObjects(final MirFunction body) {
             ...?made[b.id],
             ...?_empty[b.id],
             for (final (id, op) in b.definitions)
-              if (read(id, op) case final kept?) (id, kept),
+              if (read(b.id, id, op) case final kept?) (id, kept),
           ],
           end: b.end.mapEdges(pass),
         ),
