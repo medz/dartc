@@ -1387,6 +1387,51 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..8b40c92456a8fc538ad5f0a36c616e57
          return false;
        }
      }
+diff --git a/lib/src/dart/element/type.dart b/lib/src/dart/element/type.dart
+index 12a742c7b2f5ec23f5812a7db3f18ab8c46569e5..4b572a5d3fcbcdec32ae55086691ef8de3d05ac9 100644
+--- a/lib/src/dart/element/type.dart
++++ b/lib/src/dart/element/type.dart
+@@ -384,6 +384,10 @@ class FunctionTypeImpl extends TypeImpl
+     );
+   }
+ 
++  /// What stands for the type formals of all types in [_computeHashCode], so
++  /// that equal types have the same hash code.
++  static final List<TypeParameterTypeImpl> _standardFormals = [];
++
+   int _computeHashCode() {
+     if (typeParameters.isNotEmpty) {
+       // Two generic function types are considered equivalent even if their type
+@@ -394,13 +398,17 @@ class FunctionTypeImpl extends TypeImpl
+       // This means that two function types that differ only in their type
+       // parameter bounds will receive the same hash code; this should be rare
+       // enough that it won't be a problem.
+-      return instantiate([
+-        for (var i = 0; i < typeParameters.length; i++)
++      for (var i = _standardFormals.length; i < typeParameters.length; i++) {
++        _standardFormals.add(
+           TypeParameterTypeImpl(
+             element: TypeParameterElementImpl.synthetic(name: 'T$i'),
+             nullabilitySuffix: NullabilitySuffix.none,
+           ),
+-      ]).hashCode;
++        );
++      }
++      return instantiate(
++        _standardFormals.sublist(0, typeParameters.length),
++      ).hashCode;
+     }
+ 
+     List<Object>? namedParameterInfo;
+@@ -416,7 +424,7 @@ class FunctionTypeImpl extends TypeImpl
+       nullabilitySuffix,
+       returnType,
+       requiredPositionalParameterCount,
+-      namedParameterInfo,
++      namedParameterInfo == null ? null : Object.hashAll(namedParameterInfo),
+     );
+   }
+ 
 diff --git a/lib/src/dart/element/type_constraint_gatherer.dart b/lib/src/dart/element/type_constraint_gatherer.dart
 index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daafbd23afd1 100644
 --- a/lib/src/dart/element/type_constraint_gatherer.dart
