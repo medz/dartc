@@ -449,9 +449,7 @@ extension on _Builder {
 
   /// The int that [value] is known to be from its definition in this block.
   int? _constantOf(ValueId value) {
-    for (final (id, op) in _current.definitions.reversed) {
-      if (id == value) return op is IntLiteral ? op.value : null;
-    }
-    return null;
+    final op = operationOf(value);
+    return op is IntLiteral ? op.value : null;
   }
 }

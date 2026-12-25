@@ -1,0 +1,811 @@
+ByteBuffer.asByteData: ByteData ([int = 0, int?])
+ByteBuffer.asFloat32List: Float32List ([int = 0, int?])
+ByteBuffer.asFloat32x4List: Float32x4List ([int = 0, int?])
+ByteBuffer.asFloat64List: Float64List ([int = 0, int?])
+ByteBuffer.asFloat64x2List: Float64x2List ([int = 0, int?])
+ByteBuffer.asInt16List: Int16List ([int = 0, int?])
+ByteBuffer.asInt32List: Int32List ([int = 0, int?])
+ByteBuffer.asInt32x4List: Int32x4List ([int = 0, int?])
+ByteBuffer.asInt64List: Int64List ([int = 0, int?])
+ByteBuffer.asInt8List: Int8List ([int = 0, int?])
+ByteBuffer.asUint16List: Uint16List ([int = 0, int?])
+ByteBuffer.asUint32List: Uint32List ([int = 0, int?])
+ByteBuffer.asUint64List: Uint64List ([int = 0, int?])
+ByteBuffer.asUint8ClampedList: Uint8ClampedList ([int = 0, int?])
+ByteBuffer.asUint8List: Uint8List ([int = 0, int?])
+ByteBuffer.lengthInBytes: get int
+ByteBuffer: final class
+ByteData.asUnmodifiableView: ByteData ()
+ByteData.getFloat32: double (int, [Endian = Endian])
+ByteData.getFloat64: double (int, [Endian = Endian])
+ByteData.getInt16: int (int, [Endian = Endian])
+ByteData.getInt32: int (int, [Endian = Endian])
+ByteData.getInt64: int (int, [Endian = Endian])
+ByteData.getInt8: int (int)
+ByteData.getUint16: int (int, [Endian = Endian])
+ByteData.getUint32: int (int, [Endian = Endian])
+ByteData.getUint64: int (int, [Endian = Endian])
+ByteData.getUint8: int (int)
+ByteData.new: factory ByteData (int)
+ByteData.setFloat32: void (int, double, [Endian = Endian])
+ByteData.setFloat64: void (int, double, [Endian = Endian])
+ByteData.setInt16: void (int, int, [Endian = Endian])
+ByteData.setInt32: void (int, int, [Endian = Endian])
+ByteData.setInt64: void (int, int, [Endian = Endian])
+ByteData.setInt8: void (int, int)
+ByteData.setUint16: void (int, int, [Endian = Endian])
+ByteData.setUint32: void (int, int, [Endian = Endian])
+ByteData.setUint64: void (int, int, [Endian = Endian])
+ByteData.setUint8: void (int, int)
+ByteData.sublistView: factory ByteData (TypedData, [int = 0, int?])
+ByteData.view: factory ByteData (ByteBuffer, [int = 0, int?])
+ByteData: final class is TypedData
+ByteDataComparison.rangeEquals: bool (int, int, ByteData, [int = 0])
+ByteDataComparison: extension on ByteData
+BytesBuilder.add: void (List<int>)
+BytesBuilder.addByte: void (int)
+BytesBuilder.clear: void ()
+BytesBuilder.isEmpty: get bool
+BytesBuilder.isNotEmpty: get bool
+BytesBuilder.length: get int
+BytesBuilder.new: factory BytesBuilder ({bool copy = true})
+BytesBuilder.takeBytes: Uint8List ()
+BytesBuilder.toBytes: Uint8List ()
+BytesBuilder: abstract interface class
+Endian.big: static get Endian = Endian
+Endian.host: static get Endian
+Endian.little: static get Endian = Endian
+Endian: final class
+Float32List.asUnmodifiableView: Float32List ()
+Float32List.bytesPerElement: static get int = 4
+Float32List.fromList: factory Float32List (List<double>)
+Float32List.new: factory Float32List (int)
+Float32List.sublist: Float32List (int, [int?])
+Float32List.sublistView: factory Float32List (TypedData, [int = 0, int?])
+Float32List.view: factory Float32List (ByteBuffer, [int = 0, int?])
+Float32List: final class is Iterable<double>, List<double>, TypedData, TypedDataList<double>
+Float32x4.*: Float32x4 (Float32x4)
+Float32x4.+: Float32x4 (Float32x4)
+Float32x4.-: Float32x4 (Float32x4)
+Float32x4./: Float32x4 (Float32x4)
+Float32x4.abs: Float32x4 ()
+Float32x4.clamp: Float32x4 (Float32x4, Float32x4)
+Float32x4.equal: Int32x4 (Float32x4)
+Float32x4.fromFloat64x2: factory Float32x4 (Float64x2)
+Float32x4.fromInt32x4Bits: factory Float32x4 (Int32x4)
+Float32x4.greaterThan: Int32x4 (Float32x4)
+Float32x4.greaterThanOrEqual: Int32x4 (Float32x4)
+Float32x4.lessThan: Int32x4 (Float32x4)
+Float32x4.lessThanOrEqual: Int32x4 (Float32x4)
+Float32x4.max: Float32x4 (Float32x4)
+Float32x4.min: Float32x4 (Float32x4)
+Float32x4.new: factory Float32x4 (double, double, double, double)
+Float32x4.notEqual: Int32x4 (Float32x4)
+Float32x4.reciprocal: Float32x4 ()
+Float32x4.reciprocalSqrt: Float32x4 ()
+Float32x4.scale: Float32x4 (double)
+Float32x4.shuffle: Float32x4 (int)
+Float32x4.shuffleMix: Float32x4 (Float32x4, int)
+Float32x4.signMask: get int
+Float32x4.splat: factory Float32x4 (double)
+Float32x4.sqrt: Float32x4 ()
+Float32x4.unary-: Float32x4 ()
+Float32x4.w: get double
+Float32x4.withW: Float32x4 (double)
+Float32x4.withX: Float32x4 (double)
+Float32x4.withY: Float32x4 (double)
+Float32x4.withZ: Float32x4 (double)
+Float32x4.wwww: static get int = 255
+Float32x4.wwwx: static get int = 63
+Float32x4.wwwy: static get int = 127
+Float32x4.wwwz: static get int = 191
+Float32x4.wwxw: static get int = 207
+Float32x4.wwxx: static get int = 15
+Float32x4.wwxy: static get int = 79
+Float32x4.wwxz: static get int = 143
+Float32x4.wwyw: static get int = 223
+Float32x4.wwyx: static get int = 31
+Float32x4.wwyy: static get int = 95
+Float32x4.wwyz: static get int = 159
+Float32x4.wwzw: static get int = 239
+Float32x4.wwzx: static get int = 47
+Float32x4.wwzy: static get int = 111
+Float32x4.wwzz: static get int = 175
+Float32x4.wxww: static get int = 243
+Float32x4.wxwx: static get int = 51
+Float32x4.wxwy: static get int = 115
+Float32x4.wxwz: static get int = 179
+Float32x4.wxxw: static get int = 195
+Float32x4.wxxx: static get int = 3
+Float32x4.wxxy: static get int = 67
+Float32x4.wxxz: static get int = 131
+Float32x4.wxyw: static get int = 211
+Float32x4.wxyx: static get int = 19
+Float32x4.wxyy: static get int = 83
+Float32x4.wxyz: static get int = 147
+Float32x4.wxzw: static get int = 227
+Float32x4.wxzx: static get int = 35
+Float32x4.wxzy: static get int = 99
+Float32x4.wxzz: static get int = 163
+Float32x4.wyww: static get int = 247
+Float32x4.wywx: static get int = 55
+Float32x4.wywy: static get int = 119
+Float32x4.wywz: static get int = 183
+Float32x4.wyxw: static get int = 199
+Float32x4.wyxx: static get int = 7
+Float32x4.wyxy: static get int = 71
+Float32x4.wyxz: static get int = 135
+Float32x4.wyyw: static get int = 215
+Float32x4.wyyx: static get int = 23
+Float32x4.wyyy: static get int = 87
+Float32x4.wyyz: static get int = 151
+Float32x4.wyzw: static get int = 231
+Float32x4.wyzx: static get int = 39
+Float32x4.wyzy: static get int = 103
+Float32x4.wyzz: static get int = 167
+Float32x4.wzww: static get int = 251
+Float32x4.wzwx: static get int = 59
+Float32x4.wzwy: static get int = 123
+Float32x4.wzwz: static get int = 187
+Float32x4.wzxw: static get int = 203
+Float32x4.wzxx: static get int = 11
+Float32x4.wzxy: static get int = 75
+Float32x4.wzxz: static get int = 139
+Float32x4.wzyw: static get int = 219
+Float32x4.wzyx: static get int = 27
+Float32x4.wzyy: static get int = 91
+Float32x4.wzyz: static get int = 155
+Float32x4.wzzw: static get int = 235
+Float32x4.wzzx: static get int = 43
+Float32x4.wzzy: static get int = 107
+Float32x4.wzzz: static get int = 171
+Float32x4.x: get double
+Float32x4.xwww: static get int = 252
+Float32x4.xwwx: static get int = 60
+Float32x4.xwwy: static get int = 124
+Float32x4.xwwz: static get int = 188
+Float32x4.xwxw: static get int = 204
+Float32x4.xwxx: static get int = 12
+Float32x4.xwxy: static get int = 76
+Float32x4.xwxz: static get int = 140
+Float32x4.xwyw: static get int = 220
+Float32x4.xwyx: static get int = 28
+Float32x4.xwyy: static get int = 92
+Float32x4.xwyz: static get int = 156
+Float32x4.xwzw: static get int = 236
+Float32x4.xwzx: static get int = 44
+Float32x4.xwzy: static get int = 108
+Float32x4.xwzz: static get int = 172
+Float32x4.xxww: static get int = 240
+Float32x4.xxwx: static get int = 48
+Float32x4.xxwy: static get int = 112
+Float32x4.xxwz: static get int = 176
+Float32x4.xxxw: static get int = 192
+Float32x4.xxxx: static get int = 0
+Float32x4.xxxy: static get int = 64
+Float32x4.xxxz: static get int = 128
+Float32x4.xxyw: static get int = 208
+Float32x4.xxyx: static get int = 16
+Float32x4.xxyy: static get int = 80
+Float32x4.xxyz: static get int = 144
+Float32x4.xxzw: static get int = 224
+Float32x4.xxzx: static get int = 32
+Float32x4.xxzy: static get int = 96
+Float32x4.xxzz: static get int = 160
+Float32x4.xyww: static get int = 244
+Float32x4.xywx: static get int = 52
+Float32x4.xywy: static get int = 116
+Float32x4.xywz: static get int = 180
+Float32x4.xyxw: static get int = 196
+Float32x4.xyxx: static get int = 4
+Float32x4.xyxy: static get int = 68
+Float32x4.xyxz: static get int = 132
+Float32x4.xyyw: static get int = 212
+Float32x4.xyyx: static get int = 20
+Float32x4.xyyy: static get int = 84
+Float32x4.xyyz: static get int = 148
+Float32x4.xyzw: static get int = 228
+Float32x4.xyzx: static get int = 36
+Float32x4.xyzy: static get int = 100
+Float32x4.xyzz: static get int = 164
+Float32x4.xzww: static get int = 248
+Float32x4.xzwx: static get int = 56
+Float32x4.xzwy: static get int = 120
+Float32x4.xzwz: static get int = 184
+Float32x4.xzxw: static get int = 200
+Float32x4.xzxx: static get int = 8
+Float32x4.xzxy: static get int = 72
+Float32x4.xzxz: static get int = 136
+Float32x4.xzyw: static get int = 216
+Float32x4.xzyx: static get int = 24
+Float32x4.xzyy: static get int = 88
+Float32x4.xzyz: static get int = 152
+Float32x4.xzzw: static get int = 232
+Float32x4.xzzx: static get int = 40
+Float32x4.xzzy: static get int = 104
+Float32x4.xzzz: static get int = 168
+Float32x4.y: get double
+Float32x4.ywww: static get int = 253
+Float32x4.ywwx: static get int = 61
+Float32x4.ywwy: static get int = 125
+Float32x4.ywwz: static get int = 189
+Float32x4.ywxw: static get int = 205
+Float32x4.ywxx: static get int = 13
+Float32x4.ywxy: static get int = 77
+Float32x4.ywxz: static get int = 141
+Float32x4.ywyw: static get int = 221
+Float32x4.ywyx: static get int = 29
+Float32x4.ywyy: static get int = 93
+Float32x4.ywyz: static get int = 157
+Float32x4.ywzw: static get int = 237
+Float32x4.ywzx: static get int = 45
+Float32x4.ywzy: static get int = 109
+Float32x4.ywzz: static get int = 173
+Float32x4.yxww: static get int = 241
+Float32x4.yxwx: static get int = 49
+Float32x4.yxwy: static get int = 113
+Float32x4.yxwz: static get int = 177
+Float32x4.yxxw: static get int = 193
+Float32x4.yxxx: static get int = 1
+Float32x4.yxxy: static get int = 65
+Float32x4.yxxz: static get int = 129
+Float32x4.yxyw: static get int = 209
+Float32x4.yxyx: static get int = 17
+Float32x4.yxyy: static get int = 81
+Float32x4.yxyz: static get int = 145
+Float32x4.yxzw: static get int = 225
+Float32x4.yxzx: static get int = 33
+Float32x4.yxzy: static get int = 97
+Float32x4.yxzz: static get int = 161
+Float32x4.yyww: static get int = 245
+Float32x4.yywx: static get int = 53
+Float32x4.yywy: static get int = 117
+Float32x4.yywz: static get int = 181
+Float32x4.yyxw: static get int = 197
+Float32x4.yyxx: static get int = 5
+Float32x4.yyxy: static get int = 69
+Float32x4.yyxz: static get int = 133
+Float32x4.yyyw: static get int = 213
+Float32x4.yyyx: static get int = 21
+Float32x4.yyyy: static get int = 85
+Float32x4.yyyz: static get int = 149
+Float32x4.yyzw: static get int = 229
+Float32x4.yyzx: static get int = 37
+Float32x4.yyzy: static get int = 101
+Float32x4.yyzz: static get int = 165
+Float32x4.yzww: static get int = 249
+Float32x4.yzwx: static get int = 57
+Float32x4.yzwy: static get int = 121
+Float32x4.yzwz: static get int = 185
+Float32x4.yzxw: static get int = 201
+Float32x4.yzxx: static get int = 9
+Float32x4.yzxy: static get int = 73
+Float32x4.yzxz: static get int = 137
+Float32x4.yzyw: static get int = 217
+Float32x4.yzyx: static get int = 25
+Float32x4.yzyy: static get int = 89
+Float32x4.yzyz: static get int = 153
+Float32x4.yzzw: static get int = 233
+Float32x4.yzzx: static get int = 41
+Float32x4.yzzy: static get int = 105
+Float32x4.yzzz: static get int = 169
+Float32x4.z: get double
+Float32x4.zero: factory Float32x4 ()
+Float32x4.zwww: static get int = 254
+Float32x4.zwwx: static get int = 62
+Float32x4.zwwy: static get int = 126
+Float32x4.zwwz: static get int = 190
+Float32x4.zwxw: static get int = 206
+Float32x4.zwxx: static get int = 14
+Float32x4.zwxy: static get int = 78
+Float32x4.zwxz: static get int = 142
+Float32x4.zwyw: static get int = 222
+Float32x4.zwyx: static get int = 30
+Float32x4.zwyy: static get int = 94
+Float32x4.zwyz: static get int = 158
+Float32x4.zwzw: static get int = 238
+Float32x4.zwzx: static get int = 46
+Float32x4.zwzy: static get int = 110
+Float32x4.zwzz: static get int = 174
+Float32x4.zxww: static get int = 242
+Float32x4.zxwx: static get int = 50
+Float32x4.zxwy: static get int = 114
+Float32x4.zxwz: static get int = 178
+Float32x4.zxxw: static get int = 194
+Float32x4.zxxx: static get int = 2
+Float32x4.zxxy: static get int = 66
+Float32x4.zxxz: static get int = 130
+Float32x4.zxyw: static get int = 210
+Float32x4.zxyx: static get int = 18
+Float32x4.zxyy: static get int = 82
+Float32x4.zxyz: static get int = 146
+Float32x4.zxzw: static get int = 226
+Float32x4.zxzx: static get int = 34
+Float32x4.zxzy: static get int = 98
+Float32x4.zxzz: static get int = 162
+Float32x4.zyww: static get int = 246
+Float32x4.zywx: static get int = 54
+Float32x4.zywy: static get int = 118
+Float32x4.zywz: static get int = 182
+Float32x4.zyxw: static get int = 198
+Float32x4.zyxx: static get int = 6
+Float32x4.zyxy: static get int = 70
+Float32x4.zyxz: static get int = 134
+Float32x4.zyyw: static get int = 214
+Float32x4.zyyx: static get int = 22
+Float32x4.zyyy: static get int = 86
+Float32x4.zyyz: static get int = 150
+Float32x4.zyzw: static get int = 230
+Float32x4.zyzx: static get int = 38
+Float32x4.zyzy: static get int = 102
+Float32x4.zyzz: static get int = 166
+Float32x4.zzww: static get int = 250
+Float32x4.zzwx: static get int = 58
+Float32x4.zzwy: static get int = 122
+Float32x4.zzwz: static get int = 186
+Float32x4.zzxw: static get int = 202
+Float32x4.zzxx: static get int = 10
+Float32x4.zzxy: static get int = 74
+Float32x4.zzxz: static get int = 138
+Float32x4.zzyw: static get int = 218
+Float32x4.zzyx: static get int = 26
+Float32x4.zzyy: static get int = 90
+Float32x4.zzyz: static get int = 154
+Float32x4.zzzw: static get int = 234
+Float32x4.zzzx: static get int = 42
+Float32x4.zzzy: static get int = 106
+Float32x4.zzzz: static get int = 170
+Float32x4: final class
+Float32x4List.asUnmodifiableView: Float32x4List ()
+Float32x4List.bytesPerElement: static get int = 16
+Float32x4List.fromList: factory Float32x4List (List<Float32x4>)
+Float32x4List.new: factory Float32x4List (int)
+Float32x4List.sublist: Float32x4List (int, [int?])
+Float32x4List.sublistView: factory Float32x4List (TypedData, [int = 0, int?])
+Float32x4List.view: factory Float32x4List (ByteBuffer, [int = 0, int?])
+Float32x4List: final class is Iterable<Float32x4>, List<Float32x4>, TypedData, TypedDataList<Float32x4>
+Float64List.asUnmodifiableView: Float64List ()
+Float64List.bytesPerElement: static get int = 8
+Float64List.fromList: factory Float64List (List<double>)
+Float64List.new: factory Float64List (int)
+Float64List.sublist: Float64List (int, [int?])
+Float64List.sublistView: factory Float64List (TypedData, [int = 0, int?])
+Float64List.view: factory Float64List (ByteBuffer, [int = 0, int?])
+Float64List: final class is Iterable<double>, List<double>, TypedData, TypedDataList<double>
+Float64x2.*: Float64x2 (Float64x2)
+Float64x2.+: Float64x2 (Float64x2)
+Float64x2.-: Float64x2 (Float64x2)
+Float64x2./: Float64x2 (Float64x2)
+Float64x2.abs: Float64x2 ()
+Float64x2.clamp: Float64x2 (Float64x2, Float64x2)
+Float64x2.fromFloat32x4: factory Float64x2 (Float32x4)
+Float64x2.max: Float64x2 (Float64x2)
+Float64x2.min: Float64x2 (Float64x2)
+Float64x2.new: factory Float64x2 (double, double)
+Float64x2.scale: Float64x2 (double)
+Float64x2.signMask: get int
+Float64x2.splat: factory Float64x2 (double)
+Float64x2.sqrt: Float64x2 ()
+Float64x2.unary-: Float64x2 ()
+Float64x2.withX: Float64x2 (double)
+Float64x2.withY: Float64x2 (double)
+Float64x2.x: get double
+Float64x2.y: get double
+Float64x2.zero: factory Float64x2 ()
+Float64x2: final class
+Float64x2List.asUnmodifiableView: Float64x2List ()
+Float64x2List.bytesPerElement: static get int = 16
+Float64x2List.fromList: factory Float64x2List (List<Float64x2>)
+Float64x2List.new: factory Float64x2List (int)
+Float64x2List.sublist: Float64x2List (int, [int?])
+Float64x2List.sublistView: factory Float64x2List (TypedData, [int = 0, int?])
+Float64x2List.view: factory Float64x2List (ByteBuffer, [int = 0, int?])
+Float64x2List: final class is Iterable<Float64x2>, List<Float64x2>, TypedData, TypedDataList<Float64x2>
+Int16List.asUnmodifiableView: Int16List ()
+Int16List.bytesPerElement: static get int = 2
+Int16List.fromList: factory Int16List (List<int>)
+Int16List.new: factory Int16List (int)
+Int16List.sublist: Int16List (int, [int?])
+Int16List.sublistView: factory Int16List (TypedData, [int = 0, int?])
+Int16List.view: factory Int16List (ByteBuffer, [int = 0, int?])
+Int16List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Int16ListComparison.rangeEquals: bool (int, int, Int16List, [int = 0])
+Int16ListComparison: extension on Int16List
+Int32List.asUnmodifiableView: Int32List ()
+Int32List.bytesPerElement: static get int = 4
+Int32List.fromList: factory Int32List (List<int>)
+Int32List.new: factory Int32List (int)
+Int32List.sublist: Int32List (int, [int?])
+Int32List.sublistView: factory Int32List (TypedData, [int = 0, int?])
+Int32List.view: factory Int32List (ByteBuffer, [int = 0, int?])
+Int32List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Int32ListComparison.rangeEquals: bool (int, int, Int32List, [int = 0])
+Int32ListComparison: extension on Int32List
+Int32x4.&: Int32x4 (Int32x4)
+Int32x4.+: Int32x4 (Int32x4)
+Int32x4.-: Int32x4 (Int32x4)
+Int32x4.<<: Int32x4 (int)
+Int32x4.>>: Int32x4 (int)
+Int32x4.>>>: Int32x4 (int)
+Int32x4.^: Int32x4 (Int32x4)
+Int32x4.abs: Int32x4 ()
+Int32x4.allTrue: get bool
+Int32x4.andNot: Int32x4 (Int32x4)
+Int32x4.anyTrue: get bool
+Int32x4.bool: factory Int32x4 (bool, bool, bool, bool)
+Int32x4.equal: Int32x4 (Int32x4)
+Int32x4.flagW: get bool
+Int32x4.flagX: get bool
+Int32x4.flagY: get bool
+Int32x4.flagZ: get bool
+Int32x4.fromFloat32x4Bits: factory Int32x4 (Float32x4)
+Int32x4.greaterThan: Int32x4 (Int32x4)
+Int32x4.greaterThanOrEqual: Int32x4 (Int32x4)
+Int32x4.lessThan: Int32x4 (Int32x4)
+Int32x4.lessThanOrEqual: Int32x4 (Int32x4)
+Int32x4.max: Int32x4 (Int32x4)
+Int32x4.min: Int32x4 (Int32x4)
+Int32x4.new: factory Int32x4 (int, int, int, int)
+Int32x4.notEqual: Int32x4 (Int32x4)
+Int32x4.select: Float32x4 (Float32x4, Float32x4)
+Int32x4.shuffle: Int32x4 (int)
+Int32x4.shuffleMix: Int32x4 (Int32x4, int)
+Int32x4.signMask: get int
+Int32x4.splat: factory Int32x4 (int)
+Int32x4.unary-: Int32x4 ()
+Int32x4.w: get int
+Int32x4.withFlagW: Int32x4 (bool)
+Int32x4.withFlagX: Int32x4 (bool)
+Int32x4.withFlagY: Int32x4 (bool)
+Int32x4.withFlagZ: Int32x4 (bool)
+Int32x4.withW: Int32x4 (int)
+Int32x4.withX: Int32x4 (int)
+Int32x4.withY: Int32x4 (int)
+Int32x4.withZ: Int32x4 (int)
+Int32x4.wwww: static get int = 255
+Int32x4.wwwx: static get int = 63
+Int32x4.wwwy: static get int = 127
+Int32x4.wwwz: static get int = 191
+Int32x4.wwxw: static get int = 207
+Int32x4.wwxx: static get int = 15
+Int32x4.wwxy: static get int = 79
+Int32x4.wwxz: static get int = 143
+Int32x4.wwyw: static get int = 223
+Int32x4.wwyx: static get int = 31
+Int32x4.wwyy: static get int = 95
+Int32x4.wwyz: static get int = 159
+Int32x4.wwzw: static get int = 239
+Int32x4.wwzx: static get int = 47
+Int32x4.wwzy: static get int = 111
+Int32x4.wwzz: static get int = 175
+Int32x4.wxww: static get int = 243
+Int32x4.wxwx: static get int = 51
+Int32x4.wxwy: static get int = 115
+Int32x4.wxwz: static get int = 179
+Int32x4.wxxw: static get int = 195
+Int32x4.wxxx: static get int = 3
+Int32x4.wxxy: static get int = 67
+Int32x4.wxxz: static get int = 131
+Int32x4.wxyw: static get int = 211
+Int32x4.wxyx: static get int = 19
+Int32x4.wxyy: static get int = 83
+Int32x4.wxyz: static get int = 147
+Int32x4.wxzw: static get int = 227
+Int32x4.wxzx: static get int = 35
+Int32x4.wxzy: static get int = 99
+Int32x4.wxzz: static get int = 163
+Int32x4.wyww: static get int = 247
+Int32x4.wywx: static get int = 55
+Int32x4.wywy: static get int = 119
+Int32x4.wywz: static get int = 183
+Int32x4.wyxw: static get int = 199
+Int32x4.wyxx: static get int = 7
+Int32x4.wyxy: static get int = 71
+Int32x4.wyxz: static get int = 135
+Int32x4.wyyw: static get int = 215
+Int32x4.wyyx: static get int = 23
+Int32x4.wyyy: static get int = 87
+Int32x4.wyyz: static get int = 151
+Int32x4.wyzw: static get int = 231
+Int32x4.wyzx: static get int = 39
+Int32x4.wyzy: static get int = 103
+Int32x4.wyzz: static get int = 167
+Int32x4.wzww: static get int = 251
+Int32x4.wzwx: static get int = 59
+Int32x4.wzwy: static get int = 123
+Int32x4.wzwz: static get int = 187
+Int32x4.wzxw: static get int = 203
+Int32x4.wzxx: static get int = 11
+Int32x4.wzxy: static get int = 75
+Int32x4.wzxz: static get int = 139
+Int32x4.wzyw: static get int = 219
+Int32x4.wzyx: static get int = 27
+Int32x4.wzyy: static get int = 91
+Int32x4.wzyz: static get int = 155
+Int32x4.wzzw: static get int = 235
+Int32x4.wzzx: static get int = 43
+Int32x4.wzzy: static get int = 107
+Int32x4.wzzz: static get int = 171
+Int32x4.x: get int
+Int32x4.xwww: static get int = 252
+Int32x4.xwwx: static get int = 60
+Int32x4.xwwy: static get int = 124
+Int32x4.xwwz: static get int = 188
+Int32x4.xwxw: static get int = 204
+Int32x4.xwxx: static get int = 12
+Int32x4.xwxy: static get int = 76
+Int32x4.xwxz: static get int = 140
+Int32x4.xwyw: static get int = 220
+Int32x4.xwyx: static get int = 28
+Int32x4.xwyy: static get int = 92
+Int32x4.xwyz: static get int = 156
+Int32x4.xwzw: static get int = 236
+Int32x4.xwzx: static get int = 44
+Int32x4.xwzy: static get int = 108
+Int32x4.xwzz: static get int = 172
+Int32x4.xxww: static get int = 240
+Int32x4.xxwx: static get int = 48
+Int32x4.xxwy: static get int = 112
+Int32x4.xxwz: static get int = 176
+Int32x4.xxxw: static get int = 192
+Int32x4.xxxx: static get int = 0
+Int32x4.xxxy: static get int = 64
+Int32x4.xxxz: static get int = 128
+Int32x4.xxyw: static get int = 208
+Int32x4.xxyx: static get int = 16
+Int32x4.xxyy: static get int = 80
+Int32x4.xxyz: static get int = 144
+Int32x4.xxzw: static get int = 224
+Int32x4.xxzx: static get int = 32
+Int32x4.xxzy: static get int = 96
+Int32x4.xxzz: static get int = 160
+Int32x4.xyww: static get int = 244
+Int32x4.xywx: static get int = 52
+Int32x4.xywy: static get int = 116
+Int32x4.xywz: static get int = 180
+Int32x4.xyxw: static get int = 196
+Int32x4.xyxx: static get int = 4
+Int32x4.xyxy: static get int = 68
+Int32x4.xyxz: static get int = 132
+Int32x4.xyyw: static get int = 212
+Int32x4.xyyx: static get int = 20
+Int32x4.xyyy: static get int = 84
+Int32x4.xyyz: static get int = 148
+Int32x4.xyzw: static get int = 228
+Int32x4.xyzx: static get int = 36
+Int32x4.xyzy: static get int = 100
+Int32x4.xyzz: static get int = 164
+Int32x4.xzww: static get int = 248
+Int32x4.xzwx: static get int = 56
+Int32x4.xzwy: static get int = 120
+Int32x4.xzwz: static get int = 184
+Int32x4.xzxw: static get int = 200
+Int32x4.xzxx: static get int = 8
+Int32x4.xzxy: static get int = 72
+Int32x4.xzxz: static get int = 136
+Int32x4.xzyw: static get int = 216
+Int32x4.xzyx: static get int = 24
+Int32x4.xzyy: static get int = 88
+Int32x4.xzyz: static get int = 152
+Int32x4.xzzw: static get int = 232
+Int32x4.xzzx: static get int = 40
+Int32x4.xzzy: static get int = 104
+Int32x4.xzzz: static get int = 168
+Int32x4.y: get int
+Int32x4.ywww: static get int = 253
+Int32x4.ywwx: static get int = 61
+Int32x4.ywwy: static get int = 125
+Int32x4.ywwz: static get int = 189
+Int32x4.ywxw: static get int = 205
+Int32x4.ywxx: static get int = 13
+Int32x4.ywxy: static get int = 77
+Int32x4.ywxz: static get int = 141
+Int32x4.ywyw: static get int = 221
+Int32x4.ywyx: static get int = 29
+Int32x4.ywyy: static get int = 93
+Int32x4.ywyz: static get int = 157
+Int32x4.ywzw: static get int = 237
+Int32x4.ywzx: static get int = 45
+Int32x4.ywzy: static get int = 109
+Int32x4.ywzz: static get int = 173
+Int32x4.yxww: static get int = 241
+Int32x4.yxwx: static get int = 49
+Int32x4.yxwy: static get int = 113
+Int32x4.yxwz: static get int = 177
+Int32x4.yxxw: static get int = 193
+Int32x4.yxxx: static get int = 1
+Int32x4.yxxy: static get int = 65
+Int32x4.yxxz: static get int = 129
+Int32x4.yxyw: static get int = 209
+Int32x4.yxyx: static get int = 17
+Int32x4.yxyy: static get int = 81
+Int32x4.yxyz: static get int = 145
+Int32x4.yxzw: static get int = 225
+Int32x4.yxzx: static get int = 33
+Int32x4.yxzy: static get int = 97
+Int32x4.yxzz: static get int = 161
+Int32x4.yyww: static get int = 245
+Int32x4.yywx: static get int = 53
+Int32x4.yywy: static get int = 117
+Int32x4.yywz: static get int = 181
+Int32x4.yyxw: static get int = 197
+Int32x4.yyxx: static get int = 5
+Int32x4.yyxy: static get int = 69
+Int32x4.yyxz: static get int = 133
+Int32x4.yyyw: static get int = 213
+Int32x4.yyyx: static get int = 21
+Int32x4.yyyy: static get int = 85
+Int32x4.yyyz: static get int = 149
+Int32x4.yyzw: static get int = 229
+Int32x4.yyzx: static get int = 37
+Int32x4.yyzy: static get int = 101
+Int32x4.yyzz: static get int = 165
+Int32x4.yzww: static get int = 249
+Int32x4.yzwx: static get int = 57
+Int32x4.yzwy: static get int = 121
+Int32x4.yzwz: static get int = 185
+Int32x4.yzxw: static get int = 201
+Int32x4.yzxx: static get int = 9
+Int32x4.yzxy: static get int = 73
+Int32x4.yzxz: static get int = 137
+Int32x4.yzyw: static get int = 217
+Int32x4.yzyx: static get int = 25
+Int32x4.yzyy: static get int = 89
+Int32x4.yzyz: static get int = 153
+Int32x4.yzzw: static get int = 233
+Int32x4.yzzx: static get int = 41
+Int32x4.yzzy: static get int = 105
+Int32x4.yzzz: static get int = 169
+Int32x4.z: get int
+Int32x4.zero: factory Int32x4 ()
+Int32x4.zwww: static get int = 254
+Int32x4.zwwx: static get int = 62
+Int32x4.zwwy: static get int = 126
+Int32x4.zwwz: static get int = 190
+Int32x4.zwxw: static get int = 206
+Int32x4.zwxx: static get int = 14
+Int32x4.zwxy: static get int = 78
+Int32x4.zwxz: static get int = 142
+Int32x4.zwyw: static get int = 222
+Int32x4.zwyx: static get int = 30
+Int32x4.zwyy: static get int = 94
+Int32x4.zwyz: static get int = 158
+Int32x4.zwzw: static get int = 238
+Int32x4.zwzx: static get int = 46
+Int32x4.zwzy: static get int = 110
+Int32x4.zwzz: static get int = 174
+Int32x4.zxww: static get int = 242
+Int32x4.zxwx: static get int = 50
+Int32x4.zxwy: static get int = 114
+Int32x4.zxwz: static get int = 178
+Int32x4.zxxw: static get int = 194
+Int32x4.zxxx: static get int = 2
+Int32x4.zxxy: static get int = 66
+Int32x4.zxxz: static get int = 130
+Int32x4.zxyw: static get int = 210
+Int32x4.zxyx: static get int = 18
+Int32x4.zxyy: static get int = 82
+Int32x4.zxyz: static get int = 146
+Int32x4.zxzw: static get int = 226
+Int32x4.zxzx: static get int = 34
+Int32x4.zxzy: static get int = 98
+Int32x4.zxzz: static get int = 162
+Int32x4.zyww: static get int = 246
+Int32x4.zywx: static get int = 54
+Int32x4.zywy: static get int = 118
+Int32x4.zywz: static get int = 182
+Int32x4.zyxw: static get int = 198
+Int32x4.zyxx: static get int = 6
+Int32x4.zyxy: static get int = 70
+Int32x4.zyxz: static get int = 134
+Int32x4.zyyw: static get int = 214
+Int32x4.zyyx: static get int = 22
+Int32x4.zyyy: static get int = 86
+Int32x4.zyyz: static get int = 150
+Int32x4.zyzw: static get int = 230
+Int32x4.zyzx: static get int = 38
+Int32x4.zyzy: static get int = 102
+Int32x4.zyzz: static get int = 166
+Int32x4.zzww: static get int = 250
+Int32x4.zzwx: static get int = 58
+Int32x4.zzwy: static get int = 122
+Int32x4.zzwz: static get int = 186
+Int32x4.zzxw: static get int = 202
+Int32x4.zzxx: static get int = 10
+Int32x4.zzxy: static get int = 74
+Int32x4.zzxz: static get int = 138
+Int32x4.zzyw: static get int = 218
+Int32x4.zzyx: static get int = 26
+Int32x4.zzyy: static get int = 90
+Int32x4.zzyz: static get int = 154
+Int32x4.zzzw: static get int = 234
+Int32x4.zzzx: static get int = 42
+Int32x4.zzzy: static get int = 106
+Int32x4.zzzz: static get int = 170
+Int32x4.|: Int32x4 (Int32x4)
+Int32x4.~: Int32x4 ()
+Int32x4: final class
+Int32x4List.asUnmodifiableView: Int32x4List ()
+Int32x4List.bytesPerElement: static get int = 16
+Int32x4List.fromList: factory Int32x4List (List<Int32x4>)
+Int32x4List.new: factory Int32x4List (int)
+Int32x4List.sublist: Int32x4List (int, [int?])
+Int32x4List.sublistView: factory Int32x4List (TypedData, [int = 0, int?])
+Int32x4List.view: factory Int32x4List (ByteBuffer, [int = 0, int?])
+Int32x4List: final class is Iterable<Int32x4>, List<Int32x4>, TypedData, TypedDataList<Int32x4>
+Int64List.asUnmodifiableView: Int64List ()
+Int64List.bytesPerElement: static get int = 8
+Int64List.fromList: factory Int64List (List<int>)
+Int64List.new: factory Int64List (int)
+Int64List.sublist: Int64List (int, [int?])
+Int64List.sublistView: factory Int64List (TypedData, [int = 0, int?])
+Int64List.view: factory Int64List (ByteBuffer, [int = 0, int?])
+Int64List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Int64ListComparison.rangeEquals: bool (int, int, Int64List, [int = 0])
+Int64ListComparison: extension on Int64List
+Int8List.asUnmodifiableView: Int8List ()
+Int8List.bytesPerElement: static get int = 1
+Int8List.fromList: factory Int8List (List<int>)
+Int8List.new: factory Int8List (int)
+Int8List.sublist: Int8List (int, [int?])
+Int8List.sublistView: factory Int8List (TypedData, [int = 0, int?])
+Int8List.view: factory Int8List (ByteBuffer, [int = 0, int?])
+Int8List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Int8ListComparison.rangeEquals: bool (int, int, Int8List, [int = 0])
+Int8ListComparison: extension on Int8List
+TypedData.buffer: get ByteBuffer
+TypedData.elementSizeInBytes: get int
+TypedData.lengthInBytes: get int
+TypedData.offsetInBytes: get int
+TypedData: final class
+TypedDataList: final class<E> is Iterable<E>, List<E>, TypedData
+Uint16List.asUnmodifiableView: Uint16List ()
+Uint16List.bytesPerElement: static get int = 2
+Uint16List.fromList: factory Uint16List (List<int>)
+Uint16List.new: factory Uint16List (int)
+Uint16List.sublist: Uint16List (int, [int?])
+Uint16List.sublistView: factory Uint16List (TypedData, [int = 0, int?])
+Uint16List.view: factory Uint16List (ByteBuffer, [int = 0, int?])
+Uint16List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Uint16ListComparison.rangeEquals: bool (int, int, Uint16List, [int = 0])
+Uint16ListComparison: extension on Uint16List
+Uint32List.asUnmodifiableView: Uint32List ()
+Uint32List.bytesPerElement: static get int = 4
+Uint32List.fromList: factory Uint32List (List<int>)
+Uint32List.new: factory Uint32List (int)
+Uint32List.sublist: Uint32List (int, [int?])
+Uint32List.sublistView: factory Uint32List (TypedData, [int = 0, int?])
+Uint32List.view: factory Uint32List (ByteBuffer, [int = 0, int?])
+Uint32List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Uint32ListComparison.rangeEquals: bool (int, int, Uint32List, [int = 0])
+Uint32ListComparison: extension on Uint32List
+Uint64List.asUnmodifiableView: Uint64List ()
+Uint64List.bytesPerElement: static get int = 8
+Uint64List.fromList: factory Uint64List (List<int>)
+Uint64List.new: factory Uint64List (int)
+Uint64List.sublist: Uint64List (int, [int?])
+Uint64List.sublistView: factory Uint64List (TypedData, [int = 0, int?])
+Uint64List.view: factory Uint64List (ByteBuffer, [int = 0, int?])
+Uint64List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Uint64ListComparison.rangeEquals: bool (int, int, Uint64List, [int = 0])
+Uint64ListComparison: extension on Uint64List
+Uint8ClampedList.asUnmodifiableView: Uint8ClampedList ()
+Uint8ClampedList.bytesPerElement: static get int = 1
+Uint8ClampedList.fromList: factory Uint8ClampedList (List<int>)
+Uint8ClampedList.new: factory Uint8ClampedList (int)
+Uint8ClampedList.sublist: Uint8ClampedList (int, [int?])
+Uint8ClampedList.sublistView: factory Uint8ClampedList (TypedData, [int = 0, int?])
+Uint8ClampedList.view: factory Uint8ClampedList (ByteBuffer, [int = 0, int?])
+Uint8ClampedList: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Uint8ClampedListComparison.rangeEquals: bool (int, int, Uint8ClampedList, [int = 0])
+Uint8ClampedListComparison: extension on Uint8ClampedList
+Uint8List.asUnmodifiableView: Uint8List ()
+Uint8List.bytesPerElement: static get int = 1
+Uint8List.fromList: factory Uint8List (List<int>)
+Uint8List.new: factory Uint8List (int)
+Uint8List.sublist: Uint8List (int, [int?])
+Uint8List.sublistView: factory Uint8List (TypedData, [int = 0, int?])
+Uint8List.view: factory Uint8List (ByteBuffer, [int = 0, int?])
+Uint8List: final class is Iterable<int>, List<int>, TypedData, TypedDataList<int>
+Uint8ListComparison.rangeEquals: bool (int, int, Uint8List, [int = 0])
+Uint8ListComparison: extension on Uint8List
