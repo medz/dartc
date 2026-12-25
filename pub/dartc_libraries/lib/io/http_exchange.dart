@@ -153,12 +153,14 @@ final class _HttpResponse(final _HttpRequest _request)
       return .none;
     }
     final isHead = _request.method == 'HEAD';
-    final framing = isHead || _status == HttpStatus.notModified
-        ? _Framing.none
+    return isHead || _status == HttpStatus.notModified
+        ? .none
         : _frameBody(isEmpty: isEmpty);
-    _request._content._skipUnread();
-    return framing;
   }
+
+  /// Unless the answer is made from it, nobody will read the request now.
+  @override
+  void _started() => _request._content._skipUnread();
 
   @override
   RawZLibFilter? _makeFilter(_Framing framing) {
@@ -179,7 +181,7 @@ final class _HttpResponse(final _HttpRequest _request)
   }
 
   @override
-  bool _hides(Object error) => error is SocketException;
+  bool get _hidesLoss => true;
 
   @override
   void _failed(Object error, StackTrace trace) {
