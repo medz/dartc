@@ -36,7 +36,14 @@ String _textOfCodes(Iterable<int> codes, int start, int? end) {
   }
   if (codes is List<int>) {
     final last = end == null || end > codes.length ? codes.length : end;
-    return start < last ? _textOfList(codes, start, last) : '';
+    if (start >= last) return '';
+    // Each byte is a unit below 0x100, so they move as a block.
+    if (codes is Uint8List) {
+      final text = NarrowText(last - start);
+      final from = codes.offsetInBytes + start;
+      return (text..copyBytes(0, bytesOf(codes), from, last - start)).finish();
+    }
+    return _textOfList(codes, start, last);
   }
   final buffer = StringBuffer();
   final rest = codes.skip(start);

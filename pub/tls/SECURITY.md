@@ -1,7 +1,8 @@
 # What this package promises about secrets
 
 Nobody outside the project has audited this code. Report a vulnerability as the
-[security policy](../../SECURITY.md) of the repository says.
+[security policy](https://github.com/medz/dartc/security/policy) of the
+repository says.
 
 ## Time
 

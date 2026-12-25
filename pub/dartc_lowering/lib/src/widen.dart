@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart'
@@ -7,6 +9,8 @@ part 'counted_loop.dart';
 part 'divided_loops.dart';
 part 'lane_folds.dart';
 part 'lane_choices.dart';
+part 'lane_shifts.dart';
+part 'single_lanes.dart';
 
 /// Which numbers a processor can order in lanes besides those with a sign that
 /// are narrower than a word.
@@ -59,12 +63,15 @@ final class _Part(
   required final ValueId next,
 });
 
+/// The least and the greatest number that a word can be.
+typedef _Range = (int, int);
+
 /// Lanes with the low parts of words, between which numbers all of these are if
 /// that is known. They can be the same in each trip, so that the loop has them
 /// from before it, and then may repeat the word `fixed`.
 final class _Lanes(
   final ValueId id,
-  final (int, int)? range, {
+  final _Range? range, {
   final bool isAhead = false,
   final ValueId? fixed,
 });
@@ -88,6 +95,11 @@ final class _Widening(
 
   /// Lanes that are to be shifted left by a number of bits.
   final _raised = <ValueId, (_Lanes, int)>{};
+
+  /// Words that are doubles as four singles, or as two pairs of doubles.
+  final _singles = <ValueId, _Lanes?>{};
+  final _doubles = <ValueId, _Doubles?>{};
+  final _repeatedDoubles = <ValueId, ValueId>{};
 
   /// Comparisons that differ between lanes.
   final _masks = <ValueId, _Mask>{};
@@ -149,7 +161,14 @@ final class _Widening(
     if (width.bytes % _loop.step != 0) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
-      for (final known in [_lanes, _raised, _masks, _ways]) {
+      for (final known in [
+        _lanes,
+        _raised,
+        _masks,
+        _ways,
+        _singles,
+        _doubles,
+      ]) {
         known.clear();
       }
       if (!definitions.every((d) => _step(d.$1, d.$2))) return null;
@@ -204,16 +223,13 @@ final class _Widening(
     switch (op) {
       case ShiftLeftI64(:final left, :final right)
           when _loop[right] is ConstI64:
-        if (_lanes[left] case final lanes?) {
-          _raised[id] = (lanes, (_loop[right]! as ConstI64).bits);
-        }
-      case ShiftRightI64(:final value, :final bits, :final signed):
-        final (lanes, by) = _raised[value] ?? (null, 0);
-        // Both keep the low part of the word and only extend it.
-        final free = 64 - bits - 8 * _width.bytes;
-        if (lanes == null || by != bits || free < 0) return;
-        final range = free == 0 ? _numbersOf(signed: signed) : null;
-        _lanes[id] = _inTrip(lanes.id, range);
+        _shiftLeft(id, left, (_loop[right]! as ConstI64).bits);
+      case final ShiftRightI64 op:
+        _shiftRight(id, op);
+      case RotateRightI32(:final value, :final bits) when _width == .word32:
+        if (_lanes[value] case final lanes?) _lanes[id] = _rotated(lanes, bits);
+      case ConvertFloat(:final value, narrow: true) when _width == .word32:
+        if (_rounded(value) case final lanes?) _lanes[id] = lanes;
       case SwapBytesI64(:final value, :final width) when width == _width:
         if (_lanes[value] case final lanes?) {
           final swapped = _add(_trip, SwapLanes(lanes.id, width));
@@ -234,12 +250,12 @@ final class _Widening(
   }
 
   /// All numbers that a lane can be.
-  (int, int) _numbersOf({required bool signed}) {
+  _Range _numbersOf({required bool signed}) {
     final bits = 8 * _width.bytes, half = 1 << bits - 1;
     return signed ? (-half, half - 1) : (0, (1 << bits) - 1);
   }
 
-  _Lanes _inTrip(ValueId id, [(int, int)? range]) => _Lanes(id, range);
+  _Lanes _inTrip(ValueId id, [_Range? range]) => _Lanes(id, range);
 
   bool _load(ValueId id, ValueId address, int offset, AccessWidth width) {
     final at = _access(address, offset, width, writes: false);
@@ -284,16 +300,22 @@ final class _Widening(
     ),
     AddI64(:final left, :final right) => _both(.add, left, right),
     SubI64(:final left, :final right) => _both(.subtract, left, right),
-    AndI64(:final left, :final right) => _both(.and, left, right),
+    MulI64(:final left, :final right)
+        when _width == .half || _width == .word32 =>
+      _both(.multiply, left, right),
+    AndI64(:final left, :final right) =>
+      switch (_loop[right]) {
+            ConstI64(:final bits) => _masked(left, bits),
+            _ => null,
+          } ??
+          _both(.and, left, right),
     OrI64(:final left, :final right) => _both(.or, left, right),
     XorI64(:final left, :final right) => _both(.xor, left, right),
+    SqrtF64(:final value) when _width == .word => _inTrip(
+      _add(_trip, RootLanes(_lanes[value]!.id, .word)),
+    ),
     BinaryF64(:final operation, :final left, :final right) => _both(
-      switch (operation) {
-        .add => .addFloating,
-        .subtract => .subtractFloating,
-        .multiply => .multiplyFloating,
-        .divide => .divideFloating,
-      },
+      operation.lanes,
       left,
       right,
       floating: true,
@@ -320,8 +342,9 @@ final class _Widening(
   ) => _inTrip(
     _add(out, BinaryLanes(operation, _width, left.id, right.id)),
     switch ((operation, left.range, right.range)) {
-      (.add, (final a, final b), (final c, final d)) => (a + c, b + d),
-      (.subtract, (final a, final b), (final c, final d)) => (a - d, b - c),
+      (.add, final a, final b) => _plus(a, b),
+      (.subtract, final a, (final c, final d)) => _plus(a, (-d, -c)),
+      (.multiply, final a, final b) => _times(a, b),
       (.and, _, (>= 0, final most)) ||
       (.and, (>= 0, final most), _) => (0, most),
       _ => null,

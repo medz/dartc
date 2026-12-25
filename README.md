@@ -441,11 +441,12 @@ chooses a protocol for such a server or tells the keys. A side that ends its
 output while the other still sends tells that on macOS only by closing its half
 of the TCP connection.
 
-On Windows, a client with a certificate sends it before it has judged the
-server, whether or not it has `onBadCertificate` or `badCertificateCallback`.
-A server that the client rejects still gets the certificate, though not its
-key, and no setting of `SecurityContext` prevents that. Give a client a
-certificate there only if every server that could answer may see it.
+On Windows with TLS 1.2, a client with a certificate sends it before it has
+judged the server, with or without `onBadCertificate` or
+`badCertificateCallback`. A server that the client rejects still gets the
+certificate, though not its key. TLS 1.3 has no such limit, so set
+`SecurityContext.minimumTlsProtocolVersion` to `TlsProtocolVersion.tls1_3` if
+the certificate must not reach such a server.
 
 On macOS, a client `SecureSocket` that is closed but neither read to its end nor
 destroyed keeps the program running. Call `destroy` when nothing reads it.
