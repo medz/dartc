@@ -66,6 +66,24 @@ void main() {
   );
   test('what a loop only passes on leaves its register first', _passedOn);
   test('a value leaves its register to a later one', _exchange);
+  test('the address of the isolate stays in its register', _isolate);
+}
+
+/// The result is in another register than the isolate, which nothing copies
+/// there but the return.
+void _isolate() {
+  const address = ValueId(0);
+  final end = Return(address);
+  final plan = RegisterAllocation(
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(const BlockId(0), [], [(address, DataAddress('words'))], end),
+    ]),
+    bank,
+    isolated: {'words': 0},
+    isolate: 7,
+  );
+  expect(plan.locations[address], const Location.inRegister(7));
+  expect(plan.returnMoves(end).single.to, const Location.inRegister(0));
 }
 
 /// The parameter arrives where the call takes the product.

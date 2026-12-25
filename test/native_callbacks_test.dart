@@ -33,15 +33,26 @@ void main() {
   ]) {
     test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;
-      final exe = await build(
-        file.path,
-        options: CompileOptions(target: target, collectsAlways: true),
-      );
-      await expectResult(exe, (
-        exitCode: 0,
-        stdout: File('test/callbacks/$name.out').readAsStringSync(),
-        stderr: '',
-      ), workingDirectory: work);
+      Future<String> callsBack({bool simplifies = true}) async {
+        final exe = await build(
+          file.path,
+          options: CompileOptions(
+            target: target,
+            collectsAlways: true,
+            simplifies: simplifies,
+          ),
+        );
+        await expectResult(exe, (
+          exitCode: 0,
+          stdout: File('test/callbacks/$name.out').readAsStringSync(),
+          stderr: '',
+        ), workingDirectory: work);
+        return exe;
+      }
+
+      final exe = await callsBack();
+      // A callback finds its isolate also in code that nothing simplified.
+      if (name == 'isolates') await callsBack(simplifies: false);
       if (name == 'local' && !preparing) {
         for (final block in [false, if (Platform.isLinux) true]) {
           final wrong = await runTestProgram(

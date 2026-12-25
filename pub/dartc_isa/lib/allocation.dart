@@ -65,6 +65,9 @@ base class RegisterAllocation(
   /// Words that the test at the end of a block compares where they are.
   final _comparedInMemory = <ValueId>{};
   late final Map<ValueId, int> displacements;
+
+  /// The register with the address of the isolate, if the program has any.
+  final int? _isolateBase = isolated.isEmpty ? null : isolate;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
     for (final b in function.blocks)
