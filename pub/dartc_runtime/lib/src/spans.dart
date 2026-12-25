@@ -11,22 +11,6 @@ extension on WordBlock {
     return distance(add(CountZerosI64(lowest)), number(63));
   }
 
-  /// The clear marks of [word] from which on as many are clear as the sum of
-  /// [shifts] and one more. The word after it has the marks [next].
-  ValueId room(ValueId word, ValueId next, List<ValueId> shifts) {
-    final all = number(-1);
-    var room = add(SubI64(all, word)), following = add(SubI64(all, next));
-    for (final shift in shifts) {
-      final carried = add(
-        ShiftRightByI64(following, distance(shift, number(0)), signed: false),
-      );
-      final shifted = add(ShiftLeftI64(room, shift));
-      room = add(AndI64(room, add(OrI64(shifted, carried))));
-      following = add(AndI64(following, add(ShiftLeftI64(following, shift))));
-    }
-    return room;
-  }
-
   /// Makes the span from [lo] to [hi] the grant.
   void renew(ValueId heap, ValueId lo, ValueId hi) {
     grant(heap, lo);
@@ -316,12 +300,13 @@ final class _Refill() {
     final length = b.offset(b.distance(start, tail), 64 * _granule - 1);
     final stop = b.add(SubI64(lines, b.scaled(b.shiftedRight(length, 9), 8)));
     final index = b.shiftedRight(b.distance(start, at), 3);
-    // Room for eight granules begins where one, two and four shifts together
-    // leave a mark of it. The object can do with fewer.
-    final beyond = b.offset(
+    // A start needs up to seven more clear marks after its own. Spread
+    // each occupied bit back by one, then up to two and up to four more.
+    final extra = b.offset(
       b.shiftedRight(b.smaller(n, b.number(_line)), 3),
-      -2,
+      -1,
     );
+    final beyond = b.offset(extra, -1);
     final second = b.smaller(beyond, b.number(2));
     final third = b.add(SubI64(beyond, second));
     b.end = Jump(
@@ -334,11 +319,15 @@ final class _Refill() {
     final [ptr, mask] = word.parameters;
     word.end = Branch(word.less(stop, ptr), read.edge(), none);
     final marks = read.add(LoadWord(ptr, .word)), all = read.number(-1);
-    final room = read.room(marks, read.add(LoadWord(ptr, .word, -8)), [
-      read.number(1),
-      second,
-      third,
-    ]);
+    var busy = marks;
+    for (final shift in [read.number(1), second, third]) {
+      busy = read.add(OrI64(busy, read.add(ShiftLeftI64(busy, shift))));
+    }
+    // Only the clear prefix of the next word can extend a span here.
+    final prefix = read.add(CountZerosI64(read.add(LoadWord(ptr, .word, -8))));
+    final short = read.larger(read.distance(prefix, extra), read.number(0));
+    final valid = read.add(ShiftLeftI64(all, short));
+    final room = read.add(AndI64(valid, read.add(SubI64(all, busy))));
     final starts = read.add(AndI64(room, mask));
     read.end = Branch(starts, hit.edge(), next.edge());
     next.end = Jump(word.edge([next.offset(ptr, -8), all]));
