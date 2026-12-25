@@ -116,8 +116,15 @@ abstract base class _OutgoingMessage(
 }
 
 /// Writes a message to a socket.
+///
+/// As an alarm it sends the head of a message that does not end soon. One that
+/// does goes to the socket as a whole, which takes one call of the system.
 final class _MessageWriter(final Socket _socket)
+    extends Alarm
     implements StreamConsumer<List<int>> {
+  /// Nanoseconds that the head waits for the rest.
+  static const _soon = 1000000;
+
   late final _OutgoingMessage _message;
 
   var _framing = _Framing.none;
@@ -166,6 +173,7 @@ final class _MessageWriter(final Socket _socket)
       _framing = _message._frame(isEmpty: isEmpty);
       _filter = _message._makeFilter(_framing);
       _writeHead();
+      if (!isEmpty) set(monotonicNanoseconds() + _soon);
     } catch (error, trace) {
       _fail(error, trace);
     }
@@ -255,7 +263,11 @@ final class _MessageWriter(final Socket _socket)
     bytes.length < _mostBuffered ? _buffer.add(bytes) : _out.add(bytes);
   }
 
+  @override
+  void ring() => _push();
+
   void _push() {
+    cancel();
     if (_buffer.isNotEmpty && !_out.isClosed) _out.add(_buffer.takeBytes());
   }
 

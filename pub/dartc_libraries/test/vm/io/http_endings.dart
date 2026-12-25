@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:dartc_libraries/io/io.dart';
 
 /// What the documentation comments of dart:io and RFC 9112 say about messages
-/// that do not end as they should.
+/// that do not end as they should, or not soon.
 Future<void> main() async {
   // Unless all is done.
   exitCode = 1;
@@ -12,6 +12,7 @@ Future<void> main() async {
   await echoes();
   await wrongLengths();
   await losses();
+  await beginnings();
   exitCode = 0;
 }
 
@@ -220,4 +221,26 @@ Future<void> losses() async {
   await expectError<HttpException>(answer);
   forced.close();
   await over.cancel();
+}
+
+/// The first write sends the head, without the end of the message or a flush.
+Future<void> beginnings() async {
+  final isRead = Completer<void>();
+  final isAsked = Completer<void>();
+  final server = await serve((request) async {
+    isAsked.complete();
+    assert(await textOf(request) == 'request');
+    request.response.write('response');
+    await isRead.future;
+    await request.response.close();
+  });
+  final client = HttpClient()..findProxy = null;
+  final request = await client.post(local.address, server.port, '/');
+  request.write('request');
+  await isAsked.future;
+  final response = await request.close();
+  isRead.complete();
+  assert(await textOf(response) == 'response');
+  client.close();
+  await server.close();
 }
