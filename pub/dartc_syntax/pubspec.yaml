@@ -1,0 +1,11 @@
+name: dartc_syntax
+description: Reads Dart source into flat syntax trees.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  analyzer: 14.7.0
+  test: ^1.33.0
