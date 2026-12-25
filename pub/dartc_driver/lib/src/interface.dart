@@ -1,17 +1,15 @@
 part of '../dartc_driver.dart';
 
-/// What C sees of a library, independent of code generation.
-typedef CInterface = ({List<CExport<CompilationUnit>> entries, String header});
-
 /// Reads the exports of the library [program], and declares them for C.
-///
-/// Throws [Refusal] at an export that is not supported yet.
-CInterface readCInterface(Program program, Target target) {
+({List<CExport> entries, String header}) _readCInterface(
+  Program program,
+  Model model,
+  Target target,
+) {
   final types = NativeTypes(target);
   final entries = readCExports(
-    program.units,
-    (unit) => unit,
-    (_, node, what) => throw Refusal(what, positionOf(node)),
+    program.libraries.map(model.library),
+    (element, what) => throw Refusal(what, _placeOf(program, element)),
     types,
   );
   if (entries.isEmpty) {
@@ -25,4 +23,10 @@ CInterface readCInterface(Program program, Target target) {
     ]);
   }
   return (entries: entries, header: HeaderWriter(types).write(entries));
+}
+
+/// Where [element] is declared.
+Position _placeOf(Program program, Element element) {
+  final (file, offset) = element.model.placeOf(element);
+  return program.positionAt(file, offset);
 }

@@ -25,7 +25,7 @@ final class _Late(final _Kind value) implements _Kind {
 /// A late variable: where its words are, and what the first read evaluates.
 typedef _LateSlot = ({
   VariableElement variable,
-  Expression? initializer,
+  Node? initializer,
   _Typed Function() load,
   void Function(_Typed value) store,
 });
@@ -86,7 +86,7 @@ extension on _Builder {
     final place = routine.place!;
     return (
       variable: field,
-      initializer: sources._declarations.variables[field]?.initializer,
+      initializer: field.hasInitializer ? field.initializer : null,
       load: () => _readField(receiver.word, place),
       store: (value) => _writeField(receiver.word, place, value),
     );

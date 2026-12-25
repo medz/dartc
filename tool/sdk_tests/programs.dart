@@ -91,37 +91,24 @@ Future<T> _inDirectory<T>(Future<T> Function(String) action) async {
   }
 }
 
-/// Shares what was analyzed among tests with the same definitions.
+/// Builds tests with this checkout's compiler.
 final class _Compiler(final String packages) {
   final _libraries = StandardLibraries.read(Directory.current.uri);
-  Sources? _sources;
-  String? _environment;
 
   /// Writes [test] to [output], or tells why it cannot.
   Future<String?> build(UpstreamTest test, String output) async {
-    final environment = jsonEncode(test.environment);
-    if (environment != _environment) _sources = null;
-    _environment = environment;
-    final sources = _sources ??= Sources(
-      test.path,
-      _libraries,
-      packages: packages,
-      declared: test.environment,
-    );
     try {
       final built = await buildExecutable(
         test.path,
         _libraries,
         CompileOptions(target: hostTarget!, environment: test.environment),
-        program: await sources.load(test.path),
+        packages: packages,
       );
       writeProgram(built.bytes, output);
       return null;
     } on CompileFailure catch (failure) {
       return 'refused: ${failure.problems.first.message}';
     } catch (error) {
-      // A crash of the parser leaves the analysis unusable.
-      _sources = null;
       return 'crash: $error';
     }
   }

@@ -1,33 +1,7 @@
 part of '../dartc_frontend.dart';
 
-/// The function, or the variable outside every function, whose source holds
-/// [local].
-Element _localOwner(LocalFunctionElement local) {
-  for (
-    var f = local.firstFragment.enclosingFragment;
-    f != null;
-    f = f.enclosingFragment
-  ) {
-    switch (f.element) {
-      case final ExecutableElement owner:
-        return owner;
-      case final PropertyInducingElement owner:
-        return owner;
-    }
-  }
-  throw const _OutsideSlice();
-}
-
-/// The function that declares [v]. A variable in the initializer of another one
-/// is enclosed by that.
-Element? _declarerOf(VariableElement v) => switch (v.enclosingElement) {
-  final LocalVariableElement outer => _declarerOf(outer),
-  final owner => owner,
-};
-
 /// What owns the outermost source around [e].
-Element _rootOf(Element e) =>
-    e is LocalFunctionElement ? _rootOf(_localOwner(e)) : e;
+Element _rootOf(Element e) => e is LocalFunctionElement ? _rootOf(e.owner) : e;
 
 /// The code of a function object. A function that is [bound] to one value,
 /// such as the receiver of a method, takes it as its first argument. The
@@ -87,7 +61,7 @@ final class _Functions(
   @override
   late final String key =
       'fn${switch (type) {
-        final type? => '<${_typeKey(type)}>',
+        final type? => '<${type.key}>',
         null => _tagsKey(targets.map((t) => t.tag)),
       }}${nullable ? '?' : ''}';
 
@@ -118,7 +92,6 @@ final class _Box(final _Kind held) implements _Kind {
 typedef _Capture = ({Element element, _Kind kind, int slot});
 
 final class _Closures(final LibraryMir sources) {
-  final literals = <LocalFunctionElement, FunctionExpression>{};
   final _targets = <(_Routine, String?), _Target>{};
   final _plans = <Element, _CapturePlan>{};
   final _captures = <_Routine, List<_Capture>>{};
@@ -135,15 +108,14 @@ final class _Closures(final LibraryMir sources) {
   /// The targets of the functions whose type alone is known somewhere.
   final opened = <_Target>{};
 
-  late final _within = _FunctionsWithin(sources);
+  late final _within = _FunctionsWithin();
 
   void open(_Target t) {
     if (opened.add(t)) _within.add(t);
   }
 
   /// The functions of [type] that a value can be, once all are known.
-  List<_Target> within(DartType type) =>
-      sources._ask(() => _within.of(sources._types.at(type)));
+  List<_Target> within(DartType type) => sources._ask(() => _within.of(type));
 
   _CapturePlan plan(Element e) {
     final root = _rootOf(e);
@@ -151,21 +123,23 @@ final class _Closures(final LibraryMir sources) {
   }
 
   _CapturePlan _plan(Element root) {
-    final declarations = sources._declarations;
-    final result = _CapturePlan(root, this);
-    final nodes = switch (root) {
-      ConstructorElement(isGenerative: true) => [
-        ...?declarations.constructors[root]?.initializers,
-        declarations.constructors[root]?.body,
-      ],
-      final ExecutableElement e => [sources._bodyOf(e)],
-      _ => [declarations.variables[root]?.initializer],
+    final (source, nodes) = switch (root) {
+      ConstructorElement(isGenerative: true) && final constructor => (
+        constructor.source,
+        [...constructor.initializers, constructor.body],
+      ),
+      final ExecutableElement e => (e.source, [e.body]),
+      PropertyInducingElement(:final source, :final initializer) => (
+        source,
+        [initializer],
+      ),
+      _ => throw const _OutsideSlice(),
     };
+    final result = _CapturePlan(root, source, this);
     for (final node in nodes) {
-      node?.accept(result);
+      if (!node.isNone) result.see(node);
     }
-    result.finish();
-    return result;
+    return result..finish();
   }
 
   /// What the object of the local function [of] holds, by its element.
@@ -267,10 +241,7 @@ final class _Closures(final LibraryMir sources) {
 extension on LibraryMir {
   FunctionType _functionTypeOf(ExecutableElement e) => switch (e) {
     ConstructorElement() => constructorType(e),
-    MethodElement(isStatic: false) => closurizedType(
-      e,
-      e.library.typeProvider.objectQuestionType,
-    ),
+    MethodElement(isStatic: false) => closurizedType(e),
     _ => e.type,
   };
 }
@@ -280,47 +251,61 @@ List<int> _tracedLanes(_Kind kind, int slot) => [
     if (lane.traced) slot + i,
 ];
 
-/// Walk declarations in source order, stopping a block at an abrupt statement.
-abstract class _ReachableVisitor() extends RecursiveAstVisitor<void> {
-  @override
-  void visitBlock(Block node) => _stops(node);
+/// Looks at a source in its order, but stops a block at a statement behind which
+/// nothing runs.
+abstract class _ReachableNodes(final Source source) {
+  void see(Node node) {
+    if (source.kind(node) == .block) {
+      _stops(node);
+    } else {
+      parts(node);
+    }
+  }
 
-  bool _stops(Statement statement) {
-    switch (statement) {
-      case Block(:final statements):
-        return statements.any(_stops);
-      case IfStatement(
-        :final expression,
-        :final caseClause,
-        :final thenStatement,
-        :final elseStatement,
-      ):
-        expression.accept(this);
-        caseClause?.accept(this);
-        final yes = _stops(thenStatement);
-        final no = elseStatement != null && _stops(elseStatement);
+  void parts(Node node) => eachPart(source.tree, node, see);
+
+  bool _stops(Node statement) {
+    final tree = source.tree;
+    switch (source.kind(statement)) {
+      case .block:
+        return source.all(tree.leftPlace(statement)).any(_stops);
+      case .branch:
+        see(source.left(statement));
+        final parts = tree.rightPlace(statement), other = tree.nodeAt(parts, 1);
+        final yes = _stops(tree.nodeAt(parts, 0));
+        final no = !other.isNone && _stops(other);
         return yes && no;
+      case .returning || .rethrowing:
+        see(statement);
+        return true;
+      case .expressionStatement:
+        see(statement);
+        return _neverCompletes(source.type(source.left(statement)));
       default:
-        statement.accept(this);
-        return statement is ReturnStatement ||
-            statement is ExpressionStatement &&
-                _neverCompletes(statement.expression);
+        see(statement);
+        return false;
     }
   }
 }
 
 /// Which variables of the source of one [root] are written, and which of
 /// them its closures share.
-final class _CapturePlan(final Element root, final _Closures closures)
-    extends _ReachableVisitor {
+final class _CapturePlan(
+  final Element root,
+  super.source,
+  final _Closures closures,
+) extends _ReachableNodes {
   /// What each local function captures, its nested ones included.
   final free = <LocalFunctionElement, Set<Element>>{};
   final writes = <VariableElement, List<int>>{};
 
   /// What the first read of each late variable evaluates.
-  final lateInitializers = <VariableElement, Expression>{};
+  final lateInitializers = <VariableElement, Node>{};
   final _lateReads = <(VariableElement, int)>[];
   final _inside = <LocalFunctionElement>[];
+
+  /// Whether the names of a pattern are those of variables that it sets.
+  bool _isSet = false;
 
   /// The places of all writes in order, each with its variable by the number
   /// in [writes]. Nothing is added once the plan is finished.
@@ -330,19 +315,36 @@ final class _CapturePlan(final Element root, final _Closures closures)
   ]..sort((a, b) => a.$1 - b.$1);
   late final _written = writes.keys.toList();
 
+  final _firsts = <Node, int>{};
+
+  /// The first of the nodes that [node] is made of, which are all those from
+  /// there up to itself.
+  int _firstOf(Node node) => _firsts[node] ??= () {
+    var first = node.index;
+    void see(Node part) {
+      if (part.index < first) first = part.index;
+      eachPart(source.tree, part, see);
+    }
+
+    see(node);
+    return first;
+  }();
+
   /// The variables that [node] writes, in the order of [writes].
-  Iterable<VariableElement> writtenIn(AstNode node) {
+  Iterable<VariableElement> writtenIn(Node node) {
+    if (_places.isEmpty) return const [];
+    final first = _firstOf(node);
     var low = 0, high = _places.length;
     while (low < high) {
       final middle = (low + high) >> 1;
-      if (_places[middle].$1 < node.offset) {
+      if (_places[middle].$1 < first) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
     final found = <int>{};
-    for (var i = low; i < _places.length && _places[i].$1 < node.end; i++) {
+    for (var i = low; i < _places.length && _places[i].$1 <= node.index; i++) {
       found.add(_places[i].$2);
     }
     return (found.toList()..sort()).map((i) => _written[i]);
@@ -371,7 +373,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
         _inside
           ..clear()
           ..add(closure);
-        init.accept(_InitializerNames(this, init));
+        _InitializerNames(this, init).see(init);
         _inside.clear();
         pending.addAll(used.difference(before));
       }
@@ -386,14 +388,15 @@ final class _CapturePlan(final Element root, final _Closures closures)
       final reached = {v}, pending = [v];
       while (pending.isNotEmpty) {
         final init = lateInitializers[pending.removeLast()]!;
-        bool within(int offset) => init.offset <= offset && offset < init.end;
+        final first = _firstOf(init);
+        bool within(int at) => first <= at && at <= init.index;
         reached.addAll([
           for (final MapEntry(:key, :value) in writes.entries)
             if (value.any(within)) key,
         ]);
         pending.addAll([
-          for (final (read, offset) in _lateReads)
-            if (within(offset) && reached.add(read)) read,
+          for (final (read, at) in _lateReads)
+            if (within(at) && reached.add(read)) read,
         ]);
       }
       for (final written in reached) {
@@ -412,15 +415,15 @@ final class _CapturePlan(final Element root, final _Closures closures)
     }
   }
 
-  void _useName(Element? e, Identifier node) {
-    switch (e) {
-      case LocalFunctionElement():
-        _use(e, _localOwner(e));
-      case VariableElement() when e is LocalElement:
-        final v = _shared(e) as VariableElement;
-        if (lateInitializers.containsKey(v)) _lateReads.add((v, node.offset));
-        _use(v, _declarerOf(v));
-      case final e? when _isOfThis(e, node):
+  void _useName(Node node, Meaning meaning) {
+    switch (meaning.kind) {
+      case .local:
+        final e = source.local(meaning.local);
+        if (lateInitializers.containsKey(e)) {
+          _lateReads.add((e as VariableElement, node.index));
+        }
+        _use(e, e.enclosingElement);
+      case .instance || .extension:
         _useThis();
       default:
         break;
@@ -434,128 +437,118 @@ final class _CapturePlan(final Element root, final _Closures closures)
     }
   }
 
-  void _write(Element? variable, AstNode node) {
-    if (variable is LocalElement && variable is VariableElement) {
-      final v = _shared(variable) as VariableElement;
-      (writes[v] ??= []).add(node.offset);
-      _use(v, _declarerOf(v));
-    } else if (node
-        case AssignmentExpression(leftHandSide: SimpleIdentifier name) ||
-            PrefixExpression(operand: SimpleIdentifier name) ||
-            PostfixExpression(operand: SimpleIdentifier name)) {
-      _useName(variable, name);
+  void _writeTo(Element variable, Node node) {
+    if (variable is! VariableElement) return;
+    (writes[variable] ??= []).add(node.index);
+    _use(variable, variable.enclosingElement);
+  }
+
+  /// What the assignment [node] sets, if it is a name.
+  void _write(Node node) {
+    final target = source.left(node);
+    if (source.kind(target) != .name) return;
+    final meaning = source.body.written(target);
+    meaning.kind == .local
+        ? _writeTo(source.local(meaning.local), node)
+        : _useName(target, meaning);
+  }
+
+  @override
+  void see(Node node) {
+    final kind = source.kind(node), tree = source.tree;
+    switch (kind) {
+      case .thisExpression || .superExpression:
+        _useThis();
+      case .name:
+        _useName(node, source.body.meaning(node));
+      case _ when kind.isAssignment || kind.isIncrement:
+        _write(node);
+        parts(node);
+      case .assignPattern:
+        final around = _isSet;
+        _isSet = true;
+        see(source.left(node));
+        _isSet = around;
+        see(source.right(node));
+      case .namePattern when _isSet:
+        if (source.localAt(node) case final set?) _writeTo(set, node);
+      case .forIn || .awaitForIn:
+        final target = tree.nodeAt(tree.leftPlace(node), 0);
+        if (source.kind(target) == .name) {
+          if (source.written(target) case final VariableElement set) {
+            _writeTo(set, node);
+          }
+        }
+        parts(node);
+      case .forLoop:
+        // In the order of the source, which is that of the variables.
+        final head = tree.leftPlace(node);
+        for (final part in [
+          tree.nodeAt(head, 0),
+          tree.nodeAt(head, 1),
+          ...source.all(tree.placeAt(head, 2)),
+          source.right(node),
+        ]) {
+          if (!part.isNone) see(part);
+        }
+      case .function when source.functions.containsKey(node):
+        final child = source.functions[node]!;
+        _inside.add(child);
+        see(child.body);
+        _inside.removeLast();
+      case .variable when !source.right(node).isNone:
+        final variable = source.localAt(node);
+        if (variable is LocalVariableElement && variable.isLate) {
+          lateInitializers[variable] = source.right(node);
+        }
+        parts(node);
+      default:
+        super.see(node);
     }
-  }
-
-  @override
-  void visitThisExpression(ThisExpression node) => _useThis();
-
-  @override
-  void visitSuperExpression(SuperExpression node) => _useThis();
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) =>
-      _useName(node.element, node);
-
-  @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    _write(node.writeElement, node);
-    super.visitAssignmentExpression(node);
-  }
-
-  @override
-  void visitPrefixExpression(PrefixExpression node) {
-    _write(node.writeElement, node);
-    super.visitPrefixExpression(node);
-  }
-
-  @override
-  void visitPostfixExpression(PostfixExpression node) {
-    _write(node.writeElement, node);
-    super.visitPostfixExpression(node);
-  }
-
-  @override
-  void visitAssignedVariablePattern(AssignedVariablePattern node) =>
-      _write(node.element, node);
-
-  @override
-  void visitForEachPartsWithIdentifier(ForEachPartsWithIdentifier node) {
-    _write(node.identifier.element, node);
-    super.visitForEachPartsWithIdentifier(node);
-  }
-
-  @override
-  void visitFunctionExpression(FunctionExpression node) {
-    final child = node.declaredFragment?.element;
-    if (child is! LocalFunctionElement) return;
-    closures.literals[child] = node;
-    _inside.add(child);
-    node.body.accept(this);
-    _inside.removeLast();
-  }
-
-  @override
-  void visitVariableDeclaration(VariableDeclaration node) {
-    final variable = node.declaredFragment?.element;
-    if (variable != null && variable.isLate && node.initializer != null) {
-      lateInitializers[variable] = node.initializer!;
-    }
-    super.visitVariableDeclaration(node);
   }
 }
 
-/// Whether [node] names the member [e] of `this` without saying so.
-bool _isOfThis(Element e, Identifier node) =>
-    e is ExecutableElement &&
-    !e.isStatic &&
-    e is! ConstructorElement &&
-    e.enclosingElement is InstanceElement &&
-    _isUnqualified(node);
-
-/// Whether nothing stands before the name [node].
-bool _isUnqualified(Identifier node) => switch (node.parent) {
-  PropertyAccess(:final propertyName) => propertyName != node,
-  PrefixedIdentifier(:final identifier) => identifier != node,
-  MethodInvocation(:final methodName, :final realTarget) =>
-    methodName != node || realTarget == null,
-  ConstructorName() => false,
-  _ => true,
-};
-
 /// The names in the [initializer] of a late variable, which count as uses where
 /// that is read, but for those that it declares itself.
-final class _InitializerNames(
-  final _CapturePlan plan,
-  final Expression initializer,
-) extends _ReachableVisitor {
+final class _InitializerNames(final _CapturePlan plan, final Node initializer)
+    extends _ReachableNodes {
+  this : super(plan.source);
+
   void _use(Element e, Element? owner) {
-    final at = e.firstFragment.offset;
+    final node = switch (e) {
+      LocalFunctionElement(:final node) => node,
+      LocalVariableElement(:final node) => node,
+      _ => Node.none,
+    };
     final isOwn =
-        e is LocalElement && initializer.offset <= at && at < initializer.end;
+        plan._firstOf(initializer) <= node.index &&
+        node.index <= initializer.index;
     if (!isOwn) plan._use(e, owner);
   }
 
   @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    switch (node.element) {
-      case final LocalFunctionElement f:
-        _use(f, _localOwner(f));
-      case final VariableElement v when v is LocalElement:
-        _use(_shared(v), _declarerOf(v));
-      case final e? when _isOfThis(e, node):
+  void see(Node node) {
+    switch (source.kind(node)) {
+      case .thisExpression:
         plan._useThis();
-    }
-  }
-
-  @override
-  void visitThisExpression(ThisExpression node) => plan._useThis();
-
-  @override
-  void visitFunctionExpression(FunctionExpression node) {
-    for (final e
-        in plan.free[node.declaredFragment?.element] ?? const <Element>{}) {
-      _use(e, null);
+      case .name:
+        final meaning = source.body.meaning(node);
+        switch (meaning.kind) {
+          case .local:
+            final e = source.local(meaning.local);
+            _use(e, e.enclosingElement);
+          case .instance || .extension:
+            plan._useThis();
+          default:
+            break;
+        }
+      case .function when source.functions.containsKey(node):
+        for (final e
+            in plan.free[source.functions[node]] ?? const <Element>{}) {
+          _use(e, null);
+        }
+      default:
+        super.see(node);
     }
   }
 }

@@ -1,0 +1,110 @@
+import 'dart:convert';
+
+import 'package:dartc_syntax/dartc_syntax.dart';
+import 'package:test/test.dart';
+
+import 'support/tokens.dart';
+
+/// The tokens of a statement in the body of an `async` function.
+String _statement(String text) {
+  final tokens = tokensOf(utf8.encode('f() async { $text }'));
+  return tokens.sublist(7, tokens.length - 3).join(' ');
+}
+
+String _member(String text) {
+  final tokens = tokensOf(utf8.encode('class C { $text }'));
+  return tokens.sublist(3, tokens.length - 1).join(' ');
+}
+
+/// Sources that the grammar does not allow, with the place where that shows.
+const _failures = {
+  'var a = ;': 8,
+  'var a = b == c == d;': 15,
+  'var a = b[c]() = d;': 15,
+  'f() { a = 1 }': 12,
+  'f() sync* => a;': 10,
+  'var a = "b;': 8,
+  'var a = [b);': 8,
+  'f() { a = 1\n }': 10,
+  'f() { a =\n }': 11,
+  'var a = 0x;': 10,
+  'class A { static static a; }': 17,
+  '/* a': 0,
+  "var a = '\\x4';": 9,
+  "var a = '\\u{110000}';": 9,
+  "var a = '\\u{}';": 9,
+  'var a = (b: 1, b: 2);': 15,
+  'var a = (1, hashCode: 2);': 12,
+  '(int, {int \$1}) a = b;': 11,
+  '(int, {int _b}) a = b;': 11,
+  'var a = b is c is d;': 15,
+  'class A { b() => super; }': 17,
+  'class A { b() => 1 + super; }': 21,
+  'f() { switch (a) { default: case 1: } }': 28,
+  'f() { switch (a) { default: b; case 1: } }': 31,
+  "import 'a'; library b;": 12,
+  "part 'a'; import 'b';": 10,
+  "export 'a' as b;": 11,
+  'class A(int a) = B with C;': 15,
+  'extension type on C {}': 10,
+  'enum A {}': 8,
+  'enum A(int a);': 13,
+  'enum A { a<int>, b }': 15,
+  'class A { abstract A(); }': 19,
+  'class A { static A.b(); }': 10,
+  'f() { var (a, var b) = c; }': 18,
+  'f() { for (final [final a] in b) {} }': 24,
+  'f() { switch (a) { case {}: } }': 25,
+  'var a = const (1);': 8,
+  'f() { late a = 1; }': 6,
+};
+
+void main() {
+  test('tells what starts alike apart', () {
+    const statements = {
+      'a ? b(c) : d;': '⟨s ⟨e a ? b ( c ) : d ⟩ ⟩',
+      'a ? b = c : d;': '⟨s ⟨e a ? ⟨e b = c ⟩ : d ⟩ ⟩',
+      'a? b = c;': '⟨v ⟨t a ? ⟩ b = c ⟩',
+      'a?[b];': '⟨s a ? [ b ] ⟩',
+      'a ? [b] : c;': '⟨s ⟨e a ? [ b ] : c ⟩ ⟩',
+      'a ? b?[c] : d;': '⟨s ⟨e a ? b ? [ c ] : d ⟩ ⟩',
+      'a is b ? c : d;': '⟨s ⟨e ⟨e a is ⟨t b ⟩ ⟩ ? c : d ⟩ ⟩',
+      'a as b? ?? c;': '⟨s ⟨e ⟨e a as ⟨t b ? ⟩ ⟩ ?? c ⟩ ⟩',
+      'f(a<b, c>(d));': '⟨s f ( a < ⟨t b ⟩ ⟨t c ⟩ > ( d ) ) ⟩',
+      'f(a < b, c > d);': '⟨s f ( ⟨e a < b ⟩ ⟨e c > d ⟩ ) ⟩',
+      'a < b > c;': '⟨v ⟨t a < ⟨t b ⟩ > ⟩ c ⟩',
+      'a >>> b >= c;': '⟨s ⟨e ⟨e a >>> b ⟩ >= c ⟩ ⟩',
+      'a >>>= b;': '⟨s ⟨e a >>>= b ⟩ ⟩',
+      '(a, b) c = d;': '⟨v ⟨t ( ⟨f ⟨t a ⟩ ⟩ ⟨f ⟨t b ⟩ ⟩ ) ⟩ c = d ⟩',
+      '(a, b) = c;': '⟨s ⟨e ⟨p ( ⟨p a ⟩ ⟨p b ⟩ ) ⟩ = c ⟩ ⟩',
+      'a(b) => c;': '⟨d a ( ⟨f b ⟩ ) => c ⟩',
+      '<a>(b) => c;': '⟨s ⟨d < ⟨f a ⟩ > ( ⟨f b ⟩ ) => c ⟩ ⟩',
+      'await a;': '⟨s ⟨e await a ⟩ ⟩',
+      'a..b = c..d();': '⟨s ⟨e a ⟨e .. b = c ⟩ .. d ( ) ⟩ ⟩',
+    };
+    statements.forEach((source, tokens) {
+      expect(_statement(source), tokens, reason: source);
+    });
+  });
+
+  test('lets the grammar decide where a function can be', () {
+    expect(
+      _member('C() : a = (b) { c; }'),
+      '⟨d new ( ) : a = ( b ) ⟨s { ⟨s c ⟩ } ⟩ ⟩',
+    );
+    expect(
+      _statement('a = switch (b) { _ when (c) => d };'),
+      '⟨s ⟨e a = ⟨e switch ( b ) { ⟨p _ ⟩ when ( c ) => d } ⟩ ⟩ ⟩',
+    );
+  });
+
+  test('stops at the first place that the grammar does not allow', () {
+    _failures.forEach((source, offset) {
+      expect(
+        () => tokensOf(utf8.encode(source)),
+        throwsA(isA<SyntaxFailure>().having((f) => f.offset, 'offset', offset)),
+        reason: source,
+      );
+    });
+  });
+}

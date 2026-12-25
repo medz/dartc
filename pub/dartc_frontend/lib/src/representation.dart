@@ -7,8 +7,7 @@ extension on LibraryMir {
   /// does not build. A function names no targets yet.
   _Kind? _declared(DartType? type) {
     if (type == null) return null;
-    final facts = _Types.of(_system).at(type);
-    return _kinds[facts] ??= _kindFor(facts.type);
+    return _kinds[type] ??= _kindFor(type);
   }
 
   _Kind? _kindFor(DartType type) => switch (type) {
@@ -18,24 +17,20 @@ extension on LibraryMir {
     RecordType() => _recordKind(type),
     InterfaceType() => _interfaceKind(type),
     TypeParameterType(:final element) => _variableKind(element, type),
-    _ => null,
   };
 
   /// A type parameter that code shares never stands for a scalar.
   _Kind _variableKind(TypeParameterElement v, DartType type) {
-    final nullable = type.nullabilitySuffix != .none;
-    return switch (v.bound) {
-      final bound? => switch (_declared(bound)) {
-        final _Instances kind => nullable ? kind.orNull : kind,
-        final _Functions kind => nullable ? kind.orNull : kind,
-        _ => _Value.managed,
-      },
-      null => _Value.managed,
+    final nullable = type.isNullable;
+    return switch (_declared(v.bound)) {
+      final _Instances kind => nullable ? kind.orNull : kind,
+      final _Functions kind => nullable ? kind.orNull : kind,
+      _ => _Value.managed,
     };
   }
 
   _Kind? _interfaceKind(InterfaceType type) {
-    final nullable = type.nullabilitySuffix != .none;
+    final nullable = type.isNullable;
     if (type.isDartCoreNull) return _Value.nullValue;
     if (type.isDartCoreObject || type.isDartCoreRecord) return _Value.managed;
     if (type.isDartAsyncFutureOr) return _Value.managed;
@@ -69,7 +64,7 @@ extension on LibraryMir {
       if (type.element.name == 'Storage') {
         return nullable
             ? null
-            : _Storage.of(_declared(_objectShape(type).typeArguments.single));
+            : _Storage.of(_declared(type.objectShape.typeArguments.single));
       }
       if (type.element.name == 'Suspended') {
         final [passed, result] = type.typeArguments;
@@ -89,40 +84,36 @@ extension on LibraryMir {
     if (type is! InterfaceType || !_objects.elements.contains(type.element)) {
       return _declared(type)!;
     }
-    final kind = _objects.declared(_objectShape(type))!;
-    return type.nullabilitySuffix == .none ? kind : kind.orNull;
+    final kind = _objects.declared(type.objectShape)!;
+    return !type.isNullable ? kind : kind.orNull;
   }
 
   /// Whether a String is a value of the class type [type], as of Pattern.
   bool _admitsText(InterfaceType type) =>
       type.element.library.isDartCore &&
-      type.element.library.typeProvider.stringType.element.allSupertypes.any(
+      model.stringType.element.allSupertypes.any(
         (t) => t.element == type.element,
       );
 
   _Kind? _recordKind(RecordType type) {
     final fields = <_Kind>[];
-    for (final t in _fieldTypes(type)) {
+    for (final t in type.fields) {
       final kind = _declared(t);
       if (kind == null) return null;
       fields.add(kind);
     }
     return _Record(
       type.positionalFields.length,
-      [for (final f in type.namedFields) f.name],
+      [for (final f in type.namedFields) f.name!],
       fields,
-      nullable: type.nullabilitySuffix != .none,
+      nullable: type.isNullable,
     );
   }
 
-  _Kind _functionType(FunctionType type) => _Functions(
-    const [],
-    type: _plainType(type),
-    nullable: type.nullabilitySuffix != .none,
-  );
+  _Kind _functionType(FunctionType type) =>
+      _Functions(const [], type: _plainType(type), nullable: type.isNullable);
 
-  DartType _plainType(DartType type) =>
-      _system.promoteToNonNull(_closureOf(type));
+  DartType _plainType(DartType type) => model.promoteToNonNull(type.closure);
 
   /// What [method] takes as its receiver, or null if it has none. Only objects
   /// of its own shape run the code of a class, though a static type with the
@@ -171,45 +162,53 @@ extension on LibraryMir {
 
   /// What the new object is that is all [routine] gives. Its callers then know
   /// the class behind a declared interface.
-  InterfaceType? _creationIn(_Routine routine) => switch (routine.element) {
-    GetterElement(isOriginVariable: true, :final variable) => _creationOf(
-      variable,
-      routine,
-    ),
-    final e => switch (_bodyOf(e)) {
-      ExpressionFunctionBody(isAsynchronous: false, :final expression) =>
-        _creationBy(expression, routine),
-      _ => null,
-    },
-  };
+  InterfaceType? _creationIn(_Routine routine) {
+    final e = routine.element;
+    if (e case GetterElement(isOriginVariable: true, :final variable?)) {
+      return _creationOf(variable, routine);
+    }
+    if (e is ConstructorElement && e.id.isNone || e.isAsynchronous) {
+      return null;
+    }
+    final body = e.body;
+    if (body.isNone) return null;
+    final source = e.source;
+    return source.kind(body) == .expressionBody
+        ? _creationBy(source, source.left(body), routine)
+        : null;
+  }
 
   /// What the new object is that [variable] always holds.
   InterfaceType? _creationOf(PropertyInducingElement variable, _Scope scope) =>
-      variable.isFinal
-      ? _creationBy(_declarations.variables[variable]?.initializer, scope)
+      variable.isFinal && !variable.isConst && variable.hasInitializer
+      ? _creationBy(variable.source, variable.initializer, scope)
       : null;
 
-  /// The class and the type arguments in [scope] of the new object that [e]
+  /// The class and the type arguments in [scope] of the new object that [node]
   /// gives, if it tells them.
-  InterfaceType? _creationBy(Expression? e, _Scope scope) {
-    final type = switch (e) {
-      ListLiteral(isConst: false, :final InterfaceType staticType) =>
-        _objects.ownType('_GrowableList', staticType.typeArguments),
-      SetOrMapLiteral(isConst: false, :final InterfaceType staticType) =>
-        _objects.ownType(
-          e.isMap ? '_HashMap' : '_HashSet',
-          staticType.typeArguments,
-        ),
-      InstanceCreationExpression(
-        :final constructorName,
-        :final InterfaceType staticType,
-      )
-          when constructorName.element?.isFactory == false &&
-              staticType.element is! ExtensionTypeElement =>
-        staticType,
-      _ => null,
-    };
-    return type == null ? null : scope.resolve(type) as InterfaceType;
+  InterfaceType? _creationBy(Source source, Node node, _Scope scope) {
+    final kind = source.kind(node);
+    final isCollection = kind == .list || kind == .setOrMap;
+    if (!isCollection && !source.isCreation(node)) return null;
+    final own = source.type(node);
+    if (own is! InterfaceType) return null;
+    final InterfaceType type;
+    if (isCollection) {
+      type = _objects.ownType(
+        kind == .list
+            ? '_GrowableList'
+            : own.isDartCoreMap
+            ? '_HashMap'
+            : '_HashSet',
+        own.typeArguments,
+      );
+    } else if (own.element is ExtensionTypeElement ||
+        source.constructor(node, own).isFactory) {
+      return null;
+    } else {
+      type = own;
+    }
+    return scope.resolve(type) as InterfaceType;
   }
 
   /// What a field or a captured variable of [type] holds, or a field that
@@ -248,12 +247,11 @@ extension on LibraryMir {
   }
 
   /// The first parameter without a representation, or the whole function [e].
-  AstNode _signatureFault(ExecutableElement e) {
-    final node = _declarations.functions[e]!;
-    return node.functionExpression.parameters!.parameters
-            .where((p) => _declared(p.declaredFragment!.element.type) == null)
-            .firstOrNull ??
-        node;
+  Site _signatureFault(ExecutableElement e) {
+    final fault = e.formalParameters
+        .where((p) => _declared(p.type) == null && !p.node.isNone)
+        .firstOrNull;
+    return (source: e.source, node: fault?.node ?? e.body);
   }
 }
 
@@ -261,9 +259,9 @@ extension on LibraryMir {
 bool _isArguments(DartType type) =>
     type is InterfaceType &&
     type.isDartCoreList &&
-    type.nullabilitySuffix == .none &&
+    !type.isNullable &&
     type.typeArguments.single.isDartCoreString &&
-    type.typeArguments.single.nullabilitySuffix == .none;
+    !type.typeArguments.single.isNullable;
 
 /// The native entry supplies either no argument or the process argument list.
 bool _commandSignature(TopLevelFunctionElement element) {

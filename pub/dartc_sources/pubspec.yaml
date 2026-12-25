@@ -1,5 +1,5 @@
 name: dartc_sources
-description: Loads and checks a program with the analyzer.
+description: Reads and checks the libraries of a program.
 publish_to: none
 resolution: workspace
 
@@ -7,11 +7,14 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  analyzer: 14.7.0
-  dartc_digest:
-    path: ../dartc_digest
   dartc:
     path: ../dartc
+  dartc_analysis:
+    path: ../dartc_analysis
+  dartc_digest:
+    path: ../dartc_digest
+  dartc_syntax:
+    path: ../dartc_syntax
 
 dev_dependencies:
   test: ^1.33.0

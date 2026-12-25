@@ -10,7 +10,7 @@ extension on _Builder {
 
   /// The argument of `main`, a list made of the words that the process gave.
   _Typed _commandArguments(_Typed given) {
-    final core = library.typeProvider.objectType.element.library;
+    final core = model.objectType.element.library;
     final reader = core.getTopLevelFunction('_commandArguments')!;
     return _staticCall(_Routine(reader, const []), [_integer(given.word)]);
   }

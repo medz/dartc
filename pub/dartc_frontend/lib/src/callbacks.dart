@@ -9,22 +9,22 @@ const _messageHeader = 2;
 extension on _Builder {
   /// What a function of the type [native] is in Dart.
   FunctionType _calledFromC(FunctionType native) {
-    final provider = library.typeProvider, foreign = sources.foreign!;
+    final foreign = sources.foreign!;
     DartType held(DartType type) {
       if (_isForeignObject(type)) return type;
       if (_ffi(type, 'Handle')) {
-        return provider.objectQuestionType;
+        return model.objectQuestionType;
       }
-      if (_ffi(type, 'Void')) return provider.voidType;
-      if (_ffi(type, 'Bool')) return provider.boolType;
+      if (_ffi(type, 'Void')) return model.voidType;
+      if (_ffi(type, 'Bool')) return model.boolType;
       return switch (foreign.storage(type)?.format) {
-        .signed || .unsigned => provider.intType,
-        .floating => provider.doubleType,
+        .signed || .unsigned => model.intType,
+        .floating => model.doubleType,
         _ => throw const _OutsideSlice(),
       };
     }
 
-    return functionType(held(native.returnType), [
+    return model.functionType(held(native.returnType), [
       for (final p in native.formalParameters) held(p.type),
     ]);
   }
@@ -54,7 +54,7 @@ extension on _Builder {
     if (prototype == null) throw const _OutsideSlice();
     final Declaration id = Declaration(
       library: 'dartc:callbacks',
-      name: '$name ${_typeKey(native)}',
+      name: '$name ${native.key}',
     );
     sources.entries[id] = (
       prototype: hasContext ? prototype.withContext() : prototype,
@@ -73,16 +73,17 @@ extension on _Builder {
   }
 
   /// The word that C gets if the function throws, which the program gave as
-  /// the constant [value].
-  int _failure(Argument? value) {
-    final constant = value?.argumentExpression.computeConstantValue()?.value;
+  /// the constant [node].
+  int _failure(Node? node) {
+    final constant = node == null
+        ? null
+        : source.constant(source.named(node).$2);
     return switch (constant) {
       null => 0,
-      _ when constant.toDoubleValue() != null => _doubleBits(
-        constant.toDoubleValue()!,
-      ),
-      _ when constant.toBoolValue() != null => constant.toBoolValue()! ? 1 : 0,
-      _ => constant.toIntValue() ?? (throw const _OutsideSlice()),
+      Constant(:final floating?) => _doubleBits(floating),
+      Constant(:final boolean?) => boolean ? 1 : 0,
+      Constant(:final integer?) => integer,
+      _ => throw const _OutsideSlice(),
     };
   }
 
@@ -326,7 +327,7 @@ extension on _Builder {
     final type = _calledFromC(native);
     final Declaration id = Declaration(
       library: 'dartc:callbacks',
-      name: 'read ${_typeKey(native)}',
+      name: 'read ${native.key}',
     );
     final kinds = [_declared(type)!, _Value.integer];
     _deferred(id, kinds, _Value.managed, (f, given) {
@@ -354,7 +355,7 @@ extension on _Builder {
     final [reader, function, message] = args;
     _called(
       Invoke(_as(reader, _Value.integer).word, [
-        _as(function, _declared(library.typeProvider.functionType)!).word,
+        _as(function, _declared(model.functionClass)!).word,
         message.word,
       ], signature: .lanes(const [.pointer, .word], const [.general])),
     );

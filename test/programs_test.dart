@@ -12,7 +12,6 @@ import 'support/compile.dart';
 /// programs that state the contracts of the libraries with asserts print
 /// nothing. Those of `test/windows` state what `dart:io` says about Windows.
 void main() {
-  setUpAll(setUpFixtures);
   final programs = [
     for (final directory in [
       'test/programs',

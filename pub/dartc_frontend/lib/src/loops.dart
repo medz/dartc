@@ -6,11 +6,12 @@ typedef _Paths = List<(OpenBlock, List<ValueId>)>;
 /// values of the [variables] it writes and drops what it bound after
 /// [retained]. Its body [repeats] if it or anything around it is a loop.
 final class _Breakable(
-  final AstNode node,
+  final Node node,
   final List<Element> variables,
   final int retained,
   final _Breakable? outer, {
   required bool loop,
+  final Set<NameId> labels = const {},
   final List<_Body> bodies = const [],
 }) {
   final bool repeats = loop || (outer?.repeats ?? false);
@@ -27,46 +28,40 @@ final class _Breakable(
 /// is true never fails, so such a loop completes normally only through a
 /// break. It evaluates nothing. A condition that also has other operands,
 /// such as `f() || true`, keeps an exit edge that never runs.
-bool? _literalCondition(Expression node) => switch (node) {
-  BooleanLiteral(:final value) => value,
-  ParenthesizedExpression(:final expression) => _literalCondition(expression),
-  PrefixExpression(:final operator, :final operand)
-      when operator.lexeme == '!' =>
-    switch (_literalCondition(operand)) {
-      final value? => !value,
-      null => null,
-    },
-  BinaryExpression(:final operator, :final leftOperand, :final rightOperand)
-      when operator.lexeme == '&&' || operator.lexeme == '||' =>
-    switch ((_literalCondition(leftOperand), _literalCondition(rightOperand))) {
-      (final left?, final right?) =>
-        operator.lexeme == '&&' ? left && right : left || right,
-      _ => null,
-    },
-  _ => null,
-};
+bool? _literalCondition(Source source, Node node) {
+  final left = source.left(node), kind = source.kind(node);
+  switch (kind) {
+    case .trueLiteral || .falseLiteral:
+      return kind == .trueLiteral;
+    case .parenthesized:
+      return _literalCondition(source, left);
+    case .not:
+      final value = _literalCondition(source, left);
+      return value == null ? null : !value;
+    case .both || .either:
+      final first = _literalCondition(source, left);
+      final second = _literalCondition(source, source.right(node));
+      if (first == null || second == null) return null;
+      return kind == .both ? first && second : first || second;
+    default:
+      return null;
+  }
+}
 
 extension on _Builder {
-  _Typed _booleanValue(Expression node) =>
+  _Typed _booleanValue(Node node) =>
       _arms(_condition(node), () => _flag(true), () => _flag(false));
 
   /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
   /// evaluate the right operand along exactly one edge of the left test.
-  _Decision _condition(Expression node) {
-    if (node is ParenthesizedExpression) return _condition(node.expression);
-    if (node case PrefixExpression(:final operand, :final operator)
-        when operator.lexeme == '!') {
-      return _condition(operand).not;
-    }
-    if (node
-        case BinaryExpression(
-          :final leftOperand,
-          :final rightOperand,
-          :final operator,
-        )
-        when operator.lexeme == '||' || operator.lexeme == '&&') {
-      final left = _condition(leftOperand);
-      final or = operator.lexeme == '||';
+  _Decision _condition(Node node) {
+    final kind = source.kind(node);
+    if (kind == .parenthesized) return _condition(source.left(node));
+    if (kind == .not) return _condition(source.left(node)).not;
+    if (kind == .either || kind == .both) {
+      final rightOperand = source.right(node);
+      final left = _condition(source.left(node));
+      final or = kind == .either;
       if (left.answer case final known?) {
         return known == or ? left : _condition(rightOperand);
       }
@@ -92,7 +87,7 @@ extension on _Builder {
         right.call(yes, no);
       });
     }
-    final test = _evaluated(node, library.typeProvider.boolType);
+    final test = _evaluated(node, model.boolType);
     return _decision(_as(test, _Value.boolean).word);
   }
 
@@ -106,7 +101,7 @@ extension on _Builder {
 
   // Only locals already in scope can reach a join. A shared variable stays
   // where it is and never becomes a block parameter.
-  List<Element> _modified(AstNode node) => [
+  List<Element> _modified(Node node) => [
     for (final v in closures.plan(declaring).writtenIn(node))
       if (_locals[v] case _Typed(:final kind) when kind is! _Box) v,
   ];
@@ -139,14 +134,13 @@ extension on _Builder {
 
   /// Runs one of two parts of [node]. Each gives whether it returned.
   bool _branch(
-    AstNode node,
-    Expression condition,
-    CaseClause? clause,
+    Node node,
+    Node condition,
     bool Function() then,
     bool Function() other,
   ) {
     final variables = _modified(node);
-    final (:enters, :otherwise) = _selects(condition, clause, variables);
+    final (:enters, :otherwise) = _selects(condition, variables);
     final exits = <(OpenBlock, List<ValueId>)>[
       if (enters && !then()) (_current, _values(variables)),
     ];
@@ -158,19 +152,44 @@ extension on _Builder {
 
   /// A break or continue goes to the statement its label names, or else
   /// to the innermost one it can leave.
-  bool _leave(AstNode? target, {required bool breaking}) {
-    if (target is SwitchMember) {
-      _continueCase(target);
-      return true;
+  bool _leave(Node jump, {required bool breaking}) {
+    final label = source.tree.leftName(jump);
+    var left = _breakable!;
+    while (true) {
+      if (label == .none) {
+        final kind = source.kind(left.node);
+        if (_isLoop(kind) || breaking && kind == .switchStatement) break;
+      } else if (left.labels.contains(label)) {
+        break;
+      } else if (!breaking) {
+        if (_memberWith(left.node, label) case final member?) {
+          _continueCase(left, member);
+          return true;
+        }
+      }
+      left = left.outer ?? (throw const _OutsideSlice());
     }
-    final node = target is LabeledStatement ? target.unlabeled : target;
-    var left = _breakable;
-    while (left != null && left.node != node) {
-      left = left.outer;
-    }
-    if (left == null) throw const _OutsideSlice();
     _jump(left, breaking: breaking);
     return true;
+  }
+
+  static bool _isLoop(Kind kind) => switch (kind) {
+    .whileLoop || .doLoop || .forLoop || .forIn || .awaitForIn => true,
+    _ => false,
+  };
+
+  /// The part of the switch [node] that has [label].
+  Node? _memberWith(Node node, NameId label) {
+    if (source.kind(node) != .switchStatement) return null;
+    final tree = source.tree;
+    for (final member in source.all(tree.rightPlace(node))) {
+      for (final head in source.all(tree.leftPlace(member))) {
+        if (tree.kind(head) == .label && tree.leftName(head) == label) {
+          return member;
+        }
+      }
+    }
+    return null;
   }
 
   void _jump(_Breakable left, {required bool breaking}) {
@@ -185,17 +204,16 @@ extension on _Builder {
   }
 
   /// A continue can name a case of a switch around it.
-  void _continueCase(SwitchMember target) {
-    var left = _breakable!;
-    while (left.node != target.parent) {
-      left = left.outer!;
-    }
+  void _continueCase(_Breakable left, Node target) {
     if (_finally case final scope? when left.depth <= scope.depth) {
-      return _leaveTry(scope, target, (_) => _continueCase(target));
+      return _leaveTry(scope, (
+        left,
+        target,
+      ), (_) => _continueCase(left, target));
     }
     _lastUses(left.retained);
     final values = _values(left.variables);
-    bool named(_Body body) => body.members.contains(target);
+    bool named(_Body body) => body.member == target;
     if (left.repeated case (:final header, :final bodies)) {
       final index = _literal(bodies.indexWhere(named));
       _current.end = Jump(Edge(header.id, [...values, index]));
@@ -207,11 +225,15 @@ extension on _Builder {
 
   /// A labelled loop is itself the target of its label. A break can also
   /// leave any other labelled statement.
-  bool _labeled(LabeledStatement statement) {
-    final inner = statement.unlabeled;
-    if (inner is ForStatement ||
-        inner is WhileStatement ||
-        inner is DoStatement) {
+  bool _labeled(Node statement) {
+    var inner = statement;
+    final labels = <NameId>{};
+    while (source.kind(inner) == .labeled) {
+      labels.add(source.tree.leftName(inner));
+      inner = source.right(inner);
+    }
+    _labels[inner] = labels;
+    if (_isLoop(source.kind(inner)) || source.kind(inner) == .switchStatement) {
       return _statement(inner);
     }
     final variables = _modified(inner);
@@ -229,7 +251,7 @@ extension on _Builder {
 
   /// Builds [body] where jumps can leave [node].
   ({_Breakable left, bool returns}) _inside(
-    AstNode node,
+    Node node,
     List<Element> variables,
     bool Function() body, {
     required bool loop,
@@ -241,6 +263,7 @@ extension on _Builder {
       _bindings,
       outer,
       loop: loop,
+      labels: _labels[node] ?? const {},
     );
     // Nothing can be what an iterable of an excluded kind gives.
     final returns = _normal(body) ?? true;
@@ -248,23 +271,30 @@ extension on _Builder {
     return (left: left, returns: returns);
   }
 
-  bool _for(AstNode node, ForLoopParts parts, bool Function() body) {
-    if (parts is ForEachParts) return _forEach(node, parts, body);
+  bool _for(Node node, bool Function() body) {
+    final tree = source.tree;
+    if (source.kind(node) != .forLoop) return _forEach(node, body);
     final retained = _bindings, outside = _locals.length;
-    switch (parts as ForParts) {
-      case ForPartsWithDeclarations(:final variables):
-        if (variables.isLate) throw const _OutsideSlice();
-        _declare(variables);
-      case ForPartsWithPattern(:final variables):
-        _destructure(variables.pattern, variables.expression);
-      case ForPartsWithExpression(:final initialization):
-        if (initialization != null) _expression(initialization);
+    final parts = tree.leftPlace(node), first = tree.nodeAt(parts, 0);
+    final condition = tree.nodeAt(parts, 1);
+    switch (source.kind(first)) {
+      case .none:
+        break;
+      case .variables:
+        if (tree.modifiersAt(tree.leftPlace(first), 0).has(.late)) {
+          throw const _OutsideSlice();
+        }
+        _declare(first);
+      case .declareFinal || .declareVar:
+        _destructure(source.left(first), source.right(first));
+      default:
+        _expression(first);
     }
     final returns = _loop(
       node,
       body,
-      () => _untilFalse(parts.condition),
-      updates: parts.updaters,
+      () => _untilFalse(condition),
+      updates: source.all(tree.placeAt(parts, 2)),
       fresh: [
         for (final MapEntry(:key, :value) in _locals.entries.skip(outside))
           if (value.kind is _Box) key,
@@ -276,8 +306,8 @@ extension on _Builder {
   }
 
   /// Without a test only a break leaves the loop.
-  _Decision? _untilFalse(Expression? condition) =>
-      condition == null || _literalCondition(condition) == true
+  _Decision? _untilFalse(Node condition) =>
+      condition.isNone || _literalCondition(source, condition) == true
       ? null
       : _condition(condition);
 
@@ -288,10 +318,10 @@ extension on _Builder {
   // not in the source.
   // [For loops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18478-L18510)
   bool _loop(
-    AstNode node,
+    Node node,
     bool Function() body,
     _Decision? Function() condition, {
-    List<Expression> updates = const [],
+    List<Node> updates = const [],
     List<Element> fresh = const [],
     List<Element> hidden = const [],
     bool testsFirst = true,

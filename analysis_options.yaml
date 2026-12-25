@@ -7,6 +7,6 @@ analyzer:
     - third_party/**
     # The public interfaces, which are only valid as SDK libraries.
     # Programs that are only compiled.
-    - test/{assets,callbacks,collection,hooks,isolates,iteration,language}/**
+    - test/{analysis,assets,callbacks,collection,hooks,isolates,iteration,language}/**
     - test/{library,lists,mobile,objects,parallel,programs,suspension}/**
     - test/{values,windows}/**

@@ -28,7 +28,7 @@ final class _Failures(final LibraryMir sources) {
       Declaration(library: 'dartc:failures', name: failure.name);
 
   _Class of(_Failure failure, LibraryElement library) {
-    final core = library.typeProvider.objectType.element.library;
+    final core = sources.model.objectType.element.library;
     return sources._objects.at(core.getClass(failure.type)!.thisType);
   }
 
@@ -140,7 +140,7 @@ extension on _Builder {
       _throw((object: object, trace: _traceOf(object)), failure);
 
   /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
-  Never _sourceThrow(Expression e) {
+  Never _sourceThrow(Node e) {
     final value = _expression(e);
     if (_isNull(value) case final absent?) {
       _require(_define(_isZero(absent)), .typeError);
@@ -188,12 +188,15 @@ extension on _Builder {
   _Caught _thrown(List<ValueId> values) =>
       (object: values[values.length - 2], trace: values.last);
 
-  bool _try(TryStatement node) {
-    final last = node.finallyBlock;
-    if (last == null) return _tryCatch(node);
+  bool _try(Node node) {
+    final tree = source.tree, parts = tree.rightPlace(node);
+    final last = tree.nodeAt(parts, 0), clauses = tree.placeAt(parts, 1);
+    if (last.isNone) return _tryCatch(node, source.all(clauses));
     return _withFinally(
       _modified(node),
-      () => node.catchClauses.isEmpty ? _statement(node.body) : _tryCatch(node),
+      () => tree.count(clauses) == 0
+          ? _statement(source.left(node))
+          : _tryCatch(node, source.all(clauses)),
       () => _statement(last),
     );
   }
@@ -290,12 +293,15 @@ extension on _Builder {
 
   /// The first clause that accepts the object runs. If none does, the
   /// object is thrown again.
-  bool _tryCatch(TryStatement node) {
+  bool _tryCatch(Node node, List<Node> clauses) {
     final variables = _modified(node);
-    final (handler, returns) = _guarded(variables, () => _statement(node.body));
+    final (handler, returns) = _guarded(
+      variables,
+      () => _statement(source.left(node)),
+    );
     final _Paths normal = [if (!returns) (_current, _values(variables))];
     var pending = handler.throws;
-    for (final clause in node.catchClauses) {
+    for (final clause in clauses) {
       final (accepted, others) = _match(clause, variables, pending);
       pending = others;
       if (accepted.isEmpty) continue;
@@ -316,21 +322,20 @@ extension on _Builder {
   /// The paths among [thrown] that [clause] accepts, and the others. Only an
   /// object that is not known needs a test.
   (_Paths, List<_Thrown>) _match(
-    CatchClause clause,
+    Node clause,
     List<Element> variables,
     List<_Thrown> thrown,
   ) {
     final library = element.library;
-    final type = clause.exceptionType?.type;
-    final every =
-        type == null ||
-        library.typeSystem.isBelow(library.typeProvider.objectType, type);
+    final written = source.tree.nodeAt(source.tree.leftPlace(clause), 0);
+    final type = written.isNone ? null : source.type(written);
+    final every = type == null || model.isSubtypeOf(model.objectType, type);
     final _Paths accepted = [], unknown = [];
     final others = <_Thrown>[];
     for (final (block, values, failure) in thrown) {
       if (every ||
           failure != null &&
-              library.typeSystem.isBelow(
+              model.isSubtypeOf(
                 sources._failures.of(failure, library).type,
                 type,
               )) {
@@ -352,18 +357,19 @@ extension on _Builder {
     return (accepted, others);
   }
 
-  bool _clause(CatchClause clause, _Caught caught) {
+  bool _clause(Node clause, _Caught caught) {
+    final parts = source.tree.leftPlace(clause);
+    final parameter = source.tree.nodeAt(parts, 1);
+    final trace = source.tree.nodeAt(parts, 2);
     final outer = _caught;
     _caught = caught;
-    final parameter = clause.exceptionParameter?.declaredFragment?.element;
-    if (parameter != null) {
+    if (!parameter.isNone) {
+      final v = source.variableAt(parameter);
       final value = _Typed.of(_Value.managed, caught.object);
-      _initialize(parameter, _refined(value, parameter.type));
+      _initialize(v, _refined(value, v.type));
     }
-    if (clause.stackTraceParameter case final node?) {
-      _bindTrace(node, caught.trace);
-    }
-    final returns = _statement(clause.body);
+    if (!trace.isNone) _bindTrace(trace, caught.trace);
+    final returns = _statement(source.right(clause));
     _caught = outer;
     return returns;
   }

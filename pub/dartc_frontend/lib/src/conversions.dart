@@ -290,8 +290,8 @@ extension on _Builder {
     final kind = value.kind, to = _declared(type);
     // Each kind of argument has a body of its own, and that of a kind which
     // has nothing in common with the type cannot get here.
-    if (!_sharesValues(kind, to) || !_isOpen(type) && !_canHave(kind, type)) {
-      return library.typeSystem.isNullable(type) ? _null : _unreachable();
+    if (!_sharesValues(kind, to) || !type.isOpen && !_canHave(kind, type)) {
+      return model.isNullable(type) ? _null : _unreachable();
     }
     if (kind is _Instances) {
       final narrowed = _promoted(kind, type);
@@ -302,7 +302,7 @@ extension on _Builder {
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
       _Value.managed => true,
-      _Value.nullValue => library.typeSystem.isNonNullable(type),
+      _Value.nullValue => model.isNonNullable(type),
       _Value.optionalBoolean => to == _Value.boolean,
       _Value.optionalString => to == _Value.string,
       _Memory(nullable: true) => to is _Memory && !to.nullable,
@@ -318,32 +318,27 @@ extension on _Builder {
 
   /// A source promotion can narrow dispatch, never change a word.
   _Instances _promoted(_Instances original, DartType type) =>
-      original.promoted[_Types.of(library.typeSystem)
-          .at(type)] ??= _madePromoted(
-        original,
-        type,
-      );
+      original.promoted[type] ??= _madePromoted(original, type);
 
   _Instances _madePromoted(_Instances original, DartType type) {
-    final system = library.typeSystem;
-    final nullable = original.nullable && !system.isNonNullable(type);
+    final nullable = original.nullable && !model.isNonNullable(type);
     while (type is TypeParameterType) {
-      type = type.bound;
+      type = type.element.bound;
     }
     if (type is! InterfaceType ||
         type.isDartAsyncFutureOr ||
         objects.declared(type) == null) {
       return nullable ? original : original.nonNull;
     }
-    final bound = _staticShape(type);
+    final bound = type.staticShape;
     final within = [
       for (final t in original.types)
-        if (_hasShapes(t, bound)) t,
+        if (hasShapes(t, bound)) t,
     ];
     final exact = _Instances(
       [
         for (final c in original.classes)
-          if (_hasShape(c.shape, bound)) c,
+          if (hasShape(c.shape, bound)) c,
       ],
       types: within,
       nullable: nullable,
@@ -356,10 +351,11 @@ extension on _Builder {
   /// If the source did not establish assignability, check it before the
   /// first unboxing, including dynamic arguments and covariant overrides.
   /// An extension type is its representation at run time.
-  _Typed _checked(DartType type, _Typed value, {DartType? source}) {
+  _Typed _checked(DartType type, _Typed value, {DartType? own}) {
     type = scope.resolve(type);
-    final kind = value.kind, own = value.type ?? source;
-    if (own != null && library.typeSystem.isBelow(scope.resolve(own), type) ||
+    final kind = value.kind;
+    own = value.type ?? own;
+    if (own != null && model.isSubtypeOf(scope.resolve(own), type) ||
         _proves(value, type)) {
       return value;
     }
@@ -402,31 +398,26 @@ extension on _Builder {
   /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
   /// The expression keeps the right operand's representation, even when
   /// a dynamic check unboxes the value for a setter or variable.
-  ({_Typed result, _Typed checked}) _incoming(Expression rhs, DartType type) {
+  ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {
     final value = _expression(rhs);
     return (
       result: value,
-      checked: _checked(
-        type,
-        value,
-        source: switch (rhs.staticType) {
-          final own? => scope.resolve(own),
-          null => null,
-        },
-      ),
+      checked: _checked(type, value, own: scope.resolve(_typeOf(rhs))),
     );
   }
 
-  _Typed _evaluated(Expression expression, DartType type) =>
-      _incoming(expression, type).checked;
+  _Typed _evaluated(Node node, DartType type) => _incoming(node, type).checked;
 
   /// Whether what is known of [value] says that it has the type [type].
   bool _proves(_Typed value, DartType type) {
     if (_assignable(type, value.kind)) return true;
-    final own = value.type, system = library.typeSystem;
+    final own = value.type;
     if (own == null) return false;
     final canBeNull = value.kind == _Value.nullValue || _admitsNull(value.kind);
-    return system.isBelow(canBeNull ? own : system.promoteToNonNull(own), type);
+    return model.isSubtypeOf(
+      canBeNull ? own : model.promoteToNonNull(own),
+      type,
+    );
   }
 
   bool _admitsNull(_Kind kind) => switch (kind) {
@@ -442,14 +433,14 @@ extension on _Builder {
   /// Whether every value of [actual] has the type [type].
   bool _assignable(DartType type, _Kind actual) {
     type = scope.resolve(type);
-    final system = library.typeSystem;
-    bool fits(DartType own) => system.isBelow(own, type);
-    final nullable = fits(library.typeProvider.nullType);
+    bool fits(DartType own) => model.isSubtypeOf(own, type);
+    final nullable = fits(model.nullType);
     return switch (actual) {
       _Memory(type: final own, nullable: final none) =>
         (nullable || !none) &&
+            type is InterfaceType &&
             _isPrimitive(type.element) &&
-            type.element!.name == own.name,
+            type.element.name == own.name,
       _Storage() || _Suspended() => _declared(type) == actual,
       final _Record record => _recordFits(record, type),
       _Functions(:final targets, type: final own, nullable: final none) =>
@@ -461,11 +452,10 @@ extension on _Builder {
         (nullable || !kind.nullable) && sources._boundsOf(kind).every(fits),
       _Numbers(:final none, :final integer, :final floating) =>
         (nullable || !none) &&
-            (!integer || fits(library.typeProvider.intType)) &&
-            (!floating || fits(library.typeProvider.doubleType)),
-      _Value.optionalString =>
-        nullable && fits(library.typeProvider.stringType),
-      _Value.optionalBoolean => nullable && fits(library.typeProvider.boolType),
+            (!integer || fits(model.intType)) &&
+            (!floating || fits(model.doubleType)),
+      _Value.optionalString => nullable && fits(model.stringType),
+      _Value.optionalBoolean => nullable && fits(model.boolType),
       _Value.managed =>
         type is DynamicType ||
             type is VoidType ||
@@ -487,13 +477,11 @@ extension on _Builder {
     )) {
       return _canHave(kind, held);
     }
-    final provider = library.typeProvider;
-    bool fits(DartType own) => library.typeSystem.isBelow(own, type);
+    bool fits(DartType own) => model.isSubtypeOf(own, type);
     return switch (kind) {
-      _Record() => type is RecordType || fits(provider.recordType),
+      _Record() => type is RecordType || fits(model.recordClass),
       _Numbers(:final integer, :final floating) =>
-        integer && fits(provider.intType) ||
-            floating && fits(provider.doubleType),
+        integer && fits(model.intType) || floating && fits(model.doubleType),
       _ => switch (_coreType(kind)) {
         final core? => fits(core),
         null => true,
@@ -503,13 +491,12 @@ extension on _Builder {
 
   /// The type of a value whose kind alone says it.
   InterfaceType? _coreType(_Kind kind) {
-    final provider = library.typeProvider;
     return switch (kind) {
-      _Value.nullValue => provider.nullType,
-      _Value.integer => provider.intType,
-      _Value.boolean => provider.boolType,
-      _Value.string => provider.stringType,
-      _Value.floating => provider.doubleType,
+      _Value.nullValue => model.nullType,
+      _Value.integer => model.intType,
+      _Value.boolean => model.boolType,
+      _Value.string => model.stringType,
+      _Value.floating => model.doubleType,
       _ => null,
     };
   }

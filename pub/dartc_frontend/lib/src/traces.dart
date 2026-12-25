@@ -4,7 +4,7 @@ part of '../dartc_frontend.dart';
 /// it. Otherwise no trace of them is left.
 /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
 extension on _Builder {
-  LibraryElement get _core => library.typeProvider.objectType.element.library;
+  LibraryElement get _core => model.objectType.element.library;
 
   _Typed _coreCall(String name, List<_Typed> args) =>
       _staticCall(_Routine(_core.getTopLevelFunction(name)!, const []), args);
@@ -121,10 +121,10 @@ extension on _Builder {
   }
 
   /// The parameter of a clause that takes the trace.
-  void _bindTrace(CatchClauseParameter node, ValueId trace) {
-    at = node;
+  void _bindTrace(Node node, ValueId trace) {
+    _seeAt(node);
     _readTraces();
-    final parameter = node.declaredFragment!.element;
+    final parameter = source.variableAt(node);
     _initialize(
       parameter,
       _refined(.of(_Value.managed, trace), parameter.type),
@@ -137,12 +137,15 @@ String _label(Element element) {
   final owner = element.enclosingElement;
   return switch (element) {
     LocalFunctionElement(:final name) =>
-      '${_label(_localOwner(element))}.${name ?? '<anonymous closure>'}',
+      '${_label(element.owner)}.${name.isEmpty ? '<anonymous closure>' : name}',
     ConstructorElement() => element.displayName,
-    _ when owner is InstanceElement =>
+    ExecutableElement(:final displayName) when owner is InstanceElement =>
       owner.name == '_CallTrace' && owner.library.isDartCore
           ? ''
-          : '${owner.displayName}.${element.displayName}',
-    _ => element.displayName,
+          : '${owner.name}.$displayName',
+    // A closure in what a field starts with.
+    FieldElement(:final name) when owner is InstanceElement =>
+      '${owner.name}.$name',
+    _ => element.name ?? '',
   };
 }

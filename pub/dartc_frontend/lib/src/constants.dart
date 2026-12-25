@@ -16,11 +16,11 @@ final class _Constants() {
   // A constant can reach the same evaluated child by many paths.
   // Visit that child once. Distinct expressions still use the structural
   // key in add, including the exact bits of each numeric field.
-  final objects = Map<DartObject, _Word>.identity();
-  final isData = Map<DartObject, bool>.identity();
+  final objects = Map<Constant, _Word>.identity();
+  final isData = Map<Constant, bool>.identity();
 
   /// The functions that make the other objects when they are first asked for.
-  final made = <DartObject, Declaration>{};
+  final made = <Constant, Declaration>{};
 
   /// The symbol of the data that comes later for [key], which no field is.
   String reserve(String key) =>
@@ -50,7 +50,7 @@ extension on LibraryMir {
   }
 
   /// The words of [value] in the lanes of a field of [kind].
-  List<_Word> _constantField(DartObject value, _Kind kind) {
+  List<_Word> _constantField(Constant value, _Kind kind) {
     if (kind is _Record) {
       if (value.isNull) return [for (final _ in kind.lanes) _bits(0)];
       final fields = _constantFields(value, kind);
@@ -61,7 +61,7 @@ extension on LibraryMir {
       ];
     }
     if (kind is! _Numbers) return [_constantWord(value, kind)];
-    final (lane, bits) = switch ((value.toIntValue(), value.toDoubleValue())) {
+    final (lane, bits) = switch ((value.integer, value.floating)) {
       (final n?, _) => (_Numbers.integerLane, n),
       (_, final n?) => (_Numbers.floatingLane, _doubleBits(n)),
       _ => (_Numbers.nullLane, 0),
@@ -69,31 +69,31 @@ extension on LibraryMir {
     return [_bits(lane), _bits(bits)];
   }
 
-  List<DartObject> _constantFields(DartObject value, _Record kind) {
-    final (:positional, :named) = value.toRecordValue()!;
+  List<Constant> _constantFields(Constant value, _Record kind) {
+    final (:positional, :named) = value.fields!;
     return [...positional, for (final name in kind.names) named[name]!];
   }
 
   /// Preserve the variable's declared representation, including singletons
   /// and the low bits of a small integer in a general field.
-  _Word _constantWord(DartObject value, _Kind kind) {
+  _Word _constantWord(Constant value, _Kind kind) {
     if (value.isNull) return _bits(0);
-    if (value.toStringValue() case final text?) {
+    if (value.text case final text?) {
       return _address(_string(text).symbol);
     }
     final general = kind == _Value.managed;
-    if (value.toBoolValue() case final flag?) {
+    if (value.boolean case final flag?) {
       if (kind == _Value.boolean) return _bits(flag ? 1 : 0);
       _generalScalars.add(.boolean);
       return _bits(flag ? trueWord : falseWord);
     }
-    if (value.toIntValue() case final n?) {
+    if (value.integer case final n?) {
       if (!general) return _bits(n);
       _generalScalars.add(.integer);
       if ((n << 1) >> 1 == n) return _bits((n << 1) | 1);
       return _address(_constants.add(_generalTags.integer, [_bits(n)]));
     }
-    if (value.toDoubleValue() case final n?) {
+    if (value.floating case final n?) {
       final bits = _bits(_doubleBits(n));
       if (!general) return bits;
       _generalScalars.add(.floating);
@@ -119,44 +119,43 @@ extension on LibraryMir {
   }
 
   /// The function that a constant function object runs, if [value] is one.
-  _Routine? _constantFunction(DartObject value) {
-    final e = value.toFunctionValue()?.baseElement, type = value.type;
-    if (e == null || type is! FunctionType) return null;
-    final generic = _Routine(e, const [], alias: aliasOf(value));
-    if (type.typeParameters.isNotEmpty) return generic;
-    return generic.instantiate([
-      for (final t in instantiation(value)) normalize(t, e.library.typeSystem),
-    ]);
+  _Routine? _constantFunction(Constant value) {
+    final function = value.function;
+    if (function == null) return null;
+    final (:element, :types, :alias) = function;
+    return _Routine(element, [
+      for (final t in types) model.normalize(t),
+    ], alias: alias);
   }
 
-  _Class _constantClass(DartObject value) {
+  _Class _constantClass(Constant value) {
     final type = _constantType(value);
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
-    if (value.toTypeValue() != null) return _typeClass;
-    if (value.toSymbolValue() != null) return _symbolClass;
-    return value.toListValue() == null
+    if (value.about != null) return _typeClass;
+    if (value.symbol != null) return _symbolClass;
+    return value.elements == null
         ? _objects.at(type)
         : _objects.own('_UnmodifiableList', type.typeArguments);
   }
 
   /// Whether [value] is made of words that are known now. The hash codes of
   /// the keys in a set or map are not.
-  bool _isData(DartObject value) => _constants.isData.putIfAbsent(value, () {
-    if (value.toTypeValue() != null || value.toSymbolValue() != null) {
+  bool _isData(Constant value) => _constants.isData.putIfAbsent(value, () {
+    if (value.about != null || value.symbol != null) {
       return true;
     }
-    if (value.toSetValue() != null || value.toMapValue() != null) return false;
-    if (value.toListValue() case final elements?) {
+    if (value.members != null || value.entries != null) return false;
+    if (value.elements case final elements?) {
       return elements.every(_isData);
     }
-    if (value.toRecordValue() case (:final positional, :final named)) {
+    if (value.fields case (:final positional, :final named)) {
       return positional.followedBy(named.values).every(_isData);
     }
     return value.type is! InterfaceType ||
         _constantParts(value).values.every(_isData);
   });
 
-  List<_Word> _heldWords(_Storage kind, List<DartObject> values) => [
+  List<_Word> _heldWords(_Storage kind, List<Constant> values) => [
     for (final value in values) ..._constantField(value, kind.held),
   ];
 
@@ -179,21 +178,21 @@ extension on LibraryMir {
     );
   }
 
-  _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
+  _Word _constantObject(_Class c, Constant value, {bool general = false}) {
     if (general) _makeGeneral(c.kind);
-    if (value.toTypeValue() case final type?) {
-      return _typeObject(type, value.type!.element!.library!);
+    if (value.about case final type?) {
+      return _typeObject(type, (value.type as InterfaceType).element.library);
     }
-    if (value.toSymbolValue() case final name?) {
-      return _symbolObject(name, privacyOf(value));
+    if (value.symbol case final name?) {
+      return _symbolObject(name, value.privacy);
     }
     return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
   }
 
-  _Word _instanceData(_Class c, DartObject value) {
+  _Word _instanceData(_Class c, Constant value) {
     final types = (_constantType(value) as InterfaceType).typeArguments;
     _objects.create(c);
-    if (value.toListValue() case final elements?) {
+    if (value.elements case final elements?) {
       return _listData(
         c,
         types,
@@ -204,7 +203,7 @@ extension on LibraryMir {
     final given = _constantParts(value);
     return _address(
       _constantInstance(c, c.tag, types, [
-        if (c.element is EnumElement) _bits(_enumIndex(value)),
+        if (c.element is EnumElement) _bits(value.enumIndex!),
         for (final MapEntry(key: field, value: place) in c.fields.entries)
           ..._constantField(given[field]!, place.kind),
       ]),
@@ -256,29 +255,19 @@ extension on LibraryMir {
     );
   }
 
-  int _enumIndex(DartObject value) =>
-      value.getField('index')?.toIntValue() ??
-      _enumIndex(value.getField(_ofSuperclass)!);
-
   /// The values of the fields of an object.
-  Map<_FieldOf, DartObject> _constantParts(DartObject value) {
-    final given = <_FieldOf, DartObject>{};
+  Map<_FieldOf, Constant> _constantParts(Constant value) {
+    final given = <_FieldOf, Constant>{};
     final type = _constantType(value) as InterfaceType;
     if (_hasOwnKind(type.element)) return given;
-    // The evaluator keeps what each class declares apart, by name.
-    DartObject? part = value;
     for (_Class? own = _objects.at(type); own != null; own = own.parent) {
       for (final f in _instanceFields(own.element)) {
-        given[(field: f, nth: 0)] =
-            part!.getField(f.name!) ?? (throw const _OutsideSlice());
+        given[(field: f, nth: 0)] = value[f] ?? (throw const _OutsideSlice());
       }
-      part = part!.getField(_ofSuperclass);
     }
     return given;
   }
 }
-
-const _ofSuperclass = '(super)';
 
 /// The function that gives the constant with this [number] among those made.
 Declaration _madeName(int number) =>
@@ -293,13 +282,13 @@ extension on _Builder {
       .of(c.kind, _define(ConstantReference(word.reference!)));
 
   /// A constant has the kind of its value, whatever its variable declares.
-  _Typed _constant(DartObject? value) {
+  _Typed _constant(Constant? value) {
     if (value == null) throw const _OutsideSlice();
     if (value.isNull) return _null;
-    if (value.toBoolValue() case final flag?) return _flag(flag);
-    if (value.toIntValue() case final n?) return _number(n);
-    if (value.toDoubleValue() case final n?) return _double(n);
-    if (value.toStringValue() case final text?) return _text(text);
+    if (value.boolean case final flag?) return _flag(flag);
+    if (value.integer case final n?) return _number(n);
+    if (value.floating case final n?) return _double(n);
+    if (value.text case final text?) return _text(text);
     if (value.type case final RecordType type) {
       final kind = _declared(type);
       if (kind is! _Record) throw const _OutsideSlice();
@@ -313,14 +302,14 @@ extension on _Builder {
     if (sources._constantFunction(value) case final function?) {
       return _code(function);
     }
-    if (value.toTypeValue() case final type?) return _typeValue(type);
+    if (value.about case final type?) return _typeValue(type);
     if (!sources._isData(value)) return _madeConstant(value);
     final c = sources._constantClass(value);
     return _object(sources._constantObject(c, value), c);
   }
 
   /// Every evaluation gives the same object.
-  _Typed _madeConstant(DartObject value) {
+  _Typed _madeConstant(Constant value) {
     final made = sources._constants.made;
     final id = made[value] ??= _madeName(made.length);
     final type = sources._constantType(value) as InterfaceType;
@@ -342,11 +331,11 @@ extension on _Builder {
     });
   }
 
-  _Typed _makeConstant(DartObject value, InterfaceType type) {
+  _Typed _makeConstant(Constant value, InterfaceType type) {
     final cls = sources._constantOwner(value, type);
-    _Typed slots(DartType element, Iterable<DartObject> values) =>
+    _Typed slots(DartType element, Iterable<Constant> values) =>
         _madeSlots(_slotsOf(element), values.toList());
-    if (value.toListValue() case final elements?) {
+    if (value.elements case final elements?) {
       final storage = slots(type.typeArguments.single, elements);
       return _newList(
         cls,
@@ -355,8 +344,8 @@ extension on _Builder {
         _number(elements.length),
       );
     }
-    final map = value.toMapValue();
-    final keys = map?.keys ?? value.toSetValue();
+    final map = value.entries;
+    final keys = map?.keys ?? value.members;
     if (keys == null) {
       return _newObject(cls, {
         for (final MapEntry(:key, :value)
@@ -364,21 +353,21 @@ extension on _Builder {
           key: _constant(value),
       }, type.typeArguments);
     }
-    final create = cls.element.getNamedConstructor('_')!;
+    final create = cls.element.getConstructor('_')!;
     final object = _instantiate(_Routine(create, type.typeArguments), [
-      slots(type.typeArguments.first, keys.cast()),
+      slots(type.typeArguments.first, keys),
       _number(keys.length),
     ]);
     if (map == null) return object;
     final values = cls.fields.entries.firstWhere(
       (f) => f.key.field.name == '_values',
     );
-    final given = slots(type.typeArguments.last, map.values.cast());
+    final given = slots(type.typeArguments.last, map.values);
     _writeField(object.word, values.value, given);
     return object;
   }
 
-  _Typed _madeSlots(_Storage kind, List<DartObject> values) {
+  _Typed _madeSlots(_Storage kind, List<Constant> values) {
     if (values.every(sources._isData)) {
       final word = sources._constantSlots(
         kind,
@@ -397,19 +386,17 @@ extension on _Builder {
 extension on LibraryMir {
   /// Constants with the same elements and equal type arguments are identical.
   /// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
-  DartType _constantType(DartObject value) {
-    final type = value.type!;
-    return type is InterfaceType
-        ? normalize(type, type.element.library.typeSystem)
-        : type;
+  DartType _constantType(Constant value) {
+    final type = value.type;
+    return type is InterfaceType ? model.normalize(type) : type;
   }
 
-  _Class _constantOwner(DartObject value, InterfaceType type) {
-    final name = value.toListValue() != null
+  _Class _constantOwner(Constant value, InterfaceType type) {
+    final name = value.elements != null
         ? '_UnmodifiableList'
-        : value.toSetValue() != null
+        : value.members != null
         ? 'ConstantSet'
-        : value.toMapValue() != null
+        : value.entries != null
         ? 'ConstantMap'
         : null;
     return name == null

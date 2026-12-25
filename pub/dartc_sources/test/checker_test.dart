@@ -4,6 +4,15 @@ import 'dart:io';
 import 'package:dartc_sources/src/archive.dart';
 import 'package:test/test.dart';
 
+/// What each package of a workspace needs.
+const _dependencies = {
+  'dartc_command': ['used'],
+  'dartc_sources': <String>[],
+  'used': ['far'],
+  'far': <String>[],
+  'other': ['used'],
+};
+
 /// The digest is a key of the cache: all that can change what the compiler
 /// says has to change it.
 void main() {
@@ -16,18 +25,11 @@ void main() {
         ..writeAsStringSync(text);
     }
 
-    const dependencies = {
-      'dartc_command': ['used'],
-      'dartc_sources': <String>[],
-      'used': ['far'],
-      'far': <String>[],
-      'other': ['used'],
-    };
     write(
       '.dart_tool/package_config.json',
       jsonEncode({
         'packages': [
-          for (final name in dependencies.keys)
+          for (final name in _dependencies.keys)
             {'name': name, 'rootUri': '../$name'},
         ],
       }),
@@ -36,12 +38,13 @@ void main() {
       '.dart_tool/package_graph.json',
       jsonEncode({
         'packages': [
-          for (final MapEntry(key: name, value: needed) in dependencies.entries)
+          for (final MapEntry(key: name, value: needed)
+              in _dependencies.entries)
             {'name': name, 'dependencies': needed},
         ],
       }),
     );
-    var files = {'core.dart': 'int a = 0;'};
+    var files = {'core.dart': utf8.encode('int a = 0;')};
     String digest() => checkerOf(files, checkout.uri);
 
     var last = digest();
@@ -55,7 +58,7 @@ void main() {
     }
     write('other/lib/a.dart', 'int a = 0;');
     expect(digest(), last);
-    files = {'core.dart': 'int a = 1;'};
+    files = {'core.dart': utf8.encode('int a = 1;')};
     expect(digest(), isNot(last));
   });
 
@@ -78,7 +81,10 @@ void main() {
         }
       }
     }
-    expect(used, containsAll(['analyzer', 'dartc_frontend', 'dartc_runtime']));
-    expect(used, isNot(contains('tls')));
+    expect(
+      used,
+      containsAll(['dartc_analysis', 'dartc_frontend', 'dartc_runtime']),
+    );
+    expect(used, isNot(anyOf(contains('analyzer'), contains('tls'))));
   });
 }

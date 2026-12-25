@@ -2,128 +2,152 @@ part of '../dartc_frontend.dart';
 
 /// Members of the program's own classes.
 extension on _Builder {
-  _Typed _invocation(MethodInvocation node) {
-    final target = _targetOf(node), resolved = node.methodName.element;
-    if (node.isNullAware && _canBeAbsent(target)) {
+  _Typed _invocation(Node node, Node callee) {
+    final kind = source.kind(callee);
+    final hasName = switch (kind) {
+      .name || .property || .nullProperty || .shorthand => true,
+      _ => false,
+    };
+    final resolved = hasName ? source.meant(callee) : null;
+    final meaning = source.body.meaning(callee).kind;
+    final isMethod =
+        resolved is LocalFunctionElement ||
+        resolved is TopLevelFunctionElement ||
+        resolved is MethodElement ||
+        meaning == .dynamicMember ||
+        meaning == .call;
+    if (!hasName) return _applied(node, callee);
+    final (target, name) = _selection(callee);
+    if (_deferredPrefix(target) case final prefix?
+        when resolved == null && meaning == .none) {
+      final import = _deferredImport(prefix);
+      return _callMember(_importMethod('loadLibrary'), import, const []);
+    }
+    if (!isMethod) return _applied(node, callee);
+    if (kind == .nullProperty && _canBeAbsent(target!)) {
       throw const _OutsideSlice();
     }
-    switch (resolved) {
-      case LocalFunctionElement():
-        return _callFunction(
-          _functionValue(node.methodName),
-          _arguments(node.argumentList),
-          node.staticType!,
-          types: node.typeArgumentTypes ?? const [],
-        );
-      case final TopLevelFunctionElement function when _loadsLibrary(function):
-        final import = _deferredImport(_prefixIn(target) as PrefixElement);
-        return _callMember(_importMethod(function.name!), import, const []);
-      case final TopLevelFunctionElement function:
-        _checkLoaded(target);
-        return _call(function, node.argumentList, node.typeArgumentTypes);
-      case MethodElement(isStatic: true) && final method:
-        _checkLoaded(target);
-        return _isApply(method)
-            ? _apply(node)
-            : _call(method, node.argumentList, node.typeArgumentTypes);
+    if (_knownCall(node, callee, target, resolved) case final value?) {
+      return value;
     }
     final receiver = _receiver(target);
     if (resolved case final MethodElement method when _isExtension(method)) {
       return _extensionCall(
         method,
         receiver,
-        _arguments(node.argumentList),
-        source: target,
-        types: node.typeArgumentTypes,
+        _arguments(node),
+        target: target,
+        types: source.arguments(node),
       );
     }
     if (receiver.kind case final _Storage kind) {
-      return _storageCall(kind, receiver.word, node.methodName.name, [
-        for (final a in _arguments(node.argumentList)) a.value,
+      return _storageCall(kind, receiver.word, name, [
+        for (final a in _arguments(node)) a.value,
       ]);
     }
     if (receiver.kind case final _Suspended kind) {
-      final [passed] = _arguments(node.argumentList);
+      final [passed] = _arguments(node);
       return _resume(kind, receiver.word, passed.value);
     }
     if (receiver.kind is _Memory) {
-      return _memoryCall(receiver, node.methodName.name, [
-        for (final a in _arguments(node.argumentList)) a.value,
+      return _memoryCall(receiver, name, [
+        for (final a in _arguments(node)) a.value,
       ]);
     }
-    if (resolved?.library?.isInSdk ?? true) {
-      if (_builtInCall(receiver, node) case final value?) return value;
+    if (resolved?.library.isInSdk ?? true) {
+      if (_builtInCall(receiver, node, target, name) case final value?) {
+        return value;
+      }
     }
     if (resolved != null &&
         (resolved is! MethodElement || !_instanceMember(resolved))) {
       throw const _OutsideSlice();
     }
-    if (node.methodName.name == 'toString' &&
-        node.argumentList.arguments.isEmpty &&
-        target is! SuperExpression &&
+    if (name == 'toString' &&
+        source.values(node).isEmpty &&
+        (target == null || source.kind(target) != .superExpression) &&
         _representable(receiver.kind)) {
       return _stringOf(receiver);
     }
-    return resolved == null && target != null
-        ? _dynamicMethod(receiver, node)
-        : _method(receiver, node);
+    return resolved == null
+        ? _dynamicMethod(receiver, node, name)
+        : _method(receiver, node, callee, target, resolved as MethodElement);
   }
 
-  /// A method that the libraries of the language declare, by the family of
-  /// its receiver.
-  _Typed? _builtInCall(_Typed receiver, MethodInvocation node) {
-    final name = node.methodName.name, list = node.argumentList;
-    switch (receiver.kind) {
-      case _Functions() when name == 'call':
-        final type = _targetOf(node)!.staticType!;
+  /// The call [node] of a function that needs no receiver, or null for others.
+  _Typed? _knownCall(Node node, Node callee, Node? target, Element? resolved) {
+    final types = source.arguments(node);
+    switch (resolved) {
+      case LocalFunctionElement():
         return _callFunction(
-          receiver,
-          _arguments(list),
-          node.staticType!,
-          types: node.typeArgumentTypes ?? const [],
-          dynamicCall: type is! FunctionType,
+          _functionValue(callee, null, resolved),
+          _arguments(node),
+          source.type(node),
+          types: types,
         );
-      case _Instances(classes: [final cls], nullable: false)
-          when cls == objects.own('StringBuffer', const []):
-        return _append(receiver, node);
+      case final TopLevelFunctionElement function:
+        _checkLoaded(target);
+        return _call(function, node, types);
+      case MethodElement(isStatic: true) && final method:
+        _checkLoaded(target);
+        return _isApply(method)
+            ? _apply(method, source.values(node))
+            : _call(method, node, types);
       default:
         return null;
     }
   }
 
-  _Typed _method(_Typed receiver, MethodInvocation call) {
-    final resolved = call.methodName.element, name = call.methodName.name;
-    final args = _arguments(call.argumentList);
-    if (resolved == null) throw const _OutsideSlice();
-    var result = switch (call.staticInvokeType) {
-      FunctionType(:final returnType) => returnType,
-      _ => library.typeProvider.dynamicType,
+  /// A method that the libraries of the language declare, by the family of
+  /// its receiver.
+  _Typed? _builtInCall(_Typed receiver, Node node, Node? target, String name) {
+    switch (receiver.kind) {
+      case _Functions() when name == 'call':
+        return _callFunction(
+          receiver,
+          _arguments(node),
+          source.type(node),
+          types: source.arguments(node),
+          dynamicCall: _typeOf(target!) is! FunctionType,
+        );
+      case _Instances(classes: [final cls], nullable: false)
+          when cls == objects.own('StringBuffer', const []):
+        return _append(receiver, node, name);
+      default:
+        return null;
+    }
+  }
+
+  _Typed _method(
+    _Typed receiver,
+    Node call,
+    Node callee,
+    Node? target,
+    MethodElement method,
+  ) {
+    final args = _arguments(call), types = source.arguments(call);
+    final name = method.name;
+    var result = switch (source.type(callee)) {
+      final FunctionType type => type.instantiate(types).returnType,
+      _ => model.dynamicType,
     };
     // `remainder` and `clamp` on numbers declare `num`, and the type of the
     // call can be narrower, without the null of a short circuit.
     // [Method invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14466-L14472)
-    if ((name == 'remainder' || name == 'clamp') &&
-        result == library.typeProvider.numType) {
-      result = library.typeSystem.promoteToNonNull(call.staticType!);
+    if ((name == 'remainder' || name == 'clamp') && result == model.numType) {
+      result = model.promoteToNonNull(source.type(call));
     }
     return _send(
       receiver,
-      _message(.method, name, call.typeArgumentTypes),
+      _message(.method, name, types),
       args,
-      switch (resolved.baseElement) {
-        final ExecutableElement base => _seen(
-          receiver,
-          result,
-          base,
-          substitute(
-            base.returnType,
-            base.typeParameters,
-            call.typeArgumentTypes ?? const [],
-          ),
-        ),
-        _ => result,
-      },
-      after: _after(call.target),
+      _seen(
+        receiver,
+        result,
+        method,
+        substitute(method.returnType, method.typeParameters, types),
+      ),
+      after: _after(target),
     );
   }
 
@@ -137,7 +161,8 @@ extension on _Builder {
 
   /// The class after which a call with [receiver] looks for its member, or
   /// null for any but a super call.
-  _SuperOf? _after(Expression? receiver) => receiver is SuperExpression
+  _SuperOf? _after(Node? receiver) =>
+      receiver != null && source.kind(receiver) == .superExpression
       ? (
           element: _rootOf(element).enclosingElement as InterfaceElement,
           nth: routine.nth,
@@ -254,7 +279,7 @@ extension on _Builder {
       words.first.as(own),
       _with(message, types),
       _passed(args, words),
-      library.typeProvider.voidType,
+      model.voidType,
       after: after,
       held: result,
     ),
@@ -290,7 +315,7 @@ extension on _Builder {
     final private = name.startsWith('_') ? '${from.uri} ' : '';
     final given = args.map((a) => '${a.name ?? ''}:${a.value.kind.key}');
     final own = isOwn && args.isNotEmpty ? 'own ' : '';
-    return '$own${access.name} $private$name[${types.map(_typeKey).join(',')}]'
+    return '$own${access.name} $private$name[${types.map((t) => t.key).join(',')}]'
         '(${given.join(',')})';
   }
 
@@ -318,7 +343,7 @@ extension on _Builder {
     }
     if (target.element.isExternal &&
         (target.library.isInSdk || _isPrimitive(target.element))) {
-      return _primitive(target.element.name!, values);
+      return _primitive(target.element.name, values);
     }
     if (!sources._supports(target)) throw const _OutsideSlice();
     return _staticCall(target, [
@@ -327,20 +352,21 @@ extension on _Builder {
     ]);
   }
 
-  _Argument _argument(Argument a) => (
-    name: a is NamedArgument ? a.name.lexeme : null,
-    value: _operand(a.argumentExpression, a.correspondingParameter),
-  );
+  _Argument _argument(Node node) {
+    final (name, value) = source.named(node);
+    return (name: name, value: _operand(value));
+  }
 
-  /// The value of [node], which the parameter [p] takes. If it is dynamic, only
-  /// a check tells that it has the type of that.
-  _Typed _operand(Expression node, FormalParameterElement? p) =>
-      p != null && node.staticType is DynamicType
-      ? _evaluated(node, p.type)
+  /// The value of [node], which a parameter takes. If it is dynamic, only a
+  /// check tells that it has the type of that.
+  _Typed _operand(Node node) =>
+      source.isCoerced(node) && source.type(node) is DynamicType
+      ? _evaluated(node, source.coerced(node))
       : _expression(node);
 
-  List<_Argument> _arguments(ArgumentList list) => [
-    for (final a in list.arguments) _argument(a),
+  /// The arguments of the call [node].
+  List<_Argument> _arguments(Node node) => [
+    for (final argument in source.values(node)) _argument(argument),
   ];
 
   /// Class-tag tests partition receivers without repeating argument effects.
@@ -411,13 +437,13 @@ extension on _Builder {
         lookup(c).routine.types.indexed.take(count).every((t) {
           return t.$2 == own[t.$1];
         });
-    if (!own.any(_isOpen) && classes.every(isSame)) return emit(first);
+    if (!own.any((t) => t.isOpen) && classes.every(isSame)) return emit(first);
     return _enteringAs(
       owner,
       self,
       () => run([
         for (final (i, t) in first.routine.shape.take(count).indexed)
-          t == someType ? owner.typeParameters[i].entered.type : t,
+          t.isSome ? owner.typeParameters[i].entered.type : t,
       ]),
     );
   }
@@ -466,23 +492,25 @@ extension on _Builder {
     return select(0, starts.length - 1);
   }
 
-  /// Reads the member that [resolved] names, or writes [value] to it.
+  /// Reads the member that [resolved] names of a receiver of the type [on], or
+  /// writes [value] to it.
   _Typed _field(
     _Typed receiver,
-    Expression? source,
-    PropertyAccessorElement resolved, [
+    Node? target,
+    PropertyAccessorElement resolved, {
     _Typed? value,
-  ]) => _send(
+    DartType? on,
+  }) => _send(
     receiver,
-    _message(value == null ? .getter : .setter, resolved.name!),
+    _message(value == null ? .getter : .setter, resolved.name),
     [if (value != null) (name: null, value: value)],
     _seen(
       receiver,
+      _declaredBy(resolved, resolved.returnType, target: target, on: on),
+      resolved,
       resolved.returnType,
-      resolved.baseElement,
-      resolved.baseElement.returnType,
     ),
-    after: _after(source),
+    after: _after(target),
   );
 
   _Typed _access(

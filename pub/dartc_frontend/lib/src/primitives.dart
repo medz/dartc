@@ -314,7 +314,7 @@ extension on _Builder {
     final size = (text.kind as _Memory).type == .wide ? 2 : 1;
     final span = _spanOf(text);
     return _Place(
-      element.library.typeProvider.intType,
+      model.intType,
       () => _integer(_readSpan(span, index, size, scale: size)),
       (value) => _writeSpan(
         span,

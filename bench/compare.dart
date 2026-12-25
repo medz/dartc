@@ -100,7 +100,6 @@ void _requireCommittedSources(String repository) {
             '--',
             'tool',
             'pub',
-            'patches',
             'pubspec.yaml',
           ], repository).stdout
           as String;
@@ -239,7 +238,10 @@ _Side _side(String name, String revision, _Bootstrap bootstrap) {
   final dartc = '$root/build/dartc-${bootstrap.key}';
   if (!File(dartc).existsSync()) {
     _run('dart', ['pub', 'get'], root);
-    _run('dart', ['run', 'patchwork', 'apply'], root);
+    // Compilers up to 0.8.6 are built with patched dependencies.
+    if (Directory('$root/patches').existsSync()) {
+      _run('dart', ['run', 'patchwork', 'apply'], root);
+    }
     final driver = bootstrap.executable;
     final watch = Stopwatch()..start();
     final built = _run(driver, [

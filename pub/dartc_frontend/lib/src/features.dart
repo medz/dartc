@@ -14,17 +14,16 @@ final class _DeferredParts(LibraryElement main) {
   this {
     final start = _imported(main), found = Queue.of(start);
     while (found.isNotEmpty) {
-      for (final import in _imports(found.removeFirst())) {
-        final library = import.importedLibrary;
-        if (import.prefix case PrefixFragment(isDeferred: true, :final name?)
-            when library != null && !_numbers.containsKey(library.uri)) {
-          final number = _numbers[library.uri] = names.length;
-          names.add(_unused(name));
-          for (final part in _imported(library).difference(start)) {
-            found.add(part);
-            // Code of the start uses the libraries of the SDK without imports.
-            if (!part.isInSdk) (_parts['${part.uri}'] ??= {}).add(number);
-          }
+      for (final import in found.removeFirst().file.imports) {
+        final uri = import.library.uri;
+        if (!import.isDeferred || _numbers.containsKey(uri)) continue;
+        final number = _numbers[uri] = names.length;
+        names.add(_unused(main.model.text(import.prefix)));
+        final library = main.model.library(import.library);
+        for (final part in _imported(library).difference(start)) {
+          found.add(part);
+          // Code of the start uses the libraries of the SDK without imports.
+          if (!part.isInSdk) (_parts['${part.uri}'] ??= {}).add(number);
         }
       }
     }
@@ -33,8 +32,13 @@ final class _DeferredParts(LibraryElement main) {
   late final facts = Features(names, _parts);
 
   /// The feature that the deferred [prefix] stands for.
-  int of(PrefixElement prefix) =>
-      _numbers[prefix.imports.first.importedLibrary!.uri]!;
+  int of(_Prefix prefix) {
+    final (library, name) = prefix;
+    final import = library.file.imports.firstWhere(
+      (i) => library.model.text(i.prefix) == name,
+    );
+    return _numbers[import.library.uri]!;
+  }
 
   /// Files with names that differ only in case can be the same one.
   String _unused(String name) {
@@ -46,21 +50,18 @@ final class _DeferredParts(LibraryElement main) {
     return result;
   }
 
-  static Iterable<LibraryImport> _imports(LibraryElement library) =>
-      library.fragments.expand((f) => f.libraryImports);
-
   /// [library] and all that is there with it.
   static Set<LibraryElement> _imported(LibraryElement library) {
     final reached = {library}, next = [library];
     while (next.isNotEmpty) {
       final library = next.removeLast();
       for (final other in [
-        for (final import in _imports(library))
-          if (!(import.prefix?.isDeferred ?? false)) import.importedLibrary,
-        for (final fragment in library.fragments)
-          for (final export in fragment.libraryExports) export.exportedLibrary,
+        for (final import in library.file.imports)
+          if (!import.isDeferred) import.library,
+        for (final export in library.file.exports) export.library,
       ]) {
-        if (other != null && reached.add(other)) next.add(other);
+        final found = library.model.library(other);
+        if (reached.add(found)) next.add(found);
       }
     }
     return reached;
