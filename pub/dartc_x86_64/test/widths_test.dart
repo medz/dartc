@@ -99,6 +99,18 @@ void main() {
 }
 
 void _testMasks() {
+  test('a rotation of 32 bits leaves zeros above', () {
+    final code = _code((b, x) => b.add(RotateRightI32(x, 7)));
+    expect(
+      code,
+      _bytes((a) {
+        a
+          ..mov(_rax, _rdi)
+          ..shiftImmediate(.ror, _rax, 7, narrow: true);
+      }),
+    );
+  });
+
   test('arithmetic under a mask of 32 bits takes 32 bits', () {
     final code = _code((b, x) {
       final sum = b.add(AddI64(x, x)), mask = b.number(0xffffffff);
