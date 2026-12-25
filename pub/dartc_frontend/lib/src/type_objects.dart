@@ -225,6 +225,7 @@ extension on LibraryMir {
     final name = '${sort.name} $key';
     final symbol = _constants.reserve(name);
     if (!_formHashes.containsKey(symbol)) {
+      if (sort == .futureOr) _namesFutureOr = true;
       _formHashes[symbol] = name.codeUnits.fold(
         0,
         (hash, unit) => (hash ^ unit) * _hashFactor,
