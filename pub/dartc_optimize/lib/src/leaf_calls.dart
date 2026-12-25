@@ -415,7 +415,7 @@ final class LeafInliner(
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
-    late final wraps = _wraps(function), multiplies = _multiplies(function);
+    final moving = _moves(function, isLast: isLast);
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -432,12 +432,7 @@ final class LeafInliner(
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
-        final moves =
-            !expose &&
-            _movable(op, callee) &&
-            !block.cold &&
-            (isLast ? !callee.needsFrameIn(function, id) : !wraps) &&
-            (!callee.multiplies || multiplies);
+        final moves = !expose && !block.cold && moving(id, op, callee);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;

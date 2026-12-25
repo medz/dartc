@@ -9,6 +9,18 @@ extension SoleCalls on LeafInliner {
       !roots.contains(call.target) &&
       !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
+  /// Tells of a call in [function] whether the callee can move there.
+  bool Function(ValueId, StaticCall, _Leaf) _moves(
+    MirFunction function, {
+    required bool isLast,
+  }) {
+    late final wraps = _wraps(function), multiplies = _multiplies(function);
+    return (id, call, callee) =>
+        _movable(call, callee) &&
+        (isLast ? !callee.needsFrameIn(function, id) : !wraps) &&
+        (!callee.multiplies || multiplies);
+  }
+
   /// Moves the functions into [body] that nothing else calls. This comes last,
   /// as a call can become the only one after others moved or went away, and as
   /// no function takes in [body] any more. What a loop of numbers calls stays as

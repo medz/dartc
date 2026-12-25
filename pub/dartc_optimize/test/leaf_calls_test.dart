@@ -358,26 +358,7 @@ bool _moves({
       .contains(sole.declaration);
 }
 
-void main() {
-  test('a function that many call takes in what adds little', () {
-    expect(_staysWith(3, more: 1), isTrue);
-    expect(_staysWith(4, more: 1), isFalse);
-    expect(_staysWith(8, more: 3), isTrue);
-    expect(_staysWith(12, more: 3), isFalse);
-    expect(_staysWith(99, more: 8), isFalse);
-    expect(_staysWith(99, more: 9), isTrue);
-  });
-
-  test('a function moves to its only call', () {
-    expect(_moves(), isTrue);
-    expect(_moves(rarely: true), isFalse);
-    // The caller would get two bodies.
-    expect(_moves(multiplies: true), isFalse);
-    // The other way would get a frame, unless it has one.
-    expect(_moves(ends: true), isFalse);
-    expect(_moves(ends: true, more: true), isTrue);
-  });
-
+void _grown() {
   test('a call of what turned out to fail ends its path', () {
     final fails = _body(
       'fails',
@@ -407,6 +388,29 @@ void main() {
     expect(block.end, isA<Return>());
     expect(block.definitions.single.$2, isA<StaticCall>());
   });
+
+  test('a function that many call takes in what adds little', () {
+    expect(_staysWith(3, more: 1), isTrue);
+    expect(_staysWith(4, more: 1), isFalse);
+    expect(_staysWith(8, more: 3), isTrue);
+    expect(_staysWith(12, more: 3), isFalse);
+    expect(_staysWith(99, more: 8), isFalse);
+    expect(_staysWith(99, more: 9), isTrue);
+  });
+
+  test('a function moves to its only call', () {
+    expect(_moves(), isTrue);
+    expect(_moves(rarely: true), isFalse);
+    // The caller would get two bodies.
+    expect(_moves(multiplies: true), isFalse);
+    // The other way would get a frame, unless it has one.
+    expect(_moves(ends: true), isFalse);
+    expect(_moves(ends: true, more: true), isTrue);
+  });
+}
+
+void main() {
+  group('what callers take in or get moved', _grown);
 
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
