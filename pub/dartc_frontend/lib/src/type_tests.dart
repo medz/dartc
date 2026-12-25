@@ -15,10 +15,25 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (_proves(value, type)) return _literal(1);
+    if (kind == _Value.nullValue) return _takesNull(type);
+    final system = library.typeSystem;
+    // Only null can lack the type, and only of an open one is that not known.
+    if (value.type case final own?
+        when _admitsNull(kind) &&
+            system.isBelow(system.promoteToNonNull(own), type)) {
+      final absent = _isNull(value)!;
+      return _isOpen(type)
+          ? _choose(
+              absent,
+              () => _boolean(_takesNull(type)),
+              () => _flag(true),
+            ).word
+          : _define(_isZero(absent));
+    }
     type = _unproven(value.type, type);
     if (_isOpen(type)) return _hasOpenType(value, type);
     final provider = library.typeProvider;
-    bool fits(DartType own) => library.typeSystem.isBelow(own, type);
+    bool fits(DartType own) => system.isBelow(own, type);
     // Not both null and the rest have the type, or it would be assignable.
     ValueId orNull(DartType present) {
       final absent = _define(IsNull(value.word));
@@ -53,21 +68,14 @@ extension on _Builder {
     }
   }
 
+  /// Whether null has the [type]. Only a run tells that of an open one.
+  ValueId _takesNull(DartType type) => _isOpen(type)
+      ? _typeCall('_acceptsNull', [_typeOfWord(_typeWord(type))])
+      : _literal(library.typeSystem.isNullable(type) ? 1 : 0);
+
   /// Whether [value] is an instance of [type], which only a run tells.
   ValueId _hasOpenType(_Typed value, DartType type) {
-    final kind = value.kind, system = library.typeSystem;
-    ValueId takesNull() =>
-        _typeCall('_acceptsNull', [_typeOfWord(_typeWord(type))]);
-    if (kind == _Value.nullValue) return takesNull();
-    if (value.type case final own?
-        when _admitsNull(kind) &&
-            system.isBelow(system.promoteToNonNull(own), type)) {
-      return _choose(
-        _isNull(value)!,
-        () => _boolean(takesNull()),
-        () => _flag(true),
-      ).word;
-    }
+    final kind = value.kind;
     if (type is InterfaceType &&
         !type.isDartAsyncFutureOr &&
         kind is _Instances) {

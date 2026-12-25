@@ -41,6 +41,7 @@
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 - On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
+- A test or cast of a value of the type `FutureOr<T>?` to `FutureOr<T>` tells whether `T` takes null. In functions that several types share, such as `Completer.complete`, it refused null for a `Completer<void>` once the program also had a `Completer<Object?>`, and elsewhere it took null for a `FutureOr<int>`.
 
 ### Libraries
 
