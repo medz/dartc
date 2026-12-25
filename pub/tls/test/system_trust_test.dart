@@ -6,7 +6,6 @@ import 'package:test/test.dart';
 import 'package:tls/io.dart';
 import 'package:tls/src/system_trust.dart';
 
-import 'support/certificates.dart';
 import 'support/server.dart';
 
 void main() {
@@ -45,10 +44,7 @@ void main() {
   });
 
   test('the system does not know every signer', () async {
-    expect(
-      await judge([ownServer.bytes, signer.bytes], host: 'server.test'),
-      failsWith(.unknownCa),
-    );
+    expect(await judge([_unknown], host: 'server.test'), failsWith(.unknownCa));
   });
 
   test(
@@ -69,7 +65,12 @@ void main() {
             host: 'server.test',
             onBadCertificate: onBadCertificate,
           );
-      await expectLater(connect(), throwsA(failsWith(.unknownCa)));
+      // The certificate is for a hundred years, which macOS may say first.
+      final isRefused = anyOf(
+        failsWith(.unknownCa),
+        failsWith(.certificateUnknown),
+      );
+      await expectLater(connect(), throwsA(isRefused));
       TlsFailure? told;
       final client = await connect(
         onBadCertificate: (failure, _) {
@@ -78,13 +79,26 @@ void main() {
         },
       );
       client.destroy();
-      expect(told, failsWith(.unknownCa));
+      expect(told, isRefused);
     },
   );
 }
 
 /// A day on which [_chain] holds.
 final _day = DateTime.utc(2026, 12, 25);
+
+/// A certificate for `server.test` that signs itself and holds on [_day]. It is
+/// as macOS wants it: for a short time, and for servers alone.
+final _unknown = base64.decode(
+  'MIIBmjCCAUCgAwIBAgIUFClgok4/K9b7YktCp0UqOaYGadcwCgYIKoZIzj0EAwIwFjEUMBIG'
+  'A1UEAwwLc2VydmVyLnRlc3QwHhcNMjYxMjIwMDAwMDAwWhcNMjcwMzIwMDAwMDAwWjAWMRQw'
+  'EgYDVQQDDAtzZXJ2ZXIudGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABPI5dgXpLWWm'
+  'wQOPNYAClfQfBQdS2+w5qavxhCFLeBkmsE/IIatJCXthAULGq8FMgC26yVN+m6/PdFpTpfpz'
+  'PsejbDBqMAwGA1UdEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUF'
+  'BwMBMB0GA1UdDgQWBBQwPCvBEXeaUyCHxr7R8g4FnZphGTAWBgNVHREEDzANggtzZXJ2ZXIu'
+  'dGVzdDAKBggqhkjOPQQDAgNIADBFAiB2nJzaChrBE0dlH0xv+STQCdTw5JSC7pYV7WwbyWVy'
+  'DQIhANIl/wTLd/WactSAeKz6ieODr21v0/z+8tT+smn3DeKC',
+);
 
 /// What github.com sent on [_day]. If a system no longer trusts one of the
 /// signers, or a log that has them, `openssl s_client -showcerts` gets others.
