@@ -1,0 +1,396 @@
+Abi.androidArm64: static get Abi = Abi
+Abi.androidArm: static get Abi = Abi
+Abi.androidIA32: static get Abi = Abi
+Abi.androidRiscv64: static get Abi = Abi
+Abi.androidX64: static get Abi = Abi
+Abi.current: factory Abi ()
+Abi.fuchsiaArm64: static get Abi = Abi
+Abi.fuchsiaRiscv64: static get Abi = Abi
+Abi.fuchsiaX64: static get Abi = Abi
+Abi.iosArm64: static get Abi = Abi
+Abi.iosArm64e: static get Abi = Abi
+Abi.iosArm: static get Abi = Abi
+Abi.iosX64: static get Abi = Abi
+Abi.linuxArm64: static get Abi = Abi
+Abi.linuxArm: static get Abi = Abi
+Abi.linuxIA32: static get Abi = Abi
+Abi.linuxRiscv32: static get Abi = Abi
+Abi.linuxRiscv64: static get Abi = Abi
+Abi.linuxX64: static get Abi = Abi
+Abi.macosArm64: static get Abi = Abi
+Abi.macosArm64e: static get Abi = Abi
+Abi.macosX64: static get Abi = Abi
+Abi.values: static get List<Abi> = List<Abi>
+Abi.windowsArm64: static get Abi = Abi
+Abi.windowsIA32: static get Abi = Abi
+Abi.windowsX64: static get Abi = Abi
+Abi: class
+AbiSpecificInteger.new: const AbiSpecificInteger ()
+AbiSpecificInteger: base class is NativeType, SizedNativeType
+AbiSpecificIntegerArray.[]: int (int)
+AbiSpecificIntegerArray.[]=: void (int, int)
+AbiSpecificIntegerArray.elements: get List<int>
+AbiSpecificIntegerArray: extension<T extends AbiSpecificInteger> on Array<T>
+AbiSpecificIntegerMapping.mapping: get Map<Abi, NativeType>
+AbiSpecificIntegerMapping.new: const AbiSpecificIntegerMapping (Map<Abi, NativeType>)
+AbiSpecificIntegerMapping: final class
+AbiSpecificIntegerPointer.+: Pointer<T> (int)
+AbiSpecificIntegerPointer.-: Pointer<T> (int)
+AbiSpecificIntegerPointer.[]: int (int)
+AbiSpecificIntegerPointer.[]=: void (int, int)
+AbiSpecificIntegerPointer.elementAt: Pointer<T> (int)
+AbiSpecificIntegerPointer.value: get int
+AbiSpecificIntegerPointer.value=: set void (int)
+AbiSpecificIntegerPointer: extension<T extends AbiSpecificInteger> on Pointer<T>
+Allocator.allocate: Pointer<T> <T extends NativeType>(int, {int? alignment})
+Allocator.free: void (Pointer<NativeType>)
+Allocator: abstract class
+AllocatorAlloc.call: Pointer<T> <T extends SizedNativeType>([int = 1])
+AllocatorAlloc: extension on Allocator
+Array.multi: const factory Array<T> (List<int>)
+Array.new: const factory Array<T> (int, [int, int, int, int])
+Array.variable: const factory Array<T> ([int, int, int, int])
+Array.variableMulti: const factory Array<T> (List<int>, {int variableDimension})
+Array.variableWithVariableDimension: const factory Array<T> ([int, int, int, int, int])
+Array: final class<T extends NativeType> is NativeType
+ArrayAddress.address: get Pointer<T>
+ArrayAddress: extension<T extends NativeType> on Array<T>
+ArrayArray.[]: Array<T> (int)
+ArrayArray.[]=: void (int, Array<T>)
+ArrayArray.elements: get List<Array<T>>
+ArrayArray: extension<T extends NativeType> on Array<Array<T>>
+Bool.new: const Bool ()
+Bool: final class is NativeType, SizedNativeType
+BoolAddress.address: get Pointer<Never>
+BoolAddress: extension on bool
+BoolArray.[]: bool (int)
+BoolArray.[]=: void (int, bool)
+BoolArray.elements: get List<bool>
+BoolArray: extension on Array<Bool>
+BoolPointer.+: Pointer<Bool> (int)
+BoolPointer.-: Pointer<Bool> (int)
+BoolPointer.[]: bool (int)
+BoolPointer.[]=: void (int, bool)
+BoolPointer.elementAt: Pointer<Bool> (int)
+BoolPointer.value: get bool
+BoolPointer.value=: set void (bool)
+BoolPointer: extension on Pointer<Bool>
+Char.new: const Char ()
+Char: final class is AbiSpecificInteger, NativeType, SizedNativeType
+DartRepresentationOf.new: const DartRepresentationOf (String)
+DartRepresentationOf: final class
+Dart_CObject.new: Dart_CObject ()
+Dart_CObject: final class is NativeType, Opaque
+Dart_NativeMessageHandler: typedef Void Function(Int64, Pointer<Dart_CObject>)
+DefaultAsset.id: get String
+DefaultAsset.new: const DefaultAsset (String)
+DefaultAsset: final class
+Double.new: const Double ()
+Double: final class is NativeType, SizedNativeType
+DoubleAddress.address: get Pointer<Never>
+DoubleAddress: extension on double
+DoubleArray.[]: double (int)
+DoubleArray.[]=: void (int, double)
+DoubleArray.elements: get Float64List
+DoubleArray: extension on Array<Double>
+DoublePointer.+: Pointer<Double> (int)
+DoublePointer.-: Pointer<Double> (int)
+DoublePointer.[]: double (int)
+DoublePointer.[]=: void (int, double)
+DoublePointer.asTypedList: Float64List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+DoublePointer.elementAt: Pointer<Double> (int)
+DoublePointer.value: get double
+DoublePointer.value=: set void (double)
+DoublePointer: extension on Pointer<Double>
+DynamicLibrary.close: void ()
+DynamicLibrary.codeAsset: factory DynamicLibrary (String)
+DynamicLibrary.executable: factory DynamicLibrary ()
+DynamicLibrary.handle: get Pointer<Void>
+DynamicLibrary.lookup: Pointer<T> <T extends NativeType>(String)
+DynamicLibrary.open: factory DynamicLibrary (String)
+DynamicLibrary.process: factory DynamicLibrary ()
+DynamicLibrary.providesSymbol: bool (String)
+DynamicLibrary: final class
+DynamicLibraryExtension.lookupFunction: F <T extends Function, F extends Function>(String, {bool isLeaf = false})
+DynamicLibraryExtension: extension on DynamicLibrary
+Finalizable: abstract interface class
+Float.new: const Float ()
+Float32ListAddress.address: get Pointer<Float>
+Float32ListAddress: extension on Float32List
+Float64ListAddress.address: get Pointer<Double>
+Float64ListAddress: extension on Float64List
+Float: final class is NativeType, SizedNativeType
+FloatArray.[]: double (int)
+FloatArray.[]=: void (int, double)
+FloatArray.elements: get Float32List
+FloatArray: extension on Array<Float>
+FloatPointer.+: Pointer<Float> (int)
+FloatPointer.-: Pointer<Float> (int)
+FloatPointer.[]: double (int)
+FloatPointer.[]=: void (int, double)
+FloatPointer.asTypedList: Float32List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+FloatPointer.elementAt: Pointer<Float> (int)
+FloatPointer.value: get double
+FloatPointer.value=: set void (double)
+FloatPointer: extension on Pointer<Float>
+Handle: final class is NativeType
+Int.new: const Int ()
+Int16.new: const Int16 ()
+Int16: final class is NativeType, SizedNativeType
+Int16Array.[]: int (int)
+Int16Array.[]=: void (int, int)
+Int16Array.elements: get Int16List
+Int16Array: extension on Array<Int16>
+Int16ListAddress.address: get Pointer<Int16>
+Int16ListAddress: extension on Int16List
+Int16Pointer.+: Pointer<Int16> (int)
+Int16Pointer.-: Pointer<Int16> (int)
+Int16Pointer.[]: int (int)
+Int16Pointer.[]=: void (int, int)
+Int16Pointer.asTypedList: Int16List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Int16Pointer.elementAt: Pointer<Int16> (int)
+Int16Pointer.value: get int
+Int16Pointer.value=: set void (int)
+Int16Pointer: extension on Pointer<Int16>
+Int32.new: const Int32 ()
+Int32: final class is NativeType, SizedNativeType
+Int32Array.[]: int (int)
+Int32Array.[]=: void (int, int)
+Int32Array.elements: get Int32List
+Int32Array: extension on Array<Int32>
+Int32ListAddress.address: get Pointer<Int32>
+Int32ListAddress: extension on Int32List
+Int32Pointer.+: Pointer<Int32> (int)
+Int32Pointer.-: Pointer<Int32> (int)
+Int32Pointer.[]: int (int)
+Int32Pointer.[]=: void (int, int)
+Int32Pointer.asTypedList: Int32List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Int32Pointer.elementAt: Pointer<Int32> (int)
+Int32Pointer.value: get int
+Int32Pointer.value=: set void (int)
+Int32Pointer: extension on Pointer<Int32>
+Int64.new: const Int64 ()
+Int64: final class is NativeType, SizedNativeType
+Int64Array.[]: int (int)
+Int64Array.[]=: void (int, int)
+Int64Array.elements: get Int64List
+Int64Array: extension on Array<Int64>
+Int64ListAddress.address: get Pointer<Int64>
+Int64ListAddress: extension on Int64List
+Int64Pointer.+: Pointer<Int64> (int)
+Int64Pointer.-: Pointer<Int64> (int)
+Int64Pointer.[]: int (int)
+Int64Pointer.[]=: void (int, int)
+Int64Pointer.asTypedList: Int64List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Int64Pointer.elementAt: Pointer<Int64> (int)
+Int64Pointer.value: get int
+Int64Pointer.value=: set void (int)
+Int64Pointer: extension on Pointer<Int64>
+Int8.new: const Int8 ()
+Int8: final class is NativeType, SizedNativeType
+Int8Array.[]: int (int)
+Int8Array.[]=: void (int, int)
+Int8Array.elements: get Int8List
+Int8Array: extension on Array<Int8>
+Int8ListAddress.address: get Pointer<Int8>
+Int8ListAddress: extension on Int8List
+Int8Pointer.+: Pointer<Int8> (int)
+Int8Pointer.-: Pointer<Int8> (int)
+Int8Pointer.[]: int (int)
+Int8Pointer.[]=: void (int, int)
+Int8Pointer.asTypedList: Int8List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Int8Pointer.elementAt: Pointer<Int8> (int)
+Int8Pointer.value: get int
+Int8Pointer.value=: set void (int)
+Int8Pointer: extension on Pointer<Int8>
+Int: final class is AbiSpecificInteger, NativeType, SizedNativeType
+IntAddress.address: get Pointer<Never>
+IntAddress: extension on int
+IntPtr.new: const IntPtr ()
+IntPtr: final class is AbiSpecificInteger, NativeType, SizedNativeType
+Long.new: const Long ()
+Long: final class is AbiSpecificInteger, NativeType, SizedNativeType
+LongLong.new: const LongLong ()
+LongLong: final class is AbiSpecificInteger, NativeType, SizedNativeType
+Native.addressOf: static Pointer<T> <T extends NativeType>(Object)
+Native.assetId: get String?
+Native.isLeaf: get bool
+Native.new: const Native<T> ({String? assetId, String? symbol, bool isLeaf = false})
+Native.symbol: get String?
+Native: final class<T>
+NativeApi.closeNativePort: static get Pointer<NativeFunction<Int8 Function(Int64)>>
+NativeApi.initializeApiDLData: static get Pointer<Void>
+NativeApi.majorVersion: static get int
+NativeApi.minorVersion: static get int
+NativeApi.newNativePort: static get Pointer<NativeFunction<Int64 Function(Pointer<Uint8>, Pointer<NativeFunction<Void Function(Int64, Pointer<Dart_CObject>)>>, Int8)>>
+NativeApi.postCObject: static get Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
+NativeApi: final class
+NativeCallable.close: void ()
+NativeCallable.isolateGroupBound: factory NativeCallable<T> (Function, {Object? exceptionalReturn})
+NativeCallable.isolateLocal: factory NativeCallable<T> (Function, {Object? exceptionalReturn})
+NativeCallable.keepIsolateAlive: get bool
+NativeCallable.keepIsolateAlive=: set void (bool)
+NativeCallable.listener: factory NativeCallable<T> (Function)
+NativeCallable.nativeFunction: get Pointer<NativeFunction<T>>
+NativeCallable: final class<T extends Function>
+NativeFinalizer.attach: void (Finalizable, Pointer<Void>, {Object? detach, int? externalSize})
+NativeFinalizer.callback: get Pointer<NativeFunction<Void Function(Pointer<Void>)>>
+NativeFinalizer.detach: void (Object)
+NativeFinalizer.new: factory NativeFinalizer (Pointer<NativeFunction<Void Function(Pointer<Void>)>>)
+NativeFinalizer: final class
+NativeFinalizerFunction: typedef NativeFunction<Void Function(Pointer<Void>)>
+NativeFunction: final class<T extends Function> is NativeType
+NativeFunctionPointer.asFunction: DF <DF extends Function>({bool isLeaf = false})
+NativeFunctionPointer: extension<NF extends Function> on Pointer<NativeFunction<NF>>
+NativePort.nativePort: get int
+NativePort: extension on SendPort
+NativeType: final class
+Opaque.new: Opaque ()
+Opaque: abstract base class is NativeType
+Packed.memberAlignment: get int
+Packed.new: const Packed (int)
+Packed: final class
+Pointer.address: get int
+Pointer.cast: Pointer<U> <U extends NativeType>()
+Pointer.fromAddress: factory Pointer<T> (int)
+Pointer.fromFunction: static Pointer<NativeFunction<T>> <T extends Function>(Function, [Object?])
+Pointer: final class<T extends NativeType> is NativeType, SizedNativeType
+PointerArray.[]: Pointer<T> (int)
+PointerArray.[]=: void (int, Pointer<T>)
+PointerArray.elements: get List<Pointer<T>>
+PointerArray: extension<T extends NativeType> on Array<Pointer<T>>
+PointerPointer.+: Pointer<Pointer<T>> (int)
+PointerPointer.-: Pointer<Pointer<T>> (int)
+PointerPointer.[]: Pointer<T> (int)
+PointerPointer.[]=: void (int, Pointer<T>)
+PointerPointer.elementAt: Pointer<Pointer<T>> (int)
+PointerPointer.value: get Pointer<T>
+PointerPointer.value=: set void (Pointer<T>)
+PointerPointer: extension<T extends NativeType> on Pointer<Pointer<T>>
+Short.new: const Short ()
+Short: final class is AbiSpecificInteger, NativeType, SizedNativeType
+SignedChar.new: const SignedChar ()
+SignedChar: final class is AbiSpecificInteger, NativeType, SizedNativeType
+Size.new: const Size ()
+Size: final class is AbiSpecificInteger, NativeType, SizedNativeType
+SizedNativeType: final class is NativeType
+Struct.create: static T <T extends Struct>([TypedData, int])
+Struct.new: Struct ()
+Struct: abstract base class is NativeType, SizedNativeType
+StructAddress.address: get Pointer<T>
+StructAddress: extension<T extends Struct> on T
+StructArray.[]: T (int)
+StructArray.elements: get List<T>
+StructArray: extension<T extends Struct> on Array<T>
+StructPointer.+: Pointer<T> (int)
+StructPointer.-: Pointer<T> (int)
+StructPointer.[]: T (int)
+StructPointer.[]=: void (int, T)
+StructPointer.elementAt: Pointer<T> (int)
+StructPointer.ref: get T
+StructPointer.ref=: set void (T)
+StructPointer.refWithFinalizer: T (Pointer<NativeFunction<Void Function(Pointer<Void>)>>, {Pointer<Void>? token})
+StructPointer: extension<T extends Struct> on Pointer<T>
+Uint16.new: const Uint16 ()
+Uint16: final class is NativeType, SizedNativeType
+Uint16Array.[]: int (int)
+Uint16Array.[]=: void (int, int)
+Uint16Array.elements: get Uint16List
+Uint16Array: extension on Array<Uint16>
+Uint16ListAddress.address: get Pointer<Uint16>
+Uint16ListAddress: extension on Uint16List
+Uint16Pointer.+: Pointer<Uint16> (int)
+Uint16Pointer.-: Pointer<Uint16> (int)
+Uint16Pointer.[]: int (int)
+Uint16Pointer.[]=: void (int, int)
+Uint16Pointer.asTypedList: Uint16List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Uint16Pointer.elementAt: Pointer<Uint16> (int)
+Uint16Pointer.value: get int
+Uint16Pointer.value=: set void (int)
+Uint16Pointer: extension on Pointer<Uint16>
+Uint32.new: const Uint32 ()
+Uint32: final class is NativeType, SizedNativeType
+Uint32Array.[]: int (int)
+Uint32Array.[]=: void (int, int)
+Uint32Array.elements: get Uint32List
+Uint32Array: extension on Array<Uint32>
+Uint32ListAddress.address: get Pointer<Uint32>
+Uint32ListAddress: extension on Uint32List
+Uint32Pointer.+: Pointer<Uint32> (int)
+Uint32Pointer.-: Pointer<Uint32> (int)
+Uint32Pointer.[]: int (int)
+Uint32Pointer.[]=: void (int, int)
+Uint32Pointer.asTypedList: Uint32List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Uint32Pointer.elementAt: Pointer<Uint32> (int)
+Uint32Pointer.value: get int
+Uint32Pointer.value=: set void (int)
+Uint32Pointer: extension on Pointer<Uint32>
+Uint64.new: const Uint64 ()
+Uint64: final class is NativeType, SizedNativeType
+Uint64Array.[]: int (int)
+Uint64Array.[]=: void (int, int)
+Uint64Array.elements: get Uint64List
+Uint64Array: extension on Array<Uint64>
+Uint64ListAddress.address: get Pointer<Uint64>
+Uint64ListAddress: extension on Uint64List
+Uint64Pointer.+: Pointer<Uint64> (int)
+Uint64Pointer.-: Pointer<Uint64> (int)
+Uint64Pointer.[]: int (int)
+Uint64Pointer.[]=: void (int, int)
+Uint64Pointer.asTypedList: Uint64List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Uint64Pointer.elementAt: Pointer<Uint64> (int)
+Uint64Pointer.value: get int
+Uint64Pointer.value=: set void (int)
+Uint64Pointer: extension on Pointer<Uint64>
+Uint8.new: const Uint8 ()
+Uint8: final class is NativeType, SizedNativeType
+Uint8Array.[]: int (int)
+Uint8Array.[]=: void (int, int)
+Uint8Array.elements: get Uint8List
+Uint8Array: extension on Array<Uint8>
+Uint8ListAddress.address: get Pointer<Uint8>
+Uint8ListAddress: extension on Uint8List
+Uint8Pointer.+: Pointer<Uint8> (int)
+Uint8Pointer.-: Pointer<Uint8> (int)
+Uint8Pointer.[]: int (int)
+Uint8Pointer.[]=: void (int, int)
+Uint8Pointer.asTypedList: Uint8List (int, {Pointer<NativeFunction<Void Function(Pointer<Void>)>>? finalizer, Pointer<Void>? token})
+Uint8Pointer.elementAt: Pointer<Uint8> (int)
+Uint8Pointer.value: get int
+Uint8Pointer.value=: set void (int)
+Uint8Pointer: extension on Pointer<Uint8>
+UintPtr.new: const UintPtr ()
+UintPtr: final class is AbiSpecificInteger, NativeType, SizedNativeType
+Union.create: static T <T extends Union>([TypedData, int])
+Union.new: Union ()
+Union: abstract base class is NativeType, SizedNativeType
+UnionAddress.address: get Pointer<T>
+UnionAddress: extension<T extends Union> on T
+UnionArray.[]: T (int)
+UnionArray.elements: get List<T>
+UnionArray: extension<T extends Union> on Array<T>
+UnionPointer.+: Pointer<T> (int)
+UnionPointer.-: Pointer<T> (int)
+UnionPointer.[]: T (int)
+UnionPointer.[]=: void (int, T)
+UnionPointer.elementAt: Pointer<T> (int)
+UnionPointer.ref: get T
+UnionPointer.ref=: set void (T)
+UnionPointer.refWithFinalizer: T (Pointer<NativeFunction<Void Function(Pointer<Void>)>>, {Pointer<Void>? token})
+UnionPointer: extension<T extends Union> on Pointer<T>
+UnsignedChar.new: const UnsignedChar ()
+UnsignedChar: final class is AbiSpecificInteger, NativeType, SizedNativeType
+UnsignedInt.new: const UnsignedInt ()
+UnsignedInt: final class is AbiSpecificInteger, NativeType, SizedNativeType
+UnsignedLong.new: const UnsignedLong ()
+UnsignedLong: final class is AbiSpecificInteger, NativeType, SizedNativeType
+UnsignedLongLong.new: const UnsignedLongLong ()
+UnsignedLongLong: final class is AbiSpecificInteger, NativeType, SizedNativeType
+UnsignedShort.new: const UnsignedShort ()
+UnsignedShort: final class is AbiSpecificInteger, NativeType, SizedNativeType
+VarArgs: final class<T extends Record> is NativeType
+Void: final class is NativeType
+WChar.new: const WChar ()
+WChar: final class is AbiSpecificInteger, NativeType, SizedNativeType
+nullptr: static get Pointer<Never>
+sizeOf: static int <T extends SizedNativeType>()
