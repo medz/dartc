@@ -256,9 +256,7 @@ final class _Leaf(final MirFunction body) {
   );
 
   /// Whether it calls something other than what reports a failure.
-  bool get callsOthers => body.blocks.any(
-    (b) => failureIn(b) == null && b.definitions.any((d) => d.$2.effects.calls),
-  );
+  bool get callsOthers => _usual.any((d) => d.$2.effects.calls);
 
   /// The fields that the body writes, each with the parameter that has it.
   late final writes = [
