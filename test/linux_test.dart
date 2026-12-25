@@ -35,6 +35,7 @@ void main() {
       ([], '23\n'),
       (['quiet', 'open'], '23\n'),
     ],
+    'test/callbacks/systems.dart': [([], 'true\n')],
   };
   for (final (kind, source) in [
     for (final source in programs.keys) ('exe', source),
@@ -76,6 +77,7 @@ void main() {
       }
       expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
       if (source == constants) expect(headers, contains('GNU_RELRO'));
+      expect(headers, isNot(contains('elsewhere')));
       for (final (args, output) in programs[source]!) {
         final result = await runTestProgram(file, arguments: args);
         expect(result, (exitCode: 0, stdout: output, stderr: ''));

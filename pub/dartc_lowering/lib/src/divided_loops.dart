@@ -1,20 +1,22 @@
 part of 'widen.dart';
 
-/// Gives parts of long wide loops to other threads. A thread pays for itself
-/// from `grain` bytes on that the loop passes in one of its arrays. `fits`
-/// tells whether a part can run on the stack of such a thread. A loop that only
-/// copies or fills is mostly short, and gives parts only if `moves`.
+/// Gives parts of long wide loops of the function with the symbol `owner` to
+/// other threads. A thread pays for itself from `grain` bytes on that the loop
+/// passes in one of its arrays. `fits` tells whether a part can run on the stack
+/// of such a thread. A loop that only copies or fills is mostly short, and gives
+/// parts only if `moves`.
 final class LoopDivision(
   final int grain,
   final String Function(Declaration) _symbol,
   final bool Function(LirFunction) _fits, {
+  required final String _owner,
   required final bool moves,
 }) {
   /// What the threads run, each for one loop.
   final parts = <LirFunction>[];
 
   Declaration get _next =>
-      Declaration(library: 'dartc:part', name: '${parts.length}');
+      Declaration(library: 'dartc:part', name: '$_owner.${parts.length}');
 }
 
 /// The trips that `first` and `end` bound in bytes, which go to `entry` unless
