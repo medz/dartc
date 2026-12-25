@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 
 import 'standard.dart';
@@ -18,11 +20,17 @@ Place placeAt(CompilationUnit unit, int offset) {
 
 /// [text] with each file of the standard library in it, which the analyzer
 /// looks for where no real file is, named in `package:dartc_libraries`.
-String shown(String text) => text.replaceAllMapped(
-  _standardFile,
-  (found) => 'package:dartc_libraries/${StandardLibraries.nameOf(found[0]!)}',
-);
-
-final _standardFile = RegExp(
-  '${RegExp.escape(StandardLibraries.pathOf('lib/'))}[\\w./\\\\]*?\\.dart',
-);
+String shown(String text) {
+  final parts = text.split(
+    '${StandardLibraries.sources}${Platform.pathSeparator}',
+  );
+  for (var i = 1; i < parts.length; i++) {
+    final end = parts[i].indexOf('.dart');
+    parts[i] = parts[i].replaceRange(
+      0,
+      end,
+      parts[i].substring(0, end).replaceAll(r'\', '/'),
+    );
+  }
+  return parts.join('package:dartc_libraries/');
+}
