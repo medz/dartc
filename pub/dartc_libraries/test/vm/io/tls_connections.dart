@@ -19,6 +19,13 @@ Future<void> main() async {
       stderr.writeln('Step $i');
       // One that waits for ever would leave no word of where.
       await step(files).timeout(const Duration(minutes: 1));
+      if (Platform.isMacOS) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final open = Process.runSync('lsof', ['-nP', '-p', '$pid']).stdout;
+        stderr.writeln(
+          '$open'.split('\n').where((line) => line.contains('TCP')).join('\n'),
+        );
+      }
     }
   } on Object catch (error, stack) {
     stderr.writeln('$error\n$stack');
