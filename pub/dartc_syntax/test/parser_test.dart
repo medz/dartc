@@ -44,6 +44,23 @@ void main() {
     expect(count, greaterThan(400));
   });
 
+  test('each node is a part of one other', () async {
+    final libraries = await Isolate.resolvePackageUri(
+      Uri.parse('package:dartc_syntax/'),
+    );
+    final root = Directory.fromUri(libraries!.resolve('../../'));
+    for (final part in ['dartc_libraries/lib', 'dartc_syntax']) {
+      for (final file in Directory(
+        '${root.path}$part',
+      ).listSync(recursive: true)) {
+        if (file is! File || !file.path.endsWith('.dart')) continue;
+        final tree = Tree(),
+            unit = Parser(_names).parse(tree, file.readAsBytesSync());
+        expect(_partsOf(tree, unit), tree.length - 1, reason: file.path);
+      }
+    }
+  });
+
   test('ends a name in a string before the text behind it', () {
     final source = utf8.encode(r"var a = '$b$c ${d<e>} $this';");
     expect(tokensOf(source).join(' '), contains('b @11 c @13 d < ⟨t e ⟩ >'));
@@ -78,4 +95,20 @@ void main() {
     ];
     expect(texts, ['⟨s { ⟨s ⟨e await a ⟩ ⟩ } ⟩', '=> b']);
   });
+}
+
+/// How many nodes are in [unit], which are all different.
+int _partsOf(Tree tree, Node unit) {
+  final seen = <int>{};
+  void see(Node node) {
+    if (!seen.add(node.index)) fail('${tree.kind(node)} is in two others.');
+    final annotations = tree.annotations(node);
+    for (var i = 0; i < tree.count(annotations); i++) {
+      see(tree.itemNode(annotations, i));
+    }
+    eachPart(tree, node, see);
+  }
+
+  see(unit);
+  return seen.length;
 }

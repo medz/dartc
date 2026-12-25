@@ -376,6 +376,17 @@ enum Kind() {
   declareFinal,
   declareVar;
 
+  /// Whether this sets its target to the value behind it, or to one made of
+  /// both.
+  bool get isAssignment =>
+      index >= assign.index && index <= assignTruncatingDivide.index;
+
+  /// Whether this sets its target to one more or one less.
+  bool get isIncrement =>
+      index >= increment.index && index <= decrementAfter.index;
+
+  bool get isType => index >= namedType.index && index <= recordType.index;
+
   /// Whether a value can be assigned to an expression of this kind.
   bool get isAssignable => switch (this) {
     name || property || nullProperty || element || nullElement => true,

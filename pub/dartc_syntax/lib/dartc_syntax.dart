@@ -6,6 +6,7 @@ export 'src/kind.dart';
 export 'src/modifiers.dart';
 export 'src/names.dart';
 export 'src/parser.dart';
+export 'src/parts.dart';
 export 'src/scanner.dart' show Tokens;
 export 'src/token.dart';
 export 'src/tree.dart';
