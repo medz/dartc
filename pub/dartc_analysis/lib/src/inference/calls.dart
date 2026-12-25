@@ -39,12 +39,38 @@ extension on Inference {
       );
     }
     if (context == TypeId.unknown && node != _unused) _requireFinished(left);
-    final target = _target(left);
+    var target = _target(left);
+    if (_isUnlikeObject(left, target, arguments)) {
+      const member = Member(.dynamicMember, TypeId.dynamicType);
+      target = member.type;
+      body
+        ..setMeaning(left, Meaning.member(member))
+        ..setType(left, target);
+    }
     final member = body.meaning(left);
     if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
       return _callNumber(node, left, target, arguments, context);
     }
     return _callValue(node, left, target, arguments, context);
+  }
+
+  /// Whether [left] is a method of Object that a dynamic value has, and the
+  /// [arguments] do not fit its [type]. Another method can take them.
+  /// [Type dynamic](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22651-L22669)
+  bool _isUnlikeObject(Node left, TypeId type, Arguments arguments) {
+    if (_tree.kind(left) != .property && _tree.kind(left) != .nullProperty ||
+        _types.kind(type) != .function ||
+        body.meaning(left).kind != .instance ||
+        _types.kind(body.type(_tree.leftNode(left))) != .dynamicType ||
+        arguments.types(_tree) != .none) {
+      return false;
+    }
+    final shape = _types.shapeOf(type), values = _all(arguments.values(_tree));
+    final named = values.where((a) => _tree.kind(a) == .named).length;
+    final positional = values.length - named;
+    return named > 0 ||
+        positional < shape.required ||
+        positional > shape.positionalCount;
   }
 
   /// A function whose body still is to tell what it returns can not be called
