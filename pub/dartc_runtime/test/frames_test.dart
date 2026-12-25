@@ -95,4 +95,15 @@ void main() {
           6,
     );
   });
+
+  test(
+    'a long description takes room and time in proportion to its length',
+    () {
+      final slots = [for (var i = 0; i < 40000; i++) 8 * (1000 + 2 * i)];
+      final table = FrameTable(1)..add(1, slots, [], {});
+      table.add(2, slots.sublist(39990), [], {});
+      final bytes = table.finish();
+      expect(bytes.length, lessThan(5 * slots.length + 100));
+    },
+  );
 }
