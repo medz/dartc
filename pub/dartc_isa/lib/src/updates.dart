@@ -1,18 +1,24 @@
 part of '../allocation.dart';
 
-enum MaskOperation() {
+/// What a word in memory can take in place.
+enum UpdateOperation() {
   and,
   or,
   xor,
+  add,
+  subtract,
 }
 
-typedef IndexedUpdate = ({
-  int base,
-  int index,
-  bool words,
-  int mask,
-  MaskOperation operation,
+/// What replaces a word in memory: the `operation` on it and the `operand`.
+/// `next` is the first definition after the store.
+typedef WordUpdate = ({
+  UpdateOperation operation,
+  ValueId operand,
+  AccessWidth width,
+  int next,
 });
+
+typedef IndexedUpdate = ({int base, int index, int shift, WordUpdate update});
 
 /// A data symbol can share a base register only if every use absorbs
 /// its displacement. Passing even one address as a value needs the
@@ -209,41 +215,57 @@ extension WordUpdates on RegisterAllocation {
   }
 
   /// No other operation sees the old word or the new value. The load
-  /// and store use the same address, width and displacement.
-  ({MaskOperation operation, ValueId mask})? wordUpdate(
-    List<(ValueId, WordOp)> defs,
-    int i,
-  ) {
-    if (i + 2 >= defs.length) return null;
-    final (old, load) = defs[i];
-    final (result, op) = defs[i + 1];
-    final (_, end) = defs[i + 2];
-    if (load is! LoadWord ||
-        end is! StoreWord ||
-        load.width != .word ||
-        end.width != .word ||
-        load.address != end.address ||
-        load.offset != end.offset ||
-        result != end.value ||
-        uses(result) != 1 ||
-        uses(old) != 1) {
-      return null;
+  /// and store use the same address, width and displacement, and between them
+  /// is only what needs no instruction.
+  WordUpdate? wordUpdate(List<(ValueId, WordOp)> defs, int i) {
+    if (defs[i] case (final old, final LoadWord load)
+        when load.width.bytes >= 4 && uses(old) == 1) {
+      final at = _neededFrom(defs, i + 1), next = _neededFrom(defs, at + 1);
+      if (next >= defs.length) return null;
+      final (result, op) = defs[at];
+      final end = defs[next].$2;
+      if (end is! StoreWord ||
+          end.width != load.width ||
+          end.address != load.address ||
+          end.offset != load.offset ||
+          end.value != result ||
+          uses(result) != 1) {
+        return null;
+      }
+      if (_updateBy(op, old) case (final operation, final operand)?) {
+        return (
+          operation: operation,
+          operand: operand,
+          width: load.width,
+          next: next + 1,
+        );
+      }
     }
-    return switch (op) {
-      OrI64(:final left, :final right) when left == old => (
-        operation: MaskOperation.or,
-        mask: right,
+    return null;
+  }
+
+  int _neededFrom(List<(ValueId, WordOp)> defs, int i) {
+    while (i < defs.length && !needed(defs[i].$1, defs[i].$2)) {
+      i++;
+    }
+    return i;
+  }
+
+  static (UpdateOperation, ValueId)? _updateBy(WordOp op, ValueId old) {
+    final (operation, left, right) = switch (op) {
+      AndI64(:final left, :final right) => (UpdateOperation.and, left, right),
+      OrI64(:final left, :final right) => (UpdateOperation.or, left, right),
+      XorI64(:final left, :final right) => (UpdateOperation.xor, left, right),
+      AddI64(:final left, :final right) => (UpdateOperation.add, left, right),
+      SubI64(:final left, :final right) when left == old => (
+        UpdateOperation.subtract,
+        left,
+        right,
       ),
-      AndI64(:final left, :final right) when left == old => (
-        operation: MaskOperation.and,
-        mask: right,
-      ),
-      XorI64(:final left, :final right) when left == old => (
-        operation: MaskOperation.xor,
-        mask: right,
-      ),
-      _ => null,
+      _ => (null, null, null),
     };
+    if (operation == null) return null;
+    return (operation, left == old ? right! : left!);
   }
 
   /// All three inputs coexist when the address is formed. Neither
@@ -252,17 +274,17 @@ extension WordUpdates on RegisterAllocation {
     if (i + 3 >= defs.length) return null;
     final (address, op) = defs[i];
     final ValueId from, offset;
-    final bool words;
+    final int shift;
     switch (op) {
       case AddI64(:final left, :final right):
         from = left;
         offset = right;
-        words = false;
+        shift = 0;
       case SubProductI64(from: final base, :final left, :final right)
-          when constants[right] == -8:
+          when constants[right] == -8 || constants[right] == -4:
         from = base;
         offset = left;
-        words = true;
+        shift = constants[right] == -8 ? 3 : 2;
       default:
         return null;
     }
@@ -270,24 +292,21 @@ extension WordUpdates on RegisterAllocation {
         when a == address && uses(a) == 2) {
       final update = wordUpdate(defs, i + 1);
       if (update == null) return null;
-      final base = locations[from],
-          index = locations[offset],
-          mask = locations[update.mask];
+      final base = locations[from], index = locations[offset];
       if (base != null &&
           base.isRegister &&
           index != null &&
           index.isRegister &&
-          mask != null &&
-          mask.isRegister &&
           !doubles.contains(from) &&
           !doubles.contains(offset) &&
-          !doubles.contains(update.mask)) {
+          !doubles.contains(update.operand) &&
+          (constants.containsKey(update.operand) ||
+              locations[update.operand]!.isRegister)) {
         return (
           base: base.register,
           index: index.register,
-          words: words,
-          mask: mask.register,
-          operation: update.operation,
+          shift: shift,
+          update: update,
         );
       }
     }

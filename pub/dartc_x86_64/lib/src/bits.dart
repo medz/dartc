@@ -1,14 +1,29 @@
 part of '../dartc_x86_64.dart';
 
-extension on MaskOperation {
+extension on UpdateOperation {
   Alu get opcode => switch (this) {
     .and => .and,
     .or => .or,
     .xor => .xor,
+    .add => .add,
+    .subtract => .sub,
   };
 }
 
 extension on _Emitter {
+  void _update(Memory at, WordUpdate update) {
+    final WordUpdate(:operation, :operand, :width) = update;
+    final narrow = width == .word32, bits = alloc.constants[operand];
+    // Only the low half of a number counts for a half of a word.
+    final number = narrow ? bits?.toSigned(32) : bits;
+    if (number != null && X64Assembler.isImmediate(number)) {
+      a.binaryImmediateAt(operation.opcode, at, number, narrow: narrow);
+    } else {
+      final by = _read(operand, _other);
+      a.binaryAt(operation.opcode, at, by, narrow: narrow);
+    }
+  }
+
   void _multiply(int d, ValueId left, ValueId right, {bool narrow = false}) {
     if (_immediate(right) case final n?) {
       final place = alloc.locations[left];
@@ -268,6 +283,7 @@ extension on _Emitter {
         (_isLow(op) ||
                 op is AndI64 ||
                 op is StackSpace ||
+                _isBit(op) ||
                 op is Comparison && alloc.needed(id, op)) &&
             alloc.uses(id) == 1) {
       var j = i + 1;
@@ -280,13 +296,10 @@ extension on _Emitter {
       }
     }
     if (alloc.indexedUpdate(ops, i) case final update?) {
-      final at = Memory(
-        update.base,
-        index: update.index,
-        shift: update.words ? 3 : 0,
-      );
-      a.binaryAt(update.operation.opcode, at, update.mask);
-      return i + 4;
+      final (:base, :index, :shift, update: _) = update;
+      final at = Memory(base, index: index, shift: shift);
+      _update(at, update.update);
+      return update.update.next;
     }
     return op is InitializeWord && !relative.containsKey(op.address)
         ? _clear(ops, i, op)
@@ -314,6 +327,24 @@ extension on _Emitter {
     AddI64() || SubI64() || MulI64() || OrI64() || XorI64() => true,
     _ => false,
   };
+
+  /// Whether [op] makes the one bit at an index that is no constant.
+  bool _isBit(WordOp op) =>
+      op is ShiftLeftI64 &&
+      alloc.constants[op.left] == 1 &&
+      !alloc.constants.containsKey(op.right);
+
+  /// Sets or turns the bit of [d] at an index, which an instruction on
+  /// registers takes modulo 64 as a shift does.
+  void _withBit(int d, ValueId value, ValueId at, {required bool turns}) {
+    var index = _read(at, _other);
+    if (index == d && alloc.locations[value] != Location.inRegister(d)) {
+      _copy(_other, index);
+      index = _other;
+    }
+    _into(d, value);
+    turns ? a.turnBit(d, index) : a.setBit(d, index);
+  }
 
   // A wrapped sum and the selected word share a register. ADD, unlike
   // LEA, reports bit 63 in SF. CMOVL would also read OF, which describes
@@ -355,7 +386,15 @@ extension on _Emitter {
       return true;
     }
     final narrow = _narrow.contains(result);
-    if (op is Comparison && alloc.negates(id, use)) {
+    if (op is ShiftLeftI64 && _isBit(op)) {
+      final (value, turns) = switch (use) {
+        OrI64(:final left, :final right) => (left == id ? right : left, false),
+        XorI64(:final left, :final right) => (left == id ? right : left, true),
+        _ => (null, false),
+      };
+      if (value == null || alloc.doubles.contains(result)) return false;
+      _withBit(d, value, op.right, turns: turns);
+    } else if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);

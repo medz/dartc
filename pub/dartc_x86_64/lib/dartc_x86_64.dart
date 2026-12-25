@@ -317,6 +317,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void setCarry() => _byte(0xf9);
   void testBit(int m, int index) => _reg(0x0fa3, index, m);
   void setBit(int d, int index) => _reg(0x0fab, index, d);
+  void turnBit(int d, int index) => _reg(0x0fbb, index, d);
   void neg(int d, {bool narrow = false}) => _reg(0xf7, 3, d, wide: !narrow);
   void complement(int d, {bool narrow = false}) =>
       _reg(0xf7, 2, d, wide: !narrow);
@@ -396,10 +397,30 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void _compareToWord(Memory at, int value, {bool narrow = true}) {
-    final before = offset, short = value.bitLength < 8;
-    _memory(short ? 0x83 : 0x81, 7, at, wide: !narrow, trailing: short ? 1 : 4);
-    short ? _byte(value) : _int32(value);
+    final before = offset;
+    _immediateAt(.cmp, at, value, narrow: narrow);
     _keep(before);
+  }
+
+  void _immediateAt(Alu op, Memory at, int value, {required bool narrow}) {
+    final short = value.bitLength < 8, trailing = short ? 1 : 4;
+    final opcode = short ? 0x83 : 0x81;
+    _memory(opcode, op.bits, at, wide: !narrow, trailing: trailing);
+    short ? _byte(value) : _int32(value);
+  }
+
+  void binaryImmediateAt(Alu op, Memory at, int value, {bool narrow = false}) {
+    if (!isImmediate(value)) throw RangeError.value(value);
+    // INC and DEC take no immediate.
+    final step = switch (op) {
+      .add => value,
+      .sub => -value,
+      _ => 0,
+    };
+    if (step == 1 || step == -1) {
+      return _memory(0xff, step > 0 ? 0 : 1, at, wide: !narrow);
+    }
+    _immediateAt(op, at, value, narrow: narrow);
   }
 
   /// Loads what tells threads apart from FS:[0], or on Windows the address of

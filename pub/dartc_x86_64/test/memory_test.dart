@@ -76,6 +76,86 @@ void _updates() {
     expect(code(true).sublist(3, 6), [0x48, 0x8b, 0x07]);
   });
 
+  test('a word in memory takes a number or a register in place', () {
+    const id = Declaration(library: 'test', name: 'update');
+    const rdi = X64Assembler.rdi, rsi = X64Assembler.rsi;
+    void check(
+      AccessWidth width,
+      WordOp Function(WordBlock, ValueId old, ValueId argument) change,
+      void Function(X64Assembler, Memory at, {required bool narrow}) expected, {
+      int? scale,
+    }) {
+      final f = WordBuilder(id), b = f.block(3);
+      final [base, argument, index] = b.parameters;
+      final at = scale == null
+          ? base
+          : b.add(SubProductI64(base, index, b.number(-scale)));
+      final old = b.add(LoadWord(at, width, scale == null ? 8 : 0));
+      final next = b.add(change(b, old, argument));
+      b.add(StoreWord(at, next, width, scale == null ? 8 : 0));
+      b.end = Return(b.number(0));
+      final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
+      final a = X64Assembler();
+      final place = scale == null
+          ? const Memory(rdi, offset: 8)
+          : Memory(rdi, index: X64Assembler.rdx, shift: scale == 8 ? 3 : 2);
+      expected(a, place, narrow: width == .word32);
+      final bytes = a.finish().text.bytes;
+      expect(code.take(bytes.length), bytes);
+    }
+
+    for (final width in [AccessWidth.word, AccessWidth.word32]) {
+      for (final scale in [null, width.bytes]) {
+        check(
+          width,
+          scale: scale,
+          (b, old, _) => AddI64(old, b.number(1)),
+          (a, at, {required narrow}) =>
+              a.binaryImmediateAt(.add, at, 1, narrow: narrow),
+        );
+        check(
+          width,
+          scale: scale,
+          (b, old, _) => AndI64(b.number(-300), old),
+          (a, at, {required narrow}) =>
+              a.binaryImmediateAt(.and, at, -300, narrow: narrow),
+        );
+        check(
+          width,
+          scale: scale,
+          (b, old, argument) => SubI64(old, argument),
+          (a, at, {required narrow}) =>
+              a.binaryAt(.sub, at, rsi, narrow: narrow),
+        );
+      }
+    }
+    // The upper half of a number does not count for half a word.
+    check(
+      .word32,
+      (b, old, _) => OrI64(old, b.number(0xf0000000)),
+      (a, at, {required narrow}) =>
+          a.binaryImmediateAt(.or, at, -0x10000000, narrow: narrow),
+    );
+  });
+
+  test('an instruction sets or turns one bit', () {
+    const id = Declaration(library: 'test', name: 'bit');
+    const rax = X64Assembler.rax, rsi = X64Assembler.rsi;
+    for (final turns in [false, true]) {
+      final f = WordBuilder(id), b = f.block(2);
+      final [word, index] = b.parameters;
+      final bit = b.add(ShiftLeftI64(b.number(1), index));
+      b.end = Return(b.add(turns ? XorI64(word, bit) : OrI64(bit, word)));
+      final a = X64Assembler()..mov(rax, X64Assembler.rdi);
+      turns ? a.turnBit(rax, rsi) : a.setBit(rax, rsi);
+      a.ret();
+      expect(
+        compileFunction(f.finish(), id.name, (d) => d.name).code,
+        a.finish().text.bytes,
+      );
+    }
+  });
+
   test('an in-place update can consume the source word in the add', () {
     const id = Declaration(library: 'test', name: 'advance');
     final builder = WordBuilder(id), block = builder.block(2);

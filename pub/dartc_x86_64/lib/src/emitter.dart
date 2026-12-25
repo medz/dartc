@@ -160,12 +160,8 @@ final class _Emitter(
         }
         final source = indexed ?? _access(op.address, op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
-          a.binaryAt(
-            update.operation.opcode,
-            source,
-            _read(update.mask, _other),
-          );
-          j += 2;
+          _update(source, update);
+          j = update.next - 1;
           continue;
         }
         if (block.end case Branch(:final condition) when alloc.uses(id) == 1) {
