@@ -58,7 +58,8 @@ extension on _Widening {
     final lanes = mask & own == own ? _lanes[value] : null;
     return switch (lanes?.range) {
       _ when lanes == null => null,
-      (>= 0, final most) when most <= mask => lanes,
+      // A mask without gaps keeps these as they are.
+      (>= 0, final most) when most <= mask && mask & mask + 1 == 0 => lanes,
       _ => _inTrip(lanes.id, mask < 0 ? null : (0, mask)),
     };
   }

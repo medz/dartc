@@ -27,6 +27,22 @@ void overflowing(Uint32List to, Uint32List a) {
   }
 }
 
+/// A mask with a gap takes a number below the least one before.
+void gaps(Uint8List a, Uint16List b, Uint32List c, Uint8List d) {
+  for (var i = 0; i < a.length; i++) {
+    a[i] = ((a[i] + 0x200 & 0x5ff) - 0x200) >> 2;
+  }
+  for (var i = 0; i < b.length; i++) {
+    b[i] = ((b[i] + 0x20000 & 0x5ffff) - 0x20000) >> 2;
+  }
+  for (var i = 0; i < c.length; i++) {
+    c[i] = ((c[i] + 0x200000000 & 0x5ffffffff) - 0x200000000) >> 2;
+  }
+  for (var i = 0; i < d.length; i++) {
+    d[i] = (d[i] + 0x200 & 0x5ff) - 0x200 > 5 ? 1 : 2;
+  }
+}
+
 void turned(Uint32List to, int by) {
   for (var i = 0; i < to.length; i++) {
     final mixed = to[i] * 0x9e3779b1 + by & 0xffffffff;
@@ -136,6 +152,12 @@ void main() {
     final bytes = Uint8List.fromList(numbers);
     shiftedBytes(bytes, Int8List.fromList(to));
     print(bytes);
+    final gapped = Uint8List.fromList(numbers);
+    final gappedHalves = Uint16List.fromList(numbers);
+    final gappedWords = Uint32List.fromList(numbers);
+    final compared = Uint8List.fromList(numbers);
+    gaps(gapped, gappedHalves, gappedWords, compared);
+    print([gapped, gappedHalves, gappedWords, compared]);
     // A quarter and what single precision has to round.
     final reals = Float32List.fromList([for (final n in to) n / 1024 + 0.1]);
     final others = Float32List.fromList([for (final n in numbers) n / 4096]);
