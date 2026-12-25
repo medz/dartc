@@ -135,7 +135,7 @@ List<String> describe(CompileOptions options) => [
   '${options.checksAssertions}',
   '${options.collectsAlways}',
   '${options.namesFunctions}',
-  '${options.parallel}',
+  '${options.threads}',
   jsonEncode(options.environment),
 ];
 

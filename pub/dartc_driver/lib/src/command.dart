@@ -127,7 +127,6 @@ extension on _Codegen {
       bodies,
       persistent: true,
       watches: watches,
-      transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
       mode: arguments,
       everyAllocation: collectsAlways,
       bindings: bindings.offsets,
@@ -196,19 +195,4 @@ extension on _Codegen {
   });
   final started = object.including([code], imports: imports);
   return (_closedObject(started, target, isCommand: true), entry);
-}
-
-/// Whether [body] moves a range that a worker could share. A bounded copy
-/// needs no thread support. Others still decide when they run.
-bool _movesMuch(MirFunction body) {
-  final ops = body.operations;
-  return ops.values.any(
-    (op) => switch (op) {
-      CopySpan(:final count) => switch (ops[count]) {
-        IntLiteral(:final value) => value >= 2 * _transferBytes,
-        _ => true,
-      },
-      _ => false,
-    },
-  );
 }

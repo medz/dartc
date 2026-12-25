@@ -2,6 +2,7 @@
 
 ### Compiler
 
+- **Breaking change.** Programs share independent work among native threads by themselves. This was `--parallel`, experimental and off by default. Only programs that have such work hold code for it, about 4 KB. `--threads=<number>` and `CompileOptions.threads` replace `--parallel` and `CompileOptions.parallel`: they set the most threads, the calling one among them, and 1 turns it off. A pair of long sums takes 45% less time on two or more processors. ([#392](https://github.com/medz/dartc/issues/392))
 - Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself.
 - A program that finds no memory for its heap says so. On Linux and macOS it then ends with exit code 1, as when its stack is exhausted, where it was aborted before.
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
@@ -16,6 +17,7 @@
 - A program that can print a list or a set takes up to 4 KB less, and one with lists of many kinds of records over 10% less, since the text of a list no longer needs a `join` for each kind of element.
 - Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
 - Where a function needs more values than there are registers, dartc looks at all of it to choose the ones that stay in memory. dart_style takes 0.7% fewer bytes and dartc 1.1%. On x64, dartc runs 13% fewer instructions to build a small program again.
+- What `cast` gives has one code for all lists, sets or maps that it can read, instead of one for each kind of element in them. dartc itself takes 3% fewer bytes.
 - A program no longer has places in its tables for the classes of the `dart:` libraries that it does not use, which is 1 to 4 KB less for each that allocates objects.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24

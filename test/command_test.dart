@@ -20,18 +20,15 @@ void main() {
     expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
   });
 
-  test('unknown switches and invalid worker policies are rejected', () async {
-    for (final option in [
-      '--none',
-      '--parallel=',
-      '--parallel=-1,auto',
-      '--parallel=2,1',
-      '--parallel=1,2,3',
-      '--parallel=1,0x10',
+  test('unknown switches and invalid counts are rejected', () async {
+    for (final (option, told) in [
+      ('--none', '--none'),
+      for (final n in ['', '0', '-1', 'auto', '0x10', '1,2'])
+        ('--threads=$n', 'of 1 or more: $n'),
     ]) {
       final result = await command(['main.dart', option, '-o', 'unused']);
       expect(result.code, 64);
-      expect(result.errors, contains(option));
+      expect(result.errors, contains(told));
     }
   });
 

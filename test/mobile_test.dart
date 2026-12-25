@@ -43,7 +43,7 @@ void main() {
       () async {
         final built = await command([
           'test/mobile/app.dart',
-          ...['--kind', kind.name, '--target', label, '--parallel'],
+          ...['--kind', kind.name, '--target', label],
           ...['--header', header, '-o', path],
         ]);
         expect(built, (code: 0, output: '', errors: ''));

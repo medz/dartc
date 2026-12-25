@@ -47,13 +47,15 @@ final class ParallelCalls({
     Map<Declaration, ScalarWork> work,
     Map<Declaration, MirFunction> scheduled,
   ) {
+    if (!body.callees.any(work.containsKey)) return body;
     final plan = _Groups(this, body, work);
     final blocks = body.blocks.map(plan.block).toList();
     if (plan.batches.isEmpty) return body;
     for (final batch in plan.batches) {
       scheduled[batch.declaration] = batch;
     }
-    return body.withBlocks(blocks);
+    final next = body.withBlocks(blocks);
+    return plan.choices.isEmpty ? next : _moveBodies(next, plan.choices);
   }
 }
 
@@ -100,7 +102,19 @@ final class _Groups(
 ) {
   final _literals = <ValueId, int>{};
   final batches = <MirFunction>[];
+
+  /// What takes the place of the calls with those results.
+  final choices = <ValueId, MirFunction>{};
   late int next = body.valueLimit;
+  late final _ranges = _Ranges(body);
+
+  /// Whether the paths to [block] prove that [count] is too small to pay.
+  bool _isShort(ValueId count, BlockId block) => _ranges._atMost(
+    count,
+    null,
+    calls.minimumIterations - 1,
+    _Point(block, .end),
+  );
 
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
@@ -112,10 +126,7 @@ final class _Groups(
       pending = null;
       if (group == null || group.values > calls.maxValues) return;
       if (group.jobs.singleOrNull case final job?) {
-        final upper = job.upper;
-        if (upper == null) return;
-        final n = _literals[upper];
-        if (n != null && n < 2 * calls.minimumIterations) return;
+        if (!_splits(job)) return;
       }
       final late = <(ValueId, MirOp)>[];
       final results = group.jobs.map((j) => j.result).toSet();
@@ -153,7 +164,10 @@ final class _Groups(
               count == null || bounds.iterations >= calls.minimumIterations
               ? bounds.iterations
               : _literals[count];
-          if (known == null || known >= calls.minimumIterations) {
+          final long = known == null
+              ? !_isShort(count!, block.id)
+              : known >= calls.minimumIterations;
+          if (long) {
             final range = calls.reductions[op.target];
             (pending ??= _Group(definitions.length)).add(
               _Job(
@@ -184,39 +198,95 @@ final class _Groups(
       batch.$2,
       signature: batch.$1.signature,
     );
-    if (jobs.length == 1) {
-      definitions.add((jobs.single.result, call));
-      return;
-    }
-    final results = ValueId(next++);
+    final results = jobs.length == 1 ? jobs.single.result : ValueId(next++);
     definitions.add((results, call));
+    if (_choice(group, call) case final choice?) choices[results] = choice;
+    if (jobs.length == 1) return;
     for (final (i, job) in jobs.indexed) {
       definitions.add((job.result, ProjectRecord(results, i)));
     }
   }
 
+  /// Whether [job] is a range that may have enough work for two threads.
+  bool _splits(_Job job) {
+    if (job.upper case final upper?) {
+      final n = _literals[upper];
+      return n == null || n >= 2 * calls.minimumIterations;
+    }
+    return false;
+  }
+
+  /// Makes the calls of [group] here while their counts are small, which costs
+  /// a comparison, and else [batch]. That tells how many threads there is work
+  /// for. Null if there always is enough for two.
+  MirFunction? _choice(_Group group, StaticCall batch) {
+    final jobs = group.jobs, least = calls.minimumIterations;
+    final counts = <ValueId>{};
+    var threads = 0;
+    for (final job in jobs) {
+      if (job.count case final count?) {
+        counts.add(count);
+      } else {
+        threads += _splits(job) ? 2 : 1;
+      }
+    }
+    if (counts.isEmpty || threads > 1) return null;
+    final arguments = batch.arguments;
+    final parameters = List.generate(arguments.length, ValueId.new);
+    ValueId given(ValueId value) => parameters[arguments.indexOf(value)];
+
+    final entry = _Code(parameters.length);
+    final below = entry.add(
+      IntLiteral((jobs.length == 1 ? 2 * least : least) - 1),
+    );
+    ValueId? long;
+    for (final count in counts) {
+      final more = entry.add(IntLess(below, given(count)));
+      long = long == null ? more : entry.add(IntOr(long, more));
+    }
+    final shared = _Code(entry.next);
+    final both = shared.add(batch.withInputs(given));
+    final here = _Code(shared.next);
+    ValueId use(ValueId value) => switch (_literals[value]) {
+      final n? => here.add(IntLiteral(n)),
+      null => given(value),
+    };
+    final result = here.record([
+      for (final job in jobs) here.add(job.call.withInputs(use)),
+    ]);
+    return MirFunction(batch.target, [
+      BasicBlock(
+        const BlockId(0),
+        parameters,
+        entry.definitions,
+        Branch(long!, Edge(const BlockId(1)), Edge(const BlockId(2))),
+      ),
+      BasicBlock(
+        const BlockId(1),
+        const [],
+        shared.definitions,
+        Return(both),
+        cold: true,
+      ),
+      BasicBlock(const BlockId(2), const [], here.definitions, Return(result)),
+    ], signature: batch.signature);
+  }
+
   /// The function and the values that it takes. Known words are its own.
   (MirFunction, List<ValueId>) _batch(_Group group) {
-    final definitions = <(ValueId, MirOp)>[];
+    final code = _Code(0), add = code.add;
     final taken = <ValueId, ValueId>{}, literals = <int, ValueId>{};
-    var next = 0;
-    ValueId add(MirOp op) {
-      final id = ValueId(next++);
-      definitions.add((id, op));
-      return id;
-    }
-
     ValueId literal(int n) => literals[n] ??= add(IntLiteral(n));
     ValueId use(ValueId value) => switch (_literals[value]) {
       final n? => literal(n),
-      null => taken[value] ??= ValueId(next++),
+      null => taken[value] ??= ValueId(code.next++),
     };
 
     final table = add(NewCells(group.jobs.length));
     final length = literal(group.jobs.length);
     final limit = literal(calls.minimumIterations);
     var width = length;
-    final reads = <MirOp>[];
+    final records = <ValueId>[];
     for (final (i, job) in group.jobs.indexed) {
       final args = job.arguments;
       final record = add(NewCells(4 + args.length));
@@ -231,23 +301,21 @@ final class _Groups(
       if (job.count case final count?) {
         width = add(IntSubtract(width, add(IntLess(use(count), limit))));
       }
-      reads.add(ReadCell(record, 1));
+      records.add(record);
     }
-    final seeds = [
-      for (final job in group.jobs)
-        if (job.seed case final seed?) use(seed) else null,
-    ];
     add(StaticCall(calls.run, [table, length, width, limit]));
-    final results = [for (final read in reads) add(read)];
-    for (final (i, seed) in seeds.indexed) {
-      if (seed != null) results[i] = add(IntAdd(seed, results[i]));
+    final results = <ValueId>[];
+    for (final (i, job) in group.jobs.indexed) {
+      final value = add(ReadCell(records[i], 1));
+      results.add(switch (job.seed) {
+        final seed? => add(IntAdd(use(seed), value)),
+        null => value,
+      });
     }
-    final result = results.length == 1
-        ? results.single
-        : add(ConstructRecord(results));
+    final result = code.record(results);
     final batch = MirFunction(
       calls.batch(body.declaration, batches.length),
-      [BasicBlock(BlockId(0), taken.values, definitions, Return(result))],
+      [BasicBlock(BlockId(0), taken.values, code.definitions, Return(result))],
       signature: CallSignature(
         resultLanes: results.length == 1
             ? const []
@@ -256,4 +324,19 @@ final class _Groups(
     );
     return (batch, [...taken.keys]);
   }
+}
+
+/// The operations of a block, whose values have the numbers from [next].
+final class _Code(var int next) {
+  final definitions = <(ValueId, MirOp)>[];
+
+  ValueId add(MirOp op) {
+    final id = ValueId(next++);
+    definitions.add((id, op));
+    return id;
+  }
+
+  /// A record of [values], or the only one.
+  ValueId record(List<ValueId> values) =>
+      values.length == 1 ? values.single : add(ConstructRecord(values));
 }

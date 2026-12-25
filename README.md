@@ -331,7 +331,7 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--parallel` | Experimental. Let generated code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
+| `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
@@ -400,31 +400,19 @@ unchanged.
 
 ### Native parallelism
 
-`--parallel` and `--parallel=auto` let the runtime choose a team on
-every target. It starts helpers only when the
-compiler proved independence and the program has enough work. Counts
-exclude the caller, which also works. These options configure the generated
-program and its build hooks.
+A program shares independent work among native threads by itself, on every
+target. It starts one only when the compiler proved that the work is independent
+and there is enough of it: calls of functions that only compute with numbers,
+and long loops that compute with typed data. The CPUs that are free at run time
+decide how many threads there are. A program without such work has no code for
+threads. The result is always the same as on one thread.
 
-| Option | Additional native threads |
-| --- | --- |
-| Omitted or `--parallel=0` | Run automatically selected work on the caller alone. |
-| `--parallel=auto` | Adapt to the work, available CPUs and system load. |
-| `--parallel=2,auto` | Keep up to two helpers once needed and expand automatically. |
-| `--parallel=2,none` | Use up to two helpers, with no adaptive expansion. |
-| `--parallel=2,6` | Keep up to two helpers once needed and expand up to six. |
+`--threads <number>` sets a limit, the calling thread among them. With
+`--threads 1` each isolate does all of its work itself. That fits a process
+that may only use one CPU, since dartc does not read the CPU time quota of a
+container. In the Dart API, use `CompileOptions(threads: 1)`. The limit also
+holds for the build hooks of the program, but not for the work of dartc.
 
-In the Dart API, use `CompileOptions(parallel: .auto)` or, for the last row,
-`CompileOptions(parallel: Parallelism(2, maximum: 6))`.
-A ceiling must be at least the resident count. For a process with a budget of four CPU
-threads, `--parallel=0,3` lets the caller share work with up to three
-helpers. On a single CPU, `--parallel=1,none` allows one helper to
-time-share it. A positive resident count can keep helpers available under
-load. Only proven independent work in a large enough batch can run on
-a helper.
-
-The policy on the command line applies to the programs that dartc builds, not to
-its own work.
 Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
