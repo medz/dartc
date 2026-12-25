@@ -209,11 +209,15 @@ final class _Objects(final LibraryMir sources) {
     return isGeneric(type.element) ||
             isOpen(type.element) && _implementations[type.element]!.length > 1
         ? _Instances(const [], types: [plain], nullable: nullable)
-        : _Instances([
-            for (final e
-                in _implementations[type.element] ?? const <InterfaceElement>[])
-              if (_hasShape(plainAt(e).shape, plain)) plainAt(e),
-          ], nullable: nullable);
+        : _Instances(
+            [
+              for (final e
+                  in _implementations[type.element] ??
+                      const <InterfaceElement>[])
+                if (_hasShape(plainAt(e).shape, plain)) plainAt(e),
+            ]..sort((a, b) => a.tag.compareTo(b.tag)),
+            nullable: nullable,
+          );
   }
 
   // The public Object() constructor creates a stateless object whose
