@@ -208,6 +208,20 @@ void main() {
 }
 
 void _places() {
+  test('a file with the same names deeper in its path keeps them', () async {
+    final path = _write('dartc/lib/main.dart', "int x = '';");
+    await expectLater(
+      Program.load(path, _standard),
+      _problems([
+        (
+          'dartc${Platform.pathSeparator}lib${Platform.pathSeparator}main.dart',
+          1,
+          9,
+        ),
+      ]),
+    );
+  });
+
   // The analyzer looks for the standard library where no real file is.
   test('a file of the standard library is named in its package', () async {
     final path = _write('main.dart', '''

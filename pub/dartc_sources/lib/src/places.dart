@@ -19,18 +19,20 @@ Place placeAt(CompilationUnit unit, int offset) {
 }
 
 /// [text] with each file of the standard library in it, which the analyzer
-/// looks for where no real file is, named in `package:dartc_libraries`.
+/// looks for where no real file is, named in `package:dartc_libraries`. Such a
+/// path begins the text or follows a space, so the same names deeper in another
+/// path stay as they are.
 String shown(String text) {
-  final parts = text.split(
-    '${StandardLibraries.sources}${Platform.pathSeparator}',
-  );
-  for (var i = 1; i < parts.length; i++) {
-    final end = parts[i].indexOf('.dart');
-    parts[i] = parts[i].replaceRange(
-      0,
-      end,
-      parts[i].substring(0, end).replaceAll(r'\', '/'),
-    );
+  final root = '${StandardLibraries.sources}${Platform.pathSeparator}';
+  final parts = text.split(root);
+  var result = parts.first;
+  for (final part in parts.skip(1)) {
+    final end = part.indexOf('.dart');
+    result += end < 0 || result.isNotEmpty && !result.endsWith(' ')
+        ? '$root$part'
+        : 'package:dartc_libraries/'
+              '${part.substring(0, end).replaceAll(r'\', '/')}'
+              '${part.substring(end)}';
   }
-  return parts.join('package:dartc_libraries/');
+  return result;
 }
