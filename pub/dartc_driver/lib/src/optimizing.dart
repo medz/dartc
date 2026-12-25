@@ -17,8 +17,8 @@ extension _Optimizing on _Codegen {
     Suspensions suspensions,
     MirFunction Function(MirFunction) split,
   ) async {
-    MirFunction inlined(Declaration id) {
-      final body = suspensions.expand(bodies[id]!);
+    MirFunction inlined(MirFunction whole) {
+      final body = suspensions.expand(whole);
       final next = inliner.inline(body, maxValues: _maxInlined);
       if (!identical(next, body)) {
         _verifyMir(next, .libraryOptimization, closed: true);
@@ -48,17 +48,22 @@ extension _Optimizing on _Codegen {
     try {
       final levels = _levels(bodies, roots);
       for (final level in levels) {
-        final next = await _optimizedIn(optimizers, level.map(inlined));
+        final next = await _optimizedIn(
+          optimizers,
+          level.map((id) => inlined(inliner.bodyOf(id)!)),
+        );
         next.map(finished).toList().forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
-      final live = _references(bodies, roots);
+      final live = _references(inliner.bodyOf, roots);
       for (final level in levels) {
         final again = [
           for (final id in level)
-            if (live.contains(id) && inliner.hasSoleCall(bodies[id]!))
-              if (inlined(id) case final next when !identical(next, bodies[id]))
-                next,
+            if (live.contains(id))
+              if (inliner.bodyOf(id)! case final body
+                  when inliner.hasSoleCall(body))
+                if (inlined(body) case final next when !identical(next, body))
+                  next,
         ];
         if (again.isEmpty) continue;
         final next = await _optimizedIn(optimizers, again);

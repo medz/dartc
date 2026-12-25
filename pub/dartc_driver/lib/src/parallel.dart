@@ -121,10 +121,11 @@ extension _NativeThreads on _Codegen {
     Map<Declaration, SumRange> ranges,
     List<Declaration> roots,
   ) {
-    final live = _references({
+    final all = {
       ...bodies,
       for (final range in ranges.values) range.body.declaration: range.body,
-    }, roots);
+    };
+    final live = _references((id) => all[id], roots);
     bodies.removeWhere((id, _) => !live.contains(id));
   }
 
