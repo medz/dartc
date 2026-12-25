@@ -38,6 +38,7 @@
 ### 📦 Size
 
 - **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
+- **dartc holds no package of others any more.** It reads what build hooks write and what configures them in `pubspec.yaml` with code of its own, which takes 7% off its size. Anchors, aliases and tags below `hooks` in that file are an error that names the line.
 - **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
 - **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
