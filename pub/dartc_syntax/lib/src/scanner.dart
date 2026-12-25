@@ -364,6 +364,15 @@ final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
   };
 }
 
+/// Where the name ends that starts at [start].
+int nameEnd(Uint8List source, int start) {
+  var end = start + 1;
+  while (end < source.length && _isNamePart(source[end])) {
+    end++;
+  }
+  return end;
+}
+
 bool _isDigit(int unit) => unit >= 0x30 && unit <= 0x39;
 
 bool _isHexadecimal(int unit) =>

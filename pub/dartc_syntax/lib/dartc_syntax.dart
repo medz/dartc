@@ -1,3 +1,11 @@
+/// Reads Dart source into flat syntax trees.
+library;
+
 export 'src/failure.dart';
-export 'src/scanner.dart';
+export 'src/kind.dart';
+export 'src/modifiers.dart';
+export 'src/names.dart';
+export 'src/parser.dart';
+export 'src/scanner.dart' show Tokens;
 export 'src/token.dart';
+export 'src/tree.dart';

@@ -1,0 +1,191 @@
+part of '../parser.dart';
+
+extension on Parser {
+  /// The members in braces of what is called [owner].
+  Place _members(NameId owner) {
+    if (_take(.semicolon)) return .none;
+    _expect(.openBrace);
+    final from = _items.length;
+    while (_kind != .closeBrace) {
+      _push(_member(owner));
+    }
+    _advance();
+    return _list(from);
+  }
+
+  Node _member(NameId owner) {
+    final annotations = _annotations(), start = _place;
+    if (_kind == .thisWord) return _annotate(_primaryBody(), annotations);
+    var modifiers = _memberModifiers();
+    if (_kind == .factoryWord && _startsFactory) {
+      _advance();
+      modifiers |= .factory;
+    }
+    final node = _startsConstructor(owner, modifiers)
+        ? _constructorOf(owner, modifiers)
+        : _methodOrFields(start, modifiers);
+    return _annotate(node, annotations);
+  }
+
+  Modifiers _memberModifiers() {
+    var modifiers = Modifiers.none;
+    while (true) {
+      final next = switch (_kind) {
+        .externalWord => Modifiers.external,
+        .staticWord => Modifiers.static,
+        .abstractWord => Modifiers.abstract,
+        .covariantWord => Modifiers.covariant,
+        .lateWord => Modifiers.late,
+        .finalWord => Modifiers.isFinal,
+        .varWord => Modifiers.isVar,
+        .constWord => Modifiers.isConst,
+        _ => Modifiers.none,
+      };
+      if (next == .none || _kind.isName && !_isModifier) return modifiers;
+      if (modifiers.has(next)) _fail('This word is already here.');
+      modifiers |= next;
+      _advance();
+    }
+  }
+
+  /// Whether the `factory` that is next starts a constructor.
+  bool get _startsFactory =>
+      _ahead() == .openParen ||
+      _ahead().isName &&
+          (_ahead(2) == .openParen ||
+              _ahead(2) == .period && _ahead(4) == .openParen);
+
+  bool _startsConstructor(NameId owner, Modifiers modifiers) {
+    if (modifiers.has(.factory) || _kind == .newWord) return true;
+    if (!_kind.isName || modifiers.has(.static) || _nameAt(_at) != owner) {
+      return false;
+    }
+    return _ahead() == .openParen ||
+        _ahead() == .period && _ahead(3) == .openParen;
+  }
+
+  /// A method, a getter, a setter, an operator, a function of a library or the
+  /// variables of either.
+  Node _methodOrFields(int start, Modifiers modifiers) {
+    final type = _startsTypedName ? _type() : Node.none;
+    final accessor = switch (_kind) {
+      .getWord when _ahead().isName => Modifiers.getter,
+      .setWord when _ahead().isName => Modifiers.setter,
+      .operatorWord when _startsOperator => Modifiers.operator,
+      _ => Modifiers.none,
+    };
+    if (accessor == .none && !_startsParameters(_at + 1)) {
+      return _end(_variables(start, modifiers, type));
+    }
+    if (accessor != .none) _advance();
+    final place = _place;
+    var name = accessor == .operator ? _operatorName() : _name();
+    final types = _typeParameters();
+    final parameters = accessor == .getter ? Place.none : _parameters();
+    if (accessor == .operator &&
+        _tree.source[place] == 0x2d &&
+        parameters == .none) {
+      name = .negate;
+    }
+    return _function(
+      place,
+      name,
+      modifiers | accessor,
+      type,
+      types,
+      parameters,
+      .member,
+    );
+  }
+
+  bool get _startsOperator {
+    if (_ahead() == .openParen) return false;
+    return !_ahead().isName &&
+        _ahead() != .semicolon &&
+        _ahead() != .comma &&
+        _ahead() != .assign;
+  }
+
+  /// `C(…)`, `C.name(…)`, `new(…)` or, with `factory` in front, `name(…)`.
+  Node _constructorOf(NameId owner, Modifiers modifiers) {
+    final start = _place;
+    var name = NameId.unnamed;
+    if (_take(.newWord)) {
+      if (_kind != .openParen) name = _name();
+    } else if (_kind != .openParen) {
+      final first = _name();
+      if (_take(.period)) {
+        if (first != owner) _fail('A constructor has the name of its class.');
+        name = _constructorName();
+      } else if (first != owner) {
+        if (!modifiers.has(.factory)) _fail('A type has to be here.', start);
+        name = first;
+      }
+    }
+    final parameters = _parameters();
+    var initializers = Place.none, target = Node.none;
+    ({Node body, Modifiers modifiers}) end;
+    if (modifiers.has(.factory) && _take(.assign)) {
+      target = _constructor();
+      end = (body: _add(.noBody, _place), modifiers: .none);
+      _expect(.semicolon);
+    } else {
+      if (!modifiers.has(.factory)) initializers = _initializers();
+      end = _body(.member);
+    }
+    final parts = _tree.addAll([
+      (modifiers | end.modifiers).bits,
+      parameters.index,
+      initializers.index,
+      end.body.index,
+      target.index,
+    ]);
+    return _tree.add(.constructor, start, name.index, parts.index);
+  }
+
+  /// `this : …;`, which belongs to the constructor in the header.
+  Node _primaryBody() {
+    final start = _expect(.thisWord), initializers = _initializers();
+    final (:body, modifiers: _) = _body(.member);
+    return _tree.add(.primaryBody, start, initializers.index, body.index);
+  }
+
+  Place _initializers() {
+    if (!_take(.colon)) return .none;
+    final from = _items.length, allowsFunctions = _allowsFunctions;
+    _allowsFunctions = false;
+    do {
+      _push(_initializer());
+    } while (_take(.comma));
+    _allowsFunctions = allowsFunctions;
+    return _list(from);
+  }
+
+  Node _initializer() {
+    final start = _place;
+    switch (_kind) {
+      case .assertWord:
+        return _assertion();
+      case .superWord:
+        _advance();
+        return _constructorCall(.superInitializer, start);
+      case .thisWord:
+        _advance();
+        final isField = _kind == .period && _ahead(2) == .assign;
+        if (!isField) return _constructorCall(.thisInitializer, start);
+        _advance();
+      default:
+        break;
+    }
+    final place = _place, name = _name();
+    _expect(.assign);
+    final value = _expression();
+    return _tree.add(.fieldInitializer, place, name.index, value.index);
+  }
+
+  Node _constructorCall(Kind kind, int start) {
+    final name = _take(.period) ? _constructorName() : NameId.unnamed;
+    final arguments = _arguments(.none);
+    return _tree.add(kind, start, name.index, arguments.place.index);
+  }
+}
