@@ -222,8 +222,11 @@ final class _Groups(
   MirFunction? _choice(_Group group, StaticCall batch) {
     final jobs = group.jobs, least = calls.minimumIterations;
     final counts = {for (final job in jobs) ?job.count};
-    final fixed = [...jobs.where((job) => job.count == null)];
-    if (counts.isEmpty || fixed.length > 1 || fixed.any(_splits)) return null;
+    var threads = 0;
+    for (final job in jobs) {
+      if (job.count == null) threads += _splits(job) ? 2 : 1;
+    }
+    if (counts.isEmpty || threads > 1) return null;
     final definitions = <(ValueId, MirOp)>[];
     final values = <ValueId, ValueId>{};
     final parameters = [
