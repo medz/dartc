@@ -16,6 +16,9 @@ another secret is. The code is written for that:
   holds without an object of its own. SHA-384 and SHA-512 are the exception.
   Their words have 64 bits.
 
+That a sealed text was altered is no secret, and shows. Where it was altered
+does not.
+
 What that is worth depends on the compiler:
 
 - **dartc**: checked for each change, on Linux x64 and ARM64. A program computes
