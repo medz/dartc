@@ -1,3 +1,7 @@
+// CI runs these before every other job, and so leaves them out of the rest.
+@Tags(['rules'])
+library;
+
 import 'dart:io';
 
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
@@ -103,7 +107,9 @@ void main() {
 
   test('tests, tools and CI are written in Dart', () {
     // C stays where tests call compiled Dart from C.
-    expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
+    // install.sh runs before there is a Dart SDK or a dartc.
+    final scripts = _sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']);
+    expect(scripts.where((path) => path != 'install.sh'), isEmpty);
   });
 
   test('files have at most 600 lines and functions at most 80', () {

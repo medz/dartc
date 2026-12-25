@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'multiply_high.dart';
+
 /// The public key of the private [key] of 32 random bytes.
 Uint8List x25519PublicKey(Uint8List key) =>
     _multiple(key, Uint8List(32)..[0] = 9);
@@ -20,15 +22,17 @@ Uint8List? x25519Secret(Uint8List key, Uint8List peer) {
   return bits == 0 ? null : secret;
 }
 
-/// A number modulo 2^255 − 19 as ten limbs with signs. Limb `i` counts
-/// 2^⌈25.5 i⌉, so it has 26 bits if `i` is even and 25 if it is odd.
+/// A number modulo 2^255 − 19 as five limbs without signs, of 51 bits each. Limb
+/// `i` counts 2^(51 i).
 ///
-/// After [_carry] a limb is within 1.01 · 2^25, or 1.01 · 2^24 if `i` is odd. A
-/// sum or a difference of two such numbers may be multiplied as it is: ten
-/// products, of which the greatest counts 38 times, stay within 2^60.
+/// A result of [_multiply], [_square], [_addScaled] or [_read] has no limb above
+/// 2^51 + 2^23. A sum of two such numbers stays below 2^52 + 2^24 and a
+/// difference below 3 · 2^51 + 2^24, and both may be multiplied as they are.
 typedef _Number = Int64List;
 
-_Number _number(int value) => Int64List(10)..[0] = value;
+const _mask = (1 << 51) - 1;
+
+_Number _number(int value) => Int64List(5)..[0] = value;
 
 /// The first coordinate of [key] times the point with the first coordinate
 /// [point].
@@ -69,24 +73,18 @@ Uint8List _multiple(Uint8List key, Uint8List point) {
   final result = _write(x2);
   scalar.fillRange(0, 32, 0);
   for (final number in [x2, z2, x3, z3, a, b, c, d]) {
-    number.fillRange(0, 10, 0);
+    number.fillRange(0, 5, 0);
   }
   return result;
 }
 
 /// The number of the 255 bits at the start of [bytes].
 _Number _read(Uint8List bytes) {
-  final out = _number(0);
-  var bits = 0, held = 0, limb = 0;
-  for (var i = 0; i < 32; i++) {
-    bits |= bytes[i] << held;
-    held += 8;
-    final size = 26 - (limb & 1);
-    if (held >= size && limb < 10) {
-      out[limb++] = bits & (1 << size) - 1;
-      bits >>= size;
-      held -= size;
-    }
+  final data = ByteData.sublistView(bytes), out = _number(0);
+  for (var i = 0; i < 5; i++) {
+    // The last limb is within the last eight bytes.
+    final bit = 51 * i, at = i < 4 ? bit >> 3 : 24;
+    out[i] = data.getUint64(at, .little) >>> bit - 8 * at & _mask;
   }
   return out;
 }
@@ -94,29 +92,28 @@ _Number _read(Uint8List bytes) {
 /// The bytes of the least number from zero that equals [a].
 Uint8List _write(_Number a) {
   // How many times 2^255 − 19 fits: the part above 2^255 once 19 is added.
-  var over = 19 * a[9] + (1 << 24) >> 25;
-  for (var i = 0; i < 10; i++) {
-    over = a[i] + over >> 26 - (i & 1);
+  var over = 19;
+  for (var i = 0; i < 5; i++) {
+    over = a[i] + over >>> 51;
   }
-  final bytes = Uint8List(32);
-  var bits = 0, held = 0, at = 0, carry = 19 * over;
-  for (var i = 0; i < 10; i++) {
-    final size = 26 - (i & 1);
+  final bytes = Uint8List(32), data = ByteData.sublistView(bytes);
+  var carry = 19 * over, last = 0;
+  for (var i = 0; i < 5; i++) {
     carry += a[i];
-    bits |= (carry & (1 << size) - 1) << held;
-    carry >>= size;
-    for (held += size; held >= 8; held -= 8) {
-      bytes[at++] = bits;
-      bits >>= 8;
+    final limb = carry & _mask;
+    carry >>>= 51;
+    if (i > 0) {
+      final word = last >>> 13 * (i - 1) | limb << 64 - 13 * i;
+      data.setUint64(8 * (i - 1), word, .little);
     }
+    last = limb;
   }
-  bytes[at] = bits;
   return bytes;
 }
 
 /// Exchanges [a] and [b] if [swap] is one, and not if it is zero.
 void _swap(_Number a, _Number b, int swap) {
-  for (var i = 0; i < 10; i++) {
+  for (var i = 0; i < 5; i++) {
     final change = -swap & (a[i] ^ b[i]);
     a[i] ^= change;
     b[i] ^= change;
@@ -124,70 +121,81 @@ void _swap(_Number a, _Number b, int swap) {
 }
 
 void _addAndSubtract(_Number sum, _Number difference, _Number a, _Number b) {
-  for (var i = 0; i < 10; i++) {
+  // Twice 2^255 − 19 keeps each limb of the difference above zero.
+  var twice = 0xfffffffffffda;
+  for (var i = 0; i < 5; i++) {
     final x = a[i], y = b[i];
     sum[i] = x + y;
-    difference[i] = x - y;
+    difference[i] = x + twice - y;
+    twice = 0xffffffffffffe;
   }
 }
 
-/// Moves to the next limb what a limb of [out] has too much. What the last one
-/// has too much counts 2^255, which equals 19.
-void _carry(_Number out) {
-  var carry = 0;
-  for (var i = 0; i < 10; i += 2) {
-    final even = out[i] + carry;
-    carry = even + (1 << 25) >> 26;
-    out[i] = even - (carry << 26);
-    final odd = out[i + 1] + carry;
-    carry = odd + (1 << 24) >> 25;
-    out[i + 1] = odd - (carry << 25);
-  }
-  final first = out[0] + 19 * carry;
-  carry = first + (1 << 25) >> 26;
-  out[0] = first - (carry << 26);
-  out[1] += carry;
+/// Adds the product of [a] and [b] to a number that is [high] times 2^51 and
+/// [low], where the low part takes 51 bits of the product. [a] has at most 56
+/// bits and [b] at most 59, so that with the 13 bits they are moved by, the
+/// parts of the product are the halves of 128 bits.
+///
+/// A limb times another, or a double or 19 times one, adds less than 2^60 to
+/// [high], so five of them fit, and need no carry from the low part.
+@pragma('vm:prefer-inline')
+(int, int) _plusProduct(int low, int high, int a, int b) {
+  final x = a << 8, y = b << 5;
+  return (low + (x * y >>> 13), high + multiplyHigh(x, y));
 }
 
 /// Adds to [a] the product of [b] and (486662 − 2) / 4, a constant of the curve.
 void _addScaled(_Number out, _Number a, _Number b) {
-  for (var i = 0; i < 10; i++) {
-    out[i] = a[i] + 121665 * b[i];
+  var carry = 0;
+  for (var i = 0; i < 5; i++) {
+    final (low, high) = _plusProduct(a[i] + carry, 0, 121665, b[i]);
+    out[i] = low & _mask;
+    carry = high + (low >>> 51);
   }
-  _carry(out);
+  out[0] += 19 * carry;
 }
 
-/// Multiplies. Two odd limbs count twice, as each is half a bit short, and what
-/// is above 2^255 counts 19 times.
+/// Multiplies. What is above 2^255 counts 19 times.
 void _multiply(_Number out, _Number a, _Number b) {
   final a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4];
-  final a5 = a[5], a6 = a[6], a7 = a[7], a8 = a[8], a9 = a[9];
   final b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3], b4 = b[4];
-  final b5 = b[5], b6 = b[6], b7 = b[7], b8 = b[8], b9 = b[9];
-  final d1 = 2 * a1, d3 = 2 * a3, d5 = 2 * a5, d7 = 2 * a7, d9 = 2 * a9;
-  final w1 = 19 * b1, w2 = 19 * b2, w3 = 19 * b3, w4 = 19 * b4, w5 = 19 * b5;
-  final w6 = 19 * b6, w7 = 19 * b7, w8 = 19 * b8, w9 = 19 * b9;
-  final h0 = a0 * b0 + d1 * w9 + a2 * w8 + d3 * w7 + a4 * w6;
-  out[0] = h0 + d5 * w5 + a6 * w4 + d7 * w3 + a8 * w2 + d9 * w1;
-  final h1 = a0 * b1 + a1 * b0 + a2 * w9 + a3 * w8 + a4 * w7;
-  out[1] = h1 + a5 * w6 + a6 * w5 + a7 * w4 + a8 * w3 + a9 * w2;
-  final h2 = a0 * b2 + d1 * b1 + a2 * b0 + d3 * w9 + a4 * w8;
-  out[2] = h2 + d5 * w7 + a6 * w6 + d7 * w5 + a8 * w4 + d9 * w3;
-  final h3 = a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + a4 * w9;
-  out[3] = h3 + a5 * w8 + a6 * w7 + a7 * w6 + a8 * w5 + a9 * w4;
-  final h4 = a0 * b4 + d1 * b3 + a2 * b2 + d3 * b1 + a4 * b0;
-  out[4] = h4 + d5 * w9 + a6 * w8 + d7 * w7 + a8 * w6 + d9 * w5;
-  final h5 = a0 * b5 + a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1;
-  out[5] = h5 + a5 * b0 + a6 * w9 + a7 * w8 + a8 * w7 + a9 * w6;
-  final h6 = a0 * b6 + d1 * b5 + a2 * b4 + d3 * b3 + a4 * b2;
-  out[6] = h6 + d5 * b1 + a6 * b0 + d7 * w9 + a8 * w8 + d9 * w7;
-  final h7 = a0 * b7 + a1 * b6 + a2 * b5 + a3 * b4 + a4 * b3;
-  out[7] = h7 + a5 * b2 + a6 * b1 + a7 * b0 + a8 * w9 + a9 * w8;
-  final h8 = a0 * b8 + d1 * b7 + a2 * b6 + d3 * b5 + a4 * b4;
-  out[8] = h8 + d5 * b3 + a6 * b2 + d7 * b1 + a8 * b0 + d9 * w9;
-  final h9 = a0 * b9 + a1 * b8 + a2 * b7 + a3 * b6 + a4 * b5;
-  out[9] = h9 + a5 * b4 + a6 * b3 + a7 * b2 + a8 * b1 + a9 * b0;
-  _carry(out);
+  final w1 = 19 * b1, w2 = 19 * b2, w3 = 19 * b3, w4 = 19 * b4;
+  var (low, high) = _plusProduct(0, 0, a0, b0);
+  (low, high) = _plusProduct(low, high, a1, w4);
+  (low, high) = _plusProduct(low, high, a2, w3);
+  (low, high) = _plusProduct(low, high, a3, w2);
+  (low, high) = _plusProduct(low, high, a4, w1);
+  final r0 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, a0, b1);
+  (low, high) = _plusProduct(low, high, a1, b0);
+  (low, high) = _plusProduct(low, high, a2, w4);
+  (low, high) = _plusProduct(low, high, a3, w3);
+  (low, high) = _plusProduct(low, high, a4, w2);
+  final r1 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, a0, b2);
+  (low, high) = _plusProduct(low, high, a1, b1);
+  (low, high) = _plusProduct(low, high, a2, b0);
+  (low, high) = _plusProduct(low, high, a3, w4);
+  (low, high) = _plusProduct(low, high, a4, w3);
+  final r2 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, a0, b3);
+  (low, high) = _plusProduct(low, high, a1, b2);
+  (low, high) = _plusProduct(low, high, a2, b1);
+  (low, high) = _plusProduct(low, high, a3, b0);
+  (low, high) = _plusProduct(low, high, a4, w4);
+  final r3 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, a0, b4);
+  (low, high) = _plusProduct(low, high, a1, b3);
+  (low, high) = _plusProduct(low, high, a2, b2);
+  (low, high) = _plusProduct(low, high, a3, b1);
+  (low, high) = _plusProduct(low, high, a4, b0);
+  final r4 = low & _mask;
+  final first = r0 + 19 * (high + (low >>> 51));
+  out[0] = first & _mask;
+  out[1] = r1 + (first >>> 51);
+  out[2] = r2;
+  out[3] = r3;
+  out[4] = r4;
 }
 
 /// Multiplies [a] by itself, and the result by itself, [times] times in all.
@@ -200,27 +208,34 @@ void _square(_Number out, _Number a, int times) {
 
 void _squareOnce(_Number out) {
   final a0 = out[0], a1 = out[1], a2 = out[2], a3 = out[3], a4 = out[4];
-  final a5 = out[5], a6 = out[6], a7 = out[7], a8 = out[8], a9 = out[9];
-  final d0 = 2 * a0, d1 = 2 * a1, d2 = 2 * a2, d3 = 2 * a3, d4 = 2 * a4;
-  final d5 = 2 * a5, d6 = 2 * a6, d7 = 2 * a7, d8 = 2 * a8;
-  final w6 = 19 * a6, w7 = 19 * a7, w8 = 19 * a8, w9 = 19 * a9;
-  final v5 = 38 * a5, v7 = 38 * a7, v9 = 38 * a9;
-  final h0 = a0 * a0 + d1 * v9 + d2 * w8 + d3 * v7 + d4 * w6;
-  out[0] = h0 + a5 * v5;
-  out[1] = d0 * a1 + d2 * w9 + d3 * w8 + d4 * w7 + d5 * w6;
-  final h2 = d0 * a2 + a1 * d1 + d3 * v9 + d4 * w8 + d5 * v7;
-  out[2] = h2 + a6 * w6;
-  out[3] = d0 * a3 + d1 * a2 + d4 * w9 + d5 * w8 + d6 * w7;
-  final h4 = d0 * a4 + d1 * d3 + a2 * a2 + d5 * v9 + d6 * w8;
-  out[4] = h4 + a7 * v7;
-  out[5] = d0 * a5 + d1 * a4 + d2 * a3 + d6 * w9 + d7 * w8;
-  final h6 = d0 * a6 + d1 * d5 + d2 * a4 + a3 * d3 + d7 * v9;
-  out[6] = h6 + a8 * w8;
-  out[7] = d0 * a7 + d1 * a6 + d2 * a5 + d3 * a4 + d8 * w9;
-  final h8 = d0 * a8 + d1 * d7 + d2 * a6 + d3 * d5 + a4 * a4;
-  out[8] = h8 + a9 * v9;
-  out[9] = d0 * a9 + d1 * a8 + d2 * a7 + d3 * a6 + d4 * a5;
-  _carry(out);
+  final d0 = 2 * a0, d1 = 2 * a1, d2 = 2 * a2, d3 = 2 * a3;
+  final w3 = 19 * a3, w4 = 19 * a4;
+  var (low, high) = _plusProduct(0, 0, a0, a0);
+  (low, high) = _plusProduct(low, high, d1, w4);
+  (low, high) = _plusProduct(low, high, d2, w3);
+  final r0 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, d0, a1);
+  (low, high) = _plusProduct(low, high, d2, w4);
+  (low, high) = _plusProduct(low, high, a3, w3);
+  final r1 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, d0, a2);
+  (low, high) = _plusProduct(low, high, a1, a1);
+  (low, high) = _plusProduct(low, high, d3, w4);
+  final r2 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, d0, a3);
+  (low, high) = _plusProduct(low, high, d1, a2);
+  (low, high) = _plusProduct(low, high, a4, w4);
+  final r3 = low & _mask;
+  (low, high) = _plusProduct(high + (low >>> 51), 0, d0, a4);
+  (low, high) = _plusProduct(low, high, d1, a3);
+  (low, high) = _plusProduct(low, high, a2, a2);
+  final r4 = low & _mask;
+  final first = r0 + 19 * (high + (low >>> 51));
+  out[0] = first & _mask;
+  out[1] = r1 + (first >>> 51);
+  out[2] = r2;
+  out[3] = r3;
+  out[4] = r4;
 }
 
 /// The number that gives one when it is multiplied by [a]: [a] to the power
@@ -252,6 +267,6 @@ void _invert(_Number out, _Number a) {
   _square(t, ones, 5);
   _multiply(out, t, x11);
   for (final number in [x2, x9, x11, t, ones, ten, fifty]) {
-    number.fillRange(0, 10, 0);
+    number.fillRange(0, 5, 0);
   }
 }

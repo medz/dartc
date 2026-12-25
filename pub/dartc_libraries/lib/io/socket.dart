@@ -63,7 +63,7 @@ base class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
   /// is destroyed.
   (RawSocket, StreamSubscription<RawSocketEvent>) _detach() {
     _checkOpen();
-    _isOver = true;
+    _isOver = _isClosed = true;
     _bytes.close();
     if (!_done.isCompleted) _done.complete();
     return (_raw, _subscription);

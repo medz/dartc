@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'hmac.dart';
+
 /// A cipher that seals the texts of records with one key.
 /// [RFC 5116](https://www.rfc-editor.org/rfc/rfc5116)
 abstract base class Aead() {
@@ -37,12 +39,28 @@ abstract base class Aead() {
   /// Hides [text] and appends the tag, which also covers [additional]. No two
   /// texts may have the same [nonce] of [nonceBytes] bytes.
   Uint8List seal(Uint8List nonce, Uint8List additional, Uint8List text) {
-    _check(nonce);
-    final length = text.length, buffer = _blocks(length)..setAll(0, text);
-    final tag = apply(nonce, additional, buffer, length, opens: false);
-    buffer.setAll(length, tag);
+    final length = text.length;
+    final buffer = Uint8List(roomFor(length))..setAll(0, text);
+    sealIn(nonce, additional, buffer, length);
     return Uint8List.sublistView(buffer, 0, length + tagBytes);
   }
+
+  /// As [seal] for the text of [length] bytes at the start of [buffer], which
+  /// has [roomFor] them, starts at a multiple of four bytes, and is zero after
+  /// the text.
+  void sealIn(
+    Uint8List nonce,
+    Uint8List additional,
+    Uint8List buffer,
+    int length,
+  ) {
+    _check(nonce);
+    final tag = apply(nonce, additional, buffer, length, opens: false);
+    buffer.setAll(length, tag);
+  }
+
+  /// The bytes of blocks of 64 for a text of [length] bytes and its tag.
+  static int roomFor(int length) => length + tagBytes + 63 & -64;
 
   /// The text that [seal] made [sealed] of, or null if [sealed], [nonce] or
   /// [additional] are not those of that call.
@@ -50,13 +68,9 @@ abstract base class Aead() {
     _check(nonce);
     final length = sealed.length - tagBytes;
     if (length < 0) return null;
-    final buffer = _blocks(length)..setRange(0, length, sealed);
+    final buffer = Uint8List(roomFor(length))..setRange(0, length, sealed);
     final tag = apply(nonce, additional, buffer, length, opens: true);
-    var different = 0;
-    for (var i = 0; i < tagBytes; i++) {
-      different |= tag[i] ^ sealed[length + i];
-    }
-    if (different != 0) {
+    if (!isSameCode(tag, Uint8List.sublistView(sealed, length))) {
       buffer.fillRange(0, length, 0);
       return null;
     }
@@ -72,6 +86,3 @@ abstract base class Aead() {
     }
   }
 }
-
-/// Blocks of 64 zeros for a text of [length] bytes and its tag.
-Uint8List _blocks(int length) => Uint8List(length + Aead.tagBytes + 63 & -64);

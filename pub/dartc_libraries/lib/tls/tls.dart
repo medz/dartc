@@ -74,7 +74,7 @@ final class TlsIdentity({
 }
 
 /// What is special about one connection.
-final class const TlsRequest({
+final class TlsRequest({
   /// The name or address of the server, or null for the side of the server.
   final String? host,
   final List<String> protocols = const [],
@@ -90,6 +90,20 @@ final class const TlsRequest({
   final bool requiresCertificate = false,
 }) {
   bool get isServer => host == null;
+
+  /// What [acceptsAnyway] threw. The library rejects the certificate then, as
+  /// it may wait for the answer in a call of the system.
+  (Object, StackTrace)? thrown;
+
+  /// Whether the program accepts a [certificate] that is not trusted.
+  bool _accepts(Uint8List certificate) {
+    try {
+      return acceptsAnyway?.call(certificate) ?? false;
+    } catch (error, trace) {
+      thrown = (error, trace);
+      return false;
+    }
+  }
 }
 
 /// A library of the system.

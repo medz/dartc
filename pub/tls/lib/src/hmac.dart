@@ -50,6 +50,16 @@ final class Hmac._(
   }
 }
 
+/// Whether the codes [a] and [b] are the same. Where they differ does not show.
+bool isSameCode(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  var different = 0;
+  for (var i = 0; i < a.length; i++) {
+    different |= a[i] ^ b[i];
+  }
+  return different == 0;
+}
+
 /// A key made of [secret], whose bits may be uneven, and [salt].
 /// [RFC 5869, 2.2](https://www.rfc-editor.org/rfc/rfc5869#section-2.2)
 Uint8List hkdfExtract(Hash Function() hash, Uint8List salt, Uint8List secret) {

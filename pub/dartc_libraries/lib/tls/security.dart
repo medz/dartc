@@ -144,10 +144,7 @@ abstract base class _SecuritySession(
     cf.release(trust);
     if (isTrusted) return;
     final failure = _distrust(error);
-    final accepts = _request.acceptsAnyway;
-    if (certificate == null || accepts == null || !accepts(certificate!)) {
-      throw failure;
-    }
+    if (certificate == null || !_request._accepts(certificate!)) throw failure;
   }
 
   static void _trustNobody(int trust) {
