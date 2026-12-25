@@ -1,0 +1,11 @@
+{
+  "why": "Loops that move several counters, or that read and write typed data at an offset from one, take several elements at once, which makes them 5 to 25 times as fast. The compiler holds the code that finds them. Programs that search text from its end take up to 48 bytes more.",
+  "bytes": {
+    "dartc": 12800,
+    "medium": 48,
+    "class_types": 16,
+    "record_set": 16,
+    "record_sum": 16,
+    "sum": 16
+  }
+}
