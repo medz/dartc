@@ -1,3 +1,9 @@
+## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
+
+- On Linux, a client with its own certificate that judges an untrusted server with `onBadCertificate` or `HttpClient.badCertificateCallback` asks before it sends that certificate. The server got it even where the callback then rejected the server. The private key was not sent. ([#521](https://github.com/medz/dartc/pull/521))
+- **Windows is still affected.** There the certificate of the client still reaches an untrusted server before the callback decides. Do not give a connection both a client certificate and such a callback: add the root of the server, or its self-signed certificate, to the trust of the connection with `SecurityContext.setTrustedCertificates`, and set no callback.
+- A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back. ([#524](https://github.com/medz/dartc/pull/524))
+
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
 - Programs that allocate start on Linux machines with less than about 13 GB of memory and swap space. They aborted there without a word, and so did dartc itself. ([#498](https://github.com/medz/dartc/pull/498))
