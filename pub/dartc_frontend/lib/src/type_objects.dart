@@ -233,19 +233,44 @@ extension on LibraryMir {
     return _address(symbol);
   }
 
-  /// Gives every form its data, which can refer to others.
+  /// Gives every form its data, which can refer to others. A subtype test looks
+  /// for the class that it asks for among the supertypes of a form, so only
+  /// those of classes that have a form for another reason are there.
   void _describeForms() {
+    final library = _objects.ownClass('_TypeForm').library;
+    final known = <InterfaceElement>{};
+    final waiting = <InterfaceElement, List<InterfaceType>>{};
+    // The type arguments of supertypes can add forms.
+    for (var i = 0; i < _forms.length; i++) {
+      final (symbol: _, :sort, key: _, :type) = _forms[i];
+      final own = _formSupertypes(sort, type, library.typeProvider);
+      if (type is InterfaceType) known.add(type.element);
+      for (final t in own.followedBy(
+        waiting.remove(type.element) ?? const [],
+      )) {
+        if (sort != .declared || known.contains(t.element)) {
+          _typeObject(t, library);
+        } else {
+          (waiting[t.element] ??= []).add(t);
+        }
+      }
+    }
     for (var i = 0; i < _forms.length; i++) {
       final (:symbol, :sort, :key, :type) = _forms[i];
       _constants.data[symbol] = (
         tag: _typeForm.tag,
         text: null,
-        fields: _formData(sort, key, type),
+        fields: _formData(sort, key, type, known),
       );
     }
   }
 
-  List<_Word> _formData(_Sort sort, String key, DartType type) {
+  List<_Word> _formData(
+    _Sort sort,
+    String key,
+    DartType type,
+    Set<InterfaceElement> known,
+  ) {
     final library = _objects.ownClass('_TypeForm').library;
     final provider = library.typeProvider;
     _Word texts(Iterable<String> names) => _constantList(provider.stringType, [
@@ -283,14 +308,14 @@ extension on LibraryMir {
       _bits(type is FunctionType ? type.typeParameters.length : 0),
       _constantList(_anyType, [
         for (final t in _formSupertypes(sort, type, provider))
-          _typeObject(t, library),
+          if (known.contains(t.element)) _typeObject(t, library),
       ]),
     ];
   }
 
   /// The type of null for Never, the future for a FutureOr, and otherwise the
   /// types that a class implements.
-  Iterable<DartType> _formSupertypes(
+  Iterable<InterfaceType> _formSupertypes(
     _Sort sort,
     DartType type,
     TypeProvider provider,
@@ -309,7 +334,8 @@ extension on LibraryMir {
     ];
     return [
       for (final t in element.allSupertypes)
-        if (!t.isDartCoreObject) substitute(t, element.typeParameters, numbers),
+        if (!t.isDartCoreObject)
+          substitute(t, element.typeParameters, numbers) as InterfaceType,
     ];
   }
 
