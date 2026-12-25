@@ -181,7 +181,7 @@ final class _Codegen(
   /// the threads can run it.
   LirFunction Function(MirFunction) _lowering({
     required String Function(Declaration) symbol,
-    required HeapCalls heapCalls,
+    required HeapCalls? heapCalls,
     required LoweringPlan? inputs,
     required CallbackThread thread,
     required int? threadWord,
@@ -235,7 +235,7 @@ final class _Codegen(
     IsolateLayout? isolates,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
-    final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
+    final heapCalls = usesHeap ? _heapCalls(prepared) : null;
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
     final suspends = usesHeap && prepared.values.any(_suspends);
@@ -250,7 +250,7 @@ final class _Codegen(
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
-      persistent ? heapCalls : noHeapCalls,
+      (persistent ? heapCalls : null) ?? noHeapCalls,
       command: persistent,
       analyze: !everyAllocation,
       batch: !usesHeap && helpers.isEmpty,
