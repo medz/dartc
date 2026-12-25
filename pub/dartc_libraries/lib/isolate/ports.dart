@@ -28,7 +28,7 @@ final class const _SendPort(final int _mailbox, final int _id)
 /// Receives messages in the root zone.
 abstract interface class RawReceivePort {
   factory([Function? handler, String debugName = '']) =>
-      _RawReceivePort(handler, debugName);
+      _RawReceivePort()..handler = handler;
 
   set handler(Function? newHandler);
 
@@ -41,10 +41,9 @@ abstract interface class RawReceivePort {
 }
 
 @pragma('vm:isolate-unsendable')
-final class _RawReceivePort([Function? first, String debugName = ''])
+final class _RawReceivePort([var void Function(Object?)? _handler])
     extends Receiver
     implements RawReceivePort {
-  void Function(Never)? _handler;
   var _isOpen = true;
   var _holds = true;
 
@@ -52,16 +51,18 @@ final class _RawReceivePort([Function? first, String debugName = ''])
   late final SendPort sendPort;
 
   this {
-    handler = first;
     onUndelivered = _refuse;
     sendPort = _SendPort(mailbox, addReceiver(this));
     holdProgram();
   }
 
+  /// Any function can be here, so only a program that uses this has a call that
+  /// can lead to each of them.
   @override
   set handler(Function? newHandler) => _handler = switch (newHandler) {
     null => null,
-    void Function(Never) one => one,
+    void Function(Object?) any => any,
+    void Function(Never) one => (message) => (one as Function)(message),
     _ => throw ArgumentError.value(
       newHandler,
       'handler',
@@ -74,7 +75,7 @@ final class _RawReceivePort([Function? first, String debugName = ''])
     final handler = _handler;
     if (handler == null) return _refuse(message);
     final value = _open(message);
-    Zone.root.runGuarded(() => (handler as Function)(value));
+    Zone.root.runGuarded(() => handler(value));
   }
 
   @override
@@ -101,10 +102,17 @@ final class _RawReceivePort([Function? first, String debugName = ''])
 
 /// A stream of the messages of one port, which ends with [close].
 abstract interface class ReceivePort implements Stream<dynamic> {
-  factory([String debugName = '']) =>
-      _ReceivePort(RawReceivePort(null, debugName));
+  factory([String debugName = '']) {
+    final raw = _RawReceivePort(), port = _ReceivePort(raw);
+    raw._handler = port._messages.add;
+    return port;
+  }
 
-  factory fromRawReceivePort(RawReceivePort rawPort) = _ReceivePort;
+  factory fromRawReceivePort(RawReceivePort rawPort) {
+    final port = _ReceivePort(rawPort);
+    rawPort.handler = port._messages.add;
+    return port;
+  }
 
   @override
   StreamSubscription<dynamic> listen(
@@ -124,10 +132,6 @@ final class _ReceivePort(final RawReceivePort _port)
     extends Stream<dynamic>
     implements ReceivePort {
   late final _messages = StreamController<dynamic>(onCancel: close, sync: true);
-
-  this {
-    _port.handler = _messages.add;
-  }
 
   @override
   SendPort get sendPort => _port.sendPort;
