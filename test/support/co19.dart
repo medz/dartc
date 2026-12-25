@@ -8,8 +8,9 @@ import 'compile.dart';
 
 /// Runs co19, each test in a program of its own.
 ///
-/// A run-time test passes by exiting normally. A static error test passes when
-/// every problem reported is on a line that its `[analyzer]` markers name.
+/// A run-time test passes by exiting normally, and one that says it is
+/// asynchronous also by saying that it finished. A static error test passes
+/// when every problem reported is on a line that its `[analyzer]` markers name.
 /// Each test prints a `co19` line with its kind, and a run-time test also
 /// whether it was built, for `tool/co19_report.dart`. One that is not supported
 /// yet gives the reason.
@@ -53,7 +54,7 @@ void co19() {
         return;
       }
       _placeResources(path, executable);
-      await expectRuns(executable, environment: _environment);
+      await _expectPasses(executable);
     }, skip: skip);
   }
 }
@@ -97,6 +98,19 @@ final _environment = {
   'TMPDIR': Directory.systemTemp.resolveSymbolicLinksSync(),
 };
 
+/// Runs [executable] and expects it to pass. A program exits normally when
+/// nothing is left to wait for, also if a callback of the test never ran, so
+/// `asyncStart` and `asyncEnd` of co19 print whether it did.
+Future<void> _expectPasses(String executable) async {
+  final result = await runTestProgram(executable, environment: _environment);
+  if (result == null) return;
+  final output = '${result.stdout}${result.stderr}';
+  expect(result.exitCode, 0, reason: output);
+  if (result.stdout.contains('unittest-suite-wait-for-done')) {
+    expect(result.stdout, contains('unittest-suite-success'), reason: output);
+  }
+}
+
 /// Copies the files that the test at [path] looks for beside its script.
 void _placeResources(String path, String executable) {
   for (final line in RegExp(
@@ -123,6 +137,13 @@ const _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2447-L2459
   'Language/Functions/Formal_Parameters/Optional_Formals/syntax_t08.dart':
       'refuses the colon before a default value, which means the same as =',
+  // yield*: while the subscription of the generator is paused, the generator
+  // waits before it listens to the stream, and once canceled it never does.
+  // Then StreamController.close, by its comment, never completes.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19796-L19804
+  'Language/Statements/Yield_and_Yield_Each/Yield_Each/'
+          'execution_async_A03_t03.dart':
+      'expects yield* to listen to a stream for a paused subscription',
   // promote: only a subtype of the current type promotes a variable.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
   'LanguageFeatures/Extension-types/exhaustiveness_cast_A03_t01.dart':
@@ -194,7 +215,7 @@ String? _outOfScope(String source) {
     r'^// SharedOptions=.*--enable-experiment',
     multiLine: true,
   ).hasMatch(source)) {
-    return 'needs an experiment that Dart 3.14 does not have';
+    return 'needs an experiment, which is no part of the language';
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {

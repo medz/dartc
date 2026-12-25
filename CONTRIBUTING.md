@@ -17,7 +17,7 @@ The [issues](https://github.com/medz/dartc/issues) hold what is not done.
 
 ## Set up a checkout
 
-You need Dart SDK 3.14.0.
+You need a Dart SDK, 3.14 or later.
 
 ```sh
 git clone https://github.com/medz/dartc.git
@@ -37,7 +37,7 @@ applies the analyzer patch in `patches/`.
 | `dart analyze --fatal-infos` | Analyzes the workspace. |
 | `dart test` | Runs the tests of the product. Each package in `pub/`, and `fuzz/`, has its own. |
 | `dart test --tags native` | Runs what every supported host must pass. |
-| `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. |
+| `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. The host needs IPv6 and DNS. The Conformance workflow runs it every week, and by hand on any branch. |
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
@@ -65,7 +65,7 @@ does not make a result correct, and a difference does not make it wrong.
 | Question | Authority |
 | --- | --- |
 | The language | A normative clause of `specification/dartLangSpec.tex`, or an adopted feature in `accepted/`, in the pinned checkout. Keep its conditions, including any freedom it leaves to implementations. |
-| A library | Its declaration and documentation comment in [`dart-lang/sdk`](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib) at the pinned revision. |
+| A library | Its declaration in [`interface`](pub/dartc_libraries/interface) and what the [public documentation](https://github.com/dart-lang/sdk/tree/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib) of the Dart API says about it. |
 | C callers and FFI | The C ABI of the target and `dart_api_dl.h`. |
 
 The documentation site, SDK examples and the output of the official `dart`
@@ -105,7 +105,7 @@ cannot show that.
 
 | What is tested | Where |
 | --- | --- |
-| The language | co19, through `test/conformance_test.dart`. A run-time test passes by exiting normally, a static error test by being refused at a marked line. |
+| The language | co19, through `test/conformance_test.dart`. A run-time test passes by exiting normally, and an asynchronous one also by saying that it finished; a static error test by being refused at a marked line. |
 | Decisions and regressions | `test/programs`: decisions against the official `dart`, each with its `// official:` line, and programs that fuzzing found. Each prints what its `.out` file holds. |
 | The command and C callers | The other tests in `test/`. An object test names the functions that the compiler must build. |
 | A package | `pub/<package>/test/`, through the documented entry points of the package. |
@@ -171,6 +171,15 @@ Reviews of generated code have most often found these:
   what it replaces and how you checked it.
 - `dart analyze --fatal-infos` and `dart test` pass before review. CI runs
   the tests on every supported host.
-- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md).
+- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md). The section of a
+  version is also its release page.
+  - One item is one line: what changed for the user, in bold, then at most two
+    sentences and the link to the issue or pull request.
+  - Group items under `### ⚠️ Breaking changes`, `### 🌍 Platforms`,
+    `### ✨ New`, `### ⚡ Speed`, `### 📦 Size`, `### 🧠 Memory`, `### 🐛 Fixes`
+    and `### 🚧 Known issues`, in this order, without empty groups.
+  - A section may start with one sentence that sums up the release. A minor or
+    major release follows it with a table of measured sizes and times, before
+    and now.
 
 Contributions are under the [MIT license](LICENSE).

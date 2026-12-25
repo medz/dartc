@@ -68,8 +68,6 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref }}
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
       # The official dart runs the compiler of this checkout, which then builds
@@ -163,8 +161,6 @@ jobs:
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - run: cd pub/dartc && dart test
       # C, Swift and Java call what the archived compiler makes for this system
@@ -259,11 +255,11 @@ jobs:
           run-id: ${{ needs.checked.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
       - uses: dart-lang/setup-dart@v1
-        with:
-          sdk: '3.14.0'
       - run: dart pub get
       - name: Check what would be published
         id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="$(sed -n 's/^version: //p' pub/dartc/pubspec.yaml)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -272,13 +268,12 @@ jobs:
             test -s "$RUNNER_TEMP/release/dartc-$target.json"
             test -n "$(ls pub/dartc/native/$target/*dartc.*)"
           done
-          awk -v heading="## [$version]" \
-            'index($0, heading) == 1 { found = 1; next } /^## \[/ { found = 0 } found' \
-            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          test -s "$RUNNER_TEMP/notes.md"
-          cd "$RUNNER_TEMP/release"
-          sha256sum dartc-*.tar.xz > SHA256SUMS
-          cat SHA256SUMS
+          (cd "$RUNNER_TEMP/release" &&
+            sha256sum dartc-*.tar.xz > SHA256SUMS && cat SHA256SUMS)
+          # A run before the tag shows the page that the tag would publish.
+          dart tool/release_notes.dart "$version" "$RUNNER_TEMP/release" \
+            > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - run: cd pub/dartc && dart pub publish --dry-run
       # A fix of a release that main has left behind has a branch of its own,
       # release/<version>.

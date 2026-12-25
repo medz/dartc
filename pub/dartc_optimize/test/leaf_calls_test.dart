@@ -157,13 +157,14 @@ int _readsThatStay({int more = 0, bool other = false, bool last = false}) {
       .length;
 }
 
-/// Whether a loop calls something, if it calls a function that only calls a
-/// large one four times, and [others] calls outside of the loop do the same.
-bool _loopCalls(int others) {
+/// Whether a loop calls something, if it calls a function that only calls one
+/// with [size] operations four times, and [others] calls outside of the loop do
+/// the same.
+bool _loopCalls(int others, {int size = 9}) {
   final part = _body(
     'part',
     [_v(0)],
-    [for (var i = 0; i < 9; i++) (_v(i + 1), IntMultiply(_v(i), _v(i)))],
+    [for (var i = 0; i < size; i++) (_v(i + 1), IntMultiply(_v(i), _v(i)))],
   );
   ValueId call(List<(ValueId, MirOp)> into, String target, ValueId argument) {
     final id = _v(argument.index + 1);
@@ -215,6 +216,11 @@ void main() {
     expect(_loopCalls(40), isTrue);
   });
 
+  test('a loop calls a long function', () {
+    expect(_loopCalls(1, size: 64), isFalse);
+    expect(_loopCalls(1, size: 65), isTrue);
+  });
+
   test('a function takes in reads of elements if it then needs no frame', () {
     expect(_readsThatStay(), 0);
     expect(_readsThatStay(more: 1), 2);
@@ -249,6 +255,18 @@ void main() {
       isFalse,
     );
     expect(_staysCall(sums(5)), isTrue);
+  });
+
+  test('the high half of a product costs nothing beside the low one', () {
+    List<(ValueId, MirOp)> halves(ValueId other) => [
+      (_v(2), IntMultiply(_v(0), _v(1))),
+      (_v(3), IntMultiplyHigh(_v(0), other)),
+      (_v(4), IntAdd(_v(2), _v(0))),
+      (_v(5), IntAdd(_v(3), _v(1))),
+      (_v(6), IntAdd(_v(4), _v(5))),
+    ];
+    expect(_staysCall(halves(_v(1))), isFalse);
+    expect(_staysCall(halves(_v(0))), isTrue);
   });
 
   test('a small number to compare with costs nothing', () {

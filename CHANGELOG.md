@@ -1,7 +1,8 @@
 ## Unreleased
 
-### Compiler
+### ⚠️ Breaking changes
 
+- Errors name a file of the standard library as `package:dartc_libraries/core/int.dart`, where they named it below a `/dartc` directory that does not exist.
 - **Breaking change.** Programs share independent work among native threads by themselves. This was `--parallel`, experimental and off by default. Only programs that have such work hold code for it, about 4 KB. `--threads=<number>` and `CompileOptions.threads` replace `--parallel` and `CompileOptions.parallel`: they set the most threads, the calling one among them, and 1 turns it off. A pair of long sums takes 45% less time on two or more processors. ([#392](https://github.com/medz/dartc/issues/392))
 - Programs for Windows import nothing of the C runtime. `DynamicLibrary.process()` still finds its functions, in every program now, and the runtime is loaded only when one is asked for.
 - The tables that select a member by the class of an object take less room. dartc itself takes 4.5% fewer bytes.
@@ -22,7 +23,6 @@
 - A function that ends with a call to a function value or to a member chosen by the class of the object jumps there, as it did to a function it names. It keeps no frame for such a call. Formatting with dart_style runs 2.5% fewer instructions, and dartc itself 2.9% fewer.
 - A small function that returns several values is part of its callers, as one with a single value was. A call that chooses among the classes of an object goes straight to the function where all of them turn out to have the same one.
 - On x64, arithmetic under a mask of 32 bits, such as `a + b & 0xffffffff`, runs on 32 bits and needs no mask. SHA-256 of `package:crypto` runs 17% fewer instructions.
-- A call of a function value builds where the compiler knows of functions that the value could be if its static type did not rule them out. An example is `f<int>(3)` after `f is T Function<T>(T)`, where `f` is one of two functions and only one is generic. dartc stopped with a `RangeError`, or with "Not supported yet" if the parameters differed.
 - On x64, a loop that converts numbers or rounds them no longer waits for the trip before at each conversion. Adding up `i / (i + 1.5) - (i * 0.5).floorToDouble()` takes a fifth of the time, and scaling the elements of a `Float32List` a quarter.
 - `round`, `roundToDouble`, `floor` and `ceil` of a double are operations of their own to dartc, and on ARM64 one instruction. On x64 they take 40% to 45% of the time.
 - An element that lies as far below the counter of a loop as one that was just read needs no check of its own, such as `words[i - 7]` after `words[i - 2]`. SHA-256 of `package:crypto` runs 5% fewer instructions.
@@ -32,29 +32,86 @@
 - A mask with a small number or of 32 bits no longer counts as an instruction of its own where the compiler decides whether a call becomes the body of its function. ChaCha20 runs 31% fewer instructions, and dartc itself is 9 KB smaller.
 - A small function that only calls other small ones, such as an accessor that reads four elements of an `Int32List`, is part of the loop that calls it, with all that it calls. Loops over a list wrapped in an extension type or a class take up to half the time.
 - A read or write of one element of a typed list is no longer a call outside of loops either, where the calls of a function are all of this kind and it needs a frame for nothing else. A quarter round of ChaCha20 written as a function of a `Uint32List` takes a sixth of the time.
-- A choice whose arms join unlike numbers of strings, such as `short ? '$a$b' : '$a$b$c'`, keeps all parts of each. Both arms gave the shorter text, or dartc stopped with a `RangeError` where the first arm was the longer one. All releases since 0.8.0 have this error. ([#577](https://github.com/medz/dartc/issues/577))
-- A method that is passed on as a function value in a loop, after a call there whose error is caught, no longer crashes the program or gives a wrong result where that call throws. All releases since 0.8.0 have this error.
-- A program builds that uses a function of C as an object and also calls a function value with as many arguments of types that the function of C cannot take, as `Stream.fold` does. dartc stopped with "Bad state: No element". ([#583](https://github.com/medz/dartc/issues/583))
-- A list that grows no longer makes the program use memory twice that it had given to a large object behind the old elements, which changed the contents of live objects or crashed the program. All releases since 0.8.0 have this error.
-- Functions with `async`, `async*` or `sync*` in a generic class or a generic function build again where the program uses them with many types. dartc stopped with a `TypeError`. ([#576](https://github.com/medz/dartc/issues/576))
-- dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it.
 - A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
-- A case in a `switch` promotes a variable to an extension type that does not implement `Object` also after a case for `null`. `package:sqlite3` has such a switch and builds again. ([#575](https://github.com/medz/dartc/issues/575))
 - A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
+- The table that tells the collector where the references of each frame are takes less room, as what most frames share comes first in it. Programs take up to 0.2% fewer bytes.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
+- The operators `&`, `|`, `^`, `<<`, `>>` and `>>>` of an int and `&`, `|` and `^` of a bool throw a `TypeError` for an operand of another type where the left operand is `dynamic`. They took its address or its bits for a number, and an int with a bool or null crashed.
 - The result of `remainder` and `clamp` on numbers has the `int` or `double` type that its operands give it, where `y ^ (y - x.remainder(7))` was not supported.
 - `isEmpty`, `isNotEmpty`, `last` and `forEach` of a usual list read it themselves, where each asked for its length and elements by the class of the object. Formatting with dart_style runs 4.9% fewer instructions and dart_style takes 0.8% fewer bytes. A `forEach` over a list of numbers, which took several times as long as with the official `dart`, is now faster than that.
-- A program with `dart:io` that passes the `address` of a typed list to C no longer fails to compile.
 - Objects of generic classes share the types that a program makes for them while it runs, where each took 128 bytes for one of its own. A program with 200,000 small generic objects of this kind takes half the memory and a third of the time, and dartc itself 0.5% fewer bytes.
+- A test or cast of a value of the type `FutureOr<T>?` to `FutureOr<T>` tells whether `T` takes null. In functions that several types share, such as `Completer.complete`, it refused null for a `Completer<void>` once the program also had a `Completer<Object?>`, and elsewhere it took null for a `FutureOr<int>`.
 - A program gives memory back to the system after a peak that is over. One that built four million objects once and then only small lists stayed at 366 MB and now goes down to 47 MB. One that needs its peak again and again keeps it.
 - On Linux and macOS, several threads mark the live objects of a heap of 8 MB or more while the program waits for its collector. Formatting a large file with dart_style takes 27% less time on four processors, and dartc itself 12% less to build it. Programs with at least 128 KB of machine code have this, for about 3.5 KB. `--threads=4` gives it to a smaller one, and `--threads=1` to none.
+- What a throw looks up to leave a function takes a byte less for each run of functions that it leaves in the same way. dart_style takes 3 KB less.
+- **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
 
-### Libraries
+### 🌍 Platforms
 
+- **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
+
+### ⚡ Speed
+
+- **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
+- **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
+- **The collector marks with several threads** on Linux and macOS, for heaps of 8 MB or more. Formatting a large file with dart_style takes 27% less time on four processors.
+- **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
+- **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
+- **Loops over typed data take several elements at once.** Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less.
+- **Typed data is read and written without extra work.** Views hold the address of their first element, single accesses are no longer calls, and more index checks are left out.
+- **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
+- **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
+- **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
+- **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
+
+### 📦 Size
+
+- **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
+- **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
+- **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
+- **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
+
+### 🧠 Memory
+
+- **Memory goes back to the system after a peak.** A program that stayed at 366 MB after building four million objects once now goes down to 47 MB.
+- **Generic objects share their run-time types.** A program with 200,000 small ones takes half the memory and a third of the time.
+
+### 🐛 Fixes
+
+- **`remainder` and `clamp` on numbers have `int` or `double` types**, so `y ^ (y - x.remainder(7))` compiles.
+- **`dart pub global activate` now explains itself:** `dartc` says this way of installing does not work and names the ways that do. ([#518](https://github.com/medz/dartc/pull/518))
+
+### 🚧 Known issues
+
+- **A client `SecureSocket` on macOS** that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
 - An access to a typed list or a `ByteData` no longer adds where the view begins, since each view holds the address of its first element. Loops over them take up to a fifth less time, and `dart_style` 0.1% fewer bytes. It also compares its index once, with a number in memory, where a write compared it twice.
+- A program that uses `Isolate.run` or a `ReceivePort` no longer holds a way to call each of its functions that takes one argument. Only a program that gives a `RawReceivePort` a handler does.
 - A known limit of secure connections: on macOS a client `SecureSocket` that is neither read to its end nor destroyed keeps the program running. [What this means](https://github.com/medz/dartc/blob/main/README.md#know-what-to-expect).
+- `clear` of a set empties it at once, where it removed one element after the other, and removing the key that was added last leaves nothing behind. Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time.
+
+## [0.8.5](https://github.com/medz/dartc/compare/v0.8.4...v0.8.5) — 2026-12-25
+
+- A program builds that uses a function of C as an object and also calls a function value with as many arguments of types that the function of C cannot take, as `Stream.fold` does. dartc stopped with "Bad state: No element". ([#583](https://github.com/medz/dartc/issues/583))
+
+## [0.8.4](https://github.com/medz/dartc/compare/v0.8.3...v0.8.4) — 2026-12-25
+
+Fixes of what [necessarylion](https://github.com/necessarylion) reported. The first one made programs that were built without a word go wrong: build them again.
+
+- A branch or conditional expression whose arms join different numbers of strings, or make records with different numbers of fields, such as `short ? '$a$b' : '$a$b$c'`, gave the result of the first arm for both. With the arms the other way round dartc stopped with a `RangeError`. All releases since 0.8.0 have this error. ([#577](https://github.com/medz/dartc/issues/577))
+- dartc no longer stops with a `TypeError` for an `async`, `async*` or `sync*` function in a generic class or function that is used with many types. ([#576](https://github.com/medz/dartc/issues/576))
+- A variable that a `switch` has tested for `null` can be promoted to an extension type by a later case, as `package:sqlite3` does. dartc refused such programs. ([#575](https://github.com/medz/dartc/issues/575))
+
+## [0.8.3](https://github.com/medz/dartc/compare/v0.8.2...v0.8.3) — 2026-12-25
+
+Fixes of 0.8.0 to 0.8.2. The first two made programs that were built without a word go wrong: build them again.
+
+- A program could be given the same memory twice after a list in it grew, so that the contents of live objects changed or the program crashed. ([#567](https://github.com/medz/dartc/pull/567))
+- A program whose loop catches an error of a call and later passes a method as a function value, such as `call(shape.describe)`, no longer crashes with a segmentation fault. dartc built it without a word. ([#552](https://github.com/medz/dartc/pull/552))
+- dartc no longer fails with "Null check operator used on a null value" for a loop over typed data that computes a number from an element and then does not use it. ([#548](https://github.com/medz/dartc/pull/548))
+- dartc no longer fails with "Bad state: Too many elements" for a program that imports `dart:io` and takes the `address` of a typed list.
+- dartc no longer fails with a `RangeError` or "Not supported yet" for a call of a function value whose static type rules out some of the functions that it could be, such as generic functions. ([#561](https://github.com/medz/dartc/pull/561))
 
 ## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
 

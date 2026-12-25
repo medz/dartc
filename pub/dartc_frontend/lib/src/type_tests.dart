@@ -15,10 +15,11 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (_proves(value, type)) return _literal(1);
-    type = _unproven(value.type, type);
+    // Null has the type FutureOr<Object?>, whatever the argument was.
+    if (!type.isDartAsyncFutureOr) type = _unproven(value.type, type);
     if (_isOpen(type)) return _hasOpenType(value, type);
     final provider = library.typeProvider;
-    bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
+    bool fits(DartType own) => library.typeSystem.isBelow(own, type);
     // Not both null and the rest have the type, or it would be assignable.
     ValueId orNull(DartType present) {
       final absent = _define(IsNull(value.word));
@@ -61,7 +62,7 @@ extension on _Builder {
     if (kind == _Value.nullValue) return takesNull();
     if (value.type case final own?
         when _admitsNull(kind) &&
-            system.isSubtypeOf(system.promoteToNonNull(own), type)) {
+            system.isBelow(system.promoteToNonNull(own), type)) {
       return _choose(
         _isNull(value)!,
         () => _boolean(takesNull()),
@@ -207,7 +208,7 @@ extension on _Builder {
     bool isProven(int i) => given.typeArguments.indexed.any(
       (g) =>
           g.$2.element == type.element.typeParameters[i] &&
-          system.isSubtypeOf(own.typeArguments[g.$1], type.typeArguments[i]),
+          system.isBelow(own.typeArguments[g.$1], type.typeArguments[i]),
     );
     return type.element.instantiate(
       typeArguments: [
@@ -220,7 +221,7 @@ extension on _Builder {
 
   /// Whether an instance of the closed type [own] can have the type [type].
   bool _canHave(DartType own, DartType type) =>
-      library.typeSystem.isSubtypeOf(own, sources._closureOf(type));
+      library.typeSystem.isBelow(own, sources._closureOf(type));
 
   /// Tells whether an instance of a class has [type]: no, yes, or as the types
   /// that it holds tell, which are those of that class.
@@ -261,7 +262,7 @@ extension on _Builder {
     final own = sources._typeOf(c).asInstanceOf(type.element)!.typeArguments;
     ValueId? all;
     for (final (i, wanted) in type.typeArguments.indexed) {
-      if (library.typeSystem.isSubtypeOf(own[i], wanted)) continue;
+      if (library.typeSystem.isBelow(own[i], wanted)) continue;
       final given = _viewing(c, object, () => _typeWord(own[i]));
       final test = _isSubtypeWord(given, wanted);
       all = all == null ? test : _define(IntAnd(all, test));
@@ -290,7 +291,7 @@ extension on _Builder {
       final isOpen = _isOpen(type), canBe = sources._instancesOf(type);
       Object answer(_Target t) {
         final own = f._typeOfTarget(t);
-        return system.isSubtypeOf(own, type)
+        return system.isBelow(own, type)
             ? true
             : (isOpen || _isOpen(own)) && canBe(own)
             ? t
@@ -399,7 +400,7 @@ extension on _Builder {
       () => _boolean(
         [
           for (final (i, wanted) in type.typeArguments.indexed)
-            if (!system.isSubtypeOf(top, wanted))
+            if (!system.isBelow(top, wanted))
               _isSubtypeWord(
                 _argumentWord(
                   .of(_Instances(asked), value.word),
@@ -537,7 +538,7 @@ extension on _Builder {
 
   ValueId _isOneOf(_Typed value, DartType type, List<_Class> classes) {
     final provider = library.typeProvider, tags = _tags;
-    bool fits(DartType source) => library.typeSystem.isSubtypeOf(source, type);
+    bool fits(DartType source) => library.typeSystem.isBelow(source, type);
     final functions = [
       for (final t in closures.within(type)) (t.tag, _typeOfTarget(t)),
     ];

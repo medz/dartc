@@ -31,6 +31,9 @@ abstract class _Reified() {
   /// null for another one.
   List<DartType?>? _known;
 
+  /// The arguments of its instances by both names, since that changed.
+  List<DartType>? _heldNow, _enteredNow;
+
   /// The arguments that instances hold, by their places, since code asks.
   final _held = <int>[];
 
@@ -55,25 +58,28 @@ extension on LibraryMir {
   }
 
   /// The arguments of the instances of [r] as a test names them.
-  List<DartType> _argumentsOf(_Reified r) => _argumentsAs(r, (p) => p.held);
+  List<DartType> _argumentsOf(_Reified r) {
+    if (!r.isShared) return r.arguments;
+    if (_building case final body?) r._readers.add(body);
+    return r._heldNow ??= _argumentsAs(r, (p) => p.held);
+  }
 
   /// The arguments of the instances of [r] as a call that enters one does.
-  List<DartType> _enteredArguments(_Reified r) =>
-      _argumentsAs(r, (p) => p.entered);
+  List<DartType> _enteredArguments(_Reified r) {
+    if (!r.isShared) return r.arguments;
+    if (_building case final body?) r._readers.add(body);
+    return r._enteredNow ??= _argumentsAs(r, (p) => p.entered);
+  }
 
   /// The arguments of the instances of [r]. One that is not known goes by the
   /// [name] of the parameter that an instance holds.
   List<DartType> _argumentsAs(
     _Reified r,
     TypeParameterElement Function(TypeParameterElement) name,
-  ) {
-    if (!r.isShared) return r.arguments;
-    if (_building case final body?) r._readers.add(body);
-    return [
-      for (final (i, t) in r.arguments.indexed)
-        if (_isOpen(t)) (r._known?[i]) ?? name(r.parameters[i]).type else t,
-    ];
-  }
+  ) => [
+    for (final (i, t) in r.arguments.indexed)
+      if (_isOpen(t)) (r._known?[i]) ?? name(r.parameters[i]).type else t,
+  ];
 
   /// What holds for the types of all instances of [c].
   InterfaceType _typeOf(_Class c) => _withArguments(c.type, _argumentsOf(c));
@@ -94,6 +100,7 @@ extension on LibraryMir {
     final given = _knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;
+      r._heldNow = r._enteredNow = null;
       return _rebuild(r._readers);
     }
     var isWider = false;
@@ -103,7 +110,9 @@ extension on LibraryMir {
         isWider = true;
       }
     }
-    if (isWider) _rebuild(r._readers);
+    if (!isWider) return;
+    r._heldNow = r._enteredNow = null;
+    _rebuild(r._readers);
   }
 
   /// Where instances of [r] hold the type for the parameter at [place].
@@ -245,10 +254,8 @@ extension on _Builder {
 
   /// The constant that [word] is the address of, if the block at hand says so.
   String? _symbolOf(ValueId word) {
-    for (final (id, op) in _current.definitions.reversed) {
-      if (id == word) return op is ConstantReference ? op.symbol : null;
-    }
-    return null;
+    final op = operationOf(word);
+    return op is ConstantReference ? op.symbol : null;
   }
 
   /// The type that [v] stands for.
@@ -286,7 +293,7 @@ extension on _Builder {
       places.add(place);
       sources._rebuild(_unit.demand.users);
     }
-    return _hidden[place] ??= ValueId(_nextValue++);
+    return _hidden[place] ??= value();
   }
 
   /// The words that the function [callee] takes for [types].

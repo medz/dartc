@@ -51,7 +51,7 @@ final class _Failures(final LibraryMir sources) {
 
 /// A path that throws. Its last values are the object, which may be that of a
 /// known failure, and the trace.
-typedef _Thrown = (_Block, List<ValueId>, _Failure?);
+typedef _Thrown = (OpenBlock, List<ValueId>, _Failure?);
 
 /// Where a throw inside a try statement goes on. It supplies the values of
 /// the [variables] that the statement writes and drops what was bound after
@@ -246,7 +246,7 @@ extension on _Builder {
     final normal = scope.exits.remove(#normal);
     final exits = [...scope.exits.values, ?normal];
     final variables = scope.handler.variables;
-    final paths = <(_Block, List<ValueId>)>[];
+    final paths = <(OpenBlock, List<ValueId>)>[];
     final kept = _values(variables).length;
     for (final (index, exit) in exits.indexed) {
       for (final (from, values) in exit.paths) {
@@ -324,13 +324,13 @@ extension on _Builder {
     final type = clause.exceptionType?.type;
     final every =
         type == null ||
-        library.typeSystem.isSubtypeOf(library.typeProvider.objectType, type);
+        library.typeSystem.isBelow(library.typeProvider.objectType, type);
     final _Paths accepted = [], unknown = [];
     final others = <_Thrown>[];
     for (final (block, values, failure) in thrown) {
       if (every ||
           failure != null &&
-              library.typeSystem.isSubtypeOf(
+              library.typeSystem.isBelow(
                 sources._failures.of(failure, library).type,
                 type,
               )) {

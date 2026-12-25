@@ -1,0 +1,66 @@
+# Runs all of co19, which takes too long for a pull request.
+name: Conformance
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  co19:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      # Tests of sockets bind addresses of IPv6. Without it they fail for a
+      # reason that says nothing about the compiler.
+      - run: grep -q '^0\{31\}1 ' /proc/net/if_inet6
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 third_party/language third_party/co19
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart run patchwork apply
+      # Each of the 16 parts reads the libraries anew, which keeps the memory
+      # of a process within what the host has for four of them.
+      - run: |
+          mkdir co19-reports
+          seq 0 15 | xargs -P 4 -I {} sh -c \
+            'CO19_SHARD={}/16 dart test -P conformance test/conformance_test.dart --reporter json > co19-reports/{}.json'
+      - if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          dart run tool/co19_report.dart --check co19-reports/*.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: co19-reports
+          path: co19-reports
+
+  # A failure on main has no pull request to show it.
+  report:
+    needs: co19
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='co19 fails on main'
+          body="$GITHUB_SHA failed: $RUN"
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

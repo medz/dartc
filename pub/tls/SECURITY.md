@@ -14,8 +14,12 @@ another secret is. The code is written for that:
   never the distance of a shift.
 - Secrets are in lists of a fixed type and size, such as `Uint32List`.
 - A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
-  holds without an object of its own. SHA-384, SHA-512 and AES-GCM are the
-  exceptions. Their words have 64 bits.
+  holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519 and the
+  curves of NIST are the exceptions. Their words, or products, have 64 bits.
+  Whether the Dart VM allocates for one of these can depend on a secret, and so
+  can the time.
+- Signatures are checked with `BigInt`, whose time tells the numbers. All of
+  them are public.
 
 That a sealed text was altered is no secret, and shows. Where it was altered
 does not.
@@ -40,3 +44,54 @@ What that is worth depends on the compiler:
 Keys are overwritten after use. In a program that dartc compiles, that removes
 them. The Dart VM moves objects, and may leave a copy behind. Neither promises
 anything about registers, the stack or what the system writes to disk.
+
+## Connections
+
+- The client only asks for a connection, and says why it gives up, before the
+  server has proved that it has the key of its certificate and the caller has
+  said that this is the server that was meant. No text of the server is shown
+  before that either.
+- What the client cannot accept ends the connection with an alert. After that, no
+  text is shown and none is sent.
+- The end of the network without a word of the server is a failure, since
+  somebody may have cut the connection.
+- A message has at most 128 KiB, so a server cannot fill the memory. It can
+  change its key, or say something else that leads nowhere, at most 32 times in a
+  row. There is no limit for tickets and empty texts, which the standard wants to
+  be ignored, and which cost the server as much.
+- Each key of TLS 1.3 protects at most 2^23 records. TLS 1.2 has only one, so a
+  connection with AES-GCM ends after 2^24.5.
+- A server of TLS 1.2 has to know the extension against confused connections
+  ([RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)), and nothing is
+  negotiated again. One without the extended main secret
+  ([RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)) is accepted, since
+  nothing here depends on it: there is no resumption and no certificate of the
+  client.
+- The lengths of records tell how much is sent, since nothing pads them.
+- `keyLog` gives the secrets of a connection away. It is for finding errors.
+
+## Certificates
+
+A server chooses the bytes of its certificate, so nothing trusts them before a
+root vouches for them. Reading them needs no recursion, checks every length, and
+fails only with a `TlsFailure`. The search for a root checks at most 100
+signatures, allows at most six certificates between that of the server and the
+root, and compares a limited number of bytes of names.
+
+- Nothing asks whether a certificate was **revoked**.
+- Signatures with SHA-1 or MD5, RSA keys of less than 2,048 bits, and keys that
+  are not of RSA, P-256 or P-384 are refused. The signature of a root on itself
+  is not looked at, since whoever chose the root trusts its key.
+- The name of a server is compared with the alternative names of the
+  certificate, never with its subject.
+- A signer is found by the bytes of its name. One that writes its name in
+  another way in the certificates that it signs is not found.
+- A root limits the certificates below it as any other signer does.
+- A program can also trust the certificate of a server itself, by giving it as a
+  root. It then holds for its own names and until its own end.
+- Limits for hosts, addresses and directories are applied. Where a signer sets
+  a limit for another kind of name, a certificate with such a name is refused.
+- A root that a user turned off in the settings of Android is still in the
+  directory that `src/system_roots.dart` reads.
+- macOS and Windows keep whom they trust where only they can tell. There is no
+  way to ask them yet.
