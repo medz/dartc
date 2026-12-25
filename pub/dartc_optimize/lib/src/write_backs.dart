@@ -68,7 +68,7 @@ final class _WriteBacks(final MirFunction _body) {
               reference: false,
               memo: false,
             )
-            when !loop.contains(_loops.place(receiver).$1)) {
+            when !loop.contains(_loops.place(receiver).block)) {
           final place = _Field(receiver, field, size), kept = _kept[place];
           if (kept != null && kept.any((l) => l.contains(id))) continue;
           (found[place] ??= []).add(v);
