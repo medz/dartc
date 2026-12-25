@@ -62,6 +62,21 @@ void main() {
     }
   });
 
+  test('two words and a carry are one sum', () {
+    for (final turned in [false, true]) {
+      final code = _code(4, (b, p) {
+        final [x, y, high, more] = p;
+        final low = b.add(AddI64(x, y));
+        final next = b.add(AddI64(high, b.add(UnsignedLessI64(low, y))));
+        final sum = b.add(turned ? AddI64(next, more) : AddI64(more, next));
+        return b.add(XorI64(low, sum));
+      });
+      // ADC of two registers.
+      expect(code, matches('4[89a-f] 1[13] '));
+      expect(code, isNot(contains('0f 92')));
+    }
+  });
+
   test('another comparison without signs leaves its answer in the carry', () {
     final code = _code(3, (b, p) {
       final [x, y, high] = p;

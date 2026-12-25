@@ -24,13 +24,27 @@ extension on FunctionEmitter {
     return false;
   }
 
-  /// Adds one to a word where a comparison without signs holds.
+  /// Adds one to a word where a comparison without signs holds, and another
+  /// word if that is all that the sum is for.
   int? _addCarry(List<(ValueId, WordOp)> defs, int i) {
     final carry = _allocation.carry(defs, i);
     if (carry == null) return null;
     final holds = _compare(carry.test);
     final d = _target(carry.sum), n = _read(carry.word, _left);
-    _words.add(selectIncrement(d, n, n, holds.inverse));
+    final other = carry.other;
+    if (other == null) {
+      _words.add(selectIncrement(d, n, n, holds.inverse));
+    } else {
+      final m = _read(other, _right);
+      // The carry of a sum. A comparison leaves the opposite.
+      if (holds == .hs) {
+        _words.add(addWithCarry(d, n, m));
+      } else {
+        _words
+          ..add(selectIncrement(_left, n, n, holds.inverse))
+          ..add(addRegisters(d, _left, m));
+      }
+    }
     _write(carry.sum, d);
     return carry.next - i;
   }
