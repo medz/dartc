@@ -79,6 +79,8 @@ void main() {
       (bytesOf('ff' * 1025), exponent),
       (modulus, Uint8List(0)),
       (modulus, bytesOf('01')),
+      (modulus, bytesOf('0001')),
+      (modulus, bytesOf('00000001')),
       (modulus, bytesOf('02')),
       (modulus, bytesOf('0100000001')),
     ]) {
