@@ -13,7 +13,7 @@ abstract base class Aead() {
 
   /// Hides the text of [length] bytes at the start of [buffer], or shows it
   /// again if [opens], and gives the tag for [additional] and the hidden text.
-  /// [buffer] has blocks of 64 bytes. All after the text is zero, before and
+  /// [buffer] is as [sealIn] wants it. All after the text is zero, before and
   /// after.
   ///
   /// Both happen here so that a cipher can do them together.
@@ -46,8 +46,8 @@ abstract base class Aead() {
   }
 
   /// As [seal] for the text of [length] bytes at the start of [buffer], which
-  /// has [roomFor] them, starts at a multiple of four bytes, and is zero after
-  /// the text.
+  /// has [roomFor] them, starts at a multiple of 16 bytes, and is zero after the
+  /// text.
   void sealIn(
     Uint8List nonce,
     Uint8List additional,
@@ -59,8 +59,10 @@ abstract base class Aead() {
     buffer.setAll(length, tag);
   }
 
-  /// The bytes of blocks of 64 for a text of [length] bytes and its tag.
-  static int roomFor(int length) => length + tagBytes + 63 & -64;
+  /// The bytes for a text of [length] bytes and its tag, so that a cipher can
+  /// make 256 at once: three blocks of 64, since ChaCha20 needs a first one for
+  /// the tag, and then any number of four.
+  static int roomFor(int length) => (length + tagBytes + 63 & -256) + 192;
 
   /// The text that [seal] made [sealed] of, or null if [sealed], [nonce] or
   /// [additional] are not those of that call.

@@ -101,9 +101,9 @@ int _scaledToDouble(int digits, int exponent) {
   if (exponent > 308) return _infinityBits;
   final zeros = leadingZeros(digits), scaled = digits << zeros;
   final (high, low) = _powerOfTen(exponent);
-  final carry = multiplyHigh(low, scaled);
+  final carry = _multiplyHigh(low, scaled);
   var second = high * scaled + carry;
-  var first = multiplyHigh(high, scaled) + carryOf(second, carry);
+  var first = _multiplyHigh(high, scaled) + _carryOf(second, carry);
   var binary = _binaryExponent(exponent) + 1 - zeros;
   if (first >= 0) {
     first = first << 1 | second >>> 63;

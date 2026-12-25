@@ -48,6 +48,7 @@ part 'uri_parser.dart';
 part 'uri_parts.dart';
 part 'uri_value.dart';
 part 'whitespace.dart';
+part 'wide.dart';
 
 const intText = _intText;
 const intRadixText = _intRadixText;
