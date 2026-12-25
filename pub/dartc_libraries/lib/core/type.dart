@@ -113,42 +113,112 @@ bool _isSameType(_RuntimeType a, _RuntimeType b) {
   return true;
 }
 
+/// The types made lately, by the last bits of their hash codes. Programs make
+/// few types but these very often, and what has them holds them, so they are
+/// shared. Each isolate has its own.
+final class _MadeTypes {
+  final slots = Storage<_RuntimeType?>(_lastMade + 1);
+}
+
+_MadeTypes? _made;
+const _lastMade = 0xff;
+const _hashFactor = 0x9e3779b97f4a7c1;
+
 /// The type of [form] with [arguments] in their normal forms.
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
 _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
-  if (form._sort == .futureOr) {
-    final own = arguments._at(0);
-    switch (own._form._sort) {
-      case .top:
-        return own;
-      case .object:
-        return isNullable ? _nullableType(own) : own;
-      case .bottom || .nothing:
-        final future = _boundType(form._supertypes._at(0), arguments);
-        return isNullable || own._form._sort == .nothing
-            ? _nullableType(future)
-            : future;
-      default:
-        if (own._isNullable) isNullable = false;
-    }
+  if (hasFutureOr() && form._sort == .futureOr) {
+    return _madeFutureOr(form, arguments._at(0), isNullable);
   }
   var hash = isNullable ? ~form._hash : form._hash;
   for (var i = 0; i < arguments.length; i++) {
-    hash = (hash ^ arguments._at(i).hashCode) * 0x9e3779b97f4a7c1;
+    hash = (hash ^ arguments._at(i).hashCode) * _hashFactor;
     hash ^= hash >>> 29;
   }
-  return _RuntimeType(form, arguments, isNullable, hash);
+  final known = _made?.slots[hash & _lastMade];
+  if (known != null &&
+      identical(known._form, form) &&
+      known._isNullable == isNullable) {
+    for (var i = 0; ; i++) {
+      if (i == arguments.length) return known;
+      if (!identical(known._arguments._at(i), arguments._at(i))) break;
+    }
+  }
+  return _newType(form, arguments, isNullable, hash);
 }
 
-/// [type] or null. Values that are known to have [type] have this too. The type
-/// from [_madeType] is a new one, because [type] is in its normal form.
-_RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)
-    ? type
-    : type._form._sort == .bottom
-    ? type._form._supertypes[0]
-    : (_madeType(type._form, type._arguments, true)
-        .._first = type._first
-        .._classes = type._classes);
+/// As [_madeType] for the arguments [a] and, if the form has two, [b]. It is
+/// not for FutureOr. Only a type that was not made lately takes a list.
+_RuntimeType _madeOf(
+  _TypeForm form,
+  _RuntimeType a,
+  _RuntimeType? b,
+  bool isNullable,
+) {
+  var hash = isNullable ? ~form._hash : form._hash;
+  hash = (hash ^ a.hashCode) * _hashFactor;
+  hash ^= hash >>> 29;
+  if (b != null) {
+    hash = (hash ^ b.hashCode) * _hashFactor;
+    hash ^= hash >>> 29;
+  }
+  final known = _made?.slots[hash & _lastMade];
+  if (known != null &&
+      identical(known._form, form) &&
+      known._isNullable == isNullable &&
+      identical(known._arguments._at(0), a) &&
+      (b == null || identical(known._arguments._at(1), b))) {
+    return known;
+  }
+  final count = b == null ? 1 : 2, slots = Storage<_RuntimeType>(count);
+  slots[0] = a;
+  if (b != null) slots[1] = b;
+  return _newType(form, _Types(slots, count), isNullable, hash);
+}
+
+/// A type that [_madeType] and [_madeOf] find from now on.
+_RuntimeType _newType(
+  _TypeForm form,
+  _Types arguments,
+  bool isNullable,
+  int hash,
+) {
+  final type = _RuntimeType(form, arguments, isNullable, hash);
+  return (_made ??= _MadeTypes()).slots[hash & _lastMade] = type;
+}
+
+/// FutureOr of [own], where [form] is that of FutureOr.
+_RuntimeType _madeFutureOr(_TypeForm form, _RuntimeType own, bool isNullable) {
+  switch (own._form._sort) {
+    case .top:
+      return own;
+    case .object:
+      return isNullable ? _nullableType(own) : own;
+    case .bottom || .nothing:
+      return _madeOf(
+        form._supertypes._at(0)._form,
+        own,
+        null,
+        isNullable || own._form._sort == .nothing,
+      );
+    default:
+      return _madeOf(form, own, null, isNullable && !_acceptsNull(own));
+  }
+}
+
+/// [type] or null. Values that are known to have [type] have this too.
+_RuntimeType _nullableType(_RuntimeType type) {
+  if (_acceptsNull(type)) return type;
+  if (type._form._sort == .bottom) return type._form._supertypes[0];
+  final made = _madeType(type._form, type._arguments, true);
+  // An equal type can have no tags, but those of this one hold for all.
+  if (type._classes > 0) {
+    made
+      .._first = type._first
+      .._classes = type._classes;
+  }
+  return made;
+}
 
 /// [type] with [arguments] for the type parameters that it names. They are
 /// closed types where [type] has a function in it, whose own type parameters
@@ -183,7 +253,16 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
     final own = object[form._hash - 2];
     return type._isNullable ? _nullableType(own) : own;
   }
-  final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
+  final own = type._arguments;
+  if (own._length <= 2 && !(hasFutureOr() && form._sort == .futureOr)) {
+    return _madeOf(
+      form,
+      _typeWithin(own._at(0), object),
+      own._length == 1 ? null : _typeWithin(own._at(1), object),
+      type._isNullable,
+    );
+  }
+  final slots = Storage<_RuntimeType>(own._length);
   for (var i = 0; i < own._length; i++) {
     slots[i] = _typeWithin(own._at(i), object);
   }
@@ -208,11 +287,19 @@ bool _isSubtypeWithin(
   return true;
 }
 
+/// Future with the argument of [type], which is a FutureOr.
+_RuntimeType _futureOf(_RuntimeType type) => _madeOf(
+  type._form._supertypes._at(0)._form,
+  type._arguments._at(0),
+  null,
+  false,
+);
+
 bool _acceptsNull(_RuntimeType type) =>
     type._isNullable ||
     switch (type._form._sort) {
       .top || .nothing => true,
-      .futureOr => _acceptsNull(type._arguments[0]),
+      .futureOr when hasFutureOr() => _acceptsNull(type._arguments[0]),
       _ => false,
     };
 
@@ -221,18 +308,20 @@ bool _isSubtype(_RuntimeType a, _RuntimeType b) {
   if (identical(a, b)) return true;
   final from = a._form._sort, to = b._form._sort;
   if (to == .top || from == .bottom) return true;
-  if (from != .futureOr && _acceptsNull(a) && !_acceptsNull(b)) return false;
+  if (!(hasFutureOr() && from == .futureOr) &&
+      _acceptsNull(a) &&
+      !_acceptsNull(b))
+    return false;
   if (to == .object && b._isNullable) return true;
   switch (from) {
     case .top:
-      return to == .futureOr && _isSubtype(a, b._arguments[0]);
+      return hasFutureOr() && to == .futureOr && _isSubtype(a, b._arguments[0]);
     case .nothing:
       return true;
-    case .futureOr:
-      final future = _boundType(a._form._supertypes[0], a._arguments);
+    case .futureOr when hasFutureOr():
       return (!a._isNullable || _acceptsNull(b)) &&
           _isSubtype(a._arguments[0], b) &&
-          _isSubtype(future, b);
+          _isSubtype(_futureOf(a), b);
     default:
       return _isPresentSubtype(a, b);
   }
@@ -245,17 +334,16 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
   if (hasGenericFunctions() && form._sort == .parameter) {
     return identical(form, wide) ||
         _isSubtype(form._supertypes._at(form._hash), b) ||
-        wide._sort == .futureOr && _isPresentSubtype(a, b._arguments._at(0));
+        hasFutureOr() &&
+            wide._sort == .futureOr &&
+            _isPresentSubtype(a, b._arguments._at(0));
   }
   switch (wide._sort) {
     case .top || .object:
       return true;
-    case .futureOr:
+    case .futureOr when hasFutureOr():
       return _isPresentSubtype(a, b._arguments._at(0)) ||
-          _isPresentSubtype(
-            a,
-            _boundType(wide._supertypes._at(0), b._arguments),
-          );
+          _isPresentSubtype(a, _futureOf(b));
     case .function when form._sort == .functionShape:
       return true;
     case .record when form._sort == .recordShape:
