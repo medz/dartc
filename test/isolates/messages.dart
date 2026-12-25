@@ -306,6 +306,27 @@ Future<void> rawPorts() async {
     port.sendPort.send(null);
   });
   check(identical(await zone.future, Zone.root), 'the root zone');
+  // A handler can take less than any message.
+  final text = Completer<String>(), narrow = RawReceivePort();
+  narrow.handler = (String message) {
+    narrow.close();
+    text.complete(message);
+  };
+  narrow.sendPort.send('text');
+  check(await text.future == 'text', 'a handler of strings');
+  // A port that never came to be does not keep the program either.
+  for (final take in [
+    () => narrow.handler = () {},
+    () => RawReceivePort(() {}),
+  ]) {
+    try {
+      take();
+    } on ArgumentError catch (error) {
+      check(error.name == 'handler', 'the name of a wrong handler');
+      continue;
+    }
+    throw StateError('A handler without a parameter was taken.');
+  }
   // An open port does not keep the program if it says so.
   RawReceivePort().keepIsolateAlive = false;
 }
@@ -330,7 +351,20 @@ Future<void> crowds() async {
   }
 }
 
+/// A copy of the object for an isolate still controls it.
+Future<void> controllers() async {
+  final copy = await sent(Isolate.current);
+  final port = ReceivePort();
+  copy.ping(port.sendPort, response: 1);
+  check(await port.first == 1, 'a copy of an isolate');
+  check(
+    copy.pauseCapability == Isolate.current.pauseCapability,
+    'the capability of a copy',
+  );
+}
+
 Future<void> main() async {
+  await controllers();
   await scalars();
   await records();
   await graphs();

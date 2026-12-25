@@ -43,7 +43,10 @@ Future<void> main(List<String> arguments) async {
 final _program = Platform.resolvedExecutable;
 
 Future<void> _results() async {
-  const parts = ['', 'a b', r'c\', r'd e\', 'f"g', r'h\"i', '%PATH%', 'ä&|^'];
+  const parts = [
+    '', 'a b', r'c\', r'd e\', 'f"g', r'h\"i', '%PATH%', 'ä&|^', //
+    r'j\\"', r'k l\\', 'm\tn', '(o)!<p>', '😀 q',
+  ];
   final directory = Directory.systemTemp.resolveSymbolicLinksSync();
   for (final inShell in [false, true]) {
     final environment = {'Told': 'ü=1'};

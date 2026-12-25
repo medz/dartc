@@ -21,7 +21,8 @@ final class _ManagedHeap(
     everyAllocation: everyAllocation,
     roots: roots,
     frames: frames,
-    counted: calls.contains(countCollections),
+    counted:
+        calls.contains(countCollections) || calls.contains(accountExternal),
     handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
   );

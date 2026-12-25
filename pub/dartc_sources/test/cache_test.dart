@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
+import 'package:dartc_sources/types.dart' show placeOf;
 import 'package:test/test.dart';
 
 late Directory _work;
@@ -81,8 +82,10 @@ void _contents() {
   test('holds what the compiler knows since it was built', () async {
     final path = _write(
       'main.dart',
-      [for (final name in StandardLibraries.public) "import 'dart:$name';\n"]
-          .join(),
+      [
+        for (final name in [...StandardLibraries.public, 'dartc.collector'])
+          "import 'dart:$name';\n",
+      ].join(),
     );
     final directory = '${_work.path}/some/where';
     final libraries = _kept(directory);

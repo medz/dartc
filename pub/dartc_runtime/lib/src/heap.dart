@@ -158,7 +158,8 @@ final class HeapPlan(
   final FrameUses? frames,
   final HeapRoots roots = const HeapRoots(),
 
-  /// Whether the program asks how many collections there were.
+  /// Whether the program asks how many collections there were, or accounts for
+  /// memory elsewhere.
   final bool counted = false,
 
   /// Whether an isolate can get the memory of one that ended.

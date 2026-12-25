@@ -32,33 +32,24 @@ R? runZonedGuarded<R>(
   Map<Object?, Object?>? zoneValues,
   ZoneSpecification? zoneSpecification,
 }) {
-  final parent = Zone._current;
-  void handle(
-    Zone self,
-    ZoneDelegate delegate,
-    Zone zone,
-    Object error,
-    StackTrace stackTrace,
-  ) {
-    try {
-      parent.runBinary(onError, error, stackTrace);
-    } catch (thrown, trace) {
-      delegate.handleUncaughtError(
-        zone,
-        thrown,
-        identical(thrown, error) ? stackTrace : trace,
-      );
-    }
-  }
-
-  final zone = parent.fork(
-    specification: zoneSpecification == null
-        ? ZoneSpecification(handleUncaughtError: handle)
-        : ZoneSpecification.from(
-            zoneSpecification,
-            handleUncaughtError: handle,
-          ),
+  final outside = Zone._current;
+  final zone = outside.fork(
     zoneValues: zoneValues,
+    specification: ZoneSpecification.from(
+      zoneSpecification ?? const ZoneSpecification(),
+      handleUncaughtError: (_, outer, inner, error, stackTrace) {
+        // What [onError] throws is an error of the zones around this one.
+        if (_thrownBy(() => outside.runBinary(onError, error, stackTrace))
+            case final thrown?) {
+          final isSame = identical(thrown.error, error);
+          outer.handleUncaughtError(
+            inner,
+            thrown.error,
+            isSame ? stackTrace : thrown.stackTrace,
+          );
+        }
+      },
+    ),
   );
   try {
     return zone.run(body);
@@ -66,6 +57,15 @@ R? runZonedGuarded<R>(
     onError(error, stackTrace);
     return null;
   }
+}
+
+AsyncError? _thrownBy(void Function() action) {
+  try {
+    action();
+  } catch (error, stackTrace) {
+    return AsyncError(error, stackTrace);
+  }
+  return null;
 }
 
 /// The surroundings that code and what it schedules run in.
@@ -126,15 +126,37 @@ final class Zone {
     }
   }
 
-  /// Runs what the event loop calls. An error leaves the loop and so ends the
-  /// program, unless something wants to know of it.
-  void _start(void Function() action) {
-    if (onUncaughtError == null) return _enter(action);
-    try {
-      _enter(action);
-    } catch (error, stackTrace) {
-      root.handleUncaughtError(error, stackTrace);
+  /// Whether a handler wants to see each timer.
+  bool get _interceptsTimers {
+    for (var at = this; at._parent != null; at = at._parent) {
+      final own = at._specification;
+      if (own?.createTimer != null || own?.createPeriodicTimer != null) {
+        return true;
+      }
     }
+    return false;
+  }
+
+  /// What a handler gets for [registered]. The handler can call it from
+  /// anywhere, or have a zone run it, which then is in this one already.
+  void Function() _fromAnywhere(void Function() registered) =>
+      () => identical(_current, this)
+      ? _guard(registered)
+      : runGuarded(registered);
+
+  void _guard(void Function() action) {
+    try {
+      action();
+    } catch (error, stackTrace) {
+      handleUncaughtError(error, stackTrace);
+    }
+  }
+
+  /// Runs what the event loop calls. An error in the root zone leaves the loop
+  /// and so ends the program, unless something wants to know of it.
+  void _start(void Function() action) {
+    if (identical(this, root) && onUncaughtError == null) return _enter(action);
+    runGuarded(action);
   }
 
   R _enterUnary<R, T>(R Function(T) action, T argument) {

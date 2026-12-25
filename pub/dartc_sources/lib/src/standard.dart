@@ -45,6 +45,9 @@ final class StandardLibraries(
     'typed_data',
   ];
 
+  /// The library for the compiler itself, whose collector it lets it steer.
+  static const _collector = 'dartc.collector';
+
   /// The version of the language that dartc compiles, which is also that of a
   /// library that names none.
   static const language = '3.14';
@@ -77,6 +80,7 @@ final class StandardLibraries(
   /// [Configurable URIs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
   static Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
+    'dart.library.$_collector': 'true',
     ..._facts,
     ...declared,
   };

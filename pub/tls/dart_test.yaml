@@ -1,0 +1,21 @@
+tags:
+  # Thousands of connections to the servers of another project, which have to be
+  # fetched and built.
+  bogo:
+    skip: Run with -P bogo. It needs Git and Go.
+  # They change, and may be down.
+  servers:
+    skip: Run with -P servers. It needs servers in the Internet.
+
+presets:
+  bogo:
+    include_tags: bogo
+    timeout: 10x
+    tags:
+      bogo:
+        skip: false
+  servers:
+    include_tags: servers
+    tags:
+      servers:
+        skip: false

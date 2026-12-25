@@ -104,10 +104,14 @@ extension on _RegExpMatcher {
       case _Code.moved:
         return _registers[code[pc + 1]] == at ? -1 : pc + 2;
       case _Code.reference || _Code.referenceBefore:
-        _at = _takeReference(code[pc + 1], code[pc] == _Code.reference);
-        return _at < 0 ? -1 : pc + 2;
+        _at = _takeReference(pc);
+        return _at < 0 ? -1 : pc + 3;
       case >= _Code.look && <= _Code.endLookNot:
         return _look(pc);
+      case _Code.word || _Code.notWord:
+        final words = _program.sets[code[pc + 1]];
+        final isEdge = _isIn(words, at - 1) != _isIn(words, at);
+        return isEdge == (code[pc] == _Code.word) ? pc + 2 : -1;
       default:
         return _holds(code[pc]) ? pc + 1 : -1;
     }
@@ -162,9 +166,10 @@ extension on _RegExpMatcher {
     _top = kept;
   }
 
-  /// The place after the text of group [index], or before it, or -1. A group
-  /// that did not match is empty.
-  int _takeReference(int index, bool isForward) {
+  /// The place after the text of the group that the operation at [pc] names, or
+  /// before it, or -1. A group that did not match is empty.
+  int _takeReference(int pc) {
+    final index = _code[pc + 1], isForward = _code[pc] == _Code.reference;
     final start = _registers[2 * index], end = _registers[2 * index + 1];
     if (start < 0 || end < 0) return _at;
     final length = end - start, from = isForward ? _at : _at - length;
@@ -172,7 +177,7 @@ extension on _RegExpMatcher {
     for (var i = 0; i < length; i++) {
       final a = _unit(start + i), b = _unit(from + i);
       if (a == b) continue;
-      if (_program.isCaseSensitive) return -1;
+      if (_code[pc + 2] == 0) return -1;
       final isSecond = _isInside(start + i) && _isInside(from + i);
       final isFirst = _isInside(start + i + 1) && _isInside(from + i + 1);
       final same = isSecond
@@ -197,11 +202,11 @@ extension on _RegExpMatcher {
     _Code.start => _at == 0,
     _Code.end => _at == _end,
     _Code.lineStart => _at == 0 || _isLineEnd(_unit(_at - 1)),
-    _Code.lineEnd => _at == _end || _isLineEnd(_unit(_at)),
-    _ => (_isWord(_at - 1) != _isWord(_at)) == (code == _Code.word),
+    _ => _at == _end || _isLineEnd(_unit(_at)),
   };
 
-  bool _isWord(int at) => at >= 0 && at < _end && _program.words.has(_unit(at));
+  bool _isIn(_CharSet set, int at) =>
+      at >= 0 && at < _end && set.has(_unit(at));
 }
 
 bool _isLineEnd(int unit) =>

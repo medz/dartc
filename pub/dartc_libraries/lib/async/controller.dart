@@ -245,11 +245,10 @@ final class _AddedStream<T>(final _ControllerBase<T> _controller) {
     _finished._settle(null, later: true);
   }
 
+  /// An error of this belongs to who cancels.
   Future<void> _cancel() {
     _controller._added = null;
-    final canceled = _subscription.cancel();
-    _watch<void>(canceled, (_) => _finished._finish(null), _finished._fail);
-    return canceled;
+    return _subscription.cancel().whenComplete(_finish);
   }
 }
 
@@ -337,10 +336,9 @@ base class _Controller<T>(
     final all = added == null || own == null
         ? added ?? own
         : added.whenComplete(() => own as FutureOr<void>);
-    all == null
-        ? _finishDone()
-        : _watch<void>(all, (_) => _finishDone(), (_) => _finishDone());
-    return all;
+    if (all != null) return all.whenComplete(_finishDone);
+    _finishDone();
+    return null;
   }
 }
 

@@ -1725,7 +1725,7 @@ index d47430696086421d4d407209d238526366ca0492..24ce1454ab238c30cd59906e886b90e9
      } else {
        // TODO(scheglov): Review why a missing operator element produces an
 diff --git a/lib/src/dart/resolver/method_invocation_resolver.dart b/lib/src/dart/resolver/method_invocation_resolver.dart
-index 39d767160c6d582653afeb8946e341e770e7b975..00ff6834c9df94cf94131d9c65ab3810ae967749 100644
+index 39d767160c6d582653afeb8946e341e770e7b975..db52c883cc4399fc97f9a2c7fc007acad520adb8 100644
 --- a/lib/src/dart/resolver/method_invocation_resolver.dart
 +++ b/lib/src/dart/resolver/method_invocation_resolver.dart
 @@ -14,6 +14,7 @@ import 'package:analyzer/src/dart/ast/extensions.dart';
@@ -1772,6 +1772,38 @@ index 39d767160c6d582653afeb8946e341e770e7b975..00ff6834c9df94cf94131d9c65ab3810
    void _reportInstanceAccessToStaticMember(
      Token nameNode,
      ExecutableElement element,
+@@ -656,6 +679,9 @@ class MethodInvocationResolver with ScopeHelpers {
+       }
+       return;
+     }
++    if (isNullAware) {
++      receiverType = _typeSystem.promoteToNonNull(receiverType);
++    }
+     if (receiverType is NeverTypeImpl) {
+       var method = _typeAnalyzer.typeProvider.objectElement.getMethod(
+         name.lexeme,
+@@ -671,9 +697,8 @@ class MethodInvocationResolver with ScopeHelpers {
+         );
+         return;
+       }
+-      if (receiverType.nullabilitySuffix == NullabilitySuffix.none ||
+-          isNullAware) {
+-        if (receiverType.nullabilitySuffix == NullabilitySuffix.none) {
++      if (receiverType.nullabilitySuffix == NullabilitySuffix.none) {
++        if (!isNullAware) {
+           diagnosticReporter.report(diag.receiverOfTypeNever.at(receiver));
+         }
+         _resolveReceiverWithoutTarget(
+@@ -696,9 +721,6 @@ class MethodInvocationResolver with ScopeHelpers {
+       );
+       return;
+     }
+-    if (isNullAware) {
+-      receiverType = _typeSystem.promoteToNonNull(receiverType);
+-    }
+     var result = _typeAnalyzer.typePropertyResolver.resolve(
+       receiver: receiver,
+       receiverType: receiverType,
 diff --git a/lib/src/dart/resolver/scope_analyzer.dart b/lib/src/dart/resolver/scope_analyzer.dart
 index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef5e275496 100644
 --- a/lib/src/dart/resolver/scope_analyzer.dart
@@ -1787,7 +1819,7 @@ index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef
          type: NamedTypeImpl(
            importPrefix: importPrefix,
 diff --git a/lib/src/dart/resolver/type_analyzer.dart b/lib/src/dart/resolver/type_analyzer.dart
-index b25674aaea52b362da4175e41aa3440e893eb41e..00e6d88ee9ecdf97a81786aadf216a63ed3f2e46 100644
+index b25674aaea52b362da4175e41aa3440e893eb41e..195a7ad58f985b1feba0b24d8dde9c20e27b5d3e 100644
 --- a/lib/src/dart/resolver/type_analyzer.dart
 +++ b/lib/src/dart/resolver/type_analyzer.dart
 @@ -1421,6 +1421,11 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
@@ -1802,6 +1834,15 @@ index b25674aaea52b362da4175e41aa3440e893eb41e..00e6d88ee9ecdf97a81786aadf216a63
    @override
    bool isLegacySwitchExhaustive(AstNode node, SharedTypeView expressionType) =>
        legacySwitchExhaustiveness!.isExhaustive;
+@@ -1828,7 +1833,7 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
+   @override
+   SharedTypeView variableTypeFromInitializerType(SharedTypeView type) {
+     TypeImpl unwrapped = type.unwrapTypeView();
+-    if (unwrapped.isDartCoreNull) {
++    if (unwrapped is NullTypeImpl) {
+       return SharedTypeView(DynamicTypeImpl.instance);
+     }
+     return SharedTypeView(typeSystem.demoteType(unwrapped));
 diff --git a/lib/src/dart/resolver/type_property_resolver.dart b/lib/src/dart/resolver/type_property_resolver.dart
 index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba77c24a7d 100644
 --- a/lib/src/dart/resolver/type_property_resolver.dart

@@ -103,7 +103,7 @@ extension on _Lowering {
       id,
       _onSpans([to, from], CallDirect(moveBytes, arguments)),
     ));
-    if (op.reference) _add(CallDirect(rememberStore, [to]));
+    if (op.reference && hasHeap) _add(CallDirect(rememberStore, [to]));
   }
 
   // Scaling a length past the arena could wrap to a small request. The

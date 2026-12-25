@@ -28,11 +28,6 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 
-final class Refusal(
-  final String reason, [
-  final ({String path, int line, int column})? position,
-]) implements Exception;
-
 /// Refuses to make a library of [kind], or an executable without one, for a
 /// [target] that has none.
 void checkOutput(Target target, LibraryKind? kind) {
