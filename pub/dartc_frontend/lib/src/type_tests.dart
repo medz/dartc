@@ -124,7 +124,10 @@ extension on _Builder {
         _Value.boolean,
         (f, words) {
           final [value, wanted] = words;
-          if (value.kind == _Value.managed) f._exitForRecord(value, wanted);
+          if (value.kind == _Value.managed) {
+            f._exitForRecord(value, wanted);
+            f._exitForObject(value, wanted);
+          }
           return f._hasOwnType(value, wanted);
         },
       );
@@ -135,6 +138,26 @@ extension on _Builder {
   _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(
     _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
   );
+
+  /// Leaves with whether [value] has the type [wanted] if it is an object and a
+  /// table has the types of all. If both have the same class, this compares the
+  /// type arguments that the object holds and makes no type of them.
+  void _exitForObject(_Typed value, _Typed wanted) {
+    final types = {for (final c in _covered()) c: sources._typeOf(c)};
+    final table = _typeTable(types);
+    if (table == null || !types.values.any(_isOpen)) return;
+    final object = value.word;
+    final tags = {for (final c in types.keys) c.tag};
+    final isObject = _matchTags(
+      _presentTags,
+      () => _define(ValueTag(object, _tags)),
+      tags,
+    );
+    _onTrue(isObject.word, () {
+      final own = _typeAt(table, object), fields = _typeFields(object);
+      _exit(_boolean(_typeCall('_isSubtypeWithin', [own, fields, wanted])));
+    });
+  }
 
   /// Leaves with whether [value] has the type [wanted] if it is a record. Each
   /// field has to have its own type if that is one of records with this shape.

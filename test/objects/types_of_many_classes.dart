@@ -45,6 +45,18 @@ List<Source<Object?>> of<S, T>() => [
   ...[I<S, T>(), J<S, T>(), K<S, T>(), L(), M(), N<A<T>>()],
 ];
 
+/// A list whose own type refuses what is not [T] or null.
+List<Object?> room<T>() => List<T?>.filled(1, null);
+
+bool takes(List<Object?> list, Object? value) {
+  try {
+    list[0] = value;
+    return true;
+  } on TypeError {
+    return false;
+  }
+}
+
 void main() {
   final all = [
     ...of<int, Duration>(),
@@ -76,6 +88,16 @@ void main() {
       ].map((b) => b ? 1 : 0).join(),
     );
     if (source is Pair) print(source.first);
+  }
+  final rooms = [
+    ...[room<A<Duration>>(), room<A<Object?>>(), room<B<Duration>>()],
+    ...[room<C<Object>>(), room<D<Duration?>>(), room<E<List<Object>>>()],
+    ...[room<H<Object>>(), room<I<int, Object>>(), room<J<num, Object>>()],
+    ...[room<K<int, Duration>>(), room<L>(), room<N<A<Object>>>()],
+    ...[room<Source<Duration>>(), room<Pair<Object, Object?>>()],
+  ];
+  for (final room in rooms) {
+    print(all.map((source) => takes(room, source) ? 1 : 0).join());
   }
   final types = {for (final source in all) source.runtimeType};
   print(types.length);

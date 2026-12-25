@@ -124,28 +124,39 @@ extension on _Builder {
   }
 
   /// The type among [types] for the class or function of [object] from a table
-  /// by tag, or null if comparisons of tags take less. A type that names type
-  /// parameters is there with the numbers of the fields that hold them.
+  /// by tag, or null if comparisons of tags take less.
   _Typed? _typeInTable(ValueId object, Map<_Reified, DartType> types) {
+    final table = _typeTable(types);
+    if (table == null) return null;
+    final type = _typeAt(table, object);
+    if (!types.values.any(_isOpen)) return type;
+    return _callOwn('_typeWithin', const [], [type, _typeFields(object)]);
+  }
+
+  /// The table of [types] by tag, or null if comparisons of tags take less. A
+  /// type that names type parameters is there with the numbers of the fields
+  /// that hold them.
+  Declaration? _typeTable(Map<_Reified, DartType> types) {
     if (types.length <= _few) return null;
     final byFields = [
       for (final MapEntry(key: c, value: type) in types.entries)
         (c.tag, _byFields(c, type)),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     if (!_isSmallerTable(byFields)) return null;
-    final table = sources._tableOf(
+    return sources._tableOf(
       ConstantTable(byFields.map((t) => t.$1), [
         for (final (_, type) in byFields)
           sources._typeObject(type, library).reference!,
       ]),
     );
-    final type = _typeOfWord(
-      _define(SelectedConstant(_define(ClassTag(object)), table)),
-    );
-    if (!types.values.any(_isOpen)) return type;
-    final fields = _Typed.of(_slotsOf(sources._anyType), object);
-    return _callOwn('_typeWithin', const [], [type, fields]);
   }
+
+  _Typed _typeAt(Declaration table, ValueId object) =>
+      _typeOfWord(_define(SelectedConstant(_define(ClassTag(object)), table)));
+
+  /// The fields of [object] as the library reads those that hold types.
+  _Typed _typeFields(ValueId object) =>
+      _Typed.of(_slotsOf(sources._anyType), object);
 
   /// Whether a table of [types] by tag has fewer bytes than what [_typeOfOne]
   /// makes without it. Other tables use most of the gaps.
