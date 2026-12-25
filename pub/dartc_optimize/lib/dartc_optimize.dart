@@ -8,8 +8,9 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
-part 'src/bodies.dart';
 part 'src/affine.dart';
+part 'src/bodies.dart';
+part 'src/busy.dart';
 part 'src/carries.dart';
 part 'src/cells.dart';
 part 'src/checks.dart';
@@ -17,8 +18,6 @@ part 'src/chosen.dart';
 part 'src/claims.dart';
 part 'src/constant_fields.dart';
 part 'src/constructions.dart';
-part 'src/motion.dart';
-part 'src/reads.dart';
 part 'src/decided.dart';
 part 'src/divided.dart';
 part 'src/equals.dart';
@@ -35,12 +34,14 @@ part 'src/limits.dart';
 part 'src/loads.dart';
 part 'src/local_objects.dart';
 part 'src/members.dart';
+part 'src/motion.dart';
 part 'src/names.dart';
 part 'src/parallel.dart';
 part 'src/passed_objects.dart';
 part 'src/products.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';
+part 'src/reads.dart';
 part 'src/reductions.dart';
 part 'src/repeats.dart';
 part 'src/rotation.dart';
@@ -70,7 +71,11 @@ extension MirOptimization on MirFunction {
       identical(shared, ended) ? shared : _numberValues(shared),
     );
     final led = _passDecided(known);
-    final locals = identical(led, known) ? known : _numberValues(led);
+    // Where paths went away, what still joins can be one value.
+    final locals =
+        identical(led, known) && known.blocks.length == shared.blocks.length
+        ? known
+        : _numberValues(led);
     final branches = _decideRanges(locals);
     final loops = _constructInLoops(_accumulateSums(branches));
     final folded = _foldIntegerLoops(loops);
