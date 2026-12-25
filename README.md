@@ -29,15 +29,21 @@ Some unsupported features are rejected at compile time; some library operations 
 
 ### Install dartc
 
-Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
-
-1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc` or `dartc.exe`.
-2. Move `dartc` to a directory on your `PATH`.
-3. Check the installation:
+On macOS and Linux:
 
 ```sh
-dartc --help
+curl -fsSL https://raw.githubusercontent.com/medz/dartc/main/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/medz/dartc/main/install.ps1 | iex
+```
+
+The scripts check the archive of the latest release against its checksum, put `dartc` in `~/.dartc/bin` and add that directory to your `PATH`. `DARTC_INSTALL` names another directory than `~/.dartc`, and `DARTC_NO_MODIFY_PATH=1` leaves the `PATH` as it is.
+
+To install by hand, download the archive for your machine from [Releases](https://github.com/medz/dartc/releases/latest), extract it and move `dartc` or `dartc.exe`, the one file in it, to a directory on your `PATH`.
 
 To try what `main` has since the last release, take a [nightly build](https://github.com/medz/dartc/releases?q=nightly&expanded=true). Each day that `main` has changed and passed its checks, its archives are published as a prerelease named after the day and the commit, such as `nightly-20261225-1a2b3c4`; the last seven are kept. A nightly build reports the version of the next release and is not on pub.dev.
 
