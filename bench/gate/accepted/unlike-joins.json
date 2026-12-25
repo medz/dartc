@@ -1,0 +1,6 @@
+{
+  "why": "The form of a join of strings or a record tells how many operands it has. Without that, a choice between joins of unlike numbers of strings gave the wrong text. Only dartc grows.",
+  "bytes": {
+    "dartc": 48
+  }
+}
