@@ -55,8 +55,9 @@ sealed class MirOp() implements Operation {
   }();
   List<ValueId>? _inputs;
 
-  /// What it does with its operands. Two operations with equal forms do the
-  /// same with the same operands. One that does not tell equals only itself.
+  /// What it does with its operands. Two operations with equal forms take as
+  /// many operands, and do the same with the same ones. One that does not tell
+  /// equals only itself.
   Object get form => this;
 
   /// Whether nothing but itself equals it, so that a copy is another one.

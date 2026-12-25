@@ -92,22 +92,26 @@ static void exiting(pid_t tid) {
   fail("unobserved worker");
 }
 
+// One mapping can have the stacks of several workers.
 static void release(int completed) {
   uint64_t base = call.entry.args[0], size = call.entry.args[1];
-  for (struct worker **at = &workers; *at; at = &(*at)->next) {
+  for (struct worker **at = &workers; *at;) {
     struct worker *w = *at;
-    if (w->address < base || w->address - base >= size) continue;
+    if (w->address < base || w->address - base >= size) {
+      at = &w->next;
+      continue;
+    }
     if (!completed) {
       if (!w->used || (uint32_t)ptrace(PTRACE_PEEKDATA, owner, w->address, 0))
         fail("stack released before child exit");
       w->joining = 1;
-      return;
+      at = &w->next;
+      continue;
     }
     fprintf(stderr, "joined %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
             cpu(owner) - w->caller, w->used, nanos() - w->start);
     *at = w->next;
     free(w);
-    return;
   }
 }
 

@@ -1,5 +1,5 @@
 diff --git a/lib/src/flow_analysis/flow_analysis.dart b/lib/src/flow_analysis/flow_analysis.dart
-index 38cd327b7f31c5eb6b6b60b2ab87eefc922ae09e..6cb43f4218d7a387cc3875195c85c728c006723a 100644
+index 38cd327b7f31c5eb6b6b60b2ab87eefc922ae09e..db3fa981006f199154836f13c9e8727bdbfa839c 100644
 --- a/lib/src/flow_analysis/flow_analysis.dart
 +++ b/lib/src/flow_analysis/flow_analysis.dart
 @@ -7200,6 +7200,12 @@ class _FlowAnalysisImpl<
@@ -15,7 +15,27 @@ index 38cd327b7f31c5eb6b6b60b2ab87eefc922ae09e..6cb43f4218d7a387cc3875195c85c728
          return isNot ? expressionInfo._invert() : expressionInfo;
        } else if (_isTypeCheckGuaranteedToSucceedWithSoundNullSafety(
          staticType: subExpressionType,
-@@ -9367,8 +9373,21 @@ class _FlowAnalysisImpl<
+@@ -7749,6 +7755,7 @@ class _FlowAnalysisImpl<
+       matchedValueReference,
+       (model, reference) =>
+           model.tryPromoteForTypeCheck(this, reference, knownType),
++      testedType: knownType,
+     );
+     FlowModel newState = ifTrue;
+     if (cannotMatch) {
+@@ -9353,8 +9360,9 @@ class _FlowAnalysisImpl<
+   /// where the promotion succeeded and failed, respectively.
+   ({FlowModel ifTrue, FlowModel ifFalse}) _promoteMatchedValueAndScrutinee(
+     _Reference matchedValueReference,
+-    ExpressionInfo Function(FlowModel model, _Reference reference) promote,
+-  ) {
++    ExpressionInfo Function(FlowModel model, _Reference reference) promote, {
++    SharedTypeView? testedType,
++  }) {
+     // Promote the synthetic cache variable the pattern is being matched
+     // against.
+     ExpressionInfo promotionInfo = promote(_current, matchedValueReference);
+@@ -9367,8 +9375,32 @@ class _FlowAnalysisImpl<
            correspondingScrutineeReference,
            matchedValueReference,
          )) {
@@ -23,8 +43,19 @@ index 38cd327b7f31c5eb6b6b60b2ab87eefc922ae09e..6cb43f4218d7a387cc3875195c85c728
 -      ifFalse = promote(ifFalse, correspondingScrutineeReference).ifFalse;
 +      // An earlier pattern may have promoted both since the scrutinee was
 +      // read, so its type is now that of the matched value.
++      SharedTypeView type = matchedValueReference._type;
++      // Where that only took null away, a test may still be of the type it was
++      // read with. An extension type that does not implement Object is a
++      // subtype of Object? but not of Object.
++      SharedTypeView typeAsRead = correspondingScrutineeReference._type;
++      if (testedType != null &&
++          !operations.isSubtypeOf(testedType, type) &&
++          operations.isSubtypeOf(testedType, typeAsRead) &&
++          operations.promoteToNonNull(typeAsRead) == type) {
++        type = typeAsRead;
++      }
 +      _Reference scrutinee = new _Reference.trivial(
-+        type: matchedValueReference._type,
++        type: type,
 +        model: _current,
 +        promotionKey: correspondingScrutineeReference.promotionKey,
 +        isThisOrSuper: correspondingScrutineeReference.isThisOrSuper,
