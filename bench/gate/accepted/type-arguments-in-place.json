@@ -1,0 +1,7 @@
+{
+  "why": "A write to a list in shared code compares the type arguments that the object holds and makes no type for it. That is a new way next to the one for other classes, which only programs with a table of types have. The compiler takes 1.2% to 1.8% fewer instructions to compile a program, and the small programs have the same size.",
+  "bytes": {
+    "dart_style": 600,
+    "dartc": 3000
+  }
+}

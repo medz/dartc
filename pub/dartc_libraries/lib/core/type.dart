@@ -178,6 +178,24 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
   return _madeType(form, _Types(slots, own._length), type._isNullable);
 }
 
+/// Whether [type] is a subtype of [wanted], where a parameter stands for what
+/// [_typeWithin] takes from [object]. The types of one class differ only in
+/// their arguments, so this makes neither.
+bool _isSubtypeWithin(
+  _RuntimeType type,
+  Storage<_RuntimeType> object,
+  _RuntimeType wanted,
+) {
+  if (!identical(type._form, wanted._form)) {
+    return _isSubtype(_typeWithin(type, object), wanted);
+  }
+  for (var i = 0; i < type._arguments.length; i++) {
+    final own = _typeWithin(type._arguments._at(i), object);
+    if (!_isSubtype(own, wanted._arguments._at(i))) return false;
+  }
+  return true;
+}
+
 bool _acceptsNull(_RuntimeType type) =>
     type._isNullable ||
     switch (type._form._sort) {
