@@ -664,6 +664,15 @@ The collector never moves an object. A loop therefore computes the address
 of a list's first element [once](pub/dartc_lowering/lib/src/arrays.dart),
 while the storage itself stays a root.
 
+The heap is one range of addresses that grows while what lives needs it. After a
+peak the program goes on in all of it, since collections are rarer with more
+room. Once it went without the peak for as long as it had run before, a full
+collection [gives the empty pages back](pub/dartc_runtime/lib/src/peaks.dart) to
+the system and lowers what the program may use before the next one. It waits
+longer if it still needs a good part of the peak. Memory that was used once is
+never taken for zero again, because a system can ignore what it is told about
+pages.
+
 A constant list is read-only data. The hash codes of keys are not known to
 the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.dart),
 and what holds one, is made when it is first evaluated and kept.
