@@ -35,11 +35,21 @@ final _kinds = {
 Iterable<int> get signatureKinds => _kinds.keys;
 
 /// Checks the signature that is the rest of [fields], made with [key] for
-/// [content].
-void checkSignature(FieldReader fields, PublicKey key, Uint8List content) {
+/// [content]. In TLS 1.2, where [isOld], the kinds say less of the key.
+void checkSignature(
+  FieldReader fields,
+  PublicKey key,
+  Uint8List content, {
+  bool isOld = false,
+}) {
   final kind = _kinds[fields.number(2)], signature = fields.list(2);
   fields.close();
-  if (kind == null || kind.scheme == .pkcs1 || kind.curve != key.curve) {
+  final fits =
+      kind != null &&
+      (isOld
+          ? (kind.curve == null) == (key.curve == null)
+          : kind.curve == key.curve && kind.scheme != .pkcs1);
+  if (!fits) {
     throw const TlsFailure(
       .illegalParameter,
       'The server signed in a way that does not fit its key.',

@@ -29,7 +29,6 @@ const _ignored = {
   // The client speaks no older version.
   '-no-tls1': 0,
   '-no-tls11': 0,
-  '-no-tls12': 0,
   // The server sees these too, and the client does not tell.
   '-expect-curve-id': 1,
   '-expect-hrr': 0,
@@ -42,7 +41,7 @@ const _ignored = {
 final _restricting = {
   '-curves': {for (final group in Group.values) group.code},
   '-verify-prefs': signatureKinds.toSet(),
-  '-min-version': const {0x0304},
+  '-min-version': const {0x0301, 0x0302, 0x0303},
   '-max-version': const {0x0304},
 };
 
@@ -62,6 +61,7 @@ final class _Wish() {
   };
   static const _knownFlags = {
     '-ipv6',
+    '-no-tls12',
     '-expect-session-miss',
     '-shim-writes-first',
     '-shim-shuts-down',
@@ -78,6 +78,9 @@ final class _Wish() {
       final flag = arguments[i];
       if (_ignored[flag] case final count?) {
         i += count;
+      } else if (flag == '-min-version' && arguments[i + 1] == '772') {
+        wish.flags.add('-no-tls12');
+        i++;
       } else if (_restricting[flag]?.contains(int.parse(arguments[i + 1])) ??
           false) {
         i++;
@@ -111,7 +114,8 @@ final class _Exchange(final _Wish _wish) {
   late final _client = TlsClient(
     host: _wish.values['-host-name'] ?? '192.0.2.1',
     protocols: _wish.protocols,
-    recordsPerKey: _wish.flags.contains('-key-update') ? 0 : 1 << 23,
+    allowsTls12: !_wish.flags.contains('-no-tls12'),
+    recordsPerKey: _wish.flags.contains('-key-update') ? 0 : null,
   );
 
   void _flush() {
@@ -129,6 +133,10 @@ final class _Exchange(final _Wish _wish) {
 
   /// The next text of the server, or null at its end.
   Uint8List? _read() {
+    if (_first case final text?) {
+      _first = null;
+      return text;
+    }
     while (!_client.hasEnded) {
       if (_client.read() case final text?) return text;
       if (_client.hasEnded) break;
@@ -168,11 +176,18 @@ final class _Exchange(final _Wish _wish) {
     _socket.closeSync();
   }
 
-  void _talk() {
+  /// The first text, which may come together with the end of the handshake.
+  Uint8List? _first;
+
+  void _shake() {
     while (_client.state == .shaking) {
-      _client.read();
+      _first = _client.read();
       if (_client.state == .shaking && !_wait()) _client.finish();
     }
+  }
+
+  void _talk() {
+    _shake();
     if (_wish.flags.contains('-verify-fail')) {
       final failure = TlsFailure(
         _wish.flags.contains('-use-custom-verify-callback')
@@ -185,6 +200,7 @@ final class _Exchange(final _Wish _wish) {
     }
     _client.accept();
     _flush();
+    _shake();
     final protocol = _wish.values['-expect-alpn'];
     if (protocol != null && protocol != _client.protocol) {
       throw StateError('The protocol is ${_client.protocol}.');
@@ -225,7 +241,6 @@ void main(List<String> arguments) {
     }
   } on TlsFailure catch (failure) {
     stderr.writeln('$failure (${failure.alert.name})');
-    // TLS 1.2 is not there yet.
-    exit(failure.alert == .protocolVersion ? _notThere : 1);
+    exit(1);
   }
 }

@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'certificate.dart';
 import 'channel.dart';
 import 'failure.dart';
+import 'handshake.dart';
+import 'handshake12.dart';
 import 'handshake13.dart';
 import 'hello.dart';
 import 'key_exchange.dart';
@@ -16,23 +18,6 @@ import 'names.dart';
 import 'record.dart';
 import 'transcript.dart';
 import 'trust.dart';
-
-/// Where a connection is.
-enum TlsState() {
-  /// Both sides still agree on keys.
-  shaking,
-
-  /// The server has shown that it has the key of its certificate. Nothing goes
-  /// on before [TlsClient.accept] or [TlsClient.reject] says whether that is
-  /// the server that was meant.
-  judging,
-
-  /// Texts go both ways.
-  open,
-
-  /// Something went wrong, and nothing goes on.
-  failed,
-}
 
 /// A client of TLS that does not touch the network itself.
 ///
@@ -46,7 +31,7 @@ final class TlsClient._(
   final ClientHello _hello,
   final Random _random,
   final void Function(String line)? _keyLog,
-  final int _recordsPerKey,
+  final int? _recordsPerKey,
 ) {
   final _channel = Channel();
   final _said = Transcript();
@@ -54,9 +39,7 @@ final class TlsClient._(
 
   /// What the server said when it asked for another first message.
   ServerHello? _wish;
-  Handshake13? _handshake;
-
-  var _state = TlsState.shaking;
+  Handshake? _handshake;
   var _hasEnded = false, _isClosed = false;
   TlsFailure? _failure;
 
@@ -65,19 +48,27 @@ final class TlsClient._(
   ///
   /// [keyLog] gets lines by which others can read the whole connection, in the
   /// format of [RFC 9850](https://www.rfc-editor.org/rfc/rfc9850). It is for
-  /// finding errors. After [recordsPerKey] records this side takes a new key.
+  /// finding errors. Unless it [allowsTls12], the server has to speak TLS 1.3.
+  ///
+  /// After [recordsPerKey] records this side takes a new key. TLS 1.2 has none,
+  /// so that the connection ends there, unless its cipher is ChaCha20. The
+  /// default is what [AES-GCM][limit] is good for.
+  ///
+  /// [limit]: https://www.rfc-editor.org/rfc/rfc9846#section-5.5
   factory({
     required String host,
     List<String> protocols = const [],
     Random? random,
     void Function(String line)? keyLog,
-    int recordsPerKey = 1 << 23,
+    bool allowsTls12 = true,
+    int? recordsPerKey,
   }) {
     final source = random ?? Random.secure();
     final hello = ClientHello(
       source,
       domain: domainOf(host),
       protocols: [for (final name in protocols) _protocol(name)],
+      allowsTls12: allowsTls12,
     );
     return TlsClient._(host, hello, source, keyLog, recordsPerKey).._greet();
   }
@@ -96,10 +87,14 @@ final class TlsClient._(
     _channel.sendMessage(message);
   }
 
-  TlsState get state => _state;
+  TlsState get state =>
+      _failure != null ? .failed : _handshake?.state ?? .shaking;
 
   /// Whether the server said that nothing more follows.
   bool get hasEnded => _hasEnded;
+
+  /// Whether nothing more can be sent.
+  bool get isClosed => _isClosed || _failure != null;
 
   /// The certificates of the server, its own first, once the state is
   /// [TlsState.judging].
@@ -120,7 +115,7 @@ final class TlsClient._(
   /// Goes on with what arrived. Gives the next part of the text of the server,
   /// or null if there is none before more arrives or somebody judges.
   Uint8List? read() => _guard(() {
-    while (_state != .judging && !_hasEnded) {
+    while (state != .judging && !_hasEnded) {
       final next = _channel.next();
       if (next == null) return null;
       final (type, content) = next;
@@ -129,8 +124,10 @@ final class TlsClient._(
           _take(content);
         case ContentType.alert:
           _hear(content);
-        case ContentType.applicationData when _state == .open:
+        case ContentType.applicationData when state == .open:
           if (content.isNotEmpty) return content;
+        case ContentType.changeCipherSpec when _handshake != null:
+          _handshake!.takeChange(content);
         default:
           throw unexpected;
       }
@@ -154,7 +151,6 @@ final class TlsClient._(
     if (_failure != null) return;
     if (tells && !_isClosed) _channel.sendAlert(failure.alert);
     _failure = failure;
-    _state = .failed;
     _clear();
   }
 
@@ -167,7 +163,6 @@ final class TlsClient._(
   void _take(Uint8List message) {
     if (_handshake case final handshake?) {
       handshake.take(message);
-      if (handshake.isJudging) _state = .judging;
       return;
     }
     if (message[0] != MessageType.serverHello) throw unexpected;
@@ -177,6 +172,8 @@ final class TlsClient._(
       ..add(message);
     if (answer.asksAgain) {
       _askAgain(answer);
+    } else if (answer.isOld) {
+      _startOld(answer);
     } else {
       _start(answer);
     }
@@ -206,6 +203,27 @@ final class TlsClient._(
     _greet(cookie: cookie);
   }
 
+  void _startOld(ServerHello answer) {
+    if (_wish != null) {
+      throw const TlsFailure(
+        .illegalParameter,
+        'The server changed its mind about the version.',
+      );
+    }
+    _handshake = Handshake12(
+      _channel,
+      _said,
+      _hello,
+      answer.suite,
+      answer,
+      offered: _share,
+      random: _random,
+      log: _log,
+      // 2^24.5, as in TLS 1.3, where a new key comes earlier.
+      recordsPerKey: _recordsPerKey ?? 23726566,
+    );
+  }
+
   void _start(ServerHello answer) {
     final wish = _wish, share = answer.share;
     if (share == null) {
@@ -232,7 +250,7 @@ final class TlsClient._(
       answer.suite,
       secret,
       log: _log,
-      recordsPerKey: _recordsPerKey,
+      recordsPerKey: _recordsPerKey ?? 1 << 23,
     );
   }
 
@@ -251,12 +269,13 @@ final class TlsClient._(
   /// Takes an alert of the server.
   void _hear(Uint8List content) {
     if (content.length != 2) throw malformedMessage;
-    final code = content[1];
-    if (code == Alert.userCanceled.code) return _channel.countIdle();
-    if (code == Alert.closeNotify.code && _state == .open) {
-      _hasEnded = true;
-      if (_isClosed) _clear();
-      return;
+    final level = content[0], code = content[1];
+    final isOld = _isOld ?? _hello.allowsTls12;
+    if (isOld && level != 1 && level != 2) throw _strangeAlert;
+    if (code == Alert.closeNotify.code) {
+      if (state == .open) return _end();
+    } else if (code == Alert.userCanceled.code || isOld && level == 1) {
+      return _channel.countIdle();
     }
     final alert = Alert.values.where((alert) => alert.code == code).firstOrNull;
     final failure = TlsFailure(
@@ -267,11 +286,29 @@ final class TlsClient._(
     throw failure;
   }
 
+  static const _strangeAlert = TlsFailure(
+    .illegalParameter,
+    'The server sent an alert of a level that there is not.',
+  );
+
+  /// Takes the end of what the server says. In TLS 1.2 it is that of both sides.
+  void _end() {
+    _hasEnded = true;
+    if (_isOld!) close();
+    if (_isClosed) _clear();
+  }
+
+  /// Whether the server speaks TLS 1.2, if that is known.
+  bool? get _isOld => switch (_handshake) {
+    null => null,
+    final handshake => handshake is Handshake12,
+  };
+
   /// Why the server is not to be trusted at the time [now], or null if it is,
   /// because one of [roots] vouches for its certificate.
   TlsFailure? judge(List<Certificate> roots, {required DateTime now}) {
     final handshake = _handshake;
-    if (handshake == null || _state != .judging) {
+    if (handshake == null || state != .judging) {
       throw StateError('There is nothing to judge.');
     }
     final others = <Certificate>[];
@@ -287,15 +324,14 @@ final class TlsClient._(
 
   /// Goes on with the connection, since this is the server that was meant.
   void accept() {
-    if (_state != .judging) throw StateError('There is nothing to judge.');
-    _handshake!.accept();
-    _state = .open;
+    if (state != .judging) throw StateError('There is nothing to judge.');
+    _guard(_handshake!.accept);
   }
 
   /// Ends the connection, since [failure] shows that this is not the server that
   /// was meant.
   void reject(TlsFailure failure) {
-    if (_state != .judging) throw StateError('There is nothing to judge.');
+    if (state != .judging) throw StateError('There is nothing to judge.');
     _fail(failure, tells: true);
   }
 
@@ -303,21 +339,22 @@ final class TlsClient._(
   /// many bytes that are.
   int write(Uint8List text) {
     if (_failure case final failure?) throw failure;
-    if (_state != .open || _isClosed) {
+    if (state != .open || _isClosed) {
       throw StateError('The connection is not open.');
     }
     if (text.isEmpty) return 0;
-    _handshake!.prepareText();
+    _guard(_handshake!.prepareText);
     final count = text.length < longestText ? text.length : longestText;
     _channel.sendText(Uint8List.sublistView(text, 0, count));
     return count;
   }
 
   /// Tells the server that nothing more follows. What it still sends can be
-  /// read. Before the connection is open, this gives it up.
+  /// read. Before the connection is open, this gives it up. In TLS 1.2, the end
+  /// of the server closes this side too.
   void close() {
-    if (_isClosed || _state == .failed) return;
-    final isOpen = _state == .open;
+    if (_isClosed || state == .failed) return;
+    final isOpen = state == .open;
     if (!isOpen) _channel.sendAlert(.userCanceled);
     _channel.sendAlert(.closeNotify);
     _isClosed = true;

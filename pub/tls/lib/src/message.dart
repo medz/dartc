@@ -9,13 +9,24 @@ import 'input.dart';
 
 /// What a message is for.
 abstract final class MessageType() {
+  /// In TLS 1.2.
+  static const helloRequest = 0;
   static const clientHello = 1;
   static const serverHello = 2;
   static const newSessionTicket = 4;
   static const encryptedExtensions = 8;
   static const certificate = 11;
+
+  /// In TLS 1.2.
+  static const serverKeyExchange = 12;
   static const certificateRequest = 13;
+
+  /// In TLS 1.2.
+  static const serverHelloDone = 14;
   static const certificateVerify = 15;
+
+  /// In TLS 1.2.
+  static const clientKeyExchange = 16;
   static const finished = 20;
   static const keyUpdate = 24;
 
