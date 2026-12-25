@@ -41,6 +41,7 @@
 - A long function that computes with many `Int32x4` or other small objects keeps them in registers, where it allocated them once the compiler had seen 2,048 values in it, even if most of them were gone. ChaCha20 over two blocks at once takes a quarter of the time.
 - A case in a `switch` promotes a variable to an extension type that does not implement `Object` also after a case for `null`. `package:sqlite3` has such a switch and builds again. ([#575](https://github.com/medz/dartc/issues/575))
 - A division by a number, such as `x ~/ 10` or `x % 7`, takes less than half the time in a loop, where a product takes its place. `int.toString` takes a quarter less time.
+- The class of a value that can be an `int`, a `bool` or an object takes one instruction less to find, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes.
 - `String.fromCharCodes` copies the bytes of a `Uint8List` as a block, which takes a twentieth of the time.
 - `base64.decode` reads the four characters of a group at once, which takes less than a fifth of the time.
 - `int.parse` and `int.tryParse` read up to 18 decimal digits in one loop, which takes less than half the time.
