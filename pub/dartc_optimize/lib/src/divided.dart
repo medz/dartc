@@ -7,6 +7,7 @@ extension DividedLoops on LeafInliner {
   /// chosen, and one test before the loop finds the way to it.
   MirFunction? _divided(MirFunction body, int maxValues) {
     if (!_seen.add(body.declaration)) return null;
+    if (!body.blocks.any((b) => b.definitions.any(_chooses))) return null;
     final loops = body.dominators.loops;
     final calls = <ValueId, MirFunction>{};
     var result = body;
@@ -40,17 +41,22 @@ extension DividedLoops on LeafInliner {
         return _sizeOf(known.blocks) > _mostChosen ? null : known;
       });
 
+  bool _chooses((ValueId, MirOp) definition) => switch (definition.$2) {
+    StaticCall(:final target) => _usual(target) != null,
+    _ => false,
+  };
+
   /// The usual class of the first argument of [target], if that is the first
   /// thing it asks for.
   int? _usual(Declaration target) {
     final body = _bodies[target];
-    for (final (_, op) in body?.blocks.first.definitions ?? const []) {
-      if (op case ClassTag(:final receiver, :final usual)
-          when receiver == body!.parameters.first) {
-        return usual;
-      }
-    }
-    return null;
+    if (body == null || body.blocks.length == 1) return null;
+    return switch (body.blocks.first.definitions.firstOrNull) {
+      (_, ClassTag(:final receiver, :final usual))
+          when receiver == body.parameters.first =>
+        usual,
+      _ => null,
+    };
   }
 }
 

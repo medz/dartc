@@ -36,10 +36,14 @@ final class _Objects(final LibraryMir sources) {
 
   /// The tag of the class among [classes] that most lists have, if there is
   /// one. That for elements which are objects comes first.
-  int? usual(List<_Class> classes) => classes
-      .where((c) => c.element == ownClass('_GrowableList'))
-      .firstOrNull
-      ?.tag;
+  int? usual(List<_Class> classes) {
+    for (final c in classes) {
+      if (identical(c.element, _list)) return c.tag;
+    }
+    return null;
+  }
+
+  late final _list = ownClass('_GrowableList');
 
   /// The first tag after those of general values.
   static const _firstTag = 6;
