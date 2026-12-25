@@ -1,0 +1,14 @@
+name: dartc_analysis
+description: Tells what the names and expressions of a Dart program mean.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_syntax:
+    path: ../dartc_syntax
+
+dev_dependencies:
+  test: ^1.33.0

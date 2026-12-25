@@ -7,7 +7,6 @@ import 'package:dartc_digest/dartc_digest.dart';
 import 'count.dart';
 import 'gate_measure.dart';
 import 'gate_rules.dart';
-import 'patches.dart';
 
 export 'gate_rules.dart' show judge;
 
@@ -49,10 +48,6 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final checkout = Directory(option('compiler') ?? '.').absolute;
-  if (stalePatches(checkout) case final stale?) {
-    stderr.writeln(stale);
-    exit(1);
-  }
   final cache = Directory(
     Platform.environment['DARTC_MEASURE_CACHE'] ?? 'build/measure',
   ).absolute..createSync(recursive: true);
@@ -104,7 +99,6 @@ Future<Map<String, Object?>> _measureCommit(
     'tool/gate_rules.dart',
     'tool/count.dart',
     'pubspec.lock',
-    ...Directory('patches').listSync().whereType<File>().map((f) => f.path),
     for (final directory in ['bench', 'bench/gate', 'bench/programs'])
       ...Directory(directory)
           .listSync()
@@ -132,7 +126,15 @@ Future<Map<String, Object?>> _measureCommit(
     await output(['git', 'worktree', 'add', '--detach', checkout.path, commit]);
     final dart = Platform.resolvedExecutable;
     await output([dart, 'pub', 'get'], directory: checkout.path);
-    await output([dart, 'run', 'patchwork', 'apply'], directory: checkout.path);
+    // Compilers up to 0.8.6 are built with patched dependencies.
+    if (Directory('${checkout.path}/patches').existsSync()) {
+      await output([
+        dart,
+        'run',
+        'patchwork',
+        'apply',
+      ], directory: checkout.path);
+    }
     final result = <String, Object?>{
       ...await measure(checkout, counter, large: large),
       'accepted': _readAccepted(checkout),

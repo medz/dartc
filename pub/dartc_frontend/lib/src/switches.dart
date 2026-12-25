@@ -1,46 +1,51 @@
 part of '../dartc_frontend.dart';
 
-/// The statements that one or more cases of a switch share.
-final class _Body(final List<SwitchMember> members) {
+/// The statements that one or more cases of a switch share, in its [member].
+final class _Body(final Source source, final Node member) {
+  late final heads = source.all(source.tree.leftPlace(member));
+  late final statements = source.all(source.tree.rightPlace(member));
+
+  /// The patterns in front of the statements.
+  Iterable<Node> get cases => heads
+      .where((h) => source.kind(h) == .caseHead)
+      .map((h) => source.left(h));
+  bool get isDefault => heads.any((h) => source.kind(h) == .defaultHead);
+
   /// The variables that every pattern in front of the statements binds. The
   /// statements after a label can use none.
   /// [Shared cases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2380-L2381)
-  late final Set<Element> bound = labelled
+  late final Set<Element> bound = labelled || isDefault
       ? const {}
-      : members
-            .map((m) {
-              final reads = _PatternReads();
-              if (m is SwitchPatternCase) {
-                reads.visit(m.guardedPattern.pattern, _matchedValue);
-              }
+      : cases
+            .map((c) {
+              final reads = _PatternReads(source);
+              reads.visit(source.guarded(c).$1, _matchedValue);
               return reads.variables;
             })
             .reduce((a, b) => a.intersection(b));
   final entries = <_Way>[];
-  bool get labelled => members.any((m) => m.labels.isNotEmpty);
+  late final Set<NameId> labels = {
+    for (final head in heads)
+      if (source.kind(head) == .label) source.tree.leftName(head),
+  };
+  bool get labelled => labels.isNotEmpty;
 
-  /// The cases that a continue in the statements names.
-  Set<SwitchMember> get continued {
-    final jumps = _CaseJumps();
-    for (final statement in members.last.statements) {
-      statement.accept(jumps);
+  /// The labels that a continue in the statements names.
+  Set<NameId> get continued {
+    final named = <NameId>{}, tree = source.tree;
+    void see(Node node) {
+      if (tree.kind(node) == .continuing) named.add(tree.leftName(node));
+      eachPart(tree, node, see);
     }
-    return jumps.targets;
-  }
-}
 
-final class _CaseJumps() extends RecursiveAstVisitor<void> {
-  final targets = <SwitchMember>{};
-
-  @override
-  void visitContinueStatement(ContinueStatement node) {
-    if (node.target case final SwitchMember target) targets.add(target);
+    statements.forEach(see);
+    return named;
   }
 }
 
 /// Whether the cases of a switch on [type] must cover all of its values.
 /// [Exhaustive types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2503-L2516)
-bool _alwaysExhaustive(DartType type) => switch (type.extensionTypeErasure) {
+bool _alwaysExhaustive(DartType type) => switch (type.model.erased(type)) {
   NeverType() => true,
   RecordType(:final positionalFields, :final namedFields) => [
     ...positionalFields,
@@ -53,25 +58,20 @@ bool _alwaysExhaustive(DartType type) => switch (type.extensionTypeErasure) {
     t.isDartCoreBool ||
         t.isDartCoreNull ||
         t.element is EnumElement ||
-        switch (t.element) {
-          ClassElement(:final isSealed) => isSealed,
-          _ => false,
-        },
-  TypeParameterType(:final bound) => _alwaysExhaustive(bound),
+        t.model.declarations.modifiers(t.element.id).has(.sealed),
+  TypeParameterType(:final element) => _alwaysExhaustive(element.bound),
   _ => false,
 };
 
 extension on _Builder {
-  /// Tests [expression], or matches it against [clause], and goes on if that
-  /// holds. The function given goes on where it does not. Each says whether
+  /// Tests [condition], or matches its value, and goes on if that holds. The function given goes on where it does not. Each says whether
   /// control can get there.
   ({bool enters, bool Function() otherwise}) _selects(
-    Expression expression,
-    CaseClause? clause,
+    Node condition,
     List<Element> variables,
   ) {
-    if (clause == null) {
-      final test = _condition(expression);
+    if (source.kind(condition) != .caseCondition) {
+      final test = _condition(condition);
       if (test.answer case final known?) {
         return (enters: known, otherwise: () => !known);
       }
@@ -87,29 +87,31 @@ extension on _Builder {
         },
       );
     }
-    final value = _expression(expression), pattern = clause.guardedPattern;
-    final reads = _PatternReads()..visit(pattern.pattern, _matchedValue);
+    final value = _expression(source.left(condition));
+    final pattern = source.right(condition), reads = _PatternReads(source);
+    reads.visit(source.guarded(pattern).$1, _matchedValue);
     final m = _Matching(variables, repeated: reads.repeated);
     return (enters: _matches(m, pattern, value), otherwise: () => _retry(m));
   }
 
   /// [Switch expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2650-L2670)
-  _Typed _switched(SwitchExpression node) {
-    final value = _expression(node.expression);
-    final reads = _PatternReads();
-    for (final c in node.cases) {
-      reads.visit(c.guardedPattern.pattern, _matchedValue);
+  _Typed _switched(Node node) {
+    final value = _expression(source.left(node));
+    final cases = source.all(source.tree.rightPlace(node));
+    final reads = _PatternReads(source);
+    for (final c in cases) {
+      reads.visit(source.guarded(source.left(c)).$1, _matchedValue);
     }
     final variables = _modified(node);
     final m = _Matching(variables, repeated: reads.repeated);
     final results = <(OpenBlock, _Typed, List<ValueId>)>[];
-    for (final (i, c) in node.cases.indexed) {
-      final pattern = c.guardedPattern;
-      if (i == node.cases.length - 1 && pattern.whenClause == null) {
+    for (final (i, c) in cases.indexed) {
+      final pattern = source.left(c);
+      if (i == cases.length - 1 && source.guarded(pattern).$2.isNone) {
         m.refuted = .never;
       }
       if (_matches(m, pattern, value)) {
-        final result = _normal(() => _expression(c.expression));
+        final result = _normal(() => _expression(source.right(c)));
         if (result != null) {
           results.add((_current, result, _values(variables)));
         }
@@ -121,34 +123,30 @@ extension on _Builder {
   }
 
   /// [Switch statement](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2605-L2648)
-  bool _switch(SwitchStatement node) {
-    final value = _expression(node.expression);
+  bool _switch(Node node) {
+    final value = _expression(source.left(node));
     final variables = _modified(node);
-    final bodies = <_Body>[], shared = <SwitchMember>[];
-    for (final (i, member) in node.members.indexed) {
-      shared.add(member);
-      if (member.statements.isEmpty && i < node.members.length - 1) continue;
-      bodies.add(_Body([...shared]));
-      shared.clear();
-    }
+    final bodies = [
+      for (final member in source.all(source.tree.rightPlace(node)))
+        _Body(source, member),
+    ];
     final left = _Breakable(
       node,
       variables,
       _retained?.length ?? 0,
       _breakable,
       loop: bodies.any((b) => b.labelled),
+      labels: _labels[node] ?? const {},
       bodies: bodies,
     );
     final missed =
         _dense(bodies, value, variables) ??
         _inOrder(node, bodies, value, variables);
     if (missed) {
-      final other = bodies
-          .where((b) => b.members.any((m) => m is SwitchDefault))
-          .firstOrNull;
+      final other = bodies.where((b) => b.isDefault).firstOrNull;
       if (other != null) {
         other.entries.add((_current, _values(variables), const {}));
-      } else if (_covers(node)) {
+      } else if (_covers(node, bodies)) {
         _normal(_unreachable);
       } else {
         left.exits.add((_current, _values(variables)));
@@ -164,45 +162,31 @@ extension on _Builder {
 
   /// Whether one of the cases matches any value. Before patterns a value could
   /// match none.
-  bool _covers(SwitchStatement node) =>
-      node.members.every((m) => m is SwitchPatternCase) &&
-      _alwaysExhaustive(node.expression.staticType!);
+  bool _covers(Node node, List<_Body> bodies) =>
+      source.tree.version.hasPatterns &&
+      bodies.every((b) => !b.isDefault) &&
+      _alwaysExhaustive(source.type(source.left(node)));
 
   /// Tries the cases one after the other. Gives whether a value can match
   /// none, and then goes on there.
   bool _inOrder(
-    SwitchStatement node,
+    Node node,
     List<_Body> bodies,
     _Typed value,
     List<Element> variables,
   ) {
-    final reads = _PatternReads();
-    for (final member in node.members) {
-      if (member is SwitchPatternCase) {
-        reads.visit(member.guardedPattern.pattern, _matchedValue);
+    final reads = _PatternReads(source);
+    for (final body in bodies) {
+      for (final c in body.cases) {
+        reads.visit(source.guarded(c).$1, _matchedValue);
       }
     }
     final m = _Matching(variables, repeated: reads.repeated);
-    final covers = _covers(node);
+    final last = _covers(node, bodies) ? bodies.last.cases.last : Node.none;
     for (final body in bodies) {
-      for (final member in body.members) {
-        final bool enters;
-        switch (member) {
-          case SwitchDefault():
-            continue;
-          case SwitchCase(:final expression):
-            enters = _holds(
-              () => _matchConstant(m, expression, value, _matchedValue),
-            );
-          case SwitchPatternCase(:final guardedPattern):
-            if (covers &&
-                member == node.members.last &&
-                guardedPattern.whenClause == null) {
-              m.refuted = .never;
-            }
-            enters = _matches(m, guardedPattern, value);
-        }
-        if (enters) {
+      for (final c in body.cases) {
+        if (c == last && source.guarded(c).$2.isNone) m.refuted = .never;
+        if (_matches(m, c, value)) {
           final bound = body.bound.where(_locals.containsKey);
           final values = _values([...variables, ...bound]);
           body.entries.add((_current, values, const {}));
@@ -223,10 +207,10 @@ extension on _Builder {
       if (!body.labelled) _buildBody(body, left);
     }
     if (!labelled.indexed.any(
-      (b) => b.$2.continued.any(
-        (m) =>
-            labelled.indexWhere((other) => other.members.contains(m)) <= b.$1,
-      ),
+      (b) => b.$2.continued.any((label) {
+        final to = labelled.indexWhere((o) => o.labels.contains(label));
+        return to >= 0 && to <= b.$1;
+      }),
     )) {
       for (final body in labelled) {
         _buildBody(body, left);
@@ -270,9 +254,9 @@ extension on _Builder {
       [...left.variables, ...bound],
       [for (final (block, values, _) in body.entries) (block, values)],
     );
-    if (body.members.length > 1) _renew(bound.where(closures.boxed.contains));
+    if (body.heads.length > 1) _renew(bound.where(closures.boxed.contains));
     final start = _retained?.length ?? 0;
-    if (body.members.last.statements.any(_statement)) return;
+    if (body.statements.any(_statement)) return;
     _lastUses(start);
     _retained?.length = start;
     left.exits.add((_current, _values(left.variables)));
@@ -292,13 +276,10 @@ extension on _Builder {
   bool? _dense(List<_Body> bodies, _Typed value, List<Element> variables) {
     final keys = <int, _Body>{};
     for (final body in bodies) {
-      for (final member in body.members) {
-        if (member is SwitchDefault) continue;
-        if (member is! SwitchPatternCase ||
-            member.guardedPattern.whenClause != null) {
-          return null;
-        }
-        for (final p in _alternatives(member.guardedPattern.pattern)) {
+      for (final c in body.cases) {
+        final (pattern, guard) = source.guarded(c);
+        if (!guard.isNone) return null;
+        for (final p in _alternatives(pattern)) {
           final key = _ordinal(p, value.kind);
           if (key == null) return null;
           keys.putIfAbsent(key, () => body);
@@ -321,27 +302,30 @@ extension on _Builder {
     );
   }
 
-  Iterable<DartPattern> _alternatives(DartPattern pattern) =>
-      switch (pattern.unParenthesized) {
-        LogicalOrPattern(:final leftOperand, :final rightOperand) => [
-          ..._alternatives(leftOperand),
-          ..._alternatives(rightOperand),
-        ],
-        final other => [other],
-      };
+  List<Node> _alternatives(Node pattern) => source.kind(pattern) == .orPattern
+      ? [
+          ..._alternatives(source.left(pattern)),
+          ..._alternatives(source.right(pattern)),
+        ]
+      : [pattern];
 
   /// The number that stands for a constant of the family [kind].
-  int? _ordinal(DartPattern pattern, _Kind kind) {
-    if (pattern is! ConstantPattern) return null;
-    final constant = pattern.expression.computeConstantValue()?.value;
-    if (kind == _Value.integer) return constant?.toIntValue();
+  int? _ordinal(Node pattern, _Kind kind) {
+    final Constant? constant;
+    switch (source.kind(pattern)) {
+      case .constantPattern:
+        constant = source.constantOr(source.left(pattern));
+      case .namePattern when source.isConstantName(pattern):
+        constant = source.constantOr(pattern);
+      default:
+        return null;
+    }
+    if (kind == _Value.integer) return constant?.integer;
     if (kind case _Instances(
       classes: [_Class(:final EnumElement element)],
       nullable: false,
     )) {
-      final field = constant?.variable;
-      final index = element.constants.indexWhere((c) => c == field);
-      return index < 0 ? null : index;
+      return constant?.type == element.thisType ? constant?.enumIndex : null;
     }
     return null;
   }

@@ -54,10 +54,9 @@ extension on _Builder {
 
   /// [Constant expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8660-L8679)
   /// All parts of a constant string participate in its identity.
-  _Typed _composedString(Expression node) {
-    final text = node.computeConstantValue()?.value?.toStringValue();
-    if (text != null) return _text(text);
-    return _joined(_interpolated(node as ast.StringLiteral));
+  _Typed _composedString(Node node) {
+    final text = source.constantOr(node)?.text;
+    return text != null ? _text(text) : _joined(_interpolated(node));
   }
 
   _Typed _joined(List<Object> parts) => _concatenate([
@@ -73,22 +72,30 @@ extension on _Builder {
   /// are one. Each value becomes a String before the next one is evaluated,
   /// except an int, whose digits no later expression can change.
   /// [String interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9723-L9770)
-  List<Object> _interpolated(ast.StringLiteral node) => _merged([
-    for (final string in node is AdjacentStrings ? node.strings : [node])
-      if (string is SimpleStringLiteral)
-        string.value
+  List<Object> _interpolated(Node node) => _merged([
+    for (final string
+        in source.kind(node) == .adjacentStrings
+            ? source.all(source.tree.leftPlace(node))
+            : [node])
+      if (stringOf(source.tree, string) case final text?)
+        text
       else
-        for (final part in (string as StringInterpolation).elements)
-          switch (part) {
-            InterpolationString(:final value) => value,
-            InterpolationExpression(:final expression) => switch (_expression(
-              expression,
-            )) {
-              _Typed(kind: _Value.integer) && final number => number,
-              final value => _stringOf(value),
-            },
-          },
+        for (final (i, text) in textsAround(source.tree, string).indexed) ...[
+          if (i > 0) _shownPart(string, 2 * i - 1),
+          text,
+        ],
   ]);
+
+  Object _shownPart(Node string, int place) {
+    final parts = source.tree.leftPlace(string);
+    final value = _expression(source.tree.itemNode(parts, place));
+    return value.kind == _Value.integer ? value : _stringOf(value);
+  }
+
+  bool _isText(Node node) => switch (source.kind(node)) {
+    .string || .interpolation || .adjacentStrings => true,
+    _ => false,
+  };
 
   /// [parts] with each run of literal texts as one.
   List<Object> _merged(List<Object> parts) {
@@ -105,13 +112,12 @@ extension on _Builder {
 
   /// Gives the parts of an interpolation to [buffer] one by one, since nothing
   /// else sees the String that they are.
-  _Typed? _append(_Typed buffer, MethodInvocation node) {
-    final name = node.methodName.name;
-    if ((name, node.argumentList.arguments) case (
+  _Typed? _append(_Typed buffer, Node node, String name) {
+    if ((name, source.values(node)) case (
       'write' || 'writeln',
-      [final Expression argument],
+      [final argument],
     )) {
-      final types = library.typeProvider;
+      final types = model;
       _Typed send(
         String name,
         List<_Typed> values,
@@ -122,7 +128,7 @@ extension on _Builder {
         (
           access: access,
           name: name,
-          library: types.objectElement.library,
+          library: types.objectType.element.library,
           types: const [],
           isOwn: false,
         ),
@@ -130,10 +136,9 @@ extension on _Builder {
         result,
       );
       _Typed number(int n) => .of(_Value.integer, _define(IntLiteral(n)));
-      final List<Object> parts = switch (argument) {
-        ast.StringLiteral() => _interpolated(argument),
-        _ => [_expression(argument)],
-      };
+      final parts = _isText(argument)
+          ? _interpolated(argument)
+          : <Object>[_expression(argument)];
       if (parts case [_Typed(:final kind) && final value]
           when kind != _Value.integer && kind != _Value.string) {
         send('write', [value], types.voidType);
@@ -175,9 +180,9 @@ extension on _Builder {
       : null;
 
   /// The console borrows a view of a literal, an int or a bool directly.
-  _Typed _print(Expression argument) {
-    final node = argument.unParenthesized;
-    if (node is! ast.StringLiteral) return _printValue(_expression(node));
+  _Typed _print(Node argument) {
+    final node = source.bare(argument);
+    if (!_isText(node)) return _printValue(_expression(node));
     final parts = _interpolated(node);
     if (parts case [final String text]) return _printLine(StringLiteral(text));
     final values = parts.whereType<_Typed>().toList();
@@ -248,7 +253,7 @@ extension on _Builder {
         if (table != null && table.tags.contains(c.tag)) c.tag,
     };
     if (table == null || tabled.length <= _few) {
-      return _tellByTag(library.typeProvider.stringType, tag, {
+      return _tellByTag(model.stringType, tag, {
         for (final c in classes)
           c.tag: switch (_knownName(c)) {
             final name? => _address(
@@ -296,9 +301,7 @@ extension on _Builder {
   /// The type that every instance of [c] shows, if they have the same.
   String? _knownName(_Class c) {
     final type = _shownOf(c);
-    return c.element is EnumElement || _isOpen(type)
-        ? null
-        : type.getDisplayString();
+    return c.element is EnumElement || type.isOpen ? null : type.text;
   }
 
   _Typed _classText(_Class c, _Typed receiver) {
@@ -315,8 +318,8 @@ extension on _Builder {
   /// The parts of the text for [type]. Only the arguments of a class that are
   /// not known here need a type at run time.
   List<Object> _typeText(DartType type) => switch (type) {
-    _ when !_isOpen(type) => [type.getDisplayString()],
-    InterfaceType(:final element, nullabilitySuffix: .none) => [
+    _ when !type.isOpen => [type.text],
+    InterfaceType(:final element, isNullable: false) => [
       '${element.name}<',
       for (final (i, argument) in type.typeArguments.indexed) ...[
         if (i > 0) ', ',
@@ -331,7 +334,7 @@ extension on _Builder {
     final index = _define(ReadField(receiver.word, 0));
     final names = [for (final c in e.constants) '$prefix${c.name}'];
     return _tellByTag(
-      library.typeProvider.stringType,
+      model.stringType,
       index,
       {
         for (final (i, name) in names.indexed)

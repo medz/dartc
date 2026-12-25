@@ -1,36 +1,59 @@
 part of '../dartc_frontend.dart';
 
+/// How sources write each binary operator.
+const _operators = {
+  Kind.ifNull: '??',
+  Kind.either: '||',
+  Kind.both: '&&',
+  Kind.equal: '==',
+  Kind.notEqual: '!=',
+  Kind.less: '<',
+  Kind.greater: '>',
+  Kind.lessEqual: '<=',
+  Kind.greaterEqual: '>=',
+  Kind.or: '|',
+  Kind.xor: '^',
+  Kind.and: '&',
+  Kind.shiftLeft: '<<',
+  Kind.shiftRight: '>>',
+  Kind.shiftRightUnsigned: '>>>',
+  Kind.add: '+',
+  Kind.subtract: '-',
+  Kind.multiply: '*',
+  Kind.divide: '/',
+  Kind.modulo: '%',
+  Kind.truncatingDivide: '~/',
+};
+
 /// Operators. Those of numbers, booleans and text are operations, and the
 /// others are members.
 extension on _Builder {
   _Typed _double(double n) => .of(_Value.floating, _literal(_doubleBits(n)));
 
-  _Typed _binary(BinaryExpression node) {
-    final op = node.operator.lexeme;
-    switch (op) {
-      case '||' || '&&':
+  _Typed _binary(Node node, Kind kind, Node own, Node other) {
+    switch (kind) {
+      case .either || .both:
         return _booleanValue(node);
-      case '??':
-        return _ifNull(node);
-      case '+' when node.staticType!.isDartCoreString:
-        final text = node.computeConstantValue()?.value?.toStringValue();
+      case .ifNull:
+        return _ifNull(own, other);
+      case .add when source.type(node).isDartCoreString:
+        final text = source.constantOr(node)?.text;
         if (text != null) return _text(text);
+      default:
+        break;
     }
-    final own = node.leftOperand;
     final left = _receiver(own), after = _after(own);
-    if (op == '==' || op == '!=') {
+    if (kind == .equal || kind == .notEqual) {
       // Null is compared before any method takes it.
-      final right = _expression(node.rightOperand);
+      final right = _expression(other);
       final equal = _equality(left, right, after: after);
-      return _boolean(op == '==' ? equal : _define(_isZero(equal)));
+      return _boolean(kind == .equal ? equal : _define(_isZero(equal)));
     }
-    final right = _operand(
-      node.rightOperand,
-      node.rightOperand.correspondingParameter,
-    );
+    final right = _operand(other), op = _operators[kind]!;
+    final method = source.meant(node) as MethodElement?;
     return after == null
-        ? _operate(node.element, op, left, right, source: own)
-        : _operatorCall(node.element, op, left, [right], after: after);
+        ? _operate(method, op, left, right, target: own)
+        : _operatorCall(method, op, left, [right], target: own, after: after);
   }
 
   /// A binary operator that [method] implements. Without one the left operand
@@ -40,7 +63,7 @@ extension on _Builder {
     String op,
     _Typed left,
     _Typed right, {
-    Expression? source,
+    Node? target,
     DartType? type,
   }) {
     if (method != null && _isExtension(method)) {
@@ -48,7 +71,7 @@ extension on _Builder {
         method,
         left,
         [(name: null, value: right)],
-        source: source,
+        target: target,
         type: type,
       );
     }
@@ -75,26 +98,27 @@ extension on _Builder {
     if (left.kind == _Value.string && right.kind == _Value.string) {
       return _concatenate([left.word, right.word]);
     }
-    return _operatorCall(method, op, left, [right]);
+    return _operatorCall(method, op, left, [right], target: target, type: type);
   }
 
   /// What [left], an int or a double, does with [right], which can be dynamic.
   /// Only an int has the operators on bits.
   _Typed _numberOperator(String op, _Typed left, _Typed right) {
-    final provider = library.typeProvider;
     final bits = const {'&', '|', '^', '<<', '>>', '>>>'}.contains(op);
     if (bits && left.kind == _Value.floating) _absentMember();
-    final type = bits ? provider.intType : provider.numType;
+    final type = bits ? model.intType : model.numType;
     return _arithmetic(op, left, _checked(type, right));
   }
 
-  /// Calls the operator [name], which [method] declares unless [self] is
-  /// dynamic.
+  /// Calls the operator [name], which [method] declares unless [self], whose
+  /// static type is [type] or that of [target], is dynamic.
   _Typed _operatorCall(
     MethodElement? method,
     String name,
     _Typed self,
     List<_Typed> operands, {
+    Node? target,
+    DartType? type,
     _SuperOf? after,
   }) {
     final args = [for (final o in operands) (name: null, value: o)];
@@ -102,49 +126,56 @@ extension on _Builder {
     final message = _message(.method, name);
     return method == null
         ? _dynamicSend(self, message, args)
-        : _send(self, message, args, method.returnType, after: after);
+        : _send(
+            self,
+            message,
+            args,
+            _declaredBy(method, method.returnType, target: target, on: type),
+            after: after,
+          );
   }
 
-  _Typed _prefix(PrefixExpression node) {
-    final op = node.operator.lexeme, operand = node.operand;
-    if (op == '-' && operand is IntegerLiteral) return _negated(operand);
-    if (op == '!') {
-      final value = _evaluated(operand, library.typeProvider.boolType);
+  _Typed _prefix(Node node, Kind kind, Node operand) {
+    if (kind == .negate && source.kind(operand) == .integer) {
+      return _negated(operand);
+    }
+    if (kind == .not) {
+      final value = _evaluated(operand, model.boolType);
       final word = _as(value, _Value.boolean).word;
       return _boolean(_define(_isZero(word)));
     }
     final value = _receiver(operand), after = _after(operand);
-    if (node.element case final own? when _isExtension(own)) {
-      return _extensionCall(own, value, const [], source: operand);
+    final method = source.meant(node) as MethodElement?;
+    if (method != null && _isExtension(method)) {
+      return _extensionCall(method, value, const [], target: operand);
     }
-    final method = node.element;
     if (method == null || after != null || _numbers(value.kind) == null) {
-      final name = op == '-' ? 'unary-' : op;
-      return _operatorCall(method, name, value, const [], after: after);
+      final name = kind == .negate ? 'unary-' : '~';
+      return _operatorCall(
+        method,
+        name,
+        value,
+        const [],
+        target: operand,
+        after: after,
+      );
     }
     return _unary(method, value);
   }
 
   _Typed _unary(MethodElement method, _Typed value) {
-    if (method.name == '-') return _negative(value);
+    if (method.name == 'unary-') return _negative(value);
     final word = _as(value, _Value.integer).word;
     return _integer(_define(IntXor(word, _literal(-1))));
   }
 
-  _Typed _negated(IntegerLiteral literal) {
-    if (literal.staticType!.isDartCoreDouble) {
-      return _double(-_exactDouble(literal));
-    }
-    if (literal.value case final magnitude?) return _number(-magnitude);
-    // The signed spelling can fit even when its positive magnitude cannot.
-    final digits = literal.literal.lexeme.replaceAll('_', '');
-    return _number(int.tryParse('-$digits') ?? (throw const _OutsideSlice()));
+  /// The minus is a part of the number, which can be the least one.
+  _Typed _negated(Node literal) {
+    final start = source.tree.start(literal);
+    return source.type(literal).isDartCoreDouble
+        ? _double(-source.numbers.whole(start)!)
+        : _number(source.numbers.integer(start, isNegated: true)!);
   }
-
-  /// The number that the digits say. It can be more than an int holds.
-  /// [Integer literals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9327-L9331)
-  double _exactDouble(IntegerLiteral literal) =>
-      BigInt.parse(literal.literal.lexeme.replaceAll('_', '')).toDouble();
 
   _Typed _negative(_Typed value) => switch (value.kind) {
     _Value.integer => _integer(_define(IntSubtract(_literal(0), value.word))),
@@ -186,7 +217,7 @@ extension on _Builder {
     }
     final x = _asDouble(left), y = _asDouble(right);
     if (op == '~/' || op == '%') {
-      final types = library.typeProvider;
+      final types = model;
       return _send(.of(_Value.floating, x), _message(.method, op), [
         (name: null, value: .of(_Value.floating, y)),
       ], op == '%' ? types.doubleType : types.intType);
@@ -366,12 +397,12 @@ extension on _Builder {
       left,
       _message(.method, '=='),
       [(name: null, value: other)],
-      library.typeProvider.boolType,
+      model.boolType,
       after: after,
     );
     final absent = _isNull(right);
     if (absent == null) return call(right).word;
-    final type = library.typeProvider.objectType;
+    final type = model.objectType;
     return _choose(
       absent,
       () => _flag(false),
@@ -417,25 +448,23 @@ extension on _Builder {
   }
 
   /// [If-null expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16337-L16344)
-  _Typed _ifNull(BinaryExpression node) {
-    final left = _expression(node.leftOperand);
-    _Typed fallback() => _expression(node.rightOperand);
+  _Typed _ifNull(Node own, Node other) {
+    final left = _expression(own);
+    _Typed fallback() => _expression(other);
     if (left.kind == _Value.nullValue) return fallback();
     final absent = _isNull(left);
     if (absent == null) return left;
-    final type = library.typeSystem.promoteToNonNull(
-      node.leftOperand.staticType!,
-    );
+    final type = model.promoteToNonNull(_typeOf(own));
     return _choose(
       absent,
       fallback,
       () => _present(left, type),
-      _modified(node.rightOperand),
+      _modified(other),
     );
   }
 
   /// [Null check](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1408-L1413)
-  _Typed _nonNull(Expression operand, DartType result) {
+  _Typed _nonNull(Node operand, DartType result) {
     return _presentOrThrow(_expression(operand), result);
   }
 

@@ -3,12 +3,8 @@ part of '../dartc_frontend.dart';
 /// Functions with `async*`, and loops over the events of a stream.
 extension on _Builder {
   /// Builds [id], which is one of the functions for a body with `async*`.
-  MirFunction asynchronousGenerator(
-    FunctionBody body,
-    Declaration id,
-    List<_Kind> types,
-  ) {
-    final element = [_elementOf(library.typeProvider.streamElement)];
+  MirFunction asynchronousGenerator(Declaration id, List<_Kind> types) {
+    final element = [_elementOf(model.streamElement)];
     if (sources._parts[id] == null) {
       final values = _beginWithin(types);
       final stream = objects.own('_GeneratedStream', element);
@@ -23,26 +19,26 @@ extension on _Builder {
       types,
       _Value.nullValue,
     ).last.as(_Instances([generator]));
-    _body(body);
+    _body();
     return _finish(id);
   }
 
   /// Adds to the stream of an `async*` function what [node] gives.
-  bool _add(YieldStatement node) {
-    final type = _elementOf(library.typeProvider.streamElement),
+  bool _add(Node node) {
+    final type = _elementOf(model.streamElement),
         element = [type],
         generator = _generator!;
-    if (node.star == null) {
-      final value = _evaluated(node.expression, type);
+    if (source.kind(node) == .yielding) {
+      final value = _evaluated(source.left(node), type);
       _callOwn('_yieldValue', element, [generator, value]);
       _define(Suspend(_null.word));
     } else {
-      final source = _expression(node.expression);
-      final streams = library.typeProvider.streamType(type);
+      final given = _expression(source.left(node));
+      final streams = model.streamType(type);
       final stream = _checked(
         streams,
-        source,
-        source: node.expression.staticType!,
+        given,
+        own: source.type(source.left(node)),
       );
       final stops = _callOwn('_stopsFirst', element, [generator]);
       _choose(stops.word, () {
@@ -51,7 +47,7 @@ extension on _Builder {
       }, () => _null);
       _goOnUnlessCanceled();
       final end = _callOwn('_yieldAll', element, [generator, stream]);
-      _resumed(end, library.typeProvider.voidType);
+      _resumed(end, model.voidType);
     }
     _goOnUnlessCanceled();
     return false;
@@ -74,55 +70,54 @@ extension on _Builder {
   }
 
   /// [Asynchronous for-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18583-L18680)
-  /// Runs [body] for each event of [source]. The subscription is paused while
+  /// Runs [body] for each of the [events]. The subscription is paused while
   /// the body waits for something else.
   bool _eachEvent(
-    AstNode node,
-    Expression source,
+    Node node,
+    Node events,
     bool Function(_Typed value, DartType type) body,
   ) {
-    final provider = library.typeProvider;
-    final own = scope.resolve(source.staticType!);
+    final own = scope.resolve(source.type(events));
     final type = own is InterfaceType
-        ? own.asInstanceOf(provider.streamElement)?.typeArguments.single
+        ? own.asInstanceOf(model.streamElement)?.typeArguments.single
         : null;
-    final element = type ?? provider.dynamicType;
+    final element = type ?? model.dynamicType;
     final stream = _checked(
-      provider.streamType(element),
-      _expression(source),
-      source: own,
+      model.streamType(element),
+      _expression(events),
+      own: own,
     );
-    final events = _createOwn('_LoopEvents', [element], [stream]);
+    final all = _createOwn('_LoopEvents', [element], [stream]);
     return _withFinally(
       _modified(node),
       () => _loop(
         node,
         () => body(
-          _send(events, _message(.getter, 'current'), const [], element),
+          _send(all, _message(.getter, 'current'), const [], element),
           element,
         ),
         () {
-          final next = _callOwn('_nextRound', [element], [events]);
+          final next = _callOwn('_nextRound', [element], [all]);
           final done = _Typed.of(next.kind, _define(Suspend(next.word)));
           // There is an event unless the stream is over. Only then the future
           // tells whether the loop ends or throws.
           final more = _choose(
-            _readOwn(events, '_isOver').word,
-            () => _callOwn('_received', [provider.boolType], [done]),
+            _readOwn(all, '_isOver').word,
+            () => _callOwn('_received', [model.boolType], [done]),
             () => _flag(true),
           );
           return _decision(more.word);
         },
       ),
       () {
-        _choose(_readOwn(events, '_isOver').word, () => _null, () {
+        _choose(_readOwn(all, '_isOver').word, () => _null, () {
           final canceled = _send(
-            events,
+            all,
             _message(.method, 'cancel'),
             const [],
-            provider.futureDynamicType,
+            model.futureDynamicType,
           );
-          _waitFor(canceled, provider.dynamicType);
+          _waitFor(canceled, model.dynamicType);
           return _null;
         });
         return false;

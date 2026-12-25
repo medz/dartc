@@ -22,6 +22,12 @@ final class _Tags(var int _free) {
   /// Whether [tag] is one of a function.
   static bool isFunction(int tag) => tag >> _row >= _Tagged.function.firstRow;
 
+  /// Whether [tag] is one of the lists of the libraries.
+  static bool isList(int tag) {
+    final row = tag >> _row;
+    return row >= _Tagged.list.firstRow && row < _Tagged.function.firstRow;
+  }
+
   final _families = <(_Tagged, Object), int>{};
 
   /// How many tags each row has, by its number.
@@ -30,11 +36,12 @@ final class _Tags(var int _free) {
   /// The first tag of each row, by its number, once all are known.
   final _starts = <int, int>{};
 
-  /// The next tag of [family], or the next small number without one. Those of
-  /// generic classes follow those of others, so that few ranges have all lists.
-  /// Those of functions come last, so that one range has them.
+  /// The next tag of [family], or the next small number without one. The
+  /// families are in the order of [_Tagged], so that few ranges have all lists
+  /// and one has all functions.
   int take([Object? family, _Tagged tagged = .generic]) {
     assert(_starts.isEmpty);
+    assert(_families.length < _Tagged.map.firstRow - 1);
     if (family == null) return _free++;
     final row = _families[(tagged, family)] ??=
         tagged.firstRow + _families.length;
@@ -108,12 +115,18 @@ final class _Tags(var int _free) {
   };
 }
 
-/// What has the tags of a family: classes without type parameters, classes with
-/// them, or functions. No program has so many families that the rows of one
-/// kind reach those of the next.
+/// What has the tags of a family: classes without type parameters, others, or
+/// functions. The others are maps, those that are neither maps nor iterables,
+/// iterables and, last, the lists of the libraries. Whether an object is one of
+/// those lists is the most frequent type test, and one range answers it. No
+/// program has so many families that the rows of one kind reach those of the
+/// next.
 enum _Tagged(final int firstRow) {
   plain(1),
-  generic(1 << 19),
+  map(1 << 17),
+  generic(3 << 17),
+  iterable(1 << 19),
+  list(3 << 18),
   function(1 << 20),
 }
 

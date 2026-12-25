@@ -1,36 +1,9 @@
 part of '../dartc_frontend.dart';
 
-/// What the language or a library calls the construct [node] that this front
+/// What the language or a library calls the construct at [site] that this front
 /// end does not build yet. No name of the program is part of it, so equal
 /// reasons in several programs ask for the same work.
-String unsupportedReason(AstNode node) => switch (node) {
-  FunctionDeclaration(:final functionExpression) => unsupportedReason(
-    functionExpression,
-  ),
-  FunctionExpression(:final body, :final declaredFragment) => _functionReason(
-    body,
-    declaredFragment?.element,
-  ),
-  MethodDeclaration(:final body, :final declaredFragment) => _functionReason(
-    body,
-    declaredFragment?.element,
-  ),
-  ConstructorDeclaration() => 'this constructor',
-  FunctionBody() => 'this function body',
-  Statement() => _statementReason(node),
-  Expression() => _expressionReason(node),
-  VariableDeclaration(:final declaredFragment) => _ofType(
-    'a variable',
-    declaredFragment?.element.type,
-  ),
-  FormalParameter(:final declaredFragment) => _ofType(
-    'a parameter',
-    declaredFragment?.element.type,
-  ),
-  ConstructorInitializer() => 'this constructor initializer',
-  DartPattern() || SwitchExpressionCase() => 'a pattern',
-  _ => 'this construct',
-};
+String unsupportedReason(Site site) => _Reasons(site.source).of(site.node);
 
 /// Why a use of [element], for which there is no body, is refused.
 String unsupportedUse(ExecutableElement element) => _use(element, 'using');
@@ -39,7 +12,7 @@ String _memberName(ExecutableElement element) {
   if (!element.library.isInSdk) return 'an external function';
   final owner = element.enclosingElement;
   final name = element.displayName;
-  final base = element.baseElement;
+  final base = element;
   if (base is ConstructorElement) {
     return base.name == 'new'
         ? '${owner?.name}()'
@@ -47,107 +20,168 @@ String _memberName(ExecutableElement element) {
               '${base.name}';
   }
   return switch (owner) {
-    InstanceElement(name: final of?) => '$of.$name',
+    InstanceElement(name: final of) => '$of.$name',
     _ => name,
   };
 }
 
-String _functionReason(FunctionBody body, ExecutableElement? element) {
-  if (body is EmptyFunctionBody || body is NativeFunctionBody) {
-    return 'an external function';
+/// The reasons for what is in one [source].
+extension type const _Reasons(Source source) {
+  String of(Node node) => switch (source.kind(node)) {
+    .none || .noBody => _function(),
+    .function || .expressionBody => _function(),
+    .constructor || .primaryBody => 'this constructor',
+    .variable || .loopVariable => _ofType(
+      'a variable',
+      source.localAt(node) == null ? null : source.variableAt(node).type,
+    ),
+    .parameter => _ofType('a parameter', source.variableAt(node).type),
+    .superInitializer ||
+    .thisInitializer ||
+    .fieldInitializer => 'this constructor initializer',
+    final kind when kind.isStatement => _statement(node, kind),
+    final kind when kind.isPattern => 'a pattern',
+    final kind => _expression(node, kind),
+  };
+
+  String _function() => switch (source.root) {
+    ConstructorElement() => 'this constructor',
+    final ExecutableElement e when e.body.isNone => 'an external function',
+    ExecutableElement(:final typeParameters) when typeParameters.isNotEmpty =>
+      'a generic function',
+    ExecutableElement(:final returnType) => _ofType(
+      'a function with a result',
+      returnType,
+    ),
+    _ => 'this function',
+  };
+
+  String _statement(Node node, Kind kind) {
+    final tree = source.tree, left = source.left(node);
+    switch (kind) {
+      case .asserting:
+        return 'an assert statement';
+      case .forIn || .awaitForIn:
+        final iterable = tree.nodeAt(tree.leftPlace(node), 1);
+        return _ofType('a for-in loop over a value', source.type(iterable));
+      case .forLoop:
+        return 'this for statement';
+      case .branch when source.kind(left) == .caseCondition:
+        return 'an if-case statement';
+      case .declareFinal || .declareVar:
+        return 'a pattern variable declaration';
+      case .returning when !left.isNone:
+        return _ofType('returning a value', source.type(left));
+      case .switchStatement:
+        return _ofType('a switch statement on a value', source.type(left));
+      case .tryStatement:
+        return 'this try statement';
+      case .variables:
+        final isLate = tree.modifiersAt(tree.leftPlace(node), 0).has(.late);
+        final first = tree.itemNode(tree.rightPlace(node), 0);
+        return _ofType(
+          'a ${isLate ? 'late ' : ''}local variable',
+          source.variableAt(first).type,
+        );
+      case .yielding || .yieldingAll:
+        return 'a yield statement';
+      default:
+        return 'this statement';
+    }
   }
-  if (element == null) return 'this function';
-  if (element.typeParameters.isNotEmpty) return 'a generic function';
-  return _ofType('a function with a result', element.returnType);
+
+  String _expression(Node node, Kind kind) {
+    final left = source.left(node), right = source.right(node);
+    switch (kind) {
+      case .asType:
+        return 'a cast to ${_typeName(source.type(right))}';
+      case .isType || .isNotType:
+        return 'a test for ${_typeName(source.type(right))}';
+      case _ when kind.isAssignment || kind.isIncrement:
+        if (source.written(left) case final ExecutableElement target) {
+          return _use(target, 'assigning to');
+        }
+        return kind.isIncrement
+            ? _ofType('an expression with a value', source.type(node))
+            : _ofType('assigning a value', source.type(right));
+      case .awaiting:
+        return 'an await expression';
+      case .cascade || .nullCascade:
+        return 'this cascade';
+      case .conditional:
+        return _ofType(
+          'a conditional expression with a value',
+          source.type(node),
+        );
+      case .function:
+        return 'this function literal';
+      case .list:
+        return _ofType('a list literal', source.type(node));
+      case .setOrMap:
+        return switch (source.type(node)) {
+          InterfaceType(isDartCoreMap: true) => 'a map literal',
+          _ => 'a set literal',
+        };
+      case .record:
+        return 'this record';
+      case .interpolation:
+        return 'this string interpolation';
+      case .switchExpression:
+        return 'a switch expression';
+      case .throwing:
+        return _ofType('throwing a value', source.type(left));
+      case .call || .create:
+        return _call(node, left);
+      case _ when _operators.containsKey(kind):
+        return switch (source.meant(node)) {
+          final ExecutableElement e => _use(e, 'calling'),
+          _ => 'the operator ${_operators[kind]} on these operands',
+        };
+      case .name || .property || .nullProperty || .element || .nullElement:
+        return switch (source.meant(node)) {
+          final ExecutableElement e => _use(e, 'using'),
+          _ => _ofType('a use of a value', source.type(node)),
+        };
+      default:
+        return _ofType('an expression with a value', source.type(node));
+    }
+  }
+
+  String _call(Node node, Node callee) {
+    if (source.isCreation(node)) {
+      final type = source.type(node);
+      return type is InterfaceType
+          ? _use(source.constructor(node, type), 'calling')
+          : 'this constructor call';
+    }
+    final isDynamic = switch (source.kind(callee)) {
+      .property ||
+      .nullProperty => source.type(source.left(callee)) is DynamicType,
+      _ => false,
+    };
+    return switch (source.meant(callee)) {
+      final ExecutableElement e when e is! PropertyAccessorElement => _use(
+        e,
+        'calling',
+      ),
+      _ when isDynamic => 'calling a member of a dynamic value',
+      _ => 'calling this function value',
+    };
+  }
 }
 
-String _statementReason(Statement node) => switch (node) {
-  AssertStatement() => 'an assert statement',
-  ForStatement(forLoopParts: ForEachParts(:final iterable)) => _ofType(
-    'a for-in loop over a value',
-    iterable.staticType,
-  ),
-  ForStatement() => 'this for statement',
-  FunctionDeclarationStatement() => 'a local function',
-  IfStatement(caseClause: _?) => 'an if-case statement',
-  PatternVariableDeclarationStatement() => 'a pattern variable declaration',
-  ReturnStatement(expression: final value?) => _ofType(
-    'returning a value',
-    value.staticType,
-  ),
-  SwitchStatement(:final expression) => _ofType(
-    'a switch statement on a value',
-    expression.staticType,
-  ),
-  TryStatement() => 'this try statement',
-  VariableDeclarationStatement(:final variables) => _ofType(
-    'a ${variables.isLate ? 'late ' : ''}local variable',
-    variables.variables.first.declaredFragment?.element.type,
-  ),
-  YieldStatement() => 'a yield statement',
-  _ => 'this statement',
-};
-
-String _expressionReason(Expression node) => switch (node) {
-  AsExpression(:final type) => 'a cast to ${_typeName(type.type)}',
-  AssignmentExpression(writeElement: final ExecutableElement target) ||
-  PostfixExpression(writeElement: final ExecutableElement target) ||
-  PrefixExpression(
-    writeElement: final ExecutableElement target,
-  ) => _use(target, 'assigning to'),
-  AssignmentExpression(:final rightHandSide) => _ofType(
-    'assigning a value',
-    rightHandSide.staticType,
-  ),
-  AwaitExpression() => 'an await expression',
-  BinaryExpression(:final operator, element: null) =>
-    'the operator ${operator.lexeme} on these operands',
-  BinaryExpression(:final element?) => _use(element, 'calling'),
-  CascadeExpression() => 'this cascade',
-  ConditionalExpression() => _ofType(
-    'a conditional expression with a value',
-    node.staticType,
-  ),
-  ConstructorReference() => 'this tear-off',
-  FunctionExpression() => 'this function literal',
-  FunctionExpressionInvocation() => 'calling this function value',
-  IndexExpression(:final element?) => _use(element, 'using'),
-  InstanceCreationExpression(:final constructorName) =>
-    switch (constructorName.element) {
-      final element? => _use(element, 'calling'),
-      null => 'this constructor call',
-    },
-  IsExpression(:final type) => 'a test for ${_typeName(type.type)}',
-  ListLiteral() => _ofType('a list literal', node.staticType),
-  MethodInvocation(methodName: SimpleIdentifier(:final element)) =>
-    switch (element) {
-      final ExecutableElement target => _use(target, 'calling'),
-      _ when node.realTarget?.staticType is DynamicType =>
-        'calling a member of a dynamic value',
-      _ => 'calling this function value',
-    },
-  SetOrMapLiteral(:final isMap) => isMap ? 'a map literal' : 'a set literal',
-  RecordLiteral() => 'this record',
-  StringInterpolation() => 'this string interpolation',
-  SwitchExpression() => 'a switch expression',
-  ThrowExpression(:final expression) => _ofType(
-    'throwing a value',
-    expression.staticType,
-  ),
-  PropertyAccess(propertyName: SimpleIdentifier(:final element)) ||
-  PrefixedIdentifier(identifier: SimpleIdentifier(:final element)) ||
-  SimpleIdentifier(:final element) => switch (element) {
-    final ExecutableElement target => _use(target, 'using'),
-    _ => _ofType('a use of a value', node.staticType),
-  },
-  _ => _ofType('an expression with a value', node.staticType),
-};
+extension on Kind {
+  bool get isStatement =>
+      index >= Kind.block.index && index <= Kind.catchClause.index;
+  bool get isPattern =>
+      index >= Kind.orPattern.index && index <= Kind.fieldPattern.index;
+}
 
 String _use(ExecutableElement element, String how) {
   if (element.library.isInSdk || element.isExternal) {
     return '$how ${_memberName(element)}';
   }
-  final target = element.baseElement;
+  final target = element;
   final kind = switch (target) {
     PropertyAccessorElement(isOriginVariable: true) => 'variable',
     GetterElement() => 'getter',
@@ -185,13 +219,12 @@ String _typeName(DartType? type) => switch (type) {
   FunctionType() => 'a function type',
   RecordType() => 'a record type',
   TypeParameterType() => 'a type parameter',
-  InterfaceType(:final element, :final nullabilitySuffix) => switch (element) {
+  InterfaceType(:final element, :final isNullable) => switch (element) {
     _ when element.library.isInSdk =>
-      'type ${element.name}${nullabilitySuffix == .question ? '?' : ''}',
+      'type ${element.name}${isNullable ? '?' : ''}',
     EnumElement() => 'an enum type',
     ExtensionTypeElement() => 'an extension type',
     _ when element.typeParameters.isNotEmpty => 'a generic class',
-    _ => nullabilitySuffix == .question ? 'a nullable class type' : 'a class',
+    _ => isNullable ? 'a nullable class type' : 'a class',
   },
-  _ => 'this type',
 };

@@ -1,175 +1,231 @@
 part of '../dartc_frontend.dart';
 
-/// Translates an expression by the class of its node. An operand gives a
-/// typed value first, then its kind selects the family that goes on.
+/// Translates an expression by the kind of its node. An operand gives a typed
+/// value first, then its kind selects the family that goes on.
 extension on _Builder {
-  _Typed _expression(Expression node) => _building(node, () {
+  _Typed _expression(Node node) => _building(node, () {
+    if (source.kind(node) == .cascadeTarget) return _cascaded!;
     if (_tested case final tested? when node == tested.source) {
       return tested.value;
     }
-    if (_firstGuard(node) case final source?) return _shorted(node, source);
-    final value = _translate(node);
-    if (_neverCompletes(node)) _unreachable();
-    return switch (node.staticType) {
-      final type? when value.type == null => value.typed(scope.resolve(type)),
-      _ => value,
+    if (_firstGuard(node) case final target?) return _shorted(node, target);
+    final value = _translate(node), type = source.type(node);
+    if (_neverCompletes(type)) _unreachable();
+    final own = value.type == null ? value.typed(scope.resolve(type)) : value;
+    if (source.isMadeFunction(node)) return _callOf(node, own);
+    return switch (source.kind(node)) {
+      .name || .property || .nullProperty || .shorthand => own,
+      _ => _instantiated(own, source.instantiation(node)),
     };
   });
 
-  _Typed _translate(Expression node) => switch (node) {
-    ParenthesizedExpression(:final expression) => _expression(expression),
-    ListLiteral() => _listLiteral(node),
-    SetOrMapLiteral() => _setOrMapLiteral(node),
-    RecordLiteral() => _recordLiteral(node),
-    Literal() => _literalValue(node),
-    SimpleIdentifier() ||
-    PrefixedIdentifier() ||
-    PropertyAccess() ||
-    DotShorthandPropertyAccess() => _named(node),
-    IndexExpression() => _indexed(node),
-    ThisExpression() || SuperExpression() => _receiver(node),
-    AssignmentExpression(:final leftHandSide, :final rightHandSide) => _update(
-      node,
-      leftHandSide,
-      node.operator.lexeme,
-      rightHandSide,
-    ),
-    PostfixExpression(:final operand, :final operator)
-        when operator.lexeme == '!' =>
-      _nonNull(operand, node.staticType!),
-    PrefixExpression(:final operand, :final operator) ||
-    PostfixExpression(:final operand, :final operator)
-        when node is CompoundAssignmentExpression &&
-            const {'++', '--'}.contains(operator.lexeme) =>
-      _update(node, operand, operator.lexeme),
-    PrefixExpression() => _prefix(node),
-    BinaryExpression() => _binary(node),
-    ConditionalExpression() => _arms(
-      _condition(node.condition),
-      () => _expression(node.thenExpression),
-      () => _expression(node.elseExpression),
-      _modified(node),
-    ),
-    IsExpression(:final expression, :final type, :final notOperator) => _test(
-      _expression(expression),
-      type.type!,
-      inverted: notOperator != null,
-    ),
-    AsExpression(:final expression, :final type) => _refined(
-      _evaluated(expression, type.type!),
-      type.type!,
-    ),
-    AwaitExpression() when _future != null || _generator != null => _await(
-      node,
-    ),
-    ThrowExpression(:final expression) => _sourceThrow(expression),
-    RethrowExpression() => _rethrow(),
-    InstanceCreationExpression() => _construct(node),
-    FunctionExpression() ||
-    ConstructorReference() ||
-    ast.FunctionReference() ||
-    ImplicitCallReference() => _functionValue(node),
-    FunctionExpressionInvocation() => _applied(node),
-    MethodInvocation() => _invocation(node),
-    DotShorthandInvocation(:final memberName, :final argumentList)
-        when memberName.element is MethodElement =>
-      _call(
-        memberName.element as MethodElement,
-        argumentList,
-        node.typeArgumentTypes,
-      ),
-    DotShorthandConstructorInvocation() => _constructed(
-      node.constructorName.element as ConstructorElement?,
-      node,
-      node.argumentList,
-      constant: node.isConst,
-    ),
-    TypeLiteral(:final type) => _typeLiteral(type),
-    CascadeExpression() => _cascade(node),
-    ExtensionOverride(:final argumentList) => _expression(
-      argumentList.arguments.single.argumentExpression,
-    ),
-    SwitchExpression() => _switched(node),
-    PatternAssignment(:final pattern, :final expression) => _destructure(
-      pattern,
-      expression,
-    ),
-    _ => throw const _OutsideSlice(),
-  };
-
-  _Typed _typeLiteral(NamedType type) {
-    _checkTypeLoaded(type);
-    return _typeValue(type.type!);
+  /// The function that the method `call` of [value] is, which is the value of
+  /// [node].
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1186-L1221)
+  _Typed _callOf(Node node, _Typed value) {
+    final call = _property(value, node, 'call', source.callOf(node));
+    return _instantiated(
+      call,
+      source.instantiation(node),
+    ).typed(scope.resolve(source.coerced(node)));
   }
 
-  _Typed _literalValue(Expression node) => switch (node) {
-    IntegerLiteral() when node.staticType!.isDartCoreDouble => _double(
-      _exactDouble(node),
-    ),
-    IntegerLiteral(:final value?) => _number(value),
-    DoubleLiteral(:final value) => _double(value),
-    BooleanLiteral(:final value) => _flag(value),
-    ast.NullLiteral() => _null,
-    SymbolLiteral() => _symbol(
-      _symbolText(node),
-      // The name of a library is public, whatever its identifiers.
-      node.components.length == 1 ? library : null,
-    ),
-    SimpleStringLiteral(:final value) => _text(value),
-    AdjacentStrings() || StringInterpolation() => _composedString(node),
-    _ => throw const _OutsideSlice(),
-  };
+  /// The type of the value that [_expression] gives for [node].
+  DartType _typeOf(Node node) =>
+      source.isMadeFunction(node) ? source.coerced(node) : source.type(node);
 
-  /// The source of a member and its name. A null source is the enclosing
-  /// scope, or `this` for an instance member.
-  (Expression?, SimpleIdentifier) _selection(Expression node) => switch (node) {
-    SimpleIdentifier() => (null, node),
-    PrefixedIdentifier(:final prefix, :final identifier) => (
-      prefix,
-      identifier,
-    ),
-    PropertyAccess(:final propertyName, :final isNullAware)
-        when !isNullAware || !_canBeAbsent(_targetOf(node)) =>
-      (_targetOf(node), propertyName),
-    DotShorthandPropertyAccess(:final propertyName) => (null, propertyName),
-    _ => throw const _OutsideSlice(),
-  };
+  _Typed _translate(Node node) {
+    final left = source.left(node), right = source.right(node);
+    final kind = source.kind(node);
+    switch (kind) {
+      case .parenthesized:
+        return _expression(left);
+      case .constant:
+        return _constant(source.constant(left));
+      case .list || .setOrMap || .record || .call || .create
+          when _isConstant && (kind.index < Kind.call.index || _makes(node)):
+        return _constant(source.constant(node));
+      case .list:
+        return _listLiteral(node);
+      case .setOrMap:
+        return _setOrMapLiteral(node);
+      case .record:
+        return _recordLiteral(node);
+      case .name || .property || .nullProperty || .shorthand:
+        return _named(node);
+      case .element || .nullElement:
+        return _indexed(node);
+      case .thisExpression || .superExpression:
+        return _receiver(node);
+      case .notNull:
+        return _nonNull(left, source.type(node));
+      case _ when kind.isAssignment:
+        return _update(node, left, right);
+      case _ when kind.isIncrement:
+        return _update(node, left);
+      case .negate || .complement || .not:
+        return _prefix(node, kind, left);
+      case .conditional:
+        final parts = source.tree.rightPlace(node);
+        return _arms(
+          _condition(left),
+          () => _expression(source.tree.nodeAt(parts, 0)),
+          () => _expression(source.tree.nodeAt(parts, 1)),
+          _modified(node),
+        );
+      case .isType || .isNotType:
+        return _test(
+          _expression(left),
+          source.type(right),
+          inverted: kind == .isNotType,
+        );
+      case .asType:
+        final type = source.type(right);
+        return _refined(_evaluated(left, type), type);
+      case .awaiting when _future != null || _generator != null:
+        return _await(left, source.type(node));
+      case .throwing:
+        return _sourceThrow(left);
+      case .create || .call when source.isCreation(node):
+        return _construct(node);
+      case .call when source.isOverride(node):
+        return _expression(source.values(node).single);
+      case .call:
+        return _invocation(node, left);
+      case .function:
+        return _closure(source.functions[node]!);
+      case .instantiate:
+        return _explicit(node, left);
+      case .cascade || .nullCascade:
+        return _cascade(node, left);
+      case .switchExpression:
+        return _switched(node);
+      case .assignPattern:
+        return _destructure(left, right, assigns: true);
+      default:
+        return _operators.containsKey(kind)
+            ? _binary(node, kind, left, right)
+            : _literalValue(node, kind);
+    }
+  }
+
+  /// Whether [node] makes an object, which is a constant if one is needed.
+  bool _makes(Node node) => source.isCreation(node);
+
+  /// The type [e] that [node] names, with the type [arguments] behind it if
+  /// there are any.
+  _Typed _typeLiteral(Node node, Element? e, [List<DartType>? arguments]) {
+    _checkLoaded(node);
+    final types = switch (e) {
+      TypeParameterElement(:final type) => type.id,
+      InstanceElement(:final id) || TypeAliasElement(:final id) =>
+        arguments == null
+            ? model.headers.typeWithDefaults(id)
+            : model.headers.typeOf(id, [for (final t in arguments) t.id]),
+      _ => throw const _OutsideSlice(),
+    };
+    return _typeValue(model.type(types));
+  }
+
+  /// A type or a generic function with type arguments behind it.
+  _Typed _explicit(Node node, Node left) {
+    final types = source.arguments(node), e = source.meant(left);
+    if (e is InstanceElement || e is TypeAliasElement) {
+      return _typeLiteral(left, e, types);
+    }
+    final value = _expression(left), call = source.meant(node);
+    return _instantiated(
+      call == null ? value : _property(value, left, 'call', call),
+      types,
+    );
+  }
+
+  _Typed _literalValue(Node node, Kind kind) {
+    final tree = source.tree, start = tree.start(node);
+    switch (kind) {
+      case .integer:
+        return source.type(node).isDartCoreDouble
+            ? _double(source.numbers.whole(start)!)
+            : _number(source.numbers.integer(start)!);
+      case .floating:
+        return _double(source.numbers.floating(start));
+      case .trueLiteral:
+        return _flag(true);
+      case .falseLiteral:
+        return _flag(false);
+      case .nullLiteral:
+        return _null;
+      case .symbol:
+        final text = source.text(tree.leftName(node));
+        // The name of a library is public, whatever its identifiers.
+        return _symbol(text, text.contains('.') ? null : library);
+      case .string:
+        return _text(stringOf(tree, node)!);
+      case .adjacentStrings || .interpolation:
+        return _composedString(node);
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  /// What the member that [node] names belongs to, and its name. Without a
+  /// target it is in the enclosing scope, or `this` has it.
+  (Node?, String) _selection(Node node) {
+    final tree = source.tree;
+    switch (source.kind(node)) {
+      case .name || .shorthand:
+        return (null, source.text(tree.leftName(node)));
+      case .property || .nullProperty:
+        return (source.left(node), source.text(tree.rightName(node)));
+      default:
+        throw const _OutsideSlice();
+    }
+  }
 
   /// The value that a name denotes: a variable, a function or a member.
-  _Typed _named(Expression node) {
-    if (node case SimpleIdentifier(:final element?)) {
-      final variable = _shared(element);
-      if (variable is VariableElement && _locals.containsKey(variable)) {
-        return _refined(_readVariable(variable), node.staticType!);
-      }
+  _Typed _named(Node node) {
+    final e = source.meant(node), type = source.type(node);
+    _Typed read(_Typed value) =>
+        _refined(_instantiated(value, source.instantiation(node)), type);
+    if (e is VariableElement && _locals.containsKey(e)) {
+      return read(_readVariable(e));
     }
-    final (source, member) = _selection(node);
-    switch (member.element) {
+    final (target, name) = _selection(node);
+    switch (e) {
+      case InstanceElement() || TypeAliasElement() || TypeParameterElement():
+        return _typeLiteral(node, e);
       case TopLevelFunctionElement() ||
           LocalFunctionElement() ||
           MethodElement(isStatic: true) ||
           ConstructorElement():
-        return _functionValue(node);
+        return _functionValue(node, target, e);
+      case null when source.body.meaning(node).kind == .static:
+        // A class can have a constructor without a declaration.
+        return _functionValue(node, target, null);
+      case null when _deferredPrefix(target) != null:
+        return _boundMethod(
+          _importMethod('loadLibrary'),
+          _deferredImport(_deferredPrefix(target)!),
+        );
       case final GetterElement get when _ownerless(get):
-        _checkLoaded(source);
-        return _refined(_global(get), node.staticType!);
+        _checkLoaded(target);
+        return read(_global(get));
       case final GetterElement get when _isPlaceAddress(get):
-        return _placeAddress(source!.unParenthesized);
+        return _placeAddress(source.bare(target!));
+      default:
+        break;
     }
-    final value = _instantiated(
-      _property(_receiver(source), source, member.name, member.element),
-      _tearOffTypes(node),
-    );
+    final value = _property(_receiver(target), target, name, e);
     // No promotion tells more of a method than the receiver does.
-    return member.element is MethodElement
-        ? value
-        : _refined(value, node.staticType!);
+    return e is MethodElement
+        ? _instantiated(value, source.instantiation(node))
+        : read(value);
   }
 
-  _Typed _receiver(Expression? node) {
+  _Typed _receiver(Node? node) {
     if (node == null ||
-        node is SuperExpression ||
-        node is ThisExpression && node != _tested?.source) {
+        source.kind(node) == .superExpression ||
+        source.kind(node) == .thisExpression && node != _tested?.source) {
       return _this ?? (throw const _OutsideSlice());
     }
     return _expression(node);
@@ -179,7 +235,7 @@ extension on _Builder {
   /// value's kind. Others are looked up in its classes.
   _Typed _property(
     _Typed receiver,
-    Expression? source,
+    Node? target,
     String name,
     Element? resolved, {
     DartType? type,
@@ -189,18 +245,17 @@ extension on _Builder {
         get,
         receiver,
         const [],
-        source: source,
+        target: target,
         type: type,
       );
     }
-    if (resolved case MethodElement(:final baseElement)
-        when _isExtension(baseElement)) {
+    if (resolved case final MethodElement method when _isExtension(method)) {
       return _boundMethod(
-        _extensionMember(baseElement, source: source, type: type),
+        _extensionMember(method, target: target, type: type),
         receiver,
       );
     }
-    if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
+    if ((resolved?.library.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
         _Memory(type: .bytes) when name == 'length' => _integer(
           receiver.lanes[1],
@@ -218,12 +273,12 @@ extension on _Builder {
       if (known != null) return known;
     }
     switch (resolved) {
-      case null when source?.staticType is DynamicType:
+      case null when target != null && source.type(target) is DynamicType:
         return _dynamicField(receiver, name);
       case final GetterElement get when _instanceMember(get):
-        return _field(receiver, source, get);
+        return _field(receiver, target, get, on: type);
       case final MethodElement method when _instanceMember(method):
-        return _extracted(receiver, source, method);
+        return _extracted(receiver, target, method, on: type);
       default:
         throw const _OutsideSlice();
     }
@@ -243,31 +298,26 @@ extension on _Builder {
       accessor.isStatic || accessor.enclosingElement is LibraryElement;
 
   /// An element of the receiver, by the family the receiver belongs to.
-  _Typed _indexed(IndexExpression node) =>
-      _refined(_elementPlace(node).read(), node.staticType!);
+  _Typed _indexed(Node node) =>
+      _refined(_elementPlace(node).read(), source.type(node));
 
   /// [Null shorting](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1446-L1510).
   /// Find the first conditional receiver in evaluation order. Selectors
   /// continue a chain. A parenthesized expression starts a new one.
-  Expression? _firstGuard(Expression node) {
-    Expression? first;
+  Node? _firstGuard(Node node) {
+    Node? first;
     while (node != _tested?.source) {
-      switch (node) {
-        case IndexExpression(target: final target?, :final isNullAware) ||
-            PropertyAccess(target: final target?, :final isNullAware) ||
-            MethodInvocation(target: final target?, :final isNullAware):
-          if (isNullAware && _canBeAbsent(target)) first = target;
-          node = target;
-        case AssignmentExpression(:final leftHandSide):
-          node = leftHandSide;
-        case PostfixExpression(:final operand):
-          node = operand;
-        case PrefixExpression(:final operand, :final operator)
-            when operator.lexeme == '++' || operator.lexeme == '--':
-          node = operand;
-        case FunctionExpressionInvocation(:final function) ||
-            ast.FunctionReference(:final function):
-          node = function;
+      final left = source.left(node), kind = source.kind(node);
+      switch (kind) {
+        case .nullProperty || .nullElement:
+          if (_canBeAbsent(left)) first = left;
+          node = left;
+        case .property || .element || .notNull || .instantiate:
+          node = left;
+        case .call when !source.isCreation(node) && !source.isOverride(node):
+          node = left;
+        case _ when kind.isAssignment || kind.isIncrement:
+          node = left;
         default:
           return first;
       }
@@ -277,26 +327,19 @@ extension on _Builder {
 
   /// Whether a conditional member access tests [target]. The name of a type is
   /// no value.
-  bool _canBeAbsent(Expression? target) =>
-      target != _tested?.source &&
-      switch (target) {
-        SimpleIdentifier(:final element) ||
-        PrefixedIdentifier(
-          :final element,
-        ) => element is! InstanceElement && element is! TypeAliasElement,
-        _ => true,
-      };
+  bool _canBeAbsent(Node target) =>
+      target != _tested?.source && !source.isNoValue(target);
 
   /// Bind the receiver once, before evaluating any arguments. Each
   /// continuation consumes a guard, even for a statically non-null value.
-  _Typed _shorted(Expression node, Expression source) {
-    final value = _expression(source);
+  _Typed _shorted(Node node, Node target) {
+    final value = _expression(target);
     if (value.kind == _Value.nullValue) return _null;
     final absent = _isNull(value);
     _Typed present() {
       final outside = _tested;
-      final type = library.typeSystem.promoteToNonNull(_receiverType(source));
-      _tested = (source: source, value: _present(value, type));
+      final type = model.promoteToNonNull(_receiverType(target));
+      _tested = (source: target, value: _present(value, type));
       try {
         return _expression(node);
       } finally {
@@ -311,4 +354,4 @@ extension on _Builder {
 }
 
 /// The receiver of the innermost null-aware access that was not null.
-typedef _TestedReceiver = ({Expression source, _Typed value});
+typedef _TestedReceiver = ({Node source, _Typed value});

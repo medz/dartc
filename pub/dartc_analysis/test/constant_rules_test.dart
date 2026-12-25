@@ -1,0 +1,261 @@
+import 'package:test/test.dart';
+
+import 'support/snippets.dart';
+
+void main() {
+  test('values', _testValues);
+  test('equal values', _testIdentity);
+  test('functions as values', _testFunctions);
+  test('constructors', _testConstructors);
+  test('expressions that are not constant', _testExpressions);
+  test('operators that fail', _testOperators);
+  test('collections', _testCollections);
+  test('constant constructors', _testInitializers);
+  test('places for constants', _testPlaces);
+  test('annotations', _testAnnotations);
+  test('annotations in functions', _testLocalAnnotations);
+}
+
+/// Each constant is a condition that has to hold.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8625-L8960)
+void _testValues() => expectRules(r'''
+class const Check(bool holds) {
+  this : assert(holds);
+}
+enum Side { left, right }
+const text = 'ab', number = 7, half = 0.5, large = 9007199254740993;
+void main() {
+  const Check(identical(Side.values, const [Side.left, Side.right]));
+  const Check(large != large - 1.0 && large > large - 1.0);
+  const Check(number * 2 - 1 == 13 && number ~/ 2 == 3 && number % 4 == 3);
+  const Check(-number == -7 && ~number == -8 && (number << 2 | 1) == 29);
+  const Check(number / 2 == 3.5 && half + 1 == 1.5 && 2 * half == 1);
+  const Check(number > 6 && number >= 7 && half < 1 && !(half <= 0));
+  const Check('$text$number${null}' == 'ab7null' && text.length == 2);
+  const Check('a' 'b' == text && text + 'c' == 'abc');
+  const Check((number > 3 ? 'more' : 'less') == 'more');
+  const Check((null ?? number) == 7 && number is int && number is! String);
+  const Check((number as num) == 7 && -1 >>> 60 == 15);
+  const Check(number == 8); //! This assertion does not hold.
+}
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+void _testIdentity() => expectRules('''
+class const Check(bool holds) {
+  this : assert(holds);
+}
+class Point<T> {
+  final T x, y;
+  const Point(this.x, {required this.y});
+  const Point.same(T x) : this(x, y: x);
+}
+class Named extends Point<int> {
+  final String name;
+  const Named(super.x, this.name) : super(y: 0);
+}
+enum Color(final int shade) {
+  red(1), blue(2);
+}
+void main() {
+  const Check(identical(const Point(1, y: 1), const Point.same(1)));
+  const Check(!identical(const Point<num>(1, y: 1), const Point<int>.same(1)));
+  const Check(identical(const [1, 2], const <int>[1, ...[2]]));
+  const Check(!identical(const [1], const <num>[1]));
+  const Check(identical(const {'a': 1}, const {if (true) 'a': 1}));
+  const Check((1, a: 2) == (1, a: 2) && #name == #name);
+  const Check(Color.red != Color.blue && identical(Color.values, Color.values));
+  const Check(identical(const Named(1, ''), const Named(1, '')));
+  const Check(int != num && List<int> == List<int>);
+}
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L176-L204)
+void _testFunctions() => expectRules('''
+class const Check(bool holds) {
+  this : assert(holds);
+}
+T same<T>(T value) => value;
+class Box<T> {
+  Box.of(T value);
+}
+typedef Case<T> = Box<T>;
+typedef Numbers<T extends num> = Box<T>;
+void main() {
+  const Check(same == same && identical(same<int>, same<int>));
+  const Check(!identical(same<int>, same<num>));
+  const Check(identical(Box<int>.of, Case<int>.of) && Box.of == Case.of);
+  const Check(!identical(Box.of, Numbers.of));
+  const int Function(int) own = same;
+  const Check(identical(own, same<int>));
+}
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+void _testConstructors() => expectRules('''
+class Plain {}
+class Range {
+  final int from, to;
+  const Range(this.from, this.to) : assert(from <= to, 'in order');
+  const factory Range.short(int from, int to) = Range;
+  Range.later(this.from) : to = from;
+}
+const a = Range(1, 2);
+const b = Range(2, 1); //! This assertion does not hold.
+const c = Range.short(2, 1); //! This assertion does not hold.
+const d = Range.later(1); //! This constructor is not constant.
+const e = Plain(); //! This constructor is not constant.
+const f = new Range(1, 2); //! This is no constant.
+class Self {
+  final Object other;
+  const Self() : other = const Self(); //! The value of this depends on itself.
+}
+const g = h; //! The type of this depends on itself.
+const h = g; //! The type of this depends on itself.
+void inside<T>() {
+  const [T]; //! A type parameter is no constant.
+}
+''');
+
+void _testExpressions() => expectRules('''
+int call() => 1;
+int get read => 1;
+final once = 1;
+class Box {
+  final int size = 1;
+  const Box();
+}
+const a = call(); //! This is no constant.
+const b = read; //! This is no constant.
+const c = once; //! This is no constant.
+const d = Box().size; //! This is no constant.
+const e = () => 1; //! This is no constant.
+const f = (1 as int?)!; //! This is no constant.
+const g = [for (var i = 0; i < 2; i++) i]; //! This is no constant.
+const h = 1 as String; //! This is no 'String'.
+void main(List<String> arguments) {
+  const i = arguments; //! This is no constant.
+}
+extension on int {
+  int operator [](int index) => index;
+}
+extension type const Own(int value) implements int {
+  int operator +(int other) => value;
+}
+const j = Own(1) + 1; //! This is no constant.
+const k = Own(1) - 1;
+''');
+
+void _testOperators() => expectRules('''
+class const Own(final int value) {
+  @override
+  bool operator ==(Object other) => true;
+  @override
+  int get hashCode => 1;
+}
+const a = 1 ~/ 0; //! This is no constant.
+const b = 1 << -1; //! This is no constant.
+const c = Own(1) == Own(1); //! This runs an operator '==' of the program.
+const d = Own(1) == null;
+const e = true || 1 ~/ 0 == 1;
+const f = false && Own(1) == Own(2);
+const g = 9223372036854775808; //! This number needs more than 64 bits.
+const h = -9223372036854775808;
+const double i = 9007199254740993; //! No 'double' has exactly this value.
+const double j = 9007199254740992;
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L633-L700)
+void _testCollections() => expectRules('''
+class const Own(final int value) {
+  @override
+  bool operator ==(Object other) => true;
+  @override
+  int get hashCode => 1;
+}
+const a = {1, 1}; //! This is here already.
+const b = {'a': 1, 'a': 2}; //! This is here already.
+const c = {1, ...[1]}; //! This is here already.
+const d = {Own(1)}; //! This runs a method of the program to be found.
+const e = {0.5: 1}; //! This runs a method of the program to be found.
+const f = [Own(1), Own(1)];
+const g = {if (false) 1, 1};
+const h = [?null, ?1, ...?null];
+const i = [if (true) 1 else 1 ~/ 0];
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4791-L4880)
+void _testInitializers() => expectRules('''
+int call() => 1;
+class Sums {
+  final int sum;
+  const Sums(int a, int b) : sum = a + b;
+  const Sums.other(int a) : sum = a + call(); //! This is no constant.
+  const Sums.list(List<int> a) : sum = a.first; //! This is no constant.
+}
+class Fields {
+  final int own = call(); //! This is no constant.
+  const Fields();
+}
+class Lists {
+  final List<int> all;
+  const Lists(int a) : all = [a]; //! This is no constant.
+}
+const sum = Sums(1, 2);
+''');
+
+void _testPlaces() => expectRules('''
+int call() => 1;
+void one([int a = call()]) {} //! This is no constant.
+void two(Object value) {
+  switch (value) {
+    case const (1 + 2):
+    case > 3: //! There is no member '>'.
+  }
+}
+void three(int value) {
+  final own = 1;
+  if (value case == own) {} //! This is no constant.
+}
+void four(int value) {
+  const own = 1;
+  if (value case == own) {}
+  if (value case own) {}
+}
+enum Five {
+  a(call()); //! This is no constant.
+  const Five(int value);
+}
+''');
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8361-L8400)
+void _testAnnotations() => expectRules('''
+class const Mark([final int value = 0]) {
+  static const none = Mark();
+  static final other = Mark();
+}
+const mark = Mark(1);
+int call() => 1;
+@mark @Mark() @Mark(2) @Mark.none
+void one() {}
+''');
+
+void _testLocalAnnotations() => expectRules('''
+class const Mark([final int value = 0]);
+int call() => 1;
+void one() {
+  const own = Mark();
+  @own
+  var a = 1;
+  @Mark(1)
+  void two(@own int b) {}
+}
+void three() {
+  @Mark(call()) //! This is no constant.
+  var a = 1;
+}
+void four(int c) {
+  @c //! This is no constant.
+  var a = 1;
+}
+''');

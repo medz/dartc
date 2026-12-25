@@ -5,23 +5,19 @@ typedef _Sameness = ValueId Function(_Typed left, _Typed right);
 
 /// Records, held as the lanes of their fields.
 extension on _Builder {
-  _Typed _recordLiteral(RecordLiteral literal) {
-    if (literal.isConst) {
-      return _constant(literal.computeConstantValue()?.value);
-    }
-    final type = literal.staticType as RecordType;
+  _Typed _recordLiteral(Node node) {
+    final type = source.type(node) as RecordType;
     final kind = _declared(type);
     if (kind is! _Record) throw const _OutsideSlice();
     final positional = <_Typed>[], named = <String, _Typed>{};
-    for (final field in literal.fields) {
-      final expression = field.fieldExpression;
-      if (field is RecordLiteralNamedField) {
-        final name = field.name.lexeme;
+    for (final field in source.all(source.tree.leftPlace(node))) {
+      final (name, value) = source.named(field);
+      if (name != null) {
         final own = type.namedFields.firstWhere((f) => f.name == name);
-        named[name] = _evaluated(expression, own.type);
+        named[name] = _evaluated(value, own.type);
       } else {
         final own = type.positionalFields[positional.length];
-        positional.add(_evaluated(expression, own.type));
+        positional.add(_evaluated(value, own.type));
       }
     }
     final values = [...positional, for (final name in kind.names) named[name]!];
@@ -79,7 +75,7 @@ extension on _Builder {
   _Typed _recordHash(_Typed value) {
     final fields = (value.kind as _Record).fields;
     final message = _message(.getter, 'hashCode');
-    final type = library.typeProvider.intType;
+    final type = model.intType;
     var hash = _literal(fields.length);
     for (var i = 0; i < fields.length; i++) {
       final own = _send(_fieldOf(value, i), message, const [], type).word;
@@ -104,20 +100,20 @@ extension on _Builder {
           );
   }
 
-  bool _hasShape(_Record kind, RecordType type) =>
+  bool hasShape(_Record kind, RecordType type) =>
       kind.positional == type.positionalFields.length &&
       kind.names.length == type.namedFields.length &&
       kind.names.indexed.every((n) => type.namedFields[n.$1].name == n.$2);
 
   /// Whether every record of [kind] has [type].
   bool _recordFits(_Record kind, DartType type) {
-    if (kind.nullable && !library.typeSystem.isNullable(type)) return false;
+    if (kind.nullable && !model.isNullable(type)) return false;
     if (type is! RecordType) {
-      final record = library.typeProvider.recordType;
-      return library.typeSystem.isBelow(record, type);
+      final record = model.recordClass;
+      return model.isSubtypeOf(record, type);
     }
-    final types = _fieldTypes(type);
-    return _hasShape(kind, type) &&
+    final types = type.fields;
+    return hasShape(kind, type) &&
         kind.fields.indexed.every((f) => _assignable(types[f.$1], f.$2));
   }
 
@@ -127,7 +123,7 @@ extension on _Builder {
     if (kind.nullable) {
       return _choose(
         _define(IsNull(value.lanes.first)),
-        () => _flag(library.typeSystem.isNullable(type)),
+        () => _flag(model.isNullable(type)),
         () => _boolean(_hasType(_as(value, kind.present), type)),
       ).word;
     }
@@ -137,9 +133,9 @@ extension on _Builder {
     )) {
       return _hasType(value, typeArguments.single);
     }
-    if (type is! RecordType || !_hasShape(kind, type)) return _literal(0);
+    if (type is! RecordType || !hasShape(kind, type)) return _literal(0);
     ValueId? all;
-    for (final (i, own) in _fieldTypes(type).indexed) {
+    for (final (i, own) in type.fields.indexed) {
       final test = _hasType(_fieldOf(value, i), own);
       if (_answerOf(test) == false) return _literal(0);
       all = all == null ? test : _define(IntAnd(all, test));

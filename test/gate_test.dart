@@ -1,13 +1,9 @@
 /// Tests what tool/gate.dart lets pass.
 library;
 
-import 'dart:io';
-
-import 'package:dartc_digest/dartc_digest.dart';
 import 'package:test/test.dart';
 
 import '../tool/gate.dart' as gate;
-import '../tool/patches.dart';
 
 /// What the gate measures of a program that runs [code] instructions besides
 /// the [frames] that find its frames.
@@ -128,21 +124,5 @@ void main() {
       gate.judge(before, large(2300000, 48097), null).failures.single,
       startsWith('- empty table places of dart_style: 48097, 4097 more '),
     );
-  });
-
-  test('a checkout whose patch changed since it was applied is refused', () {
-    final checkout = Directory.systemTemp.createTempSync('dartc-patches-');
-    addTearDown(() => checkout.deleteSync(recursive: true));
-    File file(String path) =>
-        File('${checkout.path}/$path')..parent.createSync(recursive: true);
-    final patch = file('patches/a@1.0.0.patch')..writeAsStringSync('one');
-    expect(stalePatches(checkout), contains('a@1.0.0.patch is not applied'));
-    file('.dart_tool/patchwork/a@1.0.0/.patchwork/applied.json')
-        .writeAsStringSync(
-          '{"patchSha256": "${hexOf(sha256(patch.readAsBytesSync()))}"}',
-        );
-    expect(stalePatches(checkout), isNull);
-    patch.writeAsStringSync('two');
-    expect(stalePatches(checkout), contains('patchwork undo a,'));
   });
 }

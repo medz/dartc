@@ -92,6 +92,7 @@ extension on _Lowering {
   /// Null, then the tag of an object, then an int or a bool by its low bit.
   Null _valueTag(ValueId id, ValueTag op) {
     final ValueTag(:value, :tags, present: known) = op;
+    assert(tags.integer == tags.boolean + 1);
     final object = _label(), scalar = _label(), join = _label();
     if (!known) {
       final present = _label();
@@ -106,7 +107,7 @@ extension on _Lowering {
     final tag = _add(LoadWord(value, heapFormat.tagWidth));
     _split(Jump(Edge(join, [tag])), scalar, const []);
     final kind = _add(
-      SubI64(_number(tags.boolean), _add(AndI64(value, _number(1)))),
+      AddI64(_add(AndI64(value, _number(1))), _number(tags.boolean)),
     );
     _split(Jump(Edge(join, [kind])), join, [id]);
   }

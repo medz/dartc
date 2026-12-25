@@ -45,6 +45,7 @@ void main() {
     expect(optimized.blocks.map((b) => b.id), isNot(contains(BlockId(3))));
   });
 
+  test('a read of memory that nothing uses is dropped', _unusedReads);
   test('a recurrence can keep high bits only until its first observer', _bits);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
@@ -79,6 +80,24 @@ void _backEdge() {
     BasicBlock(b(2), [], [], Return(v(2))),
   ]);
   expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
+}
+
+void _unusedReads() {
+  const v = ValueId.new, b = BlockId.new;
+  final blocks = pruneScalars([
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), ReadField(v(0), 0, reference: true)),
+        (v(3), ReadField(v(2), 1)),
+        (v(4), ReadField(v(0), 1)),
+        (v(5), WriteField(v(0), 1, v(1))),
+      ],
+      Return(v(4)),
+    ),
+  ]);
+  expect(blocks.single.definitions.map((d) => d.$1), [v(4), v(5)]);
 }
 
 void _references() {

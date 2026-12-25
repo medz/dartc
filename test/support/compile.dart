@@ -94,20 +94,6 @@ Future<void> keptOutputs(
 
 /// The libraries of this checkout.
 final libraries = StandardLibraries.read(Directory.current.uri);
-Sources? _fixtures;
-
-/// Share library analysis for the lifetime of a suite of immutable programs.
-void setUpFixtures() {
-  _fixtures = _sourcesAt(Directory.current.resolveSymbolicLinksSync());
-}
-
-Sources _sourcesAt(String root) => Sources(
-  root,
-  libraries,
-  packages: Directory.current.uri
-      .resolve('.dart_tool/package_config.json')
-      .toFilePath(),
-);
 
 /// Builds the program at [path] into a temporary directory.
 ///
@@ -117,12 +103,7 @@ Future<String> build(String path, {CompileOptions? options}) async {
   final chosen = options ?? CompileOptions(target: target);
   final executable = _temporaryExecutable();
   await keptOutputs(describe(chosen), path, [executable], () async {
-    final built = await buildExecutable(
-      path,
-      libraries,
-      chosen,
-      program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    );
+    final built = await buildExecutable(path, libraries, chosen);
     writeProgram(built.bytes, executable);
   });
   return executable;
@@ -139,34 +120,15 @@ List<String> describe(CompileOptions options) => [
   jsonEncode(options.environment),
 ];
 
-/// One worker owns a fixed co19 checkout and package configuration.
-final class Co19Compiler() {
-  Sources? _sources;
-
-  void close() => _sources = null;
-
-  Future<Program> _read(String file) async {
-    final sources = _sources ??= _sourcesAt(file);
-    try {
-      return await sources.load(file);
-    } catch (error) {
-      // Ordinary diagnostics leave the session usable. A parser crash can
-      // leave a partial file that even dispose cannot read.
-      if (error is! CompileFailure) _sources = null;
-      rethrow;
-    }
-  }
-
-  Future<String> build(String path) async {
-    final file = File(path).resolveSymbolicLinksSync();
-    final built = await buildExecutable(
-      file,
-      libraries,
-      CompileOptions(target: target),
-      program: await _read(file),
-    );
-    return _written(built.bytes);
-  }
+/// Builds the co19 test at [path], which finds the packages of this checkout.
+Future<String> buildCo19(String path) async {
+  final built = await buildExecutable(
+    path,
+    libraries,
+    CompileOptions(target: target),
+    packages: '.dart_tool/package_config.json',
+  );
+  return _written(built.bytes);
 }
 
 /// The path of a temporary executable holding [bytes]. co19 looks for a dot in

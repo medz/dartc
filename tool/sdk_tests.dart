@@ -48,7 +48,7 @@ Future<void> main(List<String> arguments) async {
       ? _named(tests, names)
       : all || before == null
       ? tests
-      : _changed(tests, before);
+      : _changed(tests, before, judgments);
   stderr.writeln('Running ${chosen.length} of ${tests.length} tests.');
   final ran = await _run(checkout, chosen, judgments);
   final results = Results(
@@ -83,9 +83,15 @@ List<UpstreamTest> _named(List<UpstreamTest> tests, List<String> names) {
   ];
 }
 
-/// The tests that differ from those in [before], and those of the libraries
-/// that dartc changed since.
-List<UpstreamTest> _changed(List<UpstreamTest> tests, Results before) {
+/// The tests that differ from those in [before], those of the libraries that
+/// dartc changed since, and those whose failure has an issue, since a change
+/// elsewhere may have fixed them.
+List<UpstreamTest> _changed(
+  List<UpstreamTest> tests,
+  Results before,
+  Map<String, Judgment> judgments,
+) {
+  final failing = unsettled(before, judgments);
   final changes = _git([
     ...['diff', '--name-only', before.dartc, 'HEAD', '--', libraries.root],
   ]).split('\n').where((path) => path.isNotEmpty);
@@ -95,6 +101,7 @@ List<UpstreamTest> _changed(List<UpstreamTest> tests, Results before) {
   return [
     for (final test in tests)
       if (before.tests[test.name]?.digest != test.digest ||
+          failing.contains(test.name) ||
           areas.any((area) => test.name.startsWith('$area/')))
         test,
   ];

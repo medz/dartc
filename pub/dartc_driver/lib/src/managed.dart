@@ -276,6 +276,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     moveBytes: 3,
     fillBytes: 3,
     Declaration(library: 'libc', name: 'munmap'): 2,
+    retirePages: 2,
     ...threadImports(.linux),
     ...threadImports(.darwin),
     compareExchange: 3,

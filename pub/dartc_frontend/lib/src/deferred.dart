@@ -36,18 +36,18 @@ final class _Answer(
 /// Those that fit the same types are one [_Alike], which is looked at once for
 /// each type.
 abstract class _Within<T>(final int Function(T) _tagOf) {
-  final _found = <_Facts, _Fitting<T>>{};
+  final _found = <DartType, _Fitting<T>>{};
 
   /// Those that alone can fit [type]. Only more come at the end.
-  List<_Alike<T>> _candidates(_Facts type);
+  List<_Alike<T>> _candidates(DartType type);
   bool Function(DartType) _fits(DartType type);
 
-  List<T> of(_Facts type) {
+  List<T> of(DartType type) {
     final all = _candidates(type);
     final found = _found[type] ??= _Fitting();
     if (found.seen < all.length) {
-      final fits = _fits(type.type);
-      found.alike.addAll(all.skip(found.seen).where((a) => fits(a.type.type)));
+      final fits = _fits(type);
+      found.alike.addAll(all.skip(found.seen).where((a) => fits(a.type)));
       found.seen = all.length;
     }
     final count = found.alike.fold(0, (n, a) => n + a.members.length);
@@ -59,7 +59,7 @@ abstract class _Within<T>(final int Function(T) _tagOf) {
 
 final class _Alike<T>(
   /// The type that they have, or the shape of a class.
-  final _Facts type,
+  final DartType type,
 ) {
   final members = <T>[];
 }
@@ -72,12 +72,18 @@ final class _Fitting<T>() {
 }
 
 /// The created classes by each type that they implement.
-final class _ClassesWithin(final LibraryMir _sources) extends _Within<_Class> {
+final class _ClassesWithin._(
+  final Map<InterfaceElement, List<_Alike<_Class>>> _under,
+  final bool Function(InterfaceType shape, InterfaceType type) _isWithin,
+) extends _Within<_Class> {
+  new() : this._({}, hasShape);
   this : super((c) => c.tag);
-  final _under = <InterfaceElement, List<_Alike<_Class>>>{};
+
+  /// The same classes by the types whose code their objects run.
+  late final own = _ClassesWithin._(_under, hasOwnShape);
 
   void add(_Class c) {
-    final one = _Alike<_Class>(_sources._types.at(c.shape))..members.add(c);
+    final one = _Alike<_Class>(c.shape)..members.add(c);
     for (final e in {
       c.element,
       for (final t in c.type.allSupertypes) t.element,
@@ -87,23 +93,22 @@ final class _ClassesWithin(final LibraryMir _sources) extends _Within<_Class> {
   }
 
   @override
-  List<_Alike<_Class>> _candidates(_Facts type) =>
-      _under[(type.type as InterfaceType).element] ?? const [];
+  List<_Alike<_Class>> _candidates(DartType type) =>
+      _under[(type as InterfaceType).element] ?? const [];
 
   @override
   bool Function(DartType) _fits(DartType type) =>
-      (shape) => _fitsShape(shape as InterfaceType, type as InterfaceType);
+      (shape) => _isWithin(shape as InterfaceType, type as InterfaceType);
 }
 
 /// The opened functions by their types.
-final class _FunctionsWithin(final LibraryMir _sources)
-    extends _Within<_Target> {
+final class _FunctionsWithin() extends _Within<_Target> {
   this : super((t) => t.tag);
   final _all = <_Alike<_Target>>[];
-  final _byType = <_Facts, _Alike<_Target>>{};
+  final _byType = <DartType, _Alike<_Target>>{};
 
   void add(_Target t) {
-    final type = _sources._types.at(t.type);
+    final type = t.type;
     (_byType[type] ??= () {
       final all = _Alike<_Target>(type);
       _all.add(all);
@@ -112,10 +117,10 @@ final class _FunctionsWithin(final LibraryMir _sources)
   }
 
   @override
-  List<_Alike<_Target>> _candidates(_Facts type) => _all;
+  List<_Alike<_Target>> _candidates(DartType type) => _all;
 
   @override
-  bool Function(DartType) _fits(DartType type) => _sources._instancesOf(type);
+  bool Function(DartType) _fits(DartType type) => instancesOf(type);
 }
 
 /// The deferred functions. Code reads what can still grow through [_ask], so
@@ -134,7 +139,7 @@ extension on LibraryMir {
 
   /// Whether some code uses the library of the event loop.
   bool get _schedules => _ask(() {
-    final events = _declarations.standard
+    final events = libraries.standard
         .where((library) => library.getTopLevelFunction(_eventLoop) != null)
         .firstOrNull;
     return [
@@ -184,7 +189,7 @@ extension on LibraryMir {
     } on _Abrupt {
       // The last path ended in a throw.
     } on _OutsideSlice {
-      if (f.at case final at?) _refusals[call.id] = at;
+      if (f.site case final site?) _refusals[call.id] = site;
       return null;
     } finally {
       _asked = null;

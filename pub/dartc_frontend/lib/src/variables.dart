@@ -21,16 +21,19 @@ extension on _Builder {
           : _declared(v.type)) ??
       (throw const _OutsideSlice());
 
-  void _declare(VariableDeclarationList variables) {
-    for (final variable in variables.variables) {
-      final v = variable.declaredFragment!.element;
-      final init = variable.initializer;
-      if (init == null || v.isLate) {
+  /// Declares the variables of [node].
+  void _declare(Node node) {
+    final tree = source.tree, around = _isConstant;
+    _isConstant = tree.modifiersAt(tree.leftPlace(node), 0).has(.isConst);
+    for (final variable in source.all(tree.rightPlace(node))) {
+      final v = source.variableAt(variable), init = source.right(variable);
+      if (init.isNone || v.isLate) {
         _declareEmpty(v);
         continue;
       }
       _initialize(v, _evaluated(init, v.type));
     }
+    _isConstant = around;
   }
 
   /// Without an initializer a variable is null, or the program assigns it
@@ -38,7 +41,7 @@ extension on _Builder {
   void _declareEmpty(VariableElement v) {
     final kind = _keptKind(v);
     if (v.isLate) return _initialize(v, _zero(_Late(kind)));
-    _initialize(v, library.typeSystem.isNullable(v.type) ? _null : _zero(kind));
+    _initialize(v, model.isNullable(v.type) ? _null : _zero(kind));
   }
 
   /// Binds [v] to its first [value], in the words it keeps. A shared variable
@@ -103,10 +106,9 @@ extension on _Builder {
     }
   }
 
-  _Place _variablePlace(VariableElement variable) {
-    final v = _shared(variable);
+  _Place _variablePlace(VariableElement v) {
     return _Place(
-      variable.type,
+      v.type,
       () => _readVariable(v),
       v is LocalVariableElement && v.isLate
           ? (value) => _writeLate(_localSlot(v), value)

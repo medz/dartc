@@ -117,6 +117,16 @@ Map<String, TestResult> unjudged(
       key: value,
 };
 
+/// The failures in [results] that a change of dartc should end: the defects and
+/// those that no verdict of [judgments] covers.
+Set<String> unsettled(Results results, Map<String, Judgment> judgments) => {
+  ...unjudged(results, judgments).keys,
+  for (final MapEntry(:key, :value) in results.tests.entries)
+    if (value.outcome == Outcome.fail &&
+        judgments[key]?.verdict == Verdict.defect)
+      key,
+};
+
 /// The report as Markdown.
 String report(Results results, Map<String, Judgment> judgments) {
   final open = unjudged(results, judgments);

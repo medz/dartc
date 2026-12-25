@@ -42,7 +42,7 @@ abstract class _Reified() {
   final _readers = <_Unit>{};
   final _users = <_Unit>{};
 
-  late final isShared = arguments.any(_isOpen);
+  late final isShared = arguments.any((t) => t.isOpen);
 }
 
 extension on LibraryMir {
@@ -78,15 +78,15 @@ extension on LibraryMir {
     TypeParameterElement Function(TypeParameterElement) name,
   ) => [
     for (final (i, t) in r.arguments.indexed)
-      if (_isOpen(t)) (r._known?[i]) ?? name(r.parameters[i]).type else t,
+      if (t.isOpen) (r._known?[i]) ?? name(r.parameters[i]).type else t,
   ];
 
   /// What holds for the types of all instances of [c].
-  InterfaceType _typeOf(_Class c) => _withArguments(c.type, _argumentsOf(c));
+  InterfaceType _typeOf(_Class c) => withArguments(c.type, _argumentsOf(c));
 
   /// As [_typeOf], where nothing stands for an argument that is not known.
-  InterfaceType _boundOf(_Class c) => _withArguments(c.type, [
-    for (final t in _argumentsOf(c)) _isOpen(t) ? someType : t,
+  InterfaceType _boundOf(_Class c) => withArguments(c.type, [
+    for (final t in _argumentsOf(c)) t.isOpen ? model.someType : t,
   ]);
 
   /// The static types that hold every value of [kind] but null.
@@ -97,7 +97,7 @@ extension on LibraryMir {
   void _note(_Reified r, List<DartType> types) {
     if (!r.isShared) return;
     _arguments.share(types);
-    final given = _knownOf(types), known = r._known;
+    final given = knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;
       r._heldNow = r._enteredNow = null;
@@ -165,7 +165,7 @@ extension on LibraryMir {
     final count = _constants.data.length;
     final symbol = _constants.add(tag, [
       ...fields,
-    ], types: types.map(_typeKey).join(','));
+    ], types: types.map((t) => t.key).join(','));
     if (_constants.data.length > count) {
       _constantInstances.add((
         symbol: symbol,
@@ -186,13 +186,13 @@ extension on _Builder {
     DartType type, [
     List<TypeParameterElement> bound = const [],
   ]) {
-    if (!_isOpen(type, bound.toSet())) {
+    if (!type.isOpenBeyond(bound)) {
       final word = sources._typeObject(type, library, bound);
       return _define(ConstantReference(word.reference!));
     }
     if (type case TypeParameterType(:final element)) {
       final word = _variableWord(element);
-      return type.nullabilitySuffix == .none
+      return !type.isNullable
           ? word
           : _typeCall('_nullableType', [_typeOfWord(word)]);
     }
@@ -360,7 +360,7 @@ extension on _Builder {
       [
         for (final c in classes)
           if (argument(c) case final type)
-            (c.tag, (_isOpen(type) ? c : null, type)),
+            (c.tag, (type.isOpen ? c : null, type)),
       ],
       () => _define(ClassTag(object)),
       (answer, _, _) {
@@ -403,10 +403,7 @@ extension on _Builder {
   _Typed _enteringWith(
     List<(TypeParameterElement, ValueId Function())> words,
     _Typed Function() run,
-  ) => _naming(
-    words,
-    run,
-  ).outside({for (final (p, _) in words) p}, library.typeSystem);
+  ) => _naming(words, run).outside({for (final (p, _) in words) p});
 
   T _naming<T>(
     List<(TypeParameterElement, ValueId Function())> words,

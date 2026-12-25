@@ -1,11 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure;
+import 'package:dartc_analysis/dartc_analysis.dart' show DeclarationId;
 import 'package:dartc_sources/dartc_sources.dart';
-import 'package:dartc_sources/types.dart' show placeOf;
 import 'package:test/test.dart';
+
+import 'support/constants.dart';
 
 late Directory _work;
 final _checkout = Directory('pub').existsSync()
@@ -19,15 +20,6 @@ String _write(String name, String text) {
   file.writeAsStringSync(text);
   return file.path;
 }
-
-/// The values of the constants that the entry library of [program] gives.
-Map<String, Object?> _constants(Program program) => {
-  for (final variable in program.library.topLevelVariables)
-    if (variable.isConst)
-      variable.name!: switch (variable.computeConstantValue()) {
-        final value => value?.toStringValue() ?? value?.toBoolValue(),
-      },
-};
 
 Matcher _problems(List<(String, int, int)> at) => throwsA(
   isA<CompileFailure>().having(
@@ -53,27 +45,8 @@ void main() {
 }
 
 void _programs() {
-  // specification/dartLangSpec.tex, Function Types: the names of the type
-  // parameters do not tell two types apart.
-  test('function types that are equal have the same hash code', () async {
-    final path = _write('main.dart', '''
-int named({required int width, String? name}) => 0;
-int same({String? name, required int width}) => 1;
-T first<T extends num>(T a, List<T> b) => a;
-S second<S extends num>(S a, List<S> b) => a;
-void main() {}
-''');
-    final program = await Program.load(path, _standard);
-    final [named, same, first, second, _] = [
-      for (final f in program.library.topLevelFunctions) f.type,
-    ];
-    expect({named, same, first, second}, hasLength(2));
-    expect(same, named);
-    expect(second, first);
-  });
-
   // specification/dartLangSpec.tex, Configurable URIs.
-  test('the environment decides constants and configurable imports', () async {
+  test('the environment decides constants and configurable imports', () {
     _write('web.dart', "const where = 'web';");
     _write('native.dart', "const where = 'native';");
     final path = _write('main.dart', '''
@@ -85,12 +58,8 @@ const list = bool.fromEnvironment('dart.library.typed_data');
 const web = bool.fromEnvironment('dart.library.html');
 const own = bool.fromEnvironment('dart.library.dartc.collector');
 ''');
-    final program = await Program.load(
-      path,
-      _standard,
-      declared: {'name': 'given'},
-    );
-    expect(_constants(program), {
+    final program = Program.load(path, _standard, declared: {'name': 'given'});
+    expect(constantsOf(program), {
       'place': 'native',
       'name': 'given',
       'io': true,
@@ -105,7 +74,7 @@ const own = bool.fromEnvironment('dart.library.dartc.collector');
     });
   });
 
-  test('a package configuration names what package: imports mean', () async {
+  test('a package configuration names what package: imports mean', () {
     _write('near/lib/value.dart', "const value = 'near';");
     _write('far/lib/value.dart', "const value = 'far';");
     String configuration(String path, String package) => _write(path, '''
@@ -119,67 +88,54 @@ const own = bool.fromEnvironment('dart.library.dartc.collector');
 import 'package:given/value.dart';
 const used = value;
 ''');
-    final found = await Program.load(path, _standard);
-    expect(_constants(found), {'used': 'near'});
-    final given = await Program.load(path, _standard, packages: other);
-    expect(_constants(given), {'used': 'far'});
+    final found = Program.load(path, _standard);
+    expect(constantsOf(found), {'used': 'near'});
+    final given = Program.load(path, _standard, packages: other);
+    expect(constantsOf(given), {'used': 'far'});
   });
 }
 
 void _libraries() {
-  test('a value is what a FutureOr of its type takes', () async {
+  test('a value is what a FutureOr of its type takes', () {
     final path = _write('main.dart', '''
 import 'dart:async';
 FutureOr<int> one() => 1;
 FutureOr<void> nothing() {}
 void main() => print((one(), nothing));
 ''');
-    await expectLater(Program.load(path, _standard), completes);
+    Program.load(path, _standard);
   });
 
-  test('every public library can be imported', () async {
+  test('every public library can be imported', () {
     final path = _write(
       'main.dart',
       [for (final name in StandardLibraries.public) "import 'dart:$name';\n"]
           .join(),
     );
-    expect((await Program.load(path, _standard)).paths, [path]);
+    expect(Program.load(path, _standard).paths, [path]);
   });
 
-  test('the bodies of a library are read when they are needed', () async {
-    final path = _write(
-      'main.dart',
-      "import 'dart:isolate';\nvoid main() {}\n",
-    );
-    final program = await Program.load(path, _standard);
-    final (own: _, :standard, :read) = program.sources;
-    final core = standard.singleWhere((library) => library.isDartCore);
-    expect(read(core), isNotEmpty);
-  });
-
-  test('packed libraries keep their code and its places', () async {
+  test('packed libraries keep their code and its places', () {
     final packed = unpackLibraries(
-      await packLibraries(_checkout),
+      packLibraries(_checkout),
       environment: const {},
     );
     expect(packed.files.keys, _standard.files.keys);
+    final comments = RegExp(r'//.*'), core = packed.files['core/core.dart']!;
+    expect(
+      utf8.decode(core).split('\n'),
+      utf8
+          .decode(_standard.files['core/core.dart']!)
+          .replaceAll(comments, '')
+          .split('\n'),
+    );
     final path = _write('main.dart', 'void main() => print(1);');
-    Future<List<String>> places(StandardLibraries libraries) async {
-      final program = await Program.load(path, libraries);
-      final core = program.library.firstFragment.importedLibraries.single;
-      return [
-        for (final unit in program.sources.read(core))
-          for (final declaration in unit.declarations)
-            '${unit.lineInfo.getLocation(declaration.firstTokenAfterCommentAndMetadata.offset)}',
-      ];
-    }
-
-    expect(await places(packed), await places(_standard));
+    expect(Program.load(path, packed).paths, [path]);
   });
 }
 
 void _errors() {
-  test('every static error is reported at its place', () async {
+  test('every static error is reported at its place', () {
     _write('part.dart', "part of 'library.dart';\nint wrong = '';\n");
     _write('library.dart', "part 'part.dart';\n");
     final path = _write('main.dart', '''
@@ -190,50 +146,34 @@ void main() {
   print(wrong);
 }
 ''');
-    await expectLater(
-      Program.load(path, _standard),
+    expect(
+      () => Program.load(path, _standard),
       _problems([('main.dart', 4, 3), ('part.dart', 2, 13)]),
     );
-    await expectLater(
-      Program.load('${_work.path}/part.dart', _standard),
+    expect(
+      () => Program.load('${_work.path}/part.dart', _standard),
       _problems([('part.dart', 1, 1)]),
     );
-    await expectLater(
-      Program.load('${_work.path}/absent.dart', _standard),
+    expect(
+      () => Program.load('${_work.path}/absent.dart', _standard),
       _problems([('absent.dart', 1, 1)]),
     );
   });
 
-  test('programs of one session are independent', () async {
-    _write('shared.dart', 'int shared() => 1;');
-    final bad = _write('bad.dart', "import 'shared.dart';\nint x = '';\n");
-    final good = _write(
-      'good.dart',
-      "import 'shared.dart';\nint x = shared();",
-    );
-    final sources = Sources(_work.path, _standard);
-    await expectLater(sources.load(bad), _problems([('bad.dart', 2, 9)]));
-    final program = await sources.load(good);
-    expect(
-      program.units.expand((u) => u.declarations),
-      contains(isA<FunctionDeclaration>()),
-    );
-  });
-
-  test('libraries outside the native platform do not exist', () async {
+  test('libraries outside the native platform do not exist', () {
     final path = _write('main.dart', "import 'dart:html';\nvoid main() {}\n");
-    await expectLater(
-      Program.load(path, _standard),
+    expect(
+      () => Program.load(path, _standard),
       _problems([('main.dart', 1, 8)]),
     );
   });
 }
 
 void _places() {
-  test('a file with the same names deeper in its path keeps them', () async {
+  test('a file with the same names deeper in its path keeps them', () {
     final path = _write('dartc/lib/main.dart', "int x = '';");
-    await expectLater(
-      Program.load(path, _standard),
+    expect(
+      () => Program.load(path, _standard),
       _problems([
         (
           'dartc${Platform.pathSeparator}lib${Platform.pathSeparator}main.dart',
@@ -244,35 +184,21 @@ void _places() {
     );
   });
 
-  // The analyzer looks for the standard library where no real file is.
-  test('a file of the standard library is named in its package', () async {
-    final path = _write('main.dart', '''
-class int {}
-void take(int x) {}
-void main() => take(1);
-void use(List<String> list) {}
-''');
+  test('a file of the standard library is named in its package', () {
     const named = 'package:dartc_libraries/';
-    final files = _checkout.resolve('pub/dartc_libraries/lib/');
-    await expectLater(
-      Program.load(path, _standard),
-      throwsA(
-        isA<CompileFailure>().having(
-          (failure) => failure.problems.single.message,
-          'message',
-          contains('(where int is defined in ${named}core/int.dart)'),
-        ),
-      ),
+    final path = _write('main.dart', 'void use(List<String> list) {}');
+    final program = Program.load(path, _standard);
+    final tables = program.tables, declarations = tables.declarations;
+    final add = declarations
+        .inside(DeclarationId(tables.coreClass('List').index))
+        .firstWhere((id) => tables.names.text(declarations.name(id)) == 'add');
+    final source = declarations.fileOf(add);
+    final (path: file, :line, :column) = program.positionAt(
+      source,
+      source.tree.start(declarations.nodeOf(add)),
     );
-    expect(File.fromUri(files.resolve('core/int.dart')).existsSync(), isTrue);
-
-    _write('main.dart', 'void use(List<String> list) {}');
-    final program = await Program.load(path, _standard);
-    final list = program.library.topLevelFunctions.single;
-    final type = list.formalParameters.single.type as InterfaceType;
-    final add = type.element.getMethod('add')!;
-    final (path: file, :line, :column) = placeOf(add);
     expect(file, startsWith(named));
+    final files = _checkout.resolve('pub/dartc_libraries/lib/');
     final text = File.fromUri(files.resolve(file.substring(named.length)))
         .readAsLinesSync();
     expect(text[line - 1].substring(column - 1), startsWith('add('));
