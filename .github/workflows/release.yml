@@ -1,17 +1,9 @@
 name: Release
 
 on:
+  # main is packaged by the nightly build, and a release branch by hand.
   push:
     tags: ['v*']
-    # What packages a release is tested before one is due.
-    branches: [main]
-    paths:
-      - .github/workflows/release.yml
-      - pub/dartc/**
-      - pub/dartc_command/**
-      - tool/build.dart
-      - tool/release.dart
-      - tool/smoke/**
   workflow_dispatch:
   # The nightly build packages a commit that no run here has packaged.
   workflow_call:
