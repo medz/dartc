@@ -217,7 +217,7 @@ int lockFile(
 /// tells how many are likely.
 (Bytes, int) readRest(int file, int expected) {
   // One byte more finds the end without another block.
-  final contents = _Contents(file, expected + 1);
+  final contents = FileContents(file, expected + 1);
   while (contents.readMore()) {
     if (contents._isEmpty) waitForFile(file, forWriting: false);
   }
@@ -227,20 +227,20 @@ int lockFile(
 /// What is left of [first] and of [second], which are read as they become
 /// ready. Closes them.
 ((Bytes, int), (Bytes, int)) readBoth(int first, int second) {
-  final (one, other) = (_Contents(first, 4096), _Contents(second, 4096));
+  final (one, other) = (FileContents(first, 4096), FileContents(second, 4096));
   final open = [one, other];
   while (open.isNotEmpty) {
-    final ready = _waitForAny([for (final contents in open) contents._file]);
+    final ready = _waitForAny([for (final contents in open) contents.file]);
     for (var i = open.length - 1; i >= 0; i--) {
       if (!ready[i] || open[i].readMore()) continue;
-      closeFile(open.removeAt(i)._file);
+      closeFile(open.removeAt(i).file);
     }
   }
   return (one.result, other.result);
 }
 
 /// What was read of a file so far.
-final class _Contents(final int _file, int size) {
+final class FileContents(final int file, int size) {
   var _bytes = Bytes(size);
   var _length = 0;
   var _error = 0;
@@ -248,13 +248,15 @@ final class _Contents(final int _file, int size) {
   /// Whether the file had nothing at the last attempt.
   var _isEmpty = false;
 
-  /// Reads once. False at the end or after an error.
-  bool readMore() {
+  /// Reads once, but no more than [most] bytes. False at the end or after an
+  /// error.
+  bool readMore([int most = _any]) {
     if (_length == _bytes.length) {
       final larger = _length < 65536 ? 65536 : 2 * _length;
       _bytes = Bytes(larger)..copy(0, _bytes, 0, _length);
     }
-    final count = readFile(_file, _bytes, _length, _bytes.length - _length);
+    final room = _bytes.length - _length;
+    final count = readFile(file, _bytes, _length, room < most ? room : most);
     _isEmpty = count == -ErrorCode.again;
     if (_isEmpty) return true;
     if (count < 0) _error = count;
@@ -262,6 +264,15 @@ final class _Contents(final int _file, int size) {
     _length += count;
     return true;
   }
+
+  static const _any = 1 << 62;
+
+  bool get isEmpty => _isEmpty;
+  Bytes get bytes => _bytes;
+  int get length => _length;
+
+  /// Reads to the beginning again.
+  void clear() => _length = 0;
 
   (Bytes, int) get result => (_bytes, _error < 0 ? _error : _length);
 }
@@ -280,6 +291,11 @@ int copyContents(int source, int target) {
     if (count <= 0) return count;
   }
 }
+
+/// Whether a read or a write of [file] would not wait. At the end of a file or
+/// after an error it would not.
+bool isFileReady(int file, {required bool forWriting}) =>
+    _waitForAny([file], forWriting: forWriting, most: 0)[0];
 
 /// Waits until [file] can be read or written, for descriptors that do not wait
 /// themselves. Waits no longer than [most] nanoseconds unless it is negative.

@@ -11,6 +11,9 @@ abstract final class ErrorCode() {
 
   /// Windows denies the access to a directory as a file.
   static int get isDirectory => isWindows ? noAccess : 21;
+
+  /// Nobody reads the pipe that is to be written, or the device is missing.
+  static const noDevice = 6;
   static const outOfRange = 34;
   static int get again => _choose(35, 11, 10035);
 

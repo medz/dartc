@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// What the documentation comments of dart:io say about files.
 Future<void> main() async {
@@ -11,6 +12,7 @@ Future<void> main() async {
     await positions(home);
     renaming(home);
     copies(home);
+    await pieces(home);
     await failures(home);
     await overrides(home);
     await pipes();
@@ -211,6 +213,51 @@ Future<void> overrides(Directory home) async {
 }
 
 /// What is written to a pipe comes out of it.
+/// Other events come while a large file is read, written or copied.
+Future<void> pieces(Directory home) async {
+  final file = File('${home.path}/large'), copy = File('${file.path}_copy');
+  final bytes = Uint8List(5000001);
+  for (var i = 0; i < bytes.length; i++) {
+    bytes[i] = i * 7 >> 3;
+  }
+  bool isWhole(List<int> read) {
+    assert(read.length == bytes.length);
+    for (var i = 0; i < read.length; i++) {
+      if (read[i] != bytes[i]) return false;
+    }
+    return true;
+  }
+
+  for (final operation in <Future<bool> Function()>[
+    () async => (await file.writeAsBytes(bytes)).lengthSync() == bytes.length,
+    () async => isWhole(await file.readAsBytes()),
+    () async => isWhole((await file.copy(copy.path)).readAsBytesSync()),
+    () async {
+      final open = await copy.open(mode: FileMode.append);
+      await open.setPosition(0);
+      assert(isWhole(await open.read(6000000)));
+      await open.setPosition(0);
+      final buffer = Uint8List(bytes.length);
+      assert(await open.readInto(buffer) == bytes.length && isWhole(buffer));
+      await open.writeFrom(bytes, 1, 4000000);
+      assert(open.lengthSync() == bytes.length + 3999999);
+      await open.close();
+      return true;
+    },
+  ]) {
+    var events = 0;
+    final timer = Timer.periodic(
+      const Duration(microseconds: 1),
+      (_) => events++,
+    );
+    assert(await operation());
+    timer.cancel();
+    assert(events > 3, '$events');
+  }
+  file.deleteSync();
+  copy.deleteSync();
+}
+
 Future<void> pipes() async {
   for (final pipe in [await Pipe.create(), Pipe.createSync()]) {
     pipe.write.add(utf8.encode('Hello'));

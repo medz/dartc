@@ -22,6 +22,8 @@ abstract interface class RandomAccessFile() {
 
   /// Gives 1, the number of bytes.
   int writeByteSync(int value);
+
+  /// Writes [buffer] from [start] to [end]. It must stay as it is until then.
   Future<RandomAccessFile> writeFrom(
     List<int> buffer, [
     int start = 0,
@@ -45,7 +47,7 @@ abstract interface class RandomAccessFile() {
   Future<int> length();
   int lengthSync();
 
-  /// Waits until the device has what was written.
+  /// Waits until the device has what was written, with the whole program.
   Future<RandomAccessFile> flush();
   void flushSync();
 
@@ -71,22 +73,24 @@ abstract interface class RandomAccessFile() {
 }
 
 @pragma('vm:isolate-unsendable')
-final class _OpenFile(@override final String path, final int _file)
+base class _OpenFile(@override final String path, final int _file)
     implements RandomAccessFile {
+  late final _canWait = _canWaitFor(_file);
   var _isPending = false;
   var _isClosed = false;
 
+  /// What keeps an operation from starting, if anything does.
+  FileSystemException? get _obstacle => _isPending
+      ? FileSystemException('An async operation is currently pending', path)
+      : _isClosed
+      ? FileSystemException('File closed', path)
+      : null;
+
   /// The descriptor, unless another operation is under way.
-  int get _free {
-    if (_isPending) {
-      throw FileSystemException(
-        'An async operation is currently pending',
-        path,
-      );
-    }
-    if (_isClosed) throw FileSystemException('File closed', path);
-    return _file;
-  }
+  int get _free => switch (_obstacle) {
+    null => _file,
+    final obstacle => throw obstacle,
+  };
 
   /// Keeps others out until [operation] is done.
   Future<T> _alone<T>(T Function() operation) async {
@@ -100,6 +104,13 @@ final class _OpenFile(@override final String path, final int _file)
     } finally {
       _isPending = false;
     }
+  }
+
+  /// The same for [steps], whose end lets others use the file.
+  Future<T> _start<T>(_Steps<T> steps) {
+    if (_obstacle case final obstacle?) return .error(obstacle);
+    _isPending = true;
+    return steps.start();
   }
 
   Future<RandomAccessFile> _did(void Function() operation) => _alone(() {
@@ -118,7 +129,7 @@ final class _OpenFile(@override final String path, final int _file)
   }
 
   @override
-  Future<int> readByte() => _alone(readByteSync);
+  Future<int> readByte() async => (await read(1)).firstOrNull ?? -1;
 
   @override
   int readByteSync() => readSync(1).firstOrNull ?? -1;
@@ -126,51 +137,52 @@ final class _OpenFile(@override final String path, final int _file)
   @override
   Future<Uint8List> read(int count) {
     RangeError.checkNotNegative(count, 'count');
-    return _alone(() => readSync(count));
+    return _start(_PartReading(this, count));
   }
 
   @override
   Uint8List readSync(int count) {
     RangeError.checkNotNegative(count, 'count');
-    final (bytes, length) = _read(count);
-    return listOf(bytes, length) as Uint8List;
+    return _read(count);
   }
 
+  /// Returns when a read finds something. The system waits for that itself.
+  void _awaitBytes() {}
+
   /// Reads as much of [count] as one call gives.
-  (Bytes, int) _read(int count) {
+  Uint8List _read(int count) {
     final file = _free, bytes = Bytes.unset(count);
+    _awaitBytes();
     final length = _checked(
       readFile(file, bytes, 0, count),
       'Cannot read file',
       path,
     );
     bytes.fill(length, count, 0);
-    return (bytes, length);
+    return listOf(bytes, length) as Uint8List;
   }
 
   @override
-  Future<int> readInto(List<int> buffer, [int start = 0, int? end]) {
-    RangeError.checkValidRange(start, end, buffer.length);
-    return _alone(() => readIntoSync(buffer, start, end));
+  Future<int> readInto(List<int> buffer, [int start = 0, int? end]) async {
+    final last = RangeError.checkValidRange(start, end, buffer.length);
+    return _give(await read(last - start), buffer, start);
   }
 
   @override
   int readIntoSync(List<int> buffer, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, buffer.length);
-    final (bytes, length) = _read(last - start);
-    if (length > 0) {
-      buffer.setRange(
-        start,
-        start + length,
-        listOf(bytes, length) as Uint8List,
-      );
-    }
+    return _give(_read(last - start), buffer, start);
+  }
+
+  /// Puts [bytes] at [start] in [buffer] and gives their number.
+  static int _give(Uint8List bytes, List<int> buffer, int start) {
+    final length = bytes.length;
+    if (length > 0) buffer.setRange(start, start + length, bytes);
     return length;
   }
 
   @override
-  Future<RandomAccessFile> writeByte(int value) =>
-      _did(() => writeByteSync(value));
+  Future<RandomAccessFile> writeByte(int value) => writeFrom([value]);
 
   @override
   int writeByteSync(int value) {
@@ -184,8 +196,8 @@ final class _OpenFile(@override final String path, final int _file)
     int start = 0,
     int? end,
   ]) {
-    RangeError.checkValidRange(start, end, buffer.length);
-    return _did(() => writeFromSync(buffer, start, end));
+    final last = RangeError.checkValidRange(start, end, buffer.length);
+    return _start(_PartWriting(this, _bytesFrom(buffer, start, last)));
   }
 
   @override
@@ -203,7 +215,7 @@ final class _OpenFile(@override final String path, final int _file)
   Future<RandomAccessFile> writeString(
     String string, {
     Encoding encoding = utf8,
-  }) => _did(() => writeStringSync(string, encoding: encoding));
+  }) => writeFrom(encoding.encode(string));
 
   @override
   void writeStringSync(String string, {Encoding encoding = utf8}) =>
@@ -313,4 +325,13 @@ final class _OpenFile(@override final String path, final int _file)
 
   @override
   String toString() => "RandomAccessFile: '$path'";
+}
+
+/// One that was opened without a wait, so that the system does not wait for the
+/// first writer of a pipe either.
+final class _NonBlockingFile(super.path, super._file) extends _OpenFile {
+  @override
+  void _awaitBytes() {
+    if (_canWait) waitForFile(_file, forWriting: false);
+  }
 }
