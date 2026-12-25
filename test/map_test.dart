@@ -110,7 +110,11 @@ $classes
         expect(int.parse(bytes), greaterThan(0), reason: row);
         end += int.parse(bytes);
         if (library == '${source.uri}') ofProgram += int.parse(bytes);
-        if (library == 'dartc:tables') tables.add((name, int.parse(bytes)));
+        // The other tables are of the names of classes.
+        if (library == 'dartc:tables' &&
+            name.split(',').any({'0', '1'}.contains)) {
+          tables.add((name, int.parse(bytes)));
+        }
       }
       expect(end, file.length);
       expect(ofProgram, greaterThan(0));
