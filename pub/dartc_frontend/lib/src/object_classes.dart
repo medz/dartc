@@ -185,10 +185,15 @@ final class _Objects(final LibraryMir sources) {
       kind.types.expand(kind.isOwn ? _owned : within);
 
   /// The classes that a value of [kind] can have.
-  List<_Class> all(_Instances kind) => kind.types.isEmpty
-      ? kind.classes
-      : ({...kind.classes, ...typed(kind)}.toList()
-          ..sort((a, b) => a.tag.compareTo(b.tag)));
+  List<_Class> all(_Instances kind) => switch (kind) {
+    _Instances(types: [], :final classes) => classes,
+    _Instances(classes: [], types: [final type], :final isOwn) =>
+      isOwn ? _owned(type) : within(type),
+    _ => {
+      ...kind.classes,
+      ...typed(kind),
+    }.toList()..sort((a, b) => a.tag.compareTo(b.tag)),
+  };
 
   /// [kind] with its classes, once all are known.
   _Instances whole(_Instances kind) =>

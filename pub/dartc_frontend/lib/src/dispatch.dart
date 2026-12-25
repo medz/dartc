@@ -354,7 +354,7 @@ extension on _Builder {
     _onRecords(a, b, left, right, isIdentity: false);
     final bound = sources._ask(
       () => [
-        for (final t in closures.opened)
+        for (final t in closures.opened.values)
           if (t.comparesBound) t,
       ],
     );

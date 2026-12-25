@@ -260,6 +260,9 @@ final class LibraryMir(
   /// What the bodies are packed with.
   final _packs = PackedForms();
 
+  /// The answer of the last question for the names of all classes.
+  _Names? _names;
+
   /// What the functions of each table take.
   final _shared = <Declaration, _Demand>{};
 
