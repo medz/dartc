@@ -191,8 +191,7 @@ extension on _Builder {
       return _sendLater(receiver, message, args, _declared(result), after);
     }
     final self = after == null ? receiver : _extending(receiver, after);
-    final found = <_Class, _Member>{};
-    _Member lookup(_Class c) => found[c] ??=
+    _Member lookup(_Class c) =>
         c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
     if (self.kind case final _Instances kind) {

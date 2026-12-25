@@ -5,8 +5,13 @@ part of '../dartc_frontend.dart';
 extension on LibraryMir {
   /// The kind of every value of [type], or null for a family this front end
   /// does not build. A function names no targets yet.
-  _Kind? _declared(DartType? type) => switch (type) {
-    null => null,
+  _Kind? _declared(DartType? type) {
+    if (type == null) return null;
+    final facts = _Types.of(_system).at(type);
+    return _kinds[facts] ??= _kindFor(facts.type);
+  }
+
+  _Kind? _kindFor(DartType type) => switch (type) {
     DynamicType() || VoidType() => _Value.managed,
     NeverType() => _Value.nullValue,
     FunctionType() => _functionType(type),
@@ -282,7 +287,20 @@ extension on LibraryMir {
       ], result.lanes);
 
   CallSignature _signatureOf(List<Lane> parameters, List<Lane> results) {
-    final signature = CallSignature.lanes(parameters, results);
-    return _signatures[signature] ??= signature;
+    CallSignature shared() {
+      final signature = CallSignature.lanes(parameters, results);
+      return _signatures[signature] ??= signature;
+    }
+
+    if (parameters.length + results.length > 18) return shared();
+    var key = 1;
+    for (final lane in parameters) {
+      key = key << 3 | lane.index + 1;
+    }
+    key <<= 3;
+    for (final lane in results) {
+      key = key << 3 | lane.index + 1;
+    }
+    return _shortSignatures[key] ??= shared();
   }
 }

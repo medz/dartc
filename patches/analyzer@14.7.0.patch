@@ -1387,6 +1387,103 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..8b40c92456a8fc538ad5f0a36c616e57
          return false;
        }
      }
+diff --git a/lib/src/dart/element/type.dart b/lib/src/dart/element/type.dart
+index 12a742c7b2f5ec23f5812a7db3f18ab8c46569e5..c98b567214ecd13337d14f5dc3679a2ec8ddf3ab 100644
+--- a/lib/src/dart/element/type.dart
++++ b/lib/src/dart/element/type.dart
+@@ -99,6 +99,9 @@ class DynamicTypeImpl extends TypeImpl
+ /// The type of a function, method, constructor, getter, or setter.
+ class FunctionTypeImpl extends TypeImpl
+     implements FunctionType, SharedFunctionType {
++  @override
++  Object? facts;
++
+   @override
+   late int hashCode = _computeHashCode();
+ 
+@@ -384,6 +387,10 @@ class FunctionTypeImpl extends TypeImpl
+     );
+   }
+ 
++  /// What stands for the type formals of all types in [_computeHashCode], so
++  /// that equal types have the same hash code.
++  static final List<TypeParameterTypeImpl> _standardFormals = [];
++
+   int _computeHashCode() {
+     if (typeParameters.isNotEmpty) {
+       // Two generic function types are considered equivalent even if their type
+@@ -394,13 +401,17 @@ class FunctionTypeImpl extends TypeImpl
+       // This means that two function types that differ only in their type
+       // parameter bounds will receive the same hash code; this should be rare
+       // enough that it won't be a problem.
+-      return instantiate([
+-        for (var i = 0; i < typeParameters.length; i++)
++      for (var i = _standardFormals.length; i < typeParameters.length; i++) {
++        _standardFormals.add(
+           TypeParameterTypeImpl(
+             element: TypeParameterElementImpl.synthetic(name: 'T$i'),
+             nullabilitySuffix: NullabilitySuffix.none,
+           ),
+-      ]).hashCode;
++        );
++      }
++      return instantiate(
++        _standardFormals.sublist(0, typeParameters.length),
++      ).hashCode;
+     }
+ 
+     List<Object>? namedParameterInfo;
+@@ -416,7 +427,7 @@ class FunctionTypeImpl extends TypeImpl
+       nullabilitySuffix,
+       returnType,
+       requiredPositionalParameterCount,
+-      namedParameterInfo,
++      namedParameterInfo == null ? null : Object.hashAll(namedParameterInfo),
+     );
+   }
+ 
+@@ -573,6 +584,9 @@ class InstantiatedTypeAliasElementImpl implements InstantiatedTypeAliasElement {
+ 
+ /// A concrete implementation of an [InterfaceType].
+ class InterfaceTypeImpl extends TypeImpl implements InterfaceType {
++  @override
++  Object? facts;
++
+   @override
+   final InterfaceElementImpl element;
+ 
+@@ -1294,6 +1308,9 @@ abstract class RecordTypeFieldImpl implements RecordTypeField {
+ }
+ 
+ class RecordTypeImpl extends TypeImpl implements RecordType, SharedRecordType {
++  @override
++  Object? facts;
++
+   @override
+   final List<RecordTypePositionalFieldImpl> positionalFields;
+ 
+@@ -1480,6 +1497,11 @@ class RecordTypePositionalFieldImpl extends RecordTypeFieldImpl
+ /// The abstract class `TypeImpl` implements the behavior common to objects
+ /// representing the declared type of elements in the element model.
+ abstract class TypeImpl implements DartType, SharedType {
++  /// What a client keeps about this type. Types that every analysis shares
++  /// keep nothing.
++  Object? get facts => null;
++  set facts(Object? value) {}
++
+   @override
+   final InstantiatedTypeAliasElementImpl? alias;
+ 
+@@ -1629,6 +1651,9 @@ abstract class TypeImpl implements DartType, SharedType {
+ 
+ /// A concrete implementation of a [TypeParameterType].
+ class TypeParameterTypeImpl extends TypeImpl implements TypeParameterType {
++  @override
++  Object? facts;
++
+   @override
+   final TypeParameterElementImpl element;
+ 
 diff --git a/lib/src/dart/element/type_constraint_gatherer.dart b/lib/src/dart/element/type_constraint_gatherer.dart
 index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daafbd23afd1 100644
 --- a/lib/src/dart/element/type_constraint_gatherer.dart
@@ -1401,10 +1498,20 @@ index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daaf
    bool get isConstraintSetEmpty => _constraints.isEmpty;
  
 diff --git a/lib/src/dart/element/type_system.dart b/lib/src/dart/element/type_system.dart
-index bfc393033b1b36e8b045180f7db08820c3acdb76..a14849a111c0d71b9c57c10d5607c027a076d328 100644
+index bfc393033b1b36e8b045180f7db08820c3acdb76..1a3093ccff708238c1e90bf9239b1e330629331f 100644
 --- a/lib/src/dart/element/type_system.dart
 +++ b/lib/src/dart/element/type_system.dart
-@@ -736,6 +736,11 @@ class TypeSystemImpl implements TypeSystem {
+@@ -85,6 +85,9 @@ class TypeSystemImpl implements TypeSystem {
+   // forever.
+   static const int _maxTypeOperationDepth = 100;
+ 
++  /// What a client keeps about the types of the system.
++  Object? facts;
++
+   /// The provider of types for the system.
+   final TypeProviderImpl typeProvider;
+ 
+@@ -736,6 +739,11 @@ class TypeSystemImpl implements TypeSystem {
        return const <TypeImpl>[];
      }
  

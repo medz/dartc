@@ -7,11 +7,9 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
-  late final _own = _substitution(types);
-  late final _shared = _substitution(_ownTypes(parameters, types));
-
-  DartType Function(DartType) _substitution(List<DartType> types) =>
-      substitution(parameters.sublist(0, types.length), types);
+  late final _all = _Types.of(library.typeSystem);
+  late final _own = _all.binding(parameters, types);
+  late final _shared = _all.binding(parameters, _ownTypes(parameters, types));
 
   /// The run-time type that [type] stands for here. A narrowed type parameter
   /// gives the narrower type.
@@ -20,24 +18,7 @@ sealed class _Scope(
   /// As [resolve] for all types that have the same code as these.
   DartType resolveShared(DartType type) => _resolved(type, _shared);
 
-  DartType _resolved(DartType type, DartType Function(DartType) own) {
-    // Such a class names no other type and is no other type at run time.
-    if (type
-        case InterfaceType(
-          typeArguments: [],
-          nullabilitySuffix: .none,
-          :final element,
-        )
-        when element is! ExtensionTypeElement) {
-      return type;
-    }
-    final result = normalize(own(type), library.typeSystem);
-    if (narrowed(type) case final bound?) {
-      final other = _resolved(bound, own);
-      if (!library.typeSystem.isSubtypeOf(result, other)) return other;
-    }
-    return result;
-  }
+  DartType _resolved(DartType type, _Binding own) => own.resolve(type);
 }
 
 /// The body of a class, for what no function encloses.
@@ -75,7 +56,12 @@ final class _Routine(
 }) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
-  static List<TypeParameterElement> _parametersOf(Element e) => [
+  static final _parameters = Expando<List<TypeParameterElement>>();
+
+  static List<TypeParameterElement> _parametersOf(Element e) =>
+      _parameters[e] ??= _allParametersOf(e);
+
+  static List<TypeParameterElement> _allParametersOf(Element e) => [
     if (e is LocalFunctionElement)
       ..._parametersOf(_localOwner(e))
     else if (e.enclosingElement case final InstanceElement owner
@@ -139,7 +125,9 @@ final class _Routine(
 
   _Routine get body => _Routine(element, types, isBody: true);
 
-  Declaration get declaration {
+  late final Declaration declaration = _named();
+
+  Declaration _named() {
     final id = declarationOf(element);
     final arguments = shape.isEmpty ? '' : '[${shape.map(_typeKey).join(',')}]';
     final time = nth == 0 ? '' : '.$nth';
@@ -153,16 +141,19 @@ final class _Routine(
 
   @override
   bool operator ==(Object other) =>
+      identical(this, other) ||
       other is _Routine &&
-      other.element == element &&
-      other.isBody == isBody &&
-      other.alias == alias &&
-      other.nth == nth &&
-      other.shape.length == shape.length &&
-      other.shape.indexed.every((t) => t.$2 == shape[t.$1]);
+          other.element == element &&
+          other.isBody == isBody &&
+          other.alias == alias &&
+          other.nth == nth &&
+          other.shape.length == shape.length &&
+          other.shape.indexed.every((t) => t.$2 == shape[t.$1]);
 
   @override
-  int get hashCode => Object.hash(element, isBody, Object.hashAll(shape));
+  late final int hashCode = Object.hash(element, isBody, Object.hashAll(shape));
+
+  List<_Kind?>? limits;
 }
 
 /// A name that no other type has, whichever library declares its parts. The
@@ -170,7 +161,13 @@ final class _Routine(
 /// innermost, because their own names do not tell types apart. So a type with no
 /// others has one name, whatever is around it.
 /// [Function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2695-L2706)
-String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) {
+String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) =>
+    switch (factsOf(type)) {
+      final _Facts facts when bound.isEmpty || !facts.isOpen => facts.key,
+      _ => _keyOf(type, bound),
+    };
+
+String _keyOf(DartType type, List<TypeParameterElement> bound) {
   final suffix = type.nullabilitySuffix == .none ? '' : '?';
   String list(Iterable<DartType> types) =>
       types.map((t) => _typeKey(t, bound)).join(',');
@@ -210,6 +207,13 @@ String _functionKey(FunctionType type, List<TypeParameterElement> outer) {
 
 /// Whether [type] names a type parameter that no function type in it binds.
 bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
+    switch (factsOf(type)) {
+      _Facts(isOpen: false) => false,
+      _Facts() when bound.isEmpty => true,
+      _ => _namesVariable(type, bound),
+    };
+
+bool _namesVariable(DartType type, Set<TypeParameterElement> bound) =>
     switch (type) {
       TypeParameterType(:final element) =>
         element != someType.element && !bound.contains(element),

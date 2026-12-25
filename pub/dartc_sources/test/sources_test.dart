@@ -52,6 +52,25 @@ void main() {
 }
 
 void _programs() {
+  // specification/dartLangSpec.tex, Function Types: the names of the type
+  // parameters do not tell two types apart.
+  test('function types that are equal have the same hash code', () async {
+    final path = _write('main.dart', '''
+int named({required int width, String? name}) => 0;
+int same({String? name, required int width}) => 1;
+T first<T extends num>(T a, List<T> b) => a;
+S second<S extends num>(S a, List<S> b) => a;
+void main() {}
+''');
+    final program = await Program.load(path, _standard);
+    final [named, same, first, second, _] = [
+      for (final f in program.library.topLevelFunctions) f.type,
+    ];
+    expect({named, same, first, second}, hasLength(2));
+    expect(same, named);
+    expect(second, first);
+  });
+
   // specification/dartLangSpec.tex, Configurable URIs.
   test('the environment decides constants and configurable imports', () async {
     _write('web.dart', "const where = 'web';");
