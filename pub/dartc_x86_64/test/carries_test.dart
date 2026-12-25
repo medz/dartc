@@ -34,6 +34,16 @@ void main() {
     }
   });
 
+  test('the upper half can come first', () {
+    final code = _code(3, (b, p) {
+      final [x, y, z] = p;
+      final sum = b.add(AddI64(b.add(MultiplyHighI64(x, y)), z));
+      return b.add(XorI64(sum, b.add(MulI64(x, y))));
+    });
+    expect(RegExp('48 f7 e.').allMatches(code), hasLength(1));
+    expect(code, isNot(contains('0f af')));
+  });
+
   test('the halves of different products take one each', () {
     final code = _code(3, (b, p) {
       final [x, y, z] = p;

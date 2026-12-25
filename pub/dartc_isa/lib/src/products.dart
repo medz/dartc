@@ -61,35 +61,30 @@ LirFunction separateProducts(LirFunction function) {
   return function.withBlocks(function.blocks.map(expand));
 }
 
-/// Moves the high half of each product of two words next to the low half, since
-/// one instruction gives both.
+/// Puts the two halves of each product of two words next to each other, the low
+/// one first, since one instruction gives both.
 LirFunction joinHalves(LirFunction function) {
-  if (!function.blocks.any(
-    (b) => b.definitions.any((d) => d.$2 is MultiplyHighI64),
-  )) {
-    return function;
-  }
   BasicBlock<WordOp> join(BasicBlock<WordOp> block) {
-    final highs = <(ValueId, ValueId), (ValueId, WordOp)>{};
-    for (final d in block.definitions) {
-      if (d.$2 case MultiplyHighI64(:final left, :final right)) {
-        highs[(left, right)] = d;
+    List<(ValueId, WordOp)>? ops;
+    for (final high in block.definitions) {
+      if (high.$2 case MultiplyHighI64(:final left, :final right)) {
+        ops ??= [...block.definitions];
+        final low = ops.indexWhere(
+          (d) => switch (d.$2) {
+            MulI64(left: final a, right: final b) =>
+              a == left && b == right || a == right && b == left,
+            _ => false,
+          },
+        );
+        if (low < 0) continue;
+        final from = ops.indexOf(high);
+        // Both read the same words, so the later one can move up.
+        from < low
+            ? ops.insert(from, ops.removeAt(low))
+            : ops.insert(low + 1, ops.removeAt(from));
       }
     }
-    if (highs.isEmpty) return block;
-    final ops = <(ValueId, WordOp)>[], moved = <ValueId>{};
-    for (final d in block.definitions) {
-      if (moved.contains(d.$1)) continue;
-      ops.add(d);
-      if (d.$2 case MulI64(:final left, :final right)) {
-        final high = highs.remove((left, right)) ?? highs.remove((right, left));
-        if (high != null) {
-          ops.add(high);
-          moved.add(high.$1);
-        }
-      }
-    }
-    return block.changed(definitions: ops);
+    return ops == null ? block : block.changed(definitions: ops);
   }
 
   return function.withBlocks(function.blocks.map(join));
