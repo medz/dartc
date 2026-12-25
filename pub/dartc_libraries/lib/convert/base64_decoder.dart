@@ -34,25 +34,22 @@ final class const Base64Decoder() extends Converter<String, List<int>> {
     final bytes = bytesOf(result);
     final whole = padding == 0 ? last : last - 4;
     final table = _sextets;
-    var written = 0;
-    for (var at = start; at < whole; at += 4, written += 3) {
+    var written = 0, at = start;
+    for (; at < whole; at += 4, written += 3) {
       final a = _unitAt(input, at), b = _unitAt(input, at + 1);
       final c = _unitAt(input, at + 2), d = _unitAt(input, at + 3);
-      // A sextet has a bit that only [_none] has if its character is none.
-      var group = _none << 24;
-      if ((a | b | c | d) < 0x100) {
-        final first = table.getUint8(a), second = table.getUint8(b);
-        final third = table.getUint8(c), fourth = table.getUint8(d);
-        if ((first | second | third | fourth) < _none) {
-          group = first << 18 | second << 12 | third << 6 | fourth;
-        }
-      }
-      // Reading them one by one tells which one is wrong.
-      if (group == _none << 24) _group(input, at, 4);
+      if ((a | b | c | d) >= 0x100) break;
+      final first = table.getUint8(a), second = table.getUint8(b);
+      final third = table.getUint8(c), fourth = table.getUint8(d);
+      // Only [_none] has its bit, so one of the four is no sextet.
+      if ((first | second | third | fourth) >= _none) break;
+      final group = first << 18 | second << 12 | third << 6 | fourth;
       bytes.set8(written, group >>> 16);
       bytes.set8(written + 1, group >>> 8);
       bytes.set8(written + 2, group);
     }
+    // Reading the four one by one throws at the wrong one.
+    if (at < whole) _group(input, at, 4);
     if (padding > 0) {
       final group = _group(input, whole, 4 - padding);
       // A bit that no byte takes would be lost.
