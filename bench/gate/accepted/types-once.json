@@ -1,0 +1,6 @@
+{
+  "why": "The compiler keeps one object for all types that are the same, and the answers about pairs of them, instead of working them out again. That takes a seventh of the time from a build of the compiler by itself. The tables go once the analyzer does.",
+  "bytes": {
+    "dartc": 10980
+  }
+}

@@ -343,9 +343,10 @@ final class _Resumed(final int field, final ValueId call);
 
 /// What [definitions] cost, one for each, three for the choice of a function
 /// or an object from a table and none for a record, whose fields are values
-/// of their own. A small number to add, to mask with, to compare with or
-/// to shift by is part of the instruction that reads it, unless it is also
-/// [passed] on. So is the mask of 32 bits, which hardly anything else reads.
+/// of their own, or for the high half of a product if the low one is there too.
+/// A small number to add, to mask with, to compare with or to shift by is part
+/// of the instruction that reads it, unless it is also [passed] on. So is the
+/// mask of 32 bits, which hardly anything else reads.
 int _size(
   List<(ValueId, MirOp)> definitions, {
   Iterable<ValueId> passed = const [],
@@ -360,6 +361,14 @@ int _size(
   for (final (_, op) in definitions) {
     if (op is SelectedFunction || op is SelectedConstant) size += 2;
     if (op is ConstructRecord) size--;
+    if (op is IntMultiplyHigh) {
+      for (final (_, o) in definitions) {
+        if (o is IntMultiply && o.left == op.left && o.right == op.right) {
+          size--;
+          break;
+        }
+      }
+    }
     small.removeAll(switch (op) {
       IntAdd(:final left) ||
       IntSubtract(:final left) ||

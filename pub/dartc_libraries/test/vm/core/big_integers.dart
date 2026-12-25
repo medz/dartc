@@ -12,13 +12,13 @@ final _random = Random(1);
 (BigInt, vm.BigInt) _pick(int bits) {
   var value = vm.BigInt.zero;
   for (var left = _random.nextInt(bits + 1); left > 0;) {
-    final count = 1 + _random.nextInt(left < 32 ? left : 32);
+    final count = 1 + _random.nextInt(min(left, 96));
     final chunk = switch (_random.nextInt(3)) {
-      0 => 0,
-      1 => (1 << count) - 1,
-      _ => _random.nextInt(1 << count),
+      0 => vm.BigInt.zero,
+      1 => (vm.BigInt.one << count) - vm.BigInt.one,
+      _ => vm.BigInt.from(_random.nextInt(1 << 32)).toUnsigned(count),
     };
-    value = value << count | vm.BigInt.from(chunk);
+    value = value << count | chunk;
     left -= count;
   }
   if (_random.nextBool()) value = -value;

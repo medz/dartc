@@ -118,7 +118,7 @@ extension on LibraryMir {
     }
     if (_constantFunction(value) case final function?) {
       final target = _closures.target(function);
-      _closures.opened.add(target);
+      _closures.open(target);
       return _address(
         _constantInstance(target, target.tag, function.types, const []),
       );
