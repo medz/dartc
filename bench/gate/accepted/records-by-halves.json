@@ -1,8 +1,6 @@
 {
-  "why": "The kind of a record is found by halves, not one kind after another. dartc runs 0.7 to 0.9 percent fewer instructions to build the programs of the gate. It has more code for that, dart_style has more stack maps, and record_list only pads its sections more.",
+  "why": "The kind of a record is found by halves, not one kind after another. dartc has more code for that, and runs 0.7 to 0.9 percent fewer instructions to build the programs of the gate, which are all smaller or the same.",
   "bytes": {
-    "dartc": 1000,
-    "dart_style": 200,
-    "record_list": 64
+    "dartc": 1000
   }
 }
