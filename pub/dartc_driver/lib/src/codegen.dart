@@ -33,6 +33,9 @@ final class _Codegen(
   ({Declaration? base, Map<Declaration, String> names})? labels;
   late final Set<Declaration> _scalars;
 
+  /// The functions that C enters, each by types of its own.
+  late final Iterable<Declaration> _entered;
+
   /// The function or constant at each place of the tables that code reads, by
   /// symbol.
   final _tables = <String, Map<int, String>>{};
@@ -76,6 +79,7 @@ final class _Codegen(
     servesHandles = front.servesHandles;
     _scalars = front.scalarFunctions;
     initial = front.initial;
+    _entered = front.entries.keys;
   }
 
   void _verifyMir(
@@ -369,6 +373,7 @@ final class _Codegen(
         returningEntries: returningEntries,
         roots: {
           ...roots,
+          ..._entered,
           // The writer of a line can write a number without its text.
           integerString,
           // Code that moved to another part would be loaded with that.
