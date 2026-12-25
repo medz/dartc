@@ -380,19 +380,31 @@ Future<void> distrust(String home) async {
             }
           }),
       ]);
-      await listens.future;
+
+      /// One that hangs tells where and what the server said.
+      Future<T> at<T>(String place, Future<T> work) => work.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          server.kill();
+          throw StateError('$version $accepts, $place: $told');
+        },
+      );
+      await at('listening', listens.future);
       try {
-        (await SecureSocket.connect(
-          'localhost',
-          port,
-          context: client,
-          onBadCertificate: (_) => accepts,
+        (await at(
+          'connecting',
+          SecureSocket.connect(
+            'localhost',
+            port,
+            context: client,
+            onBadCertificate: (_) => accepts,
+          ),
         )).destroy();
         assert(accepts);
       } on CertificateException {
         assert(!accepts);
       }
-      await (server.exitCode, ended).wait;
+      await at('ending', (server.exitCode, ended).wait);
       // Versions of the program write the name with or without spaces.
       assert('$told'.contains(RegExp('CN ?= ?client')) == accepts, '$told');
     }
