@@ -41,21 +41,64 @@ int withSigns(int a, int b) {
 }
 ''';
 
+/// The upper word of a sum of two numbers with 128 bits, by what the lower one
+/// carries: in terms of bits, from words turned so that the order of ints is
+/// theirs without signs, and with a branch.
+const _sums = '''
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+
+typedef _Upper = Int64 Function(Int64, Int64, Int64, Int64);
+
+const _lowest = -0x8000000000000000;
+
+@Export<_Upper>(symbol: 'by_bits')
+int byBits(int a, int b, int c, int d) {
+  final low = a + c;
+  return b + d + (((a & c) | ((a | c) & ~low)) >>> 63);
+}
+
+@Export<_Upper>(symbol: 'by_order')
+int byOrder(int a, int b, int c, int d) {
+  final low = a + c;
+  return b + d + (low ^ _lowest < a ^ _lowest ? 1 : 0);
+}
+
+@Export<_Upper>(symbol: 'by_branch')
+int byBranch(int a, int b, int c, int d) {
+  final low = a + c;
+  var high = b + d;
+  if (low + _lowest < c + _lowest) high++;
+  return high;
+}
+''';
+
 /// How often the instructions in [code] multiply.
-int _multiplications(Uint8List code, Target target) {
-  if (target == Target.linuxX64) {
-    final text = [
-      for (final byte in code) byte.toRadixString(16).padLeft(2, '0'),
-    ].join(' ');
+int _multiplications(Uint8List code, Target target) => target == Target.linuxX64
     // MUL and IMUL of one operand, and IMUL of two.
-    return RegExp('4[89a-f] f7 e|0f af').allMatches(text).length;
-  }
+    ? RegExp('4[89a-f] f7 e|0f af').allMatches(_text(code)).length
+    // MADD and MSUB, UMULH and SMULH.
+    : _words(code).where((w) => w & 0xff000000 == 0x9b000000).length;
+
+/// How often the instructions in [code] add a carry.
+int _carries(Uint8List code, Target target) => target == Target.linuxX64
+    // ADC of zero or a register.
+    ? RegExp('4[89a-f] (83 d. 00|1[13])').allMatches(_text(code)).length
+    // CINC and ADC.
+    : _words(code)
+          .where(
+            (w) => w & 0xffe00c00 == 0x9a800400 || w & 0xffe0fc00 == 0x9a000000,
+          )
+          .length;
+
+String _text(Uint8List code) =>
+    [for (final byte in code) byte.toRadixString(16).padLeft(2, '0')].join(' ');
+
+List<int> _words(Uint8List code) {
   final words = ByteData.sublistView(code);
   return [
-    for (var at = 0; at < code.length; at += 4)
-      // MADD and MSUB, UMULH and SMULH.
-      if (words.getUint32(at, .little) & 0xff000000 == 0x9b000000) at,
-  ].length;
+    for (var at = 0; at < code.length; at += 4) words.getUint32(at, .little),
+  ];
 }
 
 void main() {
@@ -67,35 +110,52 @@ void main() {
   });
   tearDown(() => work.deleteSync(recursive: true));
 
+  /// What [count] tells of the code of each function that [text] exports.
+  Future<Map<String, int>> counted(
+    String text,
+    Target target,
+    int Function(Uint8List code, Target target) count,
+  ) async {
+    final source = File('${work.path}/main.dart')..writeAsStringSync(text);
+    final output = '${work.path}/built';
+    await writeMap([
+      source.path,
+      '--target=${target.label}',
+      '--kind=shared',
+      '-o',
+      output,
+    ]);
+    final file = File(output).readAsBytesSync();
+    return {
+      for (final row in File('$output.map').readAsLinesSync().skip(1))
+        if (row.split('\t')
+            case [final offset, final bytes, _, final library, final name, _]
+            when library == '${source.uri}' && !name.contains('main'))
+          name: count(
+            Uint8List.sublistView(
+              file,
+              int.parse(offset),
+              int.parse(offset) + int.parse(bytes),
+            ),
+            target,
+          ),
+    };
+  }
+
   for (final target in const [Target.linuxX64, Target.linuxArm64]) {
     test('the upper word of a product is one on ${target.label}', () async {
-      final source = File('${work.path}/main.dart')
-        ..writeAsStringSync(_products);
-      final output = '${work.path}/built';
-      await writeMap([
-        source.path,
-        '--target=${target.label}',
-        '--kind=shared',
-        '-o',
-        output,
-      ]);
-      final file = File(output).readAsBytesSync();
-      final found = {
-        for (final row in File('$output.map').readAsLinesSync().skip(1))
-          if (row.split('\t')
-              case [final offset, final bytes, _, final library, final name, _]
-              when library == '${source.uri}' && !name.contains('main'))
-            name: _multiplications(
-              Uint8List.sublistView(
-                file,
-                int.parse(offset),
-                int.parse(offset) + int.parse(bytes),
-              ),
-              target,
-            ),
-      };
+      final found = await counted(_products, target, _multiplications);
       expect(found.values, everyElement(1), reason: '$found');
       expect(found.keys.join(' '), contains('withSigns'));
+    });
+
+    test('a carry is added at once on ${target.label}', () async {
+      final found = await counted(_sums, target, _carries);
+      expect(found.values, everyElement(1), reason: '$found');
+      expect(found.keys.join(' '), contains('byBranch'));
+      // Two sums, the comparison that sets the carry, and the return.
+      final lengths = await counted(_sums, target, (code, _) => code.length);
+      expect(lengths.values, everyElement(lessThan(29)), reason: '$lengths');
     });
   }
 }

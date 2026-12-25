@@ -127,7 +127,7 @@ void main() {
     }
     expect(
       _left((f) => f.borrowed(a, b, f.less(f.less(a, b), bit(f)))),
-      containsAll(['IntCarry a b', 'IntCarry 1 0']),
+      containsAll(['IntCarry a b', 'IntCarry 0 1']),
     );
   });
 
@@ -151,7 +151,8 @@ void main() {
   _choices();
 }
 
-/// A block that [condition] ends, with what each way gives the next one.
+/// What is left of a choice between two words by [condition], and how many
+/// blocks.
 List<String> _chosen(
   ValueId Function(_Body f) condition,
   ValueId Function(_Body f) yes,
@@ -159,14 +160,16 @@ List<String> _chosen(
 ) {
   final body = _Body(), test = condition(body);
   final x = yes(body), y = no(body);
-  const result = ValueId(100), end = BlockId(1);
+  const result = ValueId(100), end = BlockId(3);
   final f = MirFunction(const Declaration(library: 'test', name: 'choice'), [
     BasicBlock(
       const BlockId(0),
       [_Body.a, _Body.b, _Body.c],
       body.definitions,
-      Branch(test, Edge(end, [x]), Edge(end, [y])),
+      Branch(test, Edge(const BlockId(1)), Edge(const BlockId(2))),
     ),
+    for (final (i, v) in [x, y].indexed)
+      BasicBlock(BlockId(1 + i), const [], const [], Jump(Edge(end, [v]))),
     BasicBlock(end, const [result], const [], Return(result)),
   ]).optimize();
   return [..._texts(f), '${f.blocks.length}'];
