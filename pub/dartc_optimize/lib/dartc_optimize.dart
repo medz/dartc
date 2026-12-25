@@ -48,6 +48,7 @@ part 'src/throws.dart';
 part 'src/unit_texts.dart';
 part 'src/united.dart';
 part 'src/values.dart';
+part 'src/whole_lanes.dart';
 part 'src/write_backs.dart';
 part 'src/writes.dart';
 
@@ -80,7 +81,7 @@ extension MirOptimization on MirFunction {
   MirFunction settleLoops() {
     final turned = _walkTails(_accumulateSums(this, some: true));
     final chosen = _separate(_testAhead(_writeBack(turned)));
-    final moved = _shiftAtOnce(_moveOut(chosen));
+    final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));
     return identical(moved, this) ? this : _numberValues(moved);
   }
 
