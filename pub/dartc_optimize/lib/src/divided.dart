@@ -41,6 +41,18 @@ extension DividedLoops on LeafInliner {
         return _sizeOf(known.blocks) > _mostChosen ? null : known;
       });
 
+  /// What [target] gives for an argument of the class [tag], if that is one
+  /// number.
+  int? _answerFor(Declaration target, int tag) =>
+      switch (_chosenFor(target, tag)?.blocks) {
+        [BasicBlock(:final definitions, end: Return(:final value))] =>
+          switch (definitions.where((d) => d.$1 == value).singleOrNull) {
+            (_, IntLiteral(value: final number)) => number,
+            _ => null,
+          },
+        _ => null,
+      };
+
   bool _chooses((ValueId, MirOp) definition) => switch (definition.$2) {
     StaticCall(:final target) => _usual(target) != null,
     _ => false,
@@ -152,6 +164,9 @@ final class _Division(
         final word = switch (op) {
           IntLiteral(:final value) => value,
           ClassTag(:final receiver) when receiver == value => tag,
+          StaticCall(:final target, arguments: [final only])
+              when only == value =>
+            _inliner._answerFor(target, tag),
           BinaryWord(:final left, :final right) => switch ((
             words[left],
             words[right],
