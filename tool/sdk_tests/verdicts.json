@@ -588,6 +588,33 @@
     "reason": "The offset and the message of the exception are not specified.",
     "basis": "https://api.dart.dev/dart-convert/Utf8Decoder-class.html"
   },
+  "lib/isolate/deeply_immutable_cfe_2_test": {
+    "digest": "9320daf69507573d",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "detail",
+    "reason": "vm:deeply-immutable is for the Dart VM; other tools may ignore a pragma that they do not know.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "lib/isolate/deeply_immutable_cfe_test": {
+    "digest": "deaf8c19cd68712a",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "detail",
+    "reason": "vm:deeply-immutable is for the Dart VM; other tools may ignore a pragma that they do not know.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
+  "lib/isolate/deeply_immutable_no_ffi_test": {
+    "digest": "57efa68515082d2b",
+    "failures": [
+      "accepted"
+    ],
+    "verdict": "detail",
+    "reason": "vm:deeply-immutable is for the Dart VM; other tools may ignore a pragma that they do not know.",
+    "basis": "https://api.dart.dev/dart-core/pragma-class.html"
+  },
   "lib/isolate/deeply_immutable_test": {
     "digest": "be99a915bd87e4a4",
     "failures": [
@@ -1073,6 +1100,7 @@
   "standalone/io/http_read_test": {
     "digest": "3b8115de2030c4ed",
     "failures": [
+      "Expect.equals(expected: <ABCDEFGHIJKLMNOPQRSTUVWXYZ>, actual: <>) fails.",
       "HttpException: The body is shorter than its Content-Length"
     ],
     "verdict": "defect",
@@ -1182,6 +1210,16 @@
     "verdict": "detail",
     "reason": "The locale of the test machine is C.",
     "basis": "https://api.dart.dev/dart-io/Platform/localeName.html"
+  },
+  "standalone/io/process_executable_resolution_test": {
+    "digest": "9bff940bac7468fb",
+    "failures": [
+      "ProcessException: No such file or directory"
+    ],
+    "verdict": "defect",
+    "reason": "The PATH of the given environment is not used on Linux.",
+    "basis": "https://api.dart.dev/dart-io/Process/start.html",
+    "issue": 661
   },
   "standalone/io/raw_datagram_zero_length_test": {
     "digest": "c974477d8088c50e",
