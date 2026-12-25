@@ -116,10 +116,11 @@ extension on FunctionEmitter {
   void _shiftLanes(ShiftLanes op, int d) {
     final n = _readLanes(op.value, _doubleScratch);
     if (_allocation.constants[op.count] case final by? when by > 0) {
+      final bits = 8 * op.width.bytes;
       _words.add(switch (op.shift) {
-        .left => 0x4f005400 | 32 + by << 16 | n << 5 | d, // SHL
-        .right => 0x6f000400 | 64 - by << 16 | n << 5 | d, // USHR
-        .rightSigned => 0x4f000400 | 64 - by << 16 | n << 5 | d, // SSHR
+        .left => 0x4f005400 | bits + by << 16 | n << 5 | d, // SHL
+        .right => 0x6f000400 | 2 * bits - by << 16 | n << 5 | d, // USHR
+        .rightSigned => 0x4f000400 | 2 * bits - by << 16 | n << 5 | d, // SSHR
       });
       return;
     }
@@ -168,9 +169,10 @@ extension on FunctionEmitter {
         _transferLanes(d, _read(address, _left), offset, load: true);
       case RepeatLane(:final value) when _allocation.constants[value] == 0:
         _words.add(0x6f00e400 | d); // MOVI
-      case RepeatLane(:final value, floating: true):
+      case RepeatLane(:final value, :final width, floating: true):
         final n = _read(value, _doubleScratch) - d0;
-        _words.add(0x4e080400 | n << 5 | d); // DUP from a lane
+        // DUP from a lane
+        _words.add(0x4e000400 | width.bytes << 16 | n << 5 | d);
       case RepeatLane(:final value, :final width):
         final n = _read(value, _left);
         _words.add(0x4e000c00 | width.bytes << 16 | n << 5 | d); // DUP
@@ -232,6 +234,7 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
     switch (operation) {
       .add => 0x4e208400 | width.index << 22,
       .subtract => 0x6e208400 | width.index << 22,
+      .multiply => 0x4e209c00 | width.index << 22,
       .and => 0x4e201c00,
       .or => 0x4ea01c00,
       .xor => 0x6e201c00,

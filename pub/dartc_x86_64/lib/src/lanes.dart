@@ -49,6 +49,10 @@ extension on _Emitter {
       case BinaryLanes(:final operation, :final width, :final left):
         final l = _readLanes(left, _floatTemp);
         final r = _readLanes(op.right, _floatRight);
+        if (operation == .multiply && width == .word32) {
+          _multiplyLanes(at, d, l, r);
+          break;
+        }
         a.sse(_laneOpcode(operation, width), d, _over(d, l, r));
       case ShuffleLanes(:final left, :final right, :final order):
         final l = _readLanes(left, _floatTemp);
@@ -103,6 +107,32 @@ extension on _Emitter {
     return r;
   }
 
+  /// SSE2 multiplies only the lower lane of each pair, and gives both halves of
+  /// the product.
+  void _multiplyLanes(Location at, int d, int l, int r) {
+    final left = _floatTemp - _xmm, right = _floatRight - _xmm;
+    if (l != left) a.sse(.movaps, left, l);
+    if (r != right) a.sse(.movaps, right, r);
+    // Without a register for the result, another one waits in its slot.
+    final low = d == left ? 0 : d;
+    if (low != d) a.storeVector(low, _twoSlots(at));
+    a
+      ..sse(.movaps, low, left)
+      ..sse(.pmuludq, low, right)
+      ..shiftVector(left, .right, 32, bytes: 8)
+      ..shiftVector(right, .right, 32, bytes: 8)
+      ..sse(.pmuludq, left, right)
+      ..sse(.pshufd, low, low)
+      .._byte(8)
+      ..sse(.pshufd, left, left)
+      .._byte(8)
+      ..sse(.punpckldq, low, left);
+    if (low == d) return;
+    a
+      ..sse(.movaps, d, low)
+      ..loadVector(low, _twoSlots(at));
+  }
+
   void _shiftLanes(int d, ShiftLanes op) {
     final count = alloc.constants[op.count];
     if (count == null) {
@@ -110,7 +140,9 @@ extension on _Emitter {
     }
     final from = _readLanes(op.value, _floatTemp);
     if (from != d) a.sse(.movaps, d, from);
-    if (count != null) return a.shiftVector(d, op.shift, count, bytes: 4);
+    if (count != null) {
+      return a.shiftVector(d, op.shift, count, bytes: op.width.bytes);
+    }
     final Sse shift = switch (op.shift) {
       .left => .pslld,
       .right => .psrld,
@@ -222,6 +254,10 @@ Sse _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
         .half => .psubw,
         .word32 => .psubd,
         .word => .psubq,
+      },
+      .multiply => switch (width) {
+        .half => .pmullw,
+        _ => throw StateError('SSE2 multiplies no other lanes'),
       },
       .and => .pand,
       .or => .por,

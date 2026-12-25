@@ -910,6 +910,22 @@ narrower than a word, so x64 exchanges the halves of the others and keeps its
 loop for words. To clamp 1000 bytes a million times took 99 instead of 1623
 million cycles on macOS ARM64, and C 627.
 
+A [shift to the right](pub/dartc_lowering/lib/src/lane_shifts.dart) brings down bits
+that lanes do not hold, so it needs the same numbers: those without a sign take
+zeros and those with one copies of it. SSE2 has no shift of bytes, which move with
+their neighbours, and multiplies two lanes of 32 bits at once, so a product of four
+takes ten instructions there and one on ARM64. Words do not shift in lanes. Two at
+once made `toLowerCase` a quarter faster for a thousand characters and slower for
+up to a hundred.
+
+An element of a [`Float32List`](pub/dartc_lowering/lib/src/single_lanes.dart) is a
+double in Dart, and storing one rounds. A double has more than twice the bits, so
+for one sum, difference, product, quotient or root of singles, rounding the double
+gives what the operation on singles gives. Four are then in lanes. After more than
+one operation, or with a number such as `0.1` that is no single, the doubles are in
+two pairs of lanes instead, and each is rounded once. Sums of singles depend on the
+order and keep their loop.
+
 Each sum of words, or the bits that all of them or any or an odd number have,
 waits for the trip before. The operation gives the same in any order, so a single
 sum is taken in four parts at once and each of two in two parts. The parts come

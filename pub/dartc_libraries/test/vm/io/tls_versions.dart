@@ -347,9 +347,6 @@ Future<void> release(String home) async {
 /// The program decides about a server that is not trusted before that server
 /// gets the certificate of this side.
 Future<void> distrust(String home) async {
-  // Schannel still sends the certificate before the callback decides, which
-  // schannel.dart has yet to change.
-  if (Platform.isWindows) return;
   final made = Process.runSync(
     'openssl',
     ('req -x509 -newkey rsa:2048 -nodes -keyout client.key -out client.pem '
@@ -361,7 +358,8 @@ Future<void> distrust(String home) async {
   final client = SecurityContext()
     ..useCertificateChain('$home/client.pem')
     ..usePrivateKey('$home/client.key');
-  for (final version in ['-tls1_2', '-tls1_3']) {
+  // With TLS 1.2, Schannel sends the certificate before anyone can judge.
+  for (final version in [if (!Platform.isWindows) '-tls1_2', '-tls1_3']) {
     for (final accepts in [false, true]) {
       final free = await ServerSocket.bind('127.0.0.1', 0);
       final port = free.port;
