@@ -989,15 +989,21 @@ trip takes one branch less. What leads back only through a rare block is outside
 of the loop for this. Edges into one block that need the same moves share
 them.
 
-### Operations of the machine in packages
+### Arithmetic with an instruction of its own
 
-`package:tls` cannot import `primitives.dart`, as it also runs on other
-implementations of Dart. It names an operation at a small function instead, and
-the front end [puts the operation in place of the body](pub/dartc_frontend/lib/src/machine_operations.dart):
+Processors have instructions for some computations that Dart has no operator
+for. The optimizer finds these in plain Dart, in any package, by what the values
+are and not by the names or the order of the steps:
+
+| What the code computes | x64 | ARM64 |
+| --- | --- | --- |
+| [The upper 64 bits of a product](pub/dartc_optimize/lib/src/products.dart) of 128, from the products of the halves of its factors | `MUL`, or `IMUL` with signs | `UMULH`, `SMULH` |
+| The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
+| [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
+
+A function for the upper word can look like this:
 
 ```dart
-/// The upper 64 bits of the product of two words without signs.
-@pragma('dartc:machine', 'multiplyHigh')
 int multiplyHigh(int a, int b) {
   final x = a & 0xffffffff, y = a >>> 32, u = b & 0xffffffff, v = b >>> 32;
   final middle = y * u + (x * u >>> 32);
@@ -1006,10 +1012,15 @@ int multiplyHigh(int a, int b) {
 }
 ```
 
-The body is the specification. A test compares it with the operation, so the
-annotation changes how fast the function is and nothing else. It means nothing
-in any other package, where nobody compares the two, and neither does a name
-that dartc does not know.
+The carries can also meet in one sum of three halves, any sum can add up in
+another order, and `>>` in place of `>>>` for the upper halves makes it the
+product of numbers with signs. What the optimizer replaces is exactly the upper
+word for all factors: a sum that could go over 64 bits on the way stays as it
+is. Code in another form is right too, and only slower.
+
+No package has operations that others do not. [A test](test/code_rules_test.dart)
+keeps the names of packages out of the compiler, and
+[another](test/instructions_test.dart) counts the instructions.
 
 ### Native ISA contract
 

@@ -28,6 +28,12 @@ final class _WithNumber(
   final BinaryWord Function(ValueId, ValueId) op,
 ) extends _Simpler;
 
+final class _WithValue(
+  final ValueId left,
+  final ValueId right,
+  final BinaryWord Function(ValueId, ValueId) op,
+) extends _Simpler;
+
 final class _Numbers(final MirFunction _body) {
   late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
@@ -264,6 +270,8 @@ final class _Numbers(final MirFunction _body) {
         final literal = ValueId(_next++);
         definitions.add((literal, _ops[literal] = IntLiteral(right)));
         op = make(left, literal);
+      case _WithValue(:final left, :final right, op: final make):
+        op = make(left, right);
       case null:
         break;
     }
@@ -340,6 +348,7 @@ final class _Numbers(final MirFunction _body) {
         (final x, final n) when x != left => _moved(x, n + b),
         _ => null,
       },
+      IntAdd() => _highProduct(op),
       IntSubtract() when left != right => switch ((
         _distance(left),
         _distance(right),
@@ -357,7 +366,7 @@ final class _Numbers(final MirFunction _body) {
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
       IntAnd() when b == _low => _rotated(_ops[left], masked: true),
-      IntOr() => _rotated(op, masked: false),
+      IntOr() => _rotated(op, masked: false) ?? _lowProduct(op),
       IntModulo() when b == 1 => _Number(0),
       // Every int of this size is a double.
       IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _WithNumber(
