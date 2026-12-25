@@ -107,6 +107,15 @@ void _keys() {
   assert(
     folded.keys.single == 'Key' && folded[''] == null && folded[1] == null,
   );
+  // Only a query asks whether a key is valid, so any key can be added.
+  folded[''] = 3;
+  assert(folded.length == 2 && folded[''] == null && folded.values.last == 3);
+  final checked = HashSet<int>(isValidKey: (key) => key != 2)..addAll([1, 2]);
+  assert(checked.length == 2 && !checked.contains(2) && checked.contains(1));
+  // What was added so is found when it is added again.
+  assert(!checked.add(2) && checked.length == 2);
+  assert(folded.putIfAbsent('', () => 4) == 3 && folded.length == 2);
+  assert(folded.update('', (value) => value + 1) == 4 && folded.length == 2);
 
   final a = _Same();
   final b = _Same();
@@ -115,6 +124,13 @@ void _keys() {
     ..[a] = 1
     ..[b] = 2;
   assert(identities.length == 2 && identities[b] == 2);
+  // No key of another type is the very object that is there.
+  final byIdentity = Map<int, int>.identity()..[1] = 2;
+  assert(byIdentity[1.0] == null && byIdentity['1'] == null);
+  // A constant makes its table at the first lookup, of whatever type the key is.
+  assert(const {1: 'a'}[1.0] == 'a' && const {1, 2}.contains(2.0));
+  assert(const {1: 'a'}['1'] == null && ints.keys.contains(1.0) == false);
+  assert(<int>{1}.lookup(1.0) == 1 && <int>{1}.remove(1.0));
 }
 
 class _Same() {
@@ -179,6 +195,13 @@ void _concurrent() {
   keys[_Clearing(keys)] = 1;
   assert(_throws<ConcurrentModificationError>(() => keys[_Clearing(keys)]));
   assert(keys.isEmpty);
+  // A hash that grows the table leaves the key to be looked for in the new one.
+  for (var seed = 0; seed < 64; seed++) {
+    final filled = <Object, int>{-1: -1};
+    final key = _Filling(filled, seed);
+    filled[key] = seed;
+    assert(filled.length == 102 && filled[key] == seed && filled[99] == 99);
+  }
   // A new value for a key that is there changes no order.
   final map = {1: 1, 2: 2};
   for (final key in map.keys) {
@@ -278,6 +301,24 @@ final class _Clearing(final Map<_Clearing, int> _map) {
     _map.clear();
     return true;
   }
+}
+
+final class _Filling(final Map<Object, int> _map, final int _seed) {
+  var _filled = false;
+
+  @override
+  int get hashCode {
+    if (!_filled) {
+      _filled = true;
+      for (var i = 0; i < 100; i++) {
+        _map[i] = i;
+      }
+    }
+    return _seed;
+  }
+
+  @override
+  bool operator ==(Object other) => identical(this, other);
 }
 
 void _ofUsers() {

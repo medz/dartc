@@ -6,30 +6,18 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_object/dartc_object.dart' show Fragment;
 import 'package:test/test.dart';
 
+import 'support/bank.dart';
+
 const v = ValueId.new, b = BlockId.new;
 const _other = Declaration(library: 'test', name: 'other');
 const _another = Declaration(library: 'test', name: 'another');
-
-final _bank = RegisterFile(
-  words: [0, 1, 2, 3, 4],
-  doubles: [],
-  preserved: [2, 3, 4],
-  preservedDoubles: [],
-  bank: const [],
-  wordArguments: [0, 1, 2, 3, 4],
-  floatingArguments: [],
-  resultArea: 4,
-  context: 1,
-  wordResults: [0],
-  floatingResults: [],
-);
 
 /// The parts that code is written for, each by its name.
 Map<String, LirFunction> _partsOf(List<BasicBlock<WordOp>> blocks) {
   final parts = <String, LirFunction>{};
   emitSplit(
     LirFunction(const Declaration(library: 'test', name: 'f'), blocks),
-    _bank,
+    bank,
     'f',
     (id) => id.name,
     (function, symbol, symbolOf, last) {
@@ -101,8 +89,8 @@ void _framedParts() {
     ]);
     expect(parts.keys, ['f', 'f.rest']);
     final MapEntry(value: first) = parts.entries.first;
-    expect(RegisterAllocation(first, _bank).needsFrame, isFalse);
-    expect(RegisterAllocation(parts['f.rest']!, _bank).needsFrame, isTrue);
+    expect(RegisterAllocation(first, bank).needsFrame, isFalse);
+    expect(RegisterAllocation(parts['f.rest']!, bank).needsFrame, isTrue);
   });
 
   test('enters a loop with new names', () {

@@ -1,11 +1,16 @@
 part of '../allocation.dart';
 
 /// A value that wants a register from one point of a block to another.
-typedef _Need = ({ValueId value, int from, int to});
+final class _Need(final ValueId value, final int from, final int to);
 
 /// A point where the values of one kind are more than the registers that all of
 /// them can have, and what its block needs.
-typedef _Shortage = ({List<_Need> block, int point, int kind, int excess});
+final class _Shortage(
+  final List<_Need> block,
+  final int point,
+  final int kind,
+  final int excess,
+);
 
 /// The choice of the values that live in slots where registers run out.
 extension on RegisterAllocation {
@@ -205,7 +210,7 @@ final class _Crowds(
         if (_isOf(v, kind)) _counts[kind]--;
       }
       if (from == _points) return;
-      final need = (value: v, from: from, to: _points - 1);
+      final need = _Need(v, from, _points - 1);
       here.add(need);
       (needs[v] ??= []).add(need);
     }
@@ -216,12 +221,7 @@ final class _Crowds(
         final excess = _counts[kind] - _rooms[kind] + (kind == 0 ? taken : 0);
         _excess.add(excess);
         if (excess > 0) {
-          shortages.add((
-            block: here,
-            point: point,
-            kind: kind,
-            excess: excess,
-          ));
+          shortages.add(_Shortage(here, point, kind, excess));
         }
       }
     }
@@ -255,7 +255,7 @@ final class _Crowds(
 
   /// The values of the kind that lacks registers at that point.
   List<ValueId> at(_Shortage shortage) => [
-    for (final (:value, :from, :to) in shortage.block)
+    for (final _Need(:value, :from, :to) in shortage.block)
       if (from <= shortage.point &&
           shortage.point <= to &&
           _isOf(value, shortage.kind))
@@ -271,7 +271,7 @@ final class _Crowds(
 
   /// Notes that [change] more values want a register wherever [value] does.
   void add(ValueId value, int change) {
-    for (final (value: _, :from, :to) in needs[value]!) {
+    for (final _Need(:from, :to) in needs[value]!) {
       for (var kind = 0; kind < _kinds; kind++) {
         if (!_isOf(value, kind)) continue;
         for (var point = from; point <= to; point++) {
@@ -283,7 +283,7 @@ final class _Crowds(
 
   /// Whether [value] can have a register wherever it wants one.
   bool hasRoomFor(ValueId value) {
-    for (final (value: _, :from, :to) in needs[value]!) {
+    for (final _Need(:from, :to) in needs[value]!) {
       for (var kind = 0; kind < _kinds; kind++) {
         if (!_isOf(value, kind)) continue;
         for (var point = from; point <= to; point++) {

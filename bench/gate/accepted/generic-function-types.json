@@ -1,0 +1,7 @@
+{
+  "why": "Tests of the types of generic functions gave wrong answers. The right ones need new type parameters that both functions are compared with. Only a program that names such a type has the code for that, as dart_style and the compiler do.",
+  "bytes": {
+    "dartc": 1004,
+    "dart_style": 96
+  }
+}

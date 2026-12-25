@@ -36,7 +36,7 @@ extension on LibraryMir {
   _Class get _typeForm => _objects.own('_TypeForm', const []);
 
   _Class get _sortClass =>
-      _objects.classes[_typeClass.element.library.getEnum('_TypeSort')]!;
+      _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
 
   /// The fields of a type that tell of classes whose instances have it.
   List<int> get _coverage => const [4, 5];
@@ -182,6 +182,7 @@ extension on LibraryMir {
         final count = type.positionalFields.length;
         return shaped(.recordShape, '$count{$names}', _fieldTypes(type), bound);
       case FunctionType(:final typeParameters, :final formalParameters):
+        if (typeParameters.isNotEmpty) _namesGenericFunctions = true;
         final names = [
           for (final p in formalParameters)
             '${p.isRequired ? '!' : '?'}${p.isNamed ? p.name : ''}',

@@ -57,6 +57,18 @@ void _growth() {
   assert(holes[0] == null);
   assert(_throws<Error>(() => list.length = 3));
   assert(list.length == 2);
+
+  // The first room of a list is null wherever nothing is put yet.
+  assert(_isList(<int?>[]..length = 3, [null, null, null]));
+  assert(_isList(<double?>[]..length = 2, [null, null]));
+  assert(_isList(<bool?>[]..length = 2, [null, null]));
+  assert(_isList(<(int, int)?>[]..length = 2, [null, null]));
+  final bits = <bool>[];
+  bits.add(true);
+  assert(_isList(bits, [true]));
+  final pairs = <(int, String)>[];
+  pairs.add((1, 'a'));
+  assert(_isList(pairs, [(1, 'a')]));
 }
 
 void _ranges() {
@@ -213,6 +225,24 @@ void _text() {
   assert('$list' == '[1, a, null]' && list.join('-') == '1-a-null');
   list.add(list);
   assert('$list' == '[1, a, null, [...]]');
+  final set = <Object?>{};
+  set.addAll([list, set, (1, 2)]);
+  assert('$set' == '{[1, a, null, [...]], {...}, (1, 2)}');
+  assert('${<int>[]} ${<int>{}} ${<int>[7]} ${<int>{7}}' == '[] {} [7] {7}');
+
+  final failing = <Object?>[];
+  failing.add(_Text(() => throw 'no text'));
+  assert(_throws<String>(failing.toString));
+  // What failed before is not taken for a list within itself.
+  failing[0] = 1;
+  assert('$failing' == '[1]');
+  failing.insert(0, _Text(() => '${failing..length = 0}'));
+  assert(_throws<ConcurrentModificationError>(failing.toString));
+}
+
+final class _Text(final String Function() _text) {
+  @override
+  String toString() => _text();
 }
 
 /// Gives only what ListBase asks for.

@@ -42,9 +42,8 @@ _Affine? _formula(
   ValueId x,
   ValueId i,
   ValueId result,
-  int mask, [
-  ValueId? observation,
-]) {
+  int mask,
+) {
   final values = {x: const _Affine(1, 0, 0), i: const _Affine(0, 1, 0)};
   _Affine? get(ValueId v) =>
       values[v] ??
@@ -53,7 +52,7 @@ _Affine? _formula(
         _ => null,
       };
   for (final (id, op) in step.definitions) {
-    if (op is IntLiteral || id == observation) continue;
+    if (op is IntLiteral) continue;
     final pair = switch (op) {
       IntAdd(:final left, :final right) ||
       IntSubtract(:final left, :final right) ||
@@ -187,11 +186,9 @@ final class _MaskedUpdates(final MirFunction body) {
 /// Keep a separate unmasked recurrence for a dynamic trip count.
 /// Evaluate a constant number of affine updates by squaring. Reuse value
 /// numbers from the removed step. The entry and final test still execute.
-MirFunction _foldIntegerLoops(MirFunction f, int addShift) {
+MirFunction _foldIntegerLoops(MirFunction f) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
-  final checked = _checkedUpdates(f, graph);
-  if (checked != null) return checked;
   final changes = <BlockId, BasicBlock<MirOp>>{};
   _MaskedUpdates? updates;
   for (final header in f.blocks) {
@@ -215,26 +212,6 @@ MirFunction _foldIntegerLoops(MirFunction f, int addShift) {
     if (loop == null || loop.stride != 1) continue;
     final lo = ops[loop.start], hi = ops[loop.stop];
     if (lo is! IntLiteral || hi is! IntLiteral) {
-      if (f.blocks.length == 4 &&
-          f.blocks.first == entry &&
-          f.blocks[1] == header &&
-          f.blocks[2] == step &&
-          test.no.block == f.blocks.last.id &&
-          _literalIs(lo, 0) &&
-          f.parameters.contains(loop.stop)) {
-        for (final (i, value) in back.edge.arguments.indexed) {
-          if (_lowMask(ops, value) == null) continue;
-          final grouped = _groupUpdates(
-            f,
-            ops,
-            loop.index,
-            loop.stop,
-            i,
-            addShift,
-          );
-          if (grouped != null) return grouped;
-        }
-      }
       (updates ??= _MaskedUpdates(f)).carry(header, graph);
       continue;
     }
@@ -337,193 +314,4 @@ BasicBlock<MirOp>? _enterLast(
     definitions: [...entry.definitions, ...extra],
     end: Jump(Edge(edge.block, args)),
   );
-}
-
-/// Keep the last state, and optionally the sum of the masked states.
-/// A prefix has the same affine form as an individual step. Derive
-/// each observed prefix independently from the group input.
-MirFunction? _groupUpdates(
-  MirFunction body,
-  ValueTable<MirOp> ops,
-  int counter,
-  ValueId stop,
-  int state,
-  int addShift,
-) {
-  final [entry, header, step, exit] = body.blocks;
-  final params = header.parameters;
-  if (params.length > 3 ||
-      counter == state ||
-      header.definitions.any((d) => d.$2 is! IntLess && d.$2 is! IntLiteral)) {
-    return null;
-  }
-  final args = (step.end as Jump).edge.arguments;
-  final next = args[state];
-  final mask = (ops[(ops[next] as IntAnd).right] as IntLiteral).value;
-  int? sum;
-  if (params.length == 3) {
-    sum = 3 - state - counter;
-    final add = ops[args[sum]];
-    if (add is! IntAdd ||
-        !(add.left == params[sum] && add.right == next ||
-            add.right == params[sum] && add.left == next)) {
-      return null;
-    }
-  }
-  final formula = _formula(
-    step,
-    ops,
-    params[state],
-    params[counter],
-    next,
-    mask,
-    sum == null ? null : args[sum],
-  );
-  if (formula == null || formula.a == 0) return null;
-  // (2^k - 1)*x + i is just i - x followed by a shifted add.
-  // Carrying the unmasked value then leaves the observation off the
-  // recurrence without materializing several larger multipliers.
-  final a = formula.a;
-  if ((sum != null || formula.b != 0) &&
-      a > 1 &&
-      a & (a + 1) == 0 &&
-      a.bitLength <= addShift) {
-    return null;
-  }
-  final group = _GroupUpdates(body, mask, counter, state, sum);
-  return group.build(stop, formula, ops);
-}
-
-final class _GroupUpdates(
-  final MirFunction body,
-  final int mask,
-  final int counter,
-  final int state,
-  final int? sum,
-) {
-  // Every observed prefix needs one independent multiply and add. A
-  // final state alone only needs the composed affine update.
-  int get width => sum == null ? 16 : 4;
-  late int fresh = body.valueLimit;
-  ValueId value() => ValueId(fresh++);
-  final before = <(ValueId, MirOp)>[], updates = <(ValueId, MirOp)>[];
-  final params = <ValueId>[], start = <ValueId>[], back = <ValueId>[];
-
-  ValueId define(List<(ValueId, MirOp)> defs, MirOp op) {
-    final id = value();
-    defs.add((id, op));
-    return id;
-  }
-
-  ValueId emit(MirOp op) => define(updates, op);
-  ValueId literal(int n) => define(before, IntLiteral(n));
-
-  // Keep the smaller signed representative of the same residue.
-  int _low(int n) {
-    final half = (mask >> 1) + 1;
-    return ((n + half) & mask) - half;
-  }
-
-  ValueId _scale(ValueId x, int a) => switch (_low(a)) {
-    0 => literal(0),
-    1 => x,
-    final k => emit(IntMultiply(x, literal(k))),
-  };
-
-  ValueId _offset(ValueId x, int c) =>
-      c & mask == 0 ? x : emit(IntAdd(x, literal(_low(c))));
-
-  /// For x' = a*x + b*i + c, the first difference d = x' - x
-  /// satisfies d' = a*d + b. Its j-step sum is B_j*d + C_j*b
-  /// where (A_j, B_j, C_j) composes x' = a*x + i from i = 0.
-  /// All identities need only hold modulo mask + 1.
-  void _prefixes(_Affine formula, int index, ValueId bits, MirOp? seed) {
-    final _Affine(:a, :b, :c) = formula;
-    final initial = start[state];
-    final d = value();
-    params.add(d);
-    if (seed case IntLiteral(:final value)) {
-      start.add(literal(_low((a - 1) * value + c)));
-    } else {
-      var delta = define(before, IntMultiply(initial, literal(_low(a - 1))));
-      if (c & mask != 0) {
-        delta = define(before, IntAdd(delta, literal(_low(c))));
-      }
-      start.add(delta);
-    }
-    final step = _Affine(a, 1, 0);
-    for (var j = 1; j <= width; j++) {
-      final p = _repeatUpdate(step, j);
-      final raw = emit(IntAdd(params[state], _scale(d, p.b)));
-      final observed = emit(IntAnd(_offset(raw, p.c * b), bits));
-      back[index] = emit(IntAdd(back[index], observed));
-      if (j == width) {
-        back[state] = observed;
-        back.add(_offset(_scale(d, p.a), p.b * b));
-      }
-    }
-  }
-
-  void _last(_Affine group, ValueId bits) {
-    var result = _scale(params[state], group.a);
-    if (group.b & mask != 0) {
-      final term = value();
-      params.add(term);
-      start.add(literal(_low(group.c)));
-      result = emit(IntAdd(result, term));
-      back.add(_offset(term, group.b * width));
-    } else {
-      result = _offset(result, group.c);
-    }
-    back[state] = emit(IntAnd(result, bits));
-  }
-
-  MirFunction build(
-    ValueId stop,
-    _Affine formula,
-    ValueTable<MirOp> ops, {
-    int? twin,
-    ValueId? until,
-  }) {
-    var entry = body.blocks.first;
-    final header = body.blocks[1];
-    final guards = <BasicBlock<MirOp>>[];
-    final bound = until == null ? stop : value();
-    if (twin != null) {
-      entry = _guard(guards, entry, twin, stop, until, bound);
-    }
-    final top = BlockId(body.blockLimit), work = BlockId(top.index + 1);
-    before.addAll(entry.definitions);
-    start.addAll((entry.end as Jump).edge.arguments);
-    params.addAll(start.map((_) => value()));
-    back.addAll(params);
-    // Masking rounds a positive bound down. A nonpositive bound remains
-    // nonpositive. No group can step past the largest signed integer.
-    final limit = define(before, IntAnd(bound, literal(-width)));
-    final test = value();
-    final more = IntLess(params[counter], limit);
-    final tail = params.toList();
-    final bits = literal(mask);
-    if (sum case final index?) {
-      _prefixes(formula, index, bits, ops[start[state]]);
-    } else {
-      _last(_repeatUpdate(formula, width), bits);
-    }
-    back[counter] = emit(IntAdd(params[counter], literal(width)));
-    if (twin != null) {
-      tail[twin] = params[state];
-      params.removeAt(twin);
-      start.removeAt(twin);
-      back.removeAt(twin);
-    }
-    return body.withBlocks([
-      ...guards,
-      BasicBlock(entry.id, entry.parameters, before, Jump(Edge(top, start))),
-      BasicBlock(top, params, [
-        (test, more),
-      ], Branch(test, Edge(work), Edge(header.id, tail))),
-      BasicBlock(work, [], updates, Jump(Edge(top, back))),
-      ...body.blocks.skip(1),
-    ]);
-  }
 }

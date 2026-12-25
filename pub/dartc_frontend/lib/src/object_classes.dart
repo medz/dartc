@@ -19,30 +19,45 @@ final class _Objects(final LibraryMir sources) {
         marker(type) || type.allSupertypes.any((t) => marker(t.element));
   }
 
-  /// The declarations that have objects, in the order of the tags. The
-  /// classes of the program come first, so their tags do not depend on the
-  /// libraries it uses. Subclasses follow their superclass, so that a type
-  /// test compares few ranges of tags.
+  /// The declarations that have members for objects.
   late final Set<InterfaceElement> elements = _elements();
-
-  /// The tag of the first of [elements], after those of general values.
-  int get firstTag => 6;
 
   Set<InterfaceElement> _elements() {
     final _Declarations(:own, :standard) = sources._declarations;
     return {
-      ..._inherited([
-        for (final library in own) ...[...library.classes, ...library.enums],
-      ]),
-      ..._inherited([
-        for (final library in standard) ...[
-          ...library.classes.where((c) => !_hasOwnKind(c)),
-          ...library.enums,
-        ],
-      ]),
+      for (final library in own) ...[...library.classes, ...library.enums],
+      for (final library in standard) ...[
+        ...library.classes.where((c) => !_hasOwnKind(c)),
+        ...library.enums,
+      ],
       for (final library in [...own, ...standard]) ...library.mixins,
     };
   }
+
+  /// The first tag after those of general values.
+  static const _firstTag = 6;
+
+  /// The tags of the classes of the program, which do not depend on the
+  /// libraries it uses. Subclasses follow their superclass, so that a type test
+  /// compares few ranges of tags.
+  late final Map<InterfaceElement, int> _numbers = () {
+    var tag = _firstTag;
+    return {
+      for (final e in _inherited([
+        for (final library in sources._declarations.own) ...[
+          ...library.classes,
+          ...library.enums,
+        ],
+      ]))
+        if (e.typeParameters.isEmpty && !_isAbstract(e)) e: tag++,
+    };
+  }();
+
+  /// The tag behind [_numbers].
+  int get endTag => _firstTag + _numbers.length;
+
+  static bool _isAbstract(InterfaceElement e) =>
+      e is MixinElement || e is ClassElement && e.isAbstract;
 
   /// [classes] with each before its subclasses, and those before any other.
   static Iterable<InterfaceElement> _inherited(List<InterfaceElement> classes) {
@@ -61,24 +76,23 @@ final class _Objects(final LibraryMir sources) {
     return below(null);
   }
 
-  Iterable<(int, InterfaceElement)> get _tagged =>
-      elements.indexed.map((e) => (firstTag + e.$1, e.$2));
+  final _simple = <InterfaceElement, _Class>{};
 
-  /// The tags of [elements] that no object has. Each class of a generic
-  /// declaration has a tag of its own.
-  late final unused = {
-    for (final (tag, e) in _tagged)
-      if (e.typeParameters.isNotEmpty ||
-          e is MixinElement ||
-          e is ClassElement && e.isAbstract)
-        tag,
-  };
+  /// The class of [e], which has no type parameters. If it is abstract, it has
+  /// no objects and no tag. One of the libraries gets its tag here, since the
+  /// tables by tag of each program have a place for every class that has one.
+  _Class plainAt(InterfaceElement e) => _simple[e] ??= _Class(
+    e.thisType,
+    _isAbstract(e) ? -1 : _numbers[e] ?? sources._tags.take(_rootOf(e), .plain),
+    this,
+  );
 
-  /// The classes without type parameters.
-  late final Map<InterfaceElement, _Class> classes = {
-    for (final (tag, e) in _tagged)
-      if (e.typeParameters.isEmpty) e: _Class(e.thisType, tag, this),
-  };
+  /// The class right below Object that [e] extends. Type tests are mostly of
+  /// classes with the same one.
+  static InterfaceElement _rootOf(InterfaceElement e) {
+    final parent = e.supertype?.element;
+    return parent == null || parent.supertype == null ? e : _rootOf(parent);
+  }
 
   /// The constructors known to be small, or not to be.
   final plain = <ConstructorElement, bool>{};
@@ -89,7 +103,7 @@ final class _Objects(final LibraryMir sources) {
   Map<InterfaceElement, List<InterfaceElement>> _index() {
     final byType = <InterfaceElement, List<InterfaceElement>>{};
     for (final c in elements) {
-      if (c is MixinElement || c is ClassElement && c.isAbstract) continue;
+      if (_isAbstract(c)) continue;
       for (final e in {c, for (final type in c.allSupertypes) type.element}) {
         (byType[e] ??= []).add(c);
       }
@@ -127,7 +141,7 @@ final class _Objects(final LibraryMir sources) {
   /// member takes for its receiver, and only the optimizer makes a NewChain.
   bool knowsAll(Iterable<MirFunction> bodies) {
     final unknown = {
-      for (final c in [...classes.values, ..._generic.values, ?_root])
+      for (final c in [..._simple.values, ..._generic.values, ?_root])
         if (c.tag >= 0 && !created.contains(c)) c.tag,
     };
     return !sources.constants.values.any((c) => unknown.contains(c.tag)) &&
@@ -195,10 +209,15 @@ final class _Objects(final LibraryMir sources) {
     return isGeneric(type.element) ||
             isOpen(type.element) && _implementations[type.element]!.length > 1
         ? _Instances(const [], types: [plain], nullable: nullable)
-        : _Instances([
-            for (final e in _implementations[type.element] ?? const [])
-              if (_hasShape(classes[e]!.shape, plain)) classes[e]!,
-          ], nullable: nullable);
+        : _Instances(
+            [
+              for (final e
+                  in _implementations[type.element] ??
+                      const <InterfaceElement>[])
+                if (_hasShape(plainAt(e).shape, plain)) plainAt(e),
+            ]..sort((a, b) => a.tag.compareTo(b.tag)),
+            nullable: nullable,
+          );
   }
 
   // The public Object() constructor creates a stateless object whose
@@ -255,7 +274,9 @@ final class _Objects(final LibraryMir sources) {
       return _root ??= _Class(type, sources._tags.take(), this);
     }
     if (type.typeArguments.isEmpty) {
-      return classes[type.element] ?? (throw const _OutsideSlice());
+      return elements.contains(type.element)
+          ? plainAt(type.element)
+          : (throw const _OutsideSlice());
     }
     if (!elements.contains(type.element)) throw const _OutsideSlice();
     return _generic[_objectShape(type)] ??= _Class(
