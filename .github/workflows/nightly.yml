@@ -114,9 +114,11 @@ jobs:
           done
           sha256sum dartc-*.tar.xz > SHA256SUMS
           cat > notes.md <<NOTES
-          What \`main\` built at $SHA. It passed the checks of a release, and
-          is not one: it reports the version of the next release and is not on
-          pub.dev.
+          > 🌙 What \`main\` built at $SHA. It passed the checks of a release,
+          > and is not one: it reports the version of the next release and is
+          > not on pub.dev.
+
+          ## 📥 Try it
 
           Download the archive for your machine, extract it and put \`dartc\` on
           your \`PATH\`:
