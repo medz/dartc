@@ -83,7 +83,7 @@ final class _Objects(final LibraryMir sources) {
   /// tables by tag of each program have a place for every class that has one.
   _Class plainAt(InterfaceElement e) => _simple[e] ??= _Class(
     e.thisType,
-    _isAbstract(e) ? -1 : _numbers[e] ?? sources._tags.take(_rootOf(e)),
+    _isAbstract(e) ? -1 : _numbers[e] ?? sources._tags.take(_rootOf(e), .plain),
     this,
   );
 

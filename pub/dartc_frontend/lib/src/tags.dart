@@ -5,23 +5,24 @@ part of '../dartc_frontend.dart';
 /// A class that the program declares has a small number from the start. How many
 /// there are of the others, of generic classes, of those of the libraries and
 /// of functions, is only known at the end, so each family of them has a row of
-/// its own until then, with room for more. [settle] closes the gaps. It moves each row as a whole
-/// and keeps their order. So code can use the distance between two tags of one
-/// family and compare a tag with the ends of a range before that.
+/// its own until then, with room for more. [settle] closes the gaps. It moves
+/// each row as a whole and keeps their order. So code can use the distance
+/// between two tags of one family and compare a tag with the ends of a range
+/// before that.
 ///
 /// A table of functions has a place for each tag from its first to its last,
 /// and other tables lie in what it leaves free. The classes that one table has
 /// are mostly those of few families, so rows leave few gaps in the tables.
 final class _Tags(var int _free) {
-  static const _row = 32, _functions = 1 << 20;
+  static const _row = 32;
 
   /// Whether [tag] is a small number, which stays as it is.
   static bool isNumber(int tag) => tag >> _row == 0;
 
   /// Whether [tag] is one of a function.
-  static bool isFunction(int tag) => tag >> _row >= _functions;
+  static bool isFunction(int tag) => tag >> _row >= _Tagged.function.firstRow;
 
-  final _families = <(bool, Object), int>{};
+  final _families = <(_Tagged, Object), int>{};
 
   /// How many tags each row has, by its number.
   final _counts = <int, int>{};
@@ -30,11 +31,13 @@ final class _Tags(var int _free) {
   final _starts = <int, int>{};
 
   /// The next tag of [family], or the next small number without one. Those of
-  /// functions follow all others, so that one range has them.
-  int take([Object? family, bool ofFunction = false]) {
+  /// generic classes follow those of others, so that few ranges have all lists.
+  /// Those of functions come last, so that one range has them.
+  int take([Object? family, _Tagged tagged = .generic]) {
+    assert(_starts.isEmpty);
     if (family == null) return _free++;
-    final row = _families[(ofFunction, family)] ??=
-        _families.length + 1 + (ofFunction ? _functions : 0);
+    final row = _families[(tagged, family)] ??=
+        tagged.firstRow + _families.length;
     final count = _counts[row] ?? 0;
     _counts[row] = count + 1;
     return (row << _row) + count;
@@ -103,6 +106,15 @@ final class _Tags(var int _free) {
     0 => tag,
     final row => _starts[row]! + tag - (row << _row),
   };
+}
+
+/// What has the tags of a family: classes without type parameters, classes with
+/// them, or functions. No program has so many families that the rows of one
+/// kind reach those of the next.
+enum _Tagged(final int firstRow) {
+  plain(1),
+  generic(1 << 19),
+  function(1 << 20),
 }
 
 /// The number of a class tag, or of the one behind a range, less that of
