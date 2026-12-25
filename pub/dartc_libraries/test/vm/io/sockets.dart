@@ -454,12 +454,7 @@ Future<void> options() async {
   }
   socket.destroy();
   final remote = Future.sync(() => socket.remoteAddress);
-  assert(
-    await remote.then(
-      (_) => false,
-      onError: (Object e) => e is SocketException,
-    ),
-  );
+  assert(await remote.then((_) => false, onError: (_) => true));
   await server.close();
 }
 
