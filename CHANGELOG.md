@@ -14,6 +14,7 @@
 - A package that a program depends on is checked for errors once, and dartc then only looks at the functions that the program needs. Building `dart_style` takes 16% less time at first and 9% less afterwards, when it also takes a quarter less memory.
 - Programs copy values between registers less often. On x64 the n-body benchmark runs 14% fewer instructions and SHA-256 of `package:crypto` 7% fewer, and dartc itself takes 0.7% fewer bytes.
 - A record keeps its int and double fields as they are when it becomes an element, a key or an `Object`. They were objects of their own there, or numbers with a tag. A loop over a map with keys like `(String, int)` runs up to 35% fewer instructions, and one over a list of them 18% fewer.
+- A program that can print a list or a set takes up to 4 KB less, and one with lists of many kinds of records over 10% less, since the text of a list no longer needs a `join` for each kind of element.
 - Comparing a `String` with a `String?` or an `Object` goes straight to the text, past the checks for every other kind of value.
 
 ## [0.8.0](https://github.com/medz/dartc/compare/v0.7.0...v0.8.0) — 2026-12-24

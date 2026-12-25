@@ -211,14 +211,21 @@ extension on LibraryMir {
       _isOpen(type) ? closureOf(type, variablesOf(type), _system) : type;
 
   /// Tells of a function type whether some instance of it can have [type]. No
-  /// type that a variable stands for is below one with code of its own.
+  /// type that a variable of a scope around the function stands for is below one
+  /// with code of its own.
   bool Function(DartType own) _instancesOf(DartType type) {
     final wide = _closureOf(type);
     final isExact = type is FunctionType && _isExact(type.returnType);
+    bool returnsOpen(DartType own) => switch (own) {
+      FunctionType(
+        returnType: TypeParameterType(:final element),
+        :final typeParameters,
+      ) =>
+        !typeParameters.contains(element),
+      _ => false,
+    };
     return (own) =>
-        !(isExact &&
-            own is FunctionType &&
-            own.returnType is TypeParameterType) &&
+        !(isExact && returnsOpen(own)) &&
         _system.isSubtypeOf(
           _isOpen(own) ? leastOf(own, variablesOf(own), _system) : own,
           wide,

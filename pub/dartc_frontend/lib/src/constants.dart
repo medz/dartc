@@ -235,8 +235,13 @@ extension on LibraryMir {
     ]),
   );
 
-  /// The constant list of [objects], which have the type [element].
+  /// The constant list of [objects], which have the type [element]. Whoever
+  /// reads from a list can take what it gets for any object, but only the
+  /// library reads the types that a type is made of, as what they are.
   _Word _constantList(DartType element, List<_Word> objects) {
+    if (element != _anyType && objects.isNotEmpty) {
+      if (_declared(element) case final _Instances kind) _makeGeneral(kind);
+    }
     final c = _objects.own('_UnmodifiableList', [element]);
     _objects.create(c);
     return _listData(c, [element], objects.length, (_) => objects);
