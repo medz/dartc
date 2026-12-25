@@ -366,6 +366,23 @@ Future<void> servers() async {
   await first.close();
   await second.close();
 
+  // Until the other one listens, the first gets every connection.
+  for (final v6Only in [false, true]) {
+    final host = InternetAddress.loopbackIPv6;
+    Future<ServerSocket> bind(int port) =>
+        ServerSocket.bind(host, port, v6Only: v6Only, shared: true);
+    final first = await bind(0);
+    final second = await bind(first.port);
+    final sockets = first.take(8).toList();
+    for (var i = 0; i < 8; i++) {
+      (await Socket.connect(host, first.port)).destroy();
+    }
+    for (final socket in await sockets) {
+      socket.destroy();
+    }
+    await second.close();
+  }
+
   // A socket for all addresses of IPv6 takes those of IPv4 as well.
   final both = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
   (await Socket.connect('127.0.0.1', both.port)).destroy();
