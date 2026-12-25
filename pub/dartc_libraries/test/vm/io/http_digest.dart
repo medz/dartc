@@ -24,6 +24,8 @@ Future<void> counts() async {
     for (final byte in md5(utf8.encode(text)))
       byte.toRadixString(16).padLeft(2, '0'),
   ].join();
+  final arrival = Completer<void>();
+  final release = Completer<void>();
   final server = await serve((request) async {
     final text = request.headers.value('authorization');
     if (text == null) {
@@ -44,10 +46,14 @@ Future<void> counts() async {
         '${hash('GET:${request.uri}')}',
       );
       assert(parameters['response'] == expected && parameters['opaque'] == 'o');
-      if (request.uri.path == '/p/next') {
+      if (request.uri.path == '/p/late') {
+        arrival.complete();
+        await release.future;
+      }
+      if (request.uri.query case final next when next.isNotEmpty) {
         request.response.headers.set(
           'authentication-info',
-          'qop=auth, nextnonce="m"',
+          'qop=auth, nextnonce="$next"',
         );
       }
       request.response.write('${parameters['nonce']} ${parameters['nc']}');
@@ -73,8 +79,14 @@ Future<void> counts() async {
   };
   final both = await Future.wait([count('/p/1'), count('/p/2')]);
   assert(both.toSet().containsAll(['n 00000001', 'n 00000002']));
-  assert(await count('/p/next') == 'n 00000003');
-  assert(await count('/p') == 'm 00000001');
+  // The nonce that a late response names was in use since.
+  final last = count('/p/late?m');
+  await arrival.future;
+  assert(await count('/p?m') == 'n 00000004');
+  assert(await count('/p?k') == 'm 00000001');
+  release.complete();
+  assert(await last == 'n 00000003');
+  assert(await count('/p') == 'k 00000001');
   final other = await client.get(local.address, server.port, '/');
   assert((await other.close()).statusCode == 401);
   client.close();

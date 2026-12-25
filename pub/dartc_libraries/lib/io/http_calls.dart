@@ -46,6 +46,9 @@ final class _HttpClientRequest(
   // The credentials that it has.
   _Login? _login, _proxyLogin;
 
+  /// The nonces that those answered.
+  String? _nonce, _proxyNonce;
+
   final _response = Completer<HttpClientResponse>();
 
   /// What the request asks for, in the words that the receiver needs.
@@ -72,6 +75,7 @@ final class _HttpClientRequest(
           _Login.among(_client._logins, uri),
           HttpHeaders.authorizationHeader,
         );
+        _nonce = _login?._challenge?._nonce;
       }
     }
     final proxy = _proxy;
@@ -89,6 +93,7 @@ final class _HttpClientRequest(
         ),
         HttpHeaders.proxyAuthorizationHeader,
       );
+      _proxyNonce = _proxyLogin?._challenge?._nonce;
     }
   }
 
@@ -199,8 +204,11 @@ final class _HttpClientRequest(
   Future<HttpClientResponse> _resolve(_HttpClientResponse response) async {
     final status = response.statusCode;
     if (_isTunnel) return response;
-    _login?._renew(response.headers['authentication-info']);
-    _proxyLogin?._renew(response.headers['proxy-authentication-info']);
+    _login?._renew(_nonce, response.headers['authentication-info']);
+    _proxyLogin?._renew(
+      _proxyNonce,
+      response.headers['proxy-authentication-info'],
+    );
     if (status == HttpStatus.unauthorized && await _logIn(response) ||
         status == HttpStatus.proxyAuthenticationRequired &&
             await _logIn(response, isProxy: true)) {

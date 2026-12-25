@@ -188,16 +188,17 @@ final class _Login(
   }
 
   /// Uses the nonce that the server names in [infos] from the next request on,
-  /// which saves the answer that would ask for it.
+  /// which saves the answer that would ask for it. If [used] is no longer the
+  /// nonce, an earlier response to another request has named one already.
   /// https://www.rfc-editor.org/rfc/rfc7616#section-3.5
-  void _renew(List<String>? infos) {
+  void _renew(String? used, List<String>? infos) {
     final last = _challenge;
-    if (last == null || infos == null) return;
+    if (last == null || infos == null || last._nonce != used) return;
     try {
       final text = 'Digest ${infos.join(',')}';
       final (_, parameters) = _ValueParser(text, ',', null, false).read();
       final nonce = parameters['nextnonce'];
-      if (nonce == null || nonce == last._nonce) return;
+      if (nonce == null || nonce == used) return;
       last._parameters['nonce'] = nonce;
       last._uses = 0;
     } on HttpException {
