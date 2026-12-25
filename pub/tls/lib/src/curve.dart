@@ -71,9 +71,8 @@ final class Curve._(
   int get bytes => _field.bytes.length;
 
   /// The public key of the private [key] of random bytes, or null if [key] is
-  /// none, which almost never happens. Whether it is one is no secret.
+  /// none, which almost never happens at the right length. Whether it is one is no secret.
   Uint8List? publicKey(Uint8List key) {
-    assert(key.length == bytes);
     if (!_isKey(key)) return null;
     final (x, y) = _multiple(key, _generator);
     return Uint8List(1 + 2 * bytes)
@@ -85,6 +84,7 @@ final class Curve._(
   /// The secret that the private [key], which has a public key, shares with the
   /// public key [peer], or null if [peer] is no point of the curve.
   Uint8List? secret(Uint8List key, Uint8List peer) {
+    if (key.length != bytes) throw ArgumentError('A key has $bytes bytes.');
     final point = _point(peer);
     return point == null ? null : _multiple(key, _multiples(point)).$1;
   }
@@ -117,6 +117,7 @@ final class Curve._(
 
   /// Whether [key] is above zero and below the order. Only the answer is told.
   bool _isKey(Uint8List key) {
+    if (key.length != bytes) return false;
     var bits = 0, borrow = 0;
     for (var i = bytes - 1; i >= 0; i--) {
       bits |= key[i];

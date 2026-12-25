@@ -63,6 +63,8 @@ void main() {
     test('a private key of ${8 * curve.bytes} bits is in range', () {
       expect(curve.publicKey(bytesOf('00' * curve.bytes)), isNull);
       expect(curve.publicKey(bytesOf('ff' * curve.bytes)), isNull);
+      expect(curve.publicKey(bytesOf('01' * (curve.bytes - 1))), isNull);
+      expect(curve.publicKey(bytesOf('01' * (curve.bytes + 1))), isNull);
       expect(
         curve.publicKey(bytesOf('${'00' * (curve.bytes - 1)}01')),
         isNotNull,
