@@ -160,7 +160,8 @@ final class TlsSocket._(
   /// Tells those who wait that the system takes more, or that nothing does.
   Completer<void>? _room;
 
-  late final IOSink _sink = IOSink(_Writer(this));
+  late final _writer = _Writer(this);
+  late final IOSink _sink = IOSink(_writer);
 
   var _isWorking = false, _reads = true, _isOver = false;
 
@@ -310,7 +311,8 @@ final class TlsSocket._(
   @override
   void add(List<int> data) => _sink.add(data);
   @override
-  Future<void> addStream(Stream<List<int>> stream) => _sink.addStream(stream);
+  Future<void> addStream(Stream<List<int>> stream) =>
+      _sink.addStream(_writer.given = stream);
   @override
   void write(Object? object) => _sink.write(object);
   @override
@@ -361,27 +363,35 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
   /// How much to protect before the system gets it.
   static const _part = 1 << 16;
 
+  static const _over = SocketException('The connection is over');
+
+  /// The stream that somebody gave to the socket. The sink makes others, and
+  /// waits for each of them until it ends it itself.
+  Stream<List<int>>? given;
+
   @override
   Future<void> addStream(Stream<List<int>> stream) async {
     final done = Completer<void>();
     late final StreamSubscription<List<int>> source;
+    void stop(Object error, StackTrace trace) {
+      if (done.isCompleted) return;
+      source.cancel();
+      done.completeError(error, trace);
+    }
+
     source = stream.listen(
       (data) {
         final writes = _write(data is Uint8List ? data : .fromList(data));
         if (writes == null) return;
         source.pause();
-        writes.then(
-          (_) => source.resume(),
-          onError: (Object e, StackTrace s) {
-            source.cancel();
-            done.completeError(e, s);
-          },
-        );
+        writes.then((_) => source.resume(), onError: stop);
       },
-      onError: done.completeError,
+      onError: stop,
       onDone: done.complete,
-      cancelOnError: true,
     );
+    if (identical(stream, given)) {
+      _to.done.then((_) => stop(_over, StackTrace.current), onError: stop);
+    }
     await done.future;
     if (_to._error case final error?) throw error;
   }
@@ -392,7 +402,7 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
     var at = start;
     try {
       while (at < bytes.length) {
-        if (_to._isOver) throw const SocketException('The connection is over');
+        if (_to._isOver) throw _over;
         if (_to._output.isPaused) break;
         for (final end = at + _part; at < bytes.length && at < end;) {
           at += _to._client.write(Uint8List.sublistView(bytes, at));

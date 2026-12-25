@@ -158,21 +158,23 @@ void _waits(Server Function() make) {
     );
   });
 
-  test('lets go of a source that it cannot send', () async {
-    final (client, host) = await _pair(make());
-    host.input.pause();
-    final isLetGo = Completer<void>();
-    final source = StreamController<List<int>>(onCancel: isLetGo.complete);
-    final sent = expectLater(
-      client.addStream(source.stream),
-      throwsA(isA<Exception>()),
-    );
-    source.add(Uint8List(100000000));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    client.destroy();
-    await sent;
-    await isLetGo.future;
-  });
+  for (final length in [1, 100000000]) {
+    test('lets go of a source after $length bytes', () async {
+      final (client, host) = await _pair(make());
+      host.input.pause();
+      final isLetGo = Completer<void>();
+      final source = StreamController<List<int>>(onCancel: isLetGo.complete);
+      final sent = expectLater(
+        client.addStream(source.stream),
+        throwsA(isA<SocketException>()),
+      );
+      source.add(Uint8List(length));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      client.destroy();
+      await sent;
+      await isLetGo.future;
+    });
+  }
 
   test('takes a lot at once', () async {
     final (client, host) = await _pair(make());
