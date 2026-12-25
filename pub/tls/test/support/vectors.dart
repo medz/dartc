@@ -17,29 +17,16 @@ Uint8List bytesOf(String text) => Uint8List.fromList([
 String hexOf(List<int> bytes) =>
     [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
 
-/// The commit of https://github.com/C2SP/wycheproof that the vectors are of.
-const _revision = 'cb2308fa39a7451e03405ef4796d62dc9924d82d';
+/// The commits of https://github.com/C2SP/wycheproof and of
+/// https://github.com/C2SP/x509-limbo that the vectors are of.
+const _wycheproof = 'cb2308fa39a7451e03405ef4796d62dc9924d82d';
+const _limbo = '815c1fbd1e84768bfb7d4b830f358a3e234a0901';
 
 /// The vectors of `testvectors_v1/`[name]`_test.json` in Wycheproof, whose
-/// SHA-256 digest is [digest], each with what its group says. The first use
-/// fetches the file. Without it the test fails, and says why.
+/// SHA-256 digest is [digest], each with what its group says.
 Iterable<Map<String, Object?>> wycheproof(String name, String digest) sync* {
-  final file = File('.dart_tool/wycheproof/$digest.json');
-  if (!file.existsSync()) {
-    // Suites that run together may fetch the same file.
-    file.parent.createSync(recursive: true);
-    final fetched = '${file.path}.$pid';
-    _fetch('testvectors_v1/${name}_test.json', fetched);
-    File(fetched).renameSync(file.path);
-  }
-  final bytes = file.readAsBytesSync();
-  final found = hexOf((Sha256()..add(bytes)).close());
-  if (found != digest) {
-    file.deleteSync();
-    throw StateError('The vectors $name have the digest $found, not $digest');
-  }
-  final json = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
-  for (final group in json['testGroups'] as List<Object?>) {
+  final path = 'wycheproof/$_wycheproof/testvectors_v1/${name}_test.json';
+  for (final group in _vectors(path, digest)['testGroups'] as List<Object?>) {
     final shared = group as Map<String, Object?>;
     for (final vector in shared['tests'] as List<Object?>) {
       yield {...shared, ...vector as Map<String, Object?>};
@@ -47,10 +34,53 @@ Iterable<Map<String, Object?>> wycheproof(String name, String digest) sync* {
   }
 }
 
-/// Writes the file at [path] of Wycheproof to [output].
+/// The chains of certificates of x509-limbo, which include those of BetterTLS.
+List<Map<String, Object?>> limbo() =>
+    (_vectors(
+              'x509-limbo/$_limbo/limbo.json',
+              '5251fb2c621b3d3e46fb2ed618ee4a93097751479eb2d234306d487d99fac540',
+            )['testcases']
+            as List<Object?>)
+        .cast();
+
+/// The bytes of [certificates] as x509-limbo writes them.
+List<Uint8List> certificatesOf(Object? certificates) => [
+  for (final text in certificates as List<Object?>)
+    base64.decode(
+      (text as String)
+          .split('\n')
+          .where((line) => !line.startsWith('-'))
+          .join(),
+    ),
+];
+
+/// The file at [path] of C2SP, whose SHA-256 digest is [digest]. The first use
+/// fetches it. Without it the test fails, and says why.
+Map<String, Object?> _vectors(String path, String digest) {
+  final file = File('.dart_tool/vectors/$digest.json');
+  if (!file.existsSync()) {
+    // Suites that run together may fetch the same file, also in one process.
+    file.parent.createSync(recursive: true);
+    final own = file.parent.createTempSync();
+    try {
+      _fetch(path, '${own.path}/fetched');
+      File('${own.path}/fetched').renameSync(file.path);
+    } finally {
+      own.deleteSync(recursive: true);
+    }
+  }
+  final bytes = file.readAsBytesSync();
+  final found = hexOf((Sha256()..add(bytes)).close());
+  if (found != digest) {
+    file.deleteSync();
+    throw StateError('The vectors $path have the digest $found, not $digest');
+  }
+  return jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+}
+
+/// Writes the file at [path] of C2SP to [output].
 void _fetch(String path, String output) {
-  final url =
-      'https://raw.githubusercontent.com/C2SP/wycheproof/$_revision/$path';
+  final url = 'https://raw.githubusercontent.com/C2SP/$path';
   final fetched = Process.runSync('curl', [
     '--silent',
     '--show-error',
