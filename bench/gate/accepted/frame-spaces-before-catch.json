@@ -1,0 +1,6 @@
+{
+  "why": "What a frame holds for a function value is now emptied before a call whose throw leads to its use. Without this the program crashes. The compiler is larger by the code that finds the place.",
+  "bytes": {
+    "dartc": 600
+  }
+}
