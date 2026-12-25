@@ -288,7 +288,11 @@ extension on _Builder {
     if (!_sharesValues(kind, to) || !_isOpen(type) && !_canHave(kind, type)) {
       return library.typeSystem.isNullable(type) ? _null : _unreachable();
     }
-    if (kind is _Instances) return value.as(_promoted(kind, type));
+    if (kind is _Instances) {
+      final narrowed = _promoted(kind, type);
+      if (narrowed.length == 0 && !narrowed.nullable) _unreachable();
+      return value.as(narrowed);
+    }
     if (kind is _Functions) return value.as(_promotedFunction(kind, type));
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
