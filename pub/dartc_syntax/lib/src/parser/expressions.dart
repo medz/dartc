@@ -47,7 +47,10 @@ extension on Parser {
     while (true) {
       final level = _level;
       if (level == .none || level.index < lowest) return node;
-      if (level.index >= limit) {
+      // The grammar has no `a < b as T` without parentheses, but published
+      // packages have it, and it means only one thing.
+      final isTyped = _kind == .asWord || _kind == .isWord;
+      if (level.index >= limit && !(isTyped && level.index == limit)) {
         _fail('This operator needs parentheses around what is in front of it.');
       }
       final start = _place, kind = _operator();

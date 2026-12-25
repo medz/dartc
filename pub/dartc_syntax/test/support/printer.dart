@@ -1,5 +1,7 @@
 import 'package:dartc_syntax/dartc_syntax.dart';
 
+part 'statement_printer.dart';
+
 /// Writes a tree as the tokens it was read from, without commas and
 /// semicolons, and with marks around what belongs together. A literal is
 /// the place where it starts.
@@ -21,7 +23,7 @@ final class Printer(final Tree _tree, final Names _names) {
 
   void _all(Place list, [void Function(Node)? write]) {
     for (var i = 0; i < _tree.count(list); i++) {
-      (write ?? print)(_tree.itemNode(list, i));
+      (write ?? add)(_tree.itemNode(list, i));
     }
   }
 
@@ -50,10 +52,10 @@ final class Printer(final Tree _tree, final Names _names) {
   void _maybe(String text, Node node) {
     if (node.isNone) return;
     _write(text);
-    print(node);
+    add(node);
   }
 
-  void print(Node node) {
+  void add(Node node) {
     if (node.isNone) return;
     _all(_tree.annotations(node), _annotation);
     final kind = _tree.kind(node);
@@ -75,10 +77,10 @@ final class Printer(final Tree _tree, final Names _names) {
   void _annotation(Node node) {
     _write('@');
     if (_tree.kind(node) == .create) {
-      print(_tree.leftNode(node));
+      add(_tree.leftNode(node));
       _arguments(_tree.rightPlace(node));
     } else {
-      print(node);
+      add(node);
     }
   }
 
@@ -109,15 +111,15 @@ final class Printer(final Tree _tree, final Names _names) {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
     if (_binary[kind] case final operator?) {
       return _marked('e', () {
-        print(left);
+        add(left);
         _write(operator);
-        print(right);
+        add(right);
       });
     }
     if (_prefix[kind] case final operator?) {
       return _marked('e', () {
         _write(operator);
-        print(left);
+        add(left);
       });
     }
     switch (kind) {
@@ -131,7 +133,7 @@ final class Printer(final Tree _tree, final Names _names) {
         for (var i = 0; i < _tree.count(parts); i++) {
           i.isEven
               ? _literal(_tree.item(parts, i))
-              : print(_tree.itemNode(parts, i));
+              : add(_tree.itemNode(parts, i));
         }
       case .adjacentStrings:
         _all(_tree.leftPlace(node));
@@ -152,7 +154,7 @@ final class Printer(final Tree _tree, final Names _names) {
         _nameOf(_tree.leftName(node));
         _maybe(':', right);
       case .mapEntry:
-        print(left);
+        add(left);
         _maybe(':', right);
       case .spread || .nullSpread:
         _maybe(kind == .spread ? '...' : '...?', left);
@@ -165,7 +167,7 @@ final class Printer(final Tree _tree, final Names _names) {
         _maybe('const', left);
       case .create:
         if (_tree.source[_tree.start(node)] == 0x6e) _write('new');
-        print(left);
+        add(left);
         _arguments(_tree.rightPlace(node));
       case .constructorName:
         _unmarkedType(left);
@@ -184,44 +186,44 @@ final class Printer(final Tree _tree, final Names _names) {
         _write('.');
         _nameOf(_tree.leftName(node));
       case .property || .nullProperty:
-        print(left);
+        add(left);
         if (_tree.kind(left) != .cascadeTarget) {
           _write(kind == .property ? '.' : '?.');
         }
         _nameOf(_tree.rightName(node));
       case .element || .nullElement:
-        print(left);
+        add(left);
         if (kind == .nullElement) _write('?');
         _maybe('[', right);
         _write(']');
       case .call:
-        print(left);
+        add(left);
         _arguments(_tree.rightPlace(node));
       case .instantiate:
-        print(left);
+        add(left);
         _types(_tree.rightPlace(node));
       case .notNull:
-        print(left);
+        add(left);
         _write('!');
       case .incrementAfter || .decrementAfter:
         _marked('e', () {
-          print(left);
+          add(left);
           _write(kind == .incrementAfter ? '++' : '--');
         });
       case .conditional:
         final parts = _tree.rightPlace(node);
         _marked('e', () {
-          print(left);
+          add(left);
           _maybe('?', _tree.nodeAt(parts, 0));
           _maybe(':', _tree.nodeAt(parts, 1));
         });
       case .cascade || .nullCascade:
         _marked('e', () {
-          print(left);
+          add(left);
           final sections = _tree.rightPlace(node);
           for (var i = 0; i < _tree.count(sections); i++) {
             _dots = i == 0 && kind == .nullCascade ? '?..' : '..';
-            print(_tree.itemNode(sections, i));
+            add(_tree.itemNode(sections, i));
           }
         });
       case .cascadeTarget:
@@ -232,7 +234,7 @@ final class Printer(final Tree _tree, final Names _names) {
           _in(') {', _tree.rightPlace(node), '}');
         });
       case .switchCase:
-        print(left);
+        add(left);
         _maybe('=>', right);
       default:
         throw StateError('$kind');
@@ -258,7 +260,7 @@ final class Printer(final Tree _tree, final Names _names) {
         _unmarkedType(_tree.leftNode(node));
         _write('?');
       case .functionType:
-        print(_tree.leftNode(node));
+        add(_tree.leftNode(node));
         _write('Function');
         _signature(_tree.rightPlace(node));
       default:
@@ -282,7 +284,7 @@ final class Printer(final Tree _tree, final Names _names) {
         open = modifiers.has(.named) ? '{' : '[';
         _write(open);
       }
-      print(node);
+      add(node);
     }
     if (open != '') _write(open == '{' ? '}' : ']');
     _write(')');
@@ -318,7 +320,7 @@ final class Printer(final Tree _tree, final Names _names) {
         final parts = _tree.leftPlace(node);
         _marked('v', () {
           _modifiers(_tree.modifiersAt(parts, 0));
-          print(_tree.nodeAt(parts, 1));
+          add(_tree.nodeAt(parts, 1));
           _all(_tree.rightPlace(node));
         });
       case .variable:
@@ -332,7 +334,7 @@ final class Printer(final Tree _tree, final Names _names) {
         _marked('d', () {
           _write('this');
           _initializers(_tree.leftPlace(node));
-          print(right);
+          add(right);
         });
       case .enumConstant:
         final parts = _tree.rightPlace(node);
@@ -359,7 +361,7 @@ final class Printer(final Tree _tree, final Names _names) {
     final modifiers = parts.modifiers(_tree), type = parts.type(_tree);
     _modifiers(modifiers);
     final function = _ownFunction(type);
-    print(function.isNone ? type : _tree.leftNode(function));
+    add(function.isNone ? type : _tree.leftNode(function));
     if (modifiers.has(.isThis)) _write('this .');
     if (modifiers.has(.isSuper)) _write('super .');
     if (_tree.left(node) != 0) _nameOf(_tree.leftName(node));
@@ -385,7 +387,7 @@ final class Printer(final Tree _tree, final Names _names) {
     final parts = FunctionParts(_tree.rightPlace(node));
     final modifiers = parts.modifiers(_tree);
     _modifiers(modifiers);
-    print(parts.result(_tree));
+    add(parts.result(_tree));
     if (modifiers.has(.getter)) _write('get');
     if (modifiers.has(.setter)) _write('set');
     if (modifiers.has(.operator)) _write('operator');
@@ -394,7 +396,7 @@ final class Printer(final Tree _tree, final Names _names) {
     _types(parts.typeParameters(_tree));
     if (!modifiers.has(.getter)) _parameters(parts.parameters(_tree));
     _async(modifiers);
-    print(parts.body(_tree));
+    add(parts.body(_tree));
   }
 
   void _async(Modifiers modifiers) {
@@ -411,7 +413,7 @@ final class Printer(final Tree _tree, final Names _names) {
     _parameters(parts.parameters(_tree));
     _initializers(parts.initializers(_tree));
     _maybe('=', parts.target(_tree));
-    print(parts.body(_tree));
+    add(parts.body(_tree));
   }
 
   void _initializers(Place list) {
@@ -423,7 +425,7 @@ final class Printer(final Tree _tree, final Names _names) {
     final parts = _tree.rightPlace(node), type = _tree.nodeAt(parts, 1);
     _write('typedef');
     final isOwn = _tree.start(type) == _tree.start(node);
-    if (isOwn) print(_tree.leftNode(type));
+    if (isOwn) add(_tree.leftNode(type));
     _nameOf(_tree.leftName(node));
     _types(_tree.placeAt(parts, 0));
     isOwn
@@ -480,7 +482,7 @@ final class Printer(final Tree _tree, final Names _names) {
         if (_tree.left(node) != 0) _nameOf(_tree.leftName(node));
       case .import || .export:
         _write(kind.name);
-        print(left);
+        add(left);
         final parts = ImportParts(_tree.rightPlace(node));
         _all(parts.configurations(_tree));
         if (parts.modifiers(_tree).has(.deferred)) _write('deferred');
@@ -495,7 +497,7 @@ final class Printer(final Tree _tree, final Names _names) {
         final parts = _tree.rightPlace(node);
         _maybe('==', _tree.nodeAt(parts, 0));
         _write(')');
-        print(_tree.nodeAt(parts, 1));
+        add(_tree.nodeAt(parts, 1));
       case .show || .hide:
         _write(kind.name);
         _names_(_tree.leftPlace(node));
@@ -503,7 +505,7 @@ final class Printer(final Tree _tree, final Names _names) {
         _maybe('part', left);
       case .partOf:
         _write('part of');
-        print(left);
+        add(left);
         if (_tree.right(node) != 0) _nameOf(_tree.rightName(node));
       case .unit:
         _all(_tree.leftPlace(node));
@@ -523,199 +525,6 @@ final class Printer(final Tree _tree, final Names _names) {
         if (_tree.source[_tree.start(node) - 1] == 0x2e) _write('this .');
         _nameOf(_tree.leftName(node));
         _maybe('=', right);
-      default:
-        throw StateError('$kind');
-    }
-  }
-
-  void _statement(Node node, Kind kind) => switch (kind) {
-    .caseCondition => _case(node),
-    .guarded => _guarded(node),
-    .loopVariable => _marked('v', () => _loopVariable(node)),
-    .switchMember => _switchMember(node),
-    .catchClause => _catch(node),
-    .asserting => _assertion(node),
-    _ => _marked('s', () => _whole(node, kind)),
-  };
-
-  void _case(Node node) {
-    print(_tree.leftNode(node));
-    _maybe('case', _tree.rightNode(node));
-  }
-
-  void _guarded(Node node) {
-    print(_tree.leftNode(node));
-    _maybe('when', _tree.rightNode(node));
-  }
-
-  void _loopVariable(Node node) {
-    final parts = _tree.leftPlace(node);
-    _modifiers(_tree.modifiersAt(parts, 0));
-    print(_tree.nodeAt(parts, 1));
-    _nameOf(_tree.rightName(node));
-  }
-
-  void _switchMember(Node node) {
-    _all(_tree.leftPlace(node), (head) {
-      switch (_tree.kind(head)) {
-        case .label:
-          _nameOf(_tree.leftName(head));
-        case .defaultHead:
-          _write('default');
-        default:
-          _maybe('case', _tree.leftNode(head));
-      }
-      _write(':');
-    });
-    _all(_tree.rightPlace(node));
-  }
-
-  void _catch(Node node) {
-    final parts = _tree.leftPlace(node);
-    _maybe('on', _tree.nodeAt(parts, 0));
-    if (!_tree.nodeAt(parts, 1).isNone) {
-      _maybe('catch (', _tree.nodeAt(parts, 1));
-      print(_tree.nodeAt(parts, 2));
-      _write(')');
-    }
-    print(_tree.rightNode(node));
-  }
-
-  void _assertion(Node node) {
-    _maybe('assert (', _tree.leftNode(node));
-    print(_tree.rightNode(node));
-    _write(')');
-  }
-
-  void _whole(Node node, Kind kind) {
-    final left = _tree.leftNode(node), right = _tree.rightNode(node);
-    switch (kind) {
-      case .block:
-        _in('{', _tree.leftPlace(node), '}');
-      case .expressionStatement:
-        print(left);
-      case .empty:
-        break;
-      case .branch:
-        final parts = _tree.rightPlace(node);
-        _maybe('if (', left);
-        _maybe(')', _tree.nodeAt(parts, 0));
-        _maybe('else', _tree.nodeAt(parts, 1));
-      case .whileLoop:
-        _maybe('while (', left);
-        _maybe(')', right);
-      case .doLoop:
-        _maybe('do', left);
-        _maybe('while (', right);
-        _write(')');
-      case .forLoop:
-        final parts = _tree.leftPlace(node);
-        _write('for (');
-        print(_tree.nodeAt(parts, 0));
-        print(_tree.nodeAt(parts, 1));
-        _all(_tree.placeAt(parts, 2));
-        _maybe(')', right);
-      case .forIn || .awaitForIn:
-        final parts = _tree.leftPlace(node);
-        _write(kind == .forIn ? 'for (' : 'await for (');
-        print(_tree.nodeAt(parts, 0));
-        _maybe('in', _tree.nodeAt(parts, 1));
-        _maybe(')', right);
-      case .switchStatement:
-        _maybe('switch (', left);
-        _in(') {', _tree.rightPlace(node), '}');
-      case .labeled:
-        _nameOf(_tree.leftName(node));
-        _maybe(':', right);
-      case .tryStatement:
-        final parts = _tree.rightPlace(node);
-        _maybe('try', left);
-        _all(_tree.placeAt(parts, 1));
-        _maybe('finally', _tree.nodeAt(parts, 0));
-      default:
-        _jump(node, kind, left);
-    }
-  }
-
-  void _jump(Node node, Kind kind, Node left) {
-    switch (kind) {
-      case .returning:
-        _write('return');
-        print(left);
-      case .breaking || .continuing:
-        _write(kind == .breaking ? 'break' : 'continue');
-        if (_tree.left(node) != 0) _nameOf(_tree.leftName(node));
-      case .rethrowing:
-        _write('rethrow');
-      default:
-        _maybe(kind == .yielding ? 'yield' : 'yield *', left);
-    }
-  }
-
-  static const _relations = {
-    Kind.equalPattern: '==', Kind.notEqualPattern: '!=', //
-    Kind.lessPattern: '<', Kind.greaterPattern: '>',
-    Kind.lessEqualPattern: '<=', Kind.greaterEqualPattern: '>=',
-  };
-
-  void _pattern(Node node, Kind kind) {
-    if (kind == .restPattern) {
-      _write('...');
-      return print(_tree.leftNode(node));
-    }
-    if (kind == .entryPattern) {
-      print(_tree.leftNode(node));
-      return _maybe(':', _tree.rightNode(node));
-    }
-    if (kind == .fieldPattern) {
-      if (_tree.source[_tree.start(node)] != 0x3a) {
-        _nameOf(_tree.leftName(node));
-      }
-      return _maybe(':', _tree.rightNode(node));
-    }
-    if (kind == .declareFinal || kind == .declareVar) {
-      void write() {
-        _write(kind == .declareFinal ? 'final' : 'var');
-        print(_tree.leftNode(node));
-        _maybe('=', _tree.rightNode(node));
-      }
-
-      return _tree.right(node) == 0 ? write() : _marked('v', write);
-    }
-    _marked('p', () => _wholePattern(node, kind));
-  }
-
-  void _wholePattern(Node node, Kind kind) {
-    final left = _tree.leftNode(node), right = _tree.rightNode(node);
-    if (_relations[kind] case final operator?) return _maybe(operator, left);
-    switch (kind) {
-      case .orPattern || .andPattern:
-        print(left);
-        _maybe(kind == .orPattern ? '||' : '&&', right);
-      case .castPattern:
-        print(left);
-        _maybe('as', right);
-      case .nullCheckPattern || .nullAssertPattern:
-        print(left);
-        _write(kind == .nullCheckPattern ? '?' : '!');
-      case .constantPattern:
-        print(left);
-      case .namePattern:
-        _nameOf(_tree.leftName(node));
-      case .variablePattern:
-        final parts = _tree.rightPlace(node);
-        _modifiers(_tree.modifiersAt(parts, 0));
-        print(_tree.nodeAt(parts, 1));
-        _nameOf(_tree.leftName(node));
-      case .listPattern || .mapPattern:
-        _types(_tree.leftPlace(node));
-        final (open, close) = kind == .listPattern ? ('[', ']') : ('{', '}');
-        _in(open, _tree.rightPlace(node), close);
-      case .recordPattern:
-        _in('(', _tree.leftPlace(node), ')');
-      case .objectPattern:
-        _unmarkedType(left);
-        _in('(', _tree.rightPlace(node), ')');
       default:
         throw StateError('$kind');
     }

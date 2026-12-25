@@ -1,7 +1,7 @@
 part of '../parser.dart';
 
 /// How tightly the operators with two operands bind.
-enum _Level {
+enum _Level() {
   none,
   ifNull,
   either,

@@ -1,7 +1,7 @@
 /// What a node of a tree is. Each kind says what its left and right numbers
 /// are: a node, a list, a name, or a record of more numbers. `[…]` is a list,
 /// `{…}` a record, and a `?` tells that the number is 0 if there is none.
-enum Kind {
+enum Kind() {
   none,
 
   // Expressions.

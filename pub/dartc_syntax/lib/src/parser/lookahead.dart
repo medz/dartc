@@ -150,14 +150,14 @@ extension on Parser {
 
   /// Whether the `<` that is next starts the type arguments of what is in
   /// front of it. The token behind them decides.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md)
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L438-L470)
   bool get _startsTypeArguments {
     final end = _skipTypeArguments(_at);
     if (end < 0) return false;
     return switch (_kindAt(end)) {
       .openParen || .period || .equal || .notEqual => true,
       .closeParen || .closeBracket || .closeBrace || .semicolon => true,
-      .colon || .comma => true,
+      .colon || .comma || .stringMiddle || .stringTail => true,
       _ => false,
     };
   }
@@ -192,6 +192,7 @@ extension on Parser {
     if (!_startsExpression(_ahead())) return false;
     final at = _at, items = _items.length, mark = _tree.mark;
     final allowsFunctions = _allowsFunctions, colons = _colons;
+    final isAsync = _isAsync, isGenerator = _isGenerator;
     var isConditional = true;
     try {
       _advance();
@@ -207,6 +208,8 @@ extension on Parser {
     }
     _allowsFunctions = allowsFunctions;
     _colons = colons;
+    _isAsync = isAsync;
+    _isGenerator = isGenerator;
     _items.length = items;
     _tree.cut(mark);
     _goTo(at);

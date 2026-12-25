@@ -11,10 +11,37 @@ List<String> reference(String source, String path) {
   return result;
 }
 
+/// [tokens] with the words in front of each declaration in one order, which
+/// a tree does not keep.
+List<String> ordered(List<String> tokens) {
+  const words = {
+    'external', 'abstract', 'static', 'covariant', 'late', 'final', 'var', //
+    'const', 'factory', 'base', 'interface', 'sealed', 'mixin', 'required',
+  };
+  final result = <String>[], run = <String>[];
+  for (final token in tokens) {
+    if (words.contains(token)) {
+      run.add(token);
+    } else {
+      result
+        ..addAll(run..sort())
+        ..add(token);
+      run.clear();
+    }
+  }
+  return result..addAll(run);
+}
+
 const _dropped = {',', ';', ''};
 
 void _write(AstNode node, List<String> to) {
-  if (node is Comment) return;
+  if (node is Comment || node is ScriptTag) return;
+  // Without an argument, the parentheses say nothing.
+  if (node is ArgumentList &&
+      node.arguments.isEmpty &&
+      node.parent is EnumConstantArguments) {
+    return;
+  }
   if (node is ParenthesizedPattern) return _write(node.pattern, to);
   if (node is DottedName) {
     return to.add(node.tokens.map((t) => t.lexeme).join());

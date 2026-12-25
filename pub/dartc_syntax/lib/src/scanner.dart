@@ -288,7 +288,9 @@ final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
       _fail('Nothing opens what ${kind.text} closes here.');
     }
     _open.removeLast();
-    _tokens._pairs[open] = _tokens._add(kind, _at++);
+    // The columns can be other ones once the token is added.
+    final close = _tokens._add(kind, _at++);
+    _tokens._pairs[open] = close;
   }
 
   void _closeBrace() {

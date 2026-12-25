@@ -122,6 +122,7 @@ const _imports = <String, Set<String>>{
     'dartc/compiler_api.dart',
     'dartc_digest/dartc_digest.dart',
   },
+  'dartc_syntax': {},
   'dartc_windows': {
     'dartc_aarch64/assembler.dart',
     'dartc_aarch64/dartc_aarch64.dart',
@@ -342,6 +343,11 @@ String? _boundary(
   if (path.startsWith('pub/$owner/test/') &&
       directive is ImportDirective &&
       _testImports.contains(reference)) {
+    return null;
+  }
+  // The syntax trees are held against those of the analyzer.
+  if (path.startsWith('pub/dartc_syntax/test/') &&
+      reference.startsWith('analyzer/dart/')) {
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&

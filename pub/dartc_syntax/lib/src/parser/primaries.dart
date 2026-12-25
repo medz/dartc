@@ -1,7 +1,11 @@
 part of '../parser.dart';
 
 /// What a body belongs to.
-enum _Owner { closure, statement, member }
+enum _Owner() {
+  closure,
+  statement,
+  member,
+}
 
 extension on Parser {
   /// An expression without operators and selectors around.
