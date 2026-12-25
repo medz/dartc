@@ -170,6 +170,7 @@ void _encrypt(
     _rounds(keys, bits);
     _unpack(bits, data, at);
   }
+  bits.fillRange(0, 8, 0);
 }
 
 /// Puts the bits of four [blocks] where [_rounds] wants them.
