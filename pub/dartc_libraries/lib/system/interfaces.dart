@@ -7,15 +7,11 @@ final class const InterfaceEntry(
   final SocketAddress address,
 
   /// The number of bits of the address that all of its network have.
-  final int prefixLength,
-
-  /// The address for all of the network, which only IPv4 has.
-  final Bytes? broadcast, {
+  final int prefixLength, {
   required final bool isLoopback,
 });
 
 const _isUp = 1;
-const _hasBroadcast = 2;
 const _isLoopback = 8;
 
 /// The addresses of all interfaces.
@@ -33,7 +29,7 @@ List<InterfaceEntry> _hostInterfaces() {
   final entries = <InterfaceEntry>[];
   var next = first.getInt64(0);
   while (next != 0) {
-    // The next one, the name, flags, the address, its mask and the broadcast.
+    // The next one, the name, flags, the address and its mask.
     final entry = Bytes.at(next, 48);
     next = entry.getInt64(0);
     final flags = entry.getUint32(16);
@@ -41,16 +37,12 @@ List<InterfaceEntry> _hostInterfaces() {
     if (flags & _isUp == 0 || address == null) continue;
     final name = entry.getInt64(8);
     final mask = entry.getInt64(32);
-    final broadcast = flags & _hasBroadcast != 0 && address.family == .ipv4
-        ? _addressAt(entry.getInt64(40))
-        : null;
     entries.add(
       InterfaceEntry(
         textAt(name),
         _ifNametoindex(name),
         address,
         mask == 0 ? 8 * address.address.length : _maskLength(mask, address),
-        broadcast?.address,
         isLoopback: flags & _isLoopback != 0,
       ),
     );
@@ -171,7 +163,6 @@ final class _LinuxInterfaces() {
   void _takeAddress(Bytes answer, int at, int end) {
     const addressAttribute = 1;
     const localAttribute = 2;
-    const broadcastAttribute = 4;
     final index = answer.getInt32(at + 4);
     final link = _names[index];
     if (link == null) return;
@@ -194,7 +185,6 @@ final class _LinuxInterfaces() {
           scope: isIpv4 ? 0 : index,
         ),
         answer.getUint8(at + 1),
-        isIpv4 ? part(broadcastAttribute) : null,
         isLoopback: flags & _isLoopback != 0,
       ),
     );

@@ -40,6 +40,7 @@ import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
 import 'cache.dart';
 import 'outlines.dart';
+import 'places.dart';
 import 'standard.dart';
 
 /// A program or C library free of static errors.
@@ -364,8 +365,8 @@ final class Sources(
     int offset,
     String message,
   ) {
-    final at = unit.lineInfo.getLocation(offset);
-    return SourceProblem(unit.path, at.lineNumber, at.columnNumber, message);
+    final (:path, :line, :column) = placeAt(unit.unit, offset);
+    return SourceProblem(path, line, column, shown(message));
   }
 }
 

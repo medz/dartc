@@ -164,20 +164,11 @@ InterfaceEntry _interfaceOf(
   required int prefixLength,
   required bool isLoopback,
 }) {
-  Bytes? broadcast;
-  if (address.family == .ipv4 && !isLoopback) {
-    broadcast = Bytes(4);
-    for (var i = 0; i < 4; i++) {
-      final host = 0xff >> (prefixLength - 8 * i).clamp(0, 8);
-      broadcast.set8(i, address.address.getUint8(i) | host);
-    }
-  }
   return InterfaceEntry(
     name,
     index,
     address,
     prefixLength,
-    broadcast,
     isLoopback: isLoopback,
   );
 }

@@ -81,12 +81,5 @@ String _excerpt(AstNode node) {
 }
 
 /// Where [node] starts.
-({String path, int line, int column}) positionOf(AstNode node) {
-  final unit = node.root as CompilationUnit;
-  final at = unit.lineInfo.getLocation(node.offset);
-  return (
-    path: unit.declaredFragment!.source.fullName,
-    line: at.lineNumber,
-    column: at.columnNumber,
-  );
-}
+Place positionOf(AstNode node) =>
+    placeAt(node.root as CompilationUnit, node.offset);

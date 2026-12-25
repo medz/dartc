@@ -4,7 +4,7 @@ part of 'io.dart';
 final class _RawSecureSocket(
   final RawSocket _raw,
   SecurityContext? context,
-  TlsRequest request, [
+  final TlsRequest _request, [
 
   /// The name that the other side was asked for by.
   final String? _host,
@@ -17,8 +17,8 @@ final class _RawSecureSocket(
     }
     try {
       final used = _SecurityContext._of(context);
-      final library = used._libraryFor(request);
-      _session = library.open(used._identity, request)..onProgress = _progress;
+      final library = used._libraryFor(_request);
+      _session = library.open(used._identity, _request)..onProgress = _progress;
     } on TlsFailure catch (failure) {
       _raw.close();
       throw TlsException._of(failure);
@@ -77,12 +77,13 @@ final class _RawSecureSocket(
     }
   }
 
-  void _fail(Object error) {
+  void _fail(Object error, [StackTrace? trace]) {
     if (_isClosed) return;
-    if (_isConnected) return _end(error);
+    // A side that ended needs no notice that this one does.
+    if (_isConnected) return _end(_hasSentAll && _isAtEnd ? null : error);
     _isClosed = true;
     _release();
-    _handshake.completeError(error);
+    _handshake.completeError(error, trace);
   }
 
   void _giveUp() =>
@@ -112,6 +113,9 @@ final class _RawSecureSocket(
     } on TlsFailure catch (failure) {
       // The other side is told why.
       _flush();
+      if (_request.thrown case (final error, final trace)? when !_isConnected) {
+        return _fail(error, trace);
+      }
       return _fail(
         _isConnected
             ? TlsException._of(failure)
@@ -205,6 +209,9 @@ final class _RawSecureSocket(
   /// taken all yet.
   var _isEnding = false;
 
+  /// Whether the raw socket took all but the notice of the end.
+  var _hasSentAll = false;
+
   @override
   int available() => _input.length;
 
@@ -246,6 +253,9 @@ final class _RawSecureSocket(
   void shutdown(SocketDirection direction) {
     if (_isClosed) return;
     if (direction != .receive && !_isEnding) {
+      _hasSentAll = _takesMore;
+      _lookForEnd();
+      if (_isClosed) return;
       _isEnding = true;
       _session.end();
       _flush();
@@ -253,6 +263,17 @@ final class _RawSecureSocket(
     if (direction == .both) return _end();
     if (direction == .receive) _isAtEnd = true;
     _update();
+  }
+
+  /// Takes what came already, which can be the end of the other side.
+  void _lookForEnd() {
+    if (!_isConnected || _isInputOver || _raw.available() == 0) return;
+    if (_raw.read() case final bytes?) _session.receive(bytes);
+    try {
+      _decrypt();
+    } on TlsFailure catch (failure) {
+      _fail(TlsException._of(failure));
+    }
   }
 
   @override
