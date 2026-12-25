@@ -15,12 +15,12 @@ void _letReadersLeave(int file) {
   if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
 }
 
-/// Whether [file] needs a [_NamedPipe].
-bool _isNamedPipe(int file) =>
-    system.isDarwin && (FileStatus.ofFile(file)?.isNamedPipe ?? false);
+/// Whether [file] needs a [_NamedPipe]. Only macOS has any, and what comes after
+/// a look at the system stays out of the programs of others.
+bool _isNamedPipe(int file) => FileStatus.ofFile(file)?.isNamedPipe ?? false;
 
 _Input _inputFrom(int file, String path, {required bool closes}) =>
-    _isNamedPipe(file)
+    system.isDarwin && _isNamedPipe(file)
     ? _PipeInput(file, path, closes)
     : _Input(file, path, closes);
 
