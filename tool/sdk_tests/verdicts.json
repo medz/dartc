@@ -206,16 +206,6 @@
     "reason": "The wording of errors is not specified.",
     "basis": "https://api.dart.dev/dart-core/Error-class.html"
   },
-  "corelib/splay_tree_test": {
-    "digest": "b9774e0603fd0c76",
-    "failures": [
-      "Expect.equals(expected: <42>, actual: <2>, 'current getter not consistent: 42 -> 2') fails."
-    ],
-    "verdict": "defect",
-    "reason": "current changes when the map is updated.",
-    "basis": "https://api.dart.dev/dart-core/Iterator/current.html",
-    "issue": 632
-  },
   "corelib/string_operator_multiply_test": {
     "digest": "14399e5edea8431c",
     "failures": [

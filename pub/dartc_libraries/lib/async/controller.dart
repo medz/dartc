@@ -248,7 +248,7 @@ final class _AddedStream<T>(final _ControllerBase<T> _controller) {
   /// An error of this belongs to who cancels.
   Future<void> _cancel() {
     _controller._added = null;
-    return _subscription.cancel().whenComplete(_finish);
+    return _finishing(_subscription.cancel(), _finish);
   }
 }
 
@@ -336,7 +336,7 @@ base class _Controller<T>(
     final all = added == null || own == null
         ? added ?? own
         : added.whenComplete(() => own as FutureOr<void>);
-    if (all != null) return all.whenComplete(_finishDone);
+    if (all != null) return _finishing(all, _finishDone);
     _finishDone();
     return null;
   }

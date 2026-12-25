@@ -11,6 +11,7 @@ void main() {
   group('broadcasts', _broadcasts);
   group('abandoned', _abandoned);
   group('derived', _derived);
+  group('ends', _ends);
   group('the error of a cancel', _failedCancels);
   group('subscriptions', _subscriptions);
 }
@@ -228,6 +229,38 @@ void _abandoned() {
         controller.stream.listen(null).cancel();
       }),
       ['cancel'],
+    );
+  });
+}
+
+/// A done event waits for the end of its source only if that takes time.
+void _ends() {
+  List<Object?> seen(
+    StreamController<int> Function(void Function(Object?)) make,
+  ) => run((log) {
+    make(log)
+      ..stream.listen(log, onDone: () => log('done'))
+      ..close();
+    scheduleMicrotask(() => scheduleMicrotask(() => log('later')));
+  });
+
+  test('a done event comes right after onCancel', () {
+    expect(seen((log) => StreamController(onCancel: () => log('canceled'))), [
+      'canceled',
+      'done',
+      'later',
+    ]);
+  });
+
+  test('a done event waits for the future of onCancel', () {
+    expect(
+      seen(
+        (log) => StreamController(
+          onCancel: () =>
+              Future<void>.delayed(Duration.zero).then((_) => log('canceled')),
+        ),
+      ),
+      ['later', 'canceled', 'done'],
     );
   });
 }
