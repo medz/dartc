@@ -86,7 +86,11 @@ final class Curve._(
   Uint8List? secret(Uint8List key, Uint8List peer) {
     if (key.length != bytes) throw ArgumentError('A key has $bytes bytes.');
     final point = _point(peer);
-    return point == null ? null : _multiple(key, _multiples(point)).$1;
+    if (point == null) return null;
+    final (x, y) = _multiple(key, _multiples(point));
+    // It tells x, but for three choices.
+    y.fillRange(0, bytes, 0);
+    return x;
   }
 
   /// Whether the numbers [r] and [s] are a signature by the private key of the
