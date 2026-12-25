@@ -1,0 +1,8 @@
+{
+  "why": "A loop takes in a small function with all the small ones that it calls, so a loop over a list that an extension type or a class wraps runs without calls. Such loops take up to half the time. The compiler grows by the copies in its own loops.",
+  "bytes": {
+    "dartc": 6000,
+    "dart_style": 400,
+    "markdown": 640
+  }
+}

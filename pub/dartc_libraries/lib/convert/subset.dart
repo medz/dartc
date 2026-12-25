@@ -53,11 +53,10 @@ abstract final class const _SubsetDecoder(
   String convert(List<int> bytes, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, bytes.length);
     if (bytes is Uint8List) {
-      final block = bytesOf(bytes), from = bytes.offsetInBytes;
-      if (_last == 0xff ||
-          asciiEnd(block, from + start, from + last) == from + last) {
+      final block = bytesOf(bytes);
+      if (_last == 0xff || asciiEnd(block, start, last) == last) {
         final text = NarrowText(last - start);
-        return (text..copyBytes(0, block, from + start, last - start)).finish();
+        return (text..copyBytes(0, block, start, last - start)).finish();
       }
     }
     var isValid = true;

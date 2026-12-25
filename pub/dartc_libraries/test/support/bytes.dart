@@ -5,6 +5,6 @@ import 'dart:typed_data';
 
 import 'primitives.dart';
 
-Bytes bytesOf(Object list) => Bytes.over((list as Uint8List).buffer);
+Bytes bytesOf(Object list) => Bytes.over(list as Uint8List);
 
 Object listOf(Bytes bytes, int length) => bytes.list(length);

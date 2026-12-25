@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
@@ -77,6 +79,72 @@ void main() {
       expect(ops.any((op) => op is SwapLanes), wide, reason: '$step');
     }
   });
+
+  _testSingles();
+
+  _testShifts();
+}
+
+void _testSingles() {
+  test('one operation on singles needs no doubles', () {
+    for (final (by, isSingle) in [(0.5, true), (0.1, false)]) {
+      final ops = widenLoops(
+        _scaled(by),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      final products = ops.whereType<BinaryLanes>();
+      expect(products.map((o) => o.width).toSet(), {
+        isSingle ? AccessWidth.word32 : AccessWidth.word,
+      });
+      expect(ops.any((op) => op is WidenLanes), !isSingle);
+      expect(ops.any((op) => op is NarrowLanes), !isSingle);
+    }
+  });
+}
+
+void _testShifts() {
+  test('a shift down needs to know the bits above the lanes', () {
+    for (final (signed, extended, shift) in [
+      (true, false, LaneShift.right),
+      (false, false, LaneShift.right),
+      (true, true, LaneShift.rightSigned),
+      (false, true, null),
+    ]) {
+      const n = ValueId(20), word = ValueId(21), down = ValueId(12);
+      final ops = widenLoops(
+        _folding(
+          .word32,
+          (all, read) => [
+            (n, ConstI64(0)),
+            (word, extended ? SignExtendI32(read) : CopyI64(read)),
+            (down, ShiftRightI64(word, 30, signed: signed)),
+            (const ValueId(9), XorI64(all, down)),
+          ],
+        ),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      expect(ops.whereType<ShiftLanes>().map((o) => o.shift).toSet(), {?shift});
+    }
+  });
+  test('lanes turn by a shift each way', () {
+    for (final (width, shifts) in [
+      (AccessWidth.word32, {LaneShift.right, LaneShift.left}),
+      (AccessWidth.half, <LaneShift>{}),
+    ]) {
+      const turned = ValueId(12);
+      final ops = widenLoops(
+        _folding(
+          width,
+          (all, read) => [
+            (turned, RotateRightI32(read, 7)),
+            (const ValueId(9), XorI64(all, turned)),
+          ],
+        ),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      expect(ops.whereType<ShiftLanes>().map((o) => o.shift).toSet(), shifts);
+    }
+  });
 }
 
 /// `for (i = 0; i <= n - step; i += step) sum += swapped(from[i])`, where an
@@ -139,9 +207,27 @@ LirFunction _folding(
   ]);
 }
 
-/// `for (i = 0; i < n; i++) to[i] = from[i] ^ mask`, where [apart] tells how
-/// many bytes `to` lies beyond `from`.
-LirFunction _loop({required int? apart}) {
+/// `for (i = 0; i < n; i++) to[i] = from[i] * by` with numbers of 32 bits.
+LirFunction _scaled(double by) {
+  const v = ValueId.new;
+  final bits = (ByteData(8)..setFloat64(0, by)).getInt64(0);
+  return _loop(
+    apart: null,
+    change: (read) => [
+      (v(20), ConvertFloat(read, narrow: false)),
+      (v(21), ConstI64(bits)),
+      (v(22), BinaryF64(.multiply, v(20), v(21))),
+      (v(10), ConvertFloat(v(22), narrow: true)),
+    ],
+  );
+}
+
+/// `for (i = 0; i < n; i++) to[i] = from[i] ^ mask`, or what [change] makes of
+/// it, where [apart] tells how many bytes `to` lies beyond `from`.
+LirFunction _loop({
+  required int? apart,
+  List<(ValueId, WordOp)> Function(ValueId read)? change,
+}) {
   const v = ValueId.new, b = BlockId.new;
   const to = ValueId(0), from = ValueId(1), mask = ValueId(2), i = ValueId(5);
   return LirFunction(Declaration(library: 'test', name: 'loop'), [
@@ -161,7 +247,7 @@ LirFunction _loop({required int? apart}) {
       (v(7), ConstI64(-4)),
       (v(8), SubProductI64(from, i, v(7))),
       (v(9), LoadWord(v(8), .word32)),
-      (v(10), XorI64(v(9), mask)),
+      ...change?.call(v(9)) ?? [(v(10), XorI64(v(9), mask))],
       (v(11), SubProductI64(apart == null ? to : from, i, v(7))),
       (v(12), StoreWord(v(11), v(10), .word32, apart ?? 0)),
       (v(13), ConstI64(1)),
