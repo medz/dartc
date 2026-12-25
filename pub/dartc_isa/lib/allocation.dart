@@ -66,7 +66,6 @@ base class RegisterAllocation(
   final _comparedInMemory = <ValueId>{};
   late final Map<ValueId, int> displacements;
 
-  /// The register with the address of the isolate, if the program has any.
   final int? _isolateBase = isolated.isEmpty ? null : isolate;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
