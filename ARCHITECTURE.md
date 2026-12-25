@@ -325,15 +325,6 @@ the step need no more definitions than it removes. The rewritten exit
 can leave an unused comparison. Follow the inputs of retained operations
 and transfers back through tests and literals. Each visited definition
 leaves the candidate table once. Drop only those still in it.
-With a dynamic upper bound and a zero start, a pure loop can process
-whole groups and leave the remaining iterations to the original loop.
-If an addition observes each masked value, take the first difference
-`d = x' - x`. Then `d' = a*d + b` modulo the mask plus one. The
-[optimizer](pub/dartc_optimize/lib/src/affine.dart) derives each prefix
-from the same `x` and `d` and masks it before the addition. When a shifted
-add can compute the scalar update directly, it can instead keep the mask
-off the recurrence. Both forms retain the original empty range and
-permit independent scalar calls to run on separate native threads.
 
 ```text
 entry(x: DartInt, y: DartInt):
@@ -628,11 +619,6 @@ converts. Its ranges go over every other tag, so they stay few. General values
 have the first tags and null has the first of these. So one range has all objects,
 which is what a `List<Object>` tests of a value that it gets.
 
-A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
-can group equal integer updates until a possible deviation. The proof
-stops at the first repeated block, unknown test or effect. Unequal inputs,
-the exceptional iteration and any tail still execute the original checks.
-
 [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16456-L16471)
 evaluates both operands, handles null, then uses the left operand's operator.
 Even a reference compared with itself can run an override. NaN compares
@@ -651,9 +637,7 @@ Concatenation widens narrow parts as needed and preserves zero padding.
 This invariant lets [equality](pub/dartc_libraries/lib/core/string_search.dart) compare width, length and words. A slice of a wide
 String is narrow if its own units fit. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
-MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
-of constants and integer conversions consumed only by a write can use
-a limited part of the frame. Adjacent literals combine before
+MIR retains the parts until lowering. Adjacent literals combine before
 encoding so a surrogate pair can span two parts. The operands and any
 user conversions retain their evaluation order.
 
@@ -753,9 +737,7 @@ its initial bits directly. For a computed initializer, a separate word
 records whether the binding exists. A read triggers initialization only
 while the binding is absent. An assignment binds it immediately.
 An image lays out just the words reached from its roots.
-An opaque call invalidates a cached read. Only an uninterrupted sequence
-of local arithmetic and binding accesses can carry a stored value around
-a loop.
+An opaque call invalidates a cached read.
 [Late-initialized getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1784-L1807)
 
 The frontend emits calls to accessors in the order the source executes. The
@@ -832,11 +814,6 @@ order. Field expressions still run in source order.
 
 ### Loops
 
-A counted loop that links each new instance to the previous one becomes a
-single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
-loop reads the chain and the counter through a join, never the header's
-entry values.
-
 A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/reads.dart)
 serves everything it dominates, and a read in a loop's header moves before
 the loop. A check that repeats the loop's own test against that length
@@ -876,15 +853,12 @@ reads them or calls.
 A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
 its answer. The proof follows sums that cannot wrap and the tests on the way,
 and argues by induction over the arrivals at a loop's header. After threads
-have divided the loops, a [choice](pub/dartc_optimize/lib/src/fixed_choices.dart)
-that no trip changes, such as which class the elements of a list have, is made
-before the loop. A loop that asks which of several numbers the last trip left,
+have divided the loops, a loop that asks which of several numbers the last trip left,
 as an inlined generator or a sum of a `num` does, gets a
 [part for each](pub/dartc_optimize/lib/src/separate.dart) where that is decided,
 if the parts are shorter than the loop with its questions. Then
 [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
-moves before the loop, and an index that is a product with its counter is
-stepped by an addition. A constant that is no operand of the instructions that
+moves before the loop. A constant that is no operand of the instructions that
 use it [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop that
 calls nothing, or only where it rarely goes.
 
@@ -1843,13 +1817,6 @@ The partial sums combine with [wrapping 64-bit addition](https://github.com/dart
 A recurrence that uses a previous result to compute the next term keeps
 its original order. So does a comparison of two Strings: it ends at the first
 difference, and nothing then bounds its work from below to pay for a launch.
-
-Before scheduling, the same recurrence analysis can eliminate two adjacent
-sums. With equal seeds and invariant arguments, `S(n) - S(n - 1)` is the
-last term for positive `n`. If that term is the index or an invariant
-argument, the inliner can use its value directly. Literals, masks and
-non-overflowing additions can establish the positive bound at a call.
-Other callers retain both sums and remain eligible for parallel execution.
 
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
 scheduler. The library checks bounds and representations before lending

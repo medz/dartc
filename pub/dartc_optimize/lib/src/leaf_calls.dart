@@ -259,29 +259,6 @@ final class LeafInliner(
     return result;
   }
 
-  /// An adjacent difference is a leaf only where the counter is positive.
-  Map<Declaration, MirFunction> inlineDifferences({required int maxValues}) {
-    final forms = <Declaration, (int, _Leaf)>{
-      for (final f in _bodies.values)
-        if (f.blocks.length == 1 && f.blocks.single.end is Return)
-          f.declaration: ?_difference(f, _bodies),
-    };
-    if (forms.isEmpty) return const {};
-    final result = <Declaration, MirFunction>{};
-    for (final f in _bodies.values) {
-      if (!f.callees.any(forms.containsKey)) continue;
-      final bounds = _bounds(f);
-      final next = _inline(f, maxValues, (call) {
-        final form = forms[call.target];
-        if (form == null) return null;
-        final (slot, leaf) = form;
-        return (bounds[call.arguments[slot]]?.$1 ?? 0) > 0 ? leaf : null;
-      });
-      if (!identical(next, f)) result[f.declaration] = next;
-    }
-    return result;
-  }
-
   /// Whether the call to [callee] is the only way into it, so that inlining
   /// moves the body and saves the call.
   bool _movable(StaticCall call, _Leaf callee) =>

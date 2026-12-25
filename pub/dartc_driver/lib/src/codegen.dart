@@ -411,13 +411,6 @@ final class _Codegen(
     }
 
     prune();
-    if (!simplifies) return;
-    final folded = LeafInliner(bodies)
-        .inlineDifferences(maxValues: _maxInlined);
-    if (folded.isEmpty) return;
-    _verifyPrepared(folded.values);
-    bodies.addAll(folded);
-    prune();
   }
 
   MirFunction _dissolved(MirFunction body) =>
@@ -429,9 +422,7 @@ final class _Codegen(
     // That a variable always names one object can show only after that. Each
     // further round takes an object away.
     do {
-      optimized = next.optimize(
-        addShift: target.architecture == .arm64 ? 63 : 3,
-      );
+      optimized = next.optimize();
       next = _dissolved(optimized);
     } while (!identical(next, optimized));
     if (!identical(body, optimized)) {

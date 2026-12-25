@@ -139,9 +139,7 @@ extension on _Lowering {
         end = _number(bounds.maximum);
         bytes = _number(bounds.maximum * size);
       } else {
-        if (!chain.nonEmpty) {
-          _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
-        }
+        _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
         end = n;
         bytes = _add(MulI64(n, width));
       }
@@ -149,12 +147,8 @@ extension on _Lowering {
       i = _fresh();
       tail = _fresh();
       final first = Edge(miss, [zero, zero]);
-      _split(
-        chain.nonEmpty ? Jump(first) : Branch(n, first, Edge(done, [zero])),
-        miss,
-        [i, tail],
-      );
-      end = _batchEnd(n, i, size, zero, chain.nonEmpty);
+      _split(Branch(n, first, Edge(done, [zero])), miss, [i, tail]);
+      end = _batchEnd(n, i, size, zero);
       bytes = _add(MulI64(_add(SubI64(end, i)), width));
     }
     final base = _reserve(_fresh(), chain.classTag, bytes, batch: true);
@@ -196,17 +190,10 @@ extension on _Lowering {
   }
 
   /// A negative length never ends, so its batches stay full.
-  ValueId _batchEnd(
-    ValueId n,
-    ValueId i,
-    int bytes,
-    ValueId zero,
-    bool nonEmpty,
-  ) {
+  ValueId _batchEnd(ValueId n, ValueId i, int bytes, ValueId zero) {
     final count = everyAllocation ? 1 : heapFormat.batchLength(bytes);
     final through = _offset(i, count);
     final sooner = _add(SelectI64(_add(SignedLessI64(n, through)), n, through));
-    if (nonEmpty) return sooner;
     return _add(SelectI64(_add(SignedLessI64(n, zero)), through, sooner));
   }
 
