@@ -1,4 +1,4 @@
-// official: Dart 3.14.0 gives `value` in `int() && num()` the type num, though int is a subtype of it and num promotes nothing.
+// official: Dart 3.14.0 gives `value` the type num after `int() && num()`, though that is no subtype of int, which it had by then (pkg/_fe_analyzer_shared/lib/src/flow_analysis/flow_analysis.dart).
 
 // A case for null leaves a variable of type Object? with the type Object. An
 // extension type that does not implement Object is no subtype of that, but it
