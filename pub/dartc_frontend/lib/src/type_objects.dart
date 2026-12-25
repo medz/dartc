@@ -110,7 +110,8 @@ extension on LibraryMir {
   }
 
   /// Tells each closed type the two longest ranges of tags whose values all
-  /// have it, as the lists have one of their own beside other iterables. These have their numbers by now.
+  /// have it, as the lists have one of their own beside other iterables. The
+  /// tags have their numbers by now.
   void _coverTypes() {
     if (!_testsTypes) return;
     final values = [
