@@ -66,8 +66,19 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
   MirFunction body, {
   required bool some,
 }) {
-  if (body.signature.returnsLanes || _makesFrameStorage(body)) return null;
   final self = body.declaration;
+  if (!body.blocks.any(
+        (b) => b.definitions.any(
+          (d) => switch (d.$2) {
+            StaticCall(:final target) => target == self,
+            _ => false,
+          },
+        ),
+      ) ||
+      body.signature.returnsLanes ||
+      _makesFrameStorage(body)) {
+    return null;
+  }
   final returning = _Returns(body);
   final uses = <ValueId, int>{};
   void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
@@ -112,7 +123,6 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
 /// which keeps the frame. Other calls to itself stay. No address borrowed
 /// from this frame may survive its reuse.
 MirFunction _walkTails(MirFunction body) {
-  if (_makesFrameStorage(body)) return body;
   final first = body.blocks.first;
   Transfer? again(BasicBlock<MirOp> b) =>
       switch ((b.definitions.lastOrNull, b.end)) {
@@ -124,7 +134,9 @@ MirFunction _walkTails(MirFunction body) {
           Jump(Edge(first.id, arguments)),
         _ => null,
       };
-  if (!body.blocks.any((b) => again(b) != null)) return body;
+  if (!body.blocks.any((b) => again(b) != null) || _makesFrameStorage(body)) {
+    return body;
+  }
   var next = body.valueLimit;
   final args = [for (final _ in first.parameters) ValueId(next++)];
   return body.withBlocks([
