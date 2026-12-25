@@ -266,10 +266,14 @@ extension on _Emitter {
 
   void _indirectCall(ValueId id, CallAddress site) {
     final signature = site.abi ?? const CallSignature();
-    final (:target, :moves) = alloc.indirectMoves(site, _ax);
+    final (:target, :moves) = alloc.indirectMoves(id, site, _ax);
     if (_hasOwnFrame(id)) _enter();
     _moveAll(alloc.shelve(id));
     _moveAll(moves);
+    if (alloc.tailCalls.contains(id)) {
+      if (framed) _leave();
+      return a.jumpRegister(target);
+    }
     var callee = target;
     final through = site.through;
     if (through != null || site.variadic && callee == _ax) {
