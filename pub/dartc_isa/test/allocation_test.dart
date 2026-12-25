@@ -60,10 +60,9 @@ void main() {
     },
   );
 
-  test(
-    'a value read again sooner takes the register of one read once',
-    _preferNextRead,
-  );
+  test('a value whose slot takes no instruction gives way', _freeSlot);
+  test('an idle value gives way to a chain of short ones', _chain);
+  test('a value read in one arm gives way to one read in both', _arms);
   test('what a loop only passes on leaves its register first', _passedOn);
   test('a value leaves its register to a later one', _exchange);
 }
@@ -363,14 +362,13 @@ void _passedOn() {
   expect(words.every(isRegister), isFalse);
 }
 
-void _preferNextRead() {
+/// Four words live across calls, three preserved registers. The results of calls
+/// can go where they are kept, but a loaded word would need a store.
+void _freeSlot() {
   const v = ValueId.new, b = BlockId.new;
   const read = Declaration(library: 'example', name: 'read');
   final plan = RegisterAllocation(
     LirFunction(Declaration(library: 'example', name: 'run'), [
-      // Four words live across calls, three preserved registers. The
-      // word read once at the end gives its register to the one read
-      // twice after the next call.
       BasicBlock(
         b(0),
         [v(0)],
@@ -390,8 +388,73 @@ void _preferNextRead() {
     ]),
     _bank,
   );
-  expect(plan.locations[v(1)]!.isRegister, isFalse);
-  expect(plan.locations[v(4)]!.isRegister, isTrue);
+  bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
+  expect(isRegister(v(1)), isTrue);
+  expect([v(2), v(3)].where(isRegister), hasLength(1));
+  expect(isRegister(v(4)), isTrue);
+}
+
+/// As many words as there are registers live past sums of which each is read
+/// only by the next. A slot for one of the words serves all of the sums.
+void _chain() {
+  const v = ValueId.new, b = BlockId.new;
+  final count = _bank.words.length;
+  final words = [for (var i = 0; i < count; i++) v(10 + i)];
+  final sums = [for (var i = 0; i < 8; i++) v(20 + i)];
+  final plan = RegisterAllocation(
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          for (final (i, w) in words.indexed) (w, LoadWord(v(0), .word, 8 * i)),
+          for (final (i, sum) in sums.indexed)
+            (sum, AddI64(i == 0 ? words.first : sums[i - 1], words.first)),
+          for (final (i, w) in words.indexed)
+            (v(30 + i), AddI64(i == 0 ? sums.last : v(29 + i), w)),
+        ],
+        Return(v(29 + count)),
+      ),
+    ]),
+    _bank,
+  );
+  bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
+  expect(sums.every(isRegister), isTrue);
+  expect(isRegister(words.first), isTrue);
+  expect(words.where(isRegister), hasLength(count - 1));
+}
+
+/// One word more than there are registers lives through a loop. Every trip reads
+/// all of them once, but the last one only in one of two arms.
+void _arms() {
+  const v = ValueId.new, b = BlockId.new;
+  final count = _bank.words.length;
+  final words = [for (var i = 0; i < count; i++) v(10 + i)];
+  final plan = RegisterAllocation(
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [for (final (i, w) in words.indexed) (w, LoadWord(v(0), .word, 8 * i))],
+        Jump(Edge(b(1))),
+      ),
+      BasicBlock(b(1), [], [
+        for (final (i, w) in words.indexed.take(count - 1))
+          (v(20 + i), StoreWord(w, w, .word)),
+        (v(1), LoadWord(words.first, .word)),
+      ], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (v(2), StoreWord(words.last, words.last, .word)),
+      ], Jump(Edge(b(3)))),
+      BasicBlock(b(3), [], [
+        (v(3), LoadWord(words.first, .word)),
+      ], Branch(v(3), Edge(b(1)), Edge(b(4)))),
+      BasicBlock(b(4), [], [], Return(words.first)),
+    ]),
+    _bank,
+  );
+  bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
+  expect(words.where((w) => !isRegister(w)), [words.last]);
 }
 
 final _bank = RegisterFile(

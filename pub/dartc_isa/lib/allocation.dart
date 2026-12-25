@@ -22,6 +22,7 @@ part 'src/loop_order.dart';
 part 'src/operands.dart';
 part 'src/products.dart';
 part 'src/recolor.dart';
+part 'src/spills.dart';
 part 'src/updates.dart';
 part 'src/uses.dart';
 part 'src/registers.dart';
@@ -517,10 +518,31 @@ base class RegisterAllocation(
     });
   }
 
-  /// Gives each live value a register for its whole interval, or a slot.
-  /// Values live across a call can use preserved registers unless their
-  /// frame must describe them after control has passed to a native caller.
+  /// Gives each live value a register for its whole interval, or a slot. Where
+  /// registers run out, what goes to slots is chosen for the whole function,
+  /// and the scan starts again without those values.
   void _scan(Set<ValueId>? slotRoots) {
+    final fixed = {...locations}, captured = [...saved];
+    if (!_allocate(slotRoots)) {
+      locations
+        ..clear()
+        ..addAll(fixed);
+      saved
+        ..clear()
+        ..addAll(captured);
+      _shelves.clear();
+      slots = 0;
+      _allocate(slotRoots, spilled: _chooseSpills(slotRoots));
+    }
+    saved.sort();
+  }
+
+  /// Without [spilled], stops at the first value that finds no register, and
+  /// tells whether there was none. With it, such a value or one that costs less
+  /// to keep in a slot gives way. Values live across a call can use preserved
+  /// registers unless their frame must describe them after control has passed
+  /// to a native caller.
+  bool _allocate(Set<ValueId>? slotRoots, {Set<ValueId>? spilled}) {
     final active = <ValueId>[], inMemory = <ValueId>[];
     for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
@@ -536,6 +558,11 @@ base class RegisterAllocation(
         inMemory.add(value);
         continue;
       }
+      if (spilled?.contains(value) == true) {
+        locations[value] = _memoryFor(value, all);
+        inMemory.add(value);
+        continue;
+      }
       final pool = _poolOf(value), busy = _busy(value, others);
       final fixed = _divided(value);
       var register =
@@ -543,6 +570,7 @@ base class RegisterAllocation(
           ? _interruptedRegister(value, pool, busy)
           : _registerFor(value, pool, busy);
       if (register == null) {
+        if (spilled == null && pool.isNotEmpty) return false;
         register = _evict(value, pool.where((r) => !fixed.contains(r)), others);
         bool isOut(ValueId other) => !locations[other]!.isRegister;
         inMemory.addAll(active.where(isOut));
@@ -556,7 +584,7 @@ base class RegisterAllocation(
         active.add(value);
       }
     }
-    saved.sort();
+    return true;
   }
 
   /// Keeps [value] in [register], which the function saves if its caller

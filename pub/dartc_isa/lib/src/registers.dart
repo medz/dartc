@@ -362,6 +362,21 @@ final class RegisterFile({
     _ => const [],
   };
 
+  /// Whether [op] takes no more instructions if [input] is in a slot: the load
+  /// replaces a move, or arithmetic reads it there.
+  bool readsSlot(WordOp op, ValueId input) => switch (op) {
+    CopyI64() || CallDirect() || CallAddress() => true,
+    AddI64() ||
+    SubI64() ||
+    MulI64() ||
+    AndI64() ||
+    OrI64() ||
+    XorI64() ||
+    CompareI64() => memoryArithmetic,
+    BinaryF64(:final right) => memoryArithmetic && input == right,
+    _ => false,
+  };
+
   /// The operand of [op] that has to leave the register of the result first, if
   /// it is there.
   ValueId? readLate(WordOp op) => switch (op) {
