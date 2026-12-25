@@ -18,6 +18,7 @@ part 'src/frame_split.dart';
 part 'src/handlers.dart';
 part 'src/held.dart';
 part 'src/last_calls.dart';
+part 'src/live.dart';
 part 'src/loop_order.dart';
 part 'src/operands.dart';
 part 'src/products.dart';
@@ -52,9 +53,13 @@ base class RegisterAllocation(
     final count? => _file.first(count),
     null => _file,
   };
-  late final blockParameters = {
-    for (final block in function.blocks) block.id: block.parameters,
-  };
+  late final blockParameters = () {
+    final parameters = BlockTable<List<ValueId>>(function.blockLimit);
+    for (final block in function.blocks) {
+      parameters[block.id] = block.parameters;
+    }
+    return parameters;
+  }();
   late final _dominators = function.dominators;
 
   /// The calls in each block that can collect.
@@ -63,21 +68,23 @@ base class RegisterAllocation(
       if (b.definitions.any(_collects))
         b.id: [for (final (id, _) in b.definitions.where(_collects)) id],
   };
-  final constants = <ValueId, int>{};
-  final comparisons = <ValueId, Comparison>{};
+  late final constants = ValueTable<int>(function.valueLimit);
+  late final comparisons = ValueTable<Comparison>(function.valueLimit);
 
   /// Words that the test at the end of a block compares where they are.
-  final _comparedInMemory = <ValueId>{};
+  late final _comparedInMemory = ValueSet(function.valueLimit);
   late final Map<ValueId, int> displacements;
 
   /// The register with the address of the isolate, if the program has any.
   final int? _isolateBase = isolated.isEmpty ? null : isolate;
-  final locations = <ValueId, Location>{};
+  late var _locations = ValueTable<Location>(function.valueLimit);
+  ValueTable<Location> get locations => _locations;
 
   /// The values in each register.
   late final _holders = () {
     final holders = <int, List<ValueId>>{};
-    for (final MapEntry(key: value, value: at) in locations.entries) {
+    for (final value in locations.keys) {
+      final at = locations[value]!;
       if (at.isRegister && _first[value.index] >= 0) {
         (holders[at.register] ??= []).add(value);
       }
@@ -88,9 +95,8 @@ base class RegisterAllocation(
     for (final b in function.blocks)
       if (b.cold) b.id,
   };
-  late final doubles = {
-    for (final i in function.signature.doubles) function.parameters[i],
-  };
+  late final doubles = ValueSet(function.valueLimit)
+    ..addAll(function.signature.doubles.map((i) => function.parameters[i]));
 
   /// The values of sixteen bytes, whose place without a register is two slots.
   late final wide = lanesOf(function);
@@ -132,7 +138,7 @@ base class RegisterAllocation(
       index == 0 ? call : _lanes[call]?[index];
 
   /// Values that hold a heap reference or null.
-  final references = <ValueId>{};
+  late final references = ValueSet(function.valueLimit);
 
   /// References live across a collecting call, in slots and preserved words.
   final safepoints = <ValueId, List<Location>>{};
@@ -168,7 +174,7 @@ base class RegisterAllocation(
   late final _origin = Int32List(function.valueLimit);
   late final _first = _points(), _last = _points();
   final _calls = <ValueId>{};
-  final _preserve = <ValueId>{};
+  late final _preserve = ValueSet(function.valueLimit);
 
   /// The values that each call in a cold block interrupts, the calls that
   /// interrupt each value and the slot for a value that they change.
@@ -181,10 +187,11 @@ base class RegisterAllocation(
   final _passings = <(ValueId, int), int>{};
   late final _accesses = _countAccesses();
   late final _saving = _countSaving();
-  final _lastRead = <BlockId, Map<ValueId, int>>{};
-  late final _liveIn = <BlockId, Set<ValueId>>{
-    for (final block in function.blocks) block.id: {},
-  };
+  late final _reads = BlockTable<_Reads>(function.blockLimit);
+  late final _lastReads = _LastReads(this);
+
+  /// By number, where the list at hand has each value, if it does.
+  late final _at = Int32List(function.valueLimit);
   late final _hints = ValueTable<int>(function.valueLimit);
 
   /// The words that arithmetic can read where they are, each with the operand
@@ -198,7 +205,7 @@ base class RegisterAllocation(
 
   /// The values passed to or from each value along edges.
   late final _partners = ValueTable<List<ValueId>>(function.valueLimit);
-  final _loopUpdates = <ValueId>{};
+  late final _loopUpdates = ValueSet(function.valueLimit);
 
   /// The loop parameter that each value supplies for the next trip.
   final _nextTrips = <ValueId, ValueId>{};
@@ -291,17 +298,19 @@ base class RegisterAllocation(
   Map<ValueId, List<ValueId>> _liveAtCalls(Set<ValueId>? inFrame) {
     final roots = <ValueId, List<ValueId>>{};
     if (!calls) return roots;
+    final live = _LiveValues(_at);
     for (final block in function.blocks) {
-      final live = {
-        for (final edge in block.end.edges) ..._liveIn[edge.block]!,
-      };
+      live.clear();
+      for (final edge in block.end.edges) {
+        _forEachLiveIn(edge.block, live.add);
+      }
       _readAtEnd(block.end, live.add);
       for (final (id, operation) in block.definitions.reversed) {
         live.remove(id);
-        if (_calls.contains(id)) {
-          _interrupt(block, id, operation, live);
+        if (operation is CallOp && _calls.contains(id)) {
+          _interrupt(block, id, operation, live.values);
           if (operation.effects.collects) {
-            final at = live.where(references.contains).toList();
+            final at = live.values.where(references.contains).toList();
             roots[id] = at;
             inFrame?.addAll(at);
           }
@@ -370,9 +379,9 @@ base class RegisterAllocation(
   void _live() {
     var position = 0;
     for (final block in function.blocks) {
-      final reads = _lastRead[block.id] = {};
+      final reads = _reads[block.id] = _Reads();
       void read(ValueId value) {
-        reads[value] = position;
+        reads.note(value, position, _at);
         _extend(value, position);
       }
 
@@ -388,7 +397,7 @@ base class RegisterAllocation(
         _origin[id.index] = number;
         if (operation is CallOp) returned = position + 1;
         if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
-        if (stops.contains(id)) {
+        if (operation is CallOp && stops.contains(id)) {
           if (operation.effects.collects) safepoints[id] = const [];
         } else if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);

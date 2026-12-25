@@ -394,7 +394,7 @@ void _joins() {
     ),
   ]);
   final plan = RegisterAllocation(f, bank);
-  expect(plan.doubles, {v(2), v(4)});
+  expect(_members(plan.doubles), [v(2), v(4)]);
 }
 
 void _nestedSum() {
@@ -426,10 +426,10 @@ void _nestedSum() {
     bank,
   );
   expect(
-    sum(BinaryF64(.add, v(6), v(6))).doubles,
+    _members(sum(BinaryF64(.add, v(6), v(6))).doubles),
     containsAll([v(3), v(4), v(6)]),
   );
-  expect(sum(AndI64(v(6), v(6))).doubles, isNot(contains(v(6))));
+  expect(sum(AndI64(v(6), v(6))).doubles.contains(v(6)), isFalse);
 }
 
 void _products() {
@@ -469,8 +469,8 @@ void _copies() {
     ),
   ], signature: const CallSignature(references: {1}));
   final plan = RegisterAllocation(f, bank);
-  expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
-  expect(plan.references, contains(v(4)));
+  expect(_members(plan.doubles), [v(2), v(5), v(6)]);
+  expect(plan.references.contains(v(4)), isTrue);
 }
 
 void _laneMoves() {
@@ -483,3 +483,8 @@ void _laneMoves() {
   ]);
   expect(moves.map((m) => m.to), [word, lanes]);
 }
+
+List<ValueId> _members(ValueSet values) => [
+  for (var i = 0; i < 16; i++)
+    if (values.contains(ValueId(i))) ValueId(i),
+];
