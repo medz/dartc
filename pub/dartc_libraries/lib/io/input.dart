@@ -30,7 +30,7 @@ Stream<List<int>> _inputOf(int file, String path, [int? most]) {
   if (FileStatus.ofFile(file)?.kind == .file) {
     return _fileInput(file, path, most);
   }
-  final input = _Input(file, path).stream;
+  final input = _inputFrom(file, path, closes: true).stream;
   return most == null ? input : _limited(input, most);
 }
 

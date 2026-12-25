@@ -9,6 +9,11 @@ void main() {
   );
   assert(Platform.environment['path'] == Platform.environment['PATH'], '3');
   assert(Platform.environment['PATH'] != null, '4');
+  assert(Platform.environment.containsKey('pAtH'), '4a');
+  assert(!Platform.environment.containsKey('not a variable'), '4b');
+  assert(Platform.environment.keys.contains('pAtH'), '4c');
+  assert(Platform.environment.keys.contains('PATH'), '4d');
+  assert(Platform.environment.keys.length == Platform.environment.length, '4e');
   assert(Platform.numberOfProcessors > 0, '5');
   assert(Platform.localHostname.isNotEmpty, '6');
   assert(File(Platform.resolvedExecutable).existsSync(), '7');

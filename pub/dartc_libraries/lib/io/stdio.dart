@@ -1,6 +1,6 @@
 part of 'io.dart';
 
-final Stdin _stdin = Stdin._(_Input(0, '', false));
+final Stdin _stdin = Stdin._(_inputFrom(0, '', closes: false));
 final Stdout _stdout = Stdout._(1);
 final Stdout _stderr = Stdout._(2);
 

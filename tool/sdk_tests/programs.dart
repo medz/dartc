@@ -141,7 +141,7 @@ Future<String?> _outcome(
   if (refusal != null) {
     return expectsRefusal && refusal.startsWith('refused')
         ? null
-        : _brief(refusal);
+        : _brief(refusal, root);
   }
   if (expectsRefusal) return 'accepted';
   _placeResources(test.path, directory);
@@ -151,7 +151,7 @@ Future<String?> _outcome(
   final passes = test.outcomes.contains('runtime error')
       ? code != 0
       : code == 0;
-  if (!passes) return _brief(_reason(errors) ?? 'exit $code');
+  if (!passes) return _brief(_reason(errors) ?? 'exit $code', root);
   // A program ends when nothing is left to wait for, also if a callback of the
   // test never ran, so an asynchronous test says that it finished.
   return output.contains('unittest-suite-wait-for-done') &&
@@ -166,12 +166,14 @@ String? _reason(String errors) {
   return lines.skip(start + 1).where((line) => line.isNotEmpty).firstOrNull;
 }
 
-/// The first line of [reason], without what differs from run to run.
-String _brief(String reason) {
+/// The first line of [reason], without what differs from run to run and between
+/// hosts, such as where [root] is.
+String _brief(String reason, String root) {
   final line = reason
       .split('\n')
       .first
       .replaceAll(RegExp(r'/\S*/sdk-test-\w+'), '')
+      .replaceAll(root, '')
       .replaceAll(RegExp(r'port = \d+'), 'port');
   return line.length > 200 ? line.substring(0, 200) : line;
 }
