@@ -154,6 +154,15 @@ void _ranges() {
   final target = [0, 0, 0];
   List.copyRange(target, 1, [5, 6, 7], 1);
   assert(_isList(target, [0, 6, 7]));
+  // Each element has to fit, whatever the types of the lists say.
+  final integers = [0, 6, 7];
+  final List<num> narrow = integers;
+  List.copyRange<num>(narrow, 1, [8, 9]);
+  List.copyRange<num>(narrow, 1, narrow, 0, 2);
+  assert(_isList(integers, [0, 0, 8]));
+  List.copyRange<num>(narrow, 0, narrow, 1);
+  assert(_isList(integers, [0, 8, 8]));
+  assert(_throws<TypeError>(() => List.copyRange<num>(narrow, 0, [1, 1.5])));
   final odd = [1, 3, 5, 7].where((value) => value > 1);
   final filled = [0, 0, 7]..setRange(0, 2, odd, 1);
   assert(_isList(filled, [5, 7, 7]));
@@ -260,6 +269,9 @@ void _views() {
   assert(map[1] == 2 && map[4] == null && map.length == 4);
   assert(_isList(map.keys, [0, 1, 2, 3]) && map.containsKey(3));
   assert(_throws<UnsupportedError>(() => map[0] = 1));
+  final growing = [1], keys = growing.asMap().keys;
+  growing.add(2);
+  assert(_isList(keys, [0, 1]) && keys.last == 1);
   final view = UnmodifiableListView(list);
   list[0] = 8;
   assert(view.first == 8 && _throws<UnsupportedError>(() => view.add(1)));
@@ -282,6 +294,14 @@ void _casts() {
   assert(_isList(numbers, [1, 2, 3]));
   numbers.add(1.5);
   assert(ints[2] == 3 && _throws<TypeError>(() => ints[3]));
+  final various = <Object>{'a', 1, 'b', 2};
+  for (final cast in <Iterable<int>>[
+    Set.castFrom(various),
+    Queue.castFrom(Queue.of(various)),
+  ]) {
+    assert(cast.elementAt(1) == 1 && cast.last == 2);
+    assert(_throws<TypeError>(() => cast.elementAt(2)));
+  }
   final wide = <int>[1].cast<Object>();
   assert(_throws<TypeError>(() => wide.add('a')) && wide.length == 1);
   wide.addAll([2, 3, 4]);

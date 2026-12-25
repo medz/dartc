@@ -178,9 +178,10 @@ final class _HttpClientRequest(
   @override
   void abort([Object? exception, StackTrace? stackTrace]) {
     if (_response.isCompleted) return;
-    _writer._fail(
+    _writer._end(
       exception ?? const HttpException('The request was aborted'),
       stackTrace ?? StackTrace.empty,
+      isHidden: true,
     );
   }
 
