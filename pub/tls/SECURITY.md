@@ -55,7 +55,14 @@ anything about registers, the stack or what the system writes to disk.
   change its key, or say something else that leads nowhere, at most 32 times in a
   row. There is no limit for tickets and empty texts, which the standard wants to
   be ignored, and which cost the server as much.
-- Each key protects at most 2^23 records.
+- Each key of TLS 1.3 protects at most 2^23 records. TLS 1.2 has only one, so a
+  connection with AES-GCM ends after 2^24.5.
+- A server of TLS 1.2 has to know the extension against confused connections
+  ([RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)), and nothing is
+  negotiated again. One without the extended main secret
+  ([RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)) is accepted, since
+  nothing here depends on it: there is no resumption and no certificate of the
+  client.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.
 
