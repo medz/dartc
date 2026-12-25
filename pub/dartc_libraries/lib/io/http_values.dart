@@ -156,3 +156,10 @@ final class _ContentType(
   @override
   String? get charset => parameters['charset'];
 }
+
+/// Whether [unit] is a digit of base64.
+bool _isBase64(int unit) =>
+    unit ^ 0x30 <= 9 ||
+    (unit | 0x20) >= 0x61 && (unit | 0x20) <= 0x7a ||
+    unit == 0x2b ||
+    unit == 0x2f;

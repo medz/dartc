@@ -40,12 +40,16 @@ final class _WebSocketTransformer(
       return null;
     }
     final keys = headers['sec-websocket-key'];
-    return keys != null &&
-            keys.length == 1 &&
-            RegExp(r'^[A-Za-z0-9+/]{22}==$').hasMatch(keys.first)
+    return keys != null && keys.length == 1 && _isKey(keys.first)
         ? keys.first
         : null;
   }
+
+  /// Whether [key] is 16 bytes in base64.
+  static bool _isKey(String key) =>
+      key.length == 24 &&
+      key.endsWith('==') &&
+      key.substring(0, 22).codeUnits.every(_isBase64);
 
   /// The answer to [key], which only somebody who knows web sockets gives.
   static String _answerTo(String key) => base64.encode(

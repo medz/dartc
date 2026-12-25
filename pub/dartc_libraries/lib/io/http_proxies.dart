@@ -51,13 +51,17 @@ String _findProxy(Uri url, Map<String, String>? environment) {
   final named = variable('${url.scheme}_proxy');
   if (named == null) return 'DIRECT';
   for (final part in variable('no_proxy')?.split(',') ?? const <String>[]) {
-    final suffix = part.trim().replaceAll(RegExp(r'[\[\]]'), '');
+    final suffix = part.trim().replaceAll('[', '').replaceAll(']', '');
     if (suffix.isEmpty) continue;
     if (suffix == '*' || url.host.endsWith(suffix)) return 'DIRECT';
   }
-  final place = named
-      .replaceFirst(RegExp('^[a-z]+://'), '')
-      .replaceFirst(RegExp(r'/$'), '');
+  // A scheme of small letters, and a slash at the end, are no part of it.
+  final scheme = named.indexOf('://');
+  final isScheme =
+      scheme > 0 &&
+      named.substring(0, scheme).codeUnits.every((u) => u >= 0x61 && u <= 0x7a);
+  var place = isScheme ? named.substring(scheme + 3) : named;
+  if (place.endsWith('/')) place = place.substring(0, place.length - 1);
   final (:host, :port, :user) = _proxyOf(place, 1080);
   return 'PROXY ${user == null ? '' : '$user@'}'
       '${host.contains(':') ? '[$host]' : host}:$port';
