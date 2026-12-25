@@ -26,21 +26,6 @@ Build standalone programs and C-compatible libraries.
 
 Some unsupported features are rejected at compile time; some library operations compile but throw when called. See the [release checks and limits](#know-what-to-expect).
 
-## 📊 Measured
-
-Programs built by [f28baddf7](https://github.com/medz/dartc/commit/f28baddf7) and by the Dart SDK 3.14 on macOS ARM64:
-
-| Program | | dartc | Dart SDK |
-| --- | --- | ---: | ---: |
-| `markdown`: render a changelog | Size | **854 KB** | 6,569 KB |
-| | Peak memory | **5.0 MiB** | 16.8 MiB |
-| | Time | **26.6 ms** | 36.4 ms |
-| `dart_style`: format 82 files | Size | **5.8 MB** | 10.0 MB |
-| | Peak memory | **22.7 MiB** | 54.2 MiB |
-| | Time | 121.2 ms | 120.8 ms |
-
-Compiling is where dartc is behind: a large program such as `dart_style` takes several times as long to build as with `dart compile exe`. [All results and how they are measured](bench/README.md#results)
-
 <a name="get-started"></a>
 
 ## 📥 Install
