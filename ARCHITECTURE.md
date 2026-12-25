@@ -253,14 +253,14 @@ x64**. A platform-specific contract needs the hosts where it applies, including
 both Linux architectures for Linux functionality and both operating systems for
 shared AArch64 code. Add a new target to the same checks when introducing it.
 
-CI first holds a change to the rules of the code. It tests a pull request on
-Linux x64, and on Linux ARM64, macOS or Windows when it changes what differs
-there, as [the workflow](.github/workflows/ci.yml) lists. On macOS and Windows
-it leaves the shared suites to Linux. A change is not tested in full again after
-that: `main`, one run at a time, is held to the same rules for what changed
-since its last commit that passed, and a release branch for what changed since
-the last release. Every host runs every suite once a day, where `main` has
-changed, and for a run started by hand on any other branch.
+CI runs the quick checks of a pull request: the rules of the code and the tests
+that build nothing for the machine. It runs the rest for a pull request labelled
+`ci:full` and for a batch, a `ci/batch-*` branch that holds several pull requests
+to be tested once and then merged. What runs where, and which changes run
+nothing, is listed in [the workflow](.github/workflows/ci.yml). A tree that
+passed in full is not tested again on `main`, beyond the gate. A release branch is
+held to what changed since the last release, and every host runs every suite
+once a day and for a run started by hand on any other branch.
 
 CI compiles on Linux what most suites run on macOS and Windows, so those hosts
 spend their time running. Their own compiler is still held to the tests of the
