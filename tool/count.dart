@@ -30,7 +30,7 @@ typedef struct { uint64_t offset, size, runs; } block_t;
 static block_t *chunks[4096];
 static unsigned used;
 static void *lock;
-static app_pc start;
+static app_pc start, end;
 static char path[4096];
 
 static block_t *add(app_pc pc, unsigned size) {
@@ -48,12 +48,17 @@ static block_t *add(app_pc pc, unsigned size) {
 
 static dr_emit_flags_t block(void *dc, void *tag, instrlist_t *bb,
                              bool for_trace, bool translating) {
+    // The clock of the kernel, which runs in the process too, reads the time
+    // again when that has just changed.
+    app_pc pc = dr_fragment_app_pc(tag);
+    if (pc < start || pc >= end)
+        return DR_EMIT_DEFAULT;
     unsigned size = 0;
     for (instr_t *i = instrlist_first_app(bb); i; i = instr_get_next_app(i))
         size++;
     if (size == 0)
         return DR_EMIT_STORE_TRANSLATIONS;
-    block_t *b = add(dr_fragment_app_pc(tag), size);
+    block_t *b = add(pc, size);
     instr_t *at = instrlist_first(bb);
     opnd_t xax = opnd_create_reg(DR_REG_XAX);
     opnd_t xcx = opnd_create_reg(DR_REG_XCX);
@@ -87,6 +92,7 @@ DR_EXPORT void dr_client_main(client_id_t id, int argc, const char *argv[]) {
     dr_snprintf(path, sizeof(path), "%s", argv[1]);
     module_data_t *program = dr_get_main_module();
     start = program->start;
+    end = program->end;
     dr_free_module_data(program);
     lock = dr_mutex_create();
     dr_register_bb_event(block);

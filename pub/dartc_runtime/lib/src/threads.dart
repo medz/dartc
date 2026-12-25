@@ -40,23 +40,18 @@ final _teamImports = {
 };
 
 /// The same declarations name the imports and check calls in a team.
-Map<Declaration, int> threadImports({
-  required Host host,
-  required bool adaptive,
-}) {
+Map<Declaration, int> threadImports(Host host) {
   if (host == .linux) {
     return {
       ...synchronizationCalls,
       notifyWaiters: 2,
       ...workerStackCalls,
-      if (adaptive) ...{
-        clockTime: 2,
-        _affinity: 3,
-        _sysinfo: 1,
-        _openAt: 4,
-        _readFile: 3,
-        _closeFile: 1,
-      },
+      clockTime: 2,
+      _affinity: 3,
+      _sysinfo: 1,
+      _openAt: 4,
+      _readFile: 3,
+      _closeFile: 1,
     };
   }
   return {
@@ -66,9 +61,10 @@ Map<Declaration, int> threadImports({
       _mutexDestroy: 1,
       _condInit: 2,
       _condDestroy: 1,
-      if (adaptive) _sysctl: 6,
+      _sysctl: 6,
     },
-    if (adaptive) ...{systemSetting: 1, clockTime: 2},
+    systemSetting: 1,
+    clockTime: 2,
   };
 }
 
@@ -86,34 +82,27 @@ const jobRecord = (
 );
 const rangeRecord = (job: _context, first: _first, past: _past);
 
-/// [resident] and [maximum] count extra threads. Fixed teams need neither
-/// pressure sampling nor clock queries. A caller whose exhausted stack ends only
-/// its isolate needs [reservedBytes] before it takes the pool from the others.
+/// [maximum] counts extra threads. A caller whose exhausted stack ends only its
+/// isolate needs [reservedBytes] before it takes the pool from the others.
 List<LirFunction> threadServices({
   required Host host,
   required String Function(Declaration) symbol,
   required int launchNanos,
   required bool persistent,
   required int reservedBytes,
-  required int resident,
   required int? maximum,
 }) => [
   _openPool(host),
   _closePool(persistent, host),
-  _growPool(
-    symbol(_serve),
-    host,
-    resident,
-    maximum == resident ? null : launchNanos,
-  ),
+  _growPool(symbol(_serve), host, launchNanos),
   _trimPool(host),
   _workerLoop(),
-  if (maximum != resident) _capacityOf(host),
-  if (maximum != resident && host == .linux) _onlineCpus(),
+  _capacityOf(host),
+  if (host == .linux) _onlineCpus(),
   if (reservedBytes > 0) _claimStack(reservedBytes),
   _dispatch(persistent, reserves: reservedBytes > 0),
   _serialBatch(),
-  _submitBatch(resident, maximum, persistent, host),
+  _submitBatch(maximum, persistent, host),
   _drainBatch(host),
 ];
 
@@ -204,17 +193,11 @@ ValueId _max(WordBlock block, ValueId a, ValueId b) =>
 
 /// Choose a team under both the policy and the amount of useful work.
 /// With concurrent submitters the busy pool stays with the current owner.
-LirFunction _submitBatch(
-  int resident,
-  int? maximum,
-  bool persistent,
-  Host host,
-) {
+LirFunction _submitBatch(int? maximum, bool persistent, Host host) {
   final f = WordBuilder(_submit), start = f.block(4);
   final own = f.block(), serial = f.block();
   final [pool, table, count, requested] = start.parameters;
   final zero = start.number(0), one = start.number(1);
-  final floor = start.number(resident);
   final demand = start.offset(requested, -1);
   final limit = maximum == null
       ? demand
@@ -226,15 +209,12 @@ LirFunction _submitBatch(
   start.end = Branch(unavailable, serial.edge(), own.edge());
 
   own.write(pool, _busy, one);
-  final (size, available) = maximum == resident
-      ? (own, floor)
-      : persistent
+  final (size, budget) = persistent
       ? _sampleCapacity(f, own, pool, host)
       : (own, own.call(_capacity, []));
-  final budget = maximum == resident ? floor : _max(size, floor, available);
   final target = minimum(size, budget, limit);
   // Retire under pressure. A smaller batch only needs fewer wakeups.
-  if (resident != maximum) size.call(_trim, [pool, budget]);
+  size.call(_trim, [pool, budget]);
   final live = size.call(_grow, [pool, target]);
   // A failed first creation leaves the entire interval with the caller.
   final publish = f.block(),

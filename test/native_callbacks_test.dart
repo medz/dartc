@@ -30,6 +30,7 @@ void main() {
     'handles',
     'values',
     'resources',
+    'shared',
   ]) {
     test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;

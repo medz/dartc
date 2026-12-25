@@ -119,7 +119,7 @@ Future<_Answer> _build(
     checksAssertions: request['checksAssertions'] as bool,
     collectsAlways: request['collectsAlways'] as bool,
     namesFunctions: request['namesFunctions'] as bool,
-    parallel: Parallelism.tryParse(request['parallel'] as String)!,
+    threads: request['threads'] as int?,
   );
   if (request['command'] == 'program') {
     final image = await buildExecutable(path, libraries, options);

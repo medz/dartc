@@ -224,3 +224,143 @@ extension on _Builder {
     return join.parameters.single;
   }
 }
+
+/// What an object without text of its own shows.
+extension on _Builder {
+  /// What the toString of Object, or of Enum, tells of [receiver].
+  _Typed _objectText(_Typed receiver) {
+    final kind = receiver.kind;
+    if (kind is! _Instances || kind.types.isNotEmpty) {
+      throw const _OutsideSlice();
+    }
+    final tag = _define(ClassTag(receiver.word)), classes = kind.classes;
+    _Typed select(bool Function(int tag) admits) => _selectByTag(
+      [
+        for (final c in classes)
+          if (admits(c.tag)) (c.tag, c),
+      ],
+      () => tag,
+      (c, _, _) => _classText(c, receiver),
+    );
+    final table = _nameTable;
+    final tabled = {
+      for (final c in classes)
+        if (table != null && table.tags.contains(c.tag)) c.tag,
+    };
+    if (table == null || tabled.length <= _few) {
+      return _tellByTag(library.typeProvider.stringType, tag, {
+        for (final c in classes)
+          c.tag: switch (_knownName(c)) {
+            final name? => _address(
+              sources._string("Instance of '$name'").symbol,
+            ),
+            null => null,
+          },
+      }, (tabled) => select((tag) => !tabled.contains(tag)));
+    }
+    _Typed named() {
+      final name = _define(SelectedConstant(tag, table.id));
+      return _joined(["Instance of '", _Typed.of(_Value.string, name), "'"]);
+    }
+
+    if (tabled.length == classes.length) return named();
+    return _choose(
+      _anyOf(tag, {for (final c in classes) c.tag: tabled.contains(c.tag)}),
+      named,
+      () => select((tag) => !tabled.contains(tag)),
+    );
+  }
+
+  /// The table that has the name of each class whose objects can be general
+  /// words, and the tags of these, or null if the whole texts take less. The
+  /// answer is the same for each function that tells the texts, because names
+  /// and texts of the same classes together would take the most.
+  ({Declaration id, Set<int> tags})? get _nameTable {
+    const rest = 18, code = 150;
+    final names = [
+      for (final c in _covered())
+        if (_knownName(c) case final name?) (c.tag, name),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (names.length <= _few) return null;
+    final first = names.first.$1, last = names.last.$1;
+    final [places] = sources._ask(() => [sources._tags.count(first, last)]);
+    if (places + code >= names.length * rest) return null;
+    final id = sources._tableOf(
+      ConstantTable(names.map((n) => n.$1), [
+        for (final (_, name) in names) sources._string(name).symbol,
+      ]),
+    );
+    return (id: id, tags: {for (final (tag, _) in names) tag});
+  }
+
+  /// The type that every instance of [c] shows, if they have the same.
+  String? _knownName(_Class c) {
+    final type = _shownOf(c);
+    return c.element is EnumElement || _isOpen(type)
+        ? null
+        : type.getDisplayString();
+  }
+
+  _Typed _classText(_Class c, _Typed receiver) {
+    if (c.element case final EnumElement e) {
+      return _constantName(e, receiver, '${e.name}.');
+    }
+    return _viewing(
+      c,
+      receiver.word,
+      () => _joined(["Instance of '", ..._typeText(_shownOf(c)), "'"]),
+    );
+  }
+
+  /// The parts of the text for [type]. Only the arguments of a class that are
+  /// not known here need a type at run time.
+  List<Object> _typeText(DartType type) => switch (type) {
+    _ when !_isOpen(type) => [type.getDisplayString()],
+    InterfaceType(:final element, nullabilitySuffix: .none) => [
+      '${element.name}<',
+      for (final (i, argument) in type.typeArguments.indexed) ...[
+        if (i > 0) ', ',
+        ..._typeText(argument),
+      ],
+      '>',
+    ],
+    _ => [_typeOfWord(_typeWord(type))],
+  };
+
+  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
+    final index = _define(ReadField(receiver.word, 0));
+    final names = [for (final c in e.constants) '$prefix${c.name}'];
+    return _tellByTag(
+      library.typeProvider.stringType,
+      index,
+      {
+        for (final (i, name) in names.indexed)
+          i: _address(sources._string(name).symbol),
+      },
+      (_) => _selectByTag(
+        names.indexed.toList(),
+        () => index,
+        (name, _, _) => _text(name),
+      ),
+    );
+  }
+
+  /// The name of an enum value of any class.
+  _Typed _enumName(_Typed value) {
+    final kind = value.kind as _Instances;
+    if (kind.nullable) throw const _OutsideSlice();
+    if (kind.types.isNotEmpty) {
+      return _defer(
+        Declaration(library: 'dartc:members', name: '${kind.key}.name'),
+        [value],
+        _Value.string,
+        (f, words) => f._enumName(words.single.as(f.objects.whole(kind))),
+      );
+    }
+    return _selectByTag(
+      [for (final c in kind.classes) (c.tag, c.element as EnumElement)],
+      () => _define(ClassTag(value.word)),
+      (e, _, _) => _constantName(e, value),
+    );
+  }
+}

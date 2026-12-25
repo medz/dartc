@@ -179,7 +179,7 @@ LirFunction _closePool(bool persistent, Host host) {
 
 /// Grow only while there is useful work. On a failed start the owner
 /// still has every item, and can run them all without publishing the batch.
-LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
+LirFunction _growPool(String entry, Host host, int launchNanos) {
   final f = WordBuilder(_grow), start = f.block(2);
   final check = f.block(1), allocate = f.block(), spawn = f.block();
   final add = f.block(), release = f.block(), done = f.block();
@@ -201,7 +201,7 @@ LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
   spawn.write(node, _owner, pool);
   spawn.write(node, _link, spawn.read(pool, _head));
   spawn.write(node, _retire, zero);
-  final before = launchNanos == null ? null : _now(spawn, host);
+  final before = _now(spawn, host);
   final status = spawn.status(kernel ? startWorker : createThread, [
     if (!kernel) ...[spawn.offset(node, workerHandle), zero],
     spawn.add(DataAddress(entry)),
@@ -213,18 +213,11 @@ LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
   add.write(pool, _head, node);
   final count = add.offset(live, 1);
   add.write(pool, _live, count);
-  if (before != null) {
-    final slow = add.add(
-      SignedLessI64(add.offset(before, launchNanos!), _now(add, host)),
-    );
-    // A slow start lowers the limit for the rest of this expansion.
-    final floor = resident == 0
-        ? zero
-        : minimum(add, limit, add.number(resident));
-    add.end = Jump(check.edge([add.add(SelectI64(slow, floor, limit))]));
-  } else {
-    add.end = Jump(check.edge([limit]));
-  }
+  final slow = add.add(
+    SignedLessI64(add.offset(before, launchNanos), _now(add, host)),
+  );
+  // A slow start ends this expansion.
+  add.end = Jump(check.edge([add.add(SelectI64(slow, zero, limit))]));
   done.end = Return(done.read(pool, _live));
   return f.finish();
 }

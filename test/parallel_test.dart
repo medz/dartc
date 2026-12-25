@@ -32,13 +32,10 @@ void main() {
   }
 
   final policies = [
-    for (final policy in ['0', 'auto', '1,none'])
-      (
-        CompileOptions(target: target, parallel: Parallelism.tryParse(policy)!),
-        policy == '0',
-      ),
+    for (final threads in [1, null, 2])
+      (CompileOptions(target: target, threads: threads), threads == 1),
   ];
-  final parallel = CompileOptions(target: target, parallel: .auto);
+  final alone = CompileOptions(target: target, threads: 1);
   // Windows does not tell how much work waits for its processors.
   final hasLoad = target.system != .windows;
 
@@ -235,7 +232,7 @@ void main() {
     final made = await Process.run('openssl', files);
     expect(made.exitCode, 0, reason: '${made.stderr}');
     await observe(
-      await build('test/parallel/secure.dart', options: parallel),
+      await build('test/parallel/secure.dart'),
       'judged accepted 24000000 3 end [1954913424, 50049939]\n',
       args: [chain, key, '24000000'],
     );
@@ -301,7 +298,7 @@ void main() {
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
     const output = '4722960623380085505\n';
-    final serial = await build(source);
+    final serial = await build(source, options: alone);
     expect(
       latin1.decode(File(serial).readAsBytesSync()),
       isNot(
@@ -310,11 +307,10 @@ void main() {
     );
     await observe(serial, output, serial: true);
 
-    final program = await compileWithFlag(source, '--parallel');
-    for (final (flag, expected) in [('0', serial), ('auto', program)]) {
-      final path = await compileWithFlag(source, '--parallel=$flag');
-      expect(File(path).readAsBytesSync(), File(expected).readAsBytesSync());
-    }
+    final flagged = await compileWithFlag(source, '--threads=1');
+    expect(File(flagged).readAsBytesSync(), File(serial).readAsBytesSync());
+
+    final program = await build(source);
     await observe(program, output, cpus: 6, joins: 6);
     await observe(program, output, fail: true);
     await observe(program, '2359680311630391303\n', args: ['one'], joins: 2);
@@ -336,7 +332,7 @@ void main() {
     const source = 'test/parallel/group.dart';
     const output = '-5212853922793383641\n';
     const args = ['250000'];
-    final program = await build(source, options: parallel);
+    final program = await build(source);
     await observe(program, output, args: args, cpus: 1);
     await observe(program, output, args: args, cpus: 3, joins: 3);
     if (hasLoad) {
@@ -366,23 +362,21 @@ void main() {
     await observe(program, output, args: args, cpus: 3, failsAt: 3, joins: 2);
     await observe(program, output, args: args, cpus: 20, joins: 13);
 
-    for (final (policy, busy, idle) in [
-      ('2,none', 2, 2),
-      ('2,auto', 2, 8),
-      ('2,4', 2, 4),
-    ]) {
-      final path = await compileWithFlag(source, '--parallel=$policy');
-      await observe(path, output, args: args, cpus: 1, load: 9, joins: busy);
-      await observe(path, output, args: args, cpus: 8, joins: idle);
-      await observe(path, output, args: args, cpus: 8, lag: true, joins: 2);
+    // Three threads are two helpers, if there are processors for them.
+    final few = await compileWithFlag(source, '--threads=3');
+    await observe(few, output, args: args, cpus: 1);
+    await observe(few, output, args: args, cpus: 8, joins: 2);
+    await observe(few, output, args: args, cpus: 8, lag: true);
+    if (hasLoad) {
+      await observe(few, output, args: args, cpus: 1, load: 9, serial: true);
     }
   });
 
   test('smaller batches reuse helpers and pressure retires them', () async {
     const source = 'test/parallel/batches.dart';
     const output = '-7041138326721916728\n';
-    await observe(await build(source), output, serial: true);
-    final program = await build(source, options: parallel);
+    await observe(await build(source, options: alone), output, serial: true);
+    final program = await build(source);
     await observe(program, output, cpus: 7, joins: 7);
     // Load 15 reduces the pool to three. The next large sum adds four.
     if (hasLoad) {
@@ -393,8 +387,8 @@ void main() {
   test('each call owns its local fields and mutable frame storage', () async {
     const source = 'test/parallel/private.dart';
     const output = '1783104163300195777\n';
-    await observe(await build(source), output, serial: true);
-    final program = await build(source, options: parallel);
+    await observe(await build(source, options: alone), output, serial: true);
+    final program = await build(source);
     await observe(program, output);
     // One reduction can call a second, closed scalar function per term.
     await observe(
@@ -458,10 +452,7 @@ void main() {
   });
 
   test('allocation and reference stores stay with the owner', () async {
-    final program = await build(
-      'test/collection/edges.dart',
-      options: parallel,
-    );
+    final program = await build('test/collection/edges.dart');
     await observe(program, '16809984\n', cpus: 8, serial: true);
   });
 
@@ -479,7 +470,7 @@ void main() {
 }
 ''');
     await observe(
-      await build(input.resolveSymbolicLinksSync(), options: parallel),
+      await build(input.resolveSymbolicLinksSync()),
       '6026643383569069600\n',
       joins: 2,
     );
@@ -500,6 +491,16 @@ void main() {
     },
   );
 
+  test('a program that only moves bytes has no code for threads', () async {
+    const source = 'test/parallel/moves.dart';
+    final program = await build(source);
+    await observe(program, '18 7\n', serial: true);
+    expect(
+      File(program).readAsBytesSync(),
+      File(await build(source, options: alone)).readAsBytesSync(),
+    );
+  });
+
   for (final kind in LibraryKind.values) {
     test('only independent scalar calls start a worker in a C export '
         'from ${kind.name} output', () async {
@@ -507,7 +508,7 @@ void main() {
         File('test/parallel/roots.dart').absolute.path,
         kind,
         directory: work.path,
-        options: parallel,
+        options: CompileOptions(target: target),
       );
       final caller = '${work.path}/caller.exe';
       await compileC([

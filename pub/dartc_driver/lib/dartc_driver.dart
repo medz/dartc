@@ -94,7 +94,9 @@ typedef _CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 final class ObjectPlan({
   required final Target target,
   bool simplifies = true,
-  ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
+
+  /// The most threads that share independent work, or null without a limit.
+  int? threads,
   final bool checksAssertions = false,
   final bool collectsAlways = false,
 
@@ -102,7 +104,7 @@ final class ObjectPlan({
   final bool splits = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
-  final _Codegen _code = _Codegen(target, parallel, simplifies: simplifies);
+  final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
   late final _Front _front;
 
   LibraryMir _frontEnd(

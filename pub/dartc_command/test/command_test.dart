@@ -58,7 +58,7 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
     (['a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),
     (['a.dart', '-o', 'x', '-Ddart.x=1'], 'Only the compiler tells what'),
-    (['a.dart', '-o', 'x', '--parallel=2,1'], 'Invalid --parallel policy'),
+    (['a.dart', '-o', 'x', '--threads=0'], 'Expected --threads <number>'),
     (['a.dart', '-o', 'x', '--header=x.h'], 'Only libraries have headers.'),
     (['a.dart', '-o', 'x', '--asset=a'], 'Expected --asset <id>=<supply>'),
     (
@@ -190,7 +190,7 @@ void _requests() {
     'checksAssertions': false,
     'collectsAlways': false,
     'namesFunctions': false,
-    'parallel': '0',
+    'threads': null,
   };
 
   test('a program is answered with its bytes', () async {

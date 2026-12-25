@@ -17,7 +17,7 @@ abstract interface class List<E> implements Iterable<E> {
   factory List.from(Iterable<Object?> elements, {bool growable = true}) =>
       elements is Iterable<E>
       ? List<E>.of(elements, growable: growable)
-      : List<E>.of(CastIterable<Object?, E>(elements), growable: growable);
+      : List<E>.of(CastIterable<E>(elements), growable: growable);
 
   factory List.of(Iterable<E> elements, {bool growable = true}) {
     if (elements is _List<E>) {

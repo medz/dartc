@@ -1,12 +1,17 @@
 # Native parallelism
 
 On the 14-core M3 Max, 14 independent hashes took 460.44 ms on the caller and
-51.93 ms with `--parallel`, which used 0.42 MiB more peak RSS. Short inputs
+51.93 ms with threads, which used 0.42 MiB more peak RSS. Short inputs
 show why the workload matters.
 
 ## Method
 
 Recorded at [1a825237](https://github.com/medz/dartc/commit/1a8252375a57b5404e9162647738f778d2ea24aa).
+
+Threads were an option then, `--parallel`, which counted them without the caller.
+Now they are the default, and `--threads` limits them with the caller. The fixed
+teams and resident threads of these tables are gone, and copies alone no longer
+[bring threads](../ARCHITECTURE.md#native-parallelism) into a program.
 
 [The probe](../test/parallel/observe.c) measures CPU on the caller and each
 created thread separately. For one batch, the first creation through the
@@ -36,10 +41,9 @@ eligible. All counts below exclude the caller unless stated otherwise.
    average](https://codebrowser.dev/linux/linux/include/linux/sched/loadavg.h.html#20)
    changes about every five seconds and even an [online CPU count](https://codebrowser.dev/glibc/glibc/sysdeps/unix/sysv/linux/getsysstats.c.html#220)
    can require opening a file. Demand still changes every batch.
-3. Aim for the minimum of remaining work, the configured ceiling and
-   `max(resident, budget)`. A fixed team skips load and clock queries.
-   On an adaptive expansion a start that takes over 250 µs stops further
-   growth for the batch once the requested floor is met. A failed start
+3. Aim for the minimum of remaining work, the configured ceiling and the
+   budget. A start that takes over 250 µs stops further growth for the batch.
+   A failed start
    leaves all unclaimed work available to the caller.
 4. An available thread can claim another slice. Most work runs outside
    the lock. Up to four slices per participant per range limit the cost
