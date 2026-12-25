@@ -388,8 +388,14 @@ extension on _Emitter {
     final narrow = _narrow.contains(result);
     if (op is ShiftLeftI64 && _isBit(op)) {
       final (value, turns) = switch (use) {
-        OrI64(:final left, :final right) => (left == id ? right : left, false),
-        XorI64(:final left, :final right) => (left == id ? right : left, true),
+        OrI64(:final left, :final right) when left == id || right == id => (
+          left == id ? right : left,
+          false,
+        ),
+        XorI64(:final left, :final right) when left == id || right == id => (
+          left == id ? right : left,
+          true,
+        ),
         _ => (null, false),
       };
       if (value == null || alloc.doubles.contains(result)) return false;

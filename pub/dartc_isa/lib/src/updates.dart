@@ -264,7 +264,7 @@ extension WordUpdates on RegisterAllocation {
       ),
       _ => (null, null, null),
     };
-    if (operation == null) return null;
+    if (operation == null || left != old && right != old) return null;
     return (operation, left == old ? right! : left!);
   }
 
