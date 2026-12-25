@@ -221,77 +221,72 @@ final class _Groups(
   /// for. Null if there always is enough for two.
   MirFunction? _choice(_Group group, StaticCall batch) {
     final jobs = group.jobs, least = calls.minimumIterations;
-    final counts = {for (final job in jobs) ?job.count};
+    final counts = <ValueId>{};
     var threads = 0;
     for (final job in jobs) {
-      if (job.count == null) threads += _splits(job) ? 2 : 1;
+      if (job.count case final count?) {
+        counts.add(count);
+      } else {
+        threads += _splits(job) ? 2 : 1;
+      }
     }
     if (counts.isEmpty || threads > 1) return null;
-    final definitions = <(ValueId, MirOp)>[];
-    final values = <ValueId, ValueId>{};
-    final parameters = [
-      for (final (i, value) in batch.arguments.indexed)
-        values[value] = ValueId(i),
-    ];
-    var next = parameters.length;
-    ValueId add(List<(ValueId, MirOp)> out, MirOp op) {
-      final id = ValueId(next++);
-      out.add((id, op));
-      return id;
-    }
+    final arguments = batch.arguments;
+    final parameters = List.generate(arguments.length, ValueId.new);
+    ValueId given(ValueId value) => parameters[arguments.indexOf(value)];
 
-    final below = add(
-      definitions,
+    final entry = _Code(parameters.length);
+    final below = entry.add(
       IntLiteral((jobs.length == 1 ? 2 * least : least) - 1),
     );
-    final long = [
-      for (final count in counts)
-        add(definitions, IntLess(below, values[count]!)),
-    ].reduce((a, b) => add(definitions, IntOr(a, b)));
-    final here = <(ValueId, MirOp)>[], shared = <(ValueId, MirOp)>[];
-    ValueId use(ValueId value) =>
-        values[value] ?? add(here, IntLiteral(_literals[value]!));
-    final results = [
-      for (final job in jobs) add(here, job.call.withInputs(use)),
-    ];
-    final result = results.length == 1
-        ? results.single
-        : add(here, ConstructRecord(results));
-    final given = add(shared, batch.withInputs((v) => values[v]!));
+    ValueId? long;
+    for (final count in counts) {
+      final more = entry.add(IntLess(below, given(count)));
+      long = long == null ? more : entry.add(IntOr(long, more));
+    }
+    final shared = _Code(entry.next);
+    final both = shared.add(batch.withInputs(given));
+    final here = _Code(shared.next);
+    ValueId use(ValueId value) => switch (_literals[value]) {
+      final n? => here.add(IntLiteral(n)),
+      null => given(value),
+    };
+    final result = here.record([
+      for (final job in jobs) here.add(job.call.withInputs(use)),
+    ]);
     return MirFunction(batch.target, [
       BasicBlock(
         const BlockId(0),
         parameters,
-        definitions,
-        Branch(long, Edge(const BlockId(1)), Edge(const BlockId(2))),
+        entry.definitions,
+        Branch(long!, Edge(const BlockId(1)), Edge(const BlockId(2))),
       ),
-      BasicBlock(const BlockId(1), const [], shared, Return(given), cold: true),
-      BasicBlock(const BlockId(2), const [], here, Return(result)),
+      BasicBlock(
+        const BlockId(1),
+        const [],
+        shared.definitions,
+        Return(both),
+        cold: true,
+      ),
+      BasicBlock(const BlockId(2), const [], here.definitions, Return(result)),
     ], signature: batch.signature);
   }
 
   /// The function and the values that it takes. Known words are its own.
   (MirFunction, List<ValueId>) _batch(_Group group) {
-    final definitions = <(ValueId, MirOp)>[];
+    final code = _Code(0), add = code.add;
     final taken = <ValueId, ValueId>{}, literals = <int, ValueId>{};
-    var next = 0;
-    ValueId add(MirOp op) {
-      final id = ValueId(next++);
-      definitions.add((id, op));
-      return id;
-    }
-
     ValueId literal(int n) => literals[n] ??= add(IntLiteral(n));
     ValueId use(ValueId value) => switch (_literals[value]) {
       final n? => literal(n),
-      null => taken[value] ??= ValueId(next++),
+      null => taken[value] ??= ValueId(code.next++),
     };
 
     final table = add(NewCells(group.jobs.length));
     final length = literal(group.jobs.length);
     final limit = literal(calls.minimumIterations);
     var width = length;
-    final reads = <MirOp>[];
+    final records = <ValueId>[];
     for (final (i, job) in group.jobs.indexed) {
       final args = job.arguments;
       final record = add(NewCells(4 + args.length));
@@ -306,23 +301,21 @@ final class _Groups(
       if (job.count case final count?) {
         width = add(IntSubtract(width, add(IntLess(use(count), limit))));
       }
-      reads.add(ReadCell(record, 1));
+      records.add(record);
     }
-    final seeds = [
-      for (final job in group.jobs)
-        if (job.seed case final seed?) use(seed) else null,
-    ];
     add(StaticCall(calls.run, [table, length, width, limit]));
-    final results = [for (final read in reads) add(read)];
-    for (final (i, seed) in seeds.indexed) {
-      if (seed != null) results[i] = add(IntAdd(seed, results[i]));
+    final results = <ValueId>[];
+    for (final (i, job) in group.jobs.indexed) {
+      final value = add(ReadCell(records[i], 1));
+      results.add(switch (job.seed) {
+        final seed? => add(IntAdd(use(seed), value)),
+        null => value,
+      });
     }
-    final result = results.length == 1
-        ? results.single
-        : add(ConstructRecord(results));
+    final result = code.record(results);
     final batch = MirFunction(
       calls.batch(body.declaration, batches.length),
-      [BasicBlock(BlockId(0), taken.values, definitions, Return(result))],
+      [BasicBlock(BlockId(0), taken.values, code.definitions, Return(result))],
       signature: CallSignature(
         resultLanes: results.length == 1
             ? const []
@@ -331,4 +324,19 @@ final class _Groups(
     );
     return (batch, [...taken.keys]);
   }
+}
+
+/// The operations of a block, whose values have the numbers from [next].
+final class _Code(var int next) {
+  final definitions = <(ValueId, MirOp)>[];
+
+  ValueId add(MirOp op) {
+    final id = ValueId(next++);
+    definitions.add((id, op));
+    return id;
+  }
+
+  /// A record of [values], or the only one.
+  ValueId record(List<ValueId> values) =>
+      values.length == 1 ? values.single : add(ConstructRecord(values));
 }
