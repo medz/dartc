@@ -1,15 +1,43 @@
 # tls
 
 > [!WARNING]
-> This is a development preview, without a public library yet. **Nobody outside
-> the project has audited this code.** Do not protect anything with it.
+> This is a development preview. **Nobody outside the project has audited this
+> code.** Do not protect anything with it.
 
-The package is to be TLS 1.3 and 1.2 for Dart programs, in Dart alone. It loads
-no library of the system, so a program will behave the same everywhere. It is
-for programs that the Dart SDK or [dartc](https://github.com/medz/dartc)
-compiles, not for the web.
+The client of TLS 1.3 and 1.2 for Dart programs, in Dart alone. It loads no
+library of the system, so a program behaves the same everywhere. It is for
+programs that the Dart SDK or [dartc](https://github.com/medz/dartc) compiles,
+not for the web.
 
-So far it holds the algorithms that TLS needs:
+```dart
+import 'package:tls/io.dart';
+
+final socket = await TlsSocket.connect('example.com', 443);
+```
+
+A `TlsSocket` is a `Socket` of `dart:io`. `HttpClient` uses it too, except
+through a proxy:
+
+```dart
+final client = HttpClient()
+  ..connectionFactory = (url, proxyHost, proxyPort) => url.isScheme('https')
+      ? TlsSocket.startConnect(url.host, url.port)
+      : Socket.startConnect(proxyHost ?? url.host, proxyPort ?? url.port);
+```
+
+- `TlsSocket.secure` goes on with TLS over a connection that exists, also one
+  that began in another protocol.
+- `TlsRoots.pem` reads whom to trust. The default is whom the system trusts,
+  which only works on Linux and Android so far. Elsewhere, give the roots.
+- `package:tls/tls.dart` has the client without `dart:io`. It takes the bytes
+  that arrive and gives those to send.
+
+There is no server, no resumption of sessions, no early data and no certificate
+of the client yet.
+
+## Inside
+
+These are the algorithms that TLS needs:
 
 | Algorithm | Library |
 | --- | --- |
@@ -33,10 +61,8 @@ of Linux and Android.
 `src/client.dart` is the client, of TLS 1.3 as
 [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) describes it, and of TLS 1.2
 as [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325) recommends it. It does not
-touch the network: it takes the bytes that arrive, and gives those to send. It
-stops before it says anything to a server whose certificate nobody has judged.
-There is no resumption of sessions, no early data and no certificate of the
-client.
+touch the network, and stops before it says anything to a server whose
+certificate nobody has judged. `src/socket.dart` joins it to a socket.
 
 [SECURITY.md](SECURITY.md) says what the code promises about secrets.
 
@@ -49,6 +75,10 @@ two, each at a fixed commit. `test/limbo_test.dart` lists the chains that are
 judged otherwise here, and why. `test/tls_test.dart` at the root of the
 repository compiles the same tests with dartc, and watches the compiled
 algorithms use secrets.
+
+`test/openssl_test.dart` talks to the server of OpenSSL, with each suite, group
+and kind of key, and needs the `openssl` command. `dart test -P servers` asks real
+servers in the Internet.
 
 `dart test -P bogo` lets the client talk to the servers of BoGo, the tests of
 [BoringSSL](https://boringssl.googlesource.com/boringssl), most of which do
