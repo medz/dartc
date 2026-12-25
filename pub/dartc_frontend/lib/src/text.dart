@@ -242,12 +242,12 @@ extension on _Builder {
       () => tag,
       (c, _, _) => _classText(c, receiver),
     );
-    final names = [
+    final table = _nameTable;
+    final tabled = {
       for (final c in classes)
-        if (_knownName(c) case final name?) (c.tag, name),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-    final tags = {for (final (tag, _) in names) tag};
-    if (!_isSmallerNameTable(names)) {
+        if (table != null && table.tags.contains(c.tag)) c.tag,
+    };
+    if (table == null || tabled.length <= _few) {
       return _tellByTag(library.typeProvider.stringType, tag, {
         for (final c in classes)
           c.tag: switch (_knownName(c)) {
@@ -258,35 +258,39 @@ extension on _Builder {
           },
       }, (tabled) => select((tag) => !tabled.contains(tag)));
     }
-    if (names.length == classes.length) return _namedText(tag, names);
+    _Typed named() {
+      final name = _define(SelectedConstant(tag, table.id));
+      return _joined(["Instance of '", _Typed.of(_Value.string, name), "'"]);
+    }
+
+    if (tabled.length == classes.length) return named();
     return _choose(
-      _anyOf(tag, {for (final c in classes) c.tag: tags.contains(c.tag)}),
-      () => _namedText(tag, names),
-      () => select((tag) => !tags.contains(tag)),
+      _anyOf(tag, {for (final c in classes) c.tag: tabled.contains(c.tag)}),
+      named,
+      () => select((tag) => !tabled.contains(tag)),
     );
   }
 
-  /// The text for an object whose [tag] is among those that have [names].
-  _Typed _namedText(ValueId tag, List<(int, String)> names) {
-    final table = sources._tableOf(
+  /// The table that has the name of each class whose objects can be general
+  /// words, and the tags of these, or null if the whole texts take less. The
+  /// answer is the same for each function that tells the texts, because names
+  /// and texts of the same classes together would take the most.
+  ({Declaration id, Set<int> tags})? get _nameTable {
+    const rest = 18, code = 150;
+    final names = [
+      for (final c in _covered())
+        if (_knownName(c) case final name?) (c.tag, name),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (names.length <= _few) return null;
+    final first = names.first.$1, last = names.last.$1;
+    final [places] = sources._ask(() => [sources._tags.count(first, last)]);
+    if (places + code >= names.length * rest) return null;
+    final id = sources._tableOf(
       ConstantTable(names.map((n) => n.$1), [
         for (final (_, name) in names) sources._string(name).symbol,
       ]),
     );
-    final name = _define(SelectedConstant(tag, table));
-    return _joined(["Instance of '", _Typed.of(_Value.string, name), "'"]);
-  }
-
-  /// Whether a table of [names] by tag, and the code that puts the rest of the
-  /// text around one, have fewer bytes than the whole texts.
-  bool _isSmallerNameTable(List<(int, String)> names) {
-    const rest = 18, code = 150;
-    if (names.length <= _few) return false;
-    final whole = names.length * rest;
-    final first = names.first.$1, last = names.last.$1;
-    return sources
-        ._ask(() => [sources._tags.count(first, last) + code < whole])
-        .single;
+    return (id: id, tags: {for (final (tag, _) in names) tag});
   }
 
   /// The type that every instance of [c] shows, if they have the same.
