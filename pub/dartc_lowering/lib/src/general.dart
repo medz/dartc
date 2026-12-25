@@ -46,7 +46,7 @@ extension on _Lowering {
   // equals it. The greatest int rounds to 2^63, which converts back to it.
   WordOp _equalIntDouble(ValueId n, ValueId d) {
     final rounded = _add(EqualF64(_add(SignedI64ToF64(n)), d));
-    final whole = _add(EqualI64(_add(F64ToSignedI64(d)), n));
+    final whole = _add(EqualI64(_add(F64ToSignedI64(.towardZero, d)), n));
     final below = _add(SignedLessI64(n, _number(0x7fffffffffffffff)));
     return AndI64(rounded, _add(AndI64(whole, below)));
   }

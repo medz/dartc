@@ -218,7 +218,10 @@ extension on _Builder {
     // no other double equals.
     const largest = 0x7fffffffffffffff;
     final whole = _define(
-      DoubleToInt(left.kind == _Value.integer ? right.word : left.word),
+      DoubleToInt(
+        .towardZero,
+        left.kind == _Value.integer ? right.word : left.word,
+      ),
     );
     final beyond = _define(WordEquals(whole, _literal(largest)));
     final ValueId tie;
