@@ -3,6 +3,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'hmac.dart';
+
 /// A cipher that seals the texts of records with one key.
 /// [RFC 5116](https://www.rfc-editor.org/rfc/rfc5116)
 abstract base class Aead() {
@@ -68,11 +70,7 @@ abstract base class Aead() {
     if (length < 0) return null;
     final buffer = Uint8List(roomFor(length))..setRange(0, length, sealed);
     final tag = apply(nonce, additional, buffer, length, opens: true);
-    var different = 0;
-    for (var i = 0; i < tagBytes; i++) {
-      different |= tag[i] ^ sealed[length + i];
-    }
-    if (different != 0) {
+    if (!isSameCode(tag, Uint8List.sublistView(sealed, length))) {
       buffer.fillRange(0, length, 0);
       return null;
     }

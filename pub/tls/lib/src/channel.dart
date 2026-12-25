@@ -1,0 +1,145 @@
+/// What both sides send each other in a connection, apart from what it means.
+library;
+
+import 'dart:typed_data';
+
+import 'failure.dart';
+import 'input.dart';
+import 'message.dart';
+import 'record.dart';
+
+/// Turns records into messages, texts and alerts, and those into records.
+final class Channel() {
+  /// Records, and what those hold of messages.
+  final _arrived = Input(), _messages = Input();
+  Protection _reading = Unprotected(), _writing = Unprotected();
+  final _output = <Uint8List>[];
+
+  /// Whether the server may send records that say nothing, which devices
+  /// between both sides expect, and whether this side has to send one.
+  /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#appendix-E.4)
+  var dropsChanges = true, owesChange = false;
+
+  /// How much arrived since the last text of either side that led nowhere.
+  var _idle = 0;
+
+  /// Takes what the network brought.
+  void add(Uint8List bytes) => _arrived.add(bytes);
+
+  /// What to send, or null if there is nothing.
+  Uint8List? takeOutput() {
+    if (_output.isEmpty) return null;
+    if (_output.length == 1) return _output.removeLast();
+    final all = BytesBuilder(copy: false);
+    _output.forEach(all.add);
+    _output.clear();
+    return all.takeBytes();
+  }
+
+  /// The type of what arrived next, and a whole message, an alert, or a part of
+  /// the text. Null if more has to arrive.
+  (int, Uint8List)? next() {
+    while (true) {
+      final message = nextMessage(_messages);
+      if (message != null) return (ContentType.handshake, message);
+      final record = nextRecord(_arrived, _reading.limit);
+      if (record == null) return null;
+      final isChange = record[0] == ContentType.changeCipherSpec;
+      final (type, content) = isChange && dropsChanges
+          ? Unprotected().open(record)
+          : _reading.open(record);
+      if (type == ContentType.handshake) {
+        if (content.isEmpty) throw unexpected;
+        _messages.add(content);
+        continue;
+      }
+      // Nothing may come between the parts of a message.
+      checkBoundary();
+      if (type == ContentType.applicationData) {
+        if (content.isNotEmpty) _idle = 0;
+      } else if (content.isEmpty) {
+        throw unexpected;
+      } else if (isChange && dropsChanges) {
+        if (content.length > 1 || content[0] != 1) throw unexpected;
+        countIdle();
+        continue;
+      }
+      return (type, content);
+    }
+  }
+
+  /// Counts what led nowhere. An endless row of it would keep this side busy.
+  void countIdle() {
+    if (++_idle > 32) {
+      throw const TlsFailure(
+        .unexpectedMessage,
+        'The server keeps sending what leads nowhere.',
+      );
+    }
+  }
+
+  /// Checks that no part of a message is left. The next one has another key, or
+  /// answers something that is still to be sent.
+  void checkBoundary() {
+    if (_messages.length > 0) throw unexpected;
+  }
+
+  /// Reads with [protection] from now on.
+  void changeReading(Protection protection) {
+    checkBoundary();
+    _reading.clear();
+    _reading = protection;
+  }
+
+  /// Writes with [protection] from now on.
+  void changeWriting(Protection protection) {
+    _writing.clear();
+    _writing = protection;
+  }
+
+  /// How many records were written with the key of now.
+  int get written => _writing.count;
+
+  /// Sends a whole message.
+  void sendMessage(Uint8List message) {
+    _payChange();
+    for (var at = 0; at < message.length; at += longestText) {
+      final rest = message.length - at;
+      final end = at + (rest < longestText ? rest : longestText);
+      final part = Uint8List.sublistView(message, at, end);
+      _output.add(_writing.seal(ContentType.handshake, part));
+    }
+  }
+
+  /// Sends [text], of at most [longestText] bytes.
+  void sendText(Uint8List text) {
+    _idle = 0;
+    _output.add(_writing.seal(ContentType.applicationData, text));
+  }
+
+  void sendAlert(Alert alert) {
+    _payChange();
+    final level = alert == .closeNotify || alert == .userCanceled ? 1 : 2;
+    final content = Uint8List.fromList([level, alert.code]);
+    _output.add(_writing.seal(ContentType.alert, content));
+  }
+
+  void _payChange() {
+    if (!owesChange) return;
+    owesChange = false;
+    _output.add(
+      Uint8List.fromList([ContentType.changeCipherSpec, 3, 3, 0, 1, 1]),
+    );
+  }
+
+  /// Overwrites the keys.
+  void clear() {
+    _reading.clear();
+    _writing.clear();
+  }
+}
+
+const unexpected = TlsFailure(
+  .unexpectedMessage,
+  'The server sent something that has no place there.',
+);

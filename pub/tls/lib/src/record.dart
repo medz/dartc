@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'aead.dart';
 import 'cipher_suite.dart';
 import 'failure.dart';
+import 'input.dart';
 
 /// What a record holds.
 abstract final class ContentType() {
@@ -25,59 +26,21 @@ const longestText = 1 << 14;
 
 const _overflow = TlsFailure(.recordOverflow, 'A record is too long.');
 
-/// Finds the records in what arrives.
-final class RecordReader() {
-  /// The bytes from [_start] to [_end] are still to be read. A list with room
-  /// after them was made here. One without may belong to somebody else.
-  var _bytes = Uint8List(0), _start = 0, _end = 0;
-
-  /// The bytes that the longest record of any version takes.
-  static const _longest = _headerBytes + longestText + 2048;
-
-  /// Whether no part of a record is left.
-  bool get isEmpty => _start == _end;
-
-  /// Takes the next [bytes], which must not change any more.
-  void add(Uint8List bytes) {
-    final rest = _end - _start, length = rest + bytes.length;
-    if (rest == 0) {
-      _bytes = bytes;
-      _start = 0;
-    } else {
-      if (_end + bytes.length > _bytes.length) {
-        // Small parts of a record then find room, and so do many records that
-        // nobody reads yet.
-        final room = length < _longest ? _longest : length;
-        final joined = Uint8List(rest < _longest ? room : 2 * room)
-          ..setRange(0, rest, _bytes, _start);
-        _bytes = joined;
-        _start = 0;
-        _end = rest;
-      }
-      _bytes.setAll(_end, bytes);
-    }
-    _end = _start + length;
+/// The next record of what arrived, or null if it is not all there. After its
+/// header follow at most [limit] bytes.
+Uint8List? nextRecord(Input input, int limit) {
+  if (input.length == 0) return null;
+  // A server that knows nothing of TLS may wait for more after its answer.
+  if (input[0] >> 2 != ContentType.changeCipherSpec >> 2) {
+    throw const TlsFailure(
+      .unexpectedMessage,
+      'The other side does not speak TLS.',
+    );
   }
-
-  /// The next record, or null if it is not all there. After its header follow at
-  /// most [limit] bytes.
-  Uint8List? next(int limit) {
-    if (isEmpty) return null;
-    // A server that knows nothing of TLS may wait for more after its answer.
-    if (_bytes[_start] >> 2 != ContentType.changeCipherSpec >> 2) {
-      throw const TlsFailure(
-        .unexpectedMessage,
-        'The other side does not speak TLS.',
-      );
-    }
-    if (_end - _start < _headerBytes) return null;
-    final length = _bytes[_start + 3] << 8 | _bytes[_start + 4];
-    if (length > limit) throw _overflow;
-    final start = _start, end = start + _headerBytes + length;
-    if (end > _end) return null;
-    _start = end;
-    return Uint8List.sublistView(_bytes, start, end);
-  }
+  if (input.length < _headerBytes) return null;
+  final length = input[3] << 8 | input[4];
+  if (length > limit) throw _overflow;
+  return input.take(_headerBytes + length);
 }
 
 /// Makes the records of one direction, or reads them.
@@ -190,6 +153,12 @@ final class Protection13(
 
   @override
   (int, Uint8List) open(Uint8List record) {
+    if (record[0] != ContentType.applicationData) {
+      throw const TlsFailure(
+        .unexpectedMessage,
+        'The server does not protect what it sends.',
+      );
+    }
     final text = _aead.open(
       _next(),
       Uint8List.sublistView(record, 0, _headerBytes),
