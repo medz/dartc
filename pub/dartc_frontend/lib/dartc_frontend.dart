@@ -479,6 +479,9 @@ final class LibraryMir(
   /// Whether some code makes types that the compiler does not know.
   bool _makesTypes = false;
 
+  /// Whether a type object has the type of a generic function in it.
+  bool _namesGenericFunctions = false;
+
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};
 

@@ -182,6 +182,7 @@ extension on LibraryMir {
         final count = type.positionalFields.length;
         return shaped(.recordShape, '$count{$names}', _fieldTypes(type), bound);
       case FunctionType(:final typeParameters, :final formalParameters):
+        if (typeParameters.isNotEmpty) _namesGenericFunctions = true;
         final names = [
           for (final p in formalParameters)
             '${p.isRequired ? '!' : '?'}${p.isNamed ? p.name : ''}',

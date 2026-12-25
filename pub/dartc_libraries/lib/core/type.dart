@@ -28,7 +28,8 @@ final class _TypeForm {
   /// How many type parameters a function has.
   final int _parameters;
 
-  /// These name the type parameters of a class by their numbers.
+  /// These name the type parameters of a class by their numbers. A type
+  /// parameter that a subtype test made has the bounds of all made with it.
   final _Types _supertypes;
 
   const _TypeForm(
@@ -210,6 +211,12 @@ bool _isSubtype(_RuntimeType a, _RuntimeType b) {
 /// Whether the values of [a] but null have the type [b].
 bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
   final form = a._form, wide = b._form;
+  // A type parameter is a subtype of its bound.
+  if (hasGenericFunctions() && form._sort == .parameter) {
+    return identical(form, wide) ||
+        _isSubtype(form._supertypes[form._hash], b) ||
+        wide._sort == .futureOr && _isPresentSubtype(a, b._arguments[0]);
+  }
   switch (wide._sort) {
     case .top || .object:
       return true;
@@ -244,8 +251,6 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
   }
 }
 
-/// Both number the type parameters of a function in the same way, so equal
-/// numbers are the same type.
 bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
   final own = a._form, other = b._form;
   if (own._parameters != other._parameters ||
@@ -253,10 +258,11 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
       own._positional < other._positional) {
     return false;
   }
-  final last = a._arguments.length, end = b._arguments.length;
-  for (var i = 1; i <= own._parameters; i++) {
-    final one = a._arguments[last - i], another = b._arguments[end - i];
-    if (!_isSubtype(one, another) || !_isSubtype(another, one)) return false;
+  if (hasGenericFunctions() && own._parameters > 0) {
+    final parameters = _newParameters(own);
+    a = _openedType(a, parameters, -own._parameters);
+    b = _openedType(b, parameters, -own._parameters);
+    if (!_setBounds(parameters, a, b)) return false;
   }
   for (var i = 0; i <= other._positional; i++) {
     final given = b._arguments[i], taken = a._arguments[i];
@@ -281,6 +287,64 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
     }
   }
   return found == other._names.length;
+}
+
+/// Types for the type parameters of a function of [form]. Two functions are
+/// compared with the same ones, which are closed types and so mean the same
+/// inside another function. [_setBounds] gives them their bounds.
+_Types _newParameters(_TypeForm form) {
+  final count = form._parameters;
+  final slots = Storage<_RuntimeType>(count);
+  final bounds = _Types(Storage<_RuntimeType>(count), count);
+  for (var i = 0; i < count; i++) {
+    final own = _TypeForm(
+      .parameter,
+      i,
+      '',
+      form._names,
+      0,
+      0,
+      form._required,
+      0,
+      bounds,
+    );
+    slots[i] = _RuntimeType(own, _Types(slots, 0), false, i);
+  }
+  return _Types(slots, count);
+}
+
+/// [type] with [parameters] for those of the function around it, which come
+/// after the [inner] ones of the functions in between.
+_RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
+  final form = type._form;
+  if (form._sort == .parameter) {
+    if (form._hash >= -inner) return type;
+    final own = parameters[parameters.length + inner + form._hash];
+    return type._isNullable ? _nullableType(own) : own;
+  }
+  final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
+  if (own._length == 0) return type;
+  inner += form._parameters;
+  for (var i = 0; i < own._length; i++) {
+    slots[i] = _openedType(own[i], parameters, inner);
+  }
+  return _madeType(form, _Types(slots, own._length), type._isNullable);
+}
+
+/// Gives [parameters] their bounds in the function [a], if they have equal ones
+/// in [b].
+/// [Generic function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L226-L256)
+bool _setBounds(_Types parameters, _RuntimeType a, _RuntimeType b) {
+  final count = parameters.length, bounds = parameters[0]._form._supertypes;
+  final last = a._arguments.length - count, end = b._arguments.length - count;
+  for (var i = 0; i < count; i++) {
+    bounds._slots[i] = a._arguments[last + i];
+  }
+  for (var i = 0; i < count; i++) {
+    final one = a._arguments[last + i], another = b._arguments[end + i];
+    if (!_isSubtype(one, another) || !_isSubtype(another, one)) return false;
+  }
+  return true;
 }
 
 /// The text of [type], which only its shape decides, so equal types have the
