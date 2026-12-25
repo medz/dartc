@@ -6,17 +6,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-import '../tool/map.dart' as map;
 import 'support/compile.dart';
-
-/// Keeps what the tool prints out of the report of the tests.
-final class _Output() implements Stdout {
-  @override
-  void write(Object? object) {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import 'support/maps.dart';
 
 void main() {
   late Directory work;
@@ -86,18 +77,13 @@ $classes
         ]),
         (code: 0, output: '', errors: ''),
       );
-      // In this isolate, where it costs no second compilation of dartc.
-      final totals = _Output();
-      await IOOverrides.runZoned(
-        () => map.main([
-          source.path,
-          '--target=${target.label}',
-          if (kind != null) '--kind=${kind.name}',
-          '-o',
-          told,
-        ]),
-        stdout: () => totals,
-      );
+      await writeMap([
+        source.path,
+        '--target=${target.label}',
+        if (kind != null) '--kind=${kind.name}',
+        '-o',
+        told,
+      ]);
 
       final file = File(told).readAsBytesSync();
       expect(file, File(built).readAsBytesSync());

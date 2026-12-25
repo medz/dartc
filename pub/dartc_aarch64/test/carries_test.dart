@@ -40,6 +40,22 @@ void main() {
       0x9a803400,
     ]);
   });
+  test('the upper half of a product is UMULH, or SMULH with signs', () {
+    const v = ValueId.new;
+    for (final (signed, word) in [(false, 0x9bc17c00), (true, 0x9b417c00)]) {
+      final words = _words(
+        LirFunction(const Declaration(library: 'test', name: 'high'), [
+          BasicBlock(
+            const BlockId(0),
+            [v(0), v(1)],
+            [(v(2), MultiplyHighI64(v(0), v(1), signed: signed))],
+            Return(v(2)),
+          ),
+        ]),
+      );
+      expect(words, [word, 0xd65f03c0]);
+    }
+  });
 }
 
 void _carries() {

@@ -41,6 +41,27 @@ List<String> ambiguousNames(
   return found;
 }
 
+/// The strings in [compiler] that name a package of a program.
+///
+/// dartc compiles all packages alike. What makes one of them fast has to be
+/// something that the optimizer sees in the code of any. The packages that dartc
+/// itself is made of declare what the compiler implements.
+List<String> namedPackages(Iterable<String> compiler) {
+  final found = <String>[];
+  final name = RegExp(r'^package:(?!dartc(_libraries)?/)\w+');
+  for (final path in compiler) {
+    for (final part in _parsed(path).childEntities) {
+      if (part is! CompilationUnitMember) continue;
+      part.accept(
+        _Texts((text) {
+          if (name.hasMatch(text)) found.add('$path: $text');
+        }),
+      );
+    }
+  }
+  return found;
+}
+
 CompilationUnit _parsed(String path) => parseString(
   content: File(path).readAsStringSync(),
   path: path,
