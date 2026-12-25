@@ -92,11 +92,11 @@ extension on _Builder {
     final starts = _fieldNamed(iterable, '_start').kind as _Suspended;
     switch (part) {
       case null:
-        final values = _begin(types);
+        final values = _beginWithin(types);
         final start = _activate(.start, id, values, starts);
         _exit(_as(_createOwn('GeneratedIterable', element, [start]), _result));
       case .start:
-        final values = _begin(types, calls);
+        final values = _beginWithin(types, calls);
         final arguments = values.sublist(0, values.length - 1);
         _exit(_activate(.body, id, arguments, calls));
       case .body:
@@ -177,7 +177,7 @@ extension on _Builder {
     List<_Kind> types,
   ) {
     if (sources._parts[id] == null) {
-      final values = _begin(types),
+      final values = _beginWithin(types),
           begin = objects.ownFunction('_begin', [_futureType]);
       final kind = _declared(begin.element.formalParameters.single.type);
       final call = _activate(.body, id, values, kind as _Suspended);

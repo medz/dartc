@@ -10,7 +10,7 @@ extension on _Builder {
   ) {
     final element = [_elementOf(library.typeProvider.streamElement)];
     if (sources._parts[id] == null) {
-      final values = _begin(types);
+      final values = _beginWithin(types);
       final stream = objects.own('_GeneratedStream', element);
       final kind = _fieldNamed(stream, '_body').kind as _Suspended;
       final call = _activate(.body, id, values, kind);
