@@ -29,6 +29,7 @@
 - **`contains`, `indexOf`, `indexWhere` and `every` of a usual list read it themselves.** dartc runs 1% fewer instructions to build a small program.
 - **Whether an object is a usual list takes one comparison**, where it took up to five. Each for-in loop over a `List` and many methods ask it. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.
 - **The class of any value takes one instruction less to find**, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes. Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
+- **A shift under a mask of the bits that it moves is an unsigned one**, such as `x >> 7 & mask` where `mask` is `Int32x4.splat(0x1ffffff)`. ChaCha20 over four blocks at once, written like this, takes a sixth less time.
 
 ### 📦 Size
 
