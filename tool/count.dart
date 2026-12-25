@@ -102,7 +102,7 @@ DR_EXPORT void dr_client_main(client_id_t id, int argc, const char *argv[]) {
 
 /// A ready DynamoRIO and its client.
 final class Counter._(final String _run, final String _library) {
-  static final _processors = _permitted();
+  static final _processors = permittedProcessors();
   static var _counts = 0;
 
   /// Uses the DynamoRIO of `DYNAMORIO_HOME`, or fetches it into [cache], and
@@ -177,7 +177,7 @@ final class Counter._(final String _run, final String _library) {
 }
 
 /// The processors that this process may use.
-List<int> _permitted() {
+List<int> permittedProcessors() {
   final list = File('/proc/self/status')
       .readAsLinesSync()
       .firstWhere((line) => line.startsWith('Cpus_allowed_list:'))

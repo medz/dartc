@@ -1,0 +1,6 @@
+{
+  "why": "The changes of one batch, two of them fixes of defects, add up in the compiler. No other program grows.",
+  "bytes": {
+    "dartc": 1840
+  }
+}

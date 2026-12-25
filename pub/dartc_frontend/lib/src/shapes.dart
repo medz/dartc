@@ -109,6 +109,13 @@ InterfaceType _madeObjectShape(InterfaceType type) => _withArguments(
   _shapes(type.element.typeParameters, type.typeArguments),
 );
 
+/// The shape that the objects whose class has the members of [type] have as
+/// one. The code of a mixin knows more than those tell.
+InterfaceType _receiverShape(InterfaceType type) => _withArguments(type, [
+  for (final (i, t) in type.typeArguments.indexed)
+    _isKept(type.element.typeParameters[i], t) ? t : someType,
+]);
+
 /// What [types] tell of the arguments of shared code: each closed type, unless
 /// a record of it has more words there than here.
 List<DartType?> _knownOf(List<DartType> types) => [

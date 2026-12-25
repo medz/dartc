@@ -213,7 +213,7 @@ final class _Objects(final LibraryMir sources) {
   /// What can run the code that a class or mixin has for [type].
   _Instances? receivers(InterfaceType type) {
     if (!elements.contains(type.element)) return null;
-    final shape = _objectShape(type);
+    final shape = _receiverShape(type);
     return _receivers[sources._types.at(shape)] ??= _ownKind(_shaped(shape));
   }
 
