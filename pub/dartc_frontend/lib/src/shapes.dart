@@ -101,7 +101,10 @@ InterfaceType _withArguments(InterfaceType type, List<DartType> arguments) =>
     );
 
 /// The type of the objects of a class, whose arguments have shapes.
-InterfaceType _objectShape(InterfaceType type) => _withArguments(
+InterfaceType _objectShape(InterfaceType type) =>
+    _Types.of(type.element.library.typeSystem).at(type).objectShape;
+
+InterfaceType _madeObjectShape(InterfaceType type) => _withArguments(
   type,
   _shapes(type.element.typeParameters, type.typeArguments),
 );
@@ -121,7 +124,10 @@ DartType _optionalAs(DartType type, DartType other, LibraryElement library) =>
 
 /// The static type [type] as far as shapes tell. The shape of every object
 /// that has [type] is a subtype of it.
-InterfaceType _staticShape(InterfaceType type) {
+InterfaceType _staticShape(InterfaceType type) =>
+    _Types.of(type.element.library.typeSystem).at(type).staticShape;
+
+InterfaceType _madeStaticShape(InterfaceType type) {
   final parameters = type.element.typeParameters,
       library = type.element.library;
   return type.element.instantiate(
@@ -168,12 +174,21 @@ bool _admitsScalars(DartType type, LibraryElement library) {
     provider.doubleType,
     provider.boolType,
     provider.recordType,
-  ].any((t) => system.isSubtypeOf(t, type));
+  ].any((t) => system.isBelow(t, type));
 }
 
 /// Whether an object with the shape [own] can have a type with the shape
 /// [wide].
-bool _hasShape(InterfaceType own, InterfaceType wide) =>
+bool _hasShape(InterfaceType own, InterfaceType wide) {
+  final types = _Types.of(own.element.library.typeSystem);
+  return types.shapes.of(
+    types.at(own),
+    types.at(wide),
+    () => _fitsShape(own, wide),
+  );
+}
+
+bool _fitsShape(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
       null => false,
       final base => _isCovered(base, [
@@ -183,7 +198,16 @@ bool _hasShape(InterfaceType own, InterfaceType wide) =>
     };
 
 /// Whether [wide] has every shape that the static type [own] has.
-bool _hasShapes(InterfaceType own, InterfaceType wide) =>
+bool _hasShapes(InterfaceType own, InterfaceType wide) {
+  final types = _Types.of(own.element.library.typeSystem);
+  return types.staticShapes.of(
+    types.at(own),
+    types.at(wide),
+    () => _fitsShapes(own, wide),
+  );
+}
+
+bool _fitsShapes(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
       null => false,
       final base => _isCovered(base, _staticShape(base).typeArguments, wide),
@@ -197,18 +221,17 @@ bool _isCovered(InterfaceType own, List<DartType> seen, InterfaceType wide) {
     final (at, argument) = t;
     final limit = wide.typeArguments[at];
     // A record with a reference in it is one of the values that share code.
-    return system.isSubtypeOf(own.typeArguments[at], limit) ||
-        system.isSubtypeOf(argument, limit) ||
+    return system.isBelow(own.typeArguments[at], limit) ||
+        system.isBelow(argument, limit) ||
         limit is RecordType &&
             !_isExact(limit) &&
-            system.isSubtypeOf(argument, _optionalAs(someType, limit, library));
+            system.isBelow(argument, _optionalAs(someType, limit, library));
   });
 }
 
 extension on LibraryMir {
   /// The least closed type that every instance of [type] has.
-  DartType _closureOf(DartType type) =>
-      _isOpen(type) ? closureOf(type, variablesOf(type), _system) : type;
+  DartType _closureOf(DartType type) => _Types.of(_system).at(type).closure;
 
   /// Tells of a function type whether some instance of it can have [type]. No
   /// type that a variable of a scope around the function stands for is below one
@@ -226,9 +249,6 @@ extension on LibraryMir {
     };
     return (own) =>
         !(isExact && returnsOpen(own)) &&
-        _system.isSubtypeOf(
-          _isOpen(own) ? leastOf(own, variablesOf(own), _system) : own,
-          wide,
-        );
+        _system.isSubtypeOf(_types.at(own).least, wide);
   }
 }

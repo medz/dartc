@@ -149,7 +149,7 @@ extension on _Builder {
         _Functions(type: final own?, :final nullable),
         final _Functions promised && _Functions(:final type?),
       )
-          when !library.typeSystem.isSubtypeOf(own, type) =>
+          when !library.typeSystem.isBelow(own, type) =>
         value.as(promised._or(nullable: nullable)),
       _ when sources._specializes(formal) => value,
       _ => _as(value, formal),
@@ -337,7 +337,7 @@ extension on _Builder {
       final declared = parameters[i].bound;
       if (declared == null) continue;
       final bound = routine.resolve(declared);
-      if (library.typeSystem.isSubtypeOf(argument, bound)) continue;
+      if (library.typeSystem.isBelow(argument, bound)) continue;
       if (!_isOpen(argument) && !_isOpen(bound)) _fail(.typeError);
       _require(_isSubtypeWord(_typeWord(argument), bound), .typeError);
     }
