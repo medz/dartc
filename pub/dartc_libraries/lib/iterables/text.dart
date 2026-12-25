@@ -1,7 +1,9 @@
 part of 'iterables.dart';
 
-/// The collections whose text is being made, so that one inside itself ends.
-final _open = <Object>[];
+/// A collection whose text is being made, within that of [outer].
+final class _Open(final Object collection, final _Open? outer);
+
+_Open? _innermost;
 
 /// The text that [write] gives for [collection], or [shown] if the collection
 /// holds itself.
@@ -10,14 +12,15 @@ String collectionText(
   String shown,
   String Function() write,
 ) {
-  for (var i = 0; i < _open.length; i++) {
-    if (identical(_open[i], collection)) return shown;
+  final outer = _innermost;
+  for (var open = outer; open != null; open = open.outer) {
+    if (identical(open.collection, collection)) return shown;
   }
-  _open.add(collection);
+  _innermost = _Open(collection, outer);
   try {
     return write();
   } finally {
-    _open.removeLast();
+    _innermost = outer;
   }
 }
 
@@ -26,8 +29,39 @@ String fullText(Iterable<Object?> elements, String left, String right) =>
     collectionText(
       elements,
       '$left...$right',
-      () => '$left${elements.join(', ')}$right',
+      () => _allText(elements.iterator, left, right),
     );
+
+/// The text of any [set].
+String setText(Set<Object?> set) =>
+    collectionText(set, '{...}', () => _allText(set.iterator, '{', '}'));
+
+/// As join would give it, of which every kind of elements needs its own.
+String _allText(Iterator<Object?> elements, String left, String right) {
+  final out = StringBuffer(left);
+  if (elements.moveNext()) {
+    out.write(elements.current);
+    while (elements.moveNext()) {
+      out
+        ..write(', ')
+        ..write(elements.current);
+    }
+  }
+  out.write(right);
+  return out.toString();
+}
+
+/// The text of any [list].
+String listText(List<Object?> list) => collectionText(list, '[...]', () {
+  final out = StringBuffer('['), length = list.length;
+  for (var i = 0; i < length; i++) {
+    checkUnchanged(list, length);
+    if (i > 0) out.write(', ');
+    out.write(list[i]);
+  }
+  out.write(']');
+  return out.toString();
+});
 
 const _widest = 80;
 const _most = 100;

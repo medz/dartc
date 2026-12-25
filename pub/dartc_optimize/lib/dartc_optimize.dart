@@ -10,22 +10,18 @@ import 'package:dartc_ir/ssa.dart';
 part 'src/accumulators.dart';
 part 'src/bodies.dart';
 part 'src/affine.dart';
-part 'src/checked_updates.dart';
 part 'src/cells.dart';
-part 'src/chain_loops.dart';
 part 'src/chosen.dart';
 part 'src/constant_fields.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
-part 'src/string_outputs.dart';
 part 'src/decided.dart';
 part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';
 part 'src/fitted_calls.dart';
-part 'src/fixed_choices.dart';
 part 'src/joined_values.dart';
 part 'src/known.dart';
 part 'src/leaf.dart';
@@ -55,8 +51,7 @@ part 'src/writes.dart';
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
   /// made around them into loops, and bypasses empty arms of conditionals.
-  /// [addShift] is the largest left shift a register add can absorb.
-  MirFunction optimize({int addShift = 0}) {
+  MirFunction optimize() {
     final ended = _endFailures(this), numbered = _numberValues(ended);
     final units = _compareUnits(numbered);
     final shared = _foldLocalValues(_shareCalls(_shareReads(units)));
@@ -67,8 +62,8 @@ extension MirOptimization on MirFunction {
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);
     final branches = _foldBooleanReturns(_decideRanges(locals));
-    final loops = _constructInLoops(_chainLoops(_accumulateSums(branches)));
-    final folded = _foldIntegerLoops(loops, addShift);
+    final loops = _constructInLoops(_accumulateSums(branches));
+    final folded = _foldIntegerLoops(loops);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
     final short = _joinEqual(live).shortcutTransfers();
     // The thread planner measures a function of scalars alone by its calls.
@@ -82,9 +77,9 @@ extension MirOptimization on MirFunction {
   MirFunction settleLoops() {
     final led = _joinPaths(this);
     final turned = _walkTails(_accumulateSums(led, some: true));
-    final chosen = _separate(_chooseAhead(_testAhead(_writeBack(turned))));
-    final stepped = _stepProducts(_shiftAtOnce(_moveOut(chosen)));
-    return identical(stepped, this) ? this : _numberValues(stepped);
+    final chosen = _separate(_testAhead(_writeBack(turned)));
+    final moved = _shiftAtOnce(_moveOut(chosen));
+    return identical(moved, this) ? this : _numberValues(moved);
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.

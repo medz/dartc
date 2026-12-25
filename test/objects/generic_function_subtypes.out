@@ -1,0 +1,7 @@
+a parameter has its bound: yes yes yes yes yes yes yes
+and nothing below it: no no no no no no
+null, if the bound has it: yes yes no no no
+a bound names parameters: yes yes yes no no
+the result of an inner function: yes yes no yes no
+what an inner function takes: yes yes no no
+three functions: yes no yes yes

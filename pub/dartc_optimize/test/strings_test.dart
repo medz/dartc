@@ -6,66 +6,7 @@ import 'package:test/test.dart';
 const _sum = Declaration(library: 'test', name: 'sum');
 
 void main() {
-  test('borrow only the final use of a private String', _stringOutput);
   test('a loop to the length of a String reads and checks it once', _length);
-}
-
-void _stringOutput() {
-  const v = ValueId.new, b = BlockId.new;
-  const tags = (
-    none: 0,
-    boolean: 1,
-    integer: 2,
-    floating: 3,
-    narrow: 4,
-    wide: 5,
-  );
-  const send = Declaration(library: 'test', name: 'send');
-  const ref = CallSignature(references: {0});
-  final writer = MirFunction(send, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [
-        (v(1), ConstantReference('prefix', text: '\ud834')),
-        (v(2), JoinStrings([v(1), v(0)], tags)),
-        (v(3), WriteString(v(2), error: true)),
-      ],
-      Return(v(3)),
-    ),
-  ], signature: ref);
-
-  List<MirOp> output({bool shared = false, bool fits = true}) {
-    final caller = MirFunction(Declaration(library: 'test', name: 'show'), [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), ConstantReference('low', text: '\udd1e')),
-          (
-            v(2),
-            StaticCall(integerString, [
-              v(0),
-            ], signature: const CallSignature(returnsReference: true)),
-          ),
-          (v(3), JoinStrings([v(1), v(2)], tags)),
-          if (shared) (v(4), WriteString(v(3))),
-          (v(5), StaticCall(send, [v(3)], signature: ref)),
-        ],
-        Return(v(5)),
-      ),
-    ]);
-    return projectStringOutputs(caller, {
-      send: writer,
-    }, reserve: (_) => fits).operations.values.toList();
-  }
-
-  final [text, write] = output();
-  expect((text as IntegerText).literals, ['𝄞', '']);
-  expect(text.values, [v(0)]);
-  expect((write as StaticCall).target, commandError);
-  expect((output(shared: true).last as StaticCall).target, send);
-  expect((output(fits: false).last as StaticCall).target, send);
 }
 
 /// `for (var i = 0; i < s.length; i++) sum += s.codeUnitAt(i);`

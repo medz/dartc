@@ -5,13 +5,7 @@ sealed class InstanceOp() extends MirOp {
   @override
   InstanceOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstantReference() || NewInstance() => this,
-    NewChain o => NewChain(
-      use(o.length),
-      o.classTag,
-      o.link,
-      o.values,
-      nonEmpty: o.nonEmpty,
-    ),
+    NewChain o => NewChain(use(o.length), o.classTag, o.link, o.values),
     ClassTag o => ClassTag(use(o.receiver)),
     IdentityHash o => IdentityHash(use(o.receiver)),
     ReadField o => ReadField(
@@ -92,14 +86,12 @@ final class NewInstance(
 /// A null-terminated sequence of fresh instances. The first instance built
 /// has index one, and its link is null. Each later link points back to the
 /// previous instance. The result is the last instance or null at zero.
-/// A [nonEmpty] chain's length has been tested to be at least one.
 final class NewChain(
   final ValueId length,
   final int classTag,
   final int link,
-  List<int?> values, {
-  final bool nonEmpty = false,
-}) extends InstanceOp {
+  List<int?> values,
+) extends InstanceOp {
   /// Other fields hold their constant word, or the index for a null entry.
   final List<int?> values = .unmodifiable(values);
 }

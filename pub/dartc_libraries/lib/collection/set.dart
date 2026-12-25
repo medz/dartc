@@ -4,7 +4,7 @@ part of 'collection.dart';
 /// `toSet`.
 abstract mixin class const SetBase<E>() implements Set<E> {
   /// Handles a set that holds itself.
-  static String setToString(Set set) => fullText(set, '{', '}');
+  static String setToString(Set set) => setText(set);
 
   @override
   bool add(E value);
