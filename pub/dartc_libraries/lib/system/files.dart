@@ -312,6 +312,7 @@ List<bool> _waitForAny(
   if (isWindows) {
     return _waitForRecords(files, forWriting: forWriting, most: most);
   }
+  if (isDarwin) return _selected(files, forWriting: forWriting, most: most);
   // Each is a `struct pollfd` with the file, the events to wait for and those
   // that happened.
   const input = 1;
@@ -323,21 +324,52 @@ List<bool> _waitForAny(
       ..set32(8 * i, file)
       ..set16(8 * i + 4, forWriting ? output : input);
   }
-  if (isDarwin) {
-    // Milliseconds, of which a part counts as a whole.
-    final left = most < 0 ? -1 : (most + 999999) ~/ 1000000;
-    _poll(addressOf(entries), count, left);
-  } else {
-    final time = Bytes(16)
-      ..set64(0, most ~/ 1000000000)
-      ..set64(8, most % 1000000000);
-    systemCall(
-      _Call.poll,
-      addressOf(entries),
-      count,
-      most < 0 ? 0 : addressOf(time),
-      0,
-    );
-  }
+  final time = Bytes(16)
+    ..set64(0, most ~/ 1000000000)
+    ..set64(8, most % 1000000000);
+  systemCall(
+    _Call.poll,
+    addressOf(entries),
+    count,
+    most < 0 ? 0 : addressOf(time),
+    0,
+  );
   return [for (var i = 0; i < count; i++) entries.getInt16(8 * i + 6) != 0];
+}
+
+/// The same on macOS, where `poll` does not tell that the other side of a pipe
+/// with a name was closed.
+List<bool> _selected(
+  List<int> files, {
+  required bool forWriting,
+  required int most,
+}) {
+  final end = files.reduce((a, b) => a > b ? a : b) + 1;
+  // A bit for each descriptor.
+  final set = Bytes((end + 31) ~/ 32 * 4);
+  for (final file in files) {
+    set.set8(file ~/ 8, set.getUint8(file ~/ 8) | 1 << file % 8);
+  }
+  // Microseconds, of which a part counts as a whole.
+  final left = (most + 999) ~/ 1000;
+  final time = Bytes(16)
+    ..set64(0, left ~/ 1000000)
+    ..set64(8, left % 1000000);
+  final place = addressOf(set);
+  final result = _checked(
+    _select(
+      end,
+      forWriting ? 0 : place,
+      forWriting ? place : 0,
+      0,
+      most < 0 ? 0 : addressOf(time),
+    ),
+  );
+  // An error leaves the bits. That of a signal makes no file ready, any other
+  // comes again with the read or write.
+  return [
+    for (final file in files)
+      result != -ErrorCode.interrupted &&
+          set.getUint8(file ~/ 8) >> file % 8 & 1 != 0,
+  ];
 }

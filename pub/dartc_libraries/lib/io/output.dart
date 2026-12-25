@@ -4,7 +4,9 @@ part of 'io.dart';
 final class _Output(final Future<int> Function() _open, final String _path)
     implements StreamConsumer<List<int>> {
   late final Future<_Writer> _writer = _open().then(
-    (file) => _Writer(file, _path),
+    (file) => system.isDarwin && _path.isNotEmpty && _canWaitFor(file)
+        ? _PipeWriter(file, _path)
+        : _Writer(file, _path),
   );
 
   @override

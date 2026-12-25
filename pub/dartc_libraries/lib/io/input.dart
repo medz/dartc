@@ -30,8 +30,9 @@ Stream<List<int>> _inputOf(int file, String path, [int? most]) {
   if (FileStatus.ofFile(file)?.kind == .file) {
     return _fileInput(file, path, most);
   }
-  final input = _Input(file, path).stream;
-  return most == null ? input : _limited(input, most);
+  final input = system.isDarwin ? _PipeInput(file, path) : _Input(file, path);
+  final bytes = input.stream;
+  return most == null ? bytes : _limited(bytes, most);
 }
 
 /// The files of a file system are always ready, so that the wait is for the

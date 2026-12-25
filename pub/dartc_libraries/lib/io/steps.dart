@@ -15,6 +15,56 @@ void _letReadersLeave(int file) {
   if (system.isDarwin && _canWaitFor(file)) ignoreBrokenPipes();
 }
 
+/// What waits for a pipe with a name on macOS, whose queue of events does not
+/// tell that the other side was closed. A look from time to time does.
+base mixin _NamedPipe on Watcher {
+  _Look? _look;
+
+  @override
+  void watch({required bool forReading, required bool forWriting}) {
+    super.watch(forReading: forReading, forWriting: forWriting);
+    _look?.cancel();
+    if (!forReading && !forWriting) return;
+    (_look ??= _Look(this)).start(forWriting: forWriting);
+  }
+
+  @override
+  void unwatch() {
+    super.unwatch();
+    _look?.cancel();
+  }
+
+  @override
+  void close() {
+    super.close();
+    _look?.cancel();
+  }
+}
+
+final class _PipeInput(super.file, super._path) extends _Input with _NamedPipe;
+
+final class _PipeWriter(super.file, super._path)
+    extends _Writer
+    with _NamedPipe;
+
+final class _Look(final Watcher _watcher) extends Alarm {
+  static const _pause = 16000000;
+  var _forWriting = false;
+
+  void start({required bool forWriting}) {
+    _forWriting = forWriting;
+    set(monotonicNanoseconds() + _pause);
+  }
+
+  @override
+  void ring() {
+    // The watcher may end its wait.
+    set(monotonicNanoseconds() + _pause);
+    if (!isFileReady(_watcher.file, forWriting: _forWriting)) return;
+    _forWriting ? _watcher.onWritable() : _watcher.onReadable();
+  }
+}
+
 /// An operation on files in steps, each in an event of its own, so that others
 /// come between them.
 abstract base class _Steps<T>() extends Alarm {
