@@ -12,12 +12,12 @@ part of 'core.dart';
   final top = entryOf(_powerBases, 3 * base);
   final low1 = low * five;
   var low2 = middle * five;
-  final carry1 = multiplyHigh(low, five);
+  final carry1 = _multiplyHigh(low, five);
   low2 += carry1;
   final top1 = top * five;
-  final carry2 = multiplyHigh(middle, five) + carryOf(low2, carry1);
+  final carry2 = _multiplyHigh(middle, five) + _carryOf(low2, carry1);
   var second = top1 + carry2;
-  var first = multiplyHigh(top, five) + carryOf(second, carry2);
+  var first = _multiplyHigh(top, five) + _carryOf(second, carry2);
   if (first >= 0) {
     first = first << 1 | second >>> 63;
     second = second << 1 | low2 >>> 63;

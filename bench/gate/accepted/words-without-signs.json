@@ -1,0 +1,8 @@
+{
+  "why": "The compiler knows a comparison of words without signs from plain Dart, so the core library no longer has functions of its own for carries and for the upper word of a product. SHA-512 of a public package takes 5% less time. The bytes of dart_style and medium are only space between functions.",
+  "bytes": {
+    "dart_style": 16,
+    "dartc": 2152,
+    "medium": 32
+  }
+}

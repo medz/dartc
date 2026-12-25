@@ -247,13 +247,6 @@ external int rounded(double value);
 /// Whether [index] is at least zero and below [length], which is not negative.
 external bool isIndex(int index, int length);
 
-/// The upper 64 bits of the product of two unsigned words.
-external int multiplyHigh(int a, int b);
-
-/// The bit that [sum] carries, which is the low word of another word added to
-/// [term]: one if it is less than that as an unsigned word, or else zero.
-external int carryOf(int sum, int term);
-
 /// [object], which is a [T] that is not null, without a test.
 external T known<T extends Object>(Object object);
 

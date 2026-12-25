@@ -104,3 +104,4 @@ part 'uri_parts.dart';
 part 'uri_value.dart';
 part 'weak.dart';
 part 'whitespace.dart';
+part 'wide.dart';
