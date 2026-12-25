@@ -12,6 +12,7 @@ Future<void> main() async {
   // Unless all is done.
   exitCode = 1;
   dates();
+  texts();
   await requests();
   await refusals();
   await continuation();
@@ -63,6 +64,36 @@ void dates() {
   assert(type.mimeType == 'multipart/mixed');
   assert(type.parameters['boundary'] == 'a;B " c');
   assert('$type' == 'multipart/mixed; boundary="a;B \\" c"');
+}
+
+/// Texts that are read by their grammar: `Max-Age` of RFC 6265, a bearer token
+/// of RFC 6750, and the variables that name a proxy.
+void texts() {
+  int? age(String value) =>
+      Cookie.fromSetCookieValue('a=b; Max-Age=$value').maxAge;
+  assert(age('12') == 12 && age('-1') == -1);
+  assert(['', '-', '+1', '0x1', '1-2'].every((value) => age(value) == null));
+  for (final token in ['a', 'AZaz09-._~+/', 'a==']) {
+    HttpClientBearerCredentials(token);
+  }
+  for (final token in ['', '=', 'a=b', 'a b', 'a\n', 'é']) {
+    try {
+      HttpClientBearerCredentials(token);
+      assert(false, token);
+    } on ArgumentError {
+      // It is no token.
+    }
+  }
+  String proxy(String named, [String without = '']) =>
+      HttpClient.findProxyFromEnvironment(
+        Uri.parse('http://[::1]/'),
+        environment: {'http_proxy': named, 'no_proxy': without},
+      );
+  assert(proxy('http://a:8/') == 'PROXY a:8');
+  assert(proxy('a') == 'PROXY a:1080');
+  assert(proxy('socks://user@a:8') == 'PROXY user@a:8');
+  assert(proxy('a', '[::1]') == 'DIRECT');
+  assert(proxy('a', 'b, *') == 'DIRECT');
 }
 
 /// Requests one after another on a connection, the first of which came before

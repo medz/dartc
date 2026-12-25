@@ -63,9 +63,25 @@ final class _BearerCredentials(final String _token)
     extends _Credentials
     implements HttpClientBearerCredentials {
   this {
-    if (!RegExp(r'^[A-Za-z0-9._~+/-]+=*$').hasMatch(_token)) {
+    if (!_isToken68(_token)) {
       throw ArgumentError.value(_token, 'token', 'Invalid characters');
     }
+  }
+
+  /// The `b64token` of [section 2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1).
+  /// No regular expression checks it, which every client would carry.
+  static bool _isToken68(String token) {
+    var end = token.length;
+    while (end > 0 && token[end - 1] == '=') {
+      end--;
+    }
+    return end > 0 &&
+        token
+            .substring(0, end)
+            .codeUnits
+            .every(
+              (unit) => _isBase64(unit) || '._~-'.codeUnits.contains(unit),
+            );
   }
 
   @override
