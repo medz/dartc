@@ -247,8 +247,9 @@ int utf8Length(String text, int start, int end) {
     for (; at + 8 <= end; at += 8) {
       length += oneBits(textWordAt(text, at) & _tops);
     }
-    for (; at < end; at++) {
-      length += narrowUnitAt(text, at) >>> 7;
+    // Up from the first one, dartc would take these few in lanes.
+    while (at < end) {
+      length += narrowUnitAt(text, --end) >>> 7;
     }
     return length;
   }

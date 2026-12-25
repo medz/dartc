@@ -76,12 +76,14 @@ final class NarrowLanes(final ValueId value)
     extends ComputeOp
     implements LaneOp;
 
-/// Shifts each lane of 32 bits by the word [count], which is below 32.
+/// Shifts each lane of 16 or 32 bits by the word [count], which is below the
+/// number of its bits, and a constant if those are 16.
 final class ShiftLanes(
   final LaneShift shift,
   final ValueId value,
-  final ValueId count,
-) extends ComputeOp implements LaneOp;
+  final ValueId count, {
+  final AccessWidth width = .word32,
+}) extends ComputeOp implements LaneOp;
 
 /// Two lanes of 32 bits from [left] and then two from [right], which pairs of
 /// bits in [order] number from the lowest on.

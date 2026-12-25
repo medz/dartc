@@ -16,6 +16,7 @@ void main() {
       (LaneArithmetic.subtract, AccessWidth.half, 0xf9),
       (LaneArithmetic.subtract, AccessWidth.word32, 0xfa),
       (LaneArithmetic.subtract, AccessWidth.word, 0xfb),
+      (LaneArithmetic.multiply, AccessWidth.half, 0xd5),
       (LaneArithmetic.and, AccessWidth.byte, 0xdb),
       (LaneArithmetic.or, AccessWidth.half, 0xeb),
       (LaneArithmetic.xor, AccessWidth.word32, 0xef),
@@ -57,6 +58,8 @@ void main() {
     }
   });
 
+  _testProducts();
+
   test('neighbours add up until there are two words', () {
     for (final (width, neighbours) in [
       (AccessWidth.byte, _bytes),
@@ -75,6 +78,25 @@ void main() {
       ];
       expect(code.take(expected.length), expected);
     }
+  });
+}
+
+void _testProducts() {
+  test('lanes of 32 bits are multiplied in two halves', () {
+    final f = WordBuilder(Declaration(library: 'test', name: 'square'));
+    final b = f.block(1), base = b.parameters.single;
+    final lanes = b.add(LoadLanes(base));
+    b
+      ..add(
+        StoreLanes(base, b.add(BinaryLanes(.multiply, .word32, lanes, lanes))),
+      )
+      ..end = Return(b.number(0));
+    final code = compileFunction(f.finish(), 'square', (d) => d.name).code;
+    final products = [
+      for (var i = 0; i + 2 < code.length; i++)
+        if (code[i] == 0x0f && code[i + 1] == 0xf4) i,
+    ];
+    expect(products, hasLength(2));
   });
 }
 
