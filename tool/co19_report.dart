@@ -1,5 +1,5 @@
-/// Totals from the JSON reports of co19, and how many of its run-time tests
-/// are not supported yet for each reason.
+/// Totals from the JSON reports of co19, the tests that failed, and how many of
+/// its run-time tests are not supported yet for each reason.
 ///
 /// With `--check` the reports must cover each entry of the pinned suite once,
 /// and a run-time test must have passed.
@@ -22,6 +22,7 @@ void main(List<String> reports) {
   final tests = [for (final path in reports) ..._tests(path)];
   if (check) _requireComplete(tests);
   final results = _summary(tests);
+  _printFailures(tests);
   _printRefusals(tests);
   if (check && !results['runtime']!.containsKey('pass')) {
     stderr.writeln('No co19 run-time test passed.');
@@ -72,6 +73,19 @@ Map<String, Map<String, int>> _summary(List<_Test> tests) {
     );
   });
   return results;
+}
+
+void _printFailures(List<_Test> tests) {
+  final names = [
+    for (final test in tests)
+      if (test.result == 'fail') test.name,
+  ]..sort();
+  if (names.isEmpty) return;
+  print('\n| failed |');
+  print('| --- |');
+  for (final name in names) {
+    print('| $name |');
+  }
 }
 
 /// Prints the reasons of the refusals, the most frequent first.
