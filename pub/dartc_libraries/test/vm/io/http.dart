@@ -472,6 +472,10 @@ Future<void> proxies() async {
     return true;
   };
   final url = Uri.parse('https://localhost:${served.port}/x');
+  for (final text in ['', ';', 'proxy a:1', 'PROXY a']) {
+    final other = HttpClient()..findProxy = (_) => text;
+    await expectError<HttpException>(other.getUrl(url));
+  }
   final response = await (await client.getUrl(url)).close();
   assert(await textOf(response) == 'behind /x');
   client.close();
