@@ -163,8 +163,17 @@ typedef _Message = ({
 /// A mixin that a class applies several times has a member, a field and a
 /// superclass for each, which its place among them from the lowest tells.
 typedef _Layer = ({InterfaceType type, int nth});
-typedef _FieldOf = ({FieldElement field, int nth});
 typedef _SuperOf = ({InterfaceElement element, int nth});
+
+
+final class const _FieldOf(final FieldElement field, [final int nth = 0]) {
+  @override
+  bool operator ==(Object other) =>
+      other is _FieldOf && other.field == field && other.nth == nth;
+
+  @override
+  int get hashCode => field.hashCode * 31 + nth;
+}
 
 /// The `element` of a `layer` that implements something, and the `field` that
 /// it stands for.
@@ -275,7 +284,7 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        result[(field: f, nth: nth)] = (slot: next, kind: kind, size: size);
+        result[_FieldOf(f, nth)] = (slot: next, kind: kind, size: size);
         next += kind.lanes.length;
       }
     }
@@ -349,7 +358,7 @@ final class _Class(
             isOriginVariable: true,
             variable: final FieldElement f,
           ) =>
-            fields[(field: f, nth: layer.nth)],
+            fields[_FieldOf(f, layer.nth)],
           _ => null,
         };
         return (element: e, layer: layer, field: field);

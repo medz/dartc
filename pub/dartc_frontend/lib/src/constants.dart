@@ -262,7 +262,7 @@ extension on LibraryMir {
     if (_hasOwnKind(type.element)) return given;
     for (_Class? own = _objects.at(type); own != null; own = own.parent) {
       for (final f in _instanceFields(own.element)) {
-        given[(field: f, nth: 0)] = value[f] ?? (throw const _OutsideSlice());
+        given[_FieldOf(f)] = value[f] ?? (throw const _OutsideSlice());
       }
     }
     return given;

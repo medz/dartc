@@ -60,7 +60,7 @@ final class Constants() {
   final _byInteger = <int, ConstantId>{}, _byText = <String, ConstantId>{};
 
   /// The numbers by their bits, so that 0.0 is not -0.0.
-  final _byFloat = <(int, int), ConstantId>{};
+  final _byFloat = <int, ConstantId>{};
 
   int get length => _length;
 
@@ -75,8 +75,8 @@ final class Constants() {
   }();
 
   ConstantId floating(double value) {
-    final bits = Uint32List.sublistView(Float64List(1)..[0] = value);
-    return _byFloat[(bits[0], bits[1])] ??= () {
+    final bits = Int64List.sublistView(Float64List(1)..[0] = value).single;
+    return _byFloat[bits] ??= () {
       _floats.add(value);
       return _intern(.floating, _floats.length - 1, const []);
     }();

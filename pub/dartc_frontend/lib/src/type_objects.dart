@@ -1,5 +1,12 @@
 part of '../dartc_frontend.dart';
 
+/// Some of the tags of the objects that a type admits: [count] from [first] on.
+final class _Covered(
+  final int first,
+  final int count, {
+  required final bool isList,
+});
+
 /// A type without its arguments and nullability. The type parameters among
 /// the arguments of a function that are its own go by their numbers.
 typedef _Shaped = ({
@@ -156,17 +163,17 @@ extension on LibraryMir {
           within,
           (tag) => !known.contains(tag),
         ))
-          (
+          _Covered(
+            _tags[first],
+            _tags[last + 1] - _tags[first],
             isList: _Tags.isList(first),
-            first: _tags[first],
-            count: _tags[last + 1] - _tags[first],
           ),
       ]..sort((a, b) => b.count - a.count);
       // A test looks at the lists first, which are the most frequent.
-      if (ranges case [_, (isList: true, first: _, count: _), ...]) {
+      if (ranges case [_, _Covered(isList: true), ...]) {
         ranges.insert(0, ranges.removeAt(1));
       }
-      final (isList: _, :first, :count) = ranges.first;
+      final _Covered(:first, :count) = ranges.first;
       final (next, more) = ranges.length < 2
           ? (0, 0)
           : (ranges[1].first, ranges[1].count);
