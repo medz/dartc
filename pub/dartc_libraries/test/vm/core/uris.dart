@@ -70,7 +70,7 @@ void _checkReferences() {
     ('http://a/b', '//u@c:81#d', 'http://u@c:81#d'),
     ('//a/b', '//c', '//c'),
     ('//a/b/c', '../d', '//a/d'),
-    ('x:a/b', '../../c', 'x:c'),
+    ('x:a/b', '../../c', 'x:/c'),
     ('x:/a/b', '..//c', 'x:////c'),
     ('data:a/./b', '#c', 'data:a/./b#c'),
     ('data://a/b/./c', '../d', 'data://a/d'),
