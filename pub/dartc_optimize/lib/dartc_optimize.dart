@@ -103,11 +103,12 @@ extension MirOptimization on MirFunction {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
     final movable = <BlockId, BasicBlock<MirOp>>{};
-    final literals = <(int?, bool), BlockId>{};
+    final usual = <Object, BlockId>{}, cold = <Object, BlockId>{};
     final caught = _caughtTargets(blocks);
     for (final block in blocks) {
       if (_literalReturn(block) case final literal?
           when !caught.contains(block.id)) {
+        final literals = block.cold ? cold : usual;
         final first = literals.putIfAbsent(literal, () => block.id);
         if (first != block.id) forwards[block.id] = Edge(first);
       }
@@ -187,12 +188,13 @@ Set<BlockId> _caughtTargets(List<BasicBlock<MirOp>> blocks) => {
 };
 
 /// The word, or null for a null reference, that is all [block] returns.
-(int?, bool)? _literalReturn(BasicBlock<MirOp> block) =>
+/// The number that [block] only returns, or [Null].
+Object? _literalReturn(BasicBlock<MirOp> block) =>
     switch ((block.parameters, block.definitions, block.end)) {
       ([], [(final id, final op)], Return(:final value)) when value == id =>
         switch (op) {
-          IntLiteral(:final value) => (value, block.cold),
-          NullLiteral() => (null, block.cold),
+          IntLiteral(:final value) => value,
+          NullLiteral() => Null,
           _ => null,
         },
       _ => null,

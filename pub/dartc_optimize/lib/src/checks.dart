@@ -6,7 +6,12 @@ part of '../dartc_optimize.dart';
 /// the last one is in range, all are, and otherwise the first one that is not
 /// can be computed where the program fails.
 MirFunction _checkAtOnce(MirFunction body) {
-  if (body.blocks.length < 5) return body;
+  final lengths = <ValueId>{};
+  bool isRow((ValueId, MirOp) definition) => switch (definition.$2) {
+    IntBelow(:final right) => !lengths.add(right),
+    _ => false,
+  };
+  if (!body.blocks.any((b) => b.definitions.any(isRow))) return body;
   final checks = _Checks(body);
   body.blocks.forEach(checks.join);
   if (checks.changed.isEmpty) return body;
@@ -158,6 +163,28 @@ final class _Checks(final MirFunction _body) {
     }
     return true;
   }
+}
+
+/// Whether [body] has a test or a quotient that something else can decide. One
+/// that asks for the class of an object needs another one of that object.
+bool _comparesAgain(MirFunction body) {
+  final asked = <ValueId>{};
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      if (op is IntLess || op is IntQuotient) return true;
+      if (op is! IntBelow) continue;
+      final tag = switch (body.operations[op.left]) {
+        IntSubtract(:final left) || IntAdd(:final left) => left,
+        _ => op.left,
+      };
+      final isTag = switch (body.operations[tag]) {
+        ClassTag() || ValueTag() => true,
+        _ => false,
+      };
+      if (!isTag || !asked.add(tag)) return true;
+    }
+  }
+  return false;
 }
 
 extension _Steps on _Ranges {

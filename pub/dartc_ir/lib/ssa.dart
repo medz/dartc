@@ -183,7 +183,8 @@ final class FunctionBody<O extends Operation>(
     final found = <Declaration>{};
     for (final b in blocks) {
       for (final (_, op) in b.definitions) {
-        found.addAll(op.callees);
+        final callees = op.callees;
+        if (callees.isNotEmpty) found.addAll(callees);
       }
     }
     return found.isEmpty ? const [] : .unmodifiable(found);

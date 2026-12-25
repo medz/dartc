@@ -416,6 +416,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
         if (_isSubtype(type, types.promotionOf(current))) {
           return types.promoted(types.variableOf(current), type);
         }
+      // The specification says nothing of these, but such a value is not null.
+      case .nullable when !_algebra.subtypes.canBeNull(type):
+        return _intersected(type, types.partOf(current));
       default:
         break;
     }

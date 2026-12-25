@@ -6,9 +6,9 @@ import 'support/build.dart';
 
 /// What the front end builds for each member of the program [source], by name.
 Future<Map<String, MirFunction>> _membersOf(String source) async {
-  final (:library, :mir) = await build(source);
+  final (:library, facts: _, :functions) = await build(source);
   return {
-    for (final f in mir.functions)
+    for (final f in functions)
       if (f.declaration.library == library)
         f.declaration.name.split('<').first: f,
   };
@@ -56,7 +56,7 @@ void main() { print(<Node>[First()].first.visit()); }
       for (final n in names) 'class $n extends Low<int> { $n() : super(1); }',
     ].join('\n');
     final objects = names.map((n) => '$n()').join(', ');
-    final (:mir, library: _) = await build('''
+    final (:functions, facts: _, library: _) = await build('''
 abstract class Shelf<T> {
   int get room;
   int twice() => room + room;
@@ -70,7 +70,7 @@ void main() {
 }
 ''');
     // An Empty is a Shelf<int>, but it runs the code of Shelf<Never>.
-    final room = mir.functions.singleWhere(
+    final room = functions.singleWhere(
       (f) => f.declaration.name.contains(RegExp(r'^\*Shelf.*getter room')),
     );
     expect(
