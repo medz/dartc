@@ -14,6 +14,12 @@ abstract interface class Hierarchy() {
   /// [type] has, or [TypeId.none].
   TypeId supertypeOf(TypeId type, ClassId superclass);
 
+  /// The types of all classes above [type], in its own type parameters.
+  List<TypeId> supertypesOf(ClassId type);
+
+  /// How far [type] is from `Object` at most.
+  int depthOf(ClassId type);
+
   /// Whether no value of the interface [type] is null. Those of an extension
   /// type can be.
   bool isObject(TypeId type);
@@ -45,17 +51,58 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
   bool areEqual(TypeId a, TypeId b) =>
       a == b || isSubtype(a, b) && isSubtype(b, a);
 
+  /// Whether [type] is a supertype of all others.
   bool isTop(TypeId type) => switch (_types.kind(type)) {
     .dynamicType || .voidType => true,
     .nullable =>
-      isTop(_types.partOf(type)) || _isObjectClass(_types.partOf(type)),
+      isTop(_types.partOf(type)) || isObjectType(_types.partOf(type)),
     .futureOr => isTop(_types.partOf(type)),
     _ => false,
   };
 
-  bool _isObjectClass(TypeId type) =>
-      _types.kind(type) == .interface &&
-      _types.classOf(type) == _classes.object;
+  /// Whether [type] is the same as `Object`.
+  bool isObjectType(TypeId type) => switch (_types.kind(type)) {
+    .interface => _types.classOf(type) == _classes.object,
+    .futureOr => isObjectType(_types.partOf(type)),
+    _ => false,
+  };
+
+  /// Whether [type] is a subtype of `Never`.
+  bool isBottom(TypeId type) => switch (_types.kind(type)) {
+    .never => true,
+    .variable => isBottom(_types.boundOf(_types.variableOf(type))),
+    .promoted => isBottom(_types.promotionOf(type)),
+    _ => false,
+  };
+
+  /// Whether [type] has null alone.
+  bool isNull(TypeId type) => switch (_types.kind(type)) {
+    .nullType => true,
+    .nullable => isNull(_types.partOf(type)) || isBottom(_types.partOf(type)),
+    _ => false,
+  };
+
+  /// Whether null is a value of [type].
+  bool isNullable(TypeId type) => isSubtype(TypeId.nullType, type);
+
+  /// [type] without null.
+  TypeId nonNull(TypeId type) {
+    switch (_types.kind(type)) {
+      case .nullType:
+        return TypeId.never;
+      case .nullable:
+        return nonNull(_types.partOf(type));
+      case .variable || .promoted:
+        final variable = _types.variableOf(type);
+        final known = _types.kind(type) == .promoted
+            ? _types.promotionOf(type)
+            : _types.boundOf(variable);
+        final part = nonNull(known);
+        return part == known ? type : _types.promoted(variable, part);
+      default:
+        return type;
+    }
+  }
 
   /// Whether an answer is worth keeping: it takes a while, and does not depend
   /// on the function types around.
@@ -68,12 +115,11 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
     if (kindB == .dynamicType || kindB == .voidType || kindA == .never) {
       return true;
     }
-    if (kindA == .unknown || kindB == .unknown) return true;
-    if (kindB == .nullable && _isObjectClass(_types.partOf(b))) return true;
+    if (kindB == .nullable && isObjectType(_types.partOf(b))) return true;
     if (kindA == .dynamicType || kindA == .voidType) {
       return isSubtype(_types.nullable(_types.interface(_classes.object)), b);
     }
-    if (_isObjectClass(b)) return isObject(a);
+    if (kindB == .interface && isObjectType(b)) return isObject(a);
     if (kindA == .nullType) return _isNullIn(b, kindB);
     if (kindA == .futureOr) {
       final part = _types.partOf(a);

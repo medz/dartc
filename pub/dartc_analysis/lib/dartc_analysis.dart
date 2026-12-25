@@ -1,7 +1,10 @@
 /// Tells what the names and expressions of a Dart program mean.
 library;
 
+export 'src/algebra.dart';
 export 'src/canonical.dart';
+export 'src/closures.dart';
+export 'src/constraints.dart';
 export 'src/declarations.dart';
 export 'src/declaring.dart';
 export 'src/failure.dart';
@@ -15,3 +18,4 @@ export 'src/subtypes.dart';
 export 'src/type_reader.dart';
 export 'src/type_texts.dart';
 export 'src/types.dart';
+export 'src/upper_bounds.dart';

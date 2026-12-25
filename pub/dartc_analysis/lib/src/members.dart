@@ -57,7 +57,8 @@ final class Members(
     if (found.length == 1) return found.single;
     final self = _headers.thisType(type);
     final types = [for (final member in found) typeIn(self, member)];
-    final isSet = key & 3 == Slot.set.index, subtypes = _headers.subtypes;
+    final isSet = key & 3 == Slot.set.index,
+        subtypes = _headers.algebra.subtypes;
     for (final (index, member) in found.indexed) {
       final own = types[index];
       final isMostSpecific = types.every(

@@ -1,6 +1,6 @@
 import 'package:dartc_syntax/dartc_syntax.dart';
 
-import 'canonical.dart';
+import 'algebra.dart';
 import 'declarations.dart';
 import 'defaults.dart';
 import 'ids.dart';
@@ -60,8 +60,7 @@ final class Headers(
         .index,
   );
 
-  late final subtypes = Subtypes(_types, this);
-  late final _canonical = Canonical(_types, this, subtypes);
+  late final algebra = Algebra(_types, this);
 
   /// The first type parameter of each declaration, and how many it has.
   final _firsts = Column();
@@ -83,6 +82,9 @@ final class Headers(
   final _superclasses = Column();
   final _mixins = Column();
   final _interfaces = Column();
+
+  /// How many classes are between a class and `Object` at most.
+  final _depths = Column();
 
   /// All classes that are above a class, and their types there.
   final _above = Column();
@@ -221,6 +223,9 @@ final class Headers(
   List<TypeId> interfacesOf(ClassId id) =>
       _lists.all(_interfaces[id.index]) as List<TypeId>;
 
+  @override
+  int depthOf(ClassId id) => _depths[id.index];
+
   Iterable<TypeId> directlyAbove(ClassId id) => [
     if (superclassOf(id) != TypeId.none) superclassOf(id),
     ...mixinsOf(id),
@@ -239,6 +244,7 @@ final class Headers(
   }
 
   /// The types of all classes above [id], in its own type parameters.
+  @override
   List<TypeId> supertypesOf(ClassId id) =>
       _lists.all(_above[id.index]) as List<TypeId>;
 
@@ -326,6 +332,8 @@ final class Headers(
   TypeId _addAbove(ClassId id, List<TypeId> above, TypeId type) {
     final direct = _types.classOf(type);
     _requireSupertypes(direct);
+    final depth = _depths[direct.index] + 1;
+    if (depth > _depths[id.index]) _depths[id.index] = depth;
     _enterAbove(id, above, type);
     for (final next in supertypesOf(direct)) {
       _enterAbove(id, above, _seenFrom(type, next));
@@ -340,9 +348,9 @@ final class Headers(
       _typesAbove.set(id.index, superclass, type.index);
       above.add(type);
     } else if (other != type.index) {
-      final merged = _canonical.merge(
-        _canonical.normalize(TypeId(other)),
-        _canonical.normalize(type),
+      final merged = algebra.canonical.merge(
+        algebra.canonical.normalize(TypeId(other)),
+        algebra.canonical.normalize(type),
       );
       if (merged == TypeId.none) {
         _declarations.fail(id, 'This has two different types of one class.');

@@ -13,7 +13,7 @@ final _program = AnalyzedProgram(
 );
 final _types = _program.types;
 final _headers = _program.headers;
-final _subtypes = _headers.subtypes;
+final _subtypes = _headers.algebra.subtypes;
 
 DeclarationId _find(String name) =>
     _program.scopes.find(_program.libraries.root, _program.names.add(name));
@@ -86,7 +86,7 @@ void _testSubtypes() {
 
 void _testNewTypes() {
   test('normal forms are written once', () {
-    final canonical = Canonical(_types, _headers, _subtypes);
+    final canonical = _headers.algebra.canonical;
     final all = _typesOf('toNormalize');
     expect(
       [for (final type in all) _text(canonical.normalize(type))],

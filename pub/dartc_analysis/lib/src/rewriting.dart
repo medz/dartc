@@ -1,3 +1,5 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
 import 'ids.dart';
 import 'types.dart';
 
@@ -46,6 +48,20 @@ extension Rewriting on Types {
   TypeId instantiate(TypeId type, List<TypeId> arguments) {
     final shape = shapeOf(type), opening = _Opening(this, arguments);
     return _copy(shape, (part) => opening.of(part, 0), bounds: const []);
+  }
+
+  /// Type parameters in the place of those that the function [type] has, to
+  /// look at what is inside of it.
+  (VariableId first, List<TypeId> all) openFunction(TypeId type) {
+    final shape = shapeOf(type), count = shape.variableCount;
+    final first = addVariables(List.filled(count, NameId.none));
+    final all = [
+      for (var i = 0; i < count; i++) variable(VariableId(first.index + i)),
+    ];
+    for (var i = 0; i < count; i++) {
+      setBound(VariableId(first.index + i), open(shape.bound(i), all));
+    }
+    return (first, all);
   }
 
   TypeId _copy(

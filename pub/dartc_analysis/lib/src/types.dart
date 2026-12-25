@@ -73,6 +73,7 @@ final class Types() {
   final _bounds = <TypeId>[];
 
   static const _hasVariable = 0x80;
+  static const _hasUnknown = 0x40;
 
   int get length => _length;
 
@@ -83,7 +84,10 @@ final class Types() {
 
   /// How many function types have to be around [type], because it names their
   /// type parameters.
-  int looseness(TypeId type) => _looseness[type.index] & ~_hasVariable;
+  int looseness(TypeId type) => _looseness[type.index] & 0x3f;
+
+  /// Whether nothing of [type] is left open, as in the schema of a type.
+  bool isKnown(TypeId type) => _looseness[type.index] & _hasUnknown == 0;
 
   // Type parameters.
 
@@ -247,17 +251,19 @@ final class Types() {
     void see(TypeId part) {
       final other = looseness(part);
       if (other > loose) loose = other;
-      isOpen |= _looseness[part.index] & _hasVariable;
+      isOpen |= _looseness[part.index] & (_hasVariable | _hasUnknown);
     }
 
     switch (kind) {
       case .variable:
         return _hasVariable;
+      case .unknown:
+        return _hasUnknown;
       case .bound:
         return depthOf(type) + 1;
       case .promoted:
         see(promotionOf(type));
-        isOpen = _hasVariable;
+        isOpen |= _hasVariable;
       case .futureOr || .nullable:
         see(partOf(type));
       case .interface:
