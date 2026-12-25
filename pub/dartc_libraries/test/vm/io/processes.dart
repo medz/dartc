@@ -71,6 +71,12 @@ Future<void> results() async {
   }
   final killed = await Process.run('sh', ['-c', r'kill -9 $$']);
   assert(killed.exitCode == -9);
+  // This one gets the streams of the program, whose standard output is open.
+  final inheriting = await Process.start('sh', [
+    '-c',
+    'test -e /dev/fd/1 && exit 4',
+  ], mode: .inheritStdio);
+  assert(await inheriting.exitCode == 4);
 }
 
 Future<void> conversation() async {
