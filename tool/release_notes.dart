@@ -13,6 +13,9 @@ import 'dart:io';
 
 const _repository = 'https://github.com/medz/dartc';
 
+/// Where the install scripts are served from.
+const _scripts = 'https://raw.githubusercontent.com/medz/dartc/main';
+
 /// The headings of a section of CHANGELOG.md, in their order.
 const groups = [
   '⚠️ Breaking changes',
@@ -87,12 +90,14 @@ String releaseNotes({
   return [
     if (summary.isNotEmpty) summary,
     '## 📥 Install',
-    '```sh\n'
-        'dart install dartc\n'
-        'dart run dartc@$version hello.dart -o hello\n'
-        '```',
-    'Or without a Dart SDK: download the archive for your machine, extract '
-        'it and put `dartc` on your `PATH`.',
+    _script('v$version'),
+    _folded(
+      'With the Dart SDK',
+      'Install the command:\n\n'
+          '```sh\ndart install dartc\n```\n\n'
+          'Or run this version once, without installing it:\n\n'
+          '```sh\ndart run dartc@$version hello.dart -o hello\n```',
+    ),
     _downloads('v$version', archives),
     changes,
     if (thanks.isNotEmpty) '## 🙌 Thanks\n\n${thanks.join('\n')}',
@@ -102,6 +107,17 @@ String releaseNotes({
     '',
   ].join('\n\n').trimRight();
 }
+
+/// [body], which a click on [summary] shows.
+String _folded(String summary, String body) =>
+    '<details>\n<summary>$summary</summary>\n\n$body\n\n</details>';
+
+/// The lines that install the release named [tag] with the install scripts.
+String _script(String tag) =>
+    '**macOS and Linux**\n\n'
+    '```sh\ncurl -fsSL $_scripts/install.sh | sh -s $tag\n```\n\n'
+    '**Windows** (PowerShell)\n\n'
+    '```powershell\niex "& {\$(irm $_scripts/install.ps1)} $tag"\n```';
 
 /// The folded table of the archives of the release named [tag].
 String _downloads(String tag, Map<String, Archive> archives) {
@@ -113,12 +129,13 @@ String _downloads(String tag, Map<String, Archive> archives) {
           '| ${(archives[target]!.bytes / 1e6).toStringAsFixed(1)} MB '
           '| `${archives[target]!.sha256.substring(0, 12)}…` |',
   ];
-  return '<details>\n<summary>All downloads and checksums</summary>\n\n'
-      '| System | Processor | Download | Size | SHA-256 |\n'
-      '|---|---|---|---|---|\n'
-      '${rows.join('\n')}\n\n'
-      'Full checksums: [SHA256SUMS]($downloads/SHA256SUMS)\n\n'
-      '</details>';
+  return _folded(
+    'All downloads and checksums',
+    '| System | Processor | Download | Size | SHA-256 |\n'
+        '|---|---|---|---|---|\n'
+        '${rows.join('\n')}\n\n'
+        'Full checksums: [SHA256SUMS]($downloads/SHA256SUMS)',
+  );
 }
 
 /// The page of the nightly build named [tag] of [commit]. [changelog] is that
@@ -147,18 +164,10 @@ String nightlyNotes({
         'is not one: it reports the version of the next release and is not on '
         'pub.dev.',
     '## 📥 Try it',
-    'Download the archive for your machine, extract it and put `dartc` on '
-        'your `PATH`. On Linux x64:',
-    '```sh\n'
-        'curl -LO $_repository/releases/download/$tag/dartc-linux_x64.tar.xz\n'
-        'tar -xf dartc-linux_x64.tar.xz\n'
-        './dartc --help\n'
-        '```',
+    _script(tag),
     _downloads(tag, archives),
     if (unreleased.isNotEmpty)
-      '<details>\n<summary>🚀 What is new since v$released</summary>\n\n'
-          '$unreleased\n\n'
-          '</details>',
+      _folded('🚀 What is new since v$released', unreleased),
     '**All commits:** [v$released...${commit.substring(0, 7)}]'
         '($_repository/compare/v$released...$commit)',
   ].join('\n\n');

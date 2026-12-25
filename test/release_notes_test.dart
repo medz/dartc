@@ -57,6 +57,8 @@ void main() {
       notes,
       contains('/download/v1.2.0/dartc-linux_x64.tar.xz) | 4.3 MB'),
     );
+    expect(notes, contains('/main/install.sh | sh -s v1.2.0\n'));
+    expect(notes, contains(r'iex "& {$(irm '));
     expect(notes, isNot(contains('Thanks')));
     expect(notes, endsWith('/compare/v1.1.0...v1.2.0)'));
   });
