@@ -27,7 +27,7 @@ abstract base class PrimeField(
   int get bytes => _prime.length;
 
   /// The number of limbs.
-  late final int size = (8 * bytes + 4 + _bits - 1) ~/ _bits;
+  int get size;
 
   late final Int64List _limbs = _read(_prime);
 
@@ -188,6 +188,9 @@ abstract base class PrimeField(
 /// 2^256 − 2^224 + 2^192 + 2^96 − 1.
 final class Prime256(super._prime, super._entering) extends PrimeField {
   @override
+  int get size => 5;
+
+  @override
   void multiply(Int64List out, Int64List a, Int64List b) {
     final a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4];
     final b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3], b4 = b[4];
@@ -249,6 +252,9 @@ final class Prime256(super._prime, super._entering) extends PrimeField {
 
 /// 2^384 − 2^128 − 2^96 + 2^32 − 1.
 final class Prime384(super._prime, super._entering) extends PrimeField {
+  @override
+  int get size => 8;
+
   final _product = Int64List(16);
 
   @override
