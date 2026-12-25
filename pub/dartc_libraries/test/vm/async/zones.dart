@@ -42,6 +42,22 @@ void _zones() {
     );
   });
 
+  test('an error of what a callback returns stays in its error zone', () {
+    expect(
+      run((log) {
+        void hear(Future<void> future) =>
+            future.then((_) => log('no error'), onError: log);
+        runZonedGuarded(() {
+          final done = Future<void>.value();
+          hear(done.whenComplete(() => Future.error('a')));
+          hear(done.whenComplete(() => _Foreign(Future.error('b'))));
+          hear(done.then((_) => _Foreign(Future.error('c'))));
+        }, (error, _) => log('zone $error'));
+      }),
+      unorderedEquals(['a', 'b', 'c']),
+    );
+  });
+
   test('an error does not cross into another error zone', () {
     expect(
       run((log) {
@@ -105,4 +121,14 @@ void _specifications() {
     expect(inner.parent, same(outer));
     expect(inner.inSameErrorZone(Zone.root), isTrue);
   });
+}
+
+/// A future that the libraries did not make.
+final class _Foreign(final Future<void> _future) implements Future<void> {
+  @override
+  Future<R> then<R>(FutureOr<R> Function(void) onValue, {Function? onError}) =>
+      _future.then(onValue, onError: onError);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
