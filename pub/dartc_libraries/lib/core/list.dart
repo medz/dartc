@@ -134,6 +134,20 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
     return _slots[index];
   }
 
+  bool get isEmpty => _length == 0;
+
+  bool get isNotEmpty => _length != 0;
+
+  E get last => _length == 0 ? throw noElement() : _slots[_length - 1];
+
+  void forEach(void Function(E element) action) {
+    final length = _length;
+    for (var i = 0; i < length; i++) {
+      action(_slots[i]);
+      if (_length != length) throwChanged(this);
+    }
+  }
+
   /// The element at an [index] that is in range, as only the list itself knows
   /// how it holds one.
   E _at(int index) => _slots[index];
