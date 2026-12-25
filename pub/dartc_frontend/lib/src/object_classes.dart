@@ -185,11 +185,6 @@ final class _Objects(final LibraryMir sources) {
   List<_Class> _owned(InterfaceType type) =>
       sources._ask(() => _within.own.of(sources._types.at(type)));
 
-  /// Where the objects of [kind], which share an implementation, have [f].
-  _Field place(_Instances kind, _FieldOf f) =>
-      (kind.classes.firstOrNull ?? at(kind.types.single)).fields[f] ??
-      (throw const _OutsideSlice());
-
   /// The classes of the objects that the types of [kind] tell of.
   Iterable<_Class> typed(_Instances kind) =>
       kind.types.expand(kind.isOwn ? _owned : within);

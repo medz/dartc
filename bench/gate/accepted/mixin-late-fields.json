@@ -1,0 +1,6 @@
+{
+  "why": "The late fields of a mixin were read and written at the place that one class has for them, in every class that applies the mixin. The compiler now makes a getter and a setter for each place, and keeps the place with each function. No measured program changes.",
+  "bytes": {
+    "dartc": 1344
+  }
+}

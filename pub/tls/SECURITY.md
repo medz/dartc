@@ -96,5 +96,19 @@ root, and compares a limited number of bytes of names.
   a limit for another kind of name, a certificate with such a name is refused.
 - A root that a user turned off in the settings of Android is still in the
   directory that `src/system_roots.dart` reads.
-- macOS and Windows keep whom they trust where only they can tell. There is no
-  way to ask them yet.
+
+macOS, iOS and Windows only tell whether they trust a certificate, not whom they
+trust. Without other roots, they decide after this package has checked the name,
+and that the key and the signature of the certificate are of a kind from above.
+What the server sent besides is left out where they are not. So:
+
+- What these systems demand holds too. macOS and iOS want public certificates to
+  be short-lived and in public logs.
+- They refuse what their makers have put on a list of certificates that nobody
+  should trust, some revoked ones among them.
+- Windows loads a root from Microsoft when a certificate needs it. The program
+  goes on meanwhile. Nothing loads a certificate that the server has left out,
+  but the system may have it from before.
+- Windows from before January 2020 without updates can be made to trust a
+  false root ([CVE-2020-0601](https://nvd.nist.gov/vuln/detail/CVE-2020-0601)).
+  This package does not hand it one, but other code in the program might.

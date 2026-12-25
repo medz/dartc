@@ -56,7 +56,7 @@ Map<ValueId, ValueId> _wholeLanes(MirFunction body) {
         if (op case JoinedHalves(:final left, :final right)) (left, right),
   ];
   if (joined.isEmpty) return const {};
-  final ops = body.operations, arguments = _LoopGraph(body).arguments;
+  final ops = body.operations, arguments = body.arguments;
   final homes = {
     for (final b in body.blocks.skip(1))
       // What a call that throws leads to takes no more than the call gives.
