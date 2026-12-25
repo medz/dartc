@@ -1,8 +1,9 @@
 ## [0.8.2](https://github.com/medz/dartc/compare/v0.8.1...v0.8.2) — 2026-12-25
 
 - On Linux, a client with its own certificate that judges an untrusted server with `onBadCertificate` or `HttpClient.badCertificateCallback` asks before it sends that certificate. The server got it even where the callback then rejected the server. The private key was not sent. ([#521](https://github.com/medz/dartc/pull/521))
-- **Windows is still affected.** There the certificate of the client still reaches an untrusted server before the callback decides. Do not give a connection both a client certificate and such a callback: add the root of the server, or its self-signed certificate, to the trust of the connection with `SecurityContext.setTrustedCertificates`, and set no callback.
+- **Windows is still affected.** There a client with a certificate sends it before it has judged the server, with or without such a callback, so a server that it rejects gets the certificate, not the private key. No setting prevents it. Give a client a certificate on Windows only if every server that could answer may see it.
 - A program with isolates and `NativeCallable.isolateLocal` that was compiled with `--no-simplify-mir` no longer aborts when C calls back. ([#524](https://github.com/medz/dartc/pull/524))
+- Pausing a `Socket` in its data callback and making it secure within the same call no longer hangs. ([#526](https://github.com/medz/dartc/pull/526))
 
 ## [0.8.1](https://github.com/medz/dartc/compare/v0.8.0...v0.8.1) — 2026-12-25
 
