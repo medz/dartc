@@ -99,7 +99,7 @@ List<LirFunction> threadServices({
   _workerLoop(),
   _capacityOf(host),
   if (host == .linux) _onlineCpus(),
-  if (reservedBytes > 0) _claimStack(reservedBytes),
+  if (reservedBytes > 0) _claimStack(_stackClaim, reservedBytes),
   _dispatch(persistent, reserves: reservedBytes > 0),
   _serialBatch(),
   _submitBatch(maximum, persistent, host),
@@ -157,8 +157,8 @@ LirFunction _dispatch(bool persistent, {required bool reserves}) {
 }
 
 /// An exhausted stack is found here, where nothing is shared yet.
-LirFunction _claimStack(int bytes) {
-  final f = WordBuilder(_stackClaim), b = f.block(), zero = b.number(0);
+LirFunction _claimStack(Declaration id, int bytes) {
+  final f = WordBuilder(id), b = f.block(), zero = b.number(0);
   b.write(b.add(StackSpace(bytes)), 0, zero);
   b.end = Return(zero);
   return f.finish();

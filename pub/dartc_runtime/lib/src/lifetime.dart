@@ -93,6 +93,19 @@ LirFunction _checkReference() {
   return f.finish();
 }
 
+extension _Observing on _Tracer {
+  Edge _observe(ValueId object, ValueId descriptor, Edge next) {
+    final test = f.block(), keep = f.block();
+    test.end = Branch(
+      test.add(LoadWord(descriptor, .word32, 4)),
+      keep.edge(),
+      next,
+    );
+    _keep(keep, object).end = Jump(next);
+    return test.edge();
+  }
+}
+
 extension _Observations on _Collector {
   /// The vectors root registrations, never the watched values or detach keys.
   WordBlock _registrations(WordBlock done) {
@@ -110,20 +123,6 @@ extension _Observations on _Collector {
       done = begin;
     }
     return done;
-  }
-
-  Edge _observe(ValueId object, ValueId descriptor, Edge next) {
-    final test = f.block(), keep = f.block();
-    test.end = Branch(
-      test.add(LoadWord(descriptor, .word32, 4)),
-      keep.edge(),
-      next,
-    );
-    final slot = keep.offset(keep.add(LoadWord(heap, .word, _waiting)), -8);
-    keep.write(slot, 0, object);
-    keep.write(heap, _waiting, slot);
-    keep.end = Jump(next);
-    return test.edge();
   }
 
   WordBlock _observers(
