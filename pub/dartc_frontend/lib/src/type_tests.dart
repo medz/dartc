@@ -462,14 +462,18 @@ extension on _Builder {
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
     final tag = _tagOf(value);
-    // A function that is never a general word leaves its tag free here.
+    // A function that is never a general word leaves its tag free here, and so
+    // does a class without objects, if this is built again once it has any.
+    final unused = sources._asked == null ? const <int>{} : objects.unused;
     ValueId isAmong(List<int> tags) => _isWithin(
       tag,
       sources._ask(() {
         final general = {for (final t in closures.opened) t.tag};
         return sources._tags.ranges(
           tags,
-          (tag) => _Tags.isFunction(tag) && !general.contains(tag),
+          (tag) => _Tags.isFunction(tag)
+              ? !general.contains(tag)
+              : unused.contains(tag),
         );
       }),
     );

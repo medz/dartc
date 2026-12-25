@@ -139,11 +139,15 @@ final class _Objects(final LibraryMir sources) {
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
 
+  /// The tags of the classes without objects so far.
+  late final unused = {..._numbers.values};
+
   /// Whatever has the tag of [c] comes with a call of this, since members that
   /// no object can be the receiver of have no code, and a choice that would lead
   /// to them is taken out.
   void create(_Class c) {
     if (!created.add(c)) return;
+    unused.remove(c.tag);
     _within.add(c);
     sources._arguments.declare(c.type);
   }
@@ -304,6 +308,21 @@ final class _Objects(final LibraryMir sources) {
           .single ??
       type.typeArguments.join(', ');
 
+  /// A new tag for [type], which has no objects yet.
+  int _tagFor(InterfaceType type) {
+    final tag = sources._tags.take(_familyOf(type), _rowsOf(type));
+    unused.add(tag);
+    return tag;
+  }
+
+  /// Which rows are for the generic class of [type].
+  _Tagged _rowsOf(InterfaceType type) {
+    bool isBelow(InterfaceElement e) => type.asInstanceOf(e) != null;
+    if (isBelow(ownClass('_List'))) return .list;
+    if (isBelow(sources._provider.iterableElement)) return .iterable;
+    return isBelow(sources._provider.mapElement) ? .map : .generic;
+  }
+
   _Class at(InterfaceType type) {
     if (type.isDartCoreObject) {
       return _root ??= _Class(type, sources._tags.take(), this);
@@ -319,10 +338,7 @@ final class _Objects(final LibraryMir sources) {
         type,
         _ownTypes(type.element.typeParameters, type.typeArguments),
       ),
-      sources._tags.take(
-        _familyOf(type),
-        type.asInstanceOf(ownClass('_List')) == null ? .generic : .list,
-      ),
+      _tagFor(type),
       this,
     );
   }

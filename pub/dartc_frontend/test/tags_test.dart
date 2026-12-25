@@ -36,6 +36,7 @@ void main() {
   for (final Object v in [...all(1), ...all('a'), ...all(1.5), kept]) {
     print(switch (v) {
       Iterable<int>() => 'ints',
+      Map() => 'map',
       Function() => 'function',
       Shape(:final name) => name,
       _ => '\$v',
@@ -109,5 +110,14 @@ void main() {
     );
     final ops = walk.blocks.expand((b) => b.definitions).map((d) => d.$2);
     expect([...ops.whereType<IntBelow>()], hasLength(1));
+  });
+
+  test('one range has all generic maps', () {
+    final test = functions.singleWhere(
+      (f) => f.declaration.name.startsWith('is Map<'),
+    );
+    final ops = test.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect([...ops.whereType<IntBelow>()], hasLength(1));
+    expect(ops.whereType<WordEquals>(), isEmpty);
   });
 }

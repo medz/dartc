@@ -47,6 +47,7 @@
 - What a throw looks up to leave a function takes a byte less for each run of functions that it leaves in the same way. dart_style takes 3 KB less.
 - Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
 - The code of a generic class knows that it runs only for objects of its own kind. That of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`. dart_style takes 1.7 KB less.
+- A type test such as `is Map` or `is List` compares fewer ranges of classes: maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 4.7 KB less.
 
 ### Libraries
 

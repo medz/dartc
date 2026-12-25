@@ -115,15 +115,18 @@ final class _Tags(var int _free) {
   };
 }
 
-/// What has the tags of a family: classes without type parameters, others, of
-/// which the lists of the libraries follow the rest, or functions. Whether an
-/// object is one of those lists is the most frequent type test, and one range
-/// answers it. No program has so many families that the rows of one kind reach
-/// those of the next.
+/// What has the tags of a family: classes without type parameters, others, or
+/// functions. The others are those that are neither maps nor iterables, maps,
+/// iterables and, last, the lists of the libraries. Whether an object is one of
+/// those lists is the most frequent type test, and one range answers it. No
+/// program has so many families that the rows of one kind reach those of the
+/// next.
 enum _Tagged(final int firstRow) {
   plain(1),
-  generic(1 << 18),
-  list(1 << 19),
+  generic(1 << 17),
+  map(3 << 17),
+  iterable(1 << 19),
+  list(3 << 18),
   function(1 << 20),
 }
 
