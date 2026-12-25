@@ -166,14 +166,11 @@ extension on FunctionEmitter {
   void _cipherRound(BinaryLanes op, int d) {
     final n = _readLanes(op.left, _doubleScratch);
     final m = _readLanes(op.right, d0 + 30);
-    final made = d == n || d == m ? 29 : d;
-    _words
-      ..add(0x6f00e400 | made) // MOVI
-      ..add(0x4e284800 | n << 5 | made); // AESE
-    if (op.operation == .aesRound) {
-      _words.add(0x4e286800 | made << 5 | made); // AESMC
-    }
-    _words.add(0x6e201c00 | m << 16 | made << 5 | d); // EOR
+    // Adding goes either way round.
+    final (from, other) = d == m ? (m, n) : (n, m);
+    if (d != from) _words.add(0x4ea01c00 | from << 16 | from << 5 | d); // MOV
+    _words.add(0x4e284800 | other << 5 | d); // AESE
+    if (op.operation == .aesRound) _words.add(0x4e286800 | d << 5 | d);
   }
 
   void _makeLanes(ValueId id, WordOp op) {

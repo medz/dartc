@@ -18,19 +18,19 @@ bool hasCipherInstructions() => false;
 /// columns and adds [key].
 @pragma('dartc:machine', 'cipherRound')
 Int32x4 cipherRound(Int32x4 state, Int32x4 key) {
-  final bytes = _substituted(state), mixed = Uint8List(16);
+  final bytes = _substituted(state ^ key), mixed = Uint8List(16);
   for (var i = 0; i < 16; i++) {
     int next(int by) => bytes[i & 12 | i + by & 3];
     final own = bytes[i], sum = own ^ next(1);
     mixed[i] = _double(sum) ^ next(1) ^ next(2) ^ next(3);
   }
-  return _block(mixed) ^ key;
+  return _block(mixed);
 }
 
 /// The last round, which mixes nothing.
 @pragma('dartc:machine', 'lastCipherRound')
 Int32x4 lastCipherRound(Int32x4 state, Int32x4 key) =>
-    _block(_substituted(state)) ^ key;
+    _block(_substituted(state ^ key));
 
 /// The product of the lower halves of [a] and [b] as polynomials, whose lowest
 /// coefficient is the lowest bit.

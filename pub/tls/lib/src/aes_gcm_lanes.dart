@@ -98,26 +98,26 @@ void _encrypt(
   int end,
 ) {
   final one = Int32x4(1, 0, 0, 0), last = keys.length - 1;
-  final before = keys[0], after = keys[last];
+  final before = keys[last - 1], after = keys[last];
   var count = counter, at = start;
   for (; at + _together <= end; at += _together) {
-    var b0 = reversedBytes(count) ^ before;
+    var b0 = reversedBytes(count);
     count += one;
-    var b1 = reversedBytes(count) ^ before;
+    var b1 = reversedBytes(count);
     count += one;
-    var b2 = reversedBytes(count) ^ before;
+    var b2 = reversedBytes(count);
     count += one;
-    var b3 = reversedBytes(count) ^ before;
+    var b3 = reversedBytes(count);
     count += one;
-    var b4 = reversedBytes(count) ^ before;
+    var b4 = reversedBytes(count);
     count += one;
-    var b5 = reversedBytes(count) ^ before;
+    var b5 = reversedBytes(count);
     count += one;
-    var b6 = reversedBytes(count) ^ before;
+    var b6 = reversedBytes(count);
     count += one;
-    var b7 = reversedBytes(count) ^ before;
+    var b7 = reversedBytes(count);
     count += one;
-    for (var i = 1; i < last; i++) {
+    for (var i = 0; i < last - 1; i++) {
       final key = keys[i];
       b0 = cipherRound(b0, key);
       b1 = cipherRound(b1, key);
@@ -128,22 +128,22 @@ void _encrypt(
       b6 = cipherRound(b6, key);
       b7 = cipherRound(b7, key);
     }
-    blocks[at] ^= lastCipherRound(b0, after);
-    blocks[at + 1] ^= lastCipherRound(b1, after);
-    blocks[at + 2] ^= lastCipherRound(b2, after);
-    blocks[at + 3] ^= lastCipherRound(b3, after);
-    blocks[at + 4] ^= lastCipherRound(b4, after);
-    blocks[at + 5] ^= lastCipherRound(b5, after);
-    blocks[at + 6] ^= lastCipherRound(b6, after);
-    blocks[at + 7] ^= lastCipherRound(b7, after);
+    blocks[at] ^= lastCipherRound(b0, before) ^ after;
+    blocks[at + 1] ^= lastCipherRound(b1, before) ^ after;
+    blocks[at + 2] ^= lastCipherRound(b2, before) ^ after;
+    blocks[at + 3] ^= lastCipherRound(b3, before) ^ after;
+    blocks[at + 4] ^= lastCipherRound(b4, before) ^ after;
+    blocks[at + 5] ^= lastCipherRound(b5, before) ^ after;
+    blocks[at + 6] ^= lastCipherRound(b6, before) ^ after;
+    blocks[at + 7] ^= lastCipherRound(b7, before) ^ after;
   }
   for (; at < end; at++) {
-    var block = reversedBytes(count) ^ before;
+    var block = reversedBytes(count);
     count += one;
-    for (var i = 1; i < last; i++) {
+    for (var i = 0; i < last - 1; i++) {
       block = cipherRound(block, keys[i]);
     }
-    blocks[at] ^= lastCipherRound(block, after);
+    blocks[at] ^= lastCipherRound(block, before) ^ after;
   }
 }
 

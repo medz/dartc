@@ -53,6 +53,14 @@ extension on _Emitter {
           _multiplyLanes(at, d, l, r);
           break;
         }
+        if (operation == .aesRound || operation == .aesLastRound) {
+          a.sse(.pxor, d, _over(d, l, r));
+          const z = 14;
+          a
+            ..sse(.pxor, z, z)
+            ..sse(_laneOpcode(operation, width), d, z);
+          break;
+        }
         a.sse(_laneOpcode(operation, width), d, _over(d, l, r));
       case ShuffleLanes(:final left, :final right, :final order):
         final l = _readLanes(left, _floatTemp);
