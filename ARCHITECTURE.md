@@ -489,7 +489,9 @@ use a class-tag branch after evaluating the receiver and arguments. Where
 the static type admits generic classes, only the end tells which of them the
 program creates. The branch is then a function of its own, built when that is
 known. Where [inlining](pub/dartc_optimize/lib/src/chosen.dart) shows the
-class of a receiver, the call goes to the implementation instead. The branch converts results to what the caller expects and checks a covariant
+class of a receiver, the call goes to the implementation instead. A small loop
+over a list from before it has [a copy](pub/dartc_optimize/lib/src/divided.dart)
+for the class that most lists have, to which one test leads. The branch converts results to what the caller expects and checks a covariant
 argument against the types of the object. The check runs after the arguments and
 before the body, so a refused write changes nothing. It is left out only where
 the argument has the type for every type argument that a receiver in the

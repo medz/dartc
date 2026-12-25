@@ -32,6 +32,12 @@ final class LeafInliner(
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
 
+  /// Functions whose loops [DividedLoops] has seen.
+  final _seen = <Declaration>{};
+
+  /// Functions for a first argument of one class, by the tag of that.
+  final _chosenBodies = <(Declaration, int), MirFunction?>{};
+
   late final _uses = _callCounts();
 
   Map<Declaration, int> _callCounts() {
