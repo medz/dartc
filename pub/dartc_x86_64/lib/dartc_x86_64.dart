@@ -396,12 +396,6 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _keep(before);
   }
 
-  void _compareToWord(Memory at, int value, {bool narrow = true}) {
-    final before = offset;
-    _immediateAt(.cmp, at, value, narrow: narrow);
-    _keep(before);
-  }
-
   void _immediateAt(Alu op, Memory at, int value, {required bool narrow}) {
     final short = value.bitLength < 8, trailing = short ? 1 : 4;
     final opcode = short ? 0x83 : 0x81;
