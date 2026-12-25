@@ -10,6 +10,7 @@ Future<void> main() async {
     contents(home);
     await streams(home);
     await positions(home);
+    await flushes(home);
     renaming(home);
     copies(home);
     await pieces(home);
@@ -148,6 +149,25 @@ Future<void> positions(Directory home) async {
   await appended.writeString('!');
   await appended.close();
   assert(await File(path).readAsString() == '0123AB!');
+}
+
+/// A long file reaches the device in parts, a short one at once.
+Future<void> flushes(Directory home) async {
+  final path = '${home.path}/flushed';
+  for (final length in const [0, 1, 5000001]) {
+    final bytes = Uint8List(length)..fillRange(0, length, 7);
+    final file = await File(path).writeAsBytes(bytes, flush: true);
+    assert(file.lengthSync() == length);
+    final open = await file.open(mode: FileMode.append);
+    await open.writeFrom(bytes);
+    final pending = open.flush();
+    assert(throws<FileSystemException>(open.positionSync));
+    assert(identical(await pending, open));
+    assert(await open.position() == 2 * length);
+    await open.close();
+    assert(await fails<FileSystemException>(open.flush));
+    assert(file.readAsBytesSync().every((byte) => byte == 7));
+  }
 }
 
 void renaming(Directory home) {

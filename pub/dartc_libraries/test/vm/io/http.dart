@@ -462,10 +462,15 @@ Future<void> digest() async {
       'a, b',
       HttpClientDigestCredentials('me', 'open'),
     );
-  for (final (path, expected) in [('/p/1', '00000001'), ('/p', '00000002')]) {
+  Future<String> count(String path) async {
     final request = await client.get(local.address, server.port, path);
-    assert(await textOf(await request.close()) == expected);
+    return textOf(await request.close());
   }
+
+  // The server refuses both of the first ones with the same nonce.
+  final counts = await Future.wait([count('/p/1'), count('/p/2')]);
+  assert(counts.toSet().containsAll(['00000001', '00000002']));
+  assert(await count('/p') == '00000003');
   final other = await client.get(local.address, server.port, '/');
   assert((await other.close()).statusCode == 401);
   client.close();

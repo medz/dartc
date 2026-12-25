@@ -124,6 +124,20 @@ int synchronizeFile(int file) => _retried(
       : systemCall(_Call.synchronize, file),
 );
 
+/// Waits until the device has [count] bytes of [file] from [at] on, while the
+/// same number after them starts its way there. Only [synchronizeFile] brings
+/// the size and place of them there too. An error is told once, so that the
+/// latter may not know of it. Only Linux has this.
+int synchronizePart(int file, int at, int count) {
+  if (isDarwin || isWindows) return 0;
+  const start = 2;
+  const startAndWait = 7;
+  systemCall(_Call.synchronizePart, file, at + count, count, start);
+  return _retried(
+    () => systemCall(_Call.synchronizePart, file, at, count, startAndWait),
+  );
+}
+
 int _control(int file, int command, int argument) => isDarwin
     ? _checked(_fcntl(file, command, argument))
     : systemCall(_Call.control, file, command, argument);

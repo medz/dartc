@@ -87,6 +87,9 @@ abstract base class _Steps<T>() extends Alarm {
   /// Nanoseconds until the next step.
   var _wait = 0;
 
+  /// Where the rest of what [_flush] does begins and ends.
+  (int, int)? _toFlush;
+
   Future<T> start() {
     set(monotonicNanoseconds());
     return _done.future;
@@ -187,6 +190,29 @@ abstract base class _Steps<T>() extends Alarm {
     }
     _wait = 0;
     return at + _checked(count, 'Cannot write file', path);
+  }
+
+  /// Brings to the device what one event can of [file]. Gives whether all is
+  /// there.
+  bool _flush(int file, String path) {
+    const message = 'Cannot flush file';
+    const piece = 2 * _pieceSize;
+    const longest = 1000000;
+    if (!system.isDarwin && !system.isWindows) {
+      final (at, end) = _toFlush ?? (0, FileStatus.ofFile(file)!.size);
+      final start = monotonicNanoseconds();
+      // What is there already takes no time, so that one event passes it all.
+      for (var next = at; next < end && end > piece;) {
+        _checked(synchronizePart(file, next, piece), message, path);
+        next += piece;
+        if (monotonicNanoseconds() - start > longest) {
+          _toFlush = (next, end);
+          return false;
+        }
+      }
+    }
+    _checked(synchronizeFile(file), message, path);
+    return true;
   }
 }
 
@@ -291,6 +317,17 @@ final class _PartWriting(final _OpenFile _target, final Uint8List _data)
   void end() => _target._isPending = false;
 }
 
+/// Brings to the device what was written to a file that is open.
+final class _Flushing(final _OpenFile _target)
+    extends _Steps<RandomAccessFile> {
+  @override
+  RandomAccessFile? step() =>
+      _flush(_target._file, _target.path) ? _target : null;
+
+  @override
+  void end() => _target._isPending = false;
+}
+
 /// Opens a file and gives what [_convert] makes of it. A pipe without a reader
 /// is not open for writing before it has one.
 final class _Opening<T>(
@@ -339,7 +376,7 @@ final class _WholeWriting(
     final end = _data.length, path = _target.path;
     _at = _write(file, bytesOf(_data), _at, end, path, canWait: _canWait);
     if (_at < end) return null;
-    if (_flushes) _checked(synchronizeFile(file), 'Cannot flush file', path);
+    if (_flushes && !_flush(file, path)) return null;
     _file = null;
     _checked(closeFile(file), 'Cannot close file', path);
     return _target;

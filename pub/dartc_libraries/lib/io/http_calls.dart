@@ -238,7 +238,7 @@ final class _HttpClientRequest(
     if (known != null &&
         (!identical(known, isProxy ? _proxyLogin : _login) ||
             challenge.isStale)) {
-      known._challenge = challenge;
+      known._take(challenge);
       return true;
     }
     final asked = isProxy
@@ -251,7 +251,7 @@ final class _HttpClientRequest(
         : _client._authenticate?.call(uri, scheme, realm);
     if (asked == null || !await asked) return false;
     // Whoever answers knows the credentials to use.
-    _Login.among(logins, place, scheme: scheme)?._challenge = challenge;
+    _Login.among(logins, place, scheme: scheme)?._take(challenge);
     return true;
   }
 
