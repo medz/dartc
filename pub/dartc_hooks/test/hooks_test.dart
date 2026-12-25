@@ -177,7 +177,7 @@ Future<List<String>> _official(
 
 Future<HookAssets> _run({
   Map<String, CodeSupply> given = const {},
-  String parallel = '0',
+  int? threads,
   String target = 'linux_x64',
 }) {
   _compiled = [];
@@ -186,7 +186,7 @@ Future<HookAssets> _run({
     target,
     given,
     _compile,
-    parallel: parallel,
+    threads: threads,
   );
 }
 
@@ -247,8 +247,8 @@ void _reuse() {
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
     expect(fourth.supplies['package:reads/getpid'], isA<SystemLibrary>());
-    for (final policy in ['auto', '1,4']) {
-      await _run(parallel: policy);
+    for (final threads in [1, 4]) {
+      await _run(threads: threads);
       expect(_compiled, ['bundles', 'reads']);
     }
   });

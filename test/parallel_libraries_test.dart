@@ -25,11 +25,11 @@ void main() {
     observe = await Observer.start(work.path);
   });
 
-  Future<String> built(String source, String policy, List<String> flags) async {
-    final path = '${work.path}/$policy/program.exe';
+  Future<String> built(String source, int threads, List<String> flags) async {
+    final path = '${work.path}/$threads/program.exe';
     final result = await command([
       'test/$source.dart',
-      ...['--parallel=$policy', '--no-hooks', ...flags],
+      ...['--threads=$threads', '--no-hooks', ...flags],
       ...['-o', path],
     ]);
     expect(result.code, 0, reason: result.errors);
@@ -43,14 +43,14 @@ void main() {
       ...['--kind', 'shared', '-o', library],
     ]);
     expect(made.code, 0, reason: made.errors);
-    for (final policy in ['0', 'auto']) {
+    for (final threads in [1, 2]) {
       final asset = ['--asset', 'package:example/add=$library'];
-      final program = await built('parallel/assets', policy, asset);
+      final program = await built('parallel/assets', threads, asset);
       await observe(
         program,
         '[$sum, 99, $sum, 198, 0]\n',
         args: ['$n'],
-        serial: policy == '0',
+        serial: threads == 1,
       );
     }
   });
@@ -70,11 +70,11 @@ void main() {
       );
     final input = File('${root.path}/input.json')
       ..writeAsStringSync(jsonEncode(builder.build().json));
-    for (final policy in ['0', 'auto']) {
+    for (final threads in [1, 2]) {
       final log = File('${root.path}/log')..writeAsStringSync('');
-      final program = await built('parallel/hook', policy, []);
+      final program = await built('parallel/hook', threads, []);
       final config = ['--config=${input.path}'];
-      await observe(program, '', args: config, serial: policy == '0');
+      await observe(program, '', args: config, serial: threads == 1);
       expect(log.readAsStringSync(), 'first\nsecond\n');
       final output = BuildOutput(
         jsonDecode(result.readAsStringSync()) as Map<String, Object?>,

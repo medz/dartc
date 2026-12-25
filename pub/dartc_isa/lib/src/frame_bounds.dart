@@ -7,7 +7,11 @@ part of '../allocation.dart';
 int integerFrameBound(LirFunction body, RegisterFile registers) {
   final function = separateProducts(body);
   final RegisterFile(:bank, :homeWords) = registers;
-  final words = function.valueLimit + lanesOf(function).length;
+  // A part of a larger function keeps the numbers that its values had there.
+  var words = lanesOf(function).length;
+  for (final block in function.blocks) {
+    words += block.parameters.length + block.definitions.length;
+  }
   var bytes = 8 * (words + bank.length - bank.toSet().length);
   var outgoing = 8 * (homeWords ?? 0);
   void pass(List<Location> places) {

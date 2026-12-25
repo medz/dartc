@@ -6,7 +6,10 @@ final class const ScalarWork(
   final int stackBytes, {
   required final int? counter,
   required final int iterations,
-});
+}) {
+  /// Whether the cost can tell that a thread pays.
+  bool get isCounted => counter != null || iterations > 0;
+}
 
 /// Classifies terminating, nonthrowing call trees, in callee-first order.
 /// [scalars] identifies functions whose parameters and result the front end

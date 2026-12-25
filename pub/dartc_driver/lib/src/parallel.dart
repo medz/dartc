@@ -14,10 +14,8 @@ const _taskStackBytes = 16 * 1024;
 extension _NativeThreads on _Codegen {
   Host get _host => hostOf(target);
 
-  Map<Declaration, int> get _threadImports => threadImports(
-    host: _host,
-    adaptive: parallel.maximum != parallel.resident,
-  );
+  /// Whether threads can share work, which only makes programs fast.
+  bool get _shares => simplifies && threads != 1;
 
   List<LirFunction> _threadRuntime({
     required bool persistent,
@@ -27,23 +25,22 @@ extension _NativeThreads on _Codegen {
     symbol: _serviceSymbol,
     persistent: persistent,
     reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
-    resident: parallel.resident,
-    maximum: parallel.maximum,
+    maximum: threads == null ? null : threads! - 1,
     // A slow start stops further expansion for this batch.
     launchNanos: 5 * _launchNanos,
   );
 
   /// Analyze the exact bodies being emitted, including any loop formation.
-  /// It also gives the functions that a helper thread may run.
-  (Map<Declaration, MirFunction>, List<Fragment>, Set<Declaration>)
+  /// It also gives the functions that a helper thread may run, and whether
+  /// copies are among the work.
+  (Map<Declaration, MirFunction>, List<Fragment>, Set<Declaration>, bool)
   _parallelize(
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots, {
-    required bool transfers,
     required bool persistent,
     required bool hasIsolates,
   }) {
-    if (parallel.maximum == 0) return (bodies, const [], const {});
+    if (!_shares) return (bodies, const [], const {}, false);
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
@@ -84,7 +81,11 @@ extension _NativeThreads on _Codegen {
     ).schedule(bodies, work);
 
     final onThreads = work.keys.toSet();
-    if (entries.isEmpty && !transfers) return (bodies, const [], onThreads);
+    final transfers =
+        persistent && bodies.values.any((b) => _moves(b, entries.isNotEmpty));
+    if (entries.isEmpty && !transfers) {
+      return (bodies, const [], onThreads, false);
+    }
     for (final MapEntry(key: id, value: body) in scheduled.entries) {
       _signatures?[id] = body.parameters.length;
     }
@@ -92,28 +93,34 @@ extension _NativeThreads on _Codegen {
       persistent: persistent,
       hasIsolates: hasIsolates,
     );
-    // An adapter for a range bypasses the original function. Keep that
-    // function only if another caller or an external entry still needs it.
     if (entries.keys.any(ranges.containsKey)) {
-      final live = _references(
-        {
-          ...scheduled,
-          for (final range in ranges.values) range.body.declaration: range.body,
-        },
-        [
-          ...roots,
-          for (final id in entries.keys) ranges[id]?.body.declaration ?? id,
-        ],
-      );
-      scheduled.removeWhere((id, _) => !live.contains(id));
+      _dropBypassed(scheduled, ranges, [
+        ...roots,
+        for (final id in entries.keys) ranges[id]?.body.declaration ?? id,
+      ]);
     }
     final helpers = _threadCode(entries, ranges, transfers, runtime);
     _verifyPrepared(scheduled.values);
-    return (scheduled, helpers, onThreads);
+    return (scheduled, helpers, onThreads, transfers);
   }
 
-  /// Several threads share the trips of a loop over elements.
-  LoopDivision? get _division => parallel.maximum == 0
+  /// An adapter for one of [ranges] bypasses the original function. Keeps that
+  /// function only if another caller or an external entry still needs it.
+  void _dropBypassed(
+    Map<Declaration, MirFunction> bodies,
+    Map<Declaration, SumRange> ranges,
+    List<Declaration> roots,
+  ) {
+    final live = _references({
+      ...bodies,
+      for (final range in ranges.values) range.body.declaration: range.body,
+    }, roots);
+    bodies.removeWhere((id, _) => !live.contains(id));
+  }
+
+  /// Several threads share the trips of a loop over elements. One that only
+  /// [moves] them is like a copy.
+  LoopDivision? _division({required bool moves}) => !_shares
       ? null
       : LoopDivision(
           _transferBytes,
@@ -121,6 +128,7 @@ extension _NativeThreads on _Codegen {
           (part) =>
               integerFrameBound(part, isaOf(target).registers) <=
               _taskStackBytes,
+          moves: moves,
         );
 
   /// The threads of a program that has only loops for them, with the
@@ -139,7 +147,7 @@ extension _NativeThreads on _Codegen {
   }
 
   Set<String> _workerImports(bool transfers, bool persistent) => {
-    for (final id in _threadImports.keys) _serviceSymbol(id),
+    for (final id in threadImports(_host).keys) _serviceSymbol(id),
     if (transfers && _host != .linux) moveBytes.name,
     if (persistent && _host == .darwin) onProcessExit.name,
   };
@@ -162,7 +170,7 @@ extension _NativeThreads on _Codegen {
       ...runtime,
     ];
     if (_signatures case final signatures?) {
-      signatures.addAll(_threadImports);
+      signatures.addAll(threadImports(_host));
       if (transfers) signatures[moveBytes] = 3;
       for (final fn in services) {
         signatures[fn.declaration] = fn.parameters.length;
@@ -182,6 +190,22 @@ extension _NativeThreads on _Codegen {
         emitNativeFunction(target, fn, _serviceSymbol(fn.declaration), symbol),
     ];
   }
+}
+
+/// Whether [body] copies enough for two threads. Almost every program copies a
+/// number of bytes that only its run tells, and few of them copy much. So such
+/// a copy brings no threads with it, but shares those that the program [has].
+bool _moves(MirFunction body, bool has) {
+  final ops = body.operations;
+  return ops.values.any(
+    (op) => switch (op) {
+      CopySpan(:final count) => switch (ops[count]) {
+        IntLiteral(:final value) => value >= 2 * _transferBytes,
+        _ => has,
+      },
+      _ => false,
+    },
+  );
 }
 
 /// Adds the process startup of a command with workers and gives its symbol.

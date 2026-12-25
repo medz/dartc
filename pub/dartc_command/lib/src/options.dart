@@ -17,12 +17,9 @@ Usage: dartc <source.dart> -o <output> [options]
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
   --no-simplify-mir    leave out optional optimization
-  --parallel[=auto]    schedule independent work on native threads
-                       (experimental, off by default). Counts exclude the caller.
-  --parallel=0         disable automatic parallelism
-  --parallel=N,auto    keep N workers on demand and expand automatically
-  --parallel=N,none    use up to N workers without dynamic expansion
-  --parallel=N,M       keep N workers on demand and expand up to M
+  --threads <number>   the most threads that share independent work of the
+                       program, 1 for none beside its own. Without it, the
+                       work and the free processors decide
   --split              write what the program imports deferred to files in
                        <output>.features, which it loads when they are needed
   --asset <id>=<supply>
@@ -52,6 +49,7 @@ const _valued = {
   '-o',
   '--kind',
   '--target',
+  '--threads',
   '--install-name',
   '--header',
   '--define',
@@ -125,7 +123,7 @@ final class CommandOptions._({
         },
         checksAssertions: given.has('--enable-asserts'),
         namesFunctions: given.has('--symbols'),
-        parallel: given.parallel,
+        threads: _threadsOf(given.last('--threads')),
         simplifies: !given.has('--no-simplify-mir'),
       ),
     );
@@ -144,6 +142,15 @@ final class CommandOptions._({
     final label = name.replaceAll('-', '_');
     return Target.values.where((target) => target.label == label).firstOrNull ??
         (throw UsageError('Unknown target: $name'));
+  }
+
+  static int? _threadsOf(String? number) {
+    if (number == null) return null;
+    final threads = int.tryParse(number, radix: 10);
+    if (threads == null || threads < 1) {
+      throw UsageError('Expected --threads <number> of 1 or more: $number');
+    }
+    return threads;
   }
 
   static Map<String, CodeSupply> _suppliesOf(List<String> assets) {
@@ -170,7 +177,6 @@ final class _Arguments(List<String> arguments) {
   final sources = <String>[];
   final switches = <String>{};
   final values = <String, List<String>>{};
-  Parallelism parallel = .off;
 
   this {
     final rest = arguments.iterator;
@@ -188,11 +194,7 @@ final class _Arguments(List<String> arguments) {
       final equals = argument.indexOf('=');
       final name = equals < 0 ? argument : argument.substring(0, equals);
       final value = equals < 0 ? null : argument.substring(equals + 1);
-      if (name == '--parallel') {
-        parallel =
-            Parallelism.tryParse(value ?? 'auto') ??
-            (throw UsageError('Invalid --parallel policy: $argument\n$usage'));
-      } else if (_valued.contains(name)) {
+      if (_valued.contains(name)) {
         _add(name, value ?? _next(rest, name));
       } else if (_switches.contains(argument)) {
         switches.add(argument);

@@ -48,7 +48,7 @@ Future<void> _writeExecutable(
           options.supplies,
           (source, packages, executable) =>
               _compileHooks(source, packages, executable, libraries, compile),
-          parallel: '${compile.parallel}',
+          threads: compile.threads,
         )
       : null;
   final demands = AssetDemands(hooks?.supplies ?? options.supplies);
@@ -100,7 +100,7 @@ Future<Map<String, List<String>>> _compileHooks(
       target:
           hostTarget ??
           (throw AssetFailure('dartc builds no programs for this machine.')),
-      parallel: program.parallel,
+      threads: program.threads,
     ),
     packages: packages,
     sources: sources,
