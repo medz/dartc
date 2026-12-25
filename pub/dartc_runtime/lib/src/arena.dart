@@ -29,7 +29,7 @@ final class _Arena(
       opened.write(heap, _held, address);
     }
     _openArena(map, pages, map.number(mapped), failed, opened);
-    opened.add(StoreWord(heap, address, .word, _start));
+    opened.write(heap, _start, address);
     if (pages.release case final release?) {
       opened.add(
         CallDirect(releaseAtUnload, [opened.add(DataAddress(release))]),
@@ -46,7 +46,7 @@ final class _Arena(
 
   /// Only the bounds and grant number can outlive this operation.
   (WordBlock, ValueId) reissue(ValueId bytes) {
-    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
+    opened.write(heap, _limit, opened.offset(address, _chunk));
     final (ready, base) = this.base();
     final claim = f.block();
     ready.end = Branch(
@@ -56,7 +56,7 @@ final class _Arena(
     );
     final after = claim.add(AddI64(base, bytes));
     final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
-    claim.add(StoreWord(heap, high, .word, _limit));
+    claim.write(heap, _limit, high);
     claim.grant(heap, after);
     return (claim, base);
   }

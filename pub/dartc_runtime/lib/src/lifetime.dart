@@ -120,8 +120,8 @@ extension _Observations on _Collector {
       next,
     );
     final slot = keep.offset(keep.add(LoadWord(heap, .word, _waiting)), -8);
-    keep.add(StoreWord(slot, object, .word));
-    keep.add(StoreWord(heap, slot, .word, _waiting));
+    keep.write(slot, 0, object);
+    keep.write(heap, _waiting, slot);
     keep.end = Jump(next);
     return test.edge();
   }
@@ -187,17 +187,15 @@ extension _Observations on _Collector {
     final first = b.weakSlot(object, descriptor, 0);
     final before = b.add(LoadWord(first, .word));
     final live = b.add(CallDirect(_liveReference, [before]));
-    b.add(StoreWord(first, live, .word));
+    b.write(first, 0, live);
     var other = next;
     if (features.conditional) {
       final property = f.block(), expired = f.block();
       property.end = Branch(live, next, expired.edge());
-      expired.add(
-        StoreWord(
-          expired.weakSlot(object, descriptor, 1),
-          expired.number(0),
-          .word,
-        ),
+      expired.write(
+        expired.weakSlot(object, descriptor, 1),
+        0,
+        expired.number(0),
       );
       expired.end = Jump(next);
       other = property.edge();
@@ -213,8 +211,8 @@ extension _Observations on _Collector {
       final key = attachment.weakSlot(object, descriptor, 1);
       final owner = attachment.weakSlot(object, descriptor, 2);
       final receiver = attachment.alive(owner);
-      attachment.add(StoreWord(key, attachment.alive(key), .word));
-      attachment.add(StoreWord(owner, receiver, .word));
+      attachment.write(key, 0, attachment.alive(key));
+      attachment.write(owner, 0, receiver);
       if (features.dartEvents) {
         final offer = f.block();
         final lost = attachment.add(SubI64(before, live));
@@ -257,7 +255,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
         empty.edge(),
       );
       final slot = take.offset(top, -8);
-      take.add(StoreWord(h, slot, .word, _deliveries));
+      take.write(h, _deliveries, slot);
       take.end = Return(take.add(LoadReference(slot, 0)));
       empty.end = Return(zero);
     } else if (id == runningFinalizer) {
@@ -268,7 +266,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
       } else if (id == accountExternal) {
         final old = b.add(LoadWord(h, .word, _external));
         final total = b.add(AddI64(old, b.parameters.single));
-        b.add(StoreWord(h, total, .word, _external));
+        b.write(h, _external, total);
         final due = f.block(), kept = f.block();
         final limit = b.add(LoadWord(h, .word, _externalLimit));
         b.end = Branch(
@@ -277,9 +275,9 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
           kept.edge(),
         );
         // The next object finds no space, and then the threshold.
-        due.add(StoreWord(h, due.number(0), .word, _threshold));
+        due.write(h, _threshold, due.number(0));
         final cursor = due.add(LoadWord(h, .word, _cursor));
-        due.add(StoreWord(h, cursor, .word, _limit));
+        due.write(h, _limit, cursor);
         due.end = Jump(kept.edge());
         kept.end = Return(kept.number(0));
         yield f.finish();
@@ -327,7 +325,7 @@ LirFunction _settle(_Features features) {
   active.end = Branch(b.parameters.single, consume.edge(), check.edge());
   final reachable = check.add(CallDirect(_liveReference, [watched]));
   check.end = Branch(reachable, keep.edge(), consume.edge());
-  keep.add(StoreWord(dest, object, .word));
+  keep.write(dest, 0, object);
   keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
   final argument = consume.add(LoadWord(object, .word, token));
   consume.retire(h, object, zero, action, target, external);
@@ -335,7 +333,7 @@ LirFunction _settle(_Features features) {
   consume.add(CallAddress(address, [argument]));
   consume.add(StoreWord(h, zero, .word32, _releasing));
   consume.end = Jump(skip);
-  done.add(StoreWord(h, dest, .word, _registered));
+  done.write(h, _registered, dest);
   done.end = Return(zero);
   return f.finish();
 }

@@ -4,11 +4,8 @@ extension on WordBlock {
   /// Where the chunk of pages that has [address] begins.
   ValueId start(ValueId address) => add(AndI64(address, number(-_chunk)));
 
-  ValueId state(ValueId heap, int slot) => add(LoadWord(heap, .word, slot));
-
   /// Where the largest arena so far ended.
-  ValueId former(ValueId heap) =>
-      add(AddI64(state(heap, _start), state(heap, _largest)));
+  ValueId former(ValueId heap) => sum(read(heap, _start), read(heap, _largest));
 
   /// What may still be used before the next collection, if the grant from
   /// [cursor] to [limit] is given back.
@@ -19,10 +16,10 @@ extension on WordBlock {
     ValueId cursor,
     ValueId limit,
   ) {
-    final kept = add(AddI64(state(heap, _old), state(heap, _idle)));
-    final gone = add(AddI64(kept, state(heap, _spent)));
+    final kept = sum(read(heap, _old), read(heap, _idle));
+    final gone = sum(kept, read(heap, _spent));
     final grant = distance(cursor, limit);
-    return add(AddI64(distance(gone, distance(start, end)), grant));
+    return sum(distance(gone, distance(start, end)), grant);
   }
 }
 
@@ -44,34 +41,32 @@ extension on _Collector {
     final needs = f.block(2), full = f.block(), calm = f.block();
     final settled = f.block(), fewer = f.block(), stay = f.block();
     final next = f.block(2);
-    final used = b.distance(b.state(heap, _idle), current);
-    final granted = b.add(
-      AddI64(b.state(heap, _granted), b.state(heap, _spent)),
-    );
-    b.add(StoreWord(heap, granted, .word, _granted));
-    final largest = b.larger(b.state(heap, _largest), current);
-    b.add(StoreWord(heap, largest, .word, _largest));
+    final used = b.distance(b.read(heap, _idle), current);
+    final granted = b.sum(b.read(heap, _granted), b.read(heap, _spent));
+    b.write(heap, _granted, granted);
+    final largest = b.larger(b.read(heap, _largest), current);
+    b.write(heap, _largest, largest);
     final twice = b.scaled(wanted, 2);
     final more = b.add(
       SelectI64(
-        b.add(SignedLessI64(used, wanted)),
+        b.less(used, wanted),
         b.larger(wanted, b.smaller(largest, twice)),
         used,
       ),
     );
     b.end = Branch(
-      b.add(SignedLessI64(used, twice)),
+      b.less(used, twice),
       needs.edge([more, b.number(0)]),
       full.edge(),
     );
     stay.end = Jump(next.edge([used, stay.number(0)]));
     full.end = Branch(youngOnly, stay.edge(), calm.edge());
-    final last = calm.state(heap, _needed);
+    final last = calm.read(heap, _needed);
     final least = calm.smaller(last, calm.scaled(largest, 16));
     final need = calm.add(UnsignedDivideI64(calm.scaled(twice, 16), used));
     final patience = calm.add(MulI64(least, calm.offset(need, 1)));
     calm.end = Branch(
-      calm.add(SignedLessI64(calm.distance(last, granted), patience)),
+      calm.less(calm.distance(last, granted), patience),
       stay.edge(),
       settled.edge(),
     );
@@ -81,7 +76,7 @@ extension on _Collector {
       settled.start(settled.shiftedRight(current, 3)),
     );
     settled.end = Branch(
-      settled.add(SignedLessI64(used, settled.scaled(few, 2))),
+      settled.less(used, settled.scaled(few, 2)),
       stay.edge(),
       fewer.edge(),
     );
@@ -89,11 +84,11 @@ extension on _Collector {
     // empty now, and had room for a word for the smallest object.
     _discard(fewer, pages, bottom, fewer.shiftedRight(current, 1));
     fewer.end = Jump(needs.edge([few, fewer.number(1)]));
-    needs.add(StoreWord(heap, granted, .word, _needed));
+    needs.write(heap, _needed, granted);
     needs.end = Jump(next.edge(needs.parameters));
     final [share, given] = next.parameters;
     final bytes = next.larger(current, share);
-    next.add(StoreWord(heap, next.distance(share, bytes), .word, _idle));
+    next.write(heap, _idle, next.distance(share, bytes));
     return (next, bytes, given);
   }
 }
@@ -114,7 +109,7 @@ void _giveSpan(
   // the pages of every system.
   final from = b.start(b.offset(p, _chunk + 23));
   final bytes = b.distance(from, b.start(q));
-  final some = b.add(SignedLessI64(b.number(0), bytes));
+  final some = b.less(b.number(0), bytes);
   b.end = Branch(b.add(SelectI64(some, gives, b.number(0))), give.edge(), next);
   _discard(give, pages, from, bytes);
   give.end = Jump(next);
@@ -132,18 +127,18 @@ void _endSooner(
   ValueId tail,
 ) {
   final ended = f.block(), shorter = f.block();
-  final size = b.distance(start, end), idle = b.state(heap, _idle);
+  final size = b.distance(start, end), idle = b.read(heap, _idle);
   final used = b.larger(
     b.chunks(b.distance(start, tail)),
     b.distance(idle, size),
   );
-  final least = b.add(AddI64(start, used));
+  final least = b.sum(start, used);
   b.renew(heap, tail, least);
-  b.add(StoreWord(heap, tail, .word, _tail));
+  b.write(heap, _tail, tail);
   final less = b.distance(used, size);
   b.end = Branch(less, shorter.edge(), ended.edge());
-  shorter.add(StoreWord(heap, shorter.distance(less, idle), .word, _idle));
-  shorter.add(StoreWord(heap, least, .word, _end));
+  shorter.write(heap, _idle, shorter.distance(less, idle));
+  shorter.write(heap, _end, least);
   _discard(shorter, pages, least, less);
   shorter.end = Jump(ended.edge());
   ended.end = Return(ended.number(0));

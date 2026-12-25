@@ -335,12 +335,12 @@ LirFunction _array(
       _reserve,
       handsOn: plan.handsOn,
     ).base();
-    b.add(StoreWord(result, tag, .word));
+    b.write(result, 0, tag);
   } else {
     b = fits;
     if (plan.indexed && id != allocateUnset) {
       heap = b.add(DataAddress(heapState));
-      b.add(StoreWord(heap, b.number(-1 >>> 1), .word, _added));
+      b.write(heap, _added, b.number(-1 >>> 1));
     }
     result = b.add(
       CallDirect(
@@ -356,7 +356,7 @@ LirFunction _array(
     // the end of the last word. For an empty String this is the count.
     final zero = b.number(0);
     b.write(result, heapFormat.offsetOf(0), zero);
-    b.write(b.add(AddI64(result, bytes)), -8, zero);
+    b.write(b.sum(result, bytes), -8, zero);
   } else {
     var used = bytes;
     if (heap != null) {
@@ -365,7 +365,7 @@ LirFunction _array(
     }
     _clearPayload(b, result, used);
   }
-  b.add(StoreWord(result, length, .word, heapFormat.count));
+  b.write(result, heapFormat.count, length);
   b.end = Return(result);
   return f.finish(signature: _returnsReference);
 }
@@ -382,7 +382,7 @@ LirFunction _array(
   // The first page has the header. A row of ones is one instruction.
   final limit = (_reserve - 4096) ~/ stride;
   entry.end = Branch(
-    entry.add(SignedLessI64(entry.number(limit), length)),
+    entry.less(entry.number(limit), length),
     exhausted.edge(),
     fits.edge(),
   );
@@ -405,14 +405,10 @@ LirFunction _array(
   ValueId bytes,
 ) {
   final cursor = attempt.add(LoadWord(heap, .word, _cursor));
-  final after = attempt.add(AddI64(cursor, bytes));
+  final after = attempt.sum(cursor, bytes);
   final limit = attempt.add(LoadWord(heap, .word, _limit));
-  attempt.end = Branch(
-    attempt.add(SignedLessI64(limit, after)),
-    short.edge(),
-    fits.edge(),
-  );
-  fits.add(StoreWord(heap, after, .word, _cursor));
+  attempt.end = Branch(attempt.less(limit, after), short.edge(), fits.edge());
+  fits.write(heap, _cursor, after);
   return (cursor, after, limit);
 }
 
@@ -472,7 +468,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     }
     first.end = Jump(attempt.edge([first.number(everyAllocation ? 1 : 0)]));
     final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
-    if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
+    if (everyAllocation) fits.write(heap, _limit, after);
     _tag(fits, cursor, tag);
 
     final later = f.block(), exhausted = f.block();
@@ -494,7 +490,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     if (reuse) {
       _tryRefill(short, later, exhausted, tag);
     } else {
-      final more = short.add(SignedLessI64(limit, end));
+      final more = short.less(limit, end);
       short.end = Branch(more, later.edge(), exhausted.edge());
       later.add(CallDirect(_nextHole, [limit]));
       later.end = Jump(retry);
@@ -508,7 +504,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
   }
 
   void _tag(WordBlock fits, ValueId cursor, ValueId tag) {
-    fits.add(StoreWord(cursor, tag, .word));
+    fits.write(cursor, 0, tag);
     fits.end = Return(cursor);
   }
 
@@ -523,13 +519,9 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final ready = f.block();
     later.end = Branch(found, ready.edge(), exhausted.edge());
     _tag(ready, found, tag);
-    final enough = exhausted.add(
-      SignedLessI64(
-        exhausted.add(
-          AddI64(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
-        ),
-        exhausted.add(LoadWord(heap, .word, _budget)),
-      ),
+    final enough = exhausted.less(
+      exhausted.sum(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
+      exhausted.add(LoadWord(heap, .word, _budget)),
     );
     final pressure = f.block();
     exhausted.end = Branch(
@@ -539,40 +531,29 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     );
     final threshold = pressure.add(LoadWord(heap, .word, _threshold));
     final budget = pressure.add(LoadWord(heap, .word, _budget));
-    final large = pressure.add(
-      SignedLessI64(budget, pressure.scaled(bytes, 2)),
-    );
+    final large = pressure.less(budget, pressure.scaled(bytes, 2));
     final occupied = pressure.add(LoadWord(heap, .word, _old));
-    final roomy = pressure.add(
-      SignedLessI64(
-        pressure.scaled(occupied, 2),
-        pressure.distance(start, end),
-      ),
+    final roomy = pressure.less(
+      pressure.scaled(occupied, 2),
+      pressure.distance(start, end),
     );
     final trace = pressure.add(SelectI64(large, roomy, large));
-    pressure.add(
-      StoreWord(
-        heap,
-        pressure.add(SelectI64(trace, pressure.number(0), threshold)),
-        .word,
-        _threshold,
-      ),
+    pressure.write(
+      heap,
+      _threshold,
+      pressure.add(SelectI64(trace, pressure.number(0), threshold)),
     );
     pressure.end = Jump(again.edge());
   }
 
   void _growArena() {
     final base = grow.add(LoadWord(heap, .word, _cursor));
-    final after = grow.add(AddI64(base, bytes));
+    final after = grow.sum(base, bytes);
     final failed = f.block(), grown = f.block(), stop = f.block();
     final back = grow.offset(start, _reserve);
-    grow.end = Branch(
-      grow.add(SignedLessI64(back, after)),
-      failed.edge(),
-      grown.edge(),
-    );
+    grow.end = Branch(grow.less(back, after), failed.edge(), grown.edge());
     // Retry a partial trace once with the remembered generation included.
-    failed.add(StoreWord(heap, failed.number(0), .word, _threshold));
+    failed.write(heap, _threshold, failed.number(0));
     failed.end = Branch(
       failed.add(EqualI64(collected, failed.number(1))),
       stop.edge(),
@@ -580,8 +561,9 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     );
     _abort(stop);
 
-    final rounded = grown.add(
-      AddI64(start, grown.chunks(grown.distance(start, after))),
+    final rounded = grown.sum(
+      start,
+      grown.chunks(grown.distance(start, after)),
     );
     if (plan.indexed) {
       grown.grant(heap, base);
@@ -589,8 +571,8 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       grown.adds(heap, end);
     }
     if (pages.commit != null) grown.call(_extendHeap, [start, end, rounded]);
-    grown.add(StoreWord(heap, rounded, .word, _end));
-    grown.add(StoreWord(heap, rounded, .word, _limit));
+    grown.write(heap, _end, rounded);
+    grown.write(heap, _limit, rounded);
     grown.end = Jump(retry);
   }
 }
