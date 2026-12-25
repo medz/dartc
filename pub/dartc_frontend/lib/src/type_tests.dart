@@ -15,7 +15,8 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (_proves(value, type)) return _literal(1);
-    type = _unproven(value.type, type);
+    // Null has the type FutureOr<Object?>, whatever the argument was.
+    if (!type.isDartAsyncFutureOr) type = _unproven(value.type, type);
     if (_isOpen(type)) return _hasOpenType(value, type);
     final provider = library.typeProvider;
     bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
