@@ -29,7 +29,7 @@ final class _Arena(
       opened.write(heap, _held, address);
     }
     _openArena(map, pages, map.number(mapped), failed, opened);
-    opened.add(StoreWord(heap, address, .word, _start));
+    opened.write(heap, _start, address);
     if (pages.release case final release?) {
       opened.add(
         CallDirect(releaseAtUnload, [opened.add(DataAddress(release))]),
@@ -46,7 +46,7 @@ final class _Arena(
 
   /// Only the bounds and grant number can outlive this operation.
   (WordBlock, ValueId) reissue(ValueId bytes) {
-    opened.add(StoreWord(heap, opened.offset(address, _chunk), .word, _limit));
+    opened.write(heap, _limit, opened.offset(address, _chunk));
     final (ready, base) = this.base();
     final claim = f.block();
     ready.end = Branch(
@@ -56,7 +56,7 @@ final class _Arena(
     );
     final after = claim.add(AddI64(base, bytes));
     final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
-    claim.add(StoreWord(heap, high, .word, _limit));
+    claim.write(heap, _limit, high);
     claim.grant(heap, after);
     return (claim, base);
   }
@@ -79,18 +79,24 @@ void _openArena(
   _abort(failed);
 }
 
-ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
-    block.add(
-      CallDirect(pages.map, [
-        block.number(0),
-        bytes,
-        // PROT_READ | PROT_WRITE
-        block.number(pages.commit == null ? 3 : 0),
-        block.number(2 | pages.anonymous), // MAP_PRIVATE
-        block.number(-1),
-        block.number(0),
-      ]),
-    );
+/// Maps new pages, in place of those [at] an address if there is one.
+ValueId _mapPages(
+  WordBlock block,
+  PageServices pages,
+  ValueId bytes, {
+  ValueId? at,
+}) => block.add(
+  CallDirect(pages.map, [
+    at ?? block.number(0),
+    bytes,
+    // PROT_READ | PROT_WRITE
+    block.number(pages.commit == null ? 3 : 0),
+    // MAP_PRIVATE and MAP_FIXED
+    block.number((at == null ? 2 : 0x12) | pages.anonymous),
+    block.number(-1),
+    block.number(0),
+  ]),
+);
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block) {

@@ -31,6 +31,7 @@ const _syscalls = {
   'linux.signalReturn': _Call(139, 15),
   'mmap': _Call(222, 9, fourth: true, map: true),
   'munmap': _Call(215, 11),
+  'madvise': _Call(233, 28),
   'system.terminate': _exitGroup,
   'linux.exitGroup': _exitGroup,
   'linux.exitThread': _Call(93, 60),
