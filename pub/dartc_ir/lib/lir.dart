@@ -17,6 +17,9 @@ sealed class WordOp() implements Operation {
   List<Declaration> get callees => const [];
 
   @override
+  Trait? get trait => null;
+
+  @override
   List<ValueId> get inputs => switch (this) {
     ConstI64() ||
     StackSpace() ||

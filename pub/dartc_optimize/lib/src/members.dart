@@ -39,33 +39,10 @@ extension MemberCalls on LeafInliner {
       final body = _bodies[id]!;
       final accesses = body.callees.any(accessors.contains);
       if (accesses) accessors.add(id);
-      final exposed = _inline(body, maxValues, (op) {
-        final callee = ready[op.target];
-        if (callee == null || callee.body.blocks.length != 1) return null;
-        return accesses || callee.body.signature.references.isNotEmpty
-            ? callee
-            : null;
-      }, expose: true);
-      final calls = <ValueId, MirFunction>{};
-      var next = exposed.valueLimit;
-      for (final b in exposed.blocks) {
-        for (final (value, op) in b.definitions) {
-          if (op is! StaticCall || b.catches(value)) continue;
-          final f = ready[op.target]?.body ?? guards[op.target];
-          if (f == null ||
-              f.blocks.length == 1 ||
-              _uses[op.target] != 1 && !_smallRead(f) ||
-              next + f.valueLimit > maxValues) {
-            continue;
-          }
-          calls[value] = f;
-          next += f.valueLimit;
-        }
-      }
-      final expanded = calls.isEmpty ? exposed : _splice(exposed, calls);
-      final shared = expanded.callees.any(reads.contains)
-          ? _reuseReads(expanded, reads)
-          : expanded;
+      final shared =
+          body.callees.any((c) => ready.containsKey(c) || guards.containsKey(c))
+          ? _exposed(body, maxValues, ready, guards, reads, accesses: accesses)
+          : body;
       result[id] = shared;
       if (order.contains(id)) {
         ready[id] = _Leaf(shared);
@@ -73,6 +50,45 @@ extension MemberCalls on LeafInliner {
       }
     }
     return {for (final id in _bodies.keys) id: result[id]!};
+  }
+
+  /// [body] with the [ready] ones and [guards] in place of calls to them, and
+  /// with one of several equal [reads].
+  MirFunction _exposed(
+    MirFunction body,
+    int maxValues,
+    Map<Declaration, _Leaf> ready,
+    Map<Declaration, MirFunction> guards,
+    Set<Declaration> reads, {
+    required bool accesses,
+  }) {
+    final exposed = _inline(body, maxValues, (op) {
+      final callee = ready[op.target];
+      if (callee == null || callee.body.blocks.length != 1) return null;
+      return accesses || callee.body.signature.references.isNotEmpty
+          ? callee
+          : null;
+    }, expose: true);
+    final calls = <ValueId, MirFunction>{};
+    var next = exposed.valueLimit;
+    for (final b in exposed.blocks) {
+      for (final (value, op) in b.definitions) {
+        if (op is! StaticCall || b.catches(value)) continue;
+        final f = ready[op.target]?.body ?? guards[op.target];
+        if (f == null ||
+            f.blocks.length == 1 ||
+            _uses[op.target] != 1 && !_smallRead(f) ||
+            next + f.valueLimit > maxValues) {
+          continue;
+        }
+        calls[value] = f;
+        next += f.valueLimit;
+      }
+    }
+    final expanded = calls.isEmpty ? exposed : _splice(exposed, calls);
+    return expanded.callees.any(reads.contains)
+        ? _reuseReads(expanded, reads)
+        : expanded;
   }
 }
 

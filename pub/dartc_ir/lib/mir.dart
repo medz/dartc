@@ -80,6 +80,26 @@ sealed class MirOp() implements Operation {
 
   @override
   List<Declaration> get callees => const [];
+
+  @override
+  Trait? get trait => switch (this) {
+    StaticCall() => .call,
+    Invoke() => .invocation,
+    SelectedFunction() => .selection,
+    Activate() => .activation,
+    Suspend() => .suspension,
+    FunctionReference() ||
+    SelectedConstant() ||
+    TableOp() ||
+    WriteString() => .reference,
+    FrameRecord() => .frame,
+    NewInstance() => .object,
+    NewByteList() => .bytes,
+    ClassTag() => .classTag,
+    CellOp() when this is ReadBinding || this is WriteBinding => .binding,
+    Uncaught() => .uncaught,
+    _ => null,
+  };
 }
 
 extension MirReading on BasicBlock<MirOp> {
