@@ -1,0 +1,48 @@
+name: Install
+
+# The install scripts are served from main to anyone who runs the line on a
+# release page, so a change of them installs the latest release on every system.
+on:
+  pull_request:
+    paths: [install.sh, install.ps1, .github/workflows/install.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - macos-latest
+          - macos-15-intel
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - windows-latest
+          - windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: runner.os != 'Windows'
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir "$HOME"
+          sh install.sh
+          sh install.sh v0.8.5
+          "$HOME/.dartc/bin/dartc" --help
+      # Both the PowerShell that Windows has and the current one.
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:DARTC_INSTALL = "$env:RUNNER_TEMP\dartc"
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & "$env:DARTC_INSTALL\bin\dartc.exe" --help
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:DARTC_INSTALL = "$env:RUNNER_TEMP\dartc"
+          Invoke-Expression "& {$(Get-Content -Raw install.ps1)} v0.8.5"
+          & "$env:DARTC_INSTALL\bin\dartc.exe" --help

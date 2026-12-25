@@ -1,0 +1,129 @@
+DoubleLinkedQueue.firstEntry: DoubleLinkedQueueEntry<E>? ()
+DoubleLinkedQueue.forEachEntry: void (void Function(DoubleLinkedQueueEntry<E>))
+DoubleLinkedQueue.from: factory DoubleLinkedQueue<E> (Iterable<dynamic>)
+DoubleLinkedQueue.lastEntry: DoubleLinkedQueueEntry<E>? ()
+DoubleLinkedQueue.new: DoubleLinkedQueue<E> ()
+DoubleLinkedQueue.of: factory DoubleLinkedQueue<E> (Iterable<E>)
+DoubleLinkedQueue: final class<E> is Iterable<E>, Queue<E>
+DoubleLinkedQueueEntry.append: void (E)
+DoubleLinkedQueueEntry.element: get E
+DoubleLinkedQueueEntry.element=: set void (E)
+DoubleLinkedQueueEntry.new: DoubleLinkedQueueEntry<E> (E)
+DoubleLinkedQueueEntry.nextEntry: DoubleLinkedQueueEntry<E>? ()
+DoubleLinkedQueueEntry.prepend: void (E)
+DoubleLinkedQueueEntry.previousEntry: DoubleLinkedQueueEntry<E>? ()
+DoubleLinkedQueueEntry.remove: E ()
+DoubleLinkedQueueEntry: class<E>
+HasNextIterator.hasNext: get bool
+HasNextIterator.new: HasNextIterator<E> (Iterator<E>)
+HasNextIterator.next: E ()
+HasNextIterator: final class<E>
+HashMap.from: factory HashMap<K, V> (Map<dynamic, dynamic>)
+HashMap.fromEntries: factory HashMap<K, V> (Iterable<MapEntry<K, V>>)
+HashMap.fromIterable: factory HashMap<K, V> (Iterable<dynamic>, {K Function(dynamic)? key, V Function(dynamic)? value})
+HashMap.fromIterables: factory HashMap<K, V> (Iterable<K>, Iterable<V>)
+HashMap.identity: factory HashMap<K, V> ()
+HashMap.new: factory HashMap<K, V> ({bool Function(K, K)? equals, bool Function(dynamic)? isValidKey, int Function(K)? hashCode})
+HashMap.of: factory HashMap<K, V> (Map<K, V>)
+HashMap: final class<K, V> is Map<K, V>
+HashSet.from: factory HashSet<E> (Iterable<dynamic>)
+HashSet.identity: factory HashSet<E> ()
+HashSet.new: factory HashSet<E> ({bool Function(E, E)? equals, bool Function(dynamic)? isValidKey, int Function(E)? hashCode})
+HashSet.of: factory HashSet<E> (Iterable<E>)
+HashSet: final class<E> is Iterable<E>, Set<E>
+IterableBase: typedef<E> Iterable<E>
+IterableExtensions.elementAtOrNull: T? (int)
+IterableExtensions.firstOrNull: get T?
+IterableExtensions.indexed: get Iterable<(int, T)>
+IterableExtensions.lastOrNull: get T?
+IterableExtensions.singleOrNull: get T?
+IterableExtensions: extension<T> on Iterable<T>
+IterableMixin: typedef<E> Iterable<E>
+LinkedHashMap.from: factory LinkedHashMap<K, V> (Map<dynamic, dynamic>)
+LinkedHashMap.fromEntries: factory LinkedHashMap<K, V> (Iterable<MapEntry<K, V>>)
+LinkedHashMap.fromIterable: factory LinkedHashMap<K, V> (Iterable<dynamic>, {K Function(dynamic)? key, V Function(dynamic)? value})
+LinkedHashMap.fromIterables: factory LinkedHashMap<K, V> (Iterable<K>, Iterable<V>)
+LinkedHashMap.identity: factory LinkedHashMap<K, V> ()
+LinkedHashMap.new: factory LinkedHashMap<K, V> ({bool Function(K, K)? equals, bool Function(dynamic)? isValidKey, int Function(K)? hashCode})
+LinkedHashMap.of: factory LinkedHashMap<K, V> (Map<K, V>)
+LinkedHashMap: final class<K, V> is Map<K, V>
+LinkedHashSet.from: factory LinkedHashSet<E> (Iterable<dynamic>)
+LinkedHashSet.identity: factory LinkedHashSet<E> ()
+LinkedHashSet.new: factory LinkedHashSet<E> ({bool Function(E, E)? equals, bool Function(dynamic)? isValidKey, int Function(E)? hashCode})
+LinkedHashSet.of: factory LinkedHashSet<E> (Iterable<E>)
+LinkedHashSet: final class<E> is Iterable<E>, Set<E>
+LinkedList.add: void (E)
+LinkedList.addAll: void (Iterable<E>)
+LinkedList.addFirst: void (E)
+LinkedList.clear: void ()
+LinkedList.new: LinkedList<E> ()
+LinkedList.remove: bool (E)
+LinkedList: base class<E extends LinkedListEntry<E>> is Iterable<E>
+LinkedListEntry.insertAfter: void (E)
+LinkedListEntry.insertBefore: void (E)
+LinkedListEntry.list: get LinkedList<E>?
+LinkedListEntry.new: LinkedListEntry<E> ()
+LinkedListEntry.next: get E?
+LinkedListEntry.previous: get E?
+LinkedListEntry.unlink: void ()
+LinkedListEntry: abstract base mixin class<E extends LinkedListEntry<E>>
+ListBase.indexOf: int (Object?, [int = 0])
+ListBase.lastIndexOf: int (Object?, [int?])
+ListBase.listToString: static String (List<Object?>)
+ListBase.new: const ListBase<E> ()
+ListBase: abstract mixin class<E> is Iterable<E>, List<E>
+ListMixin: typedef<E> ListBase<E>
+ListQueue.from: factory ListQueue<E> (Iterable<dynamic>)
+ListQueue.new: ListQueue<E> ([int?])
+ListQueue.of: factory ListQueue<E> (Iterable<E>)
+ListQueue: final class<E> is Iterable<E>, Queue<E>
+MapBase.mapToString: static String (Map<Object?, Object?>)
+MapBase.new: const MapBase<K, V> ()
+MapBase: abstract mixin class<K, V> is Map<K, V>
+MapMixin: typedef<K, V> MapBase<K, V>
+MapView.new: const MapView<K, V> (Map<K, V>)
+MapView: class<K, V> is Map<K, V>
+NullableIterableExtensions.nonNulls: get Iterable<T>
+NullableIterableExtensions: extension<T extends Object> on Iterable<T?>
+Queue.add: void (E)
+Queue.addAll: void (Iterable<E>)
+Queue.addFirst: void (E)
+Queue.addLast: void (E)
+Queue.cast: Queue<R> <R>()
+Queue.castFrom: static Queue<T> <S, T>(Queue<S>)
+Queue.clear: void ()
+Queue.from: factory Queue<E> (Iterable<dynamic>)
+Queue.new: factory Queue<E> ()
+Queue.of: factory Queue<E> (Iterable<E>)
+Queue.remove: bool (Object?)
+Queue.removeFirst: E ()
+Queue.removeLast: E ()
+Queue.removeWhere: void (bool Function(E))
+Queue.retainWhere: void (bool Function(E))
+Queue: abstract interface class<E> is Iterable<E>
+SetBase.new: const SetBase<E> ()
+SetBase.setToString: static String (Set<dynamic>)
+SetBase: abstract mixin class<E> is Iterable<E>, Set<E>
+SetMixin: typedef<E> SetBase<E>
+SplayTreeMap.firstKey: K? ()
+SplayTreeMap.firstKeyAfter: K? (K)
+SplayTreeMap.from: factory SplayTreeMap<K, V> (Map<Object?, Object?>, [int Function(K, K)?, bool Function(dynamic)?])
+SplayTreeMap.fromIterable: factory SplayTreeMap<K, V> (Iterable<dynamic>, {K Function(dynamic)? key, V Function(dynamic)? value, bool Function(dynamic)? isValidKey, int Function(K, K)? compare})
+SplayTreeMap.fromIterables: factory SplayTreeMap<K, V> (Iterable<K>, Iterable<V>, [int Function(K, K)?, bool Function(dynamic)?])
+SplayTreeMap.lastKey: K? ()
+SplayTreeMap.lastKeyBefore: K? (K)
+SplayTreeMap.new: SplayTreeMap<K, V> ([int Function(K, K)?, bool Function(dynamic)?])
+SplayTreeMap.of: factory SplayTreeMap<K, V> (Map<K, V>, [int Function(K, K)?, bool Function(dynamic)?])
+SplayTreeMap: final class<K, V> is Map<K, V>, MapBase<K, V>
+SplayTreeSet.from: factory SplayTreeSet<E> (Iterable<dynamic>, [int Function(E, E)?, bool Function(dynamic)?])
+SplayTreeSet.new: SplayTreeSet<E> ([int Function(E, E)?, bool Function(dynamic)?])
+SplayTreeSet.of: factory SplayTreeSet<E> (Iterable<E>, [int Function(E, E)?, bool Function(dynamic)?])
+SplayTreeSet: final class<E> is Iterable<E>, Set<E>, SetBase<E>
+UnmodifiableListView.new: UnmodifiableListView<E> (Iterable<E>)
+UnmodifiableListView: class<E> is Iterable<E>, List<E>, ListBase<E>
+UnmodifiableMapBase.new: const UnmodifiableMapBase<K, V> ()
+UnmodifiableMapBase: abstract class<K, V> is Map<K, V>, MapBase<K, V>
+UnmodifiableMapView.new: UnmodifiableMapView<K, V> (Map<K, V>)
+UnmodifiableMapView: class<K, V> is Map<K, V>, MapView<K, V>
+UnmodifiableSetView.new: UnmodifiableSetView<E> (Set<E>)
+UnmodifiableSetView: class<E> is Iterable<E>, Set<E>, SetBase<E>

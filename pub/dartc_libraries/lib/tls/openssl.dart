@@ -434,7 +434,7 @@ final class _OpenSslSession(
     if (reference == 0) return;
     final peer = certificate = OpenSsl._certificateBytes(reference);
     final verdict = _sslVerifyResult(_connection);
-    if (verdict != 0 && !_request.acceptsAnyway!(peer)) {
+    if (verdict != 0 && !_request._accepts(peer)) {
       _transport.takeOutput();
       throw _distrust(verdict);
     }

@@ -286,7 +286,9 @@ final class _RawSocket(
   int get remotePort => _other.port;
 
   @override
-  InternetAddress get remoteAddress => _remote ?? _Address(_other);
+  InternetAddress get remoteAddress => _isClosed
+      ? throw const SocketException.closed()
+      : _remote ?? _Address(_other);
 
   @override
   Future<RawSocket> close() async {

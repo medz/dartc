@@ -157,13 +157,14 @@ int _readsThatStay({int more = 0, bool other = false, bool last = false}) {
       .length;
 }
 
-/// Whether a loop calls something, if it calls a function that only calls a
-/// large one four times, and [others] calls outside of the loop do the same.
-bool _loopCalls(int others) {
+/// Whether a loop calls something, if it calls a function that only calls one
+/// with [size] operations four times, and [others] calls outside of the loop do
+/// the same.
+bool _loopCalls(int others, {int size = 9}) {
   final part = _body(
     'part',
     [_v(0)],
-    [for (var i = 0; i < 9; i++) (_v(i + 1), IntMultiply(_v(i), _v(i)))],
+    [for (var i = 0; i < size; i++) (_v(i + 1), IntMultiply(_v(i), _v(i)))],
   );
   ValueId call(List<(ValueId, MirOp)> into, String target, ValueId argument) {
     final id = _v(argument.index + 1);
@@ -213,6 +214,11 @@ void main() {
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
     expect(_loopCalls(40), isTrue);
+  });
+
+  test('a loop calls a long function', () {
+    expect(_loopCalls(1, size: 64), isFalse);
+    expect(_loopCalls(1, size: 65), isTrue);
   });
 
   test('a function takes in reads of elements if it then needs no frame', () {
