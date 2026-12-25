@@ -85,9 +85,8 @@ bool includesHost(List<GeneralName> names, String host) {
       (name) => name.tag == GeneralName.address && isSame(name.value, address),
     );
   }
-  var wanted = _small(host.codeUnits);
-  if (wanted.endsWith('.')) wanted = wanted.substring(0, wanted.length - 1);
-  if (!_isDomain(wanted)) return false;
+  final wanted = domainOf(host);
+  if (wanted == null) return false;
   final dot = wanted.indexOf('.');
   final pattern = dot < 0 ? wanted : '*${wanted.substring(dot)}';
   return names.any(
@@ -95,6 +94,14 @@ bool includesHost(List<GeneralName> names, String host) {
         name.tag == GeneralName.host &&
         (name.text == wanted || name.text == pattern),
   );
+}
+
+/// The name of [host] in DNS, in small letters and without a dot at its end, or
+/// null if it is an address or no name.
+String? domainOf(String host) {
+  final name = _small(host.codeUnits), end = name.length - 1;
+  final domain = name.endsWith('.') ? name.substring(0, end) : name;
+  return _isDomain(domain) ? domain : null;
 }
 
 /// The bytes of the address [host], or null if it is none.
