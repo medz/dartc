@@ -1,0 +1,6 @@
+{
+  "why": "The version of the language is a constant that Platform.version reads too, instead of a file and a second copy of it. What loads the dart: libraries takes a few more instructions. No program changes.",
+  "bytes": {
+    "dartc": 408
+  }
+}

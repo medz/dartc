@@ -1,0 +1,160 @@
+AsciiCodec.decode: String (List<int>, {bool? allowInvalid})
+AsciiCodec.decoder: get AsciiDecoder
+AsciiCodec.encode: Uint8List (String)
+AsciiCodec.encoder: get AsciiEncoder
+AsciiCodec.new: const AsciiCodec ({bool allowInvalid = false})
+AsciiCodec: final class is Codec<String, List<int>>, Encoding
+AsciiDecoder.convert: String (List<int>, [int = 0, int?])
+AsciiDecoder.new: const AsciiDecoder ({bool allowInvalid = false})
+AsciiDecoder.startChunkedConversion: ByteConversionSink (Sink<String>)
+AsciiDecoder: final class is Converter<List<int>, String>, StreamTransformer<List<int>, String>, StreamTransformerBase<List<int>, String>
+AsciiEncoder.convert: Uint8List (String, [int = 0, int?])
+AsciiEncoder.new: const AsciiEncoder ()
+AsciiEncoder.startChunkedConversion: StringConversionSink (Sink<List<int>>)
+AsciiEncoder: final class is Converter<String, List<int>>, StreamTransformer<String, List<int>>, StreamTransformerBase<String, List<int>>
+Base64Codec.decode: Uint8List (String)
+Base64Codec.decoder: get Base64Decoder
+Base64Codec.encoder: get Base64Encoder
+Base64Codec.new: const Base64Codec ()
+Base64Codec.normalize: String (String, [int = 0, int?])
+Base64Codec.urlSafe: const Base64Codec ()
+Base64Codec: final class is Codec<List<int>, String>
+Base64Decoder.convert: Uint8List (String, [int = 0, int?])
+Base64Decoder.new: const Base64Decoder ()
+Base64Decoder.startChunkedConversion: StringConversionSink (Sink<List<int>>)
+Base64Decoder: final class is Converter<String, List<int>>, StreamTransformer<String, List<int>>, StreamTransformerBase<String, List<int>>
+Base64Encoder.new: const Base64Encoder ()
+Base64Encoder.startChunkedConversion: ByteConversionSink (Sink<String>)
+Base64Encoder.urlSafe: const Base64Encoder ()
+Base64Encoder: final class is Converter<List<int>, String>, StreamTransformer<List<int>, String>, StreamTransformerBase<List<int>, String>
+ByteConversionSink.addSlice: void (List<int>, int, int, bool)
+ByteConversionSink.from: factory ByteConversionSink (Sink<List<int>>)
+ByteConversionSink.new: const ByteConversionSink ()
+ByteConversionSink.withCallback: factory ByteConversionSink (void Function(List<int>))
+ByteConversionSink: abstract mixin class is ChunkedConversionSink<List<int>>, Sink<List<int>>
+ByteConversionSinkBase: typedef ByteConversionSink
+ChunkedConversionSink.new: ChunkedConversionSink<T> ()
+ChunkedConversionSink.withCallback: factory ChunkedConversionSink<T> (void Function(List<T>))
+ChunkedConversionSink: abstract interface class<T> is Sink<T>
+ClosableStringSink.close: void ()
+ClosableStringSink.fromStringSink: factory ClosableStringSink (StringSink, void Function())
+ClosableStringSink: abstract interface class is StringSink
+Codec.decode: S (T)
+Codec.decoder: get Converter<T, S>
+Codec.encode: T (S)
+Codec.encoder: get Converter<S, T>
+Codec.fuse: Codec<S, R> <R>(Codec<T, R>)
+Codec.inverted: get Codec<T, S>
+Codec.new: const Codec<S, T> ()
+Codec: abstract mixin class<S, T>
+Converter.cast: Converter<RS, RT> <RS, RT>()
+Converter.castFrom: static Converter<TS, TT> <SS, ST, TS, TT>(Converter<SS, ST>)
+Converter.convert: T (S)
+Converter.fuse: Converter<S, TT> <TT>(Converter<T, TT>)
+Converter.new: const Converter<S, T> ()
+Converter.startChunkedConversion: Sink<S> (Sink<T>)
+Converter: abstract mixin class<S, T> is StreamTransformer<S, T>, StreamTransformerBase<S, T>
+Encoding.decodeStream: Future<String> (Stream<List<int>>)
+Encoding.getByName: static Encoding? (String?)
+Encoding.name: get String
+Encoding.new: const Encoding ()
+Encoding: abstract class is Codec<String, List<int>>
+HtmlEscape.mode: get HtmlEscapeMode
+HtmlEscape.new: const HtmlEscape ([HtmlEscapeMode = HtmlEscapeMode])
+HtmlEscape.startChunkedConversion: StringConversionSink (Sink<String>)
+HtmlEscape: final class is Converter<String, String>, StreamTransformer<String, String>, StreamTransformerBase<String, String>
+HtmlEscapeMode.attribute: static get HtmlEscapeMode = HtmlEscapeMode
+HtmlEscapeMode.element: static get HtmlEscapeMode = HtmlEscapeMode
+HtmlEscapeMode.escapeApos: get bool
+HtmlEscapeMode.escapeLtGt: get bool
+HtmlEscapeMode.escapeQuot: get bool
+HtmlEscapeMode.escapeSlash: get bool
+HtmlEscapeMode.new: const HtmlEscapeMode ({String name = 'custom', bool escapeApos = false, bool escapeLtGt = false, bool escapeQuot = false, bool escapeSlash = false})
+HtmlEscapeMode.sqAttribute: static get HtmlEscapeMode = HtmlEscapeMode
+HtmlEscapeMode.unknown: static get HtmlEscapeMode = HtmlEscapeMode
+HtmlEscapeMode: final class
+JsonCodec.decode: dynamic (String, {Object? Function(Object?, Object?)? reviver})
+JsonCodec.decoder: get JsonDecoder
+JsonCodec.encode: String (Object?, {Object? Function(dynamic)? toEncodable})
+JsonCodec.encoder: get JsonEncoder
+JsonCodec.new: const JsonCodec ({Object? Function(Object?, Object?)? reviver, Object? Function(dynamic)? toEncodable})
+JsonCodec.withReviver: JsonCodec (dynamic Function(Object?, Object?))
+JsonCodec: final class is Codec<Object?, String>
+JsonCyclicError.new: JsonCyclicError (Object?)
+JsonCyclicError: class is Error, JsonUnsupportedObjectError
+JsonDecoder.convert: dynamic (String)
+JsonDecoder.new: const JsonDecoder ([Object? Function(Object?, Object?)?])
+JsonDecoder.startChunkedConversion: StringConversionSink (Sink<Object?>)
+JsonDecoder: final class is Converter<String, Object?>, StreamTransformer<String, Object?>, StreamTransformerBase<String, Object?>
+JsonEncoder.fuse: Converter<Object?, T> <T>(Converter<String, T>)
+JsonEncoder.indent: get String?
+JsonEncoder.new: const JsonEncoder ([Object? Function(dynamic)?])
+JsonEncoder.startChunkedConversion: ChunkedConversionSink<Object?> (Sink<String>)
+JsonEncoder.withIndent: const JsonEncoder (String?, [Object? Function(dynamic)?])
+JsonEncoder: final class is Converter<Object?, String>, StreamTransformer<Object?, String>, StreamTransformerBase<Object?, String>
+JsonUnsupportedObjectError.cause: get Object?
+JsonUnsupportedObjectError.new: JsonUnsupportedObjectError (Object?, {Object? cause, String? partialResult})
+JsonUnsupportedObjectError.partialResult: get String?
+JsonUnsupportedObjectError.unsupportedObject: get Object?
+JsonUnsupportedObjectError: class is Error
+JsonUtf8Encoder.new: JsonUtf8Encoder ([String?, dynamic Function(dynamic)?, int?])
+JsonUtf8Encoder.startChunkedConversion: ChunkedConversionSink<Object?> (Sink<List<int>>)
+JsonUtf8Encoder: final class is Converter<Object?, List<int>>, StreamTransformer<Object?, List<int>>, StreamTransformerBase<Object?, List<int>>
+Latin1Codec.decode: String (List<int>, {bool? allowInvalid})
+Latin1Codec.decoder: get Latin1Decoder
+Latin1Codec.encode: Uint8List (String)
+Latin1Codec.encoder: get Latin1Encoder
+Latin1Codec.new: const Latin1Codec ({bool allowInvalid = false})
+Latin1Codec: final class is Codec<String, List<int>>, Encoding
+Latin1Decoder.convert: String (List<int>, [int = 0, int?])
+Latin1Decoder.new: const Latin1Decoder ({bool allowInvalid = false})
+Latin1Decoder.startChunkedConversion: ByteConversionSink (Sink<String>)
+Latin1Decoder: final class is Converter<List<int>, String>, StreamTransformer<List<int>, String>, StreamTransformerBase<List<int>, String>
+Latin1Encoder.convert: Uint8List (String, [int = 0, int?])
+Latin1Encoder.new: const Latin1Encoder ()
+Latin1Encoder.startChunkedConversion: StringConversionSink (Sink<List<int>>)
+Latin1Encoder: final class is Converter<String, List<int>>, StreamTransformer<String, List<int>>, StreamTransformerBase<String, List<int>>
+LineSplitter.convert: List<String> (String)
+LineSplitter.new: const LineSplitter ()
+LineSplitter.split: static Iterable<String> (String, [int = 0, int?])
+LineSplitter.startChunkedConversion: StringConversionSink (Sink<String>)
+LineSplitter: final class is StreamTransformer<String, String>, StreamTransformerBase<String, String>
+StringConversionSink.addSlice: void (String, int, int, bool)
+StringConversionSink.asStringSink: ClosableStringSink ()
+StringConversionSink.asUtf8Sink: ByteConversionSink (bool)
+StringConversionSink.from: factory StringConversionSink (Sink<String>)
+StringConversionSink.fromStringSink: factory StringConversionSink (StringSink)
+StringConversionSink.new: const StringConversionSink ()
+StringConversionSink.withCallback: factory StringConversionSink (void Function(String))
+StringConversionSink: abstract mixin class is ChunkedConversionSink<String>, Sink<String>
+StringConversionSinkBase: typedef StringConversionSink
+StringConversionSinkMixin: typedef StringConversionSink
+Utf8Codec.decode: String (List<int>, {bool? allowMalformed})
+Utf8Codec.decoder: get Utf8Decoder
+Utf8Codec.encode: Uint8List (String)
+Utf8Codec.encoder: get Utf8Encoder
+Utf8Codec.new: const Utf8Codec ({bool allowMalformed = false})
+Utf8Codec: final class is Codec<String, List<int>>, Encoding
+Utf8Decoder.convert: String (List<int>, [int = 0, int?])
+Utf8Decoder.fuse: Converter<List<int>, T> <T>(Converter<String, T>)
+Utf8Decoder.new: const Utf8Decoder ({bool allowMalformed = false})
+Utf8Decoder.startChunkedConversion: ByteConversionSink (Sink<String>)
+Utf8Decoder: final class is Converter<List<int>, String>, StreamTransformer<List<int>, String>, StreamTransformerBase<List<int>, String>
+Utf8Encoder.convert: Uint8List (String, [int = 0, int?])
+Utf8Encoder.new: const Utf8Encoder ()
+Utf8Encoder.startChunkedConversion: StringConversionSink (Sink<List<int>>)
+Utf8Encoder: final class is Converter<String, List<int>>, StreamTransformer<String, List<int>>, StreamTransformerBase<String, List<int>>
+ascii: static get AsciiCodec = AsciiCodec
+base64: static get Base64Codec = Base64Codec
+base64Decode: static Uint8List (String)
+base64Encode: static String (List<int>)
+base64Url: static get Base64Codec = Base64Codec
+base64UrlEncode: static String (List<int>)
+htmlEscape: static get HtmlEscape = HtmlEscape
+json: static get JsonCodec = JsonCodec
+jsonDecode: static dynamic (String, {Object? Function(Object?, Object?)? reviver})
+jsonEncode: static String (Object?, {Object? Function(Object?)? toEncodable})
+latin1: static get Latin1Codec = Latin1Codec
+unicodeBomCharacterRune: static get int = 65279
+unicodeReplacementCharacterRune: static get int = 65533
+utf8: static get Utf8Codec = Utf8Codec
