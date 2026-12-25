@@ -16,8 +16,28 @@ final class _TypeForm {
   final _TypeSort _sort;
   final int _hash;
 
-  /// The name of a class, or those of the last fields or parameters.
+  /// The name of a class.
   final String _name;
+
+  /// This says something only of functions and records.
+  final _Shape _shape;
+
+  /// These name the type parameters of a class by their numbers. A type
+  /// parameter that a subtype test made has the bounds of all made with it.
+  final _Types _supertypes;
+
+  const _TypeForm(
+    this._sort,
+    this._hash,
+    this._name,
+    this._shape,
+    this._supertypes,
+  );
+}
+
+/// What a function takes or a record holds, but for the types.
+final class _Shape {
+  /// The names of the last fields or parameters.
   final _UnmodifiableList<String> _names;
 
   /// How many fields or parameters come before the ones with [_names], and how
@@ -29,20 +49,12 @@ final class _TypeForm {
   /// How many type parameters a function has.
   final int _parameters;
 
-  /// These name the type parameters of a class by their numbers. A type
-  /// parameter that a subtype test made has the bounds of all made with it.
-  final _Types _supertypes;
-
-  const _TypeForm(
-    this._sort,
-    this._hash,
-    this._name,
+  const _Shape(
     this._names,
     this._positional,
     this._needed,
     this._required,
     this._parameters,
-    this._supertypes,
   );
 }
 
@@ -256,7 +268,7 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
 }
 
 bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
-  final own = a._form, other = b._form;
+  final own = a._form._shape, other = b._form._shape;
   if (own._parameters != other._parameters ||
       own._needed > other._needed ||
       own._positional < other._positional) {
@@ -293,25 +305,15 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
   return found == other._names.length;
 }
 
-/// Types for the type parameters of a function of [form]. Two functions are
+/// Types for the type parameters of a function of [shape]. Two functions are
 /// compared with the same ones, which are closed types and so mean the same
 /// inside another function. [_setBounds] gives them their bounds.
-_Types _newParameters(_TypeForm form) {
-  final count = form._parameters;
+_Types _newParameters(_Shape shape) {
+  final count = shape._parameters;
   final slots = Storage<_RuntimeType>(count);
   final bounds = _Types(Storage<_RuntimeType>(count), count);
   for (var i = 0; i < count; i++) {
-    final own = _TypeForm(
-      .parameter,
-      i,
-      '',
-      form._names,
-      0,
-      0,
-      form._required,
-      0,
-      bounds,
-    );
+    final own = _TypeForm(.parameter, i, '', shape, bounds);
     slots[i] = _RuntimeType(own, _Types(slots, 0), false, i);
   }
   return _Types(slots, count);
@@ -328,7 +330,7 @@ _RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
   }
   final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
   if (own._length == 0) return type;
-  inner += form._parameters;
+  inner += form._shape._parameters;
   for (var i = 0; i < own._length; i++) {
     slots[i] = _openedType(own._at(i), parameters, inner);
   }
@@ -356,12 +358,13 @@ bool _setBounds(_Types parameters, _RuntimeType a, _RuntimeType b) {
 /// the functions around it as [outer] says.
 String _describe(_RuntimeType type, int outer) {
   final form = type._form, types = type._arguments, sort = form._sort;
+  final shape = form._shape;
   if (sort == .parameter) return _orNull('T${outer + form._hash}', type);
   final isFunction = sort == .functionShape;
   final isClass = !isFunction && sort != .recordShape;
   if (isClass && types.isEmpty) return _orNull(form._name, type);
-  final all = outer + form._parameters, end = types.length - form._parameters;
-  final first = isFunction ? 1 : 0, named = first + form._positional;
+  final all = outer + shape._parameters, end = types.length - shape._parameters;
+  final first = isFunction ? 1 : 0, named = first + shape._positional;
   var text = isClass ? '${form._name}<' : '', close = isClass ? '>' : ')';
   for (var i = end; i < types.length; i++) {
     text += '${i == end ? '<' : ', '}T${outer + i - end}';
@@ -379,13 +382,13 @@ String _describe(_RuntimeType type, int outer) {
     if (isNamed && i == named) {
       text += '{';
       close = '})';
-    } else if (isFunction && !isNamed && i == first + form._needed) {
+    } else if (isFunction && !isNamed && i == first + shape._needed) {
       text += '[';
       close = '])';
     }
-    if (isNamed && form._required._at(i - named)) text += 'required ';
+    if (isNamed && shape._required._at(i - named)) text += 'required ';
     text += _describe(types._at(i), all);
-    if (isNamed) text += ' ${form._names._at(i - named)}';
+    if (isNamed) text += ' ${shape._names._at(i - named)}';
   }
   if (sort == .recordShape && end == 1 && named == 1) text += ',';
   text += close;

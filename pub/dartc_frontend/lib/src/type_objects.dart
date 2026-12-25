@@ -35,6 +35,8 @@ extension on LibraryMir {
 
   _Class get _typeForm => _objects.own('_TypeForm', const []);
 
+  _Class get _shapeClass => _objects.own('_Shape', const []);
+
   _Class get _sortClass =>
       _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
 
@@ -273,16 +275,10 @@ extension on LibraryMir {
   ) {
     final library = _objects.ownClass('_TypeForm').library;
     final provider = library.typeProvider;
-    _Word texts(Iterable<String> names) => _constantList(provider.stringType, [
-      for (final n in names) _address(_string(n).symbol),
-    ]);
-    final parameters = type is FunctionType
-        ? type.formalParameters
-        : const <FormalParameterElement>[];
-    final named = parameters.where((p) => p.isNamed);
-    final positional = switch (type) {
-      RecordType(:final positionalFields) => positionalFields.length,
-      _ => parameters.length - named.length,
+    final name = switch (type) {
+      InterfaceType(:final element) => element.name!,
+      _ when sort == .top || sort == .bottom => key,
+      _ => '',
     };
     return [
       _address(_constants.add(_sortClass.tag, [_bits(sort.index)])),
@@ -291,26 +287,48 @@ extension on LibraryMir {
             ? int.parse(key)
             : _formHashes[_constants.reserve('${sort.name} $key')]!,
       ),
-      _address(
-        _string(type is InterfaceType ? type.element.name! : key).symbol,
-      ),
-      texts(switch (type) {
-        RecordType(:final namedFields) => namedFields.map((f) => f.name),
-        _ => named.map((p) => p.name!),
-      }),
-      _bits(positional),
-      _bits(parameters.where((p) => p.isRequiredPositional).length),
-      _constantList(provider.boolType, [
-        for (final p in named) _bits(p.isRequired ? 1 : 0),
-        if (type case RecordType(:final namedFields))
-          for (final _ in namedFields) _bits(0),
-      ]),
-      _bits(type is FunctionType ? type.typeParameters.length : 0),
+      _address(_string(name).symbol),
+      _shapeOf(type, provider),
       _constantList(_anyType, [
         for (final t in _formSupertypes(sort, type, provider))
           if (known.contains(t.element)) _typeObject(t, library),
       ]),
     ];
+  }
+
+  /// The constant for what [type] takes or holds, which is nothing unless it is
+  /// one of functions or records.
+  _Word _shapeOf(DartType type, TypeProvider provider) {
+    var names = const Iterable<String>.empty(), required = const <bool>[];
+    var positional = 0, needed = 0, parameters = 0;
+    switch (type) {
+      case RecordType(:final positionalFields, :final namedFields):
+        names = namedFields.map((f) => f.name);
+        required = [for (final _ in namedFields) false];
+        positional = positionalFields.length;
+      case FunctionType(:final formalParameters, :final typeParameters):
+        final named = formalParameters.where((p) => p.isNamed);
+        names = named.map((p) => p.name!);
+        required = [for (final p in named) p.isRequired];
+        positional = formalParameters.length - named.length;
+        needed = formalParameters.where((p) => p.isRequiredPositional).length;
+        parameters = typeParameters.length;
+    }
+    final c = _shapeClass;
+    _objects.create(c);
+    return _address(
+      _constants.add(c.tag, [
+        _constantList(provider.stringType, [
+          for (final n in names) _address(_string(n).symbol),
+        ]),
+        _bits(positional),
+        _bits(needed),
+        _constantList(provider.boolType, [
+          for (final r in required) _bits(r ? 1 : 0),
+        ]),
+        _bits(parameters),
+      ]),
+    );
   }
 
   /// The type of null for Never, the future for a FutureOr, and otherwise the
