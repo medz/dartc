@@ -28,7 +28,7 @@ final class const _SendPort(final int _mailbox, final int _id)
 /// Receives messages in the root zone.
 abstract interface class RawReceivePort {
   factory([Function? handler, String debugName = '']) =>
-      _RawReceivePort()..handler = handler;
+      _RawReceivePort(_handlerOf(handler));
 
   set handler(Function? newHandler);
 
@@ -39,6 +39,19 @@ abstract interface class RawReceivePort {
   /// Whether the isolate goes on as long as this is open.
   abstract bool keepIsolateAlive;
 }
+
+/// Any function can be [handler], so only a program that uses this has a call
+/// that can lead to each of them.
+void Function(Object?)? _handlerOf(Function? handler) => switch (handler) {
+  null => null,
+  void Function(Object?) any => any,
+  void Function(Never) one => (message) => (one as Function)(message),
+  _ => throw ArgumentError.value(
+    handler,
+    'handler',
+    'Cannot be called with one argument',
+  ),
+};
 
 @pragma('vm:isolate-unsendable')
 final class _RawReceivePort([var void Function(Object?)? _handler])
@@ -56,19 +69,8 @@ final class _RawReceivePort([var void Function(Object?)? _handler])
     holdProgram();
   }
 
-  /// Any function can be here, so only a program that uses this has a call that
-  /// can lead to each of them.
   @override
-  set handler(Function? newHandler) => _handler = switch (newHandler) {
-    null => null,
-    void Function(Object?) any => any,
-    void Function(Never) one => (message) => (one as Function)(message),
-    _ => throw ArgumentError.value(
-      newHandler,
-      'handler',
-      'Cannot be called with one argument',
-    ),
-  };
+  set handler(Function? newHandler) => _handler = _handlerOf(newHandler);
 
   @override
   void receive(int message) {
