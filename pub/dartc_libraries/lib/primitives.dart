@@ -322,12 +322,15 @@ external Never endIsolate();
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
 
-/// What `_describe` tells of a type. A program that makes no types has the texts
+/// What `_describeType` tells of a type. A program that makes no types has the texts
 /// of those that it names instead of the code for them.
 external String typeText(Object type);
 
 /// Whether the program names the type of a generic function.
 external bool hasGenericFunctions();
+
+/// Whether the program names a type with FutureOr.
+external bool hasFutureOr();
 
 /// A reference that does not keep [target] alive. The collector clears it.
 final class WeakSlot<T extends Object> {

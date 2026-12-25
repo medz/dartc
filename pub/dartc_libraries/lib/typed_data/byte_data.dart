@@ -14,13 +14,9 @@ final class const Endian._(final bool _littleEndian) {
 }
 
 /// Bytes read and written as numbers of any size, order and alignment.
-final class ByteData._(
-  super._bytes,
-  super.offsetInBytes,
-  super._length,
-  super._writable,
-) extends _View {
-  factory(int length) => ByteData._(_allocate(length, 1), 0, length, length);
+final class ByteData._(super._bytes, super._start, super._length)
+    extends _View {
+  factory(int length) => ByteData._(_allocate(length, 1), 0, length);
 
   factory view(ByteBuffer buffer, [int offsetInBytes = 0, int? length]) =>
       buffer.asByteData(offsetInBytes, length);
@@ -31,13 +27,12 @@ final class ByteData._(
   }
 
   new _of(ByteBuffer buffer, int offset, int length)
-    : this._(buffer._from(offset), offset, length, buffer._writable(length));
+    : this._(buffer._from(offset), buffer._startOf(offset), length);
 
   @override
   int get elementSizeInBytes => 1;
 
-  ByteData asUnmodifiableView() =>
-      ByteData._(_bytes, offsetInBytes, _length, -1);
+  ByteData asUnmodifiableView() => ByteData._(_bytes, ~offsetInBytes, _length);
 
   /// The place in memory of the [size] bytes at [offset].
   int _read(int offset, int size) {

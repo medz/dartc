@@ -1,0 +1,30 @@
+even
+circle 2 0
+0.0
+square 9 0
+even
+line 5 0
+0.0
+square 25 0
+even
+circle 6 0
+2.0
+circle 2 1000
+even
+square 9 1000
+3.0
+line 5 1000
+even
+square 25 1000
+4.0
+circle 6 1000
+even
+circle 2 2000
+5.0
+square 9 2000
+even
+line 5 2000
+7.0
+square 25 2000
+even
+circle 6 2000

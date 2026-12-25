@@ -267,7 +267,7 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
 }
 
 /// Adds [value] to the stream of [generator]. The body must stop then.
-void _yield<T>(_Generator<T> generator, T value) => generator
+void _yieldValue<T>(_Generator<T> generator, T value) => generator
   .._isIdle = true
   .._hasYielded = true
   .._yielded = value;

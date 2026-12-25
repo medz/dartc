@@ -15,7 +15,7 @@ extension on _Builder {
   _Typed _describedText(_Typed type) =>
       _defer(_typeTextGeneral, [type], _Value.string, (f, words) {
         if (f.sources._describesTypes) {
-          return f._callOwn('_describe', const [], [
+          return f._callOwn('_describeType', const [], [
             ...words,
             f._integer(f._literal(0)),
           ]);
@@ -31,6 +31,14 @@ extension on _Builder {
     const [],
     _Value.boolean,
     (f, _) => f._flag(f.sources._hasGenericFunctions),
+  );
+
+  /// Whether a type at run time can be a FutureOr, as above.
+  _Typed _hasFutureOr() => _defer(
+    _futureOrGeneral,
+    const [],
+    _Value.boolean,
+    (f, _) => f._flag(f.sources._hasFutureOr),
   );
 
   /// The class of [value] with its type arguments, as Object.runtimeType
@@ -298,13 +306,9 @@ extension on _Builder {
 
   /// A record has the types of its fields.
   _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
-    return _callOwn('_madeType', const [], [
-      _recordForm(kind),
-      _filledList('_UnmodifiableList', sources._anyType, [
-        for (final (i, _) in kind.fields.indexed)
-          _runtimeType(_fieldOf(value, i), isShown: isShown),
-      ]),
-      _flag(false),
+    return _madeType(_recordForm(kind), [
+      for (final (i, _) in kind.fields.indexed)
+        _runtimeType(_fieldOf(value, i), isShown: isShown),
     ]);
   }
 }
