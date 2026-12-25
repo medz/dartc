@@ -39,6 +39,7 @@ sealed class WordOp() implements Operation {
     RoundF64(:final value) ||
     F64ToSignedI64(:final value) ||
     RotateRightI64(:final value) ||
+    RotateRightI32(:final value) ||
     ShiftRightI64(:final value) ||
     PopulationI64(:final value) ||
     CountZerosI64(:final value) ||
@@ -167,6 +168,13 @@ final class ProductF64(
 final class RotateRightI64(final ValueId value, final int bits)
     extends ComputeOp {
   this : assert(bits >= 0 && bits < 64);
+}
+
+/// Rotate the low 32 bits of a word by a constant distance in [1, 31], below
+/// zero bits.
+final class RotateRightI32(final ValueId value, final int bits)
+    extends ComputeOp {
+  this : assert(bits > 0 && bits < 32);
 }
 
 /// Shift right by a constant distance in [1, 63], copying the sign bit when

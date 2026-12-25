@@ -34,6 +34,15 @@ extension on _Widening {
     _lanes[id] = _inTrip(lanes.id, range);
   }
 
+  _Lanes _rotated(_Lanes lanes, int by) {
+    final down = _shifted(.right, lanes, by);
+    final up = _shifted(.left, lanes, 32 - by);
+    return _inTrip(
+      _add(_trip, BinaryLanes(.or, .word32, down, up)),
+      _numbersOf(signed: false),
+    );
+  }
+
   /// The shift that gives the low part of what a word becomes, whose bits above
   /// the lane then have to be zeros or copies of the sign.
   LaneShift? _wayRight(_Lanes lanes, int by) {

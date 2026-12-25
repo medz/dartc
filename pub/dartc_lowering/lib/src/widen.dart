@@ -226,6 +226,8 @@ final class _Widening(
         _shiftLeft(id, left, (_loop[right]! as ConstI64).bits);
       case final ShiftRightI64 op:
         _shiftRight(id, op);
+      case RotateRightI32(:final value, :final bits) when _width == .word32:
+        if (_lanes[value] case final lanes?) _lanes[id] = _rotated(lanes, bits);
       case ConvertFloat(:final value, narrow: true) when _width == .word32:
         if (_rounded(value) case final lanes?) _lanes[id] = lanes;
       case SwapBytesI64(:final value, :final width) when width == _width:

@@ -126,6 +126,25 @@ void _testShifts() {
       expect(ops.whereType<ShiftLanes>().map((o) => o.shift).toSet(), {?shift});
     }
   });
+  test('lanes turn by a shift each way', () {
+    for (final (width, shifts) in [
+      (AccessWidth.word32, {LaneShift.right, LaneShift.left}),
+      (AccessWidth.half, <LaneShift>{}),
+    ]) {
+      const turned = ValueId(12);
+      final ops = widenLoops(
+        _folding(
+          width,
+          (all, read) => [
+            (turned, RotateRightI32(read, 7)),
+            (const ValueId(9), XorI64(all, turned)),
+          ],
+        ),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      expect(ops.whereType<ShiftLanes>().map((o) => o.shift).toSet(), shifts);
+    }
+  });
 }
 
 /// `for (i = 0; i <= n - step; i += step) sum += swapped(from[i])`, where an
