@@ -196,7 +196,11 @@ _Started _launch(
 ) {
   Never fail(int code) =>
       throw ProcessException(executable, arguments, errorMessage(code), code);
-  final program = runsInShell ? executable : findProgram(executable);
+  // The documentation says that macOS does not look at [environment] for it.
+  final path =
+      (system.isDarwin ? null : environment?['PATH']) ??
+      (system.isDarwin || includesOurs ? system.environment['PATH'] : null);
+  final program = runsInShell ? executable : findProgram(executable, path);
   if (program == null) fail(ErrorCode.noFile);
 
   final hasPipes =
