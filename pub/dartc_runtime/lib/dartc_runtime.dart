@@ -3,6 +3,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
@@ -28,10 +29,13 @@ part 'src/lifetime.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';
 part 'src/release.dart';
+part 'src/shared_tracer.dart';
+part 'src/sharing.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';
 part 'src/system.dart';
 part 'src/threads.dart';
+part 'src/tracer.dart';
 part 'src/transfers.dart';
 part 'src/unwinding.dart';
 

@@ -101,6 +101,12 @@ LirFunction growingService() {
   return (next, next.parameters.single);
 }
 
+/// The highest [marks] of a word, moved so that they end with that of the byte
+/// [at] from the start of the heap.
+ValueId _endingAt(WordBlock b, ValueId marks, ValueId at) => b.add(
+  ShiftLeftI64(marks, b.add(SubI64(b.number(-1), b.shiftedRight(at, 3)))),
+);
+
 /// Gives back what an array holds before a collection finds that it is dead.
 /// Its header stays, for a stale root may still name it, and says that there
 /// are no elements.
@@ -108,7 +114,11 @@ LirFunction growingService() {
 /// Only a marked array takes part in anything: the next collection passes over
 /// a fresh one, and one outside the arena has no color. The marks go from the
 /// second word of them on, which leaves the header its own.
-LirFunction _releaseArray(_Features features) {
+///
+/// A mark that nothing has does no more than keep the space for it from use.
+/// But threads that [share] a trace take the first mark of an object for a
+/// sign that another of them has it.
+LirFunction _releaseArray(_Features features, {required bool share}) {
   final f = WordBuilder(releaseStorage);
   final entry = f.block(1), done = f.block();
   final array = entry.parameters.single;
@@ -157,12 +167,7 @@ LirFunction _releaseArray(_Features features) {
   final lines = wide.offset(start, _work - 8);
   final near = wide.add(SubProductI64(lines, next, wide.number(8)));
   final far = wide.add(SubProductI64(lines, to, wide.number(8)));
-  final foot = wide.add(
-    ShiftLeftI64(
-      wide.number(-1),
-      wide.add(SubI64(wide.number(-1), wide.shiftedRight(last, 3))),
-    ),
-  );
+  final foot = _endingAt(wide, wide.number(-1), last);
   final kept = wide.add(
     AndI64(
       wide.add(LoadWord(far, .word)),
@@ -175,7 +180,9 @@ LirFunction _releaseArray(_Features features) {
   final rest = wide.add(
     SelectI64(wide.add(EqualI64(near, far)), kept, wide.number(0)),
   );
-  wide.add(StoreWord(near, wide.add(OrI64(rest, wide.number(3 << 62))), .word));
+  final both = wide.number(3 << 62);
+  final header = share ? _endingAt(wide, both, first) : both;
+  wide.add(StoreWord(near, wide.add(OrI64(rest, header)), .word));
   wide.end = Jump(done.edge());
   return f.finish();
 }

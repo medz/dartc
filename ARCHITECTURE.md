@@ -1676,6 +1676,14 @@ of them may have died. An object of any width takes a constant time to mark,
 and the work stack holds one place in each array that is being read. An array
 for which the arena grows is cleared only up to where it grew, since the
 memory after that is new and zero.
+[Several threads](pub/dartc_runtime/lib/src/sharing.dart) mark a large heap.
+Each has a short work stack of its own and leaves the older half of it on that of
+the heap when nothing is there for the others. The first mark of an object, set
+with an atomic operation, tells which of them has it. The threads read an object
+only after the cache had time to fetch it. They start once a collection has found
+that there is much to mark, and end with it. A thread that finds nothing to do
+for a while ends sooner. A collection does all of this alone if the process may
+use one processor only, or while another isolate has the threads.
 Private objects can stay in a frame when their lifetime and all borrowed
 references fit within that frame. Native workers receive only independent
 scalar work. The owner retains the managed references until the join.

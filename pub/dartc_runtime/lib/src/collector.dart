@@ -17,19 +17,17 @@ part of '../dartc_runtime.dart';
 final class _Collector(
   final PageServices pages,
   final String anchor,
-  final _Features features,
-) {
+  _Features features, {
+  final MarkingThreads? threads,
+}) extends _Tracer {
+  this : super(features, _collectGarbage);
+
   bool get everyAllocation => features.plan.everyAllocation;
   HeapRoots get roots => features.plan.roots;
   final FrameUses frames = features.plan.frames ?? FrameUses.all();
 
-  final f = WordBuilder(_collectGarbage);
-  late final ValueId heap, start, end, bottom;
-  late final ValueId lines, layouts, low;
-  late final ValueId color, markedHeader;
+  late final ValueId end, color;
   late final WordBlock again;
-
-  bool get reuse => features.plan.indexed;
 
   LirFunction build() {
     final entry = f.block();
@@ -45,7 +43,7 @@ final class _Collector(
       ready.end = Return(ready.number(0));
       return f.finish();
     }
-    heap = arena.heap;
+    heap = tally = arena.heap;
     start = arena.start;
     _open(arena.opened, arena.address);
     final young = again = arena.prior;
@@ -102,6 +100,7 @@ final class _Collector(
     final drained = f.block();
     lines = setup.offset(bottom, -8);
     if (!features.constantPlan) layouts = setup.add(DataAddress(heapLayouts));
+    if (threads != null) _allowAlone(setup);
     setup.end = Jump(_drain(drained).edge());
     _resize(drained, old, youngOnly);
     return f.finish();
@@ -324,10 +323,7 @@ final class _Collector(
     );
     remembered.add(StoreWord(object, remembered.number(1), .byte, _armed));
     final (counted, extent) = _extent(remembered, object, layout, stride);
-    final read = counted.add(LoadWord(heap, .word, _scanned));
-    counted.add(
-      StoreWord(heap, counted.add(AddI64(read, extent)), .word, _scanned),
-    );
+    _count(counted, _scanned, extent);
 
     final fields = features.arity == 0 ? drain : f.block(1);
     var rest = fields;
@@ -336,11 +332,57 @@ final class _Collector(
         ? _observe(object, extra!, rest.edge([top]))
         : rest.edge([top]);
     counted.end = Jump(next);
-    _cover(plain, object, layout, stride, next);
+    _cover(
+      threads == null ? plain : _shared(plain, object, top, drain, empty),
+      object,
+      layout,
+      stride,
+      next,
+    );
     if (features.arity != 0) {
       _references(fields, object, layout, count, extra, drain, scan);
     }
     return begin;
+  }
+
+  /// Says how much this collection marks alone. The next search for space
+  /// begins where it tells, so nothing needs the place until then.
+  void _allowAlone(WordBlock b) {
+    final used = _traceable(b);
+    final roots = b.distance(bottom, b.read(heap, _workTop));
+    final most = b.offset(used, _aloneBytes);
+    final waiting = b.scaled(roots, _rootBytes ~/ 8);
+    b.write(heap, _scan, b.add(SubI64(most, waiting)));
+  }
+
+  /// The bytes of the marked objects without those that hold no references.
+  ValueId _traceable(WordBlock b) =>
+      b.add(SubI64(b.read(heap, _old), b.read(heap, _untraced)));
+
+  /// Goes on in the block that this gives until there is enough left to do for
+  /// other threads. They may take the [object] with all that is on the stack.
+  WordBlock _shared(
+    WordBlock plain,
+    ValueId object,
+    ValueId top,
+    WordBlock drain,
+    WordBlock empty,
+  ) {
+    final share = f.block()..cold = true, alone = f.block();
+    final used = _traceable(plain), limit = plain.read(heap, _scan);
+    plain.end = Branch(
+      plain.add(SignedLessI64(limit, used)),
+      share.edge(),
+      alone.edge(),
+    );
+    share.write(top, 0, object);
+    final above = share.offset(top, 8);
+    share.end = Branch(
+      share.call(_shareTrace, [above]),
+      empty.edge(),
+      drain.edge([above]),
+    );
+    return alone;
   }
 
   void _references(
@@ -406,81 +448,23 @@ final class _Collector(
     Edge next,
   ) {
     final (b, bytes) = _extent(plain, object, layout, stride, marks: true);
-    final used = b.add(LoadWord(heap, .word, _old));
-    b.add(StoreWord(heap, b.add(AddI64(used, bytes)), .word, _old));
-    final first = b.distance(start, object);
-    final last = b.offset(b.add(AddI64(first, bytes)), -1);
-    // A shift takes the place in the word from the low bits of its count.
-    final ones = b.number(-1);
-    final head = b.add(
-      ShiftRightByI64(ones, b.shiftedRight(first, 3), signed: false),
-    );
-    final foot = b.add(
-      ShiftLeftI64(ones, b.add(SubI64(ones, b.shiftedRight(last, 3)))),
-    );
-    ValueId place(WordBlock b, ValueId word) =>
-        b.add(SubProductI64(lines, word, b.number(8)));
+    _count(b, _old, bytes);
+    final (:from, :to, :head, :foot) = _marks(b, object, bytes);
     void mark(WordBlock b, ValueId at, ValueId bits) => b.add(
       StoreWord(at, b.add(OrI64(b.add(LoadWord(at, .word)), bits)), .word),
     );
-    final from = b.shiftedRight(first, 9), to = b.shiftedRight(last, 9);
     final one = f.block(), two = f.block(), inner = f.block();
     b.end = Branch(b.add(EqualI64(from, to)), one.edge(), two.edge());
-    mark(one, place(one, from), one.add(AndI64(head, foot)));
+    mark(one, _place(one, from), one.add(AndI64(head, foot)));
     one.end = Jump(next);
-    final at = place(two, from);
+    final at = _place(two, from);
     mark(two, at, head);
-    mark(two, place(two, to), foot);
+    mark(two, _place(two, to), foot);
     final between = two.offset(two.distance(from, to), -1);
     two.end = Branch(between, inner.edge(), next);
     // One word stands for all between the ends, however large the object.
     inner.add(StoreWord(at, inner.offset(between, _wideMark), .word, -8));
     inner.end = Jump(next);
-  }
-
-  /// The size of an object, in the block that follows.
-  (WordBlock, ValueId) _extent(
-    WordBlock b,
-    ValueId object,
-    ValueId? layout,
-    ValueId? stride, {
-    bool marks = false,
-  }) {
-    if (features.width case final width?) return (b, b.number(width));
-    final fixed = b.add(LoadWord(layout!, .word32));
-    if (stride == null) return (b, fixed);
-    final array = f.block(), sized = f.block(1);
-    b.end = Branch(stride, array.edge(), sized.edge([fixed]));
-    final count = array.add(LoadWord(object, .word, heapFormat.count));
-    final inline = array.add(MulI64(stride, count));
-    if (marks && reuse) {
-      final sum = array.add(LoadWord(heap, .word, _untraced));
-      final traced = array.add(EqualI64(stride, array.number(8)));
-      final more = array.add(SelectI64(traced, array.number(0), inline));
-      array.add(
-        StoreWord(heap, array.add(AddI64(sum, more)), .word, _untraced),
-      );
-    }
-    array.end = Jump(sized.edge([array.add(AddI64(fixed, inline))]));
-    return (sized, sized.parameters.single);
-  }
-
-  /// Leaves the elements of an array on the work stack: where they end, and
-  /// where the next one is with the lowest bit set.
-  WordBlock _postpone(ValueId object, ValueId stride, WordBlock next) {
-    final test = f.block(1), array = f.block();
-    final top = test.parameters.single;
-    test.end = Branch(
-      test.add(EqualI64(stride, test.number(8))),
-      array.edge(),
-      next.edge([top]),
-    );
-    final count = array.add(LoadWord(object, .word, heapFormat.count));
-    final first = array.offset(object, heapFormat.payload);
-    array.add(StoreWord(top, array.advance(first, count, 8), .word));
-    array.add(StoreWord(top, array.offset(first, 1), .word, 8));
-    array.end = Jump(next.edge([array.offset(top, 16)]));
-    return test;
   }
 
   /// Follows one element at a time to all it leads to. The stack then holds

@@ -331,8 +331,9 @@ final class _Emitter(
         return;
       case ReleaseWord(:final address, :final value):
         // An aligned store is a release on x86-64.
-        _storeAt(value, .word, Memory(_read(address, _tmp)));
-        return;
+        return _storeAt(value, .word, Memory(_read(address, _tmp)));
+      case Prefetch(:final address):
+        return a._memory(0x0f18, 1, _access(address, 0), wide: false);
       case RetainReference():
         return;
       case LoadAcquire32(:final address):
