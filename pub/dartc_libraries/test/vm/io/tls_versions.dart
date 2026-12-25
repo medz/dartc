@@ -367,7 +367,8 @@ Future<void> distrust(String home) async {
       final server = await Process.start('openssl', [
         's_server',
         ...['-accept', '$port', '-cert', 'cert.pem', '-key', 'cert.key'],
-        ...[version, '-verify', '1', '-naccept', '1'],
+        // It serves pages, so it reads nothing here, and tells its steps.
+        ...[version, '-verify', '1', '-naccept', '1', '-www', '-state'],
       ], workingDirectory: home);
       final listens = Completer<void>();
       final told = StringBuffer();
@@ -397,7 +398,10 @@ Future<void> distrust(String home) async {
             'localhost',
             port,
             context: client,
-            onBadCertificate: (_) => accepts,
+            onBadCertificate: (_) {
+              stderr.writeln('asked');
+              return accepts;
+            },
           ),
         )).destroy();
         assert(accepts);
