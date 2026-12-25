@@ -112,12 +112,8 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
       counted.parameters.single,
       counted.number(min(threads.most ?? _mostTracers, _mostTracers)),
     );
-    var claimed = f.block();
-    counted.end = Branch(
-      counted.add(SignedLessI64(counted.number(1), width)),
-      claimed.edge(),
-      alone.edge(),
-    );
+    // One thread gains too: only this trace fetches objects before it reads them.
+    var claimed = counted;
     final owner = threads.hasRivals
         ? claimed.add(DataAddress(traceOwner))
         : null;
@@ -194,12 +190,13 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     final step = f.block(1), make = f.block(), trace = f.block(1);
     final others = f.block(1), wait = f.block(), done = f.block();
     ValueId? stacks;
-    // The depth is known, so one mapping without guards has all the stacks.
-    const pages = _mostTracers - 1;
+    // The depth is known, so one mapping without guards has all the stacks. The
+    // kernel refuses an empty one, and then this thread traces alone.
+    final bytes = b.scaled(b.offset(width, -1), _stackBytes);
     if (_kernel) {
       stacks = b.call(mapPages, [
         zero,
-        b.number(pages * _stackBytes),
+        bytes,
         b.number(3), // PROT_READ | PROT_WRITE
         b.number(0x8022), // MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE
         b.number(-1),
@@ -252,7 +249,7 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     wait.end = Jump(others.edge([last]));
     // The kernel refuses what is no mapping, and nothing else happens then.
     if (stacks != null) {
-      done.call(unmapPages, [stacks, done.number(pages * _stackBytes)]);
+      done.call(unmapPages, [stacks, bytes]);
     }
     return done;
   }

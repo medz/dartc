@@ -33,6 +33,8 @@ final class _CastQueue<S, T>(final Queue<S> _source)
   @override
   T get last => _source.last as T;
   @override
+  T elementAt(int index) => _source.elementAt(index) as T;
+  @override
   void add(T value) => _source.add(value as S);
   @override
   void addFirst(T value) => _source.addFirst(value as S);

@@ -43,7 +43,9 @@ final class _Cookie(String name, String value) implements Cookie {
       case 'expires':
         expires = _parseDate(value) ?? expires;
       case 'max-age':
-        maxAge = RegExp(r'^-?[0-9]+$').hasMatch(value)
+        final digits = value.startsWith('-') ? value.substring(1) : value;
+        maxAge =
+            digits.isNotEmpty && digits.codeUnits.every((u) => u ^ 0x30 <= 9)
             ? int.tryParse(value)
             : maxAge;
       case 'domain' when value.isNotEmpty:

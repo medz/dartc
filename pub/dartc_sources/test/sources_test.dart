@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure;
 import 'package:dartc_sources/dartc_sources.dart';
+import 'package:dartc_sources/types.dart' show placeOf;
 import 'package:test/test.dart';
 
 late Directory _work;

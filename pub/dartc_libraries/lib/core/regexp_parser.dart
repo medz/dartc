@@ -3,9 +3,17 @@ part of 'core.dart';
 /// Reads the grammar of patterns in ECMAScript. A pattern that is not Unicode
 /// has the one of annex B, where a character that begins nothing stands for
 /// itself.
-final class _RegExpParser(final String _source, final RegExp _flags) {
+final class _RegExpParser(final String _source, RegExp flags) {
   final int _end = _source.length;
+  final bool _isUnicode = flags.isUnicode;
   int _at = 0;
+
+  /// The flags of [_modifiers] that are on here, a bit for each. A group can
+  /// change them for what it holds.
+  int _modes =
+      (flags.isCaseSensitive ? 0 : _ignoresCase) |
+      (flags.isMultiLine ? _isMultiLine : 0) |
+      (flags.isDotAll ? _isDotAll : 0);
 
   /// The groups that began so far.
   int _begun = 0;
@@ -13,17 +21,20 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
   /// All groups of the pattern, since a reference can come before its group.
   late final int groupCount;
   late final bool _hasNames;
-  final groupNames = <String, int>{};
-  final _named = <_Reference>[];
 
-  bool get _isUnicode => _flags.isUnicode;
+  /// The groups with each name, of which no two match together.
+  final groupNames = <String, List<int>>{};
+
+  /// The names of the groups that can match together with one that begins here.
+  final _taken = <String>[];
+  final _named = <_Reference>[];
 
   _Term parse() {
     _countGroups();
     final term = _disjunction();
     if (_at < _end) _fail('No group ends here');
     for (final reference in _named) {
-      reference.index =
+      reference.groups =
           groupNames[reference.name] ?? _fail('No group ${reference.name}');
     }
     return term;
@@ -77,10 +88,14 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
   }
 
   _Term _disjunction() {
+    final start = _taken.length, others = <String>[];
     final options = [_alternative()];
     while (_accept('|')) {
+      others.addAll(_taken.skip(start));
+      _taken.length = start;
       options.add(_alternative());
     }
+    _taken.addAll(others);
     return options.length == 1 ? options.single : _Choice(options);
   }
 
@@ -93,15 +108,15 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
   }
 
   _Term _term() {
-    final groups = _begun, isMultiLine = _flags.isMultiLine;
+    final groups = _begun, isMultiLine = _modes & _isMultiLine != 0;
     if (_accept('^')) {
       return _Assertion(isMultiLine ? _Code.lineStart : _Code.start);
     }
     if (_accept(r'$')) {
       return _Assertion(isMultiLine ? _Code.lineEnd : _Code.end);
     }
-    if (_accept(r'\b')) return _Assertion(_Code.word);
-    if (_accept(r'\B')) return _Assertion(_Code.notWord);
+    if (_accept(r'\b')) return _Assertion(_Code.word, _CharSet(_words));
+    if (_accept(r'\B')) return _Assertion(_Code.notWord, _CharSet(_words));
     final term = _atom();
     final canRepeat = term is! _Look || term.isAhead && !_isUnicode;
     return canRepeat ? _quantified(term, groups) : term;
@@ -115,7 +130,9 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
       case 0x2e:
         _at++;
         return _SetTerm(
-          _CharSet(_complementOf(_flags.isDotAll ? const [] : _lineEndBounds)),
+          _CharSet(
+            _complementOf(_modes & _isDotAll != 0 ? const [] : _lineEndBounds),
+          ),
         );
       case 0x5b:
         _at++;
@@ -138,7 +155,12 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
 
   /// All characters that match one of [bounds].
   List<int> _matched(List<int> bounds) =>
-      _flags.isCaseSensitive ? bounds : _withoutCase(bounds, _isUnicode);
+      _modes & _ignoresCase == 0 ? bounds : _withoutCase(bounds, _isUnicode);
+
+  /// The bounds of `\w`.
+  List<int> get _words => _modes & _ignoresCase != 0 && _isUnicode
+      ? _wordBoundsWithoutCase
+      : _wordBounds;
 
   _Term _quantified(_Term term, int groups) {
     final (min, max) = switch (_unit) {
@@ -198,19 +220,49 @@ final class _RegExpParser(final String _source, final RegExp _flags) {
       term = _Look(_disjunction(), false, false);
     } else if (_accept('?<!')) {
       term = _Look(_disjunction(), false, true);
+    } else if (_unit == 0x3f && !_source.startsWith('<', _at + 1)) {
+      _at++;
+      final before = _modes, added = _modifiers();
+      final removed = _accept('-') ? _modifiers() : 0;
+      if (added | removed == 0 || added & removed != 0 || !_accept(':')) {
+        _fail('Not a group');
+      }
+      _modes = (before | added) & ~removed;
+      term = _Sequence([_disjunction()]);
+      _modes = before;
     } else {
       final index = ++_begun;
       if (_accept('?<')) {
         final name = _name();
-        if (groupNames.containsKey(name)) _fail('Two groups are named $name');
-        groupNames[name] = index;
-      } else if (_unit == 0x3f) {
-        _fail('Not a group');
+        if (_taken.contains(name)) _fail('Two groups are named $name');
+        _taken.add(name);
+        (groupNames[name] ??= []).add(index);
       }
       term = _GroupTerm(index, _disjunction());
     }
     if (!_accept(')')) _fail('A group without its end', start);
     return term;
+  }
+
+  static const _ignoresCase = 1;
+  static const _isMultiLine = 2;
+  static const _isDotAll = 4;
+
+  /// The flags that a group begins with.
+  int _modifiers() {
+    var result = 0;
+    while (true) {
+      final flag = switch (_unit) {
+        0x69 => _ignoresCase,
+        0x6d => _isMultiLine,
+        0x73 => _isDotAll,
+        _ => 0,
+      };
+      if (flag == 0) return result;
+      if (result & flag != 0) _fail('A flag twice');
+      result |= flag;
+      _at++;
+    }
   }
 
   /// The name of a group and the `>` after it.

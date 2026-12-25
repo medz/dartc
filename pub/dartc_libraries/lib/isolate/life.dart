@@ -88,7 +88,7 @@ final class _Life._(
 
   bool _uncaught(Object error, StackTrace trace) {
     if (_errorWords != 0 || !_isMain) {
-      final text = _textOf(error), stack = '$trace';
+      final text = _textOf(error), stack = _textOf(trace);
       if (_errorWords == 0) {
         writeErrorText('Unhandled exception:\n$text\n$stack\n');
       }
@@ -101,11 +101,11 @@ final class _Life._(
     end();
   }
 
-  static String _textOf(Object error) {
+  static String _textOf(Object value) {
     try {
-      return '$error';
+      return '$value';
     } catch (_) {
-      return 'An error without a text';
+      return 'No text, since toString threw';
     }
   }
 
