@@ -70,14 +70,41 @@ void main() {
       _around(zone('<-02>2<-01>,M3.5.0/-1,M10.5.0/0'), _utc(2024, 3, 31, 1)),
       [-2.0, '-02', -1.0, '-01'],
     );
-    for (final text in ['', 'AB1', 'Europe/Berlin', 'CET-1CEST,M3', 'CET']) {
-      expect(ZoneRule.parse(text), isNull, reason: text);
-    }
   });
+
+  _refusals();
 
   test('a file that is no zone file is none', () {
     final (bytes, length) = readSystemFile('/etc/hosts')!;
     expect(ZoneFile.parse(bytes, length), isNull);
     expect(readSystemFile('/no/such/file'), isNull);
+  });
+}
+
+void _refusals() {
+  test('text that is not of POSIX describes no zone', () {
+    expect(
+      ZoneRule.parse('AAA+1:02:03BBB-4,59/25,300/-1:30')!
+          .offsetAt(_utc(2024, 1, 1)),
+      -3723,
+    );
+    for (final text in [
+      '',
+      'AB1',
+      'Europe/Berlin',
+      'CET-1CEST,M3',
+      'CET',
+      '<>5',
+      '<+05 5',
+      'CET-1234',
+      'CET-1:',
+      'EST5EDT-',
+      'EST5EDT,J60',
+      'EST5EDT,M3.2.0,M11.1.0,',
+      'EST5EDT,M3.2.10,M11.1.0',
+      'EST5EDT,M3.2.0/,M11.1.0',
+    ]) {
+      expect(ZoneRule.parse(text), isNull, reason: text);
+    }
   });
 }
