@@ -591,9 +591,7 @@ void main() {
   var sum = 0;
   for (var round = 0; round < 6; round++) {
     final all = List.generate(400, (i) => Wide(i * $fields));
-    for (final wide in all) {
-      sum += wide.sum();
-    }
+    for (final wide in all) sum += wide.sum();
   }
   print(sum);
 }
