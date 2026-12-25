@@ -21,7 +21,7 @@ Future<Map<String, MirFunction>> _membersOf(String source) async {
     entry: program.library.entryPoint!,
   );
   return {
-    await for (final f in mir.command())
+    for (final f in (await mir.command()).functions)
       if (f.declaration.library == '${program.library.uri}')
         f.declaration.name.split('<').first: f,
   };

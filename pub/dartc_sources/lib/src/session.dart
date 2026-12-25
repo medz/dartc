@@ -8,7 +8,6 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/declared_variables.dart';
 import 'package:analyzer/dart/analysis/results.dart';
-import 'package:analyzer/dart/analysis/utilities.dart' show parseString;
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart' show Severity;
@@ -27,8 +26,7 @@ import 'package:analyzer/src/dart/analysis/file_state.dart'
 import 'package:analyzer/src/dart/analysis/library_analyzer.dart';
 import 'package:analyzer/src/dart/analysis/library_context.dart';
 import 'package:analyzer/src/dart/analysis/performance_logger.dart';
-import 'package:analyzer/src/dart/element/element.dart'
-    show LibraryElementImpl, LibraryFragmentImpl;
+import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
 import 'package:analyzer/src/dart/sdk/sdk.dart';
 import 'package:analyzer/src/diagnostic/diagnostic_code_values.dart'
     show diagnosticCodeValues;
@@ -37,8 +35,6 @@ import 'package:analyzer/src/file_system/file_system.dart'
 import 'package:analyzer/src/generated/source.dart'
     show DartUriResolver, SourceFactory;
 import 'package:analyzer/src/source/package_map_resolver.dart';
-import 'package:analyzer/src/summary2/informative_data.dart'
-    show InformativeDataApplier;
 import 'package:analyzer/src/util/performance/operation_performance.dart';
 import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
 
@@ -411,22 +407,6 @@ Future<void> linkStandard(
     if (result is! LibraryElementResult) throw StateError('No dart:$name.');
   }
   await driver.dispose2();
-}
-
-/// Where the name of [element] is.
-Place placeOf(ExecutableElement element) {
-  final fragment = element.firstFragment;
-  final unit = fragment.libraryFragment as LibraryFragmentImpl;
-  final path = unit.source.fullName;
-  // One from the cache has no offsets until somebody asks.
-  if (unit.codeOffset == null) {
-    InformativeDataApplier().applyFromUnit(
-      unit,
-      parseString(content: unit.source.contents.data).unit,
-    );
-  }
-  final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
-  return (path: shown(path), line: at.lineNumber, column: at.columnNumber);
 }
 
 /// The contents of files. Those of [_standard] never change, so they need no

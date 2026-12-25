@@ -43,8 +43,7 @@ void main() { print(Twice(3).total(4) + Less(5).total(6)); }
       program.sources,
       entry: program.library.entryPoint!,
     );
-    final totals = await mir
-        .command()
+    final totals = (await mir.command()).functions
         .where((f) => mir.declarations[f.declaration]?.name == 'total')
         .toList();
     expect(totals, hasLength(2));

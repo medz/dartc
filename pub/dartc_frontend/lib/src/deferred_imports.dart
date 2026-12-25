@@ -21,7 +21,7 @@ extension on _Builder {
   /// The object that [prefix] has for the whole run.
   _Typed _deferredImport(PrefixElement prefix) {
     final cls = objects.own(_importClass, const []);
-    final feature = sources.features?.of(prefix);
+    final feature = sources._features?.of(prefix);
     final id = sources._imports[prefix] ??= Declaration(
       library: 'dartc:imports',
       name: '${sources._imports.length}',
@@ -41,7 +41,7 @@ extension on _Builder {
   );
 
   String get _importClass =>
-      sources.features == null ? '_DeferredImport' : '_FeatureImport';
+      sources._features == null ? '_DeferredImport' : '_FeatureImport';
 }
 
 bool _isDeferred(Element? prefix) =>

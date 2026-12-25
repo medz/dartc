@@ -260,8 +260,7 @@ final class _Builder(
     final lanes = [for (final type in _types) ...type.lanes]
       ..insertAll(parameters.length - _last, hidden.map((_) => .pointer));
     parameters.insertAll(parameters.length - _last, hidden);
-    sources.signatures?[declaration] = parameters.length;
-    if (hidden.isNotEmpty) sources.scalarFunctions?.remove(declaration);
+    if (hidden.isNotEmpty) sources._scalarFunctions.remove(declaration);
     return finish(
       declaration,
       sources._signatureOf(lanes, results ?? _result.lanes),
