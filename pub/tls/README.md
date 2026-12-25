@@ -4,9 +4,9 @@
 > This is a development preview. **Nobody outside the project has audited this
 > code.** Do not protect anything with it.
 
-The client of TLS 1.3 and 1.2 for Dart programs, in Dart alone. It loads no
-library of the system, so a program behaves the same everywhere. It is for
-programs that the Dart SDK or [dartc](https://github.com/medz/dartc) compiles,
+The client of TLS 1.3 and 1.2 for Dart programs, in Dart alone, so that a program
+speaks TLS the same way everywhere. Only on macOS, iOS and Windows it calls the
+system, to ask whom that trusts. It is for programs that the Dart SDK or [dartc](https://github.com/medz/dartc) compiles,
 not for the web.
 
 ```dart
@@ -27,8 +27,9 @@ final client = HttpClient()
 
 - `TlsSocket.secure` goes on with TLS over a connection that exists, also one
   that began in another protocol.
-- `TlsRoots.pem` reads whom to trust. The default is whom the system trusts,
-  which only works on Linux and Android so far. Elsewhere, give the roots.
+- Without `roots`, the client trusts whom the system trusts.
+  [SECURITY.md](SECURITY.md#certificates) says what differs between systems.
+  `TlsRoots.pem` reads other roots, which are judged alike on every system.
 - `package:tls/tls.dart` has the client without `dart:io`. It takes the bytes
   that arrive and gives those to send.
 
@@ -56,7 +57,8 @@ It also decides whether the certificate of a server is to be trusted, in
 `src/trust.dart`. That follows [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280)
 for the chain and [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525) for the name
 of the server. The caller brings the roots. `src/system_roots.dart` reads those
-of Linux and Android.
+of Linux and Android. macOS, iOS and Windows do not tell theirs, so
+`src/system_trust.dart` asks them about the certificate.
 
 `src/client.dart` is the client, of TLS 1.3 as
 [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846) describes it, and of TLS 1.2
@@ -78,7 +80,7 @@ algorithms use secrets.
 
 `test/openssl_test.dart` talks to the server of OpenSSL, with each suite, group
 and kind of key, and needs the `openssl` command. `dart test -P servers` asks real
-servers in the Internet.
+servers in the Internet. `test/system_trust_test.dart` needs macOS or Windows.
 
 `dart test -P bogo` lets the client talk to the servers of BoGo, the tests of
 [BoringSSL](https://boringssl.googlesource.com/boringssl), most of which do
