@@ -40,7 +40,7 @@ extension ChosenCalls on LeafInliner {
   /// The only call that [call] leads to, if that is all it does with the
   /// arguments whose class [ops] tell.
   StaticCall? _chosen(StaticCall call, ValueTable<MirOp> ops) {
-    final body = _bodies[call.target];
+    final body = bodyOf(call.target);
     if (body == null || !body.blocks.first.definitions.every(_onlyAsks)) {
       return null;
     }

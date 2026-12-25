@@ -112,15 +112,16 @@ extension _BindingPlan on ObjectPlan {
       );
 }
 
+/// What the functions that [bodyOf] has lead to from [roots].
 Set<Declaration> _references(
-  Map<Declaration, MirFunction> bodies,
+  MirFunction? Function(Declaration) bodyOf,
   Iterable<Declaration> roots,
 ) {
   final visited = <Declaration>{}, pending = roots.toList();
   while (pending.isNotEmpty) {
     final next = pending.removeLast();
     if (visited.add(next)) {
-      pending.addAll(bodies[next]?.callees ?? const []);
+      pending.addAll(bodyOf(next)?.callees ?? const []);
     }
   }
   return visited;
@@ -130,7 +131,7 @@ Map<Declaration, MirFunction> _reachable(
   Map<Declaration, MirFunction> bodies,
   Iterable<Declaration> roots,
 ) {
-  final reached = _references(bodies, roots);
+  final reached = _references((id) => bodies[id], roots);
   return {
     for (final e in bodies.entries)
       if (reached.contains(e.key)) e.key: e.value,

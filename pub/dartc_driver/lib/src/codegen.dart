@@ -314,6 +314,7 @@ final class _Codegen(
       return next;
     }
 
+    MirFunction? Function(Declaration) bodyOf = (id) => bodies[id];
     if (simplifies) {
       final inliner = LeafInliner(
         bodies,
@@ -336,17 +337,21 @@ final class _Codegen(
         tags: general,
       );
       await _optimizeAll(roots, bodies, inliner, suspensions, split);
+      bodyOf = inliner.bodyOf;
     } else {
       bodies.updateAll((_, body) => split(body));
     }
-    // A cycle can lead from a body to what makes a call of it.
-    bodies.updateAll((_, body) => suspensions.expand(body));
-    void prune() {
-      final live = _references(bodies, roots);
-      bodies.removeWhere((id, _) => !live.contains(id));
-    }
-
-    prune();
+    final live = <Declaration, MirFunction>{};
+    _references((id) {
+      if (bodyOf(id) case final body?) {
+        // A cycle can lead from a body to what makes a call of it.
+        return live[id] = suspensions.expand(body);
+      }
+      return null;
+    }, roots);
+    bodies
+      ..removeWhere((id, _) => !live.containsKey(id))
+      ..updateAll((id, _) => live[id]!);
   }
 
   ConstantField? _constantField(String symbol, int field) {

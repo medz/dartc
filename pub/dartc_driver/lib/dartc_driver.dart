@@ -163,7 +163,7 @@ final class ObjectPlan({
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
   ) {
-    final reached = _references(bodies, roots);
+    final reached = _references((id) => bodies[id], roots);
     for (final id in reached) {
       if (_isMissing(id, bodies)) throw _front.refusals[id]!;
     }

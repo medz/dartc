@@ -75,7 +75,7 @@ extension on LeafInliner {
   /// to write only adds to what those that call it do.
   void _settle(Declaration first) {
     bool isOpen(Declaration id) =>
-        !_writes.containsKey(id) && _settled.add(id) && _bodies[id] != null;
+        !_writes.containsKey(id) && _settled.add(id) && bodyOf(id) != null;
     if (!isOpen(first)) return;
     final found = <Declaration, CallWrites?>{};
     final callers = <Declaration, Set<Declaration>>{};
@@ -83,7 +83,7 @@ extension on LeafInliner {
     while (open.isNotEmpty) {
       final id = open.removeLast();
       found[id] = const (fields: {}, elements: false, repeats: true, reads: {});
-      for (final target in _called(_bodies[id]!)) {
+      for (final target in _called(bodyOf(id)!)) {
         (callers[target] ??= {}).add(id);
         if (isOpen(target)) open.add(target);
       }
@@ -94,7 +94,7 @@ extension on LeafInliner {
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       isPending.remove(id);
-      final before = found[id], now = _writesOf(_bodies[id]!, known);
+      final before = found[id], now = _writesOf(bodyOf(id)!, known);
       if (before == null || now != null && _isAsLarge(before, now)) continue;
       found[id] = now;
       pending.addAll([

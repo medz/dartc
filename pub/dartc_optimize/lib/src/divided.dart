@@ -63,7 +63,7 @@ extension DividedLoops on LeafInliner {
   /// The usual class of the first argument of [target], if that is the first
   /// thing it asks for.
   int? _usual(Declaration target) {
-    final body = _bodies[target];
+    final body = bodyOf(target);
     if (body == null || body.blocks.length == 1) return null;
     return switch (body.blocks.first.definitions.firstOrNull) {
       (_, ClassTag(:final receiver, :final usual))
