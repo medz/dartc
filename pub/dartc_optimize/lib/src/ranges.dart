@@ -500,7 +500,7 @@ final class _Ranges(final MirFunction _body) {
       case IntShiftRight(:final left):
         return _natural(left, at) &&
             (above ? within(0, 0) : _through(left, 0, claim, distance));
-      case IntLess() || IntBelow() || WordEquals() || IsNull():
+      case IntLess() || IntCarry() || IntBelow() || WordEquals() || IsNull():
         return within(0, 1);
       case ReadByte():
         return within(0, 255);
