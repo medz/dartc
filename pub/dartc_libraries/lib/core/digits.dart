@@ -196,27 +196,21 @@ bool _shiftRightDigits(_Digits out, _Digits a, int m, int digits, int bits) {
 /// (2^128 - 1) ~/ divisor - 2^64. See Möller and Granlund, Improved division by
 /// invariant integers, https://gmplib.org/~tege/division-paper.pdf.
 int _inverseOf(int divisor) {
-  const half = 0xffffffff;
-  final high = divisor >>> 32, low = divisor & half;
-  // Two digits in base 2^32 of what [top] and [next] give, as a word divided by
-  // a half and corrected by the other half.
-  var rest = ~divisor, result = 0;
-  for (var i = 0; i < 2; i++) {
-    var digit = (rest >>> 1) ~/ high << 1;
-    var left = rest - digit * high;
-    if (left >= high) {
-      digit++;
-      left -= high;
-    }
-    while (digit > half || _isLess(left << 32 | half, digit * low)) {
-      digit--;
-      left += high;
-      if (left > half) break;
-    }
-    rest = (rest << 32 | half) - digit * divisor;
-    result = result << 32 | digit;
+  // Half of 2^128 / divisor from below, by the method of Newton. Each step
+  // doubles the number of right bits, of which there is one first.
+  var half = _signBit;
+  for (var bits = 1; bits < 64; bits *= 2) {
+    half = multiplyHigh(half, ~multiplyHigh(half, divisor)) << 1;
   }
-  return result;
+  var inverse = half << 1;
+  var over = ~divisor - multiplyHigh(inverse, divisor);
+  var rest = ~(inverse * divisor);
+  while (over != 0 || !_isLess(rest, divisor)) {
+    over -= carryOf(rest, divisor);
+    rest -= divisor;
+    inverse++;
+  }
+  return inverse;
 }
 
 /// Divides [high] and [low] by [divisor], whose highest bit is set and which is
