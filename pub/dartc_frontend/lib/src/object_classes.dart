@@ -246,15 +246,18 @@ final class _Objects(final LibraryMir sources) {
   final _ownFunctions = <String, TopLevelFunctionElement>{};
 
   /// The function [name], which the libraries keep to themselves.
-  _Routine ownFunction(String name, List<DartType> arguments) => _Routine(
-    _ownFunctions[name] ??=
-        sources._declarations.standard
-            .map((library) => library.getTopLevelFunction(name))
-            .nonNulls
-            .firstOrNull ??
-        (throw const _OutsideSlice()),
-    arguments,
-  );
+  /// Only one library may declare it, private or not.
+  _Routine ownFunction(String name, List<DartType> arguments) {
+    Iterable<TopLevelFunctionElement> found() => sources._declarations.standard
+        .map((library) => library.getTopLevelFunction(name))
+        .nonNulls;
+    assert(found().length < 2, 'Several libraries declare $name.');
+    return _Routine(
+      _ownFunctions[name] ??=
+          found().firstOrNull ?? (throw const _OutsideSlice()),
+      arguments,
+    );
+  }
 
   /// The class [name], which the libraries keep to themselves.
   _Class own(String name, List<DartType> arguments) =>
