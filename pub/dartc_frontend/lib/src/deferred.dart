@@ -31,29 +31,91 @@ final class _Answer(
   }
 }
 
-/// The elements of [_growing] that fit a type, in the order of their tags.
-final class _Within<T>(
-  final Set<T> _growing,
-  final bool Function(T) Function(DartType) _fits,
-  final int Function(T) _tagOf,
-) {
-  final _all = <T>[];
-  final _found = <DartType, ({int count, List<T> fitting})>{};
+/// Which of the elements so far fit a type, in the order of their tags.
+///
+/// Those that fit the same types are one [_Alike], which is looked at once for
+/// each type.
+abstract class _Within<T>(final int Function(T) _tagOf) {
+  final _found = <_Facts, _Fitting<T>>{};
 
-  List<T> of(DartType type) {
-    if (_all.length < _growing.length) {
-      _all.addAll(_growing.skip(_all.length));
+  /// Those that alone can fit [type]. Only more come at the end.
+  List<_Alike<T>> _candidates(_Facts type);
+  bool Function(DartType) _fits(DartType type);
+
+  List<T> of(_Facts type) {
+    final all = _candidates(type);
+    final found = _found[type] ??= _Fitting();
+    if (found.seen < all.length) {
+      final fits = _fits(type.type);
+      found.alike.addAll(all.skip(found.seen).where((a) => fits(a.type.type)));
+      found.seen = all.length;
     }
-    final last = _found[type] ?? (count: 0, fitting: const []);
-    if (last.count == _all.length) return last.fitting;
-    final more = _all.skip(last.count).where(_fits(type)).toList();
-    final fitting = more.isEmpty
-        ? last.fitting
-        : ([...last.fitting, ...more]
-            ..sort((a, b) => _tagOf(a).compareTo(_tagOf(b))));
-    _found[type] = (count: _all.length, fitting: fitting);
-    return fitting;
+    final count = found.alike.fold(0, (n, a) => n + a.members.length);
+    if (count == found.members.length) return found.members;
+    return found.members = [for (final a in found.alike) ...a.members]
+      ..sort((a, b) => _tagOf(a).compareTo(_tagOf(b)));
   }
+}
+
+final class _Alike<T>(
+  /// The type that they have, or the shape of a class.
+  final _Facts type,
+) {
+  final members = <T>[];
+}
+
+/// The first [seen] of the candidates for a type have been looked at.
+final class _Fitting<T>() {
+  int seen = 0;
+  final alike = <_Alike<T>>[];
+  List<T> members = const [];
+}
+
+/// The created classes by each type that they implement.
+final class _ClassesWithin(final LibraryMir _sources) extends _Within<_Class> {
+  this : super((c) => c.tag);
+  final _under = <InterfaceElement, List<_Alike<_Class>>>{};
+
+  void add(_Class c) {
+    final one = _Alike<_Class>(_sources._types.at(c.shape))..members.add(c);
+    for (final e in {
+      c.element,
+      for (final t in c.type.allSupertypes) t.element,
+    }) {
+      (_under[e] ??= []).add(one);
+    }
+  }
+
+  @override
+  List<_Alike<_Class>> _candidates(_Facts type) =>
+      _under[(type.type as InterfaceType).element] ?? const [];
+
+  @override
+  bool Function(DartType) _fits(DartType type) =>
+      (shape) => _fitsShape(shape as InterfaceType, type as InterfaceType);
+}
+
+/// The opened functions by their types.
+final class _FunctionsWithin(final LibraryMir _sources)
+    extends _Within<_Target> {
+  this : super((t) => t.tag);
+  final _all = <_Alike<_Target>>[];
+  final _byType = <_Facts, _Alike<_Target>>{};
+
+  void add(_Target t) {
+    final type = _sources._types.at(t.type);
+    (_byType[type] ??= () {
+      final all = _Alike<_Target>(type);
+      _all.add(all);
+      return all;
+    }()).members.add(t);
+  }
+
+  @override
+  List<_Alike<_Target>> _candidates(_Facts type) => _all;
+
+  @override
+  bool Function(DartType) _fits(DartType type) => _sources._instancesOf(type);
 }
 
 /// The deferred functions. Code reads what can still grow through [_ask], so
