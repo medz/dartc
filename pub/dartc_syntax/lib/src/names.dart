@@ -51,6 +51,12 @@ final class Names() {
     return start < _starts[name.index + 1] && _bytes[start] == 0x5f;
   }
 
+  /// Whether [name] is one that can be written behind a period.
+  bool isWord(NameId name) {
+    final first = _bytes[_starts[name.index]];
+    return first == 0x24 || first == 0x5f || first | 0x20 >= 0x61;
+  }
+
   NameId add(String text) {
     final bytes = Uint8List.fromList(text.codeUnits);
     return find(bytes, 0, bytes.length);

@@ -25,7 +25,7 @@ extension on Parser {
       case .thisWord:
         return _literal(.thisExpression);
       case .superWord:
-        return _literal(.superExpression);
+        return _super();
       case .string || .stringHead:
         return _string();
       case .hash:
@@ -51,6 +51,22 @@ extension on Parser {
         if (!_kind.isName) _fail('An expression has to be here.');
         return _tree.add(.name, start, _name().index);
     }
+  }
+
+  /// `super` is only the target of a member.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8490-L8505)
+  Node _super() {
+    final isBehindOperator =
+        _at > 0 &&
+        (_tokens.kind(_at - 1) == .minus || _tokens.kind(_at - 1) == .tilde);
+    final node = _literal(.superExpression);
+    final hasMember = switch (_kind) {
+      .period || .openBracket || .openParen => true,
+      .isWord || .asWord || .ifNull || .both || .either => false,
+      _ => _level != .none || isBehindOperator,
+    };
+    if (!hasMember) _fail("'super' is no value.", _tree.start(node));
+    return node;
   }
 
   Node _literal(Kind kind) {

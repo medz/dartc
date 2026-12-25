@@ -43,14 +43,15 @@ extension on Parser {
   /// the [_Level] with the index [lowest].
   Node _binary(int lowest) {
     var node = _unary();
-    var limit = _Level.values.length;
+    var limit = _Level.values.length, wasTyped = false;
     while (true) {
       final level = _level;
       if (level == .none || level.index < lowest) return node;
       // The grammar has no `a < b as T` without parentheses, but published
       // packages have it, and it means only one thing.
       final isTyped = _kind == .asWord || _kind == .isWord;
-      if (level.index >= limit && !(isTyped && level.index == limit)) {
+      final canFollow = isTyped && !wasTyped && level.index == limit;
+      if (level.index >= limit && !canFollow) {
         _fail('This operator needs parentheses around what is in front of it.');
       }
       final start = _place, kind = _operator();
@@ -63,6 +64,7 @@ extension on Parser {
         node = _add(kind, start, node, _binary(level.index + 1));
       }
       limit = level.isSingle ? level.index : level.index + 1;
+      wasTyped = isTyped;
     }
   }
 

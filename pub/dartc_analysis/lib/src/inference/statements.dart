@@ -259,6 +259,11 @@ extension on Inference {
   void _declareCaught(Node name, TypeId type) {
     if (name.isNone) return;
     body.setType(name, type);
-    _flow.declare(_locals.meaning(name), type, isInitialized: true);
+    _flow.declare(
+      _locals.meaning(name),
+      type,
+      isInitialized: true,
+      modifiers: .isFinal,
+    );
   }
 }

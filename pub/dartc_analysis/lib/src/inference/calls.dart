@@ -86,6 +86,9 @@ extension on Inference {
     if (_types.kind(known) != .function) {
       final member = _find(node, target, .call, .get);
       body.setMeaning(node, Meaning.member(member));
+      if (member.id != .none && !_declarations.isMethod(member.id)) {
+        _fail(node, "This 'call' is no method.");
+      }
       type = _program.lookup.interfaceOf(member.type);
     }
     final kind = _types.kind(type);
@@ -152,7 +155,7 @@ extension on Inference {
     final own =
         type.arguments ?? (written == .none ? null : _reader.readAll(written));
     final constructor = _constructorType(node, type.id, name, own);
-    _requireInstances(node);
+    _requireInstances(node, type.id);
     if (own != null) body.setArguments(node, own);
     final values = _all(arguments.values(_tree));
     return _applied(node, constructor, values, context, declared: type.id);

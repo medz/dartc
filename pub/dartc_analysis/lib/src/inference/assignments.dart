@@ -174,7 +174,7 @@ extension on Inference {
   }) {
     final extension = _extensionOf(left);
     if (extension != .none) {
-      final applied = reads ? null : _extended(left);
+      final applied = reads ? null : _extended(left, isAware: isAware);
       if (isAware && !reads) _aware(_types.nullable(applied!.type));
       return _program.lookup.memberOf(
         extension,

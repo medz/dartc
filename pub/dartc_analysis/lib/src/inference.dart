@@ -134,6 +134,15 @@ final class Inference(
   late final TypeId _num = _core('num');
   late final TypeId _string = _core('String');
 
+  /// Whether there is an instance that the names of its members can mean.
+  late bool _hasThis =
+      !_declarations.isStatic(_owner) &&
+      switch (_declarations.kind(_owner)) {
+        .function => true,
+        .variable => _declarations.modifiers(_owner).has(.late),
+        _ => false,
+      };
+
   /// The type of `this`.
   late final TypeId _thisType = () {
     final owner = _declarations.ownerOf(_owner);

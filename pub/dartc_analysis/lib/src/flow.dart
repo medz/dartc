@@ -199,6 +199,10 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     return isFree ? null : 'This can only be set once.';
   }
 
+  /// Whether nothing can set [local] a second time.
+  bool isSetOnce(LocalId local) =>
+      _modifiers[local.index]?.has(.isFinal) ?? false;
+
   void declare(
     LocalId local,
     TypeId type, {

@@ -104,6 +104,12 @@ final class Headers(
   (VariableId, int) variablesOf(DeclarationId id) =>
       (VariableId(_firsts[id.index]), _counts[id.index]);
 
+  bool has(DeclarationId id, VariableId variable) {
+    final (first, count) = variablesOf(id);
+    return variable.index >= first.index &&
+        variable.index < first.index + count;
+  }
+
   /// The type parameter [name] of a declaration.
   VariableId? variableOf(DeclarationId id, NameId name) {
     final (first, count) = variablesOf(id);
@@ -169,7 +175,7 @@ final class Headers(
       final bound = tree.rightNode(tree.itemNode(typeParameters, i));
       _types.setBound(
         VariableId(first.index + i),
-        bound.isNone ? objectOrNull : reader.read(bound),
+        bound.isNone ? objectOrNull : reader.readBound(bound),
       );
     }
     for (var i = 0; i < tree.count(typeParameters); i++) {
@@ -177,6 +183,22 @@ final class Headers(
         reader.failAt(tree.itemNode(typeParameters, i), belowItself);
       }
     }
+  }
+
+  /// Whether each bound of [id] is a type without the type parameters of [id].
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8050-L8100)
+  bool hasSimpleBounds(DeclarationId id) {
+    _requireBounds(id);
+    final (first, count) = variablesOf(id);
+    for (var i = 0; i < count; i++) {
+      if (!isBounded(id, i)) continue;
+      final bound = _types.boundOf(VariableId(first.index + i));
+      for (var j = 0; j < count; j++) {
+        final other = VariableId(first.index + j);
+        if (_types.varianceOf(other, bound) != .none) return false;
+      }
+    }
+    return true;
   }
 
   static const belowItself = 'This is its own bound.';

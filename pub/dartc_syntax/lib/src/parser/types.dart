@@ -94,7 +94,9 @@ extension on Parser {
 
   Node _endRecordType(int start, int from) {
     _expect(.closeParen);
-    return _tree.add(.recordType, start, _list(from).index);
+    final fields = _list(from);
+    _checkFields(fields, isType: true);
+    return _tree.add(.recordType, start, fields.index);
   }
 
   Node _typeField(Modifiers modifiers) {

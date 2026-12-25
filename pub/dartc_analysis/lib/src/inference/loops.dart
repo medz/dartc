@@ -125,6 +125,9 @@ extension on Inference {
     final item = _itemOf(values, type, sequence);
     _flow.forgetCondition();
     final before = _enterLoop(node, jumps);
+    if (target != null && _flow.isSetOnce(target.local)) {
+      _fail(variable, 'This can only be set once.');
+    }
     if (isPattern) {
       _bindPattern(
         _tree.leftNode(variable),

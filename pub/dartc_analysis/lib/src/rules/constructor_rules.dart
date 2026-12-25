@@ -24,12 +24,47 @@ final class ConstructorRules(final Program _program) {
               !_modifiersOf(id).has(.factory),
         );
     if (!isMade) _checkSet(id, id, const {});
+    if (_declarations
+        .inside(id)
+        .every((id) => _declarations.kind(id) != .constructor)) {
+      _checkAbove(id);
+    }
     final file = _declarations.fileOf(id), tree = file.tree;
     final parts = ClassParts(tree.rightPlace(_declarations.nodeOf(id)));
     final bodies = parts.primaryBodies(tree);
     if (bodies.length > 1 || bodies.isNotEmpty && parts.primary(tree).isNone) {
       file.failAt(bodies.last, 'There is no constructor that this is for.');
     }
+  }
+
+  /// Checks that the class [id], which has no constructor, can call the one
+  /// above that has no name.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4028-L4040)
+  void _checkAbove(ClassId id) {
+    if (_declarations.kind(id) != .classLike ||
+        id == _program.headers.object ||
+        _modifiersOf(id).has(.application)) {
+      return;
+    }
+    final type = _types.classOf(_program.headers.superclassOf(id));
+    final library = _declarations.libraryOf(id);
+    final above = _program.members.constructorOf(type, .unnamed, library);
+    final shape = _program.members.constructorType(type, .unnamed, library);
+    final canCall =
+        shape != TypeId.none &&
+        !(_declarations.kind(above) == .constructor &&
+            _modifiersOf(above).has(.factory)) &&
+        _needsNothing(_types.shapeOf(shape));
+    if (!canCall) {
+      _declarations.fail(id, 'This needs a constructor, for the one above.');
+    }
+  }
+
+  bool _needsNothing(FunctionShape shape) {
+    for (var i = 0; i < shape.namedCount; i++) {
+      if (shape.named(i).isRequired) return false;
+    }
+    return shape.required == 0;
   }
 
   void check(DeclarationId id) {
@@ -137,6 +172,7 @@ final class ConstructorRules(final Program _program) {
       final modifiers = parts.modifiers(tree);
       if (modifiers.has(.isThis)) {
         add(node);
+        _checkType(own, node, _fieldOf(owner, tree.leftName(node), own.id));
       } else if (isPrimary) {
         final field = _fieldOf(owner, tree.leftName(node), own.id);
         if (field != .none && _declarations.nodeOf(field) == node) {
@@ -148,6 +184,17 @@ final class ConstructorRules(final Program _program) {
       if (tree.kind(node) == .fieldInitializer) add(node);
     }
     return fields;
+  }
+
+  /// Checks that what the parameter [node] gets is a value for the [field].
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4180-L4210)
+  void _checkType(ConstructorSource own, Node node, DeclarationId field) {
+    final written = ParameterParts(own.tree.rightPlace(node)).type(own.tree);
+    if (written.isNone) return;
+    final type = _program.headers.readerOf(own.id).read(written);
+    final wanted = _program.members.typeOf(field);
+    if (_program.algebra.subtypes.isSubtype(type, wanted)) return;
+    own.file.failAt(node, 'The type of the field does not have all of these.');
   }
 
   DeclarationId _fieldOf(ClassId owner, NameId name, DeclarationId from) {

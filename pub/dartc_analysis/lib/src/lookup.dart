@@ -110,7 +110,10 @@ final class Lookup(final Program _program) {
             ? own
             : const Member(.dynamicMember, TypeId.dynamicType);
       case .never:
-        return const Member(.dynamicMember, TypeId.never);
+        final own = _ofObject(name, slot, library);
+        return own.kind.isFound && _names.isWord(name)
+            ? own
+            : const Member(.dynamicMember, TypeId.never);
       case .function when name == .call && slot == .get:
         return Member(.call, known);
       case .function:
@@ -254,7 +257,7 @@ final class Lookup(final Program _program) {
   ) {
     final key = _declarations.keyOf(name, library, slot);
     final id = _declarations.find(extension, key);
-    if (id == .none) return .none;
+    if (id == .none || _declarations.isStatic(id)) return .none;
     final (first, _) = _program.headers.variablesOf(extension);
     final type = _program.members.typeOf(id);
     return Member(

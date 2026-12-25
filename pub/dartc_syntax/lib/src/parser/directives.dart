@@ -3,8 +3,18 @@ part of '../parser.dart';
 extension on Parser {
   Node _unit() {
     final from = _items.length;
+    Kind? last;
     while (_startsDirective) {
-      _push(_directive());
+      final start = _place, node = _directive(), kind = _tree.kind(node);
+      final canFollow = switch (kind) {
+        _ when last == .partOf => false,
+        .library || .partOf => last == null,
+        .part => true,
+        _ => last != .part,
+      };
+      if (!canFollow) _fail('This has to be in front of the others.', start);
+      last = kind;
+      _push(node);
     }
     final directives = _list(from);
     while (_kind != .endOfFile) {
@@ -55,11 +65,11 @@ extension on Parser {
     }
     final configurations = _list(from);
     var modifiers = Modifiers.none, prefix = NameId.none;
-    if (_take(.deferredWord)) {
+    if (kind == .import && _take(.deferredWord)) {
       modifiers = .deferred;
       if (_kind != .asWord) _fail("'as' has to be here.");
     }
-    if (_take(.asWord)) prefix = _typeIdentifier();
+    if (kind == .import && _take(.asWord)) prefix = _typeIdentifier();
     while (_kind == .showWord || _kind == .hideWord) {
       _push(_combinator());
     }

@@ -69,6 +69,9 @@ final class DeclarationRules(final Program _program) {
             _declarations.kind(id) == .alias)) {
       _declarations.fail(id, "'Function' can not be the name of a type.");
     }
+    if (_isMain(id) && _declarations.kind(id) != .function) {
+      _declarations.fail(id, "'main' is a function.");
+    }
   }
 
   // Functions.

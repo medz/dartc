@@ -38,6 +38,7 @@ extension on Inference {
       ..._all(initializers),
       for (final other in bodies) ..._all(_tree.leftPlace(other)),
     ]);
+    _hasThis = !parts.modifiers(_tree).has(.factory);
     for (final node in [
       parts.body(_tree),
       for (final other in bodies) _tree.rightNode(other),
@@ -64,7 +65,7 @@ extension on Inference {
       );
     }
     body.setType(target, own);
-    _requireInstances(target);
+    _requireInstances(target, type.id);
     final id = ClassId(_classOf(type.id).index);
     if (_declarations.modifiers(_owner).has(.isConst) &&
         !_program.members.isConst(id, name, _library)) {
@@ -72,13 +73,15 @@ extension on Inference {
     }
   }
 
-  /// Requires that the constructor that [node] means can be asked for a new
-  /// object: it is a factory, or its class can have instances of its own.
+  /// Requires that the constructor of [type] that [node] means can be asked for
+  /// a new object: it is a factory, or its class can have instances.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12326-L12330)
-  void _requireInstances(Node node) {
-    final id = body.meaning(node).declaration;
-    if (_declarations.modifiers(id).has(.factory)) return;
-    final owner = _declarations.ownerOf(id);
+  void _requireInstances(Node node, DeclarationId type) {
+    final id = body.meaning(node).declaration, owner = _classOf(type);
+    if (_declarations.kind(id) == .constructor &&
+        _declarations.modifiers(id).has(.factory)) {
+      return;
+    }
     if (_declarations.isAbstractClass(ClassId(owner.index))) {
       _fail(node, 'There are no instances of this abstract class.');
     }

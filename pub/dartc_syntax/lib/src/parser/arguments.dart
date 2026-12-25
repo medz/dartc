@@ -42,6 +42,8 @@ extension on Parser {
       }
     }
     _expect(.closeParen);
-    return _tree.add(.record, start, _list(from).index);
+    final fields = _list(from);
+    _checkFields(fields, isType: false);
+    return _tree.add(.record, start, fields.index);
   }
 }

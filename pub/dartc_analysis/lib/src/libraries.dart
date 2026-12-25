@@ -55,6 +55,9 @@ final class Library(final Uri uri, {required final bool isSystem}) {
   /// Its declaration, which owns those outside of classes.
   DeclarationId id = .none;
 
+  /// The directive that was the first one to name this library.
+  (SourceFile, Node)? askedFrom;
+
   /// The source that has the imports, and then the parts.
   final files = <SourceFile>[];
   final imports = <Import>[];
@@ -114,7 +117,12 @@ final class _LibraryReader(
     // The list grows while it is read.
     for (var i = 0; i < _toRead.length; i++) {
       final library = _toRead[i];
-      final file = _file(library.uri, null);
+      final file = _file(library.uri, library.askedFrom);
+      if (_startsAsPart(file)) {
+        if (library.askedFrom case (final other, final node)) {
+          other.failAt(node, 'This is only a part of a library.');
+        }
+      }
       library.files.add(file);
       _readDirectives(library, file);
       if (library != core && library.imports.every((i) => i.library != core)) {
@@ -162,18 +170,22 @@ final class _LibraryReader(
     }
   }
 
-  static bool _isPart(SourceFile file) {
+  static bool _startsAsPart(SourceFile file) {
     final tree = file.tree, directives = tree.leftPlace(file.unit);
-    return tree.count(directives) == 1 &&
+    return tree.count(directives) > 0 &&
         tree.kind(tree.itemNode(directives, 0)) == .partOf;
   }
+
+  static bool _isPart(SourceFile file) =>
+      _startsAsPart(file) &&
+      file.tree.count(file.tree.leftPlace(file.unit)) == 1;
 
   Import _import(Library from, SourceFile file, Node node) {
     final tree = file.tree, parts = ImportParts(tree.rightPlace(node));
     final uri = _resolve(from, file, _chosen(file, node, parts));
     final combinators = parts.combinators(tree);
     return Import(
-      library(uri),
+      library(uri)..askedFrom ??= (file, node),
       node: node,
       prefix: parts.prefix(tree),
       isDeferred: parts.modifiers(tree).has(.deferred),

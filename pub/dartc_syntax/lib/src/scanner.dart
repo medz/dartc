@@ -237,6 +237,35 @@ final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
     _tokens._add(.string, start);
   }
 
+  /// Steps over what a backslash in a string starts.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9592-L9672)
+  void _escape() {
+    final start = _at++, kind = _peek();
+    // A line can not end here in a string of one line.
+    if (kind == 0x0a || kind == 0x0d) return;
+    _at++;
+    final hasBraces = kind == 0x75 && _peek() == 0x7b;
+    if (hasBraces) _at++;
+    final count = hasBraces
+        ? 6
+        : switch (kind) {
+            0x75 => 4,
+            0x78 => 2,
+            _ => 0,
+          };
+    var digits = 0, value = 0;
+    while (digits < count && _isHexadecimal(_peek())) {
+      final unit = _source[_at++];
+      value = value * 16 + (_isDigit(unit) ? unit & 0xf : (unit & 0xf) + 9);
+      digits++;
+    }
+    final isWhole = hasBraces
+        ? digits > 0 && _peek() == 0x7d && value <= 0x10ffff
+        : digits == count;
+    if (!isWhole) _fail('This is no character.', start);
+    if (hasBraces) _at++;
+  }
+
   /// Reads text up to the end of the string or to an expression in braces. The
   /// token is a [whole] one unless an expression is in it.
   void _text(_Quote quote, Token whole, int start, [int head = -1]) {
@@ -245,7 +274,7 @@ final class _Scanner(final Tokens _tokens, var int _at, final int _end) {
       _checkLine(quote, start);
       final unit = _source[_at];
       if (unit == 0x5c) {
-        _at += 2;
+        _escape();
       } else if (unit != 0x24) {
         _at++;
       } else {

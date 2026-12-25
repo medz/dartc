@@ -17,7 +17,9 @@ extension on Inference {
         final found = _declaredIn(owner, name, slot);
         if (found != Meaning.none) return found;
       }
+      if (name == .wildcard) continue;
       if (_program.headers.variableOf(owner, name) case final variable?) {
+        if (_reader.isOutside(variable)) _fail(at, TypeReader.noInstance);
         return Meaning.of(.variable, variable.index);
       }
     }
@@ -294,7 +296,11 @@ extension on Inference {
     NameId name,
   ) {
     final id = _staticIn(type, name, .get);
-    if (id == .none) return _constructorType(node, type, name, arguments);
+    if (id == .none) {
+      final constructor = _constructorType(node, type, name, arguments);
+      _requireInstances(node, type);
+      return constructor;
+    }
     body.setMeaning(node, Meaning.of(.static, id.index));
     return _valueOf(node, id);
   }

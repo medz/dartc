@@ -14,6 +14,7 @@ part 'parser/classes.dart';
 part 'parser/directives.dart';
 part 'parser/elements.dart';
 part 'parser/expressions.dart';
+part 'parser/fields.dart';
 part 'parser/lookahead.dart';
 part 'parser/members.dart';
 part 'parser/operators.dart';

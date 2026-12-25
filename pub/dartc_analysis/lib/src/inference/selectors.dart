@@ -86,7 +86,6 @@ extension on Inference {
   }
 
   TypeId _aware(TypeId type) {
-    if (!_subtypes.canBeNull(type)) return type;
     final nonNull = _subtypes.nonNull(type), before = _flow.now;
     _shorted = _shorted == null ? before : _flow.join(_shorted!, before);
     _promote(_slot, nonNull, type);
@@ -97,7 +96,7 @@ extension on Inference {
     final name = _tree.rightName(node);
     if (_staticProperty(node, left, name) case final type?) return type;
     final isAware = kind == .nullProperty;
-    if (_extended(left) case final extension?) {
+    if (_extended(left, isAware: isAware) case final extension?) {
       if (isAware) _aware(_types.nullable(extension.type));
       return _extensionMember(node, extension, name, .get);
     }
@@ -159,6 +158,9 @@ extension on Inference {
   /// extension around, or else one of `this`.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L363)
   Member _findOwn(Node node, NameId name, Slot slot) {
+    if (!_hasThis) {
+      _fail(node, "'${_names.text(name)}' is not declared for this place.");
+    }
     final owner = _declarations.ownerOf(_owner);
     if (_declarations.kind(owner) == .extension) {
       final (first, count) = _program.headers.variablesOf(owner);
@@ -185,6 +187,14 @@ extension on Inference {
     return member;
   }
 
+  /// Whether the superclass of [type] has instances of its own, so that it
+  /// has bodies for all members.
+  bool _isForwarded(ClassId type) =>
+      _program.headers.mixinsOf(type).isEmpty &&
+      !_declarations.isAbstractClass(
+        _types.classOf(_program.headers.superclassOf(type)),
+      );
+
   /// The member [name] of the classes above.
   Member _above(Node node, NameId name, Slot slot) {
     final owner = ClassId(_declarations.ownerOf(_owner).index);
@@ -193,12 +203,17 @@ extension on Inference {
     if (id == .none) {
       _fail(node, "There is no member '${_names.text(name)}' above.");
     }
+    if (_declarations.kind(owner) != .mixin &&
+        _declarations.isAbstract(id) &&
+        !_isForwarded(owner)) {
+      _fail(node, "'${_names.text(name)}' has no body above.");
+    }
     return Member(.instance, type, id: id);
   }
 
   TypeId _element(Node node, Node left, {required bool isAware}) {
     final index = _tree.rightNode(node);
-    if (_extended(left) case final extension?) {
+    if (_extended(left, isAware: isAware) case final extension?) {
       if (isAware) _aware(_types.nullable(extension.type));
       final type = _extensionMember(node, extension, .indexGet, .get);
       return _applied(node, type, [index], TypeId.unknown);
@@ -221,19 +236,32 @@ extension on Inference {
       return _core('Type');
     }
     var type = _target(left);
-    final call = _callOf(type, _core('Function'));
-    if (call != TypeId.none) type = call;
+    if (_types.kind(_program.lookup.interfaceOf(type)) != .function) {
+      final member = _find(node, type, .call, .get);
+      body.setMeaning(node, Meaning.member(member));
+      type = member.type;
+    }
+    type = _program.lookup.interfaceOf(type);
     final arguments = _reader.readAll(_tree.rightPlace(node));
+    final count = _types.kind(type) == .function
+        ? _types.shapeOf(type).variableCount
+        : 0;
+    if (arguments.length != count) {
+      _fail(node, 'This function has $count type arguments.');
+    }
+    _requireBounds(node, type, arguments);
     body.setArguments(node, arguments);
     return _types.instantiate(type, arguments);
   }
 
   // Extensions by their names.
 
-  /// The extension that [node] applies to a value, as in `E(value)`.
+  /// The extension that [node] applies to a value, as in `E(value)`. If what
+  /// is behind it [isAware] of null, that is only used if there is a value.
   ({DeclarationId id, List<TypeId> arguments, TypeId type})? _extended(
-    Node node,
-  ) {
+    Node node, {
+    bool isAware = false,
+  }) {
     if (_tree.kind(node) != .call) return null;
     final named = _namedType(_tree.leftNode(node));
     if (named == null || _declarations.kind(named.id) != .extension) {
@@ -243,13 +271,13 @@ extension on Inference {
     final headers = _program.headers, types = parts.types(_tree);
     final value = _tree.itemNode(parts.values(_tree), 0);
     final written = types == .none ? null : _reader.readAll(types);
-    final (first, _) = headers.variablesOf(named.id);
+    final (first, count) = headers.variablesOf(named.id);
     final on = headers.extendedBy(named.id);
-    final context = written == null
-        ? headers.variablesOf(named.id).$2 == 0
-              ? on
-              : TypeId.unknown
-        : _types.substitute(on, first, written);
+    final context = _types.substitute(
+      on,
+      first,
+      written ?? List.filled(count, TypeId.unknown),
+    );
     final type = _use(value, context);
     final arguments =
         written ??
@@ -257,7 +285,10 @@ extension on Inference {
         _program.lookup.argumentsFor(named.id, _subtypes.nonNull(type)) ??
         headers.defaultsOf(named.id);
     body.setArguments(node, arguments);
-    body.setType(node, _types.substitute(on, first, arguments));
+    final target = _types.substitute(on, first, arguments);
+    body.setType(node, target);
+    final own = isAware ? _subtypes.nonNull(type) : type;
+    _coerce(value, own, target);
     return (id: named.id, arguments: arguments, type: type);
   }
 

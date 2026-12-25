@@ -67,6 +67,21 @@ void main() {
       'var a = 0x;': 10,
       'class A { static static a; }': 17,
       '/* a': 0,
+      "var a = '\\x4';": 9,
+      "var a = '\\u{110000}';": 9,
+      "var a = '\\u{}';": 9,
+      'var a = (b: 1, b: 2);': 15,
+      'var a = (1, hashCode: 2);': 12,
+      '(int, {int \$1}) a = b;': 11,
+      '(int, {int _b}) a = b;': 11,
+      'var a = b is c is d;': 15,
+      'class A { b() => super; }': 17,
+      'class A { b() => 1 + super; }': 21,
+      'f() { switch (a) { default: case 1: } }': 28,
+      'f() { switch (a) { default: b; case 1: } }': 31,
+      "import 'a'; library b;": 12,
+      "part 'a'; import 'b';": 10,
+      "export 'a' as b;": 11,
     };
     failures.forEach((source, offset) {
       expect(

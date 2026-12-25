@@ -119,6 +119,7 @@ extension on Inference {
         ? _types.nullable(_types.shapeOf(member.type).positional(0))
         : TypeId.unknown;
     final other = _inferCompared(right, own, wanted);
+    if (wanted != TypeId.unknown) _coerce(right, other, wanted);
     final otherSlot = _slot, after = _flow.now;
     _flow.forgetCondition();
     final isNull = _subtypes.isAlwaysNull(own);

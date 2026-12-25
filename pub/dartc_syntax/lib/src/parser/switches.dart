@@ -5,8 +5,18 @@ extension on Parser {
     final start = _expect(.switchWord), value = _condition();
     _expect(.openBrace);
     final from = _items.length;
+    var isLast = false;
     while (_kind != .closeBrace) {
-      _push(_switchMember());
+      if (isLast) _fail("There are no more cases behind 'default'.");
+      final member = _switchMember(), heads = _tree.leftPlace(member);
+      _push(member);
+      for (var i = 0; i < _tree.count(heads); i++) {
+        final head = _tree.itemNode(heads, i);
+        if (isLast) {
+          _fail("'default' has to be the last one.", _tree.start(head));
+        }
+        isLast = _tree.kind(head) == .defaultHead;
+      }
     }
     _advance();
     final members = _list(from);

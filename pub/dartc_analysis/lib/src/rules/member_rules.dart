@@ -20,7 +20,7 @@ final class MemberRules(final Program _program) {
 
   void check(DeclarationId id) {
     _checkNames(id);
-    if (_declarations.kind(id) == .extension) return;
+    if (_declarations.kind(id) == .extension) return _checkExtension(id);
     final type = ClassId(id.index);
     for (final own in _declarations.inside(id)) {
       _checkStatic(type, own);
@@ -31,6 +31,18 @@ final class MemberRules(final Program _program) {
     _checkMethods(type, keys);
     _checkMixins(type);
     if (!_declarations.isAbstractClass(id)) _checkImplementations(type, keys);
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
+  void _checkExtension(DeclarationId id) {
+    for (final own in _declarations.inside(id)) {
+      if (!_isMember(own)) continue;
+      for (final slot in const [Slot.get, Slot.set]) {
+        final key = _keyOf(own, slot);
+        if (_declarations.find(_headers.object, key) == .none) continue;
+        _failFor(own, own, 'is a member of every object.');
+      }
+    }
   }
 
   Never _failFor(DeclarationId at, DeclarationId member, String message) =>

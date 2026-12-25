@@ -59,6 +59,18 @@ final class TypeReader(
     }
   }
 
+  /// Whether a bound of a type parameter is read, where a type can not leave
+  /// out type arguments that depend on each other.
+  bool _isInBound = false;
+
+  TypeId readBound(Node node) {
+    final around = _isInBound;
+    _isInBound = true;
+    final type = read(node);
+    _isInBound = around;
+    return type;
+  }
+
   TypeId _named(Node node) {
     final name = _tree.leftName(node), variable = _variable(name);
     if (variable == null) {
@@ -68,6 +80,7 @@ final class TypeReader(
         name,
       );
     }
+    if (isOutside(variable)) _file.failAt(node, noInstance);
     if (_tree.right(node) != 0) {
       _file.failAt(node, 'A type parameter has no type arguments.');
     }
@@ -87,6 +100,23 @@ final class TypeReader(
       }
     }
     return null;
+  }
+
+  static const noInstance = 'There is no instance here that says which one.';
+
+  /// Whether [variable] is one of the class around the declaration, which is
+  /// static.
+  bool isOutside(VariableId variable) {
+    var owner = _owner;
+    while (!_declarations.kind(owner).hasMembers) {
+      if (owner == .none) return false;
+      if (_headers.has(owner, variable)) return false;
+      if (_declarations.isStatic(owner)) {
+        return _headers.has(_declarations.ownerOf(owner), variable);
+      }
+      owner = _declarations.ownerOf(owner);
+    }
+    return false;
   }
 
   Never failAt(Node node, String message) => _file.failAt(node, message);
@@ -137,6 +167,11 @@ final class TypeReader(
     final (_, count) = _headers.variablesOf(id);
     if (list != .none && _tree.count(list) != count) {
       _file.failAt(node, 'This type has $count type arguments.');
+    }
+    if (list == .none && count > 0 && _isInBound) {
+      if (!_headers.hasSimpleBounds(id)) {
+        _file.failAt(node, 'The type arguments have to be written here.');
+      }
     }
     final arguments = list == .none ? _headers.defaultsOf(id) : readAll(list);
     if (_see case final see?) {
