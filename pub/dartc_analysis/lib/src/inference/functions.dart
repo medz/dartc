@@ -168,7 +168,9 @@ extension on Inference {
       final value = parts.byDefault(_tree), local = _locals.meaning(parameter);
       body.setType(parameter, type);
       if (!value.isNone) _inConstant(() => _inferAs(value, type));
-      if (local != .none) _flow.declare(local, type, isInitialized: true);
+      if (local != .none) {
+        _flow.declare(local, type, isInitialized: true, modifiers: modifiers);
+      }
     }
   }
 
@@ -288,8 +290,11 @@ extension on Inference {
         : _program.coreClass('Iterable');
     if (isAll) {
       final type = _infer(value, _types.interface(sequence, [function.wanted]));
-      final items = _argumentsAs(type, sequence)?.single ?? TypeId.dynamicType;
-      function.returned = _algebra.bounds.up(function.returned, items);
+      final item = _itemOf(value, type, sequence);
+      if (function.wanted != TypeId.unknown) {
+        _coerced(value, item, _algebra.closures.greatest(function.wanted));
+      }
+      function.returned = _algebra.bounds.up(function.returned, item);
     } else {
       final type = _infer(value, function.wanted);
       _coerceReturned(value, type, function);

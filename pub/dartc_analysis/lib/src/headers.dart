@@ -13,6 +13,7 @@ import 'subtypes.dart';
 import 'tables.dart';
 import 'type_reader.dart';
 import 'types.dart';
+import 'variance.dart';
 
 /// The type parameters and the supertypes of declarations, and what the
 /// aliases stand for.
@@ -184,11 +185,27 @@ final class Headers(
           tree.right(tree.itemNode(list, i)) == 0
               ? TypeId.dynamicType
               : _types.boundOf(VariableId(first.index + i)),
-      ]);
+      ], _variancesOf(id));
       _defaults[id.index] = _lists.add(values as List<int>);
       _defaulted[id.index] = 1;
     }
     return _lists.all(_defaults[id.index]) as List<TypeId>;
+  }
+
+  /// How the type that [id] declares changes with its type parameters. One
+  /// that is not in it counts as if the type was a class.
+  List<Variance> _variancesOf(DeclarationId id) {
+    final (first, count) = variablesOf(id);
+    final type = _declarations.kind(id) == .alias ? thisType(id) : TypeId.none;
+    return [
+      for (var i = 0; i < count; i++)
+        switch (type == TypeId.none
+            ? Variance.covariant
+            : _types.varianceOf(VariableId(first.index + i), type)) {
+          .none => .covariant,
+          final own => own,
+        },
+    ];
   }
 
   // Types of declarations.
@@ -239,6 +256,15 @@ final class Headers(
   /// The types behind `implements`, and those behind `on` of a mixin.
   List<TypeId> interfacesOf(ClassId id) =>
       _lists.all(_interfaces[id.index]) as List<TypeId>;
+
+  /// The types behind `on` of the mixin that [type] is.
+  Iterable<TypeId> requiredBy(TypeId type) {
+    final id = _types.classOf(type), tree = _declarations.fileOf(id).tree;
+    final parts = ClassParts(tree.rightPlace(_declarations.nodeOf(id)));
+    return interfacesOf(id)
+        .take(tree.count(parts.on(tree)))
+        .map((required) => _seenFrom(type, required));
+  }
 
   @override
   int depthOf(ClassId id) => _depths[id.index];

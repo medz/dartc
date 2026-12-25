@@ -91,15 +91,26 @@ extension on Inference {
     _ => false,
   };
 
+  /// The type of the items in a [sequence], which [value] of [type] has to be.
+  TypeId _itemOf(Node value, TypeId type, ClassId sequence) {
+    if (_argumentsAs(type, sequence)?.single case final item?) return item;
+    if (_subtypes.isBottom(type)) return TypeId.never;
+    if (_types.kind(type) == .dynamicType) return TypeId.dynamicType;
+    final name = _names.text(_declarations.name(sequence));
+    _fail(value, "A '$name' is wanted here, and not a '${_text(type)}'.");
+  }
+
   void _forIn(Node node, Node inside, _Jumps jumps, void Function(Node) see) {
     final parts = _tree.leftPlace(node), variable = _tree.nodeAt(parts, 0);
     final values = _tree.nodeAt(parts, 1), kind = _tree.kind(variable);
     final isAsync = _tree.kind(node) == .awaitForIn;
     final isPattern = kind == .declareFinal || kind == .declareVar;
     TypeId? written;
+    var modifiers = Modifiers.none;
     _Destination? target;
     if (kind == .loopVariable) {
       final type = _tree.nodeAt(_tree.leftPlace(variable), 1);
+      modifiers = _tree.modifiersAt(_tree.leftPlace(variable), 0);
       if (!type.isNone) written = _reader.read(type);
     } else if (!isPattern) {
       target = _destination(variable, reads: false);
@@ -111,21 +122,23 @@ extension on Inference {
         ? _program.asyncClass('Stream')
         : _program.coreClass('Iterable');
     final type = _infer(values, _types.interface(sequence, [wanted]));
-    final item =
-        _argumentsAs(type, sequence)?.single ??
-        (_subtypes.isBottom(type) ? TypeId.never : TypeId.dynamicType);
+    final item = _itemOf(values, type, sequence);
     _flow.forgetCondition();
     final before = _enterLoop(node, jumps);
     if (isPattern) {
-      _bindPattern(_tree.leftNode(variable), item);
+      _bindPattern(
+        _tree.leftNode(variable),
+        item,
+        isFinal: kind == .declareFinal,
+      );
     } else if (target != null) {
-      _write(target, _made(item, target.type));
+      _write(target, _coerced(values, item, target.type));
     } else {
       final local = _locals.meaning(variable);
       final declared = written ?? _variableType(item);
       body.setType(variable, declared);
-      _flow.declare(local, declared, isInitialized: true);
-      _initialize(local, _made(item, declared), declared);
+      _flow.declare(local, declared, isInitialized: true, modifiers: modifiers);
+      _initialize(local, _coerced(values, item, declared), declared);
     }
     see(inside);
     // A variable around that the loop sets can have another type where a jump

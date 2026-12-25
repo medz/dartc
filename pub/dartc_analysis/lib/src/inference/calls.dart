@@ -13,6 +13,9 @@ final class _Argument(
   TypeId type = TypeId.unknown;
 }
 
+/// The parameters of a constructor that it hands on to the one above.
+final class const _Forwarded(final int positional, final Set<NameId> named);
+
 extension on Inference {
   TypeId _call(Node node, Node left, TypeId context) {
     final arguments = Arguments(_tree.rightPlace(node));
@@ -185,17 +188,22 @@ extension on Inference {
     var name = _tree.rightName(node);
     if (name == .none) name = .unnamed;
     if (_tree.kind(type) != .prefixedType) {
-      final meaning = _meaningOf(_tree.leftName(type), .get);
+      final meaning = _meaningOf(type, _tree.leftName(type), .get);
       return ((id: meaning.declaration, arguments: arguments), name);
     }
     final names = _tree.leftPlace(type);
     final first = NameId(_tree.field(names, 0));
     final second = NameId(_tree.field(names, 1));
-    final meaning = _meaningOf(first, .get);
+    final meaning = _meaningOf(type, first, .get);
     if (meaning.kind != .prefix) {
       return ((id: meaning.declaration, arguments: arguments), second);
     }
-    final id = _program.scopes.findIn(_library, first, second);
+    final id = _program.scopes.findIn(
+      _library,
+      first,
+      second,
+      at: (_file, type),
+    );
     return ((id: id, arguments: arguments), name);
   }
 
@@ -211,6 +219,7 @@ extension on Inference {
     TypeId context, {
     Place types = Place.none,
     DeclarationId declared = .none,
+    _Forwarded? forwarded,
   }) {
     var function = type;
     final count = _types.shapeOf(type).variableCount;
@@ -225,7 +234,7 @@ extension on Inference {
       return _appliedGeneric(node, type, arguments, context, declared);
     }
     final shape = _types.shapeOf(function);
-    final values = _pairs(node, arguments, shape);
+    final values = _pairs(node, arguments, shape, forwarded);
     for (final value in values) {
       if (!value.isFunction) _inferArgument(value, value.parameter);
     }
@@ -241,9 +250,14 @@ extension on Inference {
   }
 
   /// The [arguments] with the types of the parameters that they are for.
-  List<_Argument> _pairs(Node node, List<Node> arguments, FunctionShape shape) {
-    var position = 0;
-    return [
+  List<_Argument> _pairs(
+    Node node,
+    List<Node> arguments,
+    FunctionShape shape, [
+    _Forwarded? forwarded,
+  ]) {
+    var position = forwarded?.positional ?? 0;
+    final values = [
       for (final argument in arguments)
         _Argument(
           _valueIn(argument),
@@ -255,6 +269,35 @@ extension on Inference {
               : _fail(argument, 'There is no parameter for this.'),
         ),
     ];
+    if (position < shape.required) {
+      final count = shape.required - position;
+      _fail(node, 'Positional arguments are missing here: $count.');
+    }
+    _requireNamed(node, arguments, shape, {...?forwarded?.named});
+    return values;
+  }
+
+  /// Requires that the [arguments] all have names of their own that are none of
+  /// [names], and that none is missing.
+  void _requireNamed(
+    Node node,
+    List<Node> arguments,
+    FunctionShape shape,
+    Set<NameId> names,
+  ) {
+    for (final argument in arguments) {
+      if (_tree.kind(argument) == .named &&
+          !names.add(_tree.leftName(argument))) {
+        _fail(argument, 'This argument is already here.');
+      }
+    }
+    for (var i = 0; i < shape.namedCount; i++) {
+      final parameter = shape.named(i);
+      if (parameter.isRequired && !names.contains(parameter.name)) {
+        final text = _names.text(parameter.name);
+        _fail(node, "The argument '$text' is missing here.");
+      }
+    }
   }
 
   TypeId _namedParameter(Node argument, FunctionShape shape) {
@@ -281,7 +324,10 @@ extension on Inference {
     final count = variables.length;
     final shape = _types.shapeOf(_types.instantiate(type, variables));
     final constraints = Constraints(_algebra, first, count);
-    if (context != TypeId.unknown) constraints.match(shape.result, context);
+    // Anything is dynamic, so that tells nothing.
+    if (context != TypeId.unknown && context != TypeId.dynamicType) {
+      constraints.match(shape.result, context);
+    }
     var solution = constraints.solveInPart(List.filled(count, TypeId.unknown));
     final values = _pairs(node, arguments, shape);
     TypeId inPart(TypeId type) => _types.substitute(type, first, solution);

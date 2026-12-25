@@ -52,6 +52,8 @@ final class const Closures(
       final shape = _types.shapeOf(type);
       for (var i = 0; i < shape.variableCount; i++) {
         final bound = shape.bound(i);
+        // Nothing is known of this bound, and any type has the greatest one.
+        if (isGreatest && isOut(bound)) continue;
         if (_of(bound, isOut, isGreatest: isGreatest) != bound) {
           return isGreatest ? _function : TypeId.never;
         }

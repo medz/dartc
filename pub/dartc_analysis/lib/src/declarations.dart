@@ -89,6 +89,10 @@ final class Declarations(final Names names, final List<Library> libraries) {
   /// The type that a variable is declared with, if it is.
   Node typeOf(DeclarationId id) => Node(_types[id.index]);
 
+  /// Whether the class [id] itself has no instances.
+  bool isAbstractClass(DeclarationId id) =>
+      kind(id) == .mixin || modifiers(id).has(Modifiers.abstract | .sealed);
+
   /// Whether the member [id] of a class has nothing to run.
   bool isAbstract(DeclarationId id) {
     if (modifiers(id).has(.external)) return false;
@@ -100,6 +104,22 @@ final class Declarations(final Names names, final List<Library> libraries) {
 
   /// The first number behind [id] that is not inside of it.
   int endOf(DeclarationId id) => _ends[id.index];
+
+  /// What is directly inside of [id], in the order of the source.
+  Iterable<DeclarationId> inside(DeclarationId id) sync* {
+    final end = endOf(id);
+    for (
+      var next = DeclarationId(id.index + 1);
+      next.index < end;
+      next = DeclarationId(endOf(next))
+    ) {
+      yield next;
+    }
+  }
+
+  /// Whether [id] is called with arguments, and not a getter or a setter.
+  bool isMethod(DeclarationId id) =>
+      kind(id) == .function && !modifiers(id).has(Modifiers.getter | .setter);
 
   bool isStatic(DeclarationId id) =>
       modifiers(id).has(.static) || !kind(ownerOf(id)).hasMembers;
@@ -145,8 +165,14 @@ final class Declarations(final Names names, final List<Library> libraries) {
   void enter(DeclarationId id, Slot slot) {
     final declared = name(id), owner = ownerOf(id);
     final key = keyOf(declared, libraryOf(id), slot);
-    if (_found.of(owner.index, key) != 0) {
-      fail(id, "The name '${names.text(declared)}' is already declared here.");
+    final other = DeclarationId(_found.of(owner.index, key));
+    if (other != .none) {
+      // The static one is where the other can not be, if it is written.
+      final isFirst =
+          isStatic(other) && !isStatic(id) && kind(other) != .enumValues;
+      final second = isFirst ? other : id;
+      final text = names.text(declared);
+      fail(second, "The name '$text' is already declared here.");
     }
     _found.set(owner.index, key, id.index);
   }

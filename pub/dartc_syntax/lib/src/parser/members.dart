@@ -42,11 +42,22 @@ extension on Parser {
         _ => Modifiers.none,
       };
       if (next == .none || _kind.isName && !_isModifier) return modifiers;
-      if (modifiers.has(next)) _fail('This word is already here.');
+      if (!modifiers.isOnly(_before(next))) _fail('This word is too late.');
       modifiers |= next;
       _advance();
     }
   }
+
+  /// The words that can be in front of the one that [next] is.
+  static Modifiers _before(Modifiers next) => switch (next) {
+    .static => .external,
+    .covariant => Modifiers.external | .abstract,
+    .late => Modifiers.static | .covariant,
+    .isFinal ||
+    .isVar => Modifiers.external | .static | .abstract | .covariant | .late,
+    .isConst => Modifiers.external | .static,
+    _ => .none,
+  };
 
   /// Whether the `factory` that is next starts a constructor.
   bool get _startsFactory =>
@@ -75,7 +86,15 @@ extension on Parser {
       _ => Modifiers.none,
     };
     if (accessor == .none && !_startsParameters(_at + 1)) {
+      if (type.isNone && !modifiers.has(_declaring)) {
+        _fail("A type or 'var' has to be here.", start);
+      }
       return _end(_variables(start, modifiers, type));
+    }
+    if (modifiers.has(
+      _ofVariables | (accessor == .operator ? .static : .none),
+    )) {
+      _fail('No such word can be in front of this.', start);
     }
     if (accessor != .none) _advance();
     final place = _place;
@@ -97,6 +116,12 @@ extension on Parser {
       .member,
     );
   }
+
+  /// The words that tell without a type that a variable follows.
+  static final _declaring = Modifiers.isFinal | .isVar | .isConst;
+
+  /// The words that can not be in front of a function.
+  static final _ofVariables = _declaring | .late | .abstract | .covariant;
 
   bool get _startsOperator {
     if (_ahead() == .openParen) return false;

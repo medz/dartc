@@ -33,13 +33,13 @@ extension on Inference {
       final coerced = _coerce(right, type, target.type);
       _write(target, coerced);
       if (target.local != .none) _keepCondition(target.local, answer);
-      return coerced;
+      return _types.kind(type) == .dynamicType ? type : coerced;
     }
     if (kind == .assignIfNull) {
       final slot = _slot, own = target.before;
       final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
       var present = _promoted(before, slot, nonNull, own);
-      if (_subtypes.isNull(own)) present = present.unreachable;
+      if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
       _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
       final type = _coerce(right, _infer(right, wanted), target.type);
       _write(target, type);
@@ -57,7 +57,7 @@ extension on Inference {
           : _types.kind(member.type) == .function
           ? _types.shapeOf(member.type).result
           : member.type;
-      _write(target, _made(type, target.type));
+      _write(target, _coerced(node, type, target.type));
       final isAfter = kind == .incrementAfter || kind == .decrementAfter;
       return isAfter ? target.before : type;
     }
@@ -65,7 +65,7 @@ extension on Inference {
         Kind.values[kind.index - Kind.assignOr.index + Kind.or.index];
     final name = _program.operators[operator]!;
     final type = _binary(node, target.before, name, right, wanted);
-    _write(target, _made(type, target.type));
+    _write(target, _coerced(node, type, target.type));
     return type;
   }
 
@@ -73,9 +73,6 @@ extension on Inference {
   TypeId _wanted(_Destination target) => target.local == .none
       ? target.type
       : _flow.typeOf(target.local.index, target.type);
-
-  TypeId _made(TypeId own, TypeId wanted) =>
-      _subtypes.isSubtype(own, wanted) ? own : _coerced(own, wanted);
 
   void _write(_Destination target, TypeId type) {
     if (target.local != .none) _flow.assign(target.local, type);
@@ -106,10 +103,12 @@ extension on Inference {
         final local = _locals.meaning(node);
         if (local != .none) {
           final type = _declaredType(node, local);
+          if (_flow.whyUnwritable(local) case final why?) _fail(node, why);
           body.setWritten(node, Meaning.of(.local, local.index));
           return _Destination(before: before, type: type, local: local);
         }
-        final name = _tree.leftName(node), meaning = _meaningOf(name, .set);
+        final name = _tree.leftName(node),
+            meaning = _meaningOf(node, name, .set);
         if (meaning.kind == .static) return _static(node, before, meaning);
         return _member(node, before, _findOwn(node, name, .set));
       case .property || .nullProperty:
@@ -158,6 +157,9 @@ extension on Inference {
 
   _Destination _member(Node node, TypeId before, Member member) {
     body.setWritten(node, Meaning.member(member));
+    if (_types.kind(member.type) == .never && member.kind == .dynamicMember) {
+      return _Destination(before: before, type: TypeId.dynamicType);
+    }
     return _Destination(before: before, type: member.type);
   }
 

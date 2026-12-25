@@ -105,7 +105,8 @@ extension on Parser {
     _advance();
     final from = _items.length;
     do {
-      final annotations = _annotations(), start = _place, name = _name();
+      final annotations = _annotations(), start = _place;
+      final name = _typeIdentifier();
       final bound = _take(.extendsWord) ? _type() : Node.none;
       final node = _tree.add(.typeParameter, start, name.index, bound.index);
       _push(_annotate(node, annotations));

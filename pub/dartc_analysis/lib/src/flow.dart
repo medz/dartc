@@ -1,3 +1,5 @@
+import 'package:dartc_syntax/dartc_syntax.dart';
+
 import 'algebra.dart';
 import 'ids.dart';
 import 'locals.dart';
@@ -166,8 +168,45 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   bool isUnassigned(LocalId local) =>
       now._of(local.index)?.isUnassigned ?? false;
 
-  void declare(LocalId local, TypeId type, {required bool isInitialized}) {
+  /// `late`, `final` and `const` in front of the locals.
+  final _modifiers = <int, Modifiers>{};
+
+  /// Why [local] can not be read here, or null if it can.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L707-L719)
+  String? whyUnreadable(LocalId local) {
+    if (isAssigned(local)) return null;
+    final modifiers = _modifiers[local.index]!;
+    final isFree =
+        !modifiers.has(.isFinal) &&
+        (modifiers.has(.late) ||
+            _algebra.subtypes.isNullable(_declared[local.index]!));
+    if (isFree && !modifiers.has(.late)) return null;
+    if (isUnassigned(local)) return 'This has no value here.';
+    return modifiers.has(.late) ? null : 'This can have no value here.';
+  }
+
+  /// Why [local] can not be set here, or null if it can.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L694-L702)
+  String? whyUnwritable(LocalId local) {
+    final modifiers = _modifiers[local.index]!;
+    if (_locals.kind(local) == .function || modifiers.has(.isConst)) {
+      return 'This can not be set.';
+    }
+    if (!modifiers.has(.isFinal)) return null;
+    final isFree = modifiers.has(.late)
+        ? !isAssigned(local)
+        : isUnassigned(local);
+    return isFree ? null : 'This can only be set once.';
+  }
+
+  void declare(
+    LocalId local,
+    TypeId type, {
+    required bool isInitialized,
+    Modifiers modifiers = .none,
+  }) {
     _declared[local.index] = type;
+    _modifiers[local.index] = modifiers;
     now = now._with(
       local.index,
       _Fact(

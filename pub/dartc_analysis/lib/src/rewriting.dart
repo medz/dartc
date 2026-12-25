@@ -104,12 +104,16 @@ extension Rewriting on Types {
     FunctionShape shape,
     TypeId Function(TypeId) map, {
     TypeId Function(TypeId)? mapParameter,
+    TypeId Function(TypeId)? mapBound,
     List<TypeId>? bounds,
   }) => function(
     map(shape.result),
     bounds:
         bounds ??
-        [for (var i = 0; i < shape.variableCount; i++) map(shape.bound(i))],
+        [
+          for (var i = 0; i < shape.variableCount; i++)
+            (mapBound ?? map)(shape.bound(i)),
+        ],
     positional: [
       for (var i = 0; i < shape.positionalCount; i++)
         (mapParameter ?? map)(shape.positional(i)),
@@ -122,16 +126,23 @@ extension Rewriting on Types {
   );
 
   /// [type] with [map] applied to each of its parts, but [mapParameter] to the
-  /// parameters of a function.
+  /// parameters of a function and [mapBound] to the bounds of its type
+  /// parameters.
   TypeId mapParts(
     TypeId type,
     TypeId Function(TypeId) map, {
     TypeId Function(TypeId)? mapParameter,
+    TypeId Function(TypeId)? mapBound,
   }) => switch (kind(type)) {
     .futureOr => futureOr(map(partOf(type))),
     .nullable => nullable(map(partOf(type))),
     .interface => interface(classOf(type), arguments(type).map(map).toList()),
-    .function => _copy(shapeOf(type), map, mapParameter: mapParameter),
+    .function => _copy(
+      shapeOf(type),
+      map,
+      mapParameter: mapParameter,
+      mapBound: mapBound,
+    ),
     .record => record(
       [for (var i = 0; i < positionalFields(type); i++) map(typeAt(type, i))],
       [

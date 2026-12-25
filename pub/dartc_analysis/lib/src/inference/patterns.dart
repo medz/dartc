@@ -19,9 +19,9 @@ final class const _Matched(
 extension on Inference {
   // Declarations and assignments.
 
-  void _declarePattern(Node pattern, Node value) {
+  void _declarePattern(Node pattern, Node value, {required bool isFinal}) {
     final type = _infer(value, _patternContext(pattern));
-    _bindPattern(pattern, type);
+    _bindPattern(pattern, type, isFinal: isFinal);
   }
 
   TypeId _assignPattern(Node node) {
@@ -32,11 +32,18 @@ extension on Inference {
   }
 
   /// Matches a [pattern] that every value of [type] has to match.
-  void _bindPattern(Node pattern, TypeId type, {bool assigns = false}) {
+  void _bindPattern(
+    Node pattern,
+    TypeId type, {
+    bool assigns = false,
+    bool isFinal = false,
+  }) {
     final around = _missed, wasAssigning = _assigns;
     _assigns = assigns;
+    _declaresFinal = isFinal;
     _match(pattern, _Matched(type, _flow.temporary(), isCertain: true));
     _assigns = wasAssigning;
+    _declaresFinal = false;
     _missed = around;
   }
 
@@ -241,7 +248,8 @@ extension on Inference {
     if (_assigns) {
       final declared = _declaredType(pattern, local);
       final own = _typeOf(value);
-      return _flow.assign(local, _made(own, declared));
+      if (_flow.whyUnwritable(local) case final why?) _fail(pattern, why);
+      return _flow.assign(local, _coerced(pattern, own, declared));
     }
     final type = _tree.kind(pattern) == .variablePattern
         ? _tree.nodeAt(_tree.rightPlace(pattern), 1)
@@ -251,7 +259,16 @@ extension on Inference {
     final own = written == null ? _typeOf(value) : _require(value, written);
     final declared = written ?? _variableType(own);
     body.setType(pattern, declared);
-    _flow.declare(local, declared, isInitialized: true);
+    _flow.declare(
+      local,
+      declared,
+      isInitialized: true,
+      modifiers: _declaresFinal
+          ? .isFinal
+          : _tree.kind(pattern) == .variablePattern
+          ? _tree.modifiersAt(_tree.rightPlace(pattern), 0)
+          : .none,
+    );
     _initialize(local, own, declared);
   }
 
@@ -433,7 +450,7 @@ extension on Inference {
   /// The declaration that a type names.
   DeclarationId _declared(Node type) {
     if (_tree.kind(type) == .namedType) {
-      final meaning = _meaningOf(_tree.leftName(type), .get);
+      final meaning = _meaningOf(type, _tree.leftName(type), .get);
       return meaning.kind == .static ? meaning.declaration : .none;
     }
     if (_tree.kind(type) != .prefixedType) return .none;
@@ -442,6 +459,7 @@ extension on Inference {
       _library,
       NameId(_tree.field(names, 0)),
       NameId(_tree.field(names, 1)),
+      at: (_file, type),
     );
   }
 }

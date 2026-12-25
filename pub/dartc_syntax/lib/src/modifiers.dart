@@ -38,5 +38,8 @@ extension type const Modifiers(int bits) {
 
   Modifiers operator |(Modifiers other) => Modifiers(bits | other.bits);
 
+  /// Whether all of these are in [others], too.
+  bool isOnly(Modifiers others) => bits & ~others.bits == 0;
+
   bool has(Modifiers other) => bits & other.bits != 0;
 }

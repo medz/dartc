@@ -1,0 +1,232 @@
+part of '../inference.dart';
+
+/// What constructors do before their bodies.
+extension on Inference {
+  void _inferConstructor(ConstructorParts parts) {
+    final list = parts.parameters(_tree),
+        initializers = parts.initializers(_tree);
+    final owner = ClassId(_declarations.ownerOf(_owner).index);
+    final isPrimary = parts.modifiers(_tree).has(.primary);
+    final bodies = isPrimary ? _primaryBodies(owner) : const <Node>[];
+    _binder.bindDefaults(list);
+    _binder.within(() {
+      _binder.bindParameters(list);
+      _bindInitializers(initializers);
+      for (final other in bodies) {
+        _bindInitializers(_tree.leftPlace(other));
+      }
+    });
+    _binder.within(() {
+      _binder.bindOwnParameters(list);
+      _binder.bind(parts.body(_tree));
+      for (final other in bodies) {
+        _binder.bind(_tree.rightNode(other));
+      }
+    });
+    _declareParameters(list, _types.shapeOf(_program.members.typeOf(_owner)));
+    final target = parts.target(_tree);
+    if (!target.isNone) return _inferTarget(target);
+    _inferInitializers(owner, initializers);
+    for (final other in bodies) {
+      _inferInitializers(owner, _tree.leftPlace(other));
+    }
+    _requireSuper(owner, parts, [
+      ..._all(initializers),
+      for (final other in bodies) ..._all(_tree.leftPlace(other)),
+    ]);
+    for (final node in [
+      parts.body(_tree),
+      for (final other in bodies) _tree.rightNode(other),
+    ]) {
+      final isFactory = parts.modifiers(_tree).has(.factory);
+      final wanted = isFactory
+          ? _program.headers.thisType(owner)
+          : TypeId.voidType;
+      if (!node.isNone) _functionBody(node, parts.modifiers(_tree), wanted);
+    }
+  }
+
+  /// The constructor that a factory only stands for.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4629-L4790)
+  void _inferTarget(Node target) {
+    final (type, name) = _constructorName(target);
+    if (type.id == .none || _classOf(type.id) == .none) {
+      _fail(target, 'A constructor has to be here.');
+    }
+    final constructor = _constructorType(target, type.id, name, type.arguments);
+    final wanted = _program.members.typeOf(_owner);
+    final own = _specialized(target, constructor, wanted);
+    if (!_subtypes.isSubtype(own, wanted)) {
+      _fail(
+        target,
+        "This is a '${_text(own)}', and has to be a '${_text(wanted)}'.",
+      );
+    }
+    body.setType(target, own);
+    final id = ClassId(_classOf(type.id).index);
+    final isMade = !_declarations
+        .modifiers(DeclarationId(body.meaning(target).index))
+        .has(.factory);
+    if (isMade && _declarations.isAbstractClass(id)) {
+      _fail(target, 'There are no instances of this abstract class.');
+    }
+    if (_declarations.modifiers(_owner).has(.isConst) &&
+        !_program.members.isConst(id, name, _library)) {
+      _fail(target, 'This constructor is not constant.');
+    }
+  }
+
+  /// The `this` parts in the body of a class whose header is a constructor.
+  List<Node> _primaryBodies(DeclarationId owner) {
+    final parts = ClassParts(_tree.rightPlace(_declarations.nodeOf(owner)));
+    return [...parts.primaryBodies(_tree)];
+  }
+
+  void _bindInitializers(Place initializers) {
+    for (final node in _all(initializers)) {
+      switch (_tree.kind(node)) {
+        case .fieldInitializer:
+          _binder.bind(_tree.rightNode(node));
+        case .superInitializer || .thisInitializer:
+          final arguments = Arguments(_tree.rightPlace(node));
+          _binder.bindAll(arguments.values(_tree));
+        default:
+          _binder.bind(node);
+      }
+    }
+  }
+
+  void _inferInitializers(ClassId owner, Place initializers) {
+    for (final node in _all(initializers)) {
+      switch (_tree.kind(node)) {
+        case .fieldInitializer:
+          final key = _declarations.keyOf(_tree.leftName(node), _library, .get);
+          final field = _declarations.find(owner, key);
+          if (field == .none) _fail(node, 'There is no such field.');
+          _inferAs(_tree.rightNode(node), _program.members.typeOf(field));
+        case .superInitializer || .thisInitializer:
+          _inferForward(owner, node);
+        case .asserting:
+          _statement(node);
+        default:
+          _infer(node, TypeId.unknown);
+      }
+    }
+  }
+
+  void _inferForward(ClassId owner, Node node) {
+    final isSuper = _tree.kind(node) == .superInitializer;
+    final headers = _program.headers;
+    final type = isSuper
+        ? headers.superclassOf(owner)
+        : headers.thisType(owner);
+    var name = _tree.leftName(node);
+    if (name == .none) name = .unnamed;
+    final constructor = _constructorType(
+      node,
+      _types.classOf(type),
+      name,
+      _types.arguments(type),
+    );
+    if (isSuper) _requireMade(node, body.meaning(node).declaration);
+    final arguments = _all(Arguments(_tree.rightPlace(node)).values(_tree));
+    _applied(
+      node,
+      constructor,
+      arguments,
+      TypeId.unknown,
+      forwarded: isSuper
+          ? _forwarded(_types.shapeOf(constructor), arguments)
+          : null,
+    );
+  }
+
+  /// What the parameters with `super.` are for in the constructor above of
+  /// the type [shape].
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/super-parameters/feature-specification.md#L49-L95)
+  _Forwarded _forwarded(FunctionShape shape, List<Node> arguments) {
+    final constructor = _declarations.nodeOf(_owner);
+    final parts = ConstructorParts(_tree.rightPlace(constructor));
+    final own = _types.shapeOf(_program.members.typeOf(_owner));
+    var position = 0, positional = 0;
+    final named = <NameId>{};
+    for (final parameter in _all(parts.parameters(_tree))) {
+      final parts = ParameterParts(_tree.rightPlace(parameter));
+      final modifiers = parts.modifiers(_tree),
+          name = _tree.leftName(parameter);
+      final isNamed = modifiers.has(.named);
+      final index = isNamed ? 0 : position++;
+      if (!modifiers.has(.isSuper)) continue;
+      final TypeId type, above;
+      if (isNamed) {
+        final other = shape.indexOf(name);
+        if (other < 0) _fail(parameter, 'There is no such parameter above.');
+        named.add(name);
+        type = own.named(own.indexOf(name)).type;
+        above = shape.named(other).type;
+      } else {
+        if (positional >= shape.positionalCount) {
+          _fail(parameter, 'There is no such parameter above.');
+        }
+        type = own.positional(index);
+        above = shape.positional(positional++);
+      }
+      if (!_subtypes.isSubtype(type, above)) {
+        _fail(parameter, "This has to be a '${_text(above)}'.");
+      }
+    }
+    for (final argument in arguments) {
+      if (positional > 0 && _tree.kind(argument) != .named) {
+        _fail(argument, 'The parameters with super. stand for this.');
+      }
+    }
+    return _Forwarded(positional, named);
+  }
+
+  /// Requires that the constructor [id] above makes no instance by itself.
+  void _requireMade(Node node, DeclarationId id) {
+    if (_declarations.modifiers(id).has(.factory)) {
+      _fail(node, 'The constructor above is a factory.');
+    }
+  }
+
+  /// Requires that the constructor above can be called without a word of it.
+  void _requireSuper(
+    ClassId owner,
+    ConstructorParts parts,
+    List<Node> initializers,
+  ) {
+    final isLast = initializers.any(
+      (node) => switch (_tree.kind(node)) {
+        .superInitializer || .thisInitializer => true,
+        _ => false,
+      },
+    );
+    if (isLast ||
+        parts.modifiers(_tree).has(Modifiers.factory | .external) ||
+        _declarations.kind(owner) != .classLike ||
+        owner == _program.headers.object) {
+      return;
+    }
+    final node = _declarations.nodeOf(_owner);
+    final type = _program.headers.superclassOf(owner);
+    final constructor = _program.members.constructorType(
+      _types.classOf(type),
+      .unnamed,
+      _library,
+    );
+    if (constructor == TypeId.none) {
+      _fail(node, 'There is no constructor without a name above this.');
+    }
+    final above = _types.classOf(type);
+    _requireMade(
+      node,
+      _program.members.constructorOf(above, .unnamed, _library),
+    );
+    final (first, _) = _program.headers.variablesOf(above);
+    final shape = _types.shapeOf(
+      _types.substitute(constructor, first, _types.arguments(type)),
+    );
+    _pairs(node, const [], shape, _forwarded(shape, const []));
+  }
+}

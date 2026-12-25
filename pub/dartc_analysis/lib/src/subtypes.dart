@@ -82,6 +82,10 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
     _ => false,
   };
 
+  /// Whether a value of [type] can only be null, whatever its type parameters
+  /// are.
+  bool isAlwaysNull(TypeId type) => isSubtype(type, TypeId.nullType);
+
   /// Whether null can be a value of [type], whatever its type parameters are.
   bool canBeNull(TypeId type) => !isObject(type);
 

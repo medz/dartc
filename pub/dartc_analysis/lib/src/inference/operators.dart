@@ -76,7 +76,7 @@ extension on Inference {
     final own = _infer(left, _types.nullable(context)), slot = _slot;
     final before = _flow.now.split, nonNull = _subtypes.nonNull(own);
     var present = _promoted(before, slot, nonNull, own);
-    if (_subtypes.isNull(own)) present = present.unreachable;
+    if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
     _flow.now = _subtypes.canBeNull(own) ? before : before.unreachable;
     final other = _infer(right, context == TypeId.unknown ? own : context);
     _flow.now = _flow.join(_flow.now, present).unsplit;
@@ -121,9 +121,13 @@ extension on Inference {
     final other = _inferCompared(right, own, wanted);
     final otherSlot = _slot, after = _flow.now;
     _flow.forgetCondition();
-    final isNull = _subtypes.isNull(own), isOtherNull = _subtypes.isNull(other);
+    final isNull = _subtypes.isAlwaysNull(own);
+    final isOtherNull = _subtypes.isAlwaysNull(other);
     if (isNull && isOtherNull) {
       _flow.setCondition(after, after.unreachable);
+    } else if (isNull && !_subtypes.canBeNull(other) ||
+        isOtherNull && !_subtypes.canBeNull(own)) {
+      _flow.setCondition(after.unreachable, after);
     } else if (_isNullLiteral(left)) {
       final some = _promoted(after, otherSlot, _subtypes.nonNull(other), other);
       if (_subtypes.canBeNull(other)) _flow.setCondition(after, some);

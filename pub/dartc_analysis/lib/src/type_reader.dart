@@ -41,7 +41,11 @@ final class TypeReader(
         final names = _tree.leftPlace(node);
         final prefix = NameId(_tree.field(names, 0));
         final name = NameId(_tree.field(names, 1));
-        return _declared(node, _scopes.findIn(_library, prefix, name), name);
+        return _declared(
+          node,
+          _scopes.findIn(_library, prefix, name, at: (_file, node)),
+          name,
+        );
       default:
         _file.failAt(node, 'A type has to be here.');
     }
@@ -50,7 +54,11 @@ final class TypeReader(
   TypeId _named(Node node) {
     final name = _tree.leftName(node), variable = _variable(name);
     if (variable == null) {
-      return _declared(node, _scopes.find(_library, name), name);
+      return _declared(
+        node,
+        _scopes.find(_library, name, at: (_file, node)),
+        name,
+      );
     }
     if (_tree.right(node) != 0) {
       _file.failAt(node, 'A type parameter has no type arguments.');

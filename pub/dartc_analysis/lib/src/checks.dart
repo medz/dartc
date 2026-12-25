@@ -4,10 +4,18 @@ import 'ids.dart';
 import 'inference.dart';
 import 'libraries.dart';
 import 'program.dart';
+import 'rules/constructor_rules.dart';
+import 'rules/declaration_rules.dart';
+import 'rules/member_rules.dart';
+import 'rules/supertype_rules.dart';
 
 /// Finds what the language does not allow in whole libraries.
 final class Checks(final Program _program) {
   Declarations get _declarations => _program.declarations;
+  late final _supertypes = SupertypeRules(_program);
+  late final _shapes = DeclarationRules(_program);
+  late final _constructors = ConstructorRules(_program);
+  late final _members = MemberRules(_program);
 
   /// The failures in [library], at most one for each declaration.
   List<ProgramFailure> failuresIn(Library library) {
@@ -24,8 +32,20 @@ final class Checks(final Program _program) {
   }
 
   void _check(DeclarationId id) {
+    _shapes.check(id);
+    if (_declarations.kind(id).hasMembers) {
+      if (_declarations.kind(id).isClass) {
+        _supertypes.check(ClassId(id.index));
+        _constructors.checkClass(ClassId(id.index));
+      }
+      return _members.check(id);
+    }
     if (!_declarations.kind(id).hasBody) return;
+    if (_declarations.kind(id) == .constructor) _constructors.check(id);
     _program.members.typeOf(id);
-    Inference(_program, id).infer();
+    final body = Inference(_program, id).infer();
+    if (_declarations.kind(id) == .constructor) {
+      _constructors.checkTarget(id, body);
+    }
   }
 }

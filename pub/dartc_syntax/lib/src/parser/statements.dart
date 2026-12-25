@@ -174,10 +174,24 @@ extension on Parser {
       modifiers == .isFinal ? .declareFinal : .declareVar;
 
   Node _variables(int start, Modifiers modifiers, Node type) {
+    if (modifiers.has(.isVar) && !type.isNone) {
+      _fail("A variable has a type or 'var'.", start);
+    }
     final from = _items.length;
     do {
       final place = _place, name = _name();
       final value = _take(.assign) ? _expression() : Node.none;
+      if (value.isNone && modifiers.has(.isConst)) {
+        _fail('A constant needs a value.', place);
+      }
+      if (!value.isNone && modifiers.has(Modifiers.abstract | .external)) {
+        _fail('This has no value here.', place);
+      }
+      if (modifiers.has(.covariant) &&
+          modifiers.has(.isFinal) &&
+          !(modifiers.has(.late) && value.isNone)) {
+        _fail('This is never set.', place);
+      }
       _push(_tree.add(.variable, place, name.index, value.index));
     } while (_take(.comma));
     final parts = _tree.addRecord(modifiers.bits, type.index);

@@ -13,6 +13,7 @@ import 'members.dart';
 import 'promotable.dart';
 import 'rewriting.dart';
 import 'scopes.dart';
+import 'type_texts.dart';
 import 'types.dart';
 
 /// A program with everything that is known of its declarations.
@@ -46,6 +47,7 @@ final class Program(
     initialType: initialType,
   );
   late final lookup = Lookup(this);
+  late final texts = TypeTexts(names, types, declarations);
   late final promotable = Promotable(declarations);
   late final sealed = Sealed(this);
 

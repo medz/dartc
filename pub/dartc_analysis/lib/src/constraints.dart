@@ -220,7 +220,7 @@ final class Constraints(
             : _hasBound(i) || (isBounded?.call(i) ?? false)
             ? _boundOf(i)
             : TypeId.dynamicType,
-    ]);
+    ], List.filled(_count, .covariant));
     return values;
   }
 

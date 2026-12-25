@@ -34,6 +34,9 @@ final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
 /// An import or an export.
 final class Import(
   final Library library, {
+
+  /// The directive in the first source of the library that has it.
+  required final Node node,
   final NameId prefix = .none,
 
   /// The lists of names behind `show` and `hide`, in order.
@@ -107,7 +110,7 @@ final class _LibraryReader(
       library.files.add(file);
       _readDirectives(library, file);
       if (library != core && library.imports.every((i) => i.library != core)) {
-        library.imports.add(Import(core));
+        library.imports.add(Import(core, node: file.unit));
       }
     }
   }
@@ -163,6 +166,7 @@ final class _LibraryReader(
     final combinators = parts.combinators(tree);
     return Import(
       library(uri),
+      node: node,
       prefix: parts.prefix(tree),
       combinators: [
         for (var i = 0; i < tree.count(combinators); i++)

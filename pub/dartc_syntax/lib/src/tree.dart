@@ -209,6 +209,16 @@ extension type const ClassParts(Place place) {
   Node primary(Tree tree) => tree.nodeAt(place, 6);
   Place constants(Tree tree) => tree.placeAt(place, 7);
   Place members(Tree tree) => tree.placeAt(place, 8);
+
+  /// The `this` parts in the body, which belong to the constructor in the
+  /// header.
+  Iterable<Node> primaryBodies(Tree tree) sync* {
+    final list = members(tree);
+    for (var i = 0; i < tree.count(list); i++) {
+      final member = tree.itemNode(list, i);
+      if (tree.kind(member) == .primaryBody) yield member;
+    }
+  }
 }
 
 extension type const ImportParts(Place place) {

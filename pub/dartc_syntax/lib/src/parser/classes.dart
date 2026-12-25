@@ -44,7 +44,12 @@ extension on Parser {
         return _mixin(modifiers);
       }
       final next = _classModifier(_kind);
-      if (modifiers.has(next)) _fail('This word is already here.');
+      final Modifiers before = switch (next) {
+        .abstract || .sealed => .none,
+        .mixin => Modifiers.abstract | .base,
+        _ => .abstract,
+      };
+      if (!modifiers.isOnly(before)) _fail('This word can not be here.');
       modifiers |= next;
       _advance();
     }
@@ -77,7 +82,10 @@ extension on Parser {
   /// header, its constructor.
   _Header _header(Modifiers modifiers) {
     final isConst = _take(.constWord);
-    final start = _place, name = _name(), types = _typeParameters();
+    final start = _place;
+    // The core library declares a class with this name.
+    final name = _kind == .functionWord ? _name() : _typeIdentifier();
+    final types = _typeParameters();
     var primary = Node.none;
     if (isConst || _kind == .period || _kind == .openParen) {
       final place = _place;
@@ -121,7 +129,8 @@ extension on Parser {
 
   Node _mixin(Modifiers modifiers) {
     _expect(.mixinWord);
-    final start = _place, name = _name(), types = _typeParameters();
+    final start = _place, name = _typeIdentifier();
+    final types = _typeParameters();
     final header = (start: start, name: name, types: types, primary: Node.none);
     final parts = _classParts(
       header,
@@ -147,7 +156,8 @@ extension on Parser {
     }
     final hasName = _kind != .less && (_kind != .onWord || _ahead() == .onWord);
     final place = hasName ? _place : start;
-    final name = hasName ? _name() : NameId.none, types = _typeParameters();
+    final name = hasName ? _typeIdentifier() : NameId.none;
+    final types = _typeParameters();
     final header = (start: place, name: name, types: types, primary: Node.none);
     if (_kind != .onWord) _fail("'on' has to be here.");
     final parts = _classParts(
@@ -211,7 +221,7 @@ extension on Parser {
     _expect(.typedefWord);
     final isOld = !(_ahead() == .assign || _isGenericAlias);
     final result = isOld && _startsTypedName ? _type() : Node.none;
-    final start = _place, name = _name();
+    final start = _place, name = _typeIdentifier();
     final types = _typeParameters();
     final Node type;
     if (isOld) {

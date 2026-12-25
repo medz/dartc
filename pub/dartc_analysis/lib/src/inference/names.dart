@@ -1,10 +1,10 @@
 part of '../inference.dart';
 
 extension on Inference {
-  /// What [name] means at this place, if no local has it. A member of the
+  /// What [name] means [at] this place, if no local has it. A member of the
   /// instance that is not declared around has no declaration there.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15800-L15960)
-  Meaning _meaningOf(NameId name, Slot slot) {
+  Meaning _meaningOf(Node at, NameId name, Slot slot) {
     if (_reader.innerVariable(name) case final variable?) {
       return Meaning.of(.variable, variable.index);
     }
@@ -25,7 +25,13 @@ extension on Inference {
     if (own != Meaning.none) return own;
     if (_library.prefixes.contains(name)) return Meaning.of(.prefix);
     for (final next in _bothSlots(slot)) {
-      final found = _program.scopes.findIn(_library, .none, name, next);
+      final found = _program.scopes.findIn(
+        _library,
+        .none,
+        name,
+        slot: next,
+        at: (_file, at),
+      );
       if (found != .none) {
         return Meaning.of(.static, next == slot ? found.index : 0);
       }
@@ -50,7 +56,7 @@ extension on Inference {
   TypeId _name(Node node) {
     final local = _locals.meaning(node);
     if (local != .none) return _local(node, local);
-    final name = _tree.leftName(node), meaning = _meaningOf(name, .get);
+    final name = _tree.leftName(node), meaning = _meaningOf(node, name, .get);
     switch (meaning.kind) {
       case .static:
         body.setMeaning(node, meaning);
@@ -69,6 +75,7 @@ extension on Inference {
     body.setMeaning(node, Meaning.of(.local, local.index));
     _slot = local.index;
     final type = _flow.typeOf(local.index, _declaredType(node, local));
+    if (_flow.whyUnreadable(local) case final why?) _fail(node, why);
     if (_conditions[_flow.version(local.index)] case final known?) {
       _useCondition(known);
     }
@@ -124,7 +131,7 @@ extension on Inference {
     switch (_tree.kind(node)) {
       case .name:
         if (_locals.meaning(node) != .none) return null;
-        final meaning = _meaningOf(_tree.leftName(node), .get);
+        final meaning = _meaningOf(node, _tree.leftName(node), .get);
         return meaning.kind == .static ? _typeAt(meaning.declaration) : null;
       case .property:
         return _typeAt(_behindPrefix(node, .get));
@@ -153,9 +160,15 @@ extension on Inference {
       return .none;
     }
     final prefix = _tree.leftName(target);
-    if (_meaningOf(prefix, .get).kind != .prefix) return .none;
+    if (_meaningOf(target, prefix, .get).kind != .prefix) return .none;
     final name = _tree.rightName(node);
-    final found = _program.scopes.findIn(_library, prefix, name, slot);
+    final found = _program.scopes.findIn(
+      _library,
+      prefix,
+      name,
+      slot: slot,
+      at: (_file, node),
+    );
     if (found == .none && _names.text(name) != 'loadLibrary') {
       _fail(node, 'There is no such name behind the prefix.');
     }

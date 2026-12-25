@@ -20,6 +20,7 @@ import 'types.dart';
 part 'inference/assignments.dart';
 part 'inference/calls.dart';
 part 'inference/collections.dart';
+part 'inference/constructors.dart';
 part 'inference/coverage.dart';
 part 'inference/expressions.dart';
 part 'inference/functions.dart';
@@ -103,7 +104,12 @@ final class Inference(
   FlowState? _missed;
   bool _assigns = false;
 
+  /// Whether `final` is in front of the whole pattern.
+  bool _declaresFinal = false;
+
   Never _fail(Node node, String message) => _file.failAt(node, message);
+
+  String _text(TypeId type) => _program.texts.of(type);
 
   TypeId _core(String name, [List<TypeId> arguments = const []]) =>
       _types.interface(_program.coreClass(name), arguments);

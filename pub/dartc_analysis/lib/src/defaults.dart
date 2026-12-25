@@ -1,15 +1,18 @@
 import 'ids.dart';
 import 'rewriting.dart';
 import 'types.dart';
+import 'variance.dart';
 
 /// The type arguments that a type has where a program leaves them out, from
 /// the [bounds] of its type parameters, which start with [first]. One without
-/// a bound has `dynamic` here.
+/// a bound has `dynamic` here. The type changes with each of them as the
+/// [variances] tell.
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
 List<TypeId> defaultArguments(
   Types types,
   VariableId first,
   List<TypeId> bounds,
+  List<Variance> variances,
 ) {
   final values = [...bounds], count = bounds.length;
   while (true) {
@@ -28,7 +31,7 @@ List<TypeId> defaultArguments(
           for (final j in reached[i])
             if (reached[j].contains(i)) j,
         };
-        values[i] = _replace(types, values[i], first, {
+        values[i] = _replace(types, values[i], variances[i], first, {
           for (final j in cycle) j: TypeId.dynamicType,
         });
       }
@@ -36,7 +39,9 @@ List<TypeId> defaultArguments(
       final used = {for (final some in uses) ...some}.toList()..sort();
       final j = used.firstWhere((j) => uses[j].isEmpty);
       for (var i = 0; i < count; i++) {
-        values[i] = _replace(types, values[i], first, {j: values[j]});
+        values[i] = _replace(types, values[i], variances[i], first, {
+          j: values[j],
+        });
       }
     }
   }
@@ -75,25 +80,27 @@ Set<int> _variablesIn(Types types, TypeId type, VariableId first, int count) {
 }
 
 /// [type] with the [values] in the place of the type parameters, by their
-/// index. Where the type of a parameter is one, it is `Never` instead.
+/// index. Where what is around is a supertype if they are subtypes, they are
+/// `Never` instead.
 TypeId _replace(
   Types types,
   TypeId type,
+  Variance variance,
   VariableId first,
   Map<int, TypeId> values,
 ) {
-  TypeId replace(TypeId type, {required bool isParameter}) {
-    if (!types.isOpen(type)) return type;
-    if (types.kind(type) == .variable) {
-      final value = values[types.variableOf(type).index - first.index];
-      return value == null || !isParameter ? value ?? type : TypeId.never;
-    }
-    return types.mapParts(
-      type,
-      (part) => replace(part, isParameter: isParameter),
-      mapParameter: (part) => replace(part, isParameter: !isParameter),
-    );
+  if (!types.isOpen(type)) return type;
+  if (types.kind(type) == .variable) {
+    final value = values[types.variableOf(type).index - first.index];
+    if (value == null) return type;
+    return variance == .contravariant ? TypeId.never : value;
   }
-
-  return replace(type, isParameter: false);
+  TypeId replace(TypeId part, Variance own) =>
+      _replace(types, part, variance.around(own), first, values);
+  return types.mapParts(
+    type,
+    (part) => replace(part, .covariant),
+    mapParameter: (part) => replace(part, .contravariant),
+    mapBound: (part) => replace(part, .invariant),
+  );
 }

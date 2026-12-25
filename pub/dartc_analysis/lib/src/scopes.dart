@@ -30,7 +30,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         exporters[export.library.index].add((library, export));
       }
     }
-    void give(Library library, DeclarationId id, Slot slot) {
+    void give(Library library, DeclarationId id, Slot slot, [Import? export]) {
       final name = _declarations.name(id);
       final key = _declarations.keyOf(name, library, slot);
       final other = _given.of(library.index, key);
@@ -40,7 +40,10 @@ final class Scopes(final Names _names, final Declarations _declarations) {
       if (own != .none && own != id) return;
       if (other != 0) {
         final text = _names.text(name);
-        library.files.first.fail(0, "Two different '$text' are exported here.");
+        library.files.first.failAt(
+          export!.node,
+          "Two different '$text' are exported here.",
+        );
       }
       _given.set(library.index, key, id.index);
       if (slot == .get ||
@@ -52,7 +55,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         _givenInOrder[library.index].add(id);
       }
       for (final (exporter, export) in exporters[library.index]) {
-        if (export.gives(name)) give(exporter, id, slot);
+        if (export.gives(name)) give(exporter, id, slot, export);
       }
     }
 
@@ -79,12 +82,20 @@ final class Scopes(final Names _names, final Declarations _declarations) {
   }
 
   /// What [name] means in [library] outside of its classes.
-  DeclarationId find(Library library, NameId name, [Slot slot = .get]) {
+  /// If that is not clear, the place [at] is the one that fails.
+  DeclarationId find(
+    Library library,
+    NameId name, {
+    Slot slot = .get,
+    (SourceFile, Node)? at,
+  }) {
     final key = _declarations.keyOf(name, library, slot);
     final known = _known.of(library.index, key);
     if (known != 0) return DeclarationId(known - 1);
     var found = _declarations.find(library.id, key);
-    if (found == .none) found = findIn(library, .none, name, slot);
+    if (found == .none) {
+      found = findIn(library, .none, name, slot: slot, at: at);
+    }
     _known.set(library.index, key, found.index + 1);
     return found;
   }
@@ -94,9 +105,10 @@ final class Scopes(final Names _names, final Declarations _declarations) {
   DeclarationId findIn(
     Library library,
     NameId prefix,
-    NameId name, [
+    NameId name, {
     Slot slot = .get,
-  ]) {
+    (SourceFile, Node)? at,
+  }) {
     if (_names.isPrivate(name)) return .none;
     final key = _declarations.keyOf(name, library, slot);
     var found = DeclarationId.none;
@@ -108,7 +120,8 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         final isSystem = _declarations.libraryOf(next).isSystem;
         if (isSystem == _declarations.libraryOf(found).isSystem) {
           final text = _names.text(name);
-          library.files.first.fail(0, "Two different '$text' are imported.");
+          final (file, node) = at ?? (library.files.first, Node.none);
+          file.failAt(node, "Two different '$text' are imported.");
         }
         if (isSystem) continue;
       }

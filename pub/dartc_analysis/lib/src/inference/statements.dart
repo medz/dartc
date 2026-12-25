@@ -39,7 +39,11 @@ extension on Inference {
       case .variables:
         _variables(node);
       case .declareFinal || .declareVar:
-        _declarePattern(left, right);
+        _declarePattern(
+          left,
+          right,
+          isFinal: _tree.kind(node) == .declareFinal,
+        );
       case .function:
         body.setType(node, _functionAt(node, TypeId.unknown));
       case .branch:
@@ -136,7 +140,7 @@ extension on Inference {
       if (value.isNone) {
         final type = written ?? TypeId.dynamicType;
         body.setType(variable, type);
-        _flow.declare(local, type, isInitialized: false);
+        _flow.declare(local, type, isInitialized: false, modifiers: modifiers);
         continue;
       }
       late _Answer? answer;
@@ -147,7 +151,7 @@ extension on Inference {
       _flow.forgetCondition();
       final declared = written ?? _variableType(initial);
       body.setType(variable, declared);
-      _flow.declare(local, declared, isInitialized: true);
+      _flow.declare(local, declared, isInitialized: true, modifiers: modifiers);
       _initialize(local, initial, declared);
       if (isLate) continue;
       _keepCondition(local, answer);

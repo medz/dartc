@@ -34,6 +34,9 @@ extension _Expressions on Inference {
     };
     if (_types.kind(type) == .function) {
       type = _specialized(node, type, context);
+    } else if (_types.kind(type) == .nullable &&
+        _types.kind(_types.partOf(type)) == .function) {
+      type = _types.nullable(_specialized(node, _types.partOf(type), context));
     }
     body.setType(node, type);
     if (!_isCondition(kind)) _flow.forgetCondition();
@@ -69,12 +72,24 @@ extension _Expressions on Inference {
     if (wanted == TypeId.unknown || _subtypes.isSubtype(own, wanted)) {
       return own;
     }
-    final type = _coerced(own, wanted);
+    final type = _coerced(node, own, wanted);
     body.setCoerced(node, type);
     return type;
   }
 
-  TypeId _coerced(TypeId own, TypeId wanted) {
+  /// The type that a value of the type [own] is made to have, which has to be
+  /// one of [wanted].
+  TypeId _coerced(Node node, TypeId own, TypeId wanted) {
+    final type = _made(own, wanted);
+    if (!_subtypes.isSubtype(type, wanted)) {
+      final text = _text(wanted);
+      _fail(node, "A '$text' is wanted here, and not a '${_text(own)}'.");
+    }
+    return type;
+  }
+
+  TypeId _made(TypeId own, TypeId wanted) {
+    if (_subtypes.isSubtype(own, wanted)) return own;
     if (_types.kind(own) == .dynamicType) return wanted;
     final call = _callOf(own, wanted);
     if (call == TypeId.none) return own;

@@ -115,7 +115,7 @@ extension on Inference {
     if (_tree.kind(left) != .name) return null;
     final isPrefix =
         _locals.meaning(left) == .none &&
-        _meaningOf(_tree.leftName(left), .get).kind == .prefix;
+        _meaningOf(left, _tree.leftName(left), .get).kind == .prefix;
     if (!isPrefix) return null;
     final id = _behindPrefix(node, .get);
     if (id == .none) {

@@ -59,7 +59,7 @@ extension on Parser {
       modifiers = .deferred;
       if (_kind != .asWord) _fail("'as' has to be here.");
     }
-    if (_take(.asWord)) prefix = _name();
+    if (_take(.asWord)) prefix = _typeIdentifier();
     while (_kind == .showWord || _kind == .hideWord) {
       _push(_combinator());
     }

@@ -27,3 +27,4 @@ export 'src/type_texts.dart';
 export 'src/typed_body.dart';
 export 'src/types.dart';
 export 'src/upper_bounds.dart';
+export 'src/variance.dart';

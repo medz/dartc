@@ -62,6 +62,14 @@ final class Members(
     }
     if (found.isEmpty) return .none;
     if (isOne) return found.first.$1;
+    final isMethod = _declarations.isMethod(found.first.$1);
+    if (found.any((other) => _declarations.isMethod(other.$1) != isMethod)) {
+      final name = _names.text(_declarations.name(found.first.$1));
+      _declarations.fail(
+        type,
+        "'$name' is a method and a getter in what is above this.",
+      );
+    }
     final subtypes = _headers.algebra.subtypes;
     final canonical = _headers.algebra.canonical;
     final isSet = key & 3 == Slot.set.index;
@@ -87,9 +95,10 @@ final class Members(
       }
     }
     if (first == .none) {
+      final name = _names.text(_declarations.name(found.first.$1));
       _declarations.fail(
         type,
-        'What is above this has no common type for a member.',
+        "What is above this has no common type for '$name'.",
       );
     }
     if (best != typeIn(_headers.thisType(type), first)) {
@@ -109,6 +118,12 @@ final class Members(
     }
     final id = findAbove(type, key);
     return id == .none ? (id, .none) : (id, typeAbove(self, key, id));
+  }
+
+  /// The member of [key] that runs for an instance of the class [type].
+  DeclarationId findImplementation(ClassId type, int key) {
+    final id = _findRunning(type, key);
+    return id != .none ? id : _findBelow(type, key);
   }
 
   /// The member of [key] that runs in the superclass of [type] with its mixins.
@@ -211,16 +226,45 @@ final class Members(
   }
 
   bool _hasConstructor(ClassId type) {
-    var next = DeclarationId(type.index + 1);
-    while (next.index < _declarations.endOf(type)) {
-      final isCounted =
-          _declarations.kind(type) != .enumeration ||
-          !_declarations.modifiers(next).has(.factory);
-      if (isCounted && _declarations.kind(next) == .constructor) return true;
-      next = DeclarationId(_declarations.endOf(next));
-    }
-    return false;
+    final isEnum = _declarations.kind(type) == .enumeration;
+    return _declarations
+        .inside(type)
+        .any(
+          (id) =>
+              _declarations.kind(id) == .constructor &&
+              !(isEnum && _declarations.modifiers(id).has(.factory)),
+        );
   }
+
+  /// Whether the declared constructor [id] can make constants.
+  bool isConstant(DeclarationId id) =>
+      _declarations.modifiers(id).has(.isConst) ||
+      _declarations.kind(_declarations.ownerOf(id)) == .enumeration &&
+          !_declarations.modifiers(id).has(.factory);
+
+  /// Whether the constructor [name] of [type] can make constants, also if the
+  /// class has it without a declaration.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6126-L6145)
+  bool isConst(ClassId type, NameId name, Library from) {
+    final id = constructorOf(type, name, from);
+    if (id != .none) return isConstant(id);
+    final superclass = _headers.superclassOf(type);
+    if (superclass == TypeId.none) return true;
+    return _declarations.modifiers(type).has(.application) &&
+        isConst(_types.classOf(superclass), name, from) &&
+        !mixesFields(type);
+  }
+
+  /// Whether a mixin of the class [type] has fields.
+  bool mixesFields(ClassId type) => _headers
+      .mixinsOf(type)
+      .any((mixin) => _declarations.inside(_types.classOf(mixin)).any(isField));
+
+  /// Whether an instance has a place for the variable [id].
+  bool isField(DeclarationId id) =>
+      _declarations.kind(id) == .variable &&
+      !_declarations.isStatic(id) &&
+      !_declarations.modifiers(id).has(Modifiers.abstract | .external);
 
   // Types.
 
@@ -234,19 +278,24 @@ final class Members(
       _declarations.fail(id, 'The type of this depends on itself.');
     }
     _typed[id.index] = _inWork;
-    final type = switch (_declarations.kind(id)) {
-      .function => _functionType(id),
-      .constructor => _constructorType(id),
-      .variable => _variableType(id),
-      .constant => _constantType(id),
-      .enumValues => _headers.typeOf(_headers.list, [
-        _headers.typeWithDefaults(_declarations.ownerOf(id)),
-      ]),
-      _ => throw StateError('$id has no type.'),
-    };
-    _typed[id.index] = type.index + 1;
-    return type;
+    var type = TypeId.none;
+    try {
+      return type = _typeOf(id);
+    } finally {
+      _typed[id.index] = type == TypeId.none ? 0 : type.index + 1;
+    }
   }
+
+  TypeId _typeOf(DeclarationId id) => switch (_declarations.kind(id)) {
+    .function => _functionType(id),
+    .constructor => _constructorType(id),
+    .variable => _variableType(id),
+    .constant => _constantType(id),
+    .enumValues => _headers.typeOf(_headers.list, [
+      _headers.typeWithDefaults(_declarations.ownerOf(id)),
+    ]),
+    _ => throw StateError('$id has no type.'),
+  };
 
   TypeId _functionType(DeclarationId id) {
     final tree = _declarations.fileOf(id).tree;
@@ -385,11 +434,15 @@ final class Members(
       final modifiers = parameter.modifiers(tree), name = tree.leftName(node);
       if (modifiers.has(.isSuper)) {
         above ??= _superConstructor(owner, tree, parts);
-        if (!modifiers.has(.named)) {
-          return above!.positional(_superPosition(tree, parts, index));
+        if (modifiers.has(.named)) {
+          final index = above!.indexOf(name);
+          if (index >= 0) return above!.named(index).type;
+        } else {
+          final position = _superPosition(tree, parts, index);
+          if (position < above!.positionalCount) {
+            return above!.positional(position);
+          }
         }
-        final named = above!.indexOf(name);
-        if (named >= 0) return above!.named(named).type;
         _declarations.fileOf(id).failAt(node, 'There is no such parameter.');
       }
       final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);

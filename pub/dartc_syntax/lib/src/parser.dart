@@ -117,9 +117,22 @@ final class Parser(final Names _names) {
 
   NameId _name() {
     if (!_kind.isName) _fail('A name has to be here.');
+    if (_isAsync || _isGenerator) {
+      if (_kind == .awaitWord || _kind == .yieldWord) {
+        _fail("'${_kind.text}' is no name in a function that waits or yields.");
+      }
+    }
     final name = _nameAt(_at);
     _advance();
     return name;
+  }
+
+  /// The name of a type or of an import.
+  NameId _typeIdentifier() {
+    if (_kind.isName && !_kind.isTypeName) {
+      _fail("'${_kind.text}' can not be the name of a type.");
+    }
+    return _name();
   }
 
   /// A name, or `new` for the constructor without one.
