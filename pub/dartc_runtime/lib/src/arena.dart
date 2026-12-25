@@ -79,18 +79,24 @@ void _openArena(
   _abort(failed);
 }
 
-ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
-    block.add(
-      CallDirect(pages.map, [
-        block.number(0),
-        bytes,
-        // PROT_READ | PROT_WRITE
-        block.number(pages.commit == null ? 3 : 0),
-        block.number(2 | pages.anonymous), // MAP_PRIVATE
-        block.number(-1),
-        block.number(0),
-      ]),
-    );
+/// Maps new pages, in place of those [at] an address if there is one.
+ValueId _mapPages(
+  WordBlock block,
+  PageServices pages,
+  ValueId bytes, {
+  ValueId? at,
+}) => block.add(
+  CallDirect(pages.map, [
+    at ?? block.number(0),
+    bytes,
+    // PROT_READ | PROT_WRITE
+    block.number(pages.commit == null ? 3 : 0),
+    // MAP_PRIVATE and MAP_FIXED
+    block.number((at == null ? 2 : 0x12) | pages.anonymous),
+    block.number(-1),
+    block.number(0),
+  ]),
+);
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block) {

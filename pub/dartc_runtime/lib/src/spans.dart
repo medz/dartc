@@ -1,6 +1,9 @@
 part of '../dartc_runtime.dart';
 
 extension on WordBlock {
+  /// Where the chunk of pages that has [address] begins.
+  ValueId start(ValueId address) => add(AndI64(address, number(-_chunk)));
+
   /// The address whose mark is the one numbered [bit] in the [word] of marks.
   ValueId granule(ValueId start, ValueId lines, ValueId word, ValueId bit) =>
       advance(start, advance(bit, distance(word, lines), 8), _granule);
@@ -167,9 +170,10 @@ LirFunction _insert() {
 /// marks, so a look at the words finds them all. What follows the last mark
 /// becomes the grant, however little it is, where growth can extend it in
 /// place. No other span reaches into it.
-LirFunction _gather() {
+LirFunction _gather(PageServices pages) {
   final f = WordBuilder(_gatherSpans);
-  final entry = f.block(), next = f.block(1), read = f.block();
+  final entry = f.block(1), next = f.block(1), read = f.block();
+  final gives = entry.parameters.single;
   final busy = f.block(), free = f.block(), more = f.block(1);
   final test = f.block(), closed = f.block(), full = f.block();
   final done = f.block(1);
@@ -233,13 +237,49 @@ LirFunction _gather() {
     closed.add(CountZerosI64(following)),
   );
   closed.call(_keepSpan, [p, q]);
-  closed.end = Jump(next.edge([to]));
+  final give = f.block();
+  // The links of the index are at the start of a span. A chunk is a multiple of
+  // the pages of every system.
+  final from = closed.start(closed.offset(p, _chunk + 23));
+  final bytes = closed.distance(from, closed.start(q));
+  final some = closed.add(SignedLessI64(closed.number(0), bytes));
+  closed.end = Branch(
+    closed.add(SelectI64(some, gives, closed.number(0))),
+    give.edge(),
+    next.edge([to]),
+  );
+  _discard(give, pages, from, bytes);
+  give.end = Jump(next.edge([to]));
 
   final tail = done.parameters.single;
-  done.renew(heap, tail, end);
+  // The arena ends sooner if there is nothing where the program does without.
+  final size = done.distance(start, end);
+  final idle = done.add(LoadWord(heap, .word, _idle));
+  final used = done.larger(
+    done.chunks(done.distance(start, tail)),
+    done.distance(idle, size),
+  );
+  final least = done.add(AddI64(start, used));
+  done.renew(heap, tail, least);
   done.add(StoreWord(heap, tail, .word, _tail));
-  done.end = Return(done.number(0));
+  final ended = f.block(), shorter = f.block();
+  final less = done.distance(used, size);
+  done.end = Branch(less, shorter.edge(), ended.edge());
+  shorter.add(StoreWord(heap, shorter.distance(less, idle), .word, _idle));
+  shorter.add(StoreWord(heap, least, .word, _end));
+  _discard(shorter, pages, least, less);
+  shorter.end = Jump(ended.edge());
+  ended.end = Return(ended.number(0));
   return f.finish();
+}
+
+/// Takes the memory of whole pages. They hold zeros when they are used again.
+void _discard(WordBlock b, PageServices pages, ValueId from, ValueId bytes) {
+  if (pages.discard case final discard?) {
+    b.call(discard, [from, bytes, b.number(4)]); // MADV_DONTNEED
+  } else {
+    _mapPages(b, pages, bytes, at: from);
+  }
 }
 
 /// Finds room for an object of [n] bytes, or gives zero.
@@ -396,10 +436,38 @@ final class _Refill() {
     return (done, p, done.parameters.single);
   }
 
-  void _wideSpan(WordBlock wide, ValueId cursor, ValueId limit) {
+  void _wideSpan(WordBlock entry, ValueId cursor, ValueId limit) {
     final miss = f.block(), found = f.block(2);
     final keep = f.block(), replace = f.block();
-    final leave = f.block(), none = f.block();
+    final leave = f.block(), none = f.block(), wide = f.block();
+    final end = entry.add(LoadWord(heap, .word, _end));
+    // What may still be used before the next collection.
+    final left = entry.add(
+      SubI64(
+        entry.distance(start, end),
+        entry.add(
+          AddI64(
+            entry.add(
+              AddI64(
+                entry.add(LoadWord(heap, .word, _old)),
+                entry.add(LoadWord(heap, .word, _idle)),
+              ),
+            ),
+            entry.add(
+              SubI64(
+                entry.add(LoadWord(heap, .word, _spent)),
+                entry.distance(cursor, limit),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    entry.end = Branch(
+      entry.add(SignedLessI64(entry.number(0), left)),
+      wide.edge(),
+      miss.edge(),
+    );
     final index = wide.offset(start, _reserve);
     _takeSpan(f, wide, heap, index, n, miss.edge(), found);
 
@@ -429,10 +497,19 @@ final class _Refill() {
     keep.call(_keepSpan, [after, hi]);
     keep.end = Return(lo);
     replace.charge(heap, limit, cursor);
-    _grantRest(replace, lo, hi);
+    final cut = replace.smaller(
+      hi,
+      replace.add(
+        AddI64(
+          lo,
+          replace.larger(n, replace.add(AndI64(left, replace.number(-8)))),
+        ),
+      ),
+    );
+    replace.call(_keepSpan, [cut, hi]);
+    _grantRest(replace, lo, cut);
 
     // Growth extends the grant, so that has to end where the arena does.
-    final end = miss.add(LoadWord(heap, .word, _end));
     miss.end = Branch(
       miss.add(EqualI64(limit, end)),
       none.edge(),

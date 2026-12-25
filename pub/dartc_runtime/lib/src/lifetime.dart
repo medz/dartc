@@ -16,12 +16,12 @@ const _liveReference = Declaration(
 );
 const _releaseDue = Declaration(library: 'dartc:runtime', name: 'release');
 
-const _waiting = 96, _deliveries = 104, _registered = 112;
+const _waiting = 176, _deliveries = 184, _registered = 192;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 120, _releasing = 128;
+const _external = 200, _releasing = 208;
 // How many external bytes make a full trace due.
-const _externalLimit = 136;
+const _externalLimit = 216;
 
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>

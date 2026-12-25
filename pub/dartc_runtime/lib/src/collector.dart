@@ -157,7 +157,8 @@ final class _Collector(
   }
 
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
-    final due = f.block(), sized = f.block();
+    final due = f.block();
+    var sized = f.block();
     final marked = drained.add(LoadWord(heap, .word, _old));
     final live = features.native
         ? drained.add(
@@ -165,7 +166,10 @@ final class _Collector(
           )
         : marked;
     final budget = _allowance(drained, marked);
-    final wanted = drained.chunks(drained.add(AddI64(marked, budget)));
+    final wanted = drained.smaller(
+      drained.number(_reserve),
+      drained.chunks(drained.add(AddI64(marked, budget))),
+    );
     final current = drained.distance(start, end);
     if (youngOnly == null) {
       drained.end = Jump(due.edge());
@@ -200,10 +204,11 @@ final class _Collector(
       final limit = sized.add(AddI64(external, more));
       sized.add(StoreWord(heap, limit, .word, _externalLimit));
     }
-    final bytes = sized.smaller(
-      sized.number(_reserve),
-      sized.larger(current, wanted),
-    );
+    ValueId? given;
+    var bytes = sized.larger(current, wanted);
+    if (reuse) {
+      (sized, bytes, given) = _share(sized, wanted, current, youngOnly!);
+    }
     final finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
@@ -221,7 +226,7 @@ final class _Collector(
       finish.add(StoreWord(heap, finish.number(0), .word, _top));
       finish.add(StoreWord(heap, finish.number(0), .word, _spent));
       finish.add(StoreWord(heap, start, .word, _scan));
-      finish.call(_gatherSpans, []);
+      finish.call(_gatherSpans, [given!]);
     } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {
@@ -229,6 +234,64 @@ final class _Collector(
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// How large the arena is from now on, and one if the program no longer uses
+  /// as much of it, so that the rest can go back to the system.
+  ///
+  /// A former peak is given up once the program went without it for as long as
+  /// it had run before, or while it was granted that peak many times. So even one
+  /// that always returns to its peak pays little for new pages.
+  (WordBlock, ValueId, ValueId) _share(
+    WordBlock b,
+    ValueId wanted,
+    ValueId current,
+    ValueId youngOnly,
+  ) {
+    final needs = f.block(2), full = f.block(), calm = f.block();
+    final next = f.block(2);
+    final used = b.distance(b.add(LoadWord(heap, .word, _idle)), current);
+    final granted = b.add(
+      AddI64(
+        b.add(LoadWord(heap, .word, _granted)),
+        b.add(LoadWord(heap, .word, _spent)),
+      ),
+    );
+    b.add(StoreWord(heap, granted, .word, _granted));
+    final largest = b.larger(b.add(LoadWord(heap, .word, _largest)), current);
+    b.add(StoreWord(heap, largest, .word, _largest));
+    final twice = b.scaled(wanted, 2);
+    final more = b.add(
+      SelectI64(
+        b.add(SignedLessI64(used, wanted)),
+        b.larger(wanted, b.smaller(largest, twice)),
+        used,
+      ),
+    );
+    final no = b.number(0);
+    b.end = Branch(
+      b.add(SignedLessI64(used, twice)),
+      needs.edge([more, no]),
+      full.edge(),
+    );
+    full.end = Branch(youngOnly, next.edge([used, no]), calm.edge());
+    final last = calm.add(LoadWord(heap, .word, _needed));
+    final least = calm.smaller(last, calm.scaled(largest, 16));
+    final early = calm.add(SignedLessI64(calm.distance(last, granted), least));
+    // Reading the marks costs as much as the whole arena is wide.
+    final few = calm.larger(twice, calm.shiftedRight(current, 3));
+    final large = calm.add(SignedLessI64(used, calm.scaled(few, 2)));
+    calm.end = Branch(
+      calm.add(OrI64(early, large)),
+      next.edge([used, no]),
+      needs.edge([calm.chunks(few), calm.number(1)]),
+    );
+    needs.add(StoreWord(heap, granted, .word, _needed));
+    needs.end = Jump(next.edge(needs.parameters));
+    final [share, given] = next.parameters;
+    final bytes = next.larger(current, share);
+    next.add(StoreWord(heap, next.distance(share, bytes), .word, _idle));
+    return (next, bytes, given);
   }
 
   /// How much young collections may add before the next full one. Where all

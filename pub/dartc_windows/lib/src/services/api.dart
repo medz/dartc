@@ -94,6 +94,7 @@ final _serviceCalls = {
   unlockMutex: 1,
   tryMutex: 1,
   abortProcess: 0,
+  protectPages: 3,
   systemThreadId: 0,
   closeResourcesAtExit: 0,
   closePool: 1,
@@ -129,6 +130,7 @@ Map<Declaration, LirFunction Function()> _services({
     final at = b.call(_virtualAllocate, [address, bytes, commit, access]);
     return b.add(EqualI64(at, b.number(0)));
   }),
+  discardPages: _renewPages,
   unmapPages: () => _wrap(unmapPages, 2, (b, p) {
     final [address, _] = p;
     return b.call(_virtualFree, [address, b.number(0), b.number(0x8000)]);
@@ -238,6 +240,21 @@ LirFunction _mapMemory() => _wrap(mapPages, 6, (b, p) {
   final at = b.call(_virtualAllocate, [address, bytes, kind, b.number(4)]);
   return b.add(SelectI64(at, at, b.number(-1)));
 });
+
+/// Pages that are committed again hold zeros and take memory once they are used.
+/// The program keeps what it has given up of what the system can commit only if
+/// no other process takes that first.
+LirFunction _renewPages() {
+  final f = WordBuilder(discardPages), b = f.block(3);
+  final failed = f.block()..cold = true, done = f.block();
+  final [address, bytes, _] = b.parameters;
+  b.call(_virtualFree, [address, bytes, b.number(0x4000)]);
+  final status = b.call(protectPages, [address, bytes, b.number(3)]);
+  b.end = Branch(status, failed.edge(), done.edge());
+  failed.end = Return(failed.call(abortProcess, []));
+  done.end = Return(done.number(0));
+  return f.finish();
+}
 
 const _brokenPipe = windowsBrokenPipe, _closingPipe = 232;
 

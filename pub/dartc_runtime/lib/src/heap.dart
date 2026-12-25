@@ -61,17 +61,24 @@ const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
 const _budget = 80;
 // The bytes that this collection read apart from the objects it marked.
 const _scanned = 88;
+// A displacement below 128 takes one byte on x86-64.
 // Charge grants, independent of a region restoring an earlier cursor.
-const _top = 144, _spent = 152;
-// The bytes of the marked objects in which there are no references.
-const _untraced = 160;
+const _top = 96, _spent = 104;
+// How much of the arena the program does without. A collection comes before it
+// uses that too.
+const _idle = 112;
 // Where the arena began to grow for the array being made. What it adds is
 // still zero.
-const _added = 168, _collections = 176;
+const _added = 120;
+// The bytes of the marked objects in which there are no references.
+const _untraced = 128;
 // Where the last mark of a collection ends. What follows was granted at once.
-const _tail = 184;
+const _tail = 136, _collections = 144;
+// The largest arena so far, all that was granted before this collection, and
+// how much of that came before the program last needed all that it may use.
+const _largest = 152, _granted = 160, _needed = 168;
 
-const _heapStateBytes = _tail + 8;
+const _heapStateBytes = _externalLimit + 8;
 // In an isolate, the memory for its heap, before it uses that too.
 const _held = _heapStateBytes;
 const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
@@ -132,6 +139,10 @@ typedef PageServices = ({
 
   /// Makes pages usable, on a system that counts all that could be used.
   Declaration? commit,
+
+  /// Takes the memory of pages, which hold zeros after that. Null where only
+  /// mapping them anew does so at once.
+  Declaration? discard,
   String? release,
 });
 
@@ -209,7 +220,7 @@ final class HeapPlan(
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill().build(),
-        _gather(),
+        _gather(pages),
         _insert(),
       ] else if (!_rootless)
         _hole(),

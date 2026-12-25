@@ -35,7 +35,7 @@ const _directory = 'build/gate';
 
 /// Where the state of the heap holds the bytes that were handed out since the
 /// last collection, `_spent` in `pub/dartc_runtime/lib/src/heap.dart`.
-const _spent = 152;
+const _spent = 104;
 
 /// Where the script of [_allocations] is written.
 const _script = '$_directory/allocations.py';
