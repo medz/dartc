@@ -34,6 +34,7 @@ const _imports = <String, Set<String>>{
     'dartc_hooks/dartc_hooks.dart',
     'dartc_ir/lir.dart',
     'dartc_ir/mir.dart',
+    'dartc_ir/program.dart',
     'dartc_ir/ssa.dart',
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
@@ -51,6 +52,7 @@ const _imports = <String, Set<String>>{
     'dartc_runtime/dartc_runtime.dart',
     'dartc_runtime/search_path.dart',
     'dartc_sources/dartc_sources.dart',
+    'dartc_sources/types.dart',
     'dartc_windows/dartc_windows.dart',
     'dartc_windows/services.dart',
     'dartc_x86_64/dartc_x86_64.dart',
@@ -59,6 +61,7 @@ const _imports = <String, Set<String>>{
   'dartc_frontend': {
     'analyzer/dart/',
     'dartc_ir/mir.dart',
+    'dartc_ir/program.dart',
     'dartc_ir/ssa.dart',
     'dartc_sources/types.dart',
   },
@@ -165,6 +168,7 @@ const _irImports = <String, Set<String>>{
   'ssa.dart': {},
   'mir.dart': {'ssa.dart'},
   'lir.dart': {'ssa.dart'},
+  'program.dart': {'mir.dart', 'ssa.dart'},
   'verify.dart': {'lir.dart', 'mir.dart', 'ssa.dart'},
   'word_builder.dart': {'lir.dart', 'ssa.dart'},
 };
@@ -179,6 +183,7 @@ const _exports = <String, Map<String, Set<String>>>{
       'parseAssets',
     },
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
+    'dartc_ir/program.dart': {'Refusal'},
   },
 };
 

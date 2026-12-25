@@ -1,8 +1,10 @@
-/// Types of a program with others in place of type parameters.
+/// Types of a program with others in place of type parameters, and where its
+/// declarations are.
 library;
 
 // The analyzer only substitutes the types of members publicly.
 // ignore_for_file: implementation_imports
+import 'package:analyzer/dart/analysis/utilities.dart' show parseString;
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
@@ -12,6 +14,7 @@ import 'package:analyzer/src/dart/constant/value.dart'
 import 'package:analyzer/src/dart/element/element.dart'
     show
         FormalParameterElementImpl,
+        LibraryFragmentImpl,
         TypeAliasElementImpl,
         TypeParameterElementImpl;
 import 'package:analyzer/src/dart/element/extensions.dart'
@@ -29,6 +32,8 @@ import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
     show ExtensionsExtensions;
 import 'package:analyzer/src/generated/utilities_dart.dart' show ParameterKind;
+import 'package:analyzer/src/summary2/informative_data.dart'
+    show InformativeDataApplier;
 
 /// Gives a type with each of [parameters] replaced by the one of [arguments] at
 /// the same place.
@@ -356,3 +361,19 @@ void setFacts(DartType type, Object facts) => (type as TypeImpl).facts = facts;
 /// What a caller keeps about all types of [system], as [make] made it.
 Object factsOfSystem(TypeSystem system, Object Function() make) =>
     (system as TypeSystemImpl).facts ??= make();
+
+/// Where the name of [element] is.
+({String path, int line, int column}) placeOf(ExecutableElement element) {
+  final fragment = element.firstFragment;
+  final unit = fragment.libraryFragment as LibraryFragmentImpl;
+  final path = unit.source.fullName;
+  // One from the cache has no offsets until somebody asks.
+  if (unit.codeOffset == null) {
+    InformativeDataApplier().applyFromUnit(
+      unit,
+      parseString(content: unit.source.contents.data).unit,
+    );
+  }
+  final at = unit.lineInfo.getLocation(fragment.nameOffset ?? fragment.offset);
+  return (path: path, line: at.lineNumber, column: at.columnNumber);
+}

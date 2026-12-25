@@ -5,7 +5,7 @@ part of '../dartc_driver.dart';
 Map<Declaration, MirFunction> _bindReads(
   Map<Declaration, MirFunction> bodies,
   Iterable<Declaration> roots,
-  Map<Declaration, BindingWord?> lazy,
+  Map<Declaration, LazyVariable> lazy,
 ) {
   if (lazy.isEmpty) return bodies;
   final observed = <Declaration>{};
@@ -15,7 +15,7 @@ Map<Declaration, MirFunction> _bindReads(
     for (final block in body.blocks) {
       for (final (_, op) in block.definitions) {
         if (op case StaticCall(:final target)) {
-          if (lazy[target] != null) {
+          if (lazy[target]?.single != null) {
             observed.add(target);
           } else if (bodies.containsKey(target)) {
             targets.add(target);
@@ -364,7 +364,7 @@ final class _BindingFlow(
   MirFunction read(
     MirFunction body,
     _Bound entry,
-    Map<Declaration, BindingWord?> lazy,
+    Map<Declaration, LazyVariable> lazy,
   ) {
     final found = <ValueId>{};
     final (returns: _, :reached) = follow(body, entry, (id, op, bound) {
@@ -372,8 +372,9 @@ final class _BindingFlow(
       if (reads) found.add(id);
       return reads;
     });
-    MirOp replaced(ValueId id, MirOp op) =>
-        found.contains(id) ? ReadBinding(lazy[(op as StaticCall).target]!) : op;
+    MirOp replaced(ValueId id, MirOp op) => found.contains(id)
+        ? ReadBinding(lazy[(op as StaticCall).target]!.single!)
+        : op;
     return body.withBlocks([
       for (final b in body.blocks)
         if (reached[b.id] != null)
