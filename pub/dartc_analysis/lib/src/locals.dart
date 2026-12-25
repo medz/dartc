@@ -177,7 +177,11 @@ final class LocalBinder(
         }
       case .function:
         // One with a name is declared by the block around.
+        _annotationsOf(node);
         _closure(node, () => _function(FunctionParts(_tree.rightPlace(node))));
+      case .create:
+        _className(_tree.leftNode(node));
+        _arguments(node);
       case .named:
         bind(_tree.rightNode(node));
       case .switchExpression:
@@ -199,6 +203,32 @@ final class LocalBinder(
       default:
         eachPart(_tree, node, bind);
     }
+  }
+
+  /// Binds the names in the annotations of a declaration in a body.
+  void _annotationsOf(Node node) {
+    final list = _tree.annotations(node);
+    for (var i = 0; i < _tree.count(list); i++) {
+      final annotation = _tree.itemNode(list, i);
+      final isCalled = _tree.kind(annotation) == .create;
+      _className(isCalled ? _tree.leftNode(annotation) : annotation);
+      if (isCalled) _arguments(annotation);
+    }
+  }
+
+  void _arguments(Node call) =>
+      bindAll(Arguments(_tree.rightPlace(call)).values(_tree));
+
+  /// Binds what is in front of the name of a constructor.
+  void _className(Node constructor) {
+    if (_tree.kind(constructor) != .constructorName) return;
+    final type = _tree.leftNode(constructor);
+    final local = find(
+      _tree.kind(type) == .prefixedType
+          ? NameId(_tree.field(_tree.leftPlace(type), 0))
+          : _tree.leftName(type),
+    );
+    if (local != .none) _locals._mean(type, local);
   }
 
   void _assignment(Node node, Kind kind) {
@@ -239,6 +269,9 @@ final class LocalBinder(
 
   void _function(FunctionParts parts) {
     final parameters = parts.parameters(_tree);
+    for (var i = 0; i < _tree.count(parameters); i++) {
+      _annotationsOf(_tree.itemNode(parameters, i));
+    }
     bindDefaults(parameters);
     within(() {
       bindParameters(parameters);
@@ -255,8 +288,10 @@ final class LocalBinder(
       case .block:
         within(() => _statements(leftParts));
       case .variables:
+        _annotationsOf(node);
         _variables(node);
       case .declareFinal || .declareVar:
+        _annotationsOf(node);
         _maybe(right);
         _pattern(left, .isDeclared);
       case .labeled:
@@ -380,6 +415,7 @@ final class LocalBinder(
 
   void _forIn(Node node, Place parts, Node body) {
     final first = _tree.nodeAt(parts, 0);
+    _annotationsOf(first);
     bind(_tree.nodeAt(parts, 1));
     within(() {
       switch (_tree.kind(first)) {

@@ -69,7 +69,9 @@ extension on Inference {
         final isVariable =
             local != .none && _locals.kind(local) != .pattern ||
             local != .none && _locals.nodeOf(local) != node;
-        return isVariable ? _declaredType(node, local) : TypeId.unknown;
+        return isVariable
+            ? _flow.typeOf(local.index, _declaredType(node, local))
+            : TypeId.unknown;
       case .listPattern:
         final types = _tree.leftPlace(node);
         final element = types != .none
@@ -341,7 +343,12 @@ extension on Inference {
     body.setMeaning(pattern, Meaning.member(member));
     var wanted = TypeId.unknown;
     if (_types.kind(member.type) == .function) {
-      wanted = _types.shapeOf(member.type).positional(0);
+      final shape = _types.shapeOf(member.type);
+      if (_types.kind(shape.result) != .dynamicType &&
+          !_subtypes.isSubtype(shape.result, _bool)) {
+        _fail(pattern, 'This operator does not tell yes or no.');
+      }
+      wanted = shape.positional(0);
       if (isEquality) wanted = _types.nullable(wanted);
     }
     final type = _coerce(operand, _inferCompared(operand, own, wanted), wanted);

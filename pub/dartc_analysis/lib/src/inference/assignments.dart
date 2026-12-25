@@ -176,13 +176,17 @@ extension on Inference {
     if (extension != .none) {
       final applied = reads ? null : _extended(left, isAware: isAware);
       if (isAware && !reads) _aware(_types.nullable(applied!.type));
-      return _program.lookup.memberOf(
+      final member = _program.lookup.memberOf(
         extension,
         body.arguments(left),
         name,
         _slotOf(name),
         _library,
       );
+      if (!member.kind.isFound) {
+        _fail(node, 'The extension has nothing that sets this.');
+      }
+      return member;
     }
     var target = reads ? body.type(left) : _receiver(left, isAware: isAware);
     if (reads && isAware) target = _subtypes.nonNull(target);

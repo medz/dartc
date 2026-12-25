@@ -110,6 +110,12 @@ extension on Inference {
   /// one.
   TypeId? _staticProperty(Node node, Node left, NameId name) {
     if (_namedType(left) case final type? when _hasStatics(type.id)) {
+      if (type.arguments != null && _staticIn(type.id, name, .get) != .none) {
+        _fail(node, 'A static member has no type arguments in front of it.');
+      }
+      if (_declarations.kind(type.id) == .alias) {
+        body.setMeaning(left, Meaning.of(.static, type.id.index));
+      }
       return _staticValue(node, type.id, type.arguments, name);
     }
     if (_tree.kind(left) != .name) return null;
@@ -232,7 +238,9 @@ extension on Inference {
 
   TypeId _instantiated(Node node, Node left) {
     if (_namedType(left) != null) {
-      _reader.readAll(_tree.rightPlace(node));
+      final arguments = _reader.readAll(_tree.rightPlace(node));
+      _target(left);
+      body.setArguments(node, arguments);
       return _core('Type');
     }
     var type = _target(left);

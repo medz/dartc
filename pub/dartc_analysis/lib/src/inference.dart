@@ -9,6 +9,7 @@ import 'ids.dart';
 import 'libraries.dart';
 import 'locals.dart';
 import 'lookup.dart';
+import 'numbers.dart';
 import 'program.dart';
 import 'rewriting.dart';
 import 'subtypes.dart';
@@ -17,6 +18,7 @@ import 'type_reader.dart';
 import 'typed_body.dart';
 import 'types.dart';
 
+part 'inference/annotations.dart';
 part 'inference/assignments.dart';
 part 'inference/calls.dart';
 part 'inference/collections.dart';
@@ -45,13 +47,15 @@ final class Inference(
   final Program _program,
 
   /// The function, the constructor, the variable or the value of an enum that
-  /// is looked at.
-  final DeclarationId _owner,
-) {
-  late final SourceFile _file = _declarations.fileOf(_owner);
+  /// is looked at, or what annotations are directly in.
+  final DeclarationId _owner, {
+  final SourceFile? _source,
+}) {
+  late final SourceFile _file = _source ?? _declarations.fileOf(_owner);
   late final Library _library = _declarations.libraryOf(_owner);
   late final TypeReader _reader = _program.headers.readerOf(
     _owner,
+    source: _file,
     see: (node, id, arguments) {
       if (!_program.bounds.isWell(id, arguments)) {
         _fail(node, _outOfBounds);
@@ -100,6 +104,9 @@ final class Inference(
   /// The functions around without a type for what they return, which their
   /// bodies are to tell.
   final _unfinished = <LocalId>{};
+
+  /// The number that has a minus in front of it.
+  Node _negated = Node.none;
 
   /// An expression whose value nobody uses.
   Node _unused = Node.none;

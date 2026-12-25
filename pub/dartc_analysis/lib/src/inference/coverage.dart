@@ -146,17 +146,28 @@ extension on Inference {
     if (meaning.kind != .static) return const [];
     switch (_declarations.kind(id)) {
       case .constant:
-        final type = _program.members.typeOf(id);
-        return [Space(type, restriction: OnlyConstant(id.index))];
+        return [_enumSpace(id)];
       case .variable:
-        return (Inference(_program, id)..infer())._valueSpace();
+        return _spaceOf(_program.constants.of(id));
       default:
         return const [];
     }
   }
 
-  List<Space> _valueSpace() {
-    final value = _tree.rightNode(_declarations.nodeOf(_owner));
-    return value.isNone ? const [] : _constantSpace(value);
+  Space _enumSpace(DeclarationId value) => Space(
+    _program.members.typeOf(value),
+    restriction: OnlyConstant(value.index),
+  );
+
+  List<Space> _spaceOf(ConstantId value) {
+    final constants = _program.constants.constants;
+    return switch (constants.kind(value)) {
+      .nullValue => const [Space(TypeId.nullType)],
+      .falseValue || .trueValue => [
+        Space(_bool, restriction: OnlyConstant(value == .trueValue)),
+      ],
+      .enumValue => [_enumSpace(constants.declarationOf(value))],
+      _ => const [],
+    };
   }
 }

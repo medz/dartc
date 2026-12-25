@@ -3,11 +3,14 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 import 'declarations.dart';
 import 'ids.dart';
 import 'libraries.dart';
+import 'program.dart';
 
 /// Tells which fields can be known to have a better type than their own.
 /// Those are private and final, and nothing in the library has the same name
 /// and could give another value each time.
-final class Promotable(final Declarations _declarations) {
+final class Promotable(final Program _program) {
+  Declarations get _declarations => _program.declarations;
+
   /// The names that are spoilt in each library.
   final _spoilt = <Library, Set<NameId>>{};
 
@@ -32,7 +35,10 @@ final class Promotable(final Declarations _declarations) {
       i < _declarations.endOf(library.id);
       i++
     ) {
-      final id = DeclarationId(i);
+      final id = DeclarationId(i), kind = _declarations.kind(id);
+      if (kind.isClass && kind != .extensionType) {
+        spoilt.addAll(_forwardedIn(ClassId(i), library));
+      }
       final owner = _declarations.kind(_declarations.ownerOf(id));
       if (!owner.isClass || owner == .extensionType) continue;
       if (_declarations.isStatic(id)) continue;
@@ -46,5 +52,35 @@ final class Promotable(final Declarations _declarations) {
       if (isSpoiling) spoilt.add(_declarations.name(id));
     }
     return spoilt;
+  }
+
+  /// The private names of [library] for which `noSuchMethod` of the class [type]
+  /// can give any value.
+  Iterable<NameId> _forwardedIn(ClassId type, Library library) sync* {
+    if (_declarations.isAbstractClass(type)) return;
+    final headers = _program.headers, members = _program.members;
+    final handler = members.findImplementation(
+      type,
+      _declarations.keyOf(_program.names.add('noSuchMethod'), library, .get),
+    );
+    if (_declarations.ownerOf(handler) == headers.object) return;
+    for (final owner in [
+      type,
+      for (final above in headers.supertypesOf(type))
+        _program.types.classOf(above),
+    ]) {
+      if (_declarations.libraryOf(owner) != library) continue;
+      for (final id in _declarations.inside(owner)) {
+        final name = _declarations.name(id);
+        if (!_program.names.isPrivate(name) || _declarations.isMethod(id)) {
+          continue;
+        }
+        final key = _declarations.keyOf(name, library, .get);
+        if (_declarations.find(owner, key) == id &&
+            members.findImplementation(type, key) == .none) {
+          yield name;
+        }
+      }
+    }
   }
 }

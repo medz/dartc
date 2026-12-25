@@ -143,8 +143,18 @@ final class Headers(
   /// [see].
   TypeReader readerOf(
     DeclarationId id, {
+    SourceFile? source,
     void Function(Node node, DeclarationId id, List<TypeId> arguments)? see,
-  }) => TypeReader(_names, _types, _declarations, _scopes, this, id, see: see);
+  }) => TypeReader(
+    _names,
+    _types,
+    _declarations,
+    _scopes,
+    this,
+    id,
+    source: source,
+    see: see,
+  );
 
   void _requireBounds(DeclarationId id) {
     if (_bounded[id.index] == 2 || _counts[id.index] == 0) return;

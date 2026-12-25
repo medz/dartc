@@ -55,6 +55,9 @@ extension on Parser {
     }
     _advance();
     final header = _header(modifiers);
+    if (_kind == .assign && !header.primary.isNone) {
+      _fail('What applies mixins has no constructor of its own.');
+    }
     if (_take(.assign)) {
       final parts = _classParts(
         header,
@@ -154,6 +157,7 @@ extension on Parser {
       );
       return _ofHeader(.extensionType, header, parts);
     }
+    if (_nameAt(_at) == .type) _fail('An extension can not have this name.');
     final hasName = _kind != .less && (_kind != .onWord || _ahead() == .onWord);
     final place = hasName ? _place : start;
     final name = hasName ? _typeIdentifier() : NameId.none;
@@ -180,7 +184,7 @@ extension on Parser {
     final mixins = _types(.withWord), interfaces = _types(.implementsWord);
     final from = _items.length;
     var constants = Place.none, members = Place.none;
-    if (!_take(.semicolon)) {
+    if (_kind != .semicolon) {
       _expect(.openBrace);
       while (_kind != .semicolon && _kind != .closeBrace) {
         _push(_enumConstant());
@@ -193,8 +197,9 @@ extension on Parser {
         }
         members = _list(from);
       }
-      _expect(.closeBrace);
     }
+    if (constants == .none) _fail('An enum has a value.');
+    _expect(.closeBrace);
     final parts = _classParts(
       header,
       mixins: mixins,
@@ -209,7 +214,8 @@ extension on Parser {
     final annotations = _annotations(), start = _place, name = _name();
     final types = _typeArguments();
     final constructor = _take(.period) ? _constructorName() : NameId.none;
-    final arguments = _kind == .openParen
+    final needsArguments = types != .none || constructor != .none;
+    final arguments = _kind == .openParen || needsArguments
         ? _arguments(types)
         : Arguments(_tree.addRecord(types.index, 0));
     final parts = _tree.addRecord(constructor.index, arguments.place.index);

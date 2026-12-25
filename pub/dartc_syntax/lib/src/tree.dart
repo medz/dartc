@@ -65,6 +65,8 @@ final class Tree() {
   int item(Place list, int index) => _more[list.index + 1 + index];
   Node itemNode(Place list, int index) => Node(item(list, index));
 
+  bool get hasAnnotations => _annotated.isNotEmpty;
+
   /// The annotations in front of a declaration, a parameter or a directive.
   Place annotations(Node node) {
     var low = 0, high = _annotated.length ~/ 2;

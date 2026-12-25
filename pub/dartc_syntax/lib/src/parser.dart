@@ -51,6 +51,9 @@ final class Parser(final Names _names) {
   /// around, except inside of brackets.
   bool _allowsFunctions = true;
 
+  /// Whether the pattern that is read declares all of its variables.
+  bool _isDeclaring = false;
+
   /// The conditional expressions around whose colon is still to come.
   int _colons = 0;
 

@@ -4,6 +4,8 @@ import 'ids.dart';
 import 'inference.dart';
 import 'libraries.dart';
 import 'program.dart';
+import 'rules/annotation_rules.dart';
+import 'rules/constant_rules.dart';
 import 'rules/constructor_rules.dart';
 import 'rules/declaration_rules.dart';
 import 'rules/extension_type_rules.dart';
@@ -16,6 +18,8 @@ final class Checks(final Program _program) {
   Declarations get _declarations => _program.declarations;
   late final _supertypes = SupertypeRules(_program);
   late final _shapes = DeclarationRules(_program);
+  late final _annotations = AnnotationRules(_program);
+  late final _constants = ConstantRules(_program);
   late final _constructors = ConstructorRules(_program);
   late final _extensionTypes = ExtensionTypeRules(_program);
   late final _libraries = LibraryRules(_program);
@@ -37,7 +41,8 @@ final class Checks(final Program _program) {
 
   void _check(DeclarationId id) {
     if (_declarations.kind(id) == .library) {
-      return _libraries.check(_declarations.libraryOf(id));
+      _libraries.check(_declarations.libraryOf(id));
+      return _annotations.checkLibrary(_declarations.libraryOf(id));
     }
     _shapes.check(id);
     if (_declarations.kind(id).hasMembers) {
@@ -48,7 +53,8 @@ final class Checks(final Program _program) {
           _extensionTypes.check(ClassId(id.index));
         }
       }
-      return _members.check(id);
+      _members.check(id);
+      return _annotations.checkMembers(id);
     }
     if (!_declarations.kind(id).hasBody) return;
     if (_declarations.kind(id) == .constructor) _constructors.check(id);
@@ -57,5 +63,6 @@ final class Checks(final Program _program) {
     if (_declarations.kind(id) == .constructor) {
       _constructors.checkTarget(id, body);
     }
+    _constants.check(id, body);
   }
 }

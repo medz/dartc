@@ -42,7 +42,7 @@ final class WrittenTypes(final Program _program) {
         read(_declarations.typeOf(id));
       case .alias:
         _readBounds(id, reader, tree, tree.placeAt(parts, 0));
-        read(tree.nodeAt(parts, 1));
+        _checkAliased(id, tree.nodeAt(parts, 1), reader);
       case final kind when kind.hasMembers:
         final own = ClassParts(parts);
         _readBounds(id, reader, tree, own.typeParameters(tree));
@@ -51,6 +51,19 @@ final class WrittenTypes(final Program _program) {
         readAll(own.on(tree));
         readAll(own.interfaces(tree));
       default:
+    }
+  }
+
+  /// Checks that what an alias stands for keeps to the bounds itself.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21464-L21468)
+  void _checkAliased(DeclarationId id, Node node, TypeReader reader) {
+    final type = reader.read(node), types = _program.types;
+    if (types.kind(type) == .interface &&
+        !_program.bounds.isRegular(
+          types.classOf(type),
+          types.arguments(type),
+        )) {
+      reader.failAt(node, 'A type argument is not below its bound.');
     }
   }
 

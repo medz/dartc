@@ -85,7 +85,11 @@ extension on Inference {
   void _requireResult(Node node, Modifiers modifiers, TypeId wanted) {
     final isAsync = modifiers.has(.isAsync);
     final isGenerator = modifiers.has(.generator);
-    if (!isAsync && !isGenerator || wanted == TypeId.voidType) return;
+    if (wanted == TypeId.voidType) {
+      if (isGenerator) _fail(node, 'A generator returns something.');
+      return;
+    }
+    if (!isAsync && !isGenerator) return;
     final type = !isGenerator
         ? _program.headers.future
         : isAsync

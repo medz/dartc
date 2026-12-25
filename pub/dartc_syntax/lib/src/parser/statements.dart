@@ -137,7 +137,7 @@ extension on Parser {
     final annotations = _annotations(), start = _place;
     final modifiers = _variableModifiers();
     if (_startsPatternOf(modifiers)) {
-      final pattern = _pattern(), kind = _patternKind(modifiers);
+      final pattern = _declaredPattern(), kind = _patternKind(modifiers);
       _expect(.assign);
       return _end(_add(kind, start, pattern, _expression()));
     }
@@ -156,7 +156,15 @@ extension on Parser {
       );
       return _annotate(function, annotations);
     }
+    _requireDeclaring(modifiers, type, start);
     return _annotate(_end(_variables(start, modifiers, type)), annotations);
+  }
+
+  /// Requires a type or a word that tells that variables are declared.
+  void _requireDeclaring(Modifiers modifiers, Node type, int start) {
+    if (type.isNone && modifiers.isOnly(.late)) {
+      _fail("A type or 'var' has to be here.", start);
+    }
   }
 
   /// Whether a pattern follows the [modifiers].

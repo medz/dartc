@@ -30,6 +30,7 @@ extension on Inference {
       needsDefaults: target.isNone && !parts.modifiers(_tree).has(.external),
     );
     if (!target.isNone) return _inferTarget(target);
+    _fixParameters(list, isPrimary: isPrimary, isFixed: true);
     _inferInitializers(owner, initializers);
     for (final other in bodies) {
       _inferInitializers(owner, _tree.leftPlace(other));
@@ -38,6 +39,7 @@ extension on Inference {
       ..._all(initializers),
       for (final other in bodies) ..._all(_tree.leftPlace(other)),
     ]);
+    _fixParameters(list, isPrimary: isPrimary, isFixed: false);
     _hasThis = !parts.modifiers(_tree).has(.factory);
     for (final node in [
       parts.body(_tree),
@@ -48,6 +50,23 @@ extension on Inference {
           ? _program.headers.thisType(owner)
           : TypeId.voidType;
       if (!node.isNone) _functionBody(node, parts.modifiers(_tree), wanted);
+    }
+  }
+
+  /// Tells whether the parameters in [list] can not be set, as in front of the
+  /// body those that stand for something else, and all in the header of a class.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L892-L894)
+  void _fixParameters(
+    Place list, {
+    required bool isPrimary,
+    required bool isFixed,
+  }) {
+    for (final node in _all(list)) {
+      final parts = ParameterParts(_tree.rightPlace(node));
+      final isOther = parts.modifiers(_tree).has(Modifiers.isThis | .isSuper);
+      if (isPrimary || isOther) {
+        _flow.fix(_locals.meaning(node), isFixed: isFixed);
+      }
     }
   }
 

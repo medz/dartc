@@ -29,6 +29,7 @@ extension on Inference {
 
   void _statement(Node node) {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
+    _annotationsOf(node);
     switch (_tree.kind(node)) {
       case .block:
         _statements(_tree.leftPlace(node));
@@ -137,6 +138,7 @@ extension on Inference {
     for (final variable in _all(_tree.rightPlace(node))) {
       final value = _tree.rightNode(variable),
           local = _locals.meaning(variable);
+      body.setMeaning(variable, Meaning.of(.local, local.index));
       if (value.isNone) {
         final type = written ?? TypeId.dynamicType;
         body.setType(variable, type);

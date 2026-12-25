@@ -87,7 +87,8 @@ extension on Parser {
     return _tree.add(.create, start, constructor.index, place);
   }
 
-  Node _constant() {
+  /// A pattern can have any constant in parentheses.
+  Node _constant({bool isPattern = false}) {
     final start = _expect(.constWord);
     final value = switch (_kind) {
       .openBracket || .openBrace || .less => _collection(),
@@ -95,6 +96,9 @@ extension on Parser {
       .period => _call(_shorthand(), .none),
       _ => _create(start),
     };
+    if (!isPattern && _tree.kind(value) == .parenthesized) {
+      _fail('Only a record can be constant so.', start);
+    }
     return _add(.constant, start, value);
   }
 

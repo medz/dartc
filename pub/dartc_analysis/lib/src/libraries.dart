@@ -65,7 +65,7 @@ final class Library(final Uri uri, {required final bool isSystem}) {
 
   late final prefixes = {
     for (final import in imports)
-      if (import.prefix != .none) import.prefix,
+      if (import.prefix != .none && import.prefix != .wildcard) import.prefix,
   };
 
   /// Whether the libraries behind [prefix] are loaded later.
@@ -163,6 +163,9 @@ final class _LibraryReader(
           if (!_isPart(part)) {
             file.failAt(node, "The source '$uri' is no part.");
           }
+          if (!_belongs(part, library, file)) {
+            file.failAt(node, 'This is a part of another library.');
+          }
           library.files.add(part);
         default:
           break;
@@ -179,6 +182,23 @@ final class _LibraryReader(
   static bool _isPart(SourceFile file) =>
       _startsAsPart(file) &&
       file.tree.count(file.tree.leftPlace(file.unit)) == 1;
+
+  /// Whether what [part] says it is a part of is the [library], whose first
+  /// source is [file].
+  bool _belongs(SourceFile part, Library library, SourceFile file) {
+    final tree = part.tree, first = tree.leftPlace(part.unit);
+    final node = tree.itemNode(first, 0), source = tree.leftNode(node);
+    if (source.isNone) return tree.rightName(node) == _nameOf(file);
+    final uri = stringOf(tree, source);
+    return uri != null && _sources.resolve(part.uri, uri) == library.uri;
+  }
+
+  static NameId _nameOf(SourceFile file) {
+    final tree = file.tree, directives = tree.leftPlace(file.unit);
+    if (tree.count(directives) == 0) return .none;
+    final first = tree.itemNode(directives, 0);
+    return tree.kind(first) == .library ? tree.leftName(first) : .none;
+  }
 
   Import _import(Library from, SourceFile file, Node node) {
     final tree = file.tree, parts = ImportParts(tree.rightPlace(node));

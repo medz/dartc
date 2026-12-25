@@ -2,6 +2,7 @@ import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'algebra.dart';
 import 'bounds.dart';
+import 'constants/constant_values.dart';
 import 'declarations.dart';
 import 'declaring.dart';
 import 'exhaustiveness.dart';
@@ -50,8 +51,9 @@ final class Program(
   late final lookup = Lookup(this);
   late final texts = TypeTexts(names, types, declarations);
   late final bounds = Bounds(this);
-  late final promotable = Promotable(declarations);
+  late final promotable = Promotable(this);
   late final sealed = Sealed(this);
+  late final constants = ConstantValues(this);
 
   Algebra get algebra => headers.algebra;
 

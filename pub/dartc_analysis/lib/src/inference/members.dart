@@ -35,12 +35,24 @@ extension InferenceOfMembers on Inference {
     final value = kind == .parameter
         ? ParameterParts(_tree.rightPlace(node)).byDefault(_tree)
         : _tree.rightNode(node);
+    if (kind == .parameter) return _declaredByDefault(value);
     if (value.isNone) return TypeId.dynamicType;
-    // The default value of a parameter knows none of the others.
-    if (kind != .parameter) _bindAround();
+    _bindAround();
     _binder.bind(value);
-    if (kind != .parameter) _declareAround();
+    _declareAround();
     return _variableType(_infer(value, TypeId.unknown));
+  }
+
+  /// The type of the variable that a parameter in the header of a class with
+  /// this default [value] declares.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L945-L958)
+  TypeId _declaredByDefault(Node value) {
+    final top = _program.headers.objectOrNull;
+    if (value.isNone) return top;
+    // It knows none of the other parameters.
+    _binder.bind(value);
+    final type = _infer(value, TypeId.unknown);
+    return _subtypes.isNull(type) ? top : type;
   }
 
   void _inferFunction(FunctionParts parts) {
@@ -98,7 +110,14 @@ extension InferenceOfMembers on Inference {
       name.isNone ? .unnamed : NameId(name.index),
       types == .none ? null : _reader.readAll(types),
     );
-    return _applied(node, constructor, _all(values), TypeId.unknown);
+    final id = body.meaning(node).declaration;
+    if (_declarations.kind(id) == .constructor &&
+        _declarations.modifiers(id).has(.factory)) {
+      _fail(node, 'A factory makes no value of an enum.');
+    }
+    final type = _applied(node, constructor, _all(values), TypeId.unknown);
+    body.setType(node, type);
+    return type;
   }
 
   // Variables of a class.
@@ -135,7 +154,9 @@ extension InferenceOfMembers on Inference {
       final written = type.isNone
           ? _parameterIn(id, list, parameter)
           : _reader.read(type);
-      _flow.declare(_locals.meaning(parameter), written, isInitialized: true);
+      final local = _locals.meaning(parameter);
+      body.setMeaning(parameter, Meaning.of(.local, local.index));
+      _flow.declare(local, written, isInitialized: true, modifiers: .isFinal);
     }
   }
 

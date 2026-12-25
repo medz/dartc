@@ -93,11 +93,15 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       case .awaiting when _isLate:
         _file.failAt(node, 'A late variable does not wait for its value.');
       case .switchStatement:
-        final cases = {
-          for (final member in _all(_tree.rightPlace(node)))
-            for (final head in _all(_tree.leftPlace(member)))
-              if (_tree.kind(head) == .label) _tree.leftName(head),
-        };
+        final cases = <NameId>{};
+        for (final member in _all(_tree.rightPlace(node))) {
+          for (final head in _all(_tree.leftPlace(member))) {
+            if (_tree.kind(head) == .label &&
+                !cases.add(_tree.leftName(head))) {
+              _file.failAt(head, 'Another case has this label.');
+            }
+          }
+        }
         return _within(_Target(_targets, isSwitch: true, cases: cases), node);
       case .breaking || .continuing:
         _checkJump(node, isBreak: kind == .breaking);
@@ -235,7 +239,12 @@ final class BodyRules(final Names _names, final SourceFile _file) {
         _file.failAt(node, 'A parameter that is required has no default.');
       }
       _checkName(node, name, modifiers);
-      if (name != .wildcard && !names.add(name)) {
+      if (name == .wildcard) continue;
+      final isKnown = !names.add(name);
+      // The name that callers use has to be free, too.
+      final isPrivate = modifiers.has(.named) && _names.isPrivate(name);
+      if (isKnown ||
+          isPrivate && !names.add(_names.add(_names.text(name).substring(1)))) {
         _file.failAt(node, 'This name is already declared here.');
       }
     }

@@ -105,6 +105,7 @@ extension on Inference {
     final values = _tree.nodeAt(parts, 1), kind = _tree.kind(variable);
     final isAsync = _tree.kind(node) == .awaitForIn;
     final isPattern = kind == .declareFinal || kind == .declareVar;
+    _annotationsOf(variable);
     TypeId? written;
     var modifiers = Modifiers.none;
     _Destination? target;

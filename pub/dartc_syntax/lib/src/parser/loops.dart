@@ -56,11 +56,12 @@ extension on Parser {
     if (!_startsDeclaration) return _expression();
     final annotations = _annotations(), modifiers = _variableModifiers();
     if (_startsPatternOf(modifiers)) {
-      final pattern = _pattern(), kind = _patternKind(modifiers);
+      final pattern = _declaredPattern(), kind = _patternKind(modifiers);
       final value = _take(.assign) ? _expression() : Node.none;
       return _add(kind, start, pattern, value);
     }
     final type = _startsTypedName ? _type() : Node.none;
+    _requireDeclaring(modifiers, type, start);
     if (_ahead() != .inWord) {
       return _annotate(_variables(start, modifiers, type), annotations);
     }

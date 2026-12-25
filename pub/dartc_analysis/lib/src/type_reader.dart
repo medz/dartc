@@ -17,13 +17,16 @@ final class TypeReader(
   final Headers _headers,
   final DeclarationId _owner, {
 
+  /// Where the types are, if that is not where the declaration is.
+  final SourceFile? _source,
+
   /// Looks at each type of a class or an alias that is named, with its type
   /// arguments.
   final void Function(Node node, DeclarationId id, List<TypeId> arguments)?
   _see,
 }) {
   late final Library _library = _declarations.libraryOf(_owner);
-  late final SourceFile _file = _declarations.fileOf(_owner);
+  late final SourceFile _file = _source ?? _declarations.fileOf(_owner);
   Tree get _tree => _file.tree;
 
   /// The type parameters of what is inside of the declaration, the innermost

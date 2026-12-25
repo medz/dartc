@@ -24,3 +24,17 @@ extension type const ClassId(int index) implements DeclarationId {
 
 /// The number of a type parameter that a declaration has.
 extension type const VariableId(int index) {}
+
+/// The number of a constant in the constants of a program. Two constants are
+/// identical if their numbers are the same.
+extension type const ConstantId(int index) {
+  static const none = ConstantId(0);
+
+  /// The value of a parameter that is not known yet.
+  static const unknown = ConstantId(1);
+  static const nullValue = ConstantId(2);
+  static const falseValue = ConstantId(3);
+  static const trueValue = ConstantId(4);
+
+  static ConstantId ofBool(bool value) => value ? trueValue : falseValue;
+}

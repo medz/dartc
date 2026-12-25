@@ -91,8 +91,9 @@ extension on Inference {
       final missed = _flow.now;
       _flow.now = matched!.split;
       if (isLabeled) {
+        // It can also come here from another case.
         _flow.now = _flow.unsure(
-          _flow.now,
+          start.split,
           _locals.writtenIn(region),
           _locals.capturedIn(region),
         );

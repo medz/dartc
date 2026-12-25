@@ -185,6 +185,16 @@ extension _Expressions on Inference {
 
   // Literals.
 
+  /// Requires that there is a number that is exactly the literal [node].
+  void _requireNumber(Node node, {required bool isDouble}) {
+    final numbers = NumberReader(_tree.source), start = _tree.start(node);
+    if (isDouble) {
+      if (numbers.whole(start) == null) _fail(node, NumberReader.tooPrecise);
+    } else if (numbers.integer(start, isNegated: _negated == node) == null) {
+      _fail(node, NumberReader.tooLarge);
+    }
+  }
+
   TypeId _literal(Node node, Kind kind, TypeId context) {
     switch (kind) {
       case .integer:
@@ -192,6 +202,7 @@ extension _Expressions on Inference {
         final isDouble =
             _isSchemaSubtype(_double, context) &&
             !_isSchemaSubtype(_int, context);
+        _requireNumber(node, isDouble: isDouble);
         return isDouble ? _double : _int;
       case .floating:
         return _double;
@@ -280,9 +291,13 @@ extension _Expressions on Inference {
 
   /// The type of a field. If one of a certain type is wanted, it is made one.
   TypeId _inferField(Node node, TypeId context) {
-    final type = _inferElement(node, context);
+    final type = _infer(node, context);
     if (type == TypeId.voidType) _fail(node, Inference._noValue);
-    return type;
+    if (context == TypeId.unknown) return type;
+    // What does not fit is left to the place where the record is.
+    final made = _made(type, _algebra.closures.greatest(context));
+    if (made != type) body.setCoerced(node, made);
+    return made;
   }
 
   TypeId _inferElement(Node node, TypeId context) {

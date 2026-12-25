@@ -20,6 +20,7 @@ extension on Inference {
         return _typeTest(left, right, isPositive: kind == .isType);
       case .asType:
         final own = _infer(left, TypeId.unknown), type = _reader.read(right);
+        body.setType(right, type);
         _promote(_slot, type, own);
         return type;
       case .awaiting:
@@ -144,6 +145,7 @@ extension on Inference {
   TypeId _typeTest(Node left, Node right, {required bool isPositive}) {
     final own = _use(left, TypeId.unknown), slot = _slot;
     final type = _reader.read(right);
+    body.setType(right, type);
     if (_isKept(slot)) _flow.now = _flow.test(_flow.now, slot, type, own);
     final after = _flow.now;
     _subtypes.isBottom(own)
@@ -215,6 +217,7 @@ extension on Inference {
     final isNumber =
         kind == .negate &&
         (_tree.kind(operand) == .integer || _tree.kind(operand) == .floating);
+    if (isNumber) _negated = operand;
     final own = _use(operand, isNumber ? context : TypeId.unknown);
     final member = _find(node, own, name, .get);
     body.setMeaning(node, Meaning.member(member));

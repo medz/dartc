@@ -212,7 +212,7 @@ extension on Inference {
     List<TypeId>? arguments,
   ) {
     final owner = ClassId(_classOf(type).index), headers = _program.headers;
-    final id = _program.members.constructorOf(owner, name, _library);
+    final id = _program.members.runConstructorOf(owner, name, _library);
     body.setMeaning(node, Meaning.of(.static, id.index));
     final constructor = _program.members.constructorType(owner, name, _library);
     if (constructor == TypeId.none) {

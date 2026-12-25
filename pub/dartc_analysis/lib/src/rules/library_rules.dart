@@ -27,6 +27,20 @@ final class LibraryRules(final Program _program) {
           'What is loaded later has a prefix of its own.',
         );
       }
+      if (import.isDeferred) _checkDeferred(library, import);
+    }
+  }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L233)
+  void _checkDeferred(Library library, Import import) {
+    for (final id in _program.scopes.givenBy(import.library)) {
+      if (_declarations.kind(id) == .extension &&
+          import.gives(_declarations.name(id))) {
+        library.files.first.failAt(
+          import.node,
+          'An extension can not be loaded later.',
+        );
+      }
     }
   }
 }

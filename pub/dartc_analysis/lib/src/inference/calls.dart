@@ -86,7 +86,8 @@ extension on Inference {
     if (_types.kind(known) != .function) {
       final member = _find(node, target, .call, .get);
       body.setMeaning(node, Meaning.member(member));
-      if (member.id != .none && !_declarations.isMethod(member.id)) {
+      if (member.kind == .field ||
+          member.id != .none && !_declarations.isMethod(member.id)) {
         _fail(node, "This 'call' is no method.");
       }
       type = _program.lookup.interfaceOf(member.type);
@@ -185,6 +186,7 @@ extension on Inference {
     Node node,
   ) {
     final type = _tree.leftNode(node), written = _tree.rightPlace(type);
+    if (_locals.meaning(type) != .none) _fail(type, 'A class has to be here.');
     final arguments = written == .none ? null : _reader.readAll(written);
     var name = _tree.rightName(node);
     if (name == .none) name = .unnamed;

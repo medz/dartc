@@ -178,6 +178,8 @@ final class ExtensionTypeRules(final Program _program) {
           final name = _program.names.text(_declarations.name(member));
           _declarations.fail(id, "'$name' is a member of two types above.");
         }
+        // The types of what several classes have need one that fits to all.
+        if (!isOfType) _members.find(id, key);
         own[key] = member;
       }
     }

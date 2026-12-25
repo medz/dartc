@@ -134,6 +134,8 @@ extension on Parser {
   /// `C(…)`, `C.name(…)`, `new(…)` or, with `factory` in front, `name(…)`.
   Node _constructorOf(NameId owner, Modifiers modifiers) {
     final start = _place;
+    final allowed = Modifiers.external | .isConst | .factory;
+    if (!modifiers.isOnly(allowed)) _fail('No such word can be here.');
     var name = NameId.unnamed;
     if (_take(.newWord)) {
       if (_kind != .openParen) name = _name();

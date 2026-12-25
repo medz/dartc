@@ -140,7 +140,7 @@ final class Members(
 
   /// The member of [key] that runs for an instance of the class [type].
   DeclarationId findImplementation(ClassId type, int key) {
-    final id = _findRunning(type, key);
+    final id = findRunning(type, key);
     return id != .none ? id : _findBelow(type, key);
   }
 
@@ -152,11 +152,11 @@ final class Members(
       next = _types.classOf(_headers.superclassOf(next))
     ) {
       if (next != type) {
-        final id = _findRunning(next, key);
+        final id = findRunning(next, key);
         if (id != .none) return id;
       }
       for (final mixin in _headers.mixinsOf(next).reversed) {
-        final id = _findRunning(_types.classOf(mixin), key);
+        final id = findRunning(_types.classOf(mixin), key);
         if (id != .none) return id;
       }
       if (_headers.superclassOf(next) == .none) break;
@@ -164,7 +164,8 @@ final class Members(
     return .none;
   }
 
-  DeclarationId _findRunning(ClassId type, int key) {
+  /// The member of [key] that [type] itself has a body for.
+  DeclarationId findRunning(ClassId type, int key) {
     final id = _declarations.find(type, key);
     final runs =
         id != .none &&
@@ -231,6 +232,16 @@ final class Members(
   /// The constructor [name] of a class, or none.
   DeclarationId constructorOf(ClassId type, NameId name, Library from) =>
       _declarations.find(type, _declarations.keyOf(name, from, .create));
+
+  /// The declaration of the constructor [name] of a class, which is that of a
+  /// class above if this one applies mixins, or none if there is no declaration.
+  DeclarationId runConstructorOf(ClassId type, NameId name, Library from) {
+    var owner = type;
+    while (_declarations.modifiers(owner).has(.application)) {
+      owner = _types.classOf(_headers.superclassOf(owner));
+    }
+    return constructorOf(owner, name, from);
+  }
 
   /// The type of the constructor [name] of a class, also if the class has it
   /// without a declaration, or none.

@@ -82,6 +82,7 @@ extension on Inference {
     VariableId? first,
   ) {
     final list = parts.parameters(_tree), result = parts.result(_tree);
+    _all(list).forEach(_annotationsOf);
     final parameters = _reader.readParameters(
       list,
       (index, parameter) => _parameterType(shape, list, index, parameter),
@@ -187,6 +188,7 @@ extension on Inference {
           : positional[position++];
       final value = parts.byDefault(_tree), local = _locals.meaning(parameter);
       body.setType(parameter, type);
+      body.setMeaning(parameter, Meaning.of(.local, local.index));
       if (!value.isNone) {
         _inConstant(() => _inferAs(value, type));
       } else if (needsDefaults) {

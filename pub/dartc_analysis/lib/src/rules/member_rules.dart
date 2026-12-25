@@ -7,6 +7,7 @@ import '../members.dart';
 import '../program.dart';
 import '../types.dart';
 import 'covariance.dart';
+import 'super_calls.dart';
 
 /// Finds members of a class that can not be there together, that do not fit to
 /// those above, or that are missing.
@@ -17,6 +18,7 @@ final class MemberRules(final Program _program) {
   Headers get _headers => _program.headers;
   Members get _members => _program.members;
   late final _covariance = Covariance(_program);
+  late final _superCalls = SuperCalls(_program);
 
   void check(DeclarationId id) {
     _checkNames(id);
@@ -264,6 +266,10 @@ final class MemberRules(final Program _program) {
     final below = [_headers.superclassOf(type)];
     for (final mixin in _headers.mixinsOf(type)) {
       final owner = _types.classOf(mixin);
+      for (final key in _superCalls.of(owner)) {
+        if (_runsIn(below, key)) continue;
+        _declarations.fail(type, 'A mixin calls what has no body above it.');
+      }
       for (final own in _declarations.inside(owner)) {
         if (!_isMember(own) || _declarations.isStatic(own)) continue;
         for (final slot in const [Slot.get, Slot.set]) {
@@ -278,6 +284,24 @@ final class MemberRules(final Program _program) {
       }
       below.add(mixin);
     }
+  }
+
+  /// Whether one of the types [below] a mixin, the first of which is the
+  /// superclass, has a body for the member of [key].
+  bool _runsIn(List<TypeId> below, int key) {
+    final superclass = _types.classOf(below.first);
+    // A class with instances has something to run for all of its members.
+    if (!_declarations.isAbstractClass(superclass) &&
+        _members.find(superclass, key) != .none) {
+      return true;
+    }
+    return _members.findImplementation(superclass, key) != .none ||
+        below
+            .skip(1)
+            .any(
+              (mixin) =>
+                  _members.findRunning(_types.classOf(mixin), key) != .none,
+            );
   }
 
   // Implementations.

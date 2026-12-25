@@ -22,25 +22,53 @@ String? stringOf(Tree tree, Node node) {
   }
 }
 
+/// The texts of the interpolation [node] around the expressions in it.
+List<String> textsAround(Tree tree, Node node) {
+  final parts = tree.leftPlace(node);
+  final reader = _StringReader(tree.source, tree.start(node))..begin();
+  final texts = [reader.readPart()];
+  for (var i = 2; i < tree.count(parts); i += 2) {
+    reader.goBehind(tree.item(parts, i));
+    texts.add(reader.readPart());
+  }
+  return texts;
+}
+
 final class _StringReader(final Uint8List _source, int start) {
   int _at = start;
+  bool _isRaw = false, _isLong = false;
+  int _quote = 0;
 
   static const _backslash = 0x5c;
 
   String read() {
-    final isRaw = _source[_at] == 0x72;
-    if (isRaw) _at++;
-    final quote = _source[_at];
-    final isLong = _source[_at + 1] == quote && _source[_at + 2] == quote;
-    _at += isLong ? 3 : 1;
-    if (isLong) _skipFirstLine();
+    begin();
+    return readPart();
+  }
+
+  /// Steps over the quotes at the start.
+  void begin() {
+    _isRaw = _source[_at] == 0x72;
+    if (_isRaw) _at++;
+    _quote = _source[_at];
+    _isLong = _source[_at + 1] == _quote && _source[_at + 2] == _quote;
+    _at += _isLong ? 3 : 1;
+    if (_isLong) _skipFirstLine();
+  }
+
+  /// Goes to the text behind an expression, which ends at [place].
+  void goBehind(int place) => _at = place;
+
+  /// Reads up to the end or to an expression.
+  String readPart() {
     final text = StringBuffer();
     var from = _at;
     void take() => text.write(utf8.decode(_source.sublist(from, _at)));
 
-    while (!_isEnd(quote, isLong)) {
+    while (!_isEnd) {
       final byte = _source[_at];
-      if (byte == _backslash && !isRaw) {
+      if (byte == 0x24 && !_isRaw) break;
+      if (byte == _backslash && !_isRaw) {
         take();
         _at++;
         text.writeCharCode(_escape());
@@ -58,9 +86,9 @@ final class _StringReader(final Uint8List _source, int start) {
     return text.toString();
   }
 
-  bool _isEnd(int quote, bool isLong) =>
-      _source[_at] == quote &&
-      (!isLong || _source[_at + 1] == quote && _source[_at + 2] == quote);
+  bool get _isEnd =>
+      _source[_at] == _quote &&
+      (!_isLong || _source[_at + 1] == _quote && _source[_at + 2] == _quote);
 
   /// A first line of nothing but white space is none of the text.
   void _skipFirstLine() {

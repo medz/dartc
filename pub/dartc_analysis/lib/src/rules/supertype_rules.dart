@@ -7,6 +7,7 @@ import '../libraries.dart';
 import '../program.dart';
 import '../types.dart';
 import '../variance.dart';
+import 'constructor_source.dart';
 
 /// The words behind which the types above a class are.
 enum _Clause() {
@@ -197,13 +198,11 @@ final class SupertypeRules(final Program _program) {
   }
 
   bool _isTrivial(DeclarationId constructor) {
-    final tree = _declarations.fileOf(constructor).tree;
-    final node = _declarations.nodeOf(constructor);
-    final parts = ConstructorParts(tree.rightPlace(node));
-    return !parts.modifiers(tree).has(.external) &&
-        tree.count(parts.parameters(tree)) == 0 &&
-        tree.count(parts.initializers(tree)) == 0 &&
-        (parts.body(tree).isNone || tree.kind(parts.body(tree)) == .noBody);
+    final own = ConstructorSource(_program, constructor);
+    return !own.modifiers.has(.external) &&
+        own.parameters.isEmpty &&
+        own.initializers.isEmpty &&
+        own.bodies.isEmpty;
   }
 
   // Enums.

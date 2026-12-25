@@ -93,8 +93,8 @@ extension on Parser {
     .nullWord ||
     .trueWord ||
     .falseWord ||
-    .hash ||
-    .constWord => _primary(),
+    .hash => _primary(),
+    .constWord => _constant(isPattern: true),
     _ => _fail('A pattern has to be here.'),
   };
 
@@ -107,8 +107,20 @@ extension on Parser {
     return name.isName && name != .whenWord && name != .asWord;
   }
 
+  /// The pattern of a declaration, whose word in front is for all variables.
+  Node _declaredPattern() {
+    final around = _isDeclaring;
+    _isDeclaring = true;
+    final pattern = _pattern();
+    _isDeclaring = around;
+    return pattern;
+  }
+
   Node _variablePattern() {
     final modifiers = _variableModifiers();
+    if (_isDeclaring && modifiers != .none) {
+      _fail('The word in front of the pattern is for all variables.');
+    }
     final type = _startsVariablePattern ? _type() : Node.none;
     final start = _place;
     if (_kind == .whenWord || _kind == .asWord) {
@@ -205,6 +217,7 @@ extension on Parser {
       _push(_add(.entryPattern, place, key, _pattern()));
       if (!_take(.comma)) break;
     }
+    if (_items.length == from) _fail('A map in a pattern has an entry.');
     _expect(.closeBrace);
     return _tree.add(.mapPattern, start, types.index, _list(from).index);
   }

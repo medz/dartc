@@ -66,6 +66,10 @@ final class Scopes(final Names _names, final Declarations _declarations) {
     }
   }
 
+  /// What an import of [library] can give, in order.
+  Iterable<DeclarationId> givenBy(Library library) =>
+      _givenInOrder[library.index];
+
   void _eachIn(Library library, void Function(DeclarationId, Slot) see) {
     final end = _declarations.endOf(library.id);
     var id = DeclarationId(library.id.index + 1);

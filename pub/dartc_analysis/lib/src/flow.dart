@@ -203,6 +203,9 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   bool isSetOnce(LocalId local) =>
       _modifiers[local.index]?.has(.isFinal) ?? false;
 
+  void fix(LocalId local, {required bool isFixed}) =>
+      _modifiers[local.index] = isFixed ? .isFinal : .none;
+
   void declare(
     LocalId local,
     TypeId type, {
