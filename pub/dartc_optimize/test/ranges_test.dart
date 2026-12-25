@@ -84,6 +84,10 @@ void main() {
     expect(_masks(IntShiftRight.new, 63), isTrue);
     expect(_masks(IntShiftRight.new, -1), isFalse);
   });
+  test('one more than an index is not zero', () {
+    expect(_testsNext(0), isFalse);
+    expect(_testsNext(-1), isTrue);
+  });
   test('a product keeps the bounds of its factor, rounded outward', () {
     // Twice a number from 0 to 31 is a number from 0 to 62.
     expect(
@@ -93,6 +97,31 @@ void main() {
       [false, null, null, true],
     );
   });
+}
+
+/// Whether a loop that counts up from [start] still tests that the next index
+/// is not zero.
+bool _testsNext(int start) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(start)), (v(2), IntLiteral(1))],
+      Jump(Edge(b(1), [v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [(v(4), IntLess(v(3), v(0)))],
+      Branch(v(4), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(5), IntAdd(v(3), v(2))),
+    ], Branch(v(5), Edge(b(1), [v(5)]), Edge(b(3)))),
+    BasicBlock(b(3), [], [], Return(v(3))),
+  ]).optimize();
+  return f.blocks.where((b) => b.end is Branch).length > 1;
 }
 
 /// Whether `x << n - leadingZeros(x)` needs no test of the count, once it is

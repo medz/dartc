@@ -272,17 +272,17 @@ final class _Ranges(final MirFunction _body) {
       case WordEquals(:final left, :final right)
           when _literalIs(_graph.ops[right], 0):
         final holds = _decides(block, left);
-        if (holds != null) return !holds;
-        final differs =
-            _atLeast(left, null, 1, at) || _atMost(left, null, -1, at);
-        return differs ? false : null;
+        return holds == null ? null : !holds;
       case IntLess(:final left, :final right):
         if (_atMost(left, right, -1, at)) return true;
         return _atLeast(left, right, 0, at) ? false : null;
       case IntBelow(:final left, :final right):
         return _natural(left, at) && _atMost(left, right, -1, at) ? true : null;
       default:
-        return null;
+        final differs =
+            _atLeast(condition, null, 1, at) ||
+            _atMost(condition, null, -1, at);
+        return differs ? true : null;
     }
   }
 
