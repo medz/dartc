@@ -26,7 +26,7 @@ final class LeafInliner(
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
   /// The first function of each form, and what others of that form became.
-  final _forms = <_Form, Declaration>{};
+  late final _forms = _FirstOfForm(_home);
   final _equals = <Declaration, Declaration>{};
 
   /// Functions that the word of an activation names.
@@ -153,13 +153,7 @@ final class LeafInliner(
     if (_isNeverEntered(body)) _never.add(id);
     if (_givesNull(body)) _nulls.add(id);
     if (roots.contains(id) || _activatedOnes.contains(id)) return;
-    final form = _Form(
-      body.blocks,
-      signature: (body.signature, _home?.call(id)),
-      self: id,
-    );
-    final next = _passedOn(body);
-    final first = next ?? _forms.putIfAbsent(form, () => id);
+    final next = _passedOn(body), first = next ?? _forms.of(body);
     if (first == id) return;
     if (next == null) _share(first, body);
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);

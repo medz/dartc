@@ -159,8 +159,11 @@ const _sdkImports = <String, Set<String>>{
 
 /// The libraries of such a package that may use all of them.
 const _systemLibraries = {
+  'pub/tls/lib/src/apple_trust.dart',
   'pub/tls/lib/src/socket.dart',
   'pub/tls/lib/src/system_roots.dart',
+  'pub/tls/lib/src/system_trust.dart',
+  'pub/tls/lib/src/windows_trust.dart',
 };
 
 /// What the tests of every package can use. The error of a failed check is an
