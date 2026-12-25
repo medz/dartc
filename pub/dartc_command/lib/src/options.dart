@@ -18,8 +18,9 @@ Usage: dartc <source.dart> -o <output> [options]
   --symbols            keep the names of functions for profilers and debuggers
   --no-simplify-mir    leave out optional optimization
   --threads <number>   the most threads that share independent work of the
-                       program, 1 for none beside its own. Without it, the
-                       work and the free processors decide
+                       program and its garbage collections, 1 for none beside
+                       its own. Without it, the work and the free processors
+                       decide
   --split              write what the program imports deferred to files in
                        <output>.features, which it loads when they are needed
   --asset <id>=<supply>

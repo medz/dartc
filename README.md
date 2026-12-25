@@ -334,7 +334,7 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
+| `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
@@ -409,6 +409,13 @@ and there is enough of it: calls of functions that only compute with numbers,
 and long loops that compute with typed data. The CPUs that are free at run time
 decide how many threads there are. A program without such work has no code for
 threads. The result is always the same as on one thread.
+
+On Linux and macOS up to four threads also look for the objects that are still
+in use, while the program waits for its garbage collector. They start when a heap
+has 8 MB or more and that collection has enough to look at. The code for this
+takes about 3.5 KB, so only a program with at least 128 KB of machine code has it
+by itself. To give it to a smaller program with a large heap, name a number, such
+as `--threads 4`.
 
 `--threads <number>` sets a limit, the calling thread among them. With
 `--threads 1` each isolate does all of its work itself. That fits a process

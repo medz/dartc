@@ -50,6 +50,7 @@ final class _ManagedHeap(
     FrameUses? frames, {
     InitialGrant? grant,
     FeatureSpace? modules,
+    MarkingThreads? tracers,
   }) {
     final calls = _entries(used);
     final pages = _pagesOf(target);
@@ -63,6 +64,7 @@ final class _ManagedHeap(
       grant: grant,
       ownsCursor: !used.contains(heapState),
       modules: modules,
+      threads: tracers,
     );
     assert(
       _verifiedHeap([
@@ -108,6 +110,36 @@ typedef _ProgramImage = ({
   Map<String, int> zeroFill,
 });
 
+/// How much code a program has whose collections share their work unasked. The
+/// threads for that would add too much to a smaller one.
+const _tracedBytes = 1 << 17;
+
+/// What gives the collections of a program with all the [fragments] threads.
+MarkingThreads? _worthTracers(
+  Iterable<Fragment> fragments,
+  MarkingThreads? tracers,
+) {
+  final bytes = fragments.fold(0, (n, f) => n + f.code.length);
+  return bytes >= _tracedBytes || tracers?.most != null ? tracers : null;
+}
+
+/// Threads share the work of a large move in a program that has them for it.
+String _mover(List<Fragment> fragments) {
+  final shared = _serviceSymbol(moveMemory);
+  final divides = fragments.any((f) => f.symbol == shared);
+  return divides ? shared : _serviceSymbol(moveBytes);
+}
+
+/// What exchanges a word, if only the threads of a collection do that.
+List<Fragment> _exchange(Isa isa, List<Fragment> fragments) {
+  final symbol = _serviceSymbol(compareExchange);
+  final has = fragments.any((f) => f.symbol == symbol);
+  final needs = fragments.any(
+    (f) => f.relocations.any((r) => r.symbol == symbol),
+  );
+  return [if (needs && !has) isa.compareExchange(symbol)!];
+}
+
 /// Consume the selected functions, including any startup and library
 /// helpers. Place all code once, then encode return PCs in the final layout.
 _ProgramImage _assembleProgram(
@@ -121,18 +153,17 @@ _ProgramImage _assembleProgram(
   Set<String> privateFunctions = const {},
   bool hostLinked = false,
   _Split? split,
+  MarkingThreads? tracers,
 }) {
   final fragments = code.fragments;
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
-  // Threads share the work of a large move in a program that has them for it.
-  final mover = _serviceSymbol(moveMemory);
-  final divides = fragments.any((f) => f.symbol == mover);
+  final mover = _mover(fragments);
   Fragment compiled(LirFunction service) => _compileService(
     target,
     service,
     code.imports,
-    (id) => divides && id == moveBytes ? mover : _serviceSymbol(id),
+    (id) => id == moveBytes ? mover : _serviceSymbol(id),
     isolated: isolated,
     hostLinked: hostLinked,
   );
@@ -145,7 +176,7 @@ _ProgramImage _assembleProgram(
   final uses = _frameUses(all), used = requested();
   final unwinding = _throws(all) ? _unwindTable(target, anchor, all) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding?.layout);
-  for (final service in [
+  final services = [
     if (unwinding != null) _unwinding(target, unwinding, fragments, split),
     if (heap != null)
       ...heap._services(
@@ -155,12 +186,13 @@ _ProgramImage _assembleProgram(
         uses,
         grant: grant,
         modules: split?.space,
+        tracers: _worthTracers(all, tracers),
       ),
-  ]) {
-    fragments.add(compiled(service));
-  }
+  ];
+  fragments.addAll(services.map(compiled));
   fragments.addAll(_throwEntries(target, all, anchor, isolated));
   fragments.addAll(_ownServices(isa, used));
+  if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
@@ -205,6 +237,7 @@ Map<String, int> _programStorage(
     if (hasWorkers) threadPool: threadPoolBytes,
     // A handler can outlive all that threw to it.
     if (names(caughtObject)) caughtObject: 8,
+    if (names(traceOwner)) traceOwner: 8,
     if (names(_serviceSymbol(sharedWord)))
       _serviceSymbol(sharedWord): sharedWords * 8,
     for (final MapEntry(key: symbol, value: bytes) in isaOf(
@@ -242,6 +275,9 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     moveBytes: 3,
     fillBytes: 3,
     Declaration(library: 'libc', name: 'munmap'): 2,
+    ...threadImports(.linux),
+    ...threadImports(.darwin),
+    compareExchange: 3,
     releaseAtUnload: 1,
   };
   for (final fn in functions) {
