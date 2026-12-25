@@ -22,6 +22,7 @@
 - **Typed data is read and written without extra work.** Views hold the address of their first element, single accesses are no longer calls, and more index checks are left out.
 - **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
+- **A local function knows the class of a new list, set or map that it uses from outside**, such as `final all = <int>[]`. Adding to one goes straight to its code.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
 - **A product of 128 bits takes one instruction**, in any package that works out its upper 64 bits from the halves of the factors, as hash functions, random numbers and arithmetic with large numbers do. `package:xxh3` takes a third less time for 128 bytes. [What the compiler finds](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md#arithmetic-with-an-instruction-of-its-own).

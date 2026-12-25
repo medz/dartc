@@ -163,7 +163,11 @@ final class _Closures(final LibraryMir sources) {
         return _Functions([target(local(f, routine))]);
       case final VariableElement v:
         final type = routine.resolve(v.type);
-        final kind = sources._heldKind(type, late: v.isLate);
+        final kind = sources._heldKind(
+          type,
+          late: v.isLate,
+          made: creation(routine, v),
+        );
         if (kind == null) throw const _OutsideSlice();
         return boxed.contains(v) ? _Box(kind) : kind;
       case final InstanceElement owner:
@@ -172,6 +176,14 @@ final class _Closures(final LibraryMir sources) {
       default:
         throw const _OutsideSlice();
     }
+  }
+
+  /// What the new object is that [v], captured by [of], always holds.
+  InterfaceType? creation(_Routine of, VariableElement v) {
+    if (boxed.contains(v)) return null;
+    final own = plan(of.element);
+    final init = own.initializers[v];
+    return init == null ? null : sources._creationBy(own.source, init, of);
   }
 
   /// The local function [f] of [outer].
@@ -298,6 +310,10 @@ final class _CapturePlan(
   /// What each local function captures, its nested ones included.
   final free = <LocalFunctionElement, Set<Element>>{};
   final writes = <VariableElement, List<int>>{};
+
+  /// What each variable starts with that has an initializer, but for constants,
+  /// whose lists cannot grow.
+  final initializers = <VariableElement, Node>{};
 
   /// What the first read of each late variable evaluates.
   final lateInitializers = <VariableElement, Node>{};
@@ -497,9 +513,10 @@ final class _CapturePlan(
         see(child.body);
         _inside.removeLast();
       case .variable when !source.right(node).isNone:
-        final variable = source.localAt(node);
-        if (variable is LocalVariableElement && variable.isLate) {
-          lateInitializers[variable] = source.right(node);
+        if (source.localAt(node) case final LocalVariableElement variable) {
+          final init = source.right(node);
+          if (!variable.modifiers.has(.isConst)) initializers[variable] = init;
+          if (variable.isLate) lateInitializers[variable] = init;
         }
         parts(node);
       default:
