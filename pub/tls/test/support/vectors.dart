@@ -28,9 +28,9 @@ Iterable<Map<String, Object?>> wycheproof(String name, String digest) sync* {
   if (!file.existsSync()) {
     // Suites that run together may fetch the same file.
     file.parent.createSync(recursive: true);
-    File('${file.path}.$pid')
-      ..writeAsBytesSync(_fetched('testvectors_v1/${name}_test.json'))
-      ..renameSync(file.path);
+    final fetched = '${file.path}.$pid';
+    _fetch('testvectors_v1/${name}_test.json', fetched);
+    File(fetched).renameSync(file.path);
   }
   final bytes = file.readAsBytesSync();
   final found = hexOf((Sha256()..add(bytes)).close());
@@ -47,8 +47,8 @@ Iterable<Map<String, Object?>> wycheproof(String name, String digest) sync* {
   }
 }
 
-/// The file at [path] of Wycheproof.
-List<int> _fetched(String path) {
+/// Writes the file at [path] of Wycheproof to [output].
+void _fetch(String path, String output) {
   final url =
       'https://raw.githubusercontent.com/C2SP/wycheproof/$_revision/$path';
   final fetched = Process.runSync('curl', [
@@ -59,15 +59,17 @@ List<int> _fetched(String path) {
     '--retry',
     '5',
     '--retry-all-errors',
+    // Each try starts the file again. A pipe would keep what a failed one sent.
+    '--output',
+    output,
     url,
-  ], stdoutEncoding: null);
+  ]);
   if (fetched.exitCode != 0) {
     throw StateError(
       'The vectors could not be downloaded, so this test has checked nothing. '
       '$url: ${fetched.stderr}',
     );
   }
-  return fetched.stdout as List<int>;
 }
 
 /// The bytes that [vector] gives for [name].
