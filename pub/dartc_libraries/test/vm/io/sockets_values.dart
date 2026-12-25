@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -91,8 +92,29 @@ Future<void> sourcePorts() async {
   }
 }
 
-/// Until the other one listens, the first server gets every connection.
+/// Servers of one port share its connections, but until the other one listens,
+/// the first gets all.
 Future<void> sharedServers() async {
+  final loopback = InternetAddress.loopbackIPv4;
+  final first = await ServerSocket.bind(loopback, 0, shared: true);
+  final second = await ServerSocket.bind(loopback, first.port, shared: true);
+  final counts = [0, 0];
+  final all = Completer<void>();
+  void count(int index, Socket socket) {
+    counts[index]++;
+    socket.destroy();
+    if (counts[0] + counts[1] == 20) all.complete();
+  }
+
+  first.listen((socket) => count(0, socket));
+  second.listen((socket) => count(1, socket));
+  for (var i = 0; i < 20; i++) {
+    (await Socket.connect(loopback, first.port)).destroy();
+  }
+  await all.future;
+  await first.close();
+  await second.close();
+
   for (final host in await loopbacks()) {
     for (final v6Only in [false, true]) {
       Future<ServerSocket> bind(int port) =>

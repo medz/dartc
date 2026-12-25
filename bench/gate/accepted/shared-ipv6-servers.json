@@ -1,5 +1,6 @@
 {
-  "why": "Reading the addresses of the interfaces on Linux also looks at how far each reaches, so that only link-local ones get a scope. dartc holds that code.",
+  "why": "Reading the addresses of the interfaces on Linux also looks at how far each reaches, so that only link-local ones get a scope and ::1 equals the same address written out. dartc holds that code.",
+  "fixes": "#720",
   "bytes": {
     "dartc": 64
   }
