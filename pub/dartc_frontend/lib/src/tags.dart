@@ -152,6 +152,10 @@ extension on LibraryMir {
               storage: op.storage,
               traced: op.traced,
             ),
+          ClassTag(:final receiver, :final usual?) => ClassTag(
+            receiver,
+            usual: _tags[usual],
+          ),
           FunctionTable(:final places, :final targets) => FunctionTable(
             places.map((tag) => _tags[tag]),
             targets,
