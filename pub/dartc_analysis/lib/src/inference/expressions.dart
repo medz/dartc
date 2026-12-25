@@ -92,7 +92,7 @@ extension _Expressions on Inference {
     if (own == TypeId.voidType && wanted != own) {
       _fail(node, Inference._noValue);
     }
-    final type = _made(own, wanted);
+    final type = _made(node, own, wanted);
     if (!_subtypes.isSubtype(type, wanted)) {
       final text = _text(wanted);
       _fail(node, "A '$text' is wanted here, and not a '${_text(own)}'.");
@@ -100,14 +100,17 @@ extension _Expressions on Inference {
     return type;
   }
 
-  TypeId _made(TypeId own, TypeId wanted) {
+  TypeId _made(Node node, TypeId own, TypeId wanted) {
     if (_subtypes.isSubtype(own, wanted)) return own;
     if (_types.kind(own) == .dynamicType) return wanted;
     final call = _callOf(own, wanted);
     if (call == TypeId.none) return own;
     if (_types.shapeOf(call).variableCount == 0) return call;
     final shape = _functionIn(wanted);
-    return shape == null ? call : _solved(call, shape)?.type ?? call;
+    final solved = shape == null ? null : _solved(call, shape);
+    if (solved == null) return call;
+    body.setInstantiation(node, solved.arguments);
+    return solved.type;
   }
 
   /// The type of the method `call` if a function is [wanted] and [own] is that
@@ -145,7 +148,7 @@ extension _Expressions on Inference {
     if (shape == null || shape.variableCount > 0) return type;
     final solved = _solved(type, shape);
     if (solved == null) return type;
-    body.setArguments(node, solved.arguments);
+    body.setInstantiation(node, solved.arguments);
     return solved.type;
   }
 
@@ -295,7 +298,7 @@ extension _Expressions on Inference {
     if (type == TypeId.voidType) _fail(node, Inference._noValue);
     if (context == TypeId.unknown) return type;
     // What does not fit is left to the place where the record is.
-    final made = _made(type, _algebra.closures.greatest(context));
+    final made = _made(node, type, _algebra.closures.greatest(context));
     if (made != type) body.setCoerced(node, made);
     return made;
   }

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'ids.dart';
@@ -62,11 +64,33 @@ final class TypedBody() {
   final _meanings = NodeColumn();
   final _written = NodeColumn();
   final _arguments = NodeColumn();
+  final _instantiations = NodeColumn();
   final _lists = Lists(16);
+  Uint32List _locals = Uint32List(0);
+
+  /// Tells what the names of the [locals] mean that no expression has, such as
+  /// those behind which they are declared.
+  void addLocals(Locals locals) {
+    _locals = .fromList(locals.nodes as List<int>);
+    locals.each((node, local) {
+      if (meaning(node) != Meaning.none) return;
+      setMeaning(node, Meaning.of(.local, local.index));
+    });
+  }
+
+  /// What declares [local]. If several nodes do, it is the first.
+  Node nodeOf(LocalId local) => Node(_locals[local.index]);
 
   /// Gives back the room that is not used, when all is found out.
   void pack() {
-    for (final column in [_types, _coerced, _meanings, _written, _arguments]) {
+    for (final column in [
+      _types,
+      _coerced,
+      _meanings,
+      _written,
+      _arguments,
+      _instantiations,
+    ]) {
       column.pack();
     }
     _lists.pack();
@@ -77,7 +101,8 @@ final class TypedBody() {
   void setType(Node node, TypeId type) => _types[node] = type.index;
 
   /// The type that the value of an expression gets where it is used, if that
-  /// is another one.
+  /// is another one. A pattern has the type that its class, its variable or its
+  /// constant has.
   TypeId coerced(Node node) => TypeId(_coerced[node]);
   void setCoerced(Node node, TypeId type) => _coerced[node] = type.index;
 
@@ -95,4 +120,11 @@ final class TypedBody() {
       _lists.all(_arguments[node]) as List<TypeId>;
   void setArguments(Node node, List<TypeId> arguments) =>
       _arguments[node] = _lists.add(arguments as List<int>);
+
+  /// The type arguments that the generic function which an expression gives, or
+  /// the method `call` of its value, gets because of where it is used.
+  List<TypeId> instantiation(Node node) =>
+      _lists.all(_instantiations[node]) as List<TypeId>;
+  void setInstantiation(Node node, List<TypeId> arguments) =>
+      _instantiations[node] = _lists.add(arguments as List<int>);
 }

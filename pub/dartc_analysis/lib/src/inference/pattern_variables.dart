@@ -37,7 +37,7 @@ extension on Inference {
   /// Whether the variables that two patterns declare are the same to what comes
   /// after them.
   bool _isSame(Node a, Node b) =>
-      body.type(a) == body.type(b) && _isFinal(a) == _isFinal(b);
+      body.coerced(a) == body.coerced(b) && _isFinal(a) == _isFinal(b);
 
   bool _isFinal(Node pattern) =>
       _tree.modifiersAt(_tree.rightPlace(pattern), 0).has(.isFinal);

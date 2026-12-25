@@ -25,7 +25,7 @@ final class _Package(
 
 /// Sources on the disk. The libraries of the language are those of the
 /// repository [checkout].
-final class DiskSources(final Uri checkout, {Uri? program}) implements Sources {
+base class DiskSources(final Uri checkout, {Uri? program}) implements Sources {
   /// Where the packages of the program are told.
   final Uri _program = program ?? checkout;
   late final Uri libraries = checkout.resolve('pub/dartc_libraries/lib/');
@@ -34,6 +34,10 @@ final class DiskSources(final Uri checkout, {Uri? program}) implements Sources {
   late final _others = _program == checkout ? _own : _packagesOf(_program);
   late final _packages = [..._others, ..._own]
     ..sort((a, b) => '${b.root}'.length - '${a.root}'.length);
+  List<(String, Uri)> get packages => [
+    for (final one in _packages) (one.name, one.libraries),
+  ];
+
   late final _byName = {
     for (final one in [..._own, ..._others]) one.name: one.libraries,
   };

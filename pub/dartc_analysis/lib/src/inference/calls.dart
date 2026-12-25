@@ -103,7 +103,8 @@ extension on Inference {
         declared: _calledBy(node, left),
       );
     }
-    _reader.readAll(arguments.types(_tree));
+    final types = arguments.types(_tree);
+    if (types != .none) body.setArguments(node, _reader.readAll(types));
     for (final argument in _all(arguments.values(_tree))) {
       _use(_valueIn(argument), TypeId.unknown);
     }

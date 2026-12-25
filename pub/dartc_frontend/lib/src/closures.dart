@@ -514,7 +514,7 @@ bool _isOfThis(Element e, Identifier node) =>
     _isUnqualified(node);
 
 /// Whether nothing stands before the name [node].
-bool _isUnqualified(Identifier node) => switch (node.parent) {
+bool _isUnqualified(Identifier node) => node is SimpleIdentifier && switch (node.parent) {
   PropertyAccess(:final propertyName) => propertyName != node,
   PrefixedIdentifier(:final identifier) => identifier != node,
   MethodInvocation(:final methodName, :final realTarget) =>

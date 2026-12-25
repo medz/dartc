@@ -39,10 +39,11 @@ final class ConstantValues(final Program program) {
       _declarations.fail(id, 'The value of this depends on itself.');
     }
     try {
-      final inference = bodyOf(id);
-      return _known[id] = _declarations.kind(id) == .constant
-          ? _enumValue(id, inference)
-          : _variable(id, inference);
+      return _known[id] = switch (_declarations.kind(id)) {
+        .constant => _enumValue(id, bodyOf(id)),
+        .enumValues => _enumValues(id),
+        _ => _variable(id, bodyOf(id)),
+      };
     } on ProgramFailure catch (failure) {
       _failures[id] = failure;
       rethrow;
@@ -68,6 +69,12 @@ final class ConstantValues(final Program program) {
       enumValue: id,
     );
   }
+
+  ConstantId _enumValues(DeclarationId id) =>
+      constants.collection(.list, program.members.typeOf(id), [
+        for (final value in _declarations.inside(_declarations.ownerOf(id)))
+          if (_declarations.kind(value) == .constant) of(value),
+      ]);
 
   final _bodies = <DeclarationId, TypedBody>{};
 

@@ -24,7 +24,9 @@ extension InferenceOfMembers on Inference {
       default:
         break;
     }
-    return body..pack();
+    return body
+      ..addLocals(_locals)
+      ..pack();
   }
 
   /// The type of a variable without one, by its value.

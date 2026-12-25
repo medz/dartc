@@ -149,7 +149,6 @@ extension on Inference {
   /// The type of the [member] that is read of the value in [slot].
   TypeId _readMember(Node node, Member member, int slot) {
     body.setMeaning(node, Meaning.member(member));
-    if (member.arguments.isNotEmpty) body.setArguments(node, member.arguments);
     _slot = Flow.noSlot;
     if (slot != Flow.noSlot &&
         member.kind == .instance &&
@@ -293,6 +292,7 @@ extension on Inference {
         _program.lookup.argumentsFor(named.id, _subtypes.nonNull(type)) ??
         headers.defaultsOf(named.id);
     body.setArguments(node, arguments);
+    body.setMeaning(node, Meaning.of(.static, named.id.index));
     final target = _types.substitute(on, first, arguments);
     body.setType(node, target);
     final own = isAware ? _subtypes.nonNull(type) : type;
@@ -317,7 +317,6 @@ extension on Inference {
       _fail(node, "The extension has no member '${_names.text(name)}'.");
     }
     body.setMeaning(node, Meaning.member(member));
-    body.setArguments(node, member.arguments);
     _slot = Flow.noSlot;
     return member.type;
   }

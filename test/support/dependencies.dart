@@ -57,6 +57,14 @@ const _imports = <String, Set<String>>{
     'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
+  'dartc_translation': {
+    'dartc/compiler_api.dart',
+    'dartc_analysis/dartc_analysis.dart',
+    'dartc_ffi/dartc_ffi.dart',
+    'dartc_ir/mir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_syntax/dartc_syntax.dart',
+  },
   'dartc_frontend': {
     'analyzer/dart/',
     'dartc_ir/mir.dart',
@@ -198,6 +206,7 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_sources/lib/src/session.dart': {'CompileFailure', 'SourceProblem'},
   'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
   'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
+  'pub/dartc_translation/lib/src/native_types.dart': {'Target'},
 };
 
 /// Diagnostics for declarations in production manifests and Dart libraries.

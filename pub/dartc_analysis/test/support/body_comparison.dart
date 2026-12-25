@@ -93,7 +93,10 @@ final class _Comparison(
     }
     final tree = file.tree;
     void see(Node node) {
-      final type = body.type(node), kind = tree.kind(node);
+      final kind = tree.kind(node);
+      final type = kind == .variablePattern || kind == .namePattern
+          ? body.coerced(node)
+          : body.type(node);
       final place = tree.start(node);
       if (type != TypeId.none && _isCompared(kind)) {
         (_seen[file.uri] ??= {}).add(place);

@@ -51,6 +51,13 @@ final class Locals() {
 
   LocalId meaning(Node node) => LocalId(_meanings[node] - 1);
 
+  /// The nodes of all locals, by their numbers.
+  List<Node> get nodes => [for (final local in _declared) local.node];
+
+  /// Calls [see] with each node that means or declares a local.
+  void each(void Function(Node node, LocalId local) see) =>
+      _meanings.each((node, value) => see(node, LocalId(value - 1)));
+
   Region region(Node node) => _regions[node.index]!;
 
   Set<LocalId> writtenIn(Region region) => _in(_writes, region._written);

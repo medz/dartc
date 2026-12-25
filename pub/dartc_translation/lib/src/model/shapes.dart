@@ -1,0 +1,181 @@
+import 'elements.dart';
+import 'types.dart';
+
+// Code is shared by all type arguments that a word holds in the same way. An
+// argument whose values are scalars, or records of nothing else, has code of
+// its own. For all others the shape of a class or function has `someType`,
+// and what the arguments really are is known at run time, where code asks.
+
+/// Foreign types tell the layout of memory, and only a compiler knows it.
+bool _isLayout(TypeParameterElement parameter) => switch (parameter.bound) {
+  final InterfaceType own => own.isDartCoreFunction || own.element.isForeign,
+  FunctionType() => true,
+  _ => false,
+};
+
+/// Whether [type] as a type argument has code of its own.
+bool isExact(DartType type) => switch (type) {
+  NeverType() => true,
+  InterfaceType() =>
+    type.isDartCoreInt ||
+        type.isDartCoreDouble ||
+        type.isDartCoreBool ||
+        type.isDartCoreNum ||
+        type.isDartCoreNull,
+  RecordType() => type.fields.every(isExact),
+  _ => false,
+};
+
+/// Whether every type that has the argument [type] of [parameter] tells so.
+bool isKept(TypeParameterElement parameter, DartType type) =>
+    isExact(type) || _isLayout(parameter) && !type.isOpen;
+
+/// What the code for the argument [type] of [parameter] depends on. A class
+/// that applies a mixin has its members, each as if it were declared there. So
+/// their code keeps what the source says of the arguments.
+/// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6130)
+DartType shapeOf(TypeParameterElement parameter, DartType type) =>
+    isKept(parameter, type) || parameter.owner is MixinElement && !type.isOpen
+    ? type
+    : type.model.someType;
+
+List<DartType> shapesOf(
+  List<TypeParameterElement> parameters,
+  List<DartType> types,
+) => [for (final (i, t) in types.indexed) shapeOf(parameters[i], t)];
+
+/// [types] as shared code sees them. One without code of its own goes by the
+/// name of its parameter.
+List<DartType> ownTypes(
+  List<TypeParameterElement> parameters,
+  List<DartType> types,
+) => [
+  for (final (i, t) in types.indexed)
+    shapeOf(parameters[i], t).isSome ? parameters[i].own.type : t,
+];
+
+InterfaceType withArguments(InterfaceType type, List<DartType> arguments) =>
+    type.element.instantiate(arguments);
+
+/// The type of the objects of a class, whose arguments have shapes.
+InterfaceType objectShapeOf(InterfaceType type) => withArguments(
+  type,
+  shapesOf(type.element.typeParameters, type.typeArguments),
+);
+
+/// What [types] tell of the arguments of shared code: each closed type, unless
+/// a record of it has more words there than here.
+List<DartType?> knownOf(List<DartType> types) => [
+  for (final t in types) t.isOpen || t is RecordType && !isExact(t) ? null : t,
+];
+
+/// [type], or null too where [other] has it.
+DartType _optionalAs(DartType type, DartType other) =>
+    type.model.isNullable(other) ? type.orNull : type;
+
+/// The static type [type] as far as shapes tell. The shape of every object
+/// that has [type] is a subtype of it.
+InterfaceType staticShapeOf(InterfaceType type) {
+  final model = type.model;
+  return type.withArguments([
+    for (final (i, t) in type.typeArguments.indexed)
+      if (isKept(type.element.typeParameters[i], t))
+        t
+      else if (t is RecordType)
+        _staticFields(t)
+      else if (admitsScalars(t))
+        model.objectQuestionType
+      else
+        _optionalAs(model.someType, t),
+  ]);
+}
+
+/// The record [type] as far as shapes tell. A field whose value has no code of
+/// its own can hold any.
+DartType _staticFields(RecordType type) {
+  final model = type.model;
+  DartType shape(DartType t) => switch (t) {
+    _ when isExact(t) => t,
+    RecordType() => _staticFields(t),
+    _ => model.objectQuestionType,
+  };
+  final result = model.recordType(
+    [for (final f in type.positionalFields) shape(f.type)],
+    {for (final f in type.namedFields) f.name!: shape(f.type)},
+  );
+  return _optionalAs(result, type);
+}
+
+/// Whether a type with code of its own can be a subtype of [type].
+bool admitsScalars(DartType type) {
+  final model = type.model;
+  type = type.closure;
+  if (type is RecordType) return true;
+  if (type is InterfaceType && type.isDartAsyncFutureOr) {
+    return admitsScalars(type.typeArguments.single);
+  }
+  return [
+    model.intType,
+    model.doubleType,
+    model.boolType,
+    model.recordClass,
+  ].any((t) => model.isSubtypeOf(t, type));
+}
+
+/// Whether an object with the shape [own] can have a type with the shape
+/// [wide].
+bool hasShape(InterfaceType own, InterfaceType wide) =>
+    own.model.shapes.of(own, wide, () => _fits(own, wide));
+
+bool _fits(InterfaceType own, InterfaceType wide) =>
+    switch (own.asInstanceOf(wide.element)) {
+      null => false,
+      final base => _isCovered(base, [
+        for (final (i, t) in base.typeArguments.indexed)
+          isKept(base.element.typeParameters[i], t) ? t : t.model.someType,
+      ], wide),
+    };
+
+/// Whether [wide] has every shape that the static type [own] has.
+bool hasShapes(InterfaceType own, InterfaceType wide) =>
+    own.model.staticShapes.of(own, wide, () => _fitsAll(own, wide));
+
+bool _fitsAll(InterfaceType own, InterfaceType wide) =>
+    switch (own.asInstanceOf(wide.element)) {
+      null => false,
+      final base => _isCovered(base, base.staticShape.typeArguments, wide),
+    };
+
+/// Whether [wide] admits [own], whose arguments static types see as [seen]. The
+/// receiver of a mixin's code is [wide] too, and tells what they are.
+bool _isCovered(InterfaceType own, List<DartType> seen, InterfaceType wide) {
+  final model = own.model;
+  return seen.indexed.every((t) {
+    final (at, argument) = t;
+    final limit = wide.typeArguments[at];
+    // A record with a reference in it is one of the values that share code.
+    return model.isSubtypeOf(own.typeArguments[at], limit) ||
+        model.isSubtypeOf(argument, limit) ||
+        limit is RecordType &&
+            !isExact(limit) &&
+            model.isSubtypeOf(argument, _optionalAs(model.someType, limit));
+  });
+}
+
+/// Tells of a function type whether some instance of it can have [type]. No
+/// type that a variable of a scope around the function stands for is below one
+/// with code of its own.
+bool Function(DartType own) instancesOf(DartType type) {
+  final model = type.model, wide = type.closure;
+  final isScalar = type is FunctionType && isExact(type.returnType);
+  bool returnsOpen(DartType own) => switch (own) {
+    FunctionType(
+      returnType: TypeParameterType(:final element),
+      :final typeParameters,
+    ) =>
+      !typeParameters.contains(element),
+    _ => false,
+  };
+  return (own) =>
+      !(isScalar && returnsOpen(own)) && model.isSubtypeOf(own.least, wide);
+}

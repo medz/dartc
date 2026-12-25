@@ -90,7 +90,8 @@ final class ConstantExpressions(
   }
 
   ConstantId valueOf(Node node) {
-    final value = _valueOf(node), wanted = _body.coerced(node);
+    final value = _specialized(node, _valueOf(node));
+    final wanted = _body.coerced(node);
     if (wanted == TypeId.none || value == .unknown) return value;
     return _cast(node, value, wanted);
   }

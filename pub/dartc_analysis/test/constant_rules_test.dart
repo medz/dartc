@@ -22,8 +22,11 @@ void _testValues() => expectRules(r'''
 class const Check(bool holds) {
   this : assert(holds);
 }
-const text = 'ab', number = 7, half = 0.5;
+enum Side { left, right }
+const text = 'ab', number = 7, half = 0.5, large = 9007199254740993;
 void main() {
+  const Check(identical(Side.values, const [Side.left, Side.right]));
+  const Check(large != large - 1.0 && large > large - 1.0);
   const Check(number * 2 - 1 == 13 && number ~/ 2 == 3 && number % 4 == 3);
   const Check(-number == -7 && ~number == -8 && (number << 2 | 1) == 29);
   const Check(number / 2 == 3.5 && half + 1 == 1.5 && 2 * half == 1);

@@ -195,8 +195,17 @@ extension on Inference {
     _promoted(state, value.slot, type, own),
     _sourceOf(value),
     type,
-    own,
+    _isLessNull(value, type, own) ? value.type : own,
   );
+
+  /// Whether [own] is the type of [value] without null, and [type] is part of
+  /// the latter only. An extension type that does not implement Object is a
+  /// subtype of `Object?` and not of Object.
+  bool _isLessNull(_Matched value, TypeId type, TypeId own) =>
+      own != value.type &&
+      !_subtypes.isSubtype(type, own) &&
+      _subtypes.isSubtype(type, value.type) &&
+      own == _subtypes.nonNull(value.type);
 
   /// Looks at a [pattern] where [value] is matched. If it can not match, what
   /// is known then is added to what is known where all of it did not.
@@ -215,6 +224,7 @@ extension on Inference {
         _match(right, value);
       case .castPattern:
         final type = _reader.read(right), own = _typeOf(value);
+        body.setType(right, type);
         body.setCoerced(pattern, type);
         _flow.now = _narrowed(_flow.now, value, type, own);
         _match(
@@ -290,7 +300,7 @@ extension on Inference {
         ? _typeOf(value)
         : _requireVariable(pattern, value, written);
     final declared = written ?? _variableType(own);
-    body.setType(pattern, declared);
+    body.setCoerced(pattern, declared);
     _flow.declare(
       local,
       declared,
@@ -314,7 +324,7 @@ extension on Inference {
     if (_tree.kind(constant) == .namePattern) {
       _slot = Flow.noSlot;
       type = _name(constant);
-      body.setType(constant, type);
+      body.setCoerced(constant, type);
     } else {
       type = _infer(constant, own);
     }
@@ -448,7 +458,7 @@ extension on Inference {
   void _matchObject(Node pattern, _Matched value) {
     final type = _objectType(_tree.leftNode(pattern), _typeOf(value));
     final own = _require(pattern, value, type);
-    body.setType(pattern, type);
+    body.setCoerced(pattern, type);
     for (final field in _all(_tree.rightPlace(pattern))) {
       final name = _fieldName(field);
       final member = _find(field, type, name, .get);

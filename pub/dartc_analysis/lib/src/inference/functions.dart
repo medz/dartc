@@ -56,6 +56,9 @@ extension on Inference {
     final typeParameters = parts.typeParameters(_tree);
     final count = _tree.count(typeParameters);
     final first = count == 0 ? null : _reader.enter(typeParameters);
+    for (final (i, node) in _all(typeParameters).indexed) {
+      body.setMeaning(node, Meaning.of(.variable, first!.index + i));
+    }
     final wanted = _functionIn(context);
     final shape = wanted == null || wanted.variableCount != count
         ? null

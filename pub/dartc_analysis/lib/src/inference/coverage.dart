@@ -58,7 +58,7 @@ extension on Inference {
       case .recordPattern:
         return [_recordSpace(pattern)];
       case .objectPattern:
-        return [_objectSpace(pattern, body.type(pattern))];
+        return [_objectSpace(pattern, body.coerced(pattern))];
       case .constantPattern:
         return _constantSpace(left);
       default:

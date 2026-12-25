@@ -236,7 +236,7 @@ extension on Inference {
 
   void _tryCatch(Node block, Place clauses) {
     final before = _flow.now, region = _locals.region(block);
-    final caught = _flow.unsure(
+    final unsure = _flow.unsure(
       before,
       _locals.writtenIn(region),
       _locals.capturedIn(region),
@@ -246,11 +246,12 @@ extension on Inference {
     var after = _flow.now;
     for (final clause in _all(clauses)) {
       final parts = _tree.leftPlace(clause), type = _tree.nodeAt(parts, 0);
-      _flow.now = caught.split;
-      _declareCaught(
-        _tree.nodeAt(parts, 1),
-        type.isNone ? _program.headers.objectType : _reader.read(type),
-      );
+      _flow.now = unsure.split;
+      final caught = type.isNone
+          ? _program.headers.objectType
+          : _reader.read(type);
+      if (!type.isNone) body.setType(type, caught);
+      _declareCaught(_tree.nodeAt(parts, 1), caught);
       _declareCaught(_tree.nodeAt(parts, 2), _core('StackTrace'));
       _statement(_tree.rightNode(clause));
       after = _flow.join(after, _flow.now);

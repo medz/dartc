@@ -87,8 +87,8 @@ final class Constants() {
     return _intern(.text, _texts.length - 1, const []);
   }();
 
-  /// The symbol [name], which has the number of its [library] if it is
-  /// private.
+  /// The symbol [name], which has the number of its [library] after
+  /// 0 if it is private.
   ConstantId symbol(NameId name, [int library = 0]) =>
       _intern(.symbol, name.index, [library]);
 
@@ -144,6 +144,13 @@ final class Constants() {
   double floatOf(ConstantId value) => _floats[_heads[value.index]];
   String textOf(ConstantId value) => _texts[_heads[value.index]];
   NameId nameOf(ConstantId value) => NameId(_heads[value.index]);
+
+  /// The number of the library that the name of a symbol is private to, or
+  /// null.
+  int? privacyOf(ConstantId symbol) {
+    final number = _items(symbol).first;
+    return number == 0 ? null : number - 1;
+  }
 
   DeclarationId declarationOf(ConstantId value) =>
       DeclarationId(_heads[value.index]);

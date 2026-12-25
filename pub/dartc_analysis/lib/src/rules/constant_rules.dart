@@ -81,6 +81,9 @@ final class _Finder(
   final TypedBody _body,
   final ConstantExpressions _expressions,
 ) {
+  /// Whether the names of a pattern are variables.
+  bool _binds = false;
+
   void see(Node node) {
     final left = _tree.leftNode(node);
     _annotationsOf(node);
@@ -108,7 +111,13 @@ final class _Finder(
       case .entryPattern:
         _expressions.inContext(left);
         see(_tree.rightNode(node));
-      case .namePattern:
+      case .declareFinal || .declareVar || .assignPattern:
+        final around = _binds;
+        _binds = true;
+        see(left);
+        _binds = around;
+        if (!_tree.rightNode(node).isNone) see(_tree.rightNode(node));
+      case .namePattern when !_binds:
         if (_body.meaning(node) != Meaning.none) _expressions.inContext(node);
       default:
         eachPart(_tree, node, see);

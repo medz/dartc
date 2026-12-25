@@ -207,6 +207,13 @@ extension on LibraryMir {
           when constructorName.element?.isFactory == false &&
               staticType.element is! ExtensionTypeElement =>
         staticType,
+      DotShorthandConstructorInvocation(
+        :final element,
+        :final InterfaceType staticType,
+      )
+          when element?.isFactory == false &&
+              staticType.element is! ExtensionTypeElement =>
+        staticType,
       _ => null,
     };
     return type == null ? null : scope.resolve(type) as InterfaceType;

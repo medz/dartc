@@ -28,9 +28,23 @@ extension ConstantNames on ConstantExpressions {
     if (_typeNamed(node) case final type when type != .none) {
       return _typeLiteral(type);
     }
-    final value = valueOf(left), written = _body.arguments(node);
+    final value = valueOf(left);
     if (value == .unknown) return value;
-    final arguments = [for (final type in written) _constantType(node, type)];
+    return _withTypes(node, value, _body.arguments(node)) ?? _failFor(node);
+  }
+
+  /// [value], which is the one of [node], as the function without type
+  /// parameters that is wanted there.
+  ConstantId _specialized(Node node, ConstantId value) {
+    final types = _body.instantiation(node);
+    if (value == .unknown || types.isEmpty) return value;
+    return _withTypes(node, value, types) ?? value;
+  }
+
+  /// The function [value] with the type arguments [types], or null if it is
+  /// none that takes some.
+  ConstantId? _withTypes(Node node, ConstantId value, List<TypeId> types) {
+    final arguments = [for (final type in types) _constantType(node, type)];
     switch (_constants.kind(value)) {
       case .function when _constants.argumentsOf(value).isEmpty:
         return _constants.applied(value, arguments);
@@ -46,7 +60,7 @@ extension ConstantNames on ConstantExpressions {
           alias: alias,
         );
       default:
-        return _failFor(node);
+        return null;
     }
   }
 
@@ -70,16 +84,12 @@ extension ConstantNames on ConstantExpressions {
     }
     final kind = _declarations.kind(id);
     switch (kind) {
-      case .constant:
+      case .constant || .enumValues:
         return _values.of(id);
-      case .enumValues:
-        return _enumValues(id);
       case .variable when _declarations.modifiers(id).has(.isConst):
         return _values.of(id);
       case .function when _declarations.isMethod(id):
-        return _constants.function(id, [
-          for (final type in _body.arguments(node)) _constantType(node, type),
-        ]);
+        return _constants.function(id);
       case .none || .constructor:
         return _tornOff(node);
       case _ when kind == .alias || kind.isClass:
@@ -96,18 +106,6 @@ extension ConstantNames on ConstantExpressions {
       _fail(node, 'A type parameter is no part of a constant.');
     }
     return _program.algebra.canonical.normalize(_program.members.erased(own));
-  }
-
-  ConstantId _enumValues(DeclarationId id) {
-    final owner = _declarations.ownerOf(id);
-    return _constants.collection(
-      .list,
-      _types.arguments(_program.members.typeOf(id)).single,
-      [
-        for (final value in _declarations.inside(owner))
-          if (_declarations.kind(value) == .constant) _values.of(value),
-      ],
-    );
   }
 
   /// A constructor as a function.

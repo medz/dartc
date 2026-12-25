@@ -115,6 +115,14 @@ final class NodeColumn() {
     return low < nodes.length && nodes[low] == at ? _numbers[low] : 0;
   }
 
+  /// Calls [see] with each node that has a number.
+  void each(void Function(Node node, int value) see) {
+    if (_from < 0) return;
+    for (var i = 0; i < _numbers.length; i++) {
+      if (_numbers[i] != 0) see(Node(_from + (_nodes?[i] ?? i)), _numbers[i]);
+    }
+  }
+
   /// Gives back the room that is not used. No numbers can be set after that.
   void pack() {
     var first = 0, last = _numbers.length, count = 0;

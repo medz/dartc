@@ -48,7 +48,7 @@ final class ConstantOperators(final Constants _constants) {
   /// something whose operator is that of an object.
   bool areEqual(ConstantId left, ConstantId right) {
     final a = _numberOf(left), b = _numberOf(right);
-    return a != null && b != null ? a == b : left == right;
+    return a != null && b != null ? _order(a, b) == 0 : left == right;
   }
 
   /// What a constant is in a text, or null if it can not be in one.
@@ -95,16 +95,39 @@ final class ConstantOperators(final Constants _constants) {
     return value == null ? null : _constants.integer(value);
   }
 
+  /// Whether [a] is less than [b], the same, or more, by the sign of what this
+  /// returns, or null if one is no number. No integer is rounded, whatever
+  /// compiled this.
+  int? _order(num a, num b) => switch ((a, b)) {
+    (final int a, final int b) => a.compareTo(b),
+    (final double a, final int b) => switch (_orderMixed(b, a)) {
+      null => null,
+      final order => -order,
+    },
+    (final int a, final double b) => _orderMixed(a, b),
+    _ when a.isNaN || b.isNaN => null,
+    _ => a < b ? -1 : (a > b ? 1 : 0),
+  };
+
+  int? _orderMixed(int a, double b) {
+    const limit = 9223372036854775808.0;
+    if (b.isNaN) return null;
+    if (b >= limit) return -1;
+    if (b < -limit) return 1;
+    final whole = b.truncate();
+    return a != whole ? a.compareTo(whole) : _order(whole.toDouble(), b);
+  }
+
   ConstantId _ofNumbers(Kind kind, num a, num b) {
     switch (kind) {
       case .less:
-        return .ofBool(a < b);
+        return .ofBool((_order(a, b) ?? 0) < 0);
       case .greater:
-        return .ofBool(a > b);
+        return .ofBool((_order(a, b) ?? 0) > 0);
       case .lessEqual:
-        return .ofBool(a <= b);
+        return .ofBool((_order(a, b) ?? 1) <= 0);
       case .greaterEqual:
-        return .ofBool(a >= b);
+        return .ofBool((_order(a, b) ?? -1) >= 0);
       case .truncatingDivide:
         final result = a / b;
         return result.isFinite ? _constants.integer(result.truncate()) : .none;

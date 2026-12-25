@@ -3,6 +3,7 @@ import 'package:test/test.dart';
 import 'support/snippets.dart';
 
 void main() {
+  test('extension types after null', _testAfterNull);
   test('bounds', _testBounds);
   test('void', _testVoid);
   test('returns', _testReturns);
@@ -125,6 +126,18 @@ void entry() => print([1: 2]); //! An entry can only be in a map.
 void entryOfSet() => print(<int>{1: 2}); //! An entry can only be in a map.
 void three() => print(<int, int, int>{}); //! This has another number of type arguments.
 void number() => print([...1]); //! This has no elements.
+''');
+
+/// An extension type can be a subtype of `Object?` only, so a test for it says
+/// more than one for null.
+/// [Promotion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L175-L191)
+void _testAfterNull() => expectRules('''
+extension type Id(int value) {}
+int read(Id? id) => switch (id) {
+  null => 0,
+  Id() => id.value,
+};
+int early(Id? id) => id.value; //! This can be null.
 ''');
 
 void _testLate() => expectRules('''
