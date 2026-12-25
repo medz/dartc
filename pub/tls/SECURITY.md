@@ -55,6 +55,8 @@ root, and compares a limited number of bytes of names.
   is not looked at, since whoever chose the root trusts its key.
 - The name of a server is compared with the alternative names of the
   certificate, never with its subject.
+- A signer is found by the bytes of its name. One that writes its name in
+  another way in the certificates that it signs is not found.
 - A root limits the certificates below it as any other signer does.
 - A program can also trust the certificate of a server itself, by giving it as a
   root. It then holds for its own names and until its own end.

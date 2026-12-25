@@ -6,6 +6,8 @@ library;
 enum Alert(final int code) {
   badCertificate(42),
   unsupportedCertificate(43),
+
+  /// Or not valid yet.
   certificateExpired(45),
   unknownCa(48),
 }

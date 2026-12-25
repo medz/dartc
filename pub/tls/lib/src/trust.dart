@@ -79,6 +79,10 @@ final class _Search(
   }
 
   /// Whether a root vouches for the last of [path].
+  ///
+  /// The name of a signer has the same bytes in its own certificate and in those
+  /// that it signs, by section 4.1.2.6 of RFC 5280. Section 7.1 would also find
+  /// signers that do not keep to that.
   bool _follow(List<Certificate> path) {
     final issuer = path.last.issuer;
     for (final root in _roots) {
@@ -95,13 +99,16 @@ final class _Search(
     return false;
   }
 
-  /// Whether [path] has the name and the key of [certificate]. A path that
-  /// comes to them again has a shorter one with fewer limits.
-  static bool _has(List<Certificate> path, Certificate certificate) => path.any(
-    (known) =>
-        isSame(known.subject, certificate.subject) &&
-        isSame(known.keyInformation, certificate.keyInformation),
-  );
+  /// Whether [certificate] has the name and the key of one between the first of
+  /// [path] and a root. A path that comes to them again has a shorter one with
+  /// fewer limits.
+  static bool _has(List<Certificate> path, Certificate certificate) => path
+      .skip(1)
+      .any(
+        (known) =>
+            isSame(known.subject, certificate.subject) &&
+            isSame(known.keyInformation, certificate.keyInformation),
+      );
 
   /// Whether [signer] signed the last of [path], and may have.
   bool _vouches(Certificate signer, List<Certificate> path) {
@@ -127,7 +134,7 @@ final class _Search(
     }
     if (_now < certificate.start) {
       return const TlsFailure(
-        .badCertificate,
+        .certificateExpired,
         'A certificate is not valid yet.',
       );
     }
@@ -207,10 +214,16 @@ final class _Search(
   /// it does.
   TlsFailure? _judgeSignature(Certificate signer, Certificate certificate) {
     final algorithm = certificate.algorithm, key = signer.key;
-    if (algorithm == null || key == null) {
+    if (algorithm == null) {
+      return const TlsFailure(
+        .badCertificate,
+        'A certificate is signed in a way that is weak or not known.',
+      );
+    }
+    if (key == null) {
       return const TlsFailure(
         .unsupportedCertificate,
-        'A certificate is signed in a way that is weak or not known.',
+        'A certificate is signed with a key that is weak or not known.',
       );
     }
     if (_signatures-- <= 0) {

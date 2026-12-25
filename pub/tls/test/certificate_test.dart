@@ -7,8 +7,8 @@ import 'package:tls/src/failure.dart';
 import 'package:tls/src/public_key.dart';
 import 'package:tls/src/trust.dart';
 
+import 'support/certificates.dart';
 import 'support/der.dart';
-import 'support/self_signed.dart';
 import 'support/vectors.dart';
 
 final _now = DateTime.utc(2027);
@@ -24,6 +24,12 @@ void main() {
     'somebody may trust the certificate of a server itself',
     _testTrustInServer,
   );
+  test('a server may have the name and the key of its signer', () {
+    TlsFailure? judge(List<Certificate> others) =>
+        judgeServer(ownServer, others, [root], host: 'server.test', now: _now);
+    expect(judge([signer]), isNull);
+    expect(judge([])?.alert, Alert.unknownCa);
+  });
 }
 
 void _testSignatures() {
@@ -185,7 +191,7 @@ void _testTrustInServer() {
     expect(judge(), isNull);
     expect(judge(roots: [other])?.alert, Alert.unknownCa);
     expect(judge(host: 'other.test')?.alert, Alert.badCertificate);
-    expect(judge(now: .utc(2026))?.alert, Alert.badCertificate);
+    expect(judge(now: .utc(2026))?.alert, Alert.certificateExpired);
     expect(judge(now: .utc(2127))?.alert, Alert.certificateExpired);
     expect(judge(host: 'ä.test')?.message, contains('xn--'));
   }

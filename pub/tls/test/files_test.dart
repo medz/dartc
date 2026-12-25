@@ -7,7 +7,7 @@ import 'package:tls/src/failure.dart';
 import 'package:tls/src/pem.dart';
 import 'package:tls/src/system_roots.dart';
 
-import 'support/self_signed.dart';
+import 'support/certificates.dart';
 
 void main() {
   final first = _pem('p256-sha512'), second = _pem('p384-sha512');

@@ -1,18 +1,60 @@
-/// Certificates that sign themselves, for the kinds of signatures that no other
-/// vectors have.
-///
-/// OpenSSL made each with `openssl req -x509 -nodes -days 36500`, its name as the
-/// subject, and a host below `.test`. A name says how the certificate is signed.
+/// Certificates that OpenSSL made for what no other vectors have.
 library;
 
 import 'dart:convert';
 
 import 'package:tls/src/certificate.dart';
 
+/// Certificates that sign themselves, one for each kind of signature. OpenSSL
+/// made each with `openssl req -x509 -nodes -days 36500`, its name as the
+/// subject, and a host below `.test`. A name says how the certificate is signed.
 final selfSigned = {
   for (final MapEntry(:key, :value) in _encoded.entries)
     key: Certificate(base64.decode(value)),
 };
+
+/// A root.
+final root = Certificate(
+  base64.decode(
+    'MIIBhTCCASugAwIBAgIUCuSEGGWOGjIObNyOi9gdWhj2ie8wCgYIKoZIzj0EAwIwDzEN'
+    'MAsGA1UEAwwEcm9vdDAgFw0yNjEyMjUxMzQ5NDdaGA8yMTI2MTIwMTEzNDk0N1owDzEN'
+    'MAsGA1UEAwwEcm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABI9EesV4nBX6LXxl'
+    'DvtVYgan72Ghf2vEB/D+Hi680induBK4fDBguIZUT19vVrXyuDOecy3CvMBohl6WTJfy'
+    'fDKjYzBhMB0GA1UdDgQWBBRucxUI/lCLR81KOBdKUIXAzWeNnzAfBgNVHSMEGDAWgBRu'
+    'cxUI/lCLR81KOBdKUIXAzWeNnzAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIC'
+    'BDAKBggqhkjOPQQDAgNIADBFAiAOJpBn1l8MW+b/X/7S5JCiWzq/BNhdECDKQ0Uypnrl'
+    '2gIhALg+UpAglRRJ2rdTW0A1ZwxHoIhzkud+KCweAC5l42IB',
+  ),
+);
+
+/// By which [root] lets another key sign.
+final signer = Certificate(
+  base64.decode(
+    'MIIBdjCCAR2gAwIBAgIUVjA223DOajYab9Cj5wi9DXvG3tIwCgYIKoZIzj0EAwIwDzEN'
+    'MAsGA1UEAwwEcm9vdDAgFw0yNjEyMjUxMzQ5NDdaGA8yMTI2MTIwMTEzNDk0N1owETEP'
+    'MA0GA1UEAwwGc2VydmVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyN11VyPvXGlx'
+    'KMchFnWah1XuryMQkiA/1Na0cPD4FUXKnTIkrp0OmUKfJc1GfIliW/kcQ7EtnDwmL3HP'
+    '5/V376NTMFEwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQUn0VorGAY6Ox4KsHIDjkX'
+    'C6EjU+EwHwYDVR0jBBgwFoAUbnMVCP5Qi0fNSjgXSlCFwM1njZ8wCgYIKoZIzj0EAwID'
+    'RwAwRAIgGEjAyotgPP79cxC52wTaEXyYbIGC+q+lZi5sdZNz2C4CIFUvz3NFeQLm4ZyF'
+    'yCK6dFcdBnU77VYOHMV3jasjaC5O',
+  ),
+);
+
+/// The certificate of a server that the key of [signer] signed for itself, under
+/// the same name.
+final ownServer = Certificate(
+  base64.decode(
+    'MIIBkjCCATegAwIBAgIUX4dI6qfT88f7A1AQy4wNTVdja/swCgYIKoZIzj0EAwIwETEP'
+    'MA0GA1UEAwwGc2VydmVyMCAXDTI2MTIyNTEzNDk0N1oYDzIxMjYxMjAxMTM0OTQ3WjAR'
+    'MQ8wDQYDVQQDDAZzZXJ2ZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATI3XVXI+9c'
+    'aXEoxyEWdZqHVe6vIxCSID/U1rRw8PgVRcqdMiSunQ6ZQp8lzUZ8iWJb+RxDsS2cPCYv'
+    'cc/n9Xfvo2swaTAdBgNVHQ4EFgQUn0VorGAY6Ox4KsHIDjkXC6EjU+EwHwYDVR0jBBgw'
+    'FoAUn0VorGAY6Ox4KsHIDjkXC6EjU+EwDwYDVR0TAQH/BAUwAwEB/zAWBgNVHREEDzAN'
+    'ggtzZXJ2ZXIudGVzdDAKBggqhkjOPQQDAgNJADBGAiEAkAH32MvHV+jETPzUC+853v66'
+    'n7VE1nnl69KpGgdOnKoCIQDlwurarjVR4Ftxw4WNQzr/Z7JLPinbdjBJoczJUDVQZg==',
+  ),
+);
 
 const _encoded = {
   'pss-sha256':
