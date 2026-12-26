@@ -131,6 +131,9 @@ dartc run hello.dart Ada Grace
 dartc check hello.dart
 ```
 
+Ctrl-C reaches the program that runs. dartc waits until it has ended, and deletes
+what it built.
+
 For a Dart project, resolve its dependencies before compiling the entry point:
 
 ```sh

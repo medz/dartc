@@ -41,7 +41,57 @@ void main() {
         );
       }
     }
+    await _interrupt(compiler, work);
   }, timeout: const Timeout(Duration(minutes: 25)));
+}
+
+/// Presses Ctrl+C in a console where [compiler] runs a program that takes a
+/// moment to end.
+Future<void> _interrupt(String compiler, Directory work) async {
+  final source = '${work.path}\\main.dart', told = '${work.path}\\told';
+  File(source).writeAsStringSync(r'''
+import 'dart:io';
+Future<void> main(List<String> arguments) async {
+  final told = File(arguments.single), signals = ProcessSignal.sigint.watch();
+  final signal = signals.first;
+  told.writeAsStringSync('started');
+  await signal;
+  await Future<void>.delayed(const Duration(milliseconds: 500));
+  told.writeAsStringSync('closed');
+  exitCode = 3;
+}
+''');
+  final script = File('${work.path}\\press.ps1')
+    ..writeAsStringSync('''
+Add-Type -Namespace Test -Name Console -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern bool FreeConsole();
+[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint id);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint what, uint group);
+"@
+\$dartc = Start-Process '$compiler' 'run "$source" "$told"' -PassThru -WindowStyle Hidden
+\$null = \$dartc.Handle
+while (-not (Test-Path '$told')) {
+  if (\$dartc.HasExited) { exit 100 }
+  Start-Sleep -Milliseconds 100
+}
+\$null = [Test.Console]::FreeConsole()
+if (-not [Test.Console]::AttachConsole(\$dartc.Id)) { exit 101 }
+\$null = [Test.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, \$true)
+if (-not [Test.Console]::GenerateConsoleCtrlEvent(0, 0)) { exit 102 }
+if (-not \$dartc.WaitForExit(60000)) { exit 103 }
+exit \$dartc.ExitCode
+''');
+  final programs = Directory('${work.path}\\programs')..createSync();
+  final pressed = await Process.run(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script.path],
+    environment: {'TEMP': programs.path, 'TMP': programs.path},
+  );
+  expect(pressed.exitCode, 3, reason: '${pressed.stdout}${pressed.stderr}');
+  expect(File(told).readAsStringSync(), 'closed');
+  final left = programs.listSync().map((entry) => entry.path);
+  expect(left.where((path) => path.contains('dartc-run-')), isEmpty);
 }
 
 Future<void> _dartc(StandardLibraries libraries, List<String> arguments) async {
