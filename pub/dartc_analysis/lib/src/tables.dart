@@ -52,7 +52,7 @@ final class PairTable() {
 /// Answers to a question about two numbers, of which it forgets some, since
 /// asking again costs little and there can be millions of pairs.
 final class PairAnswers() {
-  /// The two numbers of a pair and below them the answer, 0 where none is.
+  /// The keys of pairs with the answer below them, or 0 where none is.
   Int64List _all = Int64List(1 << 10);
   int _count = 0;
 
@@ -60,36 +60,31 @@ final class PairAnswers() {
 
   /// The answer about [first] and [second], or null if it is not known.
   bool? of(int first, int second) {
-    final known = _all[_placeOf(first, second)];
-    return known >>> 2 == _pair(first, second) && known != 0
-        ? known & 1 != 0
-        : null;
+    final key = _key(first, second), known = _all[_placeOf(key)];
+    return known >>> 1 == key ? known & 1 != 0 : null;
   }
 
   bool set(int first, int second, bool answer) {
-    var at = _placeOf(first, second);
-    if (_all[at] == 0 && ++_count * 2 > _all.length && _all.length < _most) {
+    final key = _key(first, second);
+    if (_all[_placeOf(key)] == 0 &&
+        ++_count * 2 > _all.length &&
+        _all.length < _most) {
       _spread();
-      at = _placeOf(first, second);
     }
-    _all[at] = _pair(first, second) << 2 | 2 | (answer ? 1 : 0);
+    _all[_placeOf(key)] = key << 1 | (answer ? 1 : 0);
     return answer;
   }
 
-  static int _pair(int first, int second) => first << 31 | second;
+  /// The pair in one number, which is never 0.
+  static int _key(int first, int second) => first << 32 | second << 1 | 1;
 
-  int _placeOf(int first, int second) =>
-      _place(_pair(first, second), _all.length - 1);
-
-  static int _place(int pair, int mask) =>
-      pair * 0x9e3779b97f4a7c15 >>> 32 & mask;
+  int _placeOf(int key) => key * 0x9e3779b97f4a7c15 >>> 32 & _all.length - 1;
 
   void _spread() {
     final old = _all;
     _all = Int64List(old.length * 2);
     for (var i = 0; i < old.length; i++) {
-      final known = old[i];
-      if (known != 0) _all[_place(known >>> 2, _all.length - 1)] = known;
+      if (old[i] != 0) _all[_placeOf(old[i] >>> 1)] = old[i];
     }
   }
 }
