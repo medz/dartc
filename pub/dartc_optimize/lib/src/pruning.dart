@@ -1,6 +1,6 @@
 part of '../dartc_optimize.dart';
 
-/// Drops scalars and reads of memory that nothing uses. Returns, branches and
+/// Drops scalars, reads of memory and new objects that nothing uses. Returns, branches and
 /// the arguments of all edges are uses, also of those back. No such value leads
 /// back to itself, so one that is unused starts with one that nothing reads.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
@@ -27,7 +27,7 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   }
   bool unused((ValueId, MirOp) definition) =>
       reads[definition.$1.index] == 0 &&
-      (definition.$2 is RecordOp || _onlyReads(definition.$2.effects));
+      (definition.$2 is RecordOp || _onlyGives(definition.$2.effects));
   final pending = [
     for (final b in blocks)
       for (final d in b.definitions)
@@ -56,9 +56,10 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   ];
 }
 
-/// Whether an operation with the effects [e] does nothing but give a value.
-bool _onlyReads(Effects e) =>
+/// Whether an operation with the effects [e] does nothing but give a value, be
+/// it a new object.
+bool _onlyGives(Effects e) =>
     e.result == .value &&
     e.writes.isEmpty &&
-    e.allocates.isEmpty &&
-    !(e.calls || e.collects);
+    !e.calls &&
+    (!e.collects || e.allocates.isNotEmpty);
