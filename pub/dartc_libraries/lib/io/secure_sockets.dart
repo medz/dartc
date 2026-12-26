@@ -267,7 +267,16 @@ TlsRequest _clientRequest(
   acceptsAnyway: onBadCertificate == null
       ? null
       : (der) => onBadCertificate(_Certificate(Certificate(der))),
-  keyLog: keyLog,
+  // A failure of the log is for the zone, and the handshake goes on.
+  keyLog: keyLog == null
+      ? null
+      : (line) {
+          try {
+            keyLog(line);
+          } catch (error, stackTrace) {
+            Zone.current.handleUncaughtError(error, stackTrace);
+          }
+        },
 );
 
 List<String> _protocolsOf(
