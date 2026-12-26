@@ -208,13 +208,31 @@ jobs:
       - run: dart test --exclude-tags native test
       - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
-      # `linux` runs this on ARM64. On x64 its suites take long enough.
+      # `linux` runs the rest on ARM64. On x64 its other suites take as long as
+      # all of this.
+      #
+      # What test/tls_test.dart watches programs with, and runs them on a
+      # processor that lacks instructions with.
       - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
-        env:
+        run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
+      # The vectors of other projects that the tests of pub/tls fetch, at the
+      # commit and with the digests that these files name. The tests check every
+      # file that they read, also one from here, so an older set may serve too.
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/vectors
+          key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          restore-keys: vectors-
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        env: &built
           DARTC: ${{ github.workspace }}/build/dartc
-        run: |
-          dart tool/build.dart --checkout=. --for-tests "$DARTC"
-          cd fuzz && dart test --tags native
+        run: dart test --timeout 4x test/tls_test.dart
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        env: *built
+        run: cd fuzz && dart test --tags native
       # What pub/tls says to the servers of BoringSSL. The runner has Go.
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
@@ -247,14 +265,12 @@ jobs:
           # The release writes the code of the first with what it knows.
           build/builder --checkout=. --with="$release" build/first
           build/builder --checkout=. --with=build/first "$DARTC"
-      # The vectors of other projects that the tests of pub/tls fetch, at the
-      # commit and with the digests that these files name. The tests check every
-      # file that they read, also one from here, so an older set may serve too.
+      # As in `portable`.
       - if: needs.scope.outputs.tls == 'true'
         uses: actions/cache@v4
         with:
           path: pub/tls/.dart_tool/vectors
-          key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          key: *vectors
           restore-keys: vectors-
       # On the Dart VM, pub/tls depends on nothing else here. Its tests of
       # servers in the Internet are in a directory of their own.
@@ -416,11 +432,11 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      # What test/tls_test.dart watches programs with, and runs them on a
-      # processor that lacks instructions with.
-      - run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
-      # As in `portable`, for what test/tls_test.dart runs from here.
-      - uses: actions/cache@v4
+      # As in `portable`, which runs test/tls_test.dart on x64.
+      - if: matrix.target == 'linux_arm64'
+        run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
+      - if: matrix.target == 'linux_arm64'
+        uses: actions/cache@v4
         with:
           path: .dart_tool/vectors
           key: *vectors
@@ -435,7 +451,8 @@ jobs:
       # for every other one. `bootstrap` runs the tests of the command on x64.
       - run: >-
           dart test --tags native --timeout 4x --concurrency=4
-          test ${{ matrix.target == 'linux_arm64' && 'pub/dartc_command' || '' }}
+          ${{ matrix.target == 'linux_arm64' && 'test pub/dartc_command' ||
+          '$(ls test/*_test.dart | grep -v tls_test)' }}
       - if: matrix.target == 'linux_arm64'
         run: cd fuzz && dart test --tags native
       - uses: ./.github/actions/passed
