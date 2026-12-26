@@ -87,7 +87,10 @@ void _ends(Server Function() make) {
       ..say(ContentType.applicationData, utf8.encode('first'))
       ..say(ContentType.applicationData, utf8.encode('second'));
     expect(await heard, ['first', 'second']);
-    expect(host.server.heard.last, utf8.encode('question'));
+    // The other side may not have read the question yet.
+    await client.close();
+    await host.isGone.future;
+    expect(host.server.heard, contains(equals(utf8.encode('question'))));
   });
 
   test('ends in peace', () async {
