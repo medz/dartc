@@ -293,9 +293,7 @@ final class Zone {
   dynamic operator [](Object? key) {
     for (Zone? zone = this; zone != null; zone = zone._parent) {
       final values = zone._values;
-      if (values == null) continue;
-      final value = values[key];
-      if (value != null || values.containsKey(key)) return value;
+      if (values != null && values.containsKey(key)) return values[key];
     }
     return null;
   }
