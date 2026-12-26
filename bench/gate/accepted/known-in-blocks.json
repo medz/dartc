@@ -1,0 +1,6 @@
+{
+  "why": "Dominators and what is known of a value in a block no longer look at all earlier ones, so a function with thousands of branches builds in time that grows with its length.",
+  "bytes": {
+    "dartc": 500
+  }
+}

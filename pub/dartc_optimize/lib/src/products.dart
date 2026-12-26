@@ -111,6 +111,7 @@ extension on _Numbers {
       final v = open.removeLast(), inner = _masked(v) ?? v;
       if (_ops[inner] case final IntAdd sum) {
         open.addAll(_terms(sum));
+        if (open.length > 3) return false;
         continue;
       }
       final halves = _upper(v)?.word == lowest
@@ -170,12 +171,13 @@ extension on _Numbers {
     _ => [v],
   };
 
-  /// What [sum] adds up, or six of it if it is more.
+  /// What [sum] adds up. If that is more than six, some are sums themselves.
   List<ValueId> _terms(BinaryWord sum) {
     final terms = <ValueId>[], open = [sum.right, sum.left];
-    while (open.isNotEmpty && terms.length < 6) {
+    while (open.isNotEmpty) {
       final v = open.removeLast();
-      if (_ops[v] case IntAdd(:final left, :final right)) {
+      if (_ops[v] case IntAdd(:final left, :final right)
+          when open.length + terms.length < 5) {
         open
           ..add(right)
           ..add(left);
