@@ -1,0 +1,7 @@
+{
+  "why": "Loops over lists that call a function ask for the length in place, so a list whose length cannot change is not asked at all; any of a set walks its keys; a list that is made as a copy is not cleared first; ARM64 programs for macOS and Windows move up to 64 bytes themselves. Builds run 0.5% fewer instructions. The numbers have a little room for how main moves on.",
+  "bytes": {
+    "dartc": 7168,
+    "dart_style": 1024
+  }
+}
