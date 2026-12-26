@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
@@ -75,13 +77,7 @@ Future<int> _do(
       if (options.kind case final kind?) {
         await _writeLibrary(options, kind, libraries, times);
       } else {
-        await _writeExecutable(
-          options,
-          libraries,
-          output,
-          options.output,
-          times,
-        );
+        await _writeExecutable(options, libraries, output, null, times);
       }
       if (times != null) errors.write(times.finish());
       return 0;
@@ -111,25 +107,39 @@ Future<int> _run(
   StandardLibraries libraries,
   StringSink output,
 ) async {
-  final directory = Directory.systemTemp.createTempSync('dartc-run-');
+  Directory? directory;
+  Process? process;
+  StreamSubscription<ProcessSignal>? interrupts, ends;
   try {
-    final file = Uri.file(options.source).pathSegments.last;
-    final name = file.endsWith('.dart')
-        ? file.substring(0, file.length - '.dart'.length)
-        : file;
-    final program =
-        '${directory.path}/$name${Platform.isWindows ? '.exe' : ''}';
-    await _writeExecutable(options, libraries, output, program, null);
-    final process = await Process.start(
+    // An interrupt while dartc compiles ends it, as there is nothing to delete.
+    final program = await _writeExecutable(options, libraries, output, () {
+      // A terminal interrupts the program too, which decides what to do. dartc
+      // waits for it. What only asks dartc to end is handed on.
+      interrupts = ProcessSignal.sigint.watch().listen((_) {});
+      if (!Platform.isWindows) {
+        ends = ProcessSignal.sigterm.watch().listen((_) => process?.kill());
+      }
+      final made = directory = Directory.systemTemp.createTempSync(
+        'dartc-run-',
+      );
+      final file = Uri.file(options.source).pathSegments.last;
+      final name = file.endsWith('.dart')
+          ? file.substring(0, file.length - '.dart'.length)
+          : file;
+      return '${made.path}/$name${Platform.isWindows ? '.exe' : ''}';
+    });
+    final started = process = await Process.start(
       program,
       options.arguments,
       mode: .inheritStdio,
     );
-    final code = await process.exitCode;
+    final code = await started.exitCode;
     // As shells tell of a signal that ended a program.
     return code < 0 && !Platform.isWindows ? 128 - code : code;
   } finally {
-    await _delete(directory);
+    if (directory case final made?) await _delete(made);
+    await interrupts?.cancel();
+    await ends?.cancel();
   }
 }
 
@@ -146,13 +156,15 @@ Future<void> _delete(Directory directory) async {
   }
 }
 
-Future<void> _writeExecutable(
+/// Builds the program that [options] ask for and gives its path. If that is
+/// what [place] tells, the program is made in memory first.
+Future<String> _writeExecutable(
   CommandOptions options,
   StandardLibraries libraries,
   StringSink output,
-  String path,
+  String Function()? place, [
   Times? times,
-) async {
+]) async {
   final compile = options.compile, target = compile.target.label;
   final hooks = options.runsHooks
       ? await runBuildHooks(
@@ -174,8 +186,20 @@ Future<void> _writeExecutable(
     splits: options.splits,
     times: times,
   );
+  final String path;
+  final Future<void> Function() write;
+  if (place == null) {
+    path = options.output;
+    write = () => writeExecutable(image.stream, path);
+  } else {
+    final bytes = BytesBuilder(copy: false);
+    await image.stream.forEach(bytes.add);
+    path = place();
+    write = () async =>
+        writeOutput(bytes.takeBytes(), path, isExecutable: true);
+  }
   final assets = demands.assemble(target);
-  await assets.placeBeside(path, () => writeExecutable(image.stream, path));
+  await assets.placeBeside(path, write);
   if (image.modules case final modules?) {
     _writeModules(modules, '$path.features');
   }
@@ -183,6 +207,7 @@ Future<void> _writeExecutable(
   if (options.reportsAssets) {
     [...?hooks?.report, ...assets.report].forEach(output.writeln);
   }
+  return path;
 }
 
 /// Writes the files that a split program looks for in [directory].
