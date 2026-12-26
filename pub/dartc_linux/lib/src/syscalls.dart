@@ -10,8 +10,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
     'linux.startSteps' => _startSteps(machine),
-    'memcpy' => _bytes(machine, fill: false),
-    'memmove' => _bytes(machine, fill: false, overlap: true),
+    'memmove' => _bytes(machine, fill: false),
     'memset' => _bytes(machine, fill: true),
     _ => _syscalls[name]?.body(machine),
   };

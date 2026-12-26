@@ -1,6 +1,5 @@
 part of '../dartc_runtime.dart';
 
-const _memcpy = Declaration(library: 'libc', name: 'memcpy');
 final _units = heapFormat.payload, _size = heapFormat.count;
 final _hash = heapFormat.offsetOf(0);
 
@@ -73,7 +72,7 @@ LirFunction copyStringService(GeneralTags tags) {
     same.edge(),
   );
   final large = _copyShort(f, same, start, source, size, done.edge([size]));
-  large.add(CallDirect(_memcpy, [start, source, size]));
+  large.add(CallDirect(moveBytes, [start, source, size]));
   large.end = Jump(done.edge([size]));
   widen.end = Jump(loop.edge([widen.number(0)]));
   final i = loop.parameters.single;
@@ -185,7 +184,7 @@ WordBlock _joinNarrow(WordBuilder f, ValueId parts, Edge done) {
     large.edge(),
     words.edge([units, start]),
   );
-  large.add(CallDirect(_memcpy, [start, units, size]));
+  large.add(CallDirect(moveBytes, [start, units, size]));
   large.end = Jump(copied.edge());
   final [from, target] = words.parameters;
   words.add(StoreWord(target, words.add(LoadWord(from, .word)), .word));

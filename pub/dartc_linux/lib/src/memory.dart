@@ -26,7 +26,7 @@ Map<String, int> linuxStorage(Iterable<Relocation> code) => {
 /// Workers and the serial overlap path call the same private routine. An
 /// embedding host is free to use its own memmove for its other calls.
 Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
-    Fragment.assembled(symbol, _bytes(machine, fill: false, overlap: true));
+    Fragment.assembled(symbol, _bytes(machine, fill: false));
 
 /// Copies or fills any number of bytes and returns the destination.
 ///
@@ -36,15 +36,12 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
 /// last. Between them it moves groups of 64 bytes to an aligned destination,
 /// so that no store crosses a line, and reads every group before it writes
 /// it. A copy that ascends then never overwrites a byte it has yet to read,
-/// unless the destination starts inside the source. With [overlap], unsigned
-/// subtraction finds that case, which descends.
-TextSection _bytes(
-  ElfMachine machine, {
-  required bool fill,
-  bool overlap = false,
-}) => machine == .arm64 ? _armBytes(fill, overlap) : _x64Bytes(fill, overlap);
+/// unless the destination starts inside the source. Unsigned subtraction finds
+/// that case, which descends.
+TextSection _bytes(ElfMachine machine, {required bool fill}) =>
+    machine == .arm64 ? _armBytes(fill) : _x64Bytes(fill);
 
-TextSection _armBytes(bool fill, bool overlap) {
+TextSection _armBytes(bool fill) {
   final a = Arm64Assembler();
   final small = CodeLabel(), more = CodeLabel(), descend = CodeLabel();
   final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
@@ -85,7 +82,7 @@ TextSection _armBytes(bool fill, bool overlap) {
   a
     ..cmpImmediate(2, 96)
     ..jumpIf(.ls, rest);
-  if (overlap) {
+  if (!fill) {
     a
       ..sub(6, 0, 1)
       ..cmp(6, 2)
@@ -96,7 +93,7 @@ TextSection _armBytes(bool fill, bool overlap) {
     ..bind(rest)
     ..vectorPair(fill ? 0 : 6, fill ? 0 : 7, 5, -64, load: false)
     ..jump(both);
-  if (overlap) {
+  if (!fill) {
     a
       ..bind(descend)
       ..vectorPair(6, 7, 1, 32, load: true);
@@ -181,7 +178,7 @@ void _armSmall(Arm64Assembler a, bool fill) {
     ..ret();
 }
 
-TextSection _x64Bytes(bool fill, bool overlap) {
+TextSection _x64Bytes(bool fill) {
   const ax = X64Assembler.rax, cx = X64Assembler.rcx, dx = X64Assembler.rdx;
   const di = X64Assembler.rdi, si = X64Assembler.rsi, r8 = X64Assembler.r8;
   const end = X64Assembler.r9;
@@ -234,7 +231,7 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   a
     ..binaryImmediate(.cmp, dx, 96)
     ..jumpIf(.belowOrEqual, rest);
-  if (overlap) {
+  if (!fill) {
     a
       ..mov(cx, di)
       ..binary(.sub, cx, si)
@@ -245,7 +242,7 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   a.bind(rest);
   _x64Next(a, const Memory(end, offset: -64), value: fill ? 0 : 8);
   a.jump(both);
-  if (overlap) {
+  if (!fill) {
     a.bind(descend);
     _x64Next(a, const Memory(si, offset: 32));
     final wide = _x64Groups(a, detect, fill: fill, down: true);

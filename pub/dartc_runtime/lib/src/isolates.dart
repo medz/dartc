@@ -209,7 +209,7 @@ final class _IsolateThreads(
       ..write(block, isolateMailbox, entry.parameters.single)
       ..write(block, _mapping, b.parameters.last);
     if (layout.hasTemplate) {
-      b.call(_memcpy, [
+      b.call(moveBytes, [
         b.offset(block, layout.offsets[bindingData]!),
         b.add(DataAddress(bindingTemplate)),
         b.number(layout.bindings),
