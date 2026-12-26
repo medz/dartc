@@ -14,6 +14,7 @@
 ///     dart tool/release_notes.dart --collect <version> <date>
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 const _repository = 'https://github.com/medz/dartc';
@@ -77,7 +78,9 @@ String gather(Iterable<String> texts) {
   final items = {for (final group in groups) group: <String>[]};
   for (final text in texts) {
     List<String>? group;
-    for (final line in text.split('\n').where((line) => line.isNotEmpty)) {
+    // A checkout on Windows may end lines with CR LF.
+    final lines = const LineSplitter().convert(text);
+    for (final line in lines.where((line) => line.isNotEmpty)) {
       if (line.startsWith('### ')) {
         group = items[line.substring(4)];
         if (group == null) throw StateError('No group is named: $line');

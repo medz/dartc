@@ -72,7 +72,7 @@ void main() {
 
   test('gathers the changes of several files by group', () {
     final gathered = gather([
-      '### 🐛 Fixes\n\n- **One.**\n',
+      '### 🐛 Fixes\r\n\r\n- **One.**\r\n',
       '### ✨ New\n\n- **Two.**\n\n### 🐛 Fixes\n\n- **Three.**\n',
     ]);
     expect(
