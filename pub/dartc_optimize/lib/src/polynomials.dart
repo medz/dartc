@@ -324,9 +324,7 @@ extension on _Recognizer {
       final made = product.make(maker);
       if (made != null) _accept(bits, maker, .fromIterables(outs, made));
     }
-    for (final MapEntry(:key, :value) in bits.same.entries) {
-      _replaced[key] ??= value;
-    }
+    _replaced.addAll(bits.same);
     for (final MapEntry(key: v, value: op) in bits.turned.entries) {
       _after[v] = [(_replaced[v] = ValueId(_next++), op)];
     }

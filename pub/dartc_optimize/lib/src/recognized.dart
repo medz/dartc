@@ -194,19 +194,23 @@ final class _Recognizer(
   /// those.
   List<BasicBlock<MirOp>> _simpler() {
     final ops = _body.operations, whole = <ValueId, ValueId>{};
-
-    /// What is there for [v]. That can have been joined from halves too.
-    ValueId use(ValueId v) => switch (whole[v]) {
-      final next? => use(next),
-      null => v,
-    };
+    ValueId use(ValueId v) => whole[v] ?? v;
 
     /// The value with the halves [a] and [b], which [maker] can make.
     ValueId? joined(_Maker maker, ValueId a, ValueId b) =>
         switch ((ops[a], ops[b])) {
           (HalfOf(index: 0, :final lanes), HalfOf(index: 1, lanes: final other))
               when lanes == other =>
-            lanes,
+            // Those of a value that goes away itself are taken from its own.
+            switch (ops[lanes]) {
+                  JoinedHalves(:final left, :final right) => joined(
+                    maker,
+                    left,
+                    right,
+                  ),
+                  _ => null,
+                } ??
+                lanes,
           (
             SwapBytes(bytes: 8, value: final a),
             SwapBytes(bytes: 8, value: final b),
