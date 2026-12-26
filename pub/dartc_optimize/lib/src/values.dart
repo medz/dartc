@@ -443,11 +443,37 @@ final class _Numbers(final MirFunction _body) {
         (HalfOf(:final lanes, index: 0), final HalfOf upper)
             when upper.lanes == lanes && upper.index == 1 =>
           _Same(lanes),
-        _ => null,
+        (final lower, final upper) => switch (_summed(_ops, lower, upper)) {
+          (:final lanes, low: final a, high: final b) => _keyed(
+            LanesArithmetic(.xor, .word, lanes, _made(JoinedHalves(a, b))),
+          ),
+          null => null,
+        },
       },
+      LanesArithmetic(operation: .xor) => _keyed(op),
       _ => null,
     };
   }
+
+  /// [sum], or if that adds something to a round of a cipher without a key, the
+  /// round with that as its key, which it adds last.
+  _Other _keyed(LanesArithmetic sum) => switch (_ops[sum.left]) {
+    LanesArithmetic(
+      operation: final round && (.aesRound || .aesLastRound),
+      :final width,
+      left: final block,
+      right: final key,
+    )
+        when _isNoLanes(key) =>
+      _Other(LanesArithmetic(round, width, block, sum.right)),
+    _ => _Other(sum),
+  };
+
+  bool _isNoLanes(ValueId v) => switch (_ops[v]) {
+    JoinedHalves(:final left, :final right) =>
+      _literal(left) == 0 && _literal(right) == 0,
+    _ => false,
+  };
 
   _Simpler _moved(ValueId value, int distance) =>
       distance == 0 ? _Same(value) : _Other(IntAdd(value, _added(distance)));
@@ -459,6 +485,13 @@ final class _Numbers(final MirFunction _body) {
     final literal = ValueId(_next++);
     _definitions[_block]!.add((literal, _ops[literal] = IntLiteral(number)));
     return literal;
+  }
+
+  /// What [op] computes, which the block has from here on.
+  ValueId _made(MirOp op) {
+    final made = ValueId(_next++);
+    _define(_definitions[_block]!, made, op);
+    return _use(made);
   }
 
   /// Another value and how far [v] is from it, or itself.

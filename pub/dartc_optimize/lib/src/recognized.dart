@@ -1,0 +1,251 @@
+part of '../dartc_optimize.dart';
+
+/// Puts operations that a processor has in place of what computes the same bit
+/// by bit: the rounds of a cipher, and products of polynomials.
+///
+/// The bits of the values are known as sums of terms, whatever computes them,
+/// and so are those of the new operations. Only where both are equal, the new
+/// ones are taken. If the program [asks] whether the processor has them, the
+/// function keeps what it was for one that has not.
+MirFunction recognizeBits(
+  MirFunction body,
+  ProgramData data, {
+  required bool asks,
+}) {
+  var sums = 0;
+  for (final block in body.blocks) {
+    for (final (_, op) in block.definitions) {
+      if (op is IntXor) sums++;
+    }
+  }
+  if (sums < _fewestSums) return body;
+  final next = _Recognizer(body, data).result();
+  return identical(next, body) || !asks ? next : _chosen(next, body);
+}
+
+/// A function that runs [quick] on a processor with [cipherInstructions] and
+/// else [plain].
+MirFunction _chosen(MirFunction quick, MirFunction plain) {
+  final limit = max(quick.valueLimit, plain.valueLimit);
+  final blocks = max(quick.blockLimit, plain.blockLimit);
+  final asked = ValueId(2 * limit);
+  final given = [
+    for (var i = 1; i <= plain.parameters.length; i++) ValueId(2 * limit + i),
+  ];
+  Edge first(int copy) => Edge(
+    BlockId(1 + blocks * copy + plain.blocks.first.id.index),
+    given,
+  );
+
+  return plain.withBlocks([
+    BasicBlock(
+      const BlockId(0),
+      given,
+      [(asked, StaticCall(cipherInstructions, const []))],
+      Branch(asked, first(0), first(1)),
+    ),
+    for (final (copy, body) in [quick, plain].indexed)
+      for (final block in body.blocks)
+        () {
+          ValueId value(ValueId v) => ValueId(limit * copy + v.index);
+          return BasicBlock(
+            BlockId(1 + blocks * copy + block.id.index),
+            block.parameters.map(value),
+            [
+              for (final (v, op) in block.definitions)
+                (value(v), op.withInputs(value)),
+            ],
+            mapTransfer(block.end, value).mapEdges(
+              (e) => Edge(
+                BlockId(1 + blocks * copy + e.block.index),
+                e.arguments,
+              ),
+            ),
+            cold: block.cold,
+          );
+        }(),
+  ]);
+}
+
+/// A function with fewer exclusive ors has none of what is recognized.
+const _fewestSums = 8;
+
+/// Makes the operations for something that is recognized.
+final class _Maker(var int _next) {
+  final definitions = <(ValueId, MirOp)>[];
+  final _numbers = <int, ValueId>{};
+
+  ValueId add(MirOp op) {
+    final id = ValueId(_next++);
+    definitions.add((id, op));
+    return id;
+  }
+
+  ValueId number(int value) => _numbers[value] ??= add(IntLiteral(value));
+
+  ValueId lanes(LaneArithmetic operation, ValueId a, ValueId b) =>
+      add(LanesArithmetic(operation, .byte, a, b));
+
+  /// The half of [a] at [i] and then that of [b] at [j].
+  ValueId halves(ValueId a, ValueId b, int i, int j) =>
+      add(ShuffledLanes(a, b, number(0x44 | 0xa * i | 0xa0 * j)));
+
+  ValueId sum(Iterable<ValueId> values) =>
+      values.reduce((a, b) => add(IntXor(a, b)));
+
+  /// Two words of 64 bits, or the lower halves of four, as one value.
+  ValueId joined(List<ValueId> words) => words.length == 2
+      ? add(JoinedHalves(words[0], words[1]))
+      : joined([
+          for (var i = 0; i < 4; i += 2)
+            add(
+              IntOr(
+                add(IntAnd(words[i], number(0xffffffff))),
+                add(IntShiftLeft(words[i + 1], number(32))),
+              ),
+            ),
+        ]);
+
+  /// The two words of [value], or the four that [joined] takes.
+  List<ValueId> words(ValueId value, int count) => [
+    for (var i = 0; i < 2; i++)
+      if (add(HalfOf(value, i)) case final half)
+        if (count == 2)
+          half
+        else ...[
+          add(IntAnd(half, number(0xffffffff))),
+          add(IntShiftRight(half, number(32), signed: false)),
+        ],
+  ];
+
+  /// The bytes of [value] at the places in [order].
+  ValueId ordered(ValueId value, List<int> order) {
+    if (order.indexed.every((p) => p.$1 == p.$2)) return value;
+    int half(int at) {
+      var word = 0;
+      for (var i = 7; i >= 0; i--) {
+        word = word << 8 | order[at + i];
+      }
+      return word;
+    }
+
+    return lanes(.takeBytes, value, joined([number(half(0)), number(half(8))]));
+  }
+}
+
+final class _Recognizer(final MirFunction _body, final ProgramData _data) {
+  late var _next = _body.valueLimit;
+
+  /// The new operations after the definition of a value.
+  final _after = <ValueId, List<(ValueId, MirOp)>>{};
+  final _replaced = <ValueId, ValueId>{};
+
+  /// The calls that only compute bits.
+  final _calls = <ValueId>{};
+
+  /// Where the edge to a loop goes that is not needed any more, with what comes
+  /// before it.
+  final _passed = <BlockId, (List<(ValueId, MirOp)>, Edge)>{};
+
+  _Maker _maker() => _Maker(_next);
+
+  MirFunction result() {
+    _findRounds();
+    _findProducts();
+    if (_replaced.isEmpty && _passed.isEmpty) return _body;
+    ValueId use(ValueId v) => _replaced[v] ?? v;
+    final next = _body.withBlocks([
+      for (final block in _body.blocks)
+        block.changed(
+          definitions: [
+            for (final (v, op) in block.definitions) ...[
+              (v, op.withInputs(use)),
+              ...?_after[v],
+            ],
+            ...?_passed[block.id]?.$1,
+          ],
+          end: switch (_passed[block.id]) {
+            (_, final edge) => Jump(edge),
+            null => mapTransfer(block.end, use),
+          },
+        ),
+    ]);
+    return next.withBlocks(
+      pruneScalars(_reachable(next.blocks).toList(), calls: _calls),
+    );
+  }
+
+  /// Takes what [maker] made if it gives the same bits as what it replaces.
+  void _accept(
+    _BitValues bits,
+    _Maker maker,
+    Map<ValueId, ValueId> replaced,
+  ) {
+    final after = _firstOf(replaced.keys, maker.definitions);
+    if (after == null || !_givesSame(bits, maker, replaced)) return;
+    _next = maker._next;
+    _calls.addAll(bits.calls);
+    (_after[after] ??= []).addAll(maker.definitions);
+    _replaced.addAll(replaced);
+  }
+
+  bool _givesSame(
+    _BitValues bits,
+    _Maker maker,
+    Map<ValueId, ValueId> replaced,
+  ) {
+    bits.added.addEntries([
+      for (final (v, op) in maker.definitions) MapEntry(v, op),
+    ]);
+    for (final MapEntry(:key, :value) in replaced.entries) {
+      final old = bits.of(key), made = bits.of(value);
+      for (var i = 0; i < 64; i++) {
+        if (old[i] == null || !_equalBits(old[i], made[i])) return false;
+      }
+    }
+    return true;
+  }
+
+  /// The one of [values] that is defined before all others, if all that [ops]
+  /// read from the function is there by then.
+  ValueId? _firstOf(Iterable<ValueId> values, List<(ValueId, MirOp)> ops) {
+    final given = {for (final (_, op) in ops) ...op.inputs}
+      ..removeAll([for (final (v, _) in ops) v]);
+    final places = <ValueId, (BlockId, int)>{};
+    for (final block in _body.blocks) {
+      for (final p in block.parameters) {
+        if (given.contains(p)) places[p] = (block.id, -1);
+      }
+      for (final (i, (v, _)) in block.definitions.indexed) {
+        if (given.contains(v) || values.contains(v)) places[v] = (block.id, i);
+      }
+    }
+    final tree = _body.dominators;
+    bool isBefore(ValueId v, ValueId w) {
+      final (block, i) = places[v]!;
+      final (other, j) = places[w]!;
+      return block == other ? i <= j : tree.dominates(block, other);
+    }
+
+    return values
+        .where((first) => values.every((v) => isBefore(first, v)))
+        .where((first) => given.every((v) => isBefore(v, first)))
+        .firstOrNull;
+  }
+}
+
+/// The keys of [words] in groups, where two that share a word are in one group.
+List<List<ValueId>> _connected(Map<ValueId, Set<int>> words) {
+  final groups = <(Set<int>, List<ValueId>)>[];
+  for (final MapEntry(:key, :value) in words.entries) {
+    final own = ({...value}, <ValueId>[]);
+    groups.removeWhere((group) {
+      if (!group.$1.any(own.$1.contains)) return false;
+      own.$1.addAll(group.$1);
+      own.$2.addAll(group.$2);
+      return true;
+    });
+    groups.add((own.$1, own.$2..add(key)));
+  }
+  return [for (final (_, keys) in groups) keys];
+}

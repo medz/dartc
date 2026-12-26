@@ -3,7 +3,11 @@ part of '../dartc_optimize.dart';
 /// Drops scalars and reads of memory that nothing uses. Returns, branches and
 /// the arguments of all edges are uses, also of those back. No such value leads
 /// back to itself, so one that is unused starts with one that nothing reads.
-List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
+/// So does a call among [calls], which do nothing but compute a word.
+List<BasicBlock<MirOp>> pruneScalars(
+  List<BasicBlock<MirOp>> blocks, {
+  Set<ValueId> calls = const {},
+}) {
   var limit = 0;
   for (final b in blocks) {
     for (final (v, _) in b.definitions) {
@@ -23,7 +27,9 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   }
   bool unused((ValueId, MirOp) definition) =>
       reads[definition.$1.index] == 0 &&
-      (definition.$2 is RecordOp || _onlyReads(definition.$2.effects));
+      (definition.$2 is RecordOp ||
+          _onlyReads(definition.$2.effects) ||
+          calls.contains(definition.$1));
   final pending = [
     for (final b in blocks)
       for (final d in b.definitions)

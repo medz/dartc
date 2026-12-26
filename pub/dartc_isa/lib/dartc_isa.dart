@@ -215,7 +215,8 @@ abstract interface class Isa() {
   /// processor has does so.
   Fragment? compareExchange(String symbol);
 
-  /// What makes the services that only this instruction set has, by symbol.
+  /// What makes the services that only this instruction set has, by symbol. If
+  /// [cipherInstructions] is none, every processor has those.
   Map<String, Fragment Function()> get services;
 
   /// The bytes behind [symbol] if code of [compile] made it for a constant.

@@ -80,7 +80,7 @@ Map<ValueId, ValueId> _wholeLanes(MirFunction body) {
     final a = ops[low], b = ops[high];
     return a is HalfOf && b is HalfOf
         ? a.lanes == b.lanes && a.index < b.index
-        : whole[low] == high;
+        : whole[low] == high || _summed(ops, a, b) != null;
   }
 
   for (var known = -1; known != whole.length;) {
@@ -92,4 +92,27 @@ Map<ValueId, ValueId> _wholeLanes(MirFunction body) {
     });
   }
   return whole;
+}
+
+/// The value whose halves are summed, one in [lower] and one in [upper], with
+/// what each is summed with. Adding that to all of it at once keeps it whole.
+({ValueId lanes, ValueId low, ValueId high})? _summed(
+  ValueTable<MirOp> ops,
+  MirOp? lower,
+  MirOp? upper,
+) {
+  if (lower is! IntXor || upper is! IntXor) return null;
+  final IntXor(left: a, right: b) = lower;
+  final IntXor(left: c, right: d) = upper;
+  for (final (x, low) in [(a, b), (b, a)]) {
+    for (final (y, high) in [(c, d), (d, c)]) {
+      if ((ops[x], ops[y]) case (
+        HalfOf(:final lanes, index: 0),
+        HalfOf(lanes: final other, index: 1),
+      ) when lanes == other) {
+        return (lanes: lanes, low: low, high: high);
+      }
+    }
+  }
+  return null;
 }

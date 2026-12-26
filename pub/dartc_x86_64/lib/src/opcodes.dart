@@ -40,8 +40,8 @@ enum Shift(final int bits) {
   sar(7),
 }
 
-/// Register instructions on XMM registers. The high byte of a three-byte
-/// opcode is the mandatory prefix, which precedes REX.
+/// Register instructions on XMM registers. The high byte of an opcode
+/// with three or four is the mandatory prefix, which precedes REX.
 enum Sse(final int opcode, [final int? predicate]) {
   sqrtsd(0xf20f51),
   addsd(0xf20f58),
@@ -103,6 +103,11 @@ enum Sse(final int opcode, [final int? predicate]) {
   pcmpgtb(0x660f64),
   pcmpgtw(0x660f65),
   pcmpgtd(0x660f66),
+  pshufb(0x660f3800),
+  aesenc(0x660f38dc),
+  aesenclast(0x660f38dd),
+  pclmullqlqdq(0x660f3a44, 0),
+  pclmulhqhqdq(0x660f3a44, 0x11),
 }
 
 extension on FloatArithmetic {
