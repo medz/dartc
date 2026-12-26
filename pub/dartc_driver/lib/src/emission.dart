@@ -4,6 +4,12 @@ part of '../dartc_driver.dart';
 /// share goes to each one.
 const _isolateSize = 1 << 12;
 
+/// Whether [body] makes a chain of objects, which the program tells the length
+/// of by the name that this has in the settled body.
+bool _makesChain(MirFunction body) => body.blocks.any(
+  (b) => b.has(.object) && b.definitions.any((d) => d.$2 is NewChain),
+);
+
 /// The code of the function at `place`, and of the parts of its loops that
 /// threads can run. Its texts have names that count from 0 in each function, so
 /// it does not matter where that is done. No earlier function there needed the
@@ -20,6 +26,9 @@ typedef _Emitted = ({
 typedef _Emitting = ({
   Target target,
   bool simplifies,
+
+  /// Whether the loops of most functions are yet to be settled.
+  bool settles,
   HeapCalls? heapCalls,
   LoweringPlan? inputs,
   CallbackThread thread,
@@ -76,7 +85,7 @@ final class _Emission(
   _Emitted _finish(int place, MirFunction body) {
     final texts = <StringData, String>{}, known = imports.length;
     final (lir, parts) = _lower(
-      body,
+      _program.settles && !_makesChain(body) ? body.settleLoops() : body,
       (text) => texts.putIfAbsent(text, () => _textName(texts.length)),
     );
     return (

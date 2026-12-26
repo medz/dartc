@@ -137,9 +137,16 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
-  void _settleLoops(Map<Declaration, MirFunction> bodies) {
-    bodies.updateAll((_, body) => body.settleLoops());
+  /// Settles the loops of [bodies]. If several isolates can make their code,
+  /// those do it for all that can wait, and this returns true.
+  bool _settleLoops(Map<Declaration, MirFunction> bodies) {
+    if (!simplifies) return false;
+    final waits = _sizeOf(bodies.values) >= 2 * _isolateSize;
+    bodies.updateAll(
+      (_, body) => waits && !_makesChain(body) ? body : body.settleLoops(),
+    );
     _verifyPrepared(bodies.values);
+    return waits;
   }
 
   Future<(_CompiledCode, _Arguments, bool)> _compile(
@@ -171,7 +178,7 @@ final class _Codegen(
       hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
-    if (simplifies) _settleLoops(scheduled);
+    final settles = _settleLoops(scheduled);
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -182,11 +189,11 @@ final class _Codegen(
       mode: mode,
       watches: watches,
     );
-    final legal = _entryArities(arities, entered);
     final emission = _Emission(
       (
         target: target,
         simplifies: simplifies,
+        settles: settles,
         heapCalls: heapCalls,
         inputs: inputs,
         thread: thread,
@@ -200,7 +207,7 @@ final class _Codegen(
         hostLinked: hostLinked,
         frameRoots: suspends,
         isolated: isolates?.offsets ?? const {},
-        arities: legal,
+        arities: _entryArities(arities, entered),
         transfers: transfers,
         divides: _shares && usesHeap && inputs?.frameOnly != true,
         dividesMoves: helpers.isNotEmpty,
