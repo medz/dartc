@@ -26,17 +26,17 @@ Future<int> runCommand(
   required StringSink output,
   required StringSink errors,
 }) async {
-  if (const ['-h', '--help'].contains(arguments.firstOrNull)) {
-    output.writeln(usage);
-    return 0;
-  }
-  if (arguments.firstOrNull == '--version') {
-    output.writeln('dartc $_version');
-    return 0;
-  }
   if (arguments.isEmpty) {
     errors.writeln(usage);
     return 64;
+  }
+  switch (arguments.first) {
+    case '-h' || '--help':
+      output.writeln(usage);
+      return 0;
+    case '--version':
+      output.writeln('dartc $_version');
+      return 0;
   }
   var writesJson = false;
   try {
@@ -89,14 +89,21 @@ Future<int> _do(
 }
 
 /// What tools read of [failure]: an object of JSON on each line.
-String _dataOf(Exception failure) => failure is CompileFailure
-    ? [
-        for (final problem in failure.problems)
-          '{"path":${jsonEncode(problem.path)},"line":${problem.line},'
-              '"column":${problem.column},'
-              '"message":${jsonEncode(problem.message)}}',
-      ].join('\n')
-    : '{"message":${jsonEncode('$failure')}}';
+String _dataOf(Exception failure) {
+  if (failure is! CompileFailure) {
+    return '{"message":${jsonEncode('$failure')}}';
+  }
+  final lines = StringBuffer();
+  for (final problem in failure.problems) {
+    if (lines.isNotEmpty) lines.writeln();
+    lines.write(
+      '{"path":${jsonEncode(problem.path)},"line":${problem.line},'
+      '"column":${problem.column},'
+      '"message":${jsonEncode(problem.message)}}',
+    );
+  }
+  return '$lines';
+}
 
 /// Builds the program for a moment and gives its exit code.
 Future<int> _run(
@@ -106,10 +113,12 @@ Future<int> _run(
 ) async {
   final directory = Directory.systemTemp.createTempSync('dartc-run-');
   try {
-    final name = Uri.file(options.source).pathSegments.last;
+    final file = Uri.file(options.source).pathSegments.last;
+    final name = file.endsWith('.dart')
+        ? file.substring(0, file.length - '.dart'.length)
+        : file;
     final program =
-        '${directory.path}/${name.replaceFirst(RegExp(r'\.dart$'), '')}'
-        '${Platform.isWindows ? '.exe' : ''}';
+        '${directory.path}/$name${Platform.isWindows ? '.exe' : ''}';
     await _writeExecutable(options, libraries, output, program, null);
     final process = await Process.start(
       program,

@@ -113,12 +113,13 @@ final class CommandOptions._({
     }
   }
 
-  static LibraryKind? _kindOf(String name) => name == 'exe'
-      ? null
-      : LibraryKind.values.where((kind) => kind.name == name).firstOrNull ??
-            (throw UsageError(
-              'Expected --emit exe, object, static or shared: $name',
-            ));
+  static LibraryKind? _kindOf(String name) {
+    if (name == 'exe') return null;
+    for (final kind in LibraryKind.values) {
+      if (kind.name == name) return kind;
+    }
+    throw UsageError('Expected --emit exe, object, static or shared: $name');
+  }
 
   static Target _targetOf(String? name) {
     if (name == null) {
@@ -126,8 +127,10 @@ final class CommandOptions._({
           (throw UsageError('Tell a --target; this machine is none.'));
     }
     final label = name.replaceAll('-', '_');
-    return Target.values.where((target) => target.label == label).firstOrNull ??
-        (throw UsageError('Unknown target: $name'));
+    for (final target in Target.values) {
+      if (target.label == label) return target;
+    }
+    throw UsageError('Unknown target: $name');
   }
 
   static int? _threadsOf(String? number) {
