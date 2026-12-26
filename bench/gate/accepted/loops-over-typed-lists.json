@@ -1,0 +1,16 @@
+{
+  "why": "A trip through a loop takes one jump less where the way out stood in its middle, and a loop over typed data reads by index, in a tenth of the time. The jumps out of such loops are longer, which takes up to 96 bytes in four small programs. dartc itself is 22 KB smaller, as only short loops, or those that call nothing else, take in the longer reads. Looking for the ways out takes 0.5% more instructions to build the smallest program and nothing that shows for others.",
+  "bytes": {
+    "class_types": 80,
+    "lists": 16,
+    "record_list": 112,
+    "record_map": 64
+  },
+  "instructions": {
+    "run kept": 340000,
+    "run medium": 500,
+    "run record_list": 20000,
+    "build hello": 900000,
+    "build hello again": 900000
+  }
+}
