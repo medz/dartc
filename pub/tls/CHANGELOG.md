@@ -1,4 +1,7 @@
-## Unreleased
+## 0.1.0
+
+The first version for programs to use. **Nobody outside the project has audited
+it.** Programs that dartc compiles use it for `dart:io` on every system.
 
 - ChaCha20-Poly1305 takes a third less time with dartc and three fifths less with
   the Dart SDK, on x64. Four blocks are encrypted at once, with vectors.

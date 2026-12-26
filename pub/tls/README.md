@@ -1,8 +1,9 @@
 # tls
 
-> [!WARNING]
-> This is a development preview. **Nobody outside the project has audited this
-> code.** Do not protect anything with it.
+> [!IMPORTANT]
+> **Nobody outside the project has audited this code.** The checks that it goes
+> through are [below](#tests), and [SECURITY.md](SECURITY.md) says what it
+> promises. Where you need an audited TLS, use the `SecureSocket` of the Dart SDK.
 
 Clients and servers of TLS 1.3 and 1.2 for Dart programs, in Dart alone, so that
 a program speaks TLS the same way everywhere. Only on macOS, iOS and Windows
