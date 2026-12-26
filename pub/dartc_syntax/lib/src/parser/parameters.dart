@@ -53,7 +53,7 @@ extension on Parser {
     var type = Node.none;
     if (ofType) {
       type = _type();
-    } else if (_startsParameterType) {
+    } else if (_startsDeclaredType) {
       type = _type(declared: true);
     }
     if (_kind == .thisWord || _kind == .superWord) {
@@ -79,13 +79,14 @@ extension on Parser {
     return _annotate(node, annotations);
   }
 
-  bool get _startsParameterType {
+  /// Whether a type is next, with what it is the type of behind.
+  bool get _startsDeclaredType {
     final end = _skipType(_at);
     if (end < 0) return false;
     final next = _kindAt(end);
     if (next.isName || next == .thisWord || next == .superWord) return true;
     final result = _skipResultType(_at);
-    return result > _at && _namesParameter(result);
+    return result > _at && _namesFunction(result);
   }
 
   /// The type of a parameter that is declared as a function is.
@@ -103,7 +104,7 @@ extension on Parser {
     while (_kind == .at) {
       final start = _place;
       _advance();
-      final constructor = _constructor();
+      final constructor = _annotation();
       final hasTypes = _kindAt(_at - 1) == .greater;
       if (hasTypes) _since(2, 14, start);
       if (_kind == .openParen && _touches(_at)) {
@@ -116,6 +117,21 @@ extension on Parser {
       }
     }
     return _list(from);
+  }
+
+  /// The constant of an annotation, or its constructor. A name alone is that of
+  /// a variable, which can be a built-in identifier.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8369-L8373)
+  Node _annotation() {
+    final isAlone = switch (_ahead()) {
+      .period || .less => false,
+      .openParen => !_touches(_at + 1),
+      _ => true,
+    };
+    if (!isAlone) return _constructor();
+    final start = _place, name = _name();
+    final type = _tree.add(.namedType, start, name.index, Place.none.index);
+    return _tree.add(.constructorName, start, type.index, NameId.none.index);
   }
 
   Node _annotate(Node node, Place annotations) {

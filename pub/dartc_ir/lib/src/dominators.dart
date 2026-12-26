@@ -19,34 +19,35 @@ final class Dominators<O extends Operation>.of(NumberedBlocks<O> blocks) {
     final body = blocks._blocks, limit = blocks.limit;
     order = _reached(body.first, blocks);
     _places = Int32List(limit)..fillRange(0, limit, -1);
-    for (final (i, id) in order.indexed) {
-      _places[id.index] = i;
+    for (var i = 0; i < order.length; i++) {
+      _places[order[i].index] = i;
     }
     _findPredecessors(body);
     _findParents();
   }
 
-  void _findPredecessors(Iterable<BasicBlock<O>> body) {
-    final reached = [
-      for (final b in body)
-        if (_places[b.id.index] >= 0) b,
-    ];
+  void _findPredecessors(List<BasicBlock<O>> body) {
     // Filling moves each bound from the start of its part to the end.
     _bounds = Int32List(order.length);
-    for (final b in reached) {
+    var count = 0;
+    for (final b in body) {
+      if (_places[b.id.index] < 0) continue;
       for (final edge in b.end.edges) {
         _bounds[_places[edge.block.index]]++;
+        count++;
       }
     }
-    var start = 0;
-    for (final (i, count) in _bounds.indexed) {
-      _bounds[i] = start;
-      start += count;
+    var end = count;
+    for (var i = order.length - 1; i >= 0; i--) {
+      end -= _bounds[i];
+      _bounds[i] = end;
     }
-    _sources = Int32List(start);
-    for (final b in reached) {
+    _sources = Int32List(count);
+    for (final b in body) {
+      final from = _places[b.id.index];
+      if (from < 0) continue;
       for (final edge in b.end.edges) {
-        _sources[_bounds[_places[edge.block.index]]++] = _places[b.id.index];
+        _sources[_bounds[_places[edge.block.index]]++] = from;
       }
     }
   }

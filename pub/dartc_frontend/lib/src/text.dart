@@ -96,10 +96,12 @@ extension on _Builder {
         ],
   ]);
 
+  _Typed _shownValue(_Typed value) =>
+      value.kind == _Value.integer ? value : _stringOf(value);
+
   Object _shownPart(Node string, int place) {
     final parts = source.tree.leftPlace(string);
-    final value = _expression(source.tree.itemNode(parts, place));
-    return value.kind == _Value.integer ? value : _stringOf(value);
+    return _shownValue(_expression(source.tree.itemNode(parts, place)));
   }
 
   bool _isText(Node node) => switch (source.kind(node)) {
@@ -146,9 +148,25 @@ extension on _Builder {
         result,
       );
       _Typed number(int n) => .of(_Value.integer, _define(IntLiteral(n)));
+      // With many shapes, writing the digits directly saves more than the
+      // word and integer writers cost. A single join is smaller for a few.
+      bool split(_Record kind) {
+        if (kind.nullable || !kind.fields.contains(_Value.integer)) {
+          return false;
+        }
+        final cls = (buffer.kind as _Instances).classes.single;
+        final parameter = cls.element.getMethod(name)!.formalParameters.single;
+        return _sharedRecords(parameter, kind);
+      }
+
       final parts = _isText(argument)
           ? _interpolated(argument)
-          : <Object>[_expression(argument)];
+          : switch (_expression(argument)) {
+              _Typed(kind: final _Record kind) && final record
+                  when split(kind) =>
+                _recordParts(record, forBuffer: true),
+              final value => <Object>[value],
+            };
       if (parts case [_Typed(:final kind) && final value]
           when kind != _Value.integer && kind != _Value.string) {
         send('write', [value], types.voidType);

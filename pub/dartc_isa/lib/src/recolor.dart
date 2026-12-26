@@ -71,11 +71,13 @@ final class _Exchange(final RegisterAllocation _plan) {
       final moves = block.cold ? 1 : 2 << 4 * min(depth, 8);
       for (final (id, op) in block.definitions) {
         final written = _registers.overwritten(op);
-        final other =
-            _plan._inMemory[op.inputs.firstOrNull] ??
-            _plan._inMemory[op.inputs.elementAtOrNull(1)];
-        for (final value in other == null ? written : [other]) {
-          _pair(id, value, moves);
+        if (_plan._inMemory.isEmpty ? null : _besideMemory(op)
+            case final other?) {
+          _pair(id, other, moves);
+        } else {
+          for (final value in written) {
+            _pair(id, value, moves);
+          }
         }
         if (_plan._avoided[id] case final value?) _pair(id, value, -moves);
         if (op
@@ -107,12 +109,23 @@ final class _Exchange(final RegisterAllocation _plan) {
     }
   }
 
+  /// The operand of [op] whose register the result takes, if the other one is
+  /// read where it is.
+  ValueId? _besideMemory(WordOp op) {
+    final inputs = op.inputs;
+    return _plan._inMemory[inputs.firstOrNull] ??
+        _plan._inMemory[inputs.elementAtOrNull(1)];
+  }
+
   void _pair(ValueId a, ValueId b, int moves) {
     if (a == b || _registerOf(a) == null || _registerOf(b) == null) return;
-    for (final (one, other) in [(a, b), (b, a)]) {
-      if (!_pairs.containsKey(one)) _paired.add(one);
-      (_pairs[one] ??= []).add((other, moves));
-    }
+    _add(a, b, moves);
+    _add(b, a, moves);
+  }
+
+  void _add(ValueId value, ValueId other, int moves) {
+    if (!_pairs.containsKey(value)) _paired.add(value);
+    (_pairs[value] ??= []).add((other, moves));
   }
 
   void _pass(List<ValueId> values, List<Location> places, int moves) {

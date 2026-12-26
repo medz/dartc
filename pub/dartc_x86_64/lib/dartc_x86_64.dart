@@ -82,7 +82,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
-  final _bytes = CodePages();
+  final _bytes = CodeBuffer();
   final _refs = <Relocation>[];
   final _branches = <_Branch>[];
 
@@ -113,12 +113,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void _byte(int value) => _bytes.byte(value);
 
-  void _int32(int value) {
-    _byte(value);
-    _byte(value >> 8);
-    _byte(value >> 16);
-    _byte(value >> 24);
-  }
+  void _int32(int value) => _bytes.word(value);
 
   void _symbol(RelocationKind kind, String symbol, [int addend = 0]) {
     _refs.add(Relocation(offset, kind, symbol, addend));

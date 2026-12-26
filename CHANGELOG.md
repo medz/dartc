@@ -26,10 +26,10 @@
 - **dartc packs each function as soon as it is translated**, which takes a tenth of the room. Building `dart_style` takes 16% less memory and dartc itself 7% less.
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory. What passed is recorded in the user's cache directory; `DARTC_CACHE` names another directory, or none if empty.
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
-- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
+- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer. Functions without a loop skip all that is only for loops.
 - **dartc keeps less of what it finds out about types.** Building a large program such as `dartdoc` takes 8% less memory.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
-- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
+- **Very large classes and functions build in time that grows with their size**, not with its square. A program of 8,000 small functions takes 2 seconds instead of 14, a class of 10,000 methods with a list that calls for each 5 instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 22% less time and with 7% less memory, and `dart_style` in 20% less time. Reading a large document with `package:yaml` takes 59% less time, `dartdoc` 30% less and `protoc_plugin` 29% less, with 21% less memory.
 - **Long list literals build in time and size that grow with their length**, not with its square. A program with a list of 2,000 new objects has 0.24 MB instead of 9.7 and builds in 0.4 seconds instead of 3.9, with 65 MB of memory instead of 1 GB.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
@@ -68,6 +68,7 @@
 - **One check for several indices.** A loop that takes eight elements on each trip checks the last index only. SHA-256 runs 6% fewer instructions.
 - **Loops check their indices before they start.** A loop such as `for (var i = 0; i < n; i++)` runs as far as its lists reach, and only a trip beyond that checks and throws. SHA-256 of `package:crypto` runs 8% fewer instructions, and a JPEG encoder and decoder 3% fewer.
 - **The optimizer passes over what it cannot improve.** dartc runs 1% fewer instructions to build a program, and is 1% smaller.
+- **Records reuse a constant `runtimeType` when dartc knows the types of their fields.** This also works for [nested records with reference fields](bench/mechanisms/record_types.md). Records stored in the same layout share code for comparison and hashing. ([#244](https://github.com/medz/dartc/issues/244))
 
 ### 📦 Size
 
@@ -77,7 +78,7 @@
 - **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
 - **Objects keep fewer types for tests such as `is T`.** The compiler knows which classes have each type, so only a class with type arguments, its own or those of a supertype, needs a type of its own there. The types that stay take less room. dartc and dart_style are 1.3% smaller, and a program of 57 KB with generic code is 8% smaller and compiles with 7% fewer instructions.
-- **The code that makes objects and lists is shorter.** The compiler counts the bytes of a list whose length it knows, and a full block of memory takes one instruction less at each place that makes an object. dartc is 1.7% smaller and dart_style 0.6%.
+- **The code that makes objects and lists is shorter.** The compiler counts the bytes of a list whose length it knows, and a full block of memory takes one instruction less at each place that makes an object. On x64 the code for that is near, so that the jumps to it are short. dartc is 2.9% smaller and dart_style 1.3%.
 - **Programs copy bytes with one routine**, not a second one for ranges that overlap. Most programs with lists and strings are 260 to 510 bytes smaller on Linux and Windows.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.

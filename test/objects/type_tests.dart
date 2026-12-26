@@ -53,6 +53,8 @@ void main() {
   print(isT<(int,)>((1, 'x')));
   print(isT<({int a})>((a: 3)));
   print(isT<Record>((1, 2)));
+  print(isT<FutureOr<(num, String)>>((1, 'x')));
+  print(isT<FutureOr<(num, String)>>((1, 2)));
   print(isT<A<A<int>>>(A<A<int>>()));
   print(isT<A<A<num>>>(A<A<int>>()));
   print(isT<A<A<int>>>(A<A<num>>()));

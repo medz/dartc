@@ -76,8 +76,9 @@ extension on _Builder {
     if (type is FunctionType && kind is _Functions) {
       return _isFunction(value, kind, type);
     }
-    if (type is RecordType && kind is _Record) {
-      return _isRecord(value, kind, type);
+    if (type is RecordType) {
+      if (kind is _Record) return _isRecord(value, kind, type);
+      if (kind == _Value.managed) return _isBoxed(value.word, type);
     }
     if (_coreType(kind) case final core? when !_canHave(core, type)) {
       return _literal(0);

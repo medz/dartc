@@ -81,7 +81,7 @@ extension on Parser {
   /// A method, a getter, a setter, an operator, a function of a library or the
   /// variables of either.
   Node _methodOrFields(int start, Modifiers modifiers) {
-    final type = _startsTypedName ? _type() : Node.none;
+    final type = _startsDeclaredType ? _type(declared: true) : Node.none;
     final accessor = switch (_kind) {
       .getWord when _ahead().isName => Modifiers.getter,
       .setWord when _ahead().isName => Modifiers.setter,
@@ -128,6 +128,7 @@ extension on Parser {
 
   bool get _startsOperator {
     if (_ahead() == .openParen) return false;
+    if (_ahead() == .less) return _ahead(2) == .openParen;
     return !_ahead().isName &&
         _ahead() != .semicolon &&
         _ahead() != .comma &&

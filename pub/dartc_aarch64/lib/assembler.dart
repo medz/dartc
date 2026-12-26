@@ -31,7 +31,7 @@ export 'src/encoding.dart' show Condition;
 /// numbered from zero. Memory displacements and code positions are in bytes.
 final class Arm64Assembler() extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
-  final _words = CodePages();
+  final _words = CodeBuffer();
   final _branches = <(int, CodeLabel, int)>[];
   final _refs = <Relocation>[];
 
