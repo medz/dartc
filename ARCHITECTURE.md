@@ -229,6 +229,8 @@ maps of its frames and how a throw leaves it.
 - Only what the entries reach is in the file. In an executable, functions with
   the same bytes, relocations and maps are one, unless something takes the address
   of one.
+- Dispatch tables [share the gaps between their entries](pub/dartc_object/lib/src/pack.dart).
+  Placing wide tables earlier can leave room for dense ones. The smaller layout wins.
 - Executables and shared libraries need no other linker. For objects and static
   libraries, the linker of the host does the rest.
 - A file takes its place by a rename when it is complete.
