@@ -6,6 +6,9 @@ part of '../dartc_runtime.dart';
 /// at once, and otherwise what [_collectGarbage] does.
 const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
 
+/// Where the pages of the arena become large.
+const _largeArena = 1 << 24, _smallPage = 4096;
+
 /// What follows once all that is live has its marks: how much the program may
 /// use until the next collection, and where it finds that.
 abstract base class _Settling(
@@ -143,7 +146,7 @@ abstract base class _Settling(
     if (reuse) {
       (sized, bytes, given) = _share(sized, wanted, current, youngOnly!);
     }
-    final finish = reuse ? f.block() : sized;
+    var finish = reuse ? f.block() : sized;
     if (reuse) {
       _clear(
         sized,
@@ -152,6 +155,7 @@ abstract base class _Settling(
         finish,
       );
     }
+    if (moves) finish = _askForLargePages(finish, bytes);
     final stop = finish.sum(start, bytes);
     if (pages.commit != null) finish.call(_extendHeap, [start, end, stop]);
     finish.write(heap, _end, stop);
@@ -169,6 +173,31 @@ abstract base class _Settling(
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// Has the system use large pages for an arena of so many [bytes] from now on,
+  /// if that is large. What reads all over it then finds the places of its pages
+  /// sooner. A small one would only take more memory. So would one that has given
+  /// blocks back: the system fills a large page up again if any of it is in use.
+  ///
+  /// The range starts 4 KB into the arena. A system with larger pages than that
+  /// refuses it, and there a large page can have half a gigabyte.
+  WordBlock _askForLargePages(WordBlock b, ValueId bytes) {
+    final advice = pages.large;
+    if (advice == null) return b;
+    final ask = f.block()..cold = true, next = f.block();
+    b.branch(b.less(b.number(_largeArena), bytes), ask, next);
+    ask.call(discardPages, [
+      ask.offset(start, _smallPage),
+      ask.number(_reserve - _smallPage),
+      ask.choose(
+        ask.read(heap, _idle),
+        ask.number(advice + 1),
+        ask.number(advice),
+      ),
+    ]);
+    ask.jump(next);
+    return next;
   }
 
   /// Decides whether new objects go into chunks until the next full collection.
