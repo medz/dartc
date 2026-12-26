@@ -1,6 +1,6 @@
 {
-  "why": "A loop over the units of a text reads each without a call, 2.8 to 0.5 ns, and one over a reversed list reads the list where it is, 6.4 to 1.4 ns for ints and 6.6 to 2.7 for texts. Building medium executes 0.1 % fewer instructions, and dart_style is 336 bytes smaller.",
+  "why": "A loop over the units of a text reads each without a call, 2.8 to 0.5 ns, and one over a reversed list reads the list where it is, 6.4 to 1.4 ns for ints and 6.6 to 2.7 for texts. Building medium executes 0.1 % fewer instructions.",
   "bytes": {
-    "dartc": 760
+    "dartc": 1130
   }
 }
