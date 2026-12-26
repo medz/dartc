@@ -75,10 +75,38 @@ void _checkPowers() {
     if (m.sign == 0) continue;
     final modulus = m.abs(), w = z.abs();
     _same(a.modPow(b.abs(), modulus), x.modPow(y.abs(), w), '$x ^ $y % $w');
-    if (a.gcd(modulus) != BigInt.one) continue;
-    final inverse = a.modInverse(modulus);
-    assert(inverse * a % modulus == BigInt.one % modulus);
-    assert(!inverse.isNegative && inverse < modulus);
+  }
+}
+
+void _checkInverse(vm.BigInt x, vm.BigInt modulus) {
+  final a = BigInt.parse('$x'), m = BigInt.parse('$modulus');
+  if (x.gcd(modulus) == vm.BigInt.one) {
+    final inverse = a.modInverse(m);
+    _same(inverse, x.modInverse(modulus), '$x inverse $modulus');
+    assert(inverse * a % m == BigInt.one % m);
+  } else {
+    expect(() => a.modInverse(m), throwsArgumentError, reason: '$x, $modulus');
+  }
+}
+
+void _checkInverses() {
+  final one = vm.BigInt.one;
+  for (final bits in [20, 63, 64, 65, 127, 200, 700, 3000]) {
+    for (var i = 0; i < 60; i++) {
+      final x = _pick(bits).$2, modulus = _pick(bits).$2.abs() + one;
+      _checkInverse(x, modulus);
+      // Numbers that differ little, and by much.
+      _checkInverse(modulus - one, modulus);
+      _checkInverse(modulus + one, modulus);
+      _checkInverse(vm.BigInt.from(3), modulus);
+      _checkInverse(x, one << bits);
+    }
+  }
+  // All quotients are one here, so the steps are as many as there can be.
+  var (a, b) = (one, one);
+  for (var i = 0; i < 1500; i++) {
+    (a, b) = (b, a + b);
+    if (i < 200 || i % 50 == 0) _checkInverse(a, b);
   }
 }
 
@@ -106,6 +134,7 @@ void _checkEdges() {
 }
 
 void main() {
+  test('inverses', _checkInverses);
   for (final bits in [31, 32, 64, 65, 130, 700, 4096]) {
     test('operations on up to $bits bits', () {
       for (var i = 0; i < (bits > 1000 ? 100 : 1500); i++) {
