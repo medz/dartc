@@ -21,6 +21,7 @@ Future<void> main(List<String> arguments) async {
     await fails<SignalException>(() async => ProcessSignal.sigkill.watch()),
   );
   await arrives();
+  await several();
   await nothingRemains();
   await besideAnother();
   await shared();
@@ -61,6 +62,29 @@ Future<void> arrives() async {
     send();
     assert(await arrival == ProcessSignal.sigusr1);
   }
+}
+
+/// Each listener of an isolate gets a signal, also one that paused meanwhile,
+/// and one that listens no more leaves it to the others.
+Future<void> several() async {
+  final signals = ProcessSignal.sigusr1.watch();
+  assert(signals.isBroadcast);
+  var heard = 0;
+  final first = signals.listen((_) => heard++);
+  final second = StreamIterator(signals);
+  var arrival = second.moveNext();
+  first.pause();
+  send();
+  assert(await arrival && heard == 0);
+  first.resume();
+  while (heard == 0) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  await first.cancel();
+  arrival = second.moveNext();
+  send();
+  assert(await arrival && heard == 1);
+  await second.cancel();
 }
 
 /// No descriptor stays open for one who listens no more.

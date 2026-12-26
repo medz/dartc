@@ -54,52 +54,60 @@ interface class const ProcessSignal._(
     ].contains(this)) {
       throw SignalException('Listening for signal $this is not supported');
     }
-    return (_watched[this] ??= _SignalInput(this)).stream;
+    return _Signals(this);
   }
-
-  static final _watched = <ProcessSignal, _SignalInput>{};
 
   @override
   String toString() => name;
 }
 
-/// A signal with all who listen to it.
-final class _SignalInput(final ProcessSignal _signal) {
-  late final _controller = StreamController<ProcessSignal>.broadcast(
+/// The arrivals of a signal. Each listener waits for it on its own.
+final class _Signals(final ProcessSignal _signal)
+    extends Stream<ProcessSignal> {
+  @override
+  bool get isBroadcast => true;
+
+  @override
+  StreamSubscription<ProcessSignal> listen(
+    void Function(ProcessSignal)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _SignalWatcher(_signal)._arrivals.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+}
+
+final class _SignalWatcher._(super.file, final ProcessSignal _signal)
+    extends Watcher {
+  late final _arrivals = StreamController<ProcessSignal>(
     onListen: _start,
     onCancel: _stop,
   );
-  _SignalWatcher? _watcher;
 
-  Stream<ProcessSignal> get stream => _controller.stream;
+  factory(ProcessSignal signal) =>
+      _SignalWatcher._(openSignal(signal._systemNumber), signal);
 
   void _start() {
-    final file = openSignal(_signal._systemNumber);
-    if (file < 0) {
-      _controller.addError(
-        SignalException('Failed to listen for $_signal', _osError(-file)),
-      );
-      return;
-    }
-    _watcher = _SignalWatcher(file, () => _controller.add(_signal))
-      ..watch(forReading: true, forWriting: false);
+    if (file >= 0) return watch(forReading: true, forWriting: false);
+    _arrivals.addError(
+      SignalException('Failed to listen for $_signal', _osError(-file)),
+    );
   }
 
   void _stop() {
-    final watcher = _watcher;
-    if (watcher == null) return;
-    _watcher = null;
-    watcher.unwatch();
-    closeSignal(watcher.file);
+    if (file < 0) return;
+    unwatch();
+    closeSignal(file);
   }
-}
 
-final class _SignalWatcher(super.file, final void Function() _onSignal)
-    extends Watcher {
   @override
   void onReadable() {
     readSignal(file);
-    _onSignal();
+    _arrivals.add(_signal);
   }
 
   @override
