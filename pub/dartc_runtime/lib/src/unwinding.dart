@@ -127,21 +127,21 @@ LirFunction handlerSearch(
   final passing = f.block(), walk = f.block(2);
   final leave = f.block();
   final [object, returning, record] = entry.parameters;
-  entry.write(entry.add(DataAddress(caughtObject)), 0, object);
+  entry.write(entry.data(caughtObject), 0, object);
   final own = _unwindImage(
     entry,
-    entry.add(DataAddress(unwindEntries)),
-    entry.offset(entry.add(DataAddress(anchor)), 1),
+    entry.data(unwindEntries),
+    entry.offset(entry.data(anchor), 1),
     layout.numbers,
   );
-  entry.end = Jump(walk.edge([returning, record]));
+  entry.jump(walk, [returning, record]);
 
   final [address, frame] = walk.parameters;
   Edge outward(WordBlock from) =>
       walk.edge([from.read(frame, 8), from.read(frame, 0)]);
   WordBlock lost() {
     final block = f.block();
-    block.end = Stop(block.add(CallDirect(uncaughtObject, [object])));
+    block.end = Stop(block.call(uncaughtObject, [object]));
     return block;
   }
 
@@ -157,10 +157,11 @@ LirFunction handlerSearch(
   final passed = _pastMark(f, inside, address, frame, object, mark);
   final (known, range) = _rangeOf(f, passed, call, image, layout);
   final width = layout.numbers;
-  final number = known.add(
-    LoadWord(known.advance(image.numbers, range, width.bytes), width),
+  final number = known.load(
+    known.advance(image.numbers, range, width.bytes),
+    width,
   );
-  known.end = Branch(number, leave.edge(), passing.edge());
+  known.branch(number, leave, passing);
   passing.end = Jump(outward(passing));
 
   _leave(leave, image.table, number, frame, object);
@@ -181,17 +182,13 @@ WordBlock _pastMark(
 ) {
   final (:mask, :bits, :left, :right, :after) = mark;
   final caught = f.block(), passed = f.block();
-  final code = from.add(LoadWord(address, .word));
-  final marked = from.add(AndI64(code, from.number(mask)));
-  from.end = Branch(
-    from.add(SubI64(marked, from.number(bits))),
-    passed.edge(),
-    caught.edge(),
-  );
-  final high = caught.add(ShiftLeftI64(code, caught.number(left)));
+  final code = from.read(address, 0);
+  final marked = from.both(code, from.number(mask));
+  from.branch(from.minus(marked, from.number(bits)), passed, caught);
+  final high = caught.shiftedLeft(code, caught.number(left));
   final distance = caught.add(ShiftRightI64(high, right, signed: true));
   caught.end = Return(object, [
-    caught.offset(caught.add(AddI64(address, distance)), after),
+    caught.offset(caught.sum(address, distance), after),
     frame,
     caught.number(0),
   ]);
@@ -207,16 +204,12 @@ void _leave(
   ValueId object,
 ) {
   final exit = b.advance(
-    b.add(AddI64(table, b.add(LoadWord(table, .word32, 12)))),
-    b.add(SubI64(number, b.number(1))),
+    b.sum(table, b.load(table, .word32, 12)),
+    b.minus(number, b.number(1)),
     8,
   );
-  final below = b.add(LoadWord(exit, .word32, 4));
-  b.end = Return(object, [
-    b.add(SubI64(frame, below)),
-    frame,
-    b.add(LoadWord(exit, .word32)),
-  ]);
+  final below = b.load(exit, .word32, 4);
+  b.end = Return(object, [b.minus(frame, below), frame, b.load(exit, .word32)]);
 }
 
 /// An unwind `table` and what the last byte of a call counts from: one past the
@@ -238,10 +231,10 @@ _UnwindImage _unwindImage(
 ) => (
   table: table,
   text: text,
-  length: b.add(LoadWord(table, .word32)),
-  starts: b.add(AddI64(table, b.add(LoadWord(table, .word32, 4)))),
+  length: b.load(table, .word32),
+  starts: b.sum(table, b.load(table, .word32, 4)),
   numbers: b.offset(
-    b.add(AddI64(table, b.add(LoadWord(table, .word32, 8)))),
+    b.sum(table, b.load(table, .word32, 8)),
     -_unwindHeader * width.bytes,
   ),
 );
@@ -260,14 +253,10 @@ _UnwindImage _unwindImage(
   AccessWidth width,
 ) {
   (WordBlock, ValueId) within(WordBlock b) {
-    final call = b.add(SubI64(address, own.text));
+    final call = b.minus(address, own.text);
     if (lost == null) return (b, call);
     final inside = f.block();
-    b.end = Branch(
-      b.add(UnsignedLessI64(call, own.length)),
-      inside.edge(),
-      lost().edge(),
-    );
+    b.fork(b.below(call, own.length), inside.edge(), lost().edge());
     return (inside, call);
   }
 
@@ -277,15 +266,13 @@ _UnwindImage _unwindImage(
   }
   final other = f.block(), known = f.block(3);
   final (found, module, at) = features.locate(f, walk, address, other.edge());
-  found.end = Jump(
-    known.edge([
-      features.table(found, module, .handlers),
-      found.offset(module, 1),
-      found.offset(at, -1),
-    ]),
-  );
+  found.jump(known, [
+    features.table(found, module, .handlers),
+    found.offset(module, 1),
+    found.offset(at, -1),
+  ]);
   final (inside, distance) = within(other);
-  inside.end = Jump(known.edge([own.table, own.text, distance]));
+  inside.jump(known, [own.table, own.text, distance]);
   final [table, text, call] = known.parameters;
   return (
     inside: known,
@@ -308,21 +295,20 @@ _UnwindImage _unwindImage(
   final UnwindLayout(:unit, starts: width, :part) = layout;
   final start = from.advance(
     image.starts,
-    from.add(ShiftRightI64(call, part)),
+    from.shiftedRight(call, part),
     width.bytes,
   );
-  final first = from.add(LoadWord(start, width));
-  final next = from.add(LoadWord(start, width, width.bytes));
-  final own = from.add(
-    AndI64(from.add(ShiftRightI64(call, unit)), from.number(127)),
-  );
-  final eight = from.add(MulI64(own, from.number(each)));
-  from.end = Jump(search.edge([first]));
+  final first = from.load(start, width);
+  final next = from.load(start, width, width.bytes);
+  final own = from.both(from.shiftedRight(call, unit), from.number(127));
+  final eight = from.times(own, from.number(each));
+  from.jump(search, [first]);
 
   final [at] = search.parameters;
-  final ends = search.add(LoadWord(search.add(AddI64(image.table, at)), .word));
-  final reached = search.add(
-    AndI64(search.add(SubI64(ends, eight)), search.number(each << 7)),
+  final ends = search.read(search.sum(image.table, at), 0);
+  final reached = search.both(
+    search.minus(ends, eight),
+    search.number(each << 7),
   );
   final before = search.shiftedRight(
     search.add(CountZerosI64(reached, trailing: true)),
@@ -330,12 +316,8 @@ _UnwindImage _unwindImage(
   );
   // Those of the next part do not count. A range without an end in this
   // part is the first of them.
-  final range = search.smaller(search.add(AddI64(at, before)), next);
+  final range = search.smaller(search.sum(at, before), next);
   final others = search.offset(at, 8);
-  search.end = Branch(
-    search.add(SubI64(range, others)),
-    known.edge(),
-    search.edge([others]),
-  );
+  search.fork(search.minus(range, others), known.edge(), search.edge([others]));
   return (known, range);
 }

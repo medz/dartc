@@ -34,6 +34,13 @@ const rememberElement = Declaration(
   name: 'rememberElement',
 );
 
+/// The address from which the identity hash of an object is made. It stays the
+/// same when the object moves.
+const hashAddress = Declaration(library: 'dartc:runtime', name: 'hashAddress');
+
+/// Lets no object move until the same number is taken away again.
+const holdObjects = Declaration(library: 'dartc:runtime', name: 'holdObjects');
+
 /// Makes an array longer, where it is or elsewhere.
 const growStorage = Declaration(library: 'dartc:runtime', name: 'growStorage');
 

@@ -48,6 +48,7 @@ MirFunction _placed(
       :final classTag,
       :final length,
       :final cleared,
+      :final named,
       storage: .unlessEscaping,
     )) {
       final bytes = bounds.literal(length);
@@ -58,6 +59,7 @@ MirFunction _placed(
             ? .heap
             : .frame,
         cleared: cleared,
+        named: named,
       );
     }
     if (op case NewInstance(

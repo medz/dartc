@@ -16,6 +16,7 @@ Uint8List stringConstant(String text, int tag) {
   final size = units.length << (wide ? 1 : 0);
   final data = ByteData(_units + (size + 7 & -8))
     ..setUint32(0, tag, .little)
+    ..setUint8(hashedPlace, 1)
     ..setUint64(_hash, _hashOf(units, wide ? 2 : 1), .little)
     ..setUint64(_size, size, .little);
   for (final (i, u) in units.indexed) {
@@ -57,35 +58,26 @@ LirFunction copyStringService(GeneralTags tags) {
   final loop = f.block(1), unit = f.block(), widened = f.block();
   final done = f.block(1);
   final [to, at, from] = entry.parameters;
-  final wide = entry.add(
-    EqualI64(entry.add(LoadWord(to, .word32)), entry.number(tags.wide)),
-  );
-  final size = entry.add(LoadWord(from, .word, _size));
+  final wide = entry.equal(entry.load(to, .word32), entry.number(tags.wide));
+  final size = entry.read(from, _size);
   final source = entry.offset(from, _units);
-  final start = entry.add(AddI64(entry.offset(to, _units), at));
-  final narrow = entry.add(
-    EqualI64(entry.add(LoadWord(from, .word32)), entry.number(tags.narrow)),
+  final start = entry.sum(entry.offset(to, _units), at);
+  final narrow = entry.equal(
+    entry.load(from, .word32),
+    entry.number(tags.narrow),
   );
-  entry.end = Branch(
-    entry.add(AndI64(wide, narrow)),
-    widen.edge(),
-    same.edge(),
-  );
+  entry.branch(entry.both(wide, narrow), widen, same);
   final large = _copyShort(f, same, start, source, size, done.edge([size]));
-  large.add(CallDirect(moveBytes, [start, source, size]));
-  large.end = Jump(done.edge([size]));
-  widen.end = Jump(loop.edge([widen.number(0)]));
+  large.call(moveBytes, [start, source, size]);
+  large.jump(done, [size]);
+  widen.jump(loop, [widen.number(0)]);
   final i = loop.parameters.single;
-  loop.end = Branch(
-    loop.add(SignedLessI64(i, size)),
-    unit.edge(),
-    widened.edge(),
-  );
-  widened.end = Jump(done.edge([widened.add(AddI64(size, size))]));
-  final byte = unit.add(LoadWord(unit.add(AddI64(source, i)), .byte));
-  final target = unit.add(AddI64(start, unit.add(AddI64(i, i))));
-  unit.add(StoreWord(target, byte, .half));
-  unit.end = Jump(loop.edge([unit.offset(i, 1)]));
+  loop.branch(loop.less(i, size), unit, widened);
+  widened.jump(done, [widened.sum(size, size)]);
+  final byte = unit.load(unit.sum(source, i), .byte);
+  final target = unit.sum(start, unit.sum(i, i));
+  unit.store(target, byte, .half);
+  unit.jump(loop, [unit.offset(i, 1)]);
   done.end = Return(done.parameters.single);
   return f.finish(signature: stringSignatures[copyString]!);
 }
@@ -98,42 +90,32 @@ LirFunction joinStringsService(GeneralTags tags) {
   final [parts, count] = entry.parameters;
   final zero = entry.number(0);
   final end = entry.advance(parts, count, 8);
-  entry.end = Jump(measure.edge([parts, zero, zero]));
+  entry.jump(measure, [parts, zero, zero]);
 
   final [at, units, wide] = measure.parameters;
-  measure.end = Branch(
-    measure.add(EqualI64(at, end)),
-    measured.edge(),
-    add.edge(),
-  );
+  measure.branch(measure.equal(at, end), measured, add);
   final part = add.read(at, 0);
-  final isWide = add.add(
-    EqualI64(add.add(LoadWord(part, .word32)), add.number(tags.wide)),
-  );
+  final isWide = add.equal(add.load(part, .word32), add.number(tags.wide));
   final length = add.add(
-    ShiftRightByI64(
-      add.add(LoadWord(part, .word, _size)),
-      isWide,
-      signed: false,
-    ),
+    ShiftRightByI64(add.read(part, _size), isWide, signed: false),
   );
-  add.end = Jump(
-    measure.edge([
-      add.offset(at, 8),
-      add.add(AddI64(units, length)),
-      add.add(OrI64(wide, isWide)),
-    ]),
-  );
+  add.jump(measure, [
+    add.offset(at, 8),
+    add.sum(units, length),
+    add.either(wide, isWide),
+  ]);
 
-  final tag = measured.add(
-    SelectI64(wide, measured.number(tags.wide), measured.number(tags.narrow)),
+  final tag = measured.choose(
+    wide,
+    measured.number(tags.wide),
+    measured.number(tags.narrow),
   );
-  final size = measured.add(ShiftLeftI64(units, wide));
+  final size = measured.shiftedLeft(units, wide);
   final text = _string(measured, tag, size);
   final first = measured.offset(text, _units);
   final done = f.block(), widen = f.block(2);
-  final last = measured.add(AddI64(first, size));
-  measured.end = Branch(
+  final last = measured.sum(first, size);
+  measured.fork(
     wide,
     widen.edge([parts, zero]),
     _joinNarrow(f, parts, done.edge()).edge([end, last]),
@@ -147,13 +129,13 @@ LirFunction joinStringsService(GeneralTags tags) {
     ], signature: stringSignatures[copyString]!),
   );
   final next = widen.offset(from, 8);
-  widen.end = Branch(
-    widen.add(EqualI64(next, end)),
+  widen.fork(
+    widen.equal(next, end),
     done.edge(),
-    widen.edge([next, widen.add(AddI64(to, written))]),
+    widen.edge([next, widen.sum(to, written)]),
   );
   // The first part of narrow ones can have covered it.
-  done.add(StoreWord(text, size, .word, _size));
+  done.write(text, _size, size);
   done.end = Return(text);
   return f.finish(signature: stringSignatures[joinStrings]!);
 }
@@ -171,38 +153,30 @@ WordBlock _joinNarrow(WordBuilder f, ValueId parts, Edge done) {
   final large = f.block(), short = f.block(), copied = f.block();
   final [end, to] = copy.parameters;
   final at = copy.offset(end, -8), source = copy.read(at, 0);
-  final size = copy.add(LoadWord(source, .word, _size));
-  final start = copy.add(SubI64(to, size));
-  copy.end = Branch(
-    copy.add(UnsignedLessI64(copy.number(8), size)),
-    more.edge(),
-    short.edge(),
-  );
+  final size = copy.read(source, _size);
+  final start = copy.minus(to, size);
+  copy.branch(copy.below(copy.number(8), size), more, short);
   final units = more.offset(source, _units);
-  more.end = Branch(
-    more.add(UnsignedLessI64(more.number(_called), size)),
+  more.fork(
+    more.below(more.number(_called), size),
     large.edge(),
     words.edge([units, start]),
   );
-  large.add(CallDirect(moveBytes, [start, units, size]));
-  large.end = Jump(copied.edge());
+  large.call(moveBytes, [start, units, size]);
+  large.jump(copied);
   final [from, target] = words.parameters;
-  words.add(StoreWord(target, words.add(LoadWord(from, .word)), .word));
+  words.write(target, 0, words.read(from, 0));
   final next = words.offset(target, 8);
-  words.end = Branch(
-    words.add(UnsignedLessI64(next, words.offset(to, -8))),
+  words.fork(
+    words.below(next, words.offset(to, -8)),
     words.edge([words.offset(from, 8), next]),
     short.edge(),
   );
-  final tail = short.add(AddI64(source, size));
-  final word = short.add(LoadWord(tail, .word, _units - 8));
-  short.add(StoreWord(short.offset(to, -8), word, .word));
-  short.end = Jump(copied.edge());
-  copied.end = Branch(
-    copied.add(EqualI64(at, parts)),
-    done,
-    copy.edge([at, start]),
-  );
+  final tail = short.sum(source, size);
+  final word = short.read(tail, _units - 8);
+  short.write(short.offset(to, -8), 0, word);
+  short.jump(copied);
+  copied.fork(copied.equal(at, parts), done, copy.edge([at, start]));
   return copy;
 }
 
@@ -219,36 +193,25 @@ WordBlock _copyShort(
 ) {
   final large = f.block();
   var next = f.block();
-  start.end = Branch(
-    start.add(UnsignedLessI64(start.number(16), size)),
-    large.edge(),
-    next.edge(),
-  );
+  start.branch(start.below(start.number(16), size), large, next);
   for (final width in [
     AccessWidth.word,
     AccessWidth.word32,
     AccessWidth.byte,
   ]) {
     final fits = f.block(), below = f.block();
-    next.end = Branch(
-      next.add(UnsignedLessI64(size, next.number(width.bytes))),
-      below.edge(),
-      fits.edge(),
-    );
+    next.branch(next.below(size, next.number(width.bytes)), below, fits);
     final last = fits.offset(size, -width.bytes);
-    final tail = fits.add(AddI64(from, last));
-    final (first, second) = (
-      fits.add(LoadWord(from, width)),
-      fits.add(LoadWord(tail, width)),
-    );
+    final tail = fits.sum(from, last);
+    final (first, second) = (fits.load(from, width), fits.load(tail, width));
     if (width == .byte) {
       // Three bytes also have one in the middle.
-      final middle = fits.add(ShiftRightI64(size, 1));
-      final unit = fits.add(LoadWord(fits.add(AddI64(from, middle)), width));
-      fits.add(StoreWord(fits.add(AddI64(to, middle)), unit, width));
+      final middle = fits.shiftedRight(size, 1);
+      final unit = fits.load(fits.sum(from, middle), width);
+      fits.store(fits.sum(to, middle), unit, width);
     }
-    fits.add(StoreWord(to, first, width));
-    fits.add(StoreWord(fits.add(AddI64(to, last)), second, width));
+    fits.store(to, first, width);
+    fits.store(fits.sum(to, last), second, width);
     fits.end = Jump(done);
     next = below;
   }
@@ -264,42 +227,28 @@ LirFunction stringUtf8Service(GeneralTags tags) {
   final counted = f.block(), same = f.block(), copy = f.block();
   final encode = f.block(2), write = f.block(), finished = f.block();
   final text = entry.parameters.single;
-  final wide = entry.add(
-    EqualI64(entry.add(LoadWord(text, .word32)), entry.number(tags.wide)),
-  );
-  final size = entry.add(LoadWord(text, .word, _size));
-  final length = entry.add(
-    SelectI64(wide, entry.add(ShiftRightI64(size, 1)), size),
-  );
+  final wide = entry.equal(entry.load(text, .word32), entry.number(tags.wide));
+  final size = entry.read(text, _size);
+  final length = entry.choose(wide, entry.shiftedRight(size, 1), size);
   final zero = entry.number(0);
-  entry.end = Jump(count.edge([zero, zero]));
+  entry.jump(count, [zero, zero]);
   final [i, bytes] = count.parameters;
-  count.end = Branch(
-    count.add(SignedLessI64(i, length)),
-    measure.edge(),
-    counted.edge(),
-  );
+  count.branch(count.less(i, length), measure, counted);
   final (point, next) = _codePoint(f, measure, text, i, length, wide);
-  point.end = Jump(
-    count.edge([next.$2, point.add(AddI64(bytes, _utf8Size(point, next.$1)))]),
-  );
-  counted.end = Branch(
-    counted.add(OrI64(wide, counted.add(XorI64(bytes, length)))),
-    copy.edge(),
-    same.edge(),
+  point.jump(count, [next.$2, point.sum(bytes, _utf8Size(point, next.$1))]);
+  counted.branch(
+    counted.either(wide, counted.differs(bytes, length)),
+    copy,
+    same,
   );
   same.end = Return(text);
   final out = _string(copy, copy.number(tags.narrow), bytes);
-  copy.end = Jump(encode.edge([zero, copy.offset(out, _units)]));
+  copy.jump(encode, [zero, copy.offset(out, _units)]);
   final [j, at] = encode.parameters;
-  encode.end = Branch(
-    encode.add(SignedLessI64(j, length)),
-    write.edge(),
-    finished.edge(),
-  );
+  encode.branch(encode.less(j, length), write, finished);
   final (unit, read) = _codePoint(f, write, text, j, length, wide);
   final written = _writeUtf8(f, unit, read.$1, at);
-  written.end = Jump(encode.edge([read.$2, written.parameters.single]));
+  written.jump(encode, [read.$2, written.parameters.single]);
   finished.end = Return(out);
   return f.finish(signature: stringSignatures[stringUtf8]!);
 }
@@ -317,46 +266,35 @@ LirFunction stringUtf8Service(GeneralTags tags) {
   final high = f.block(), peek = f.block(), pair = f.block();
   final lone = f.block(), join = f.block(2);
   final base = b.offset(text, _units);
-  b.end = Branch(wide, unit.edge(), narrow.edge());
+  b.branch(wide, unit, narrow);
   final after = narrow.offset(i, 1);
-  final byte = narrow.add(LoadWord(narrow.add(AddI64(base, i)), .byte));
-  narrow.end = Jump(join.edge([byte, after]));
-  final address = unit.add(AddI64(base, unit.add(AddI64(i, i))));
-  final u = unit.add(LoadWord(address, .half));
+  final byte = narrow.load(narrow.sum(base, i), .byte);
+  narrow.jump(join, [byte, after]);
+  final address = unit.sum(base, unit.sum(i, i));
+  final u = unit.load(address, .half);
   ValueId matches(WordBlock b, ValueId v, int mask, int bits) =>
-      b.add(EqualI64(b.add(AndI64(v, b.number(mask))), b.number(bits)));
-  unit.end = Branch(
-    matches(unit, u, 0xfc00, 0xd800),
-    high.edge(),
-    plain.edge(),
+      b.equal(b.both(v, b.number(mask)), b.number(bits));
+  unit.branch(matches(unit, u, 0xfc00, 0xd800), high, plain);
+  final replaced = plain.choose(
+    matches(plain, u, 0xf800, 0xd800),
+    plain.number(0xfffd),
+    u,
   );
-  final replaced = plain.add(
-    SelectI64(matches(plain, u, 0xf800, 0xd800), plain.number(0xfffd), u),
-  );
-  plain.end = Jump(join.edge([replaced, plain.offset(i, 1)]));
-  final more = high.add(SignedLessI64(high.offset(i, 1), length));
-  high.end = Branch(more, peek.edge(), lone.edge());
-  final low = peek.add(LoadWord(address, .half, 2));
-  peek.end = Branch(
-    matches(peek, low, 0xfc00, 0xdc00),
-    pair.edge(),
-    lone.edge(),
-  );
-  final top = pair.add(ShiftLeftI64(pair.offset(u, -0xd800), pair.number(10)));
-  final point = pair.add(AddI64(top, pair.offset(low, 0x10000 - 0xdc00)));
-  pair.end = Jump(join.edge([point, pair.offset(i, 2)]));
-  lone.end = Jump(join.edge([lone.number(0xfffd), lone.offset(i, 1)]));
+  plain.jump(join, [replaced, plain.offset(i, 1)]);
+  final more = high.less(high.offset(i, 1), length);
+  high.branch(more, peek, lone);
+  final low = peek.load(address, .half, 2);
+  peek.branch(matches(peek, low, 0xfc00, 0xdc00), pair, lone);
+  final top = pair.shiftedLeft(pair.offset(u, -0xd800), pair.number(10));
+  final point = pair.sum(top, pair.offset(low, 0x10000 - 0xdc00));
+  pair.jump(join, [point, pair.offset(i, 2)]);
+  lone.jump(join, [lone.number(0xfffd), lone.offset(i, 1)]);
   return (join, (join.parameters.first, join.parameters.last));
 }
 
 ValueId _utf8Size(WordBlock b, ValueId point) {
-  ValueId above(int limit) => b.add(UnsignedLessI64(b.number(limit), point));
-  return b.add(
-    AddI64(
-      b.add(AddI64(b.offset(above(0x7f), 1), above(0x7ff))),
-      above(0xffff),
-    ),
-  );
+  ValueId above(int limit) => b.below(b.number(limit), point);
+  return b.sum(b.sum(b.offset(above(0x7f), 1), above(0x7ff)), above(0xffff));
 }
 
 /// Writes one code point at [at]. The continuation takes the next address.
@@ -367,30 +305,28 @@ WordBlock _writeUtf8(WordBuilder f, WordBlock b, ValueId point, ValueId at) {
     final store = bytes == 4 ? block : f.block();
     if (bytes != 4) {
       final rest = f.block();
-      final fits = block.add(UnsignedLessI64(point, block.number(limit)));
-      block.end = Branch(fits, store.edge(), rest.edge());
+      final fits = block.below(point, block.number(limit));
+      block.branch(fits, store, rest);
       block = rest;
     }
     for (var k = 0; k < bytes; k++) {
       final shift = 6 * (bytes - 1 - k);
-      final part = shift == 0 ? point : store.add(ShiftRightI64(point, shift));
+      final part = shift == 0 ? point : store.shiftedRight(point, shift);
       final ValueId value;
       if (bytes == 1) {
         value = point;
       } else if (k == 0) {
         final lead = const [0, 0, 0xc0, 0xe0, 0xf0][bytes];
-        value = store.add(OrI64(part, store.number(lead)));
+        value = store.either(part, store.number(lead));
       } else {
-        value = store.add(
-          OrI64(
-            store.add(AndI64(part, store.number(0x3f))),
-            store.number(0x80),
-          ),
+        value = store.either(
+          store.both(part, store.number(0x3f)),
+          store.number(0x80),
         );
       }
-      store.add(StoreWord(at, value, .byte, k));
+      store.store(at, value, .byte, k);
     }
-    store.end = Jump(end.edge([store.offset(at, bytes)]));
+    store.jump(end, [store.offset(at, bytes)]);
   }
   return end;
 }
