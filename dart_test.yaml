@@ -2,7 +2,7 @@ tags:
   # Run on every supported host, including in the default Linux suite.
   native:
   # One program and one output for every target. A pull request runs these on
-  # the hosts that ARCHITECTURE.md names for a shared capability; the others
+  # the hosts that CONTRIBUTING.md names for a shared capability; the others
   # run `test/programs` there as their control and these once it is merged.
   shared:
   # What the code itself must keep to. CI runs these first.

@@ -289,7 +289,7 @@ Cross-compilation does not require a matching host. Running or loading the resul
 [Target options](pub/dartc/lib/src/api/options.dart)
 
 dartc refuses a program that it does not support completely, with the position
-of what is missing. [Native checks](ARCHITECTURE.md#native-acceptance)
+of what is missing. [The rules of all stages](ARCHITECTURE.md#the-pipeline)
 
 On Linux, an executable with no remaining imports starts directly
 from the kernel. It can print, allocate and run native workers without a
