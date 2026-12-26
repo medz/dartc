@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 void main() {
+  _walks();
   _fromCharCodes();
 }
 
@@ -57,4 +58,35 @@ bool _throws<T extends Object>(void Function() body) {
     return true;
   }
   return false;
+}
+
+/// Loops over the units and runes of texts of one and two bytes a unit.
+void _walks() {
+  for (final (text, units, runes) in [
+    ('', <int>[], <int>[]),
+    ('a\xe9b', [0x61, 0xe9, 0x62], [0x61, 0xe9, 0x62]),
+    (
+      'a\u{1d11e}\ud834',
+      [0x61, 0xd834, 0xdd1e, 0xd834],
+      [0x61, 0x1d11e, 0xd834],
+    ),
+  ]) {
+    var at = 0;
+    for (final unit in text.codeUnits) {
+      assert(unit == units[at++]);
+    }
+    assert(at == units.length);
+    at = 0;
+    for (final rune in text.runes) {
+      assert(rune == runes[at++]);
+    }
+    assert(at == runes.length);
+    final iterator = RuneIterator(text);
+    while (iterator.moveNext()) {}
+    assert(iterator.rawIndex == -1);
+    while (iterator.movePrevious()) {
+      assert(iterator.current == runes[--at]);
+    }
+    assert(at == 0);
+  }
 }

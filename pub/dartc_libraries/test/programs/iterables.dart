@@ -103,6 +103,13 @@ void _walks() {
   assert(iterator.moveNext() && iterator.current == 3);
   reversed.length = 2;
   assert(_throws<ConcurrentModificationError>(iterator.moveNext));
+  final last = reversed.reversed.iterator;
+  assert(last.moveNext() && last.moveNext() && !last.moveNext());
+  reversed.add(3);
+  assert(_throws<ConcurrentModificationError>(last.moveNext));
+  // The code for lists does not read a view that is a list.
+  assert(_isList(UnmodifiableListView(reversed).reversed, [3, 2, 1]));
+  assert(_isList(<int>[].reversed, []));
 
   // A list can hold its elements in another way than its static type tells.
   final large = 1 << 62;
