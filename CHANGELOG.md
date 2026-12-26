@@ -123,6 +123,7 @@ Times and peak memory are medians of five builds.
 
 ### 🐛 Fixes
 
+- **The end of an isolate no longer clears four bytes of other memory on Linux.** Its thread freed its stack, and the system then cleared a word where that had been, which another thread could already use for something else.
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
