@@ -47,27 +47,9 @@ final _providers = {
         'WaitForMultipleObjects WaitForSingleObject '
         'WakeAllConditionVariable WakeConditionVariable WideCharToMultiByte '
         'WriteConsoleW WriteFile',
-    'CRYPT32.dll':
-        'CertAddEncodedCertificateToStore CertCloseStore '
-        'CertCreateCertificateChainEngine CertFreeCertificateChain '
-        'CertFreeCertificateChainEngine CertFreeCertificateContext '
-        'CertGetCertificateChain CertOpenStore '
-        'CertSetCertificateContextProperty CertVerifyCertificateChainPolicy '
-        'CryptAcquireCertificatePrivateKey',
-    'ncrypt.dll':
-        'NCryptDeleteKey NCryptFreeObject NCryptImportKey '
-        'NCryptOpenStorageProvider',
-    'SECUR32.dll':
-        'AcceptSecurityContext AcquireCredentialsHandleW ApplyControlToken '
-        'DecryptMessage DeleteSecurityContext EncryptMessage '
-        'FreeContextBuffer FreeCredentialsHandle InitializeSecurityContextW '
-        'QueryContextAttributesW',
     // Its functions for text are those of C, in every process already.
     'ntdll.dll': 'RtlGetVersion strcmp strlen',
-    'bcrypt.dll':
-        'BCryptCloseAlgorithmProvider BCryptDecrypt BCryptDeriveKeyPBKDF2 '
-        'BCryptDestroyKey BCryptGenRandom BCryptGenerateSymmetricKey '
-        'BCryptOpenAlgorithmProvider BCryptSetProperty',
+    'bcrypt.dll': 'BCryptGenRandom',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',
     'IPHLPAPI.DLL': 'GetAdaptersAddresses',
     'WS2_32.dll':

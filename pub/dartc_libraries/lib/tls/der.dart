@@ -39,20 +39,6 @@ final class _Der._(
     return ._(bytes, bytes[start], start, at, end, end);
   }
 
-  /// A value with that [tag].
-  static Uint8List write(int tag, List<int> contents) {
-    final length = [
-      for (var shift = 24; shift >= 0; shift -= 8)
-        if (contents.length >> shift != 0) contents.length >> shift & 255,
-    ];
-    return Uint8List.fromList([
-      tag,
-      if (contents.length >= 0x80) 0x80 | length.length,
-      if (contents.isEmpty) 0 else ...length,
-      ...contents,
-    ]);
-  }
-
   static const _wrong = TlsFailure('Damaged key or certificate');
 
   static const integer = 2;

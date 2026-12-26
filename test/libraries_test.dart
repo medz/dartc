@@ -135,9 +135,9 @@ void main() {
     );
     if (!_secure.contains(name)) continue;
     test(
-      '$name with the TLS of Linux',
+      '$name with the TLS of others',
       () => expectPasses(name, services, ['-Ddartc.tls.own=true']),
-      testOn: '!linux',
+      testOn: 'mac-os',
     );
   }
 

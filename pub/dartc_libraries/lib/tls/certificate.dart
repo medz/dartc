@@ -17,9 +17,6 @@ final class Certificate(final Uint8List der) {
   DateTime get start => _fields[_first + 3][0].time;
   DateTime get end => _fields[_first + 3][1].time;
 
-  /// The algorithm of the public key, with the curve.
-  _Der get _keyKind => _fields[_first + 5][0];
-
   /// The bits of the public key.
   Uint8List get _publicKey => _fields[_first + 5][1].bits;
 
