@@ -348,10 +348,7 @@ extension on _Recognizer {
       if (!_givesSame(bits, maker, replaced)) return;
       _next = maker._next;
       _replaced.addAll(replaced);
-      _passed[id] = (
-        maker.definitions,
-        Edge(out.block, [for (final v in out.arguments) replaced[v] ?? v]),
-      );
+      _passed[id] = (maker.definitions, out);
     }
   }
 }

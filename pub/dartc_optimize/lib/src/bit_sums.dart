@@ -61,6 +61,19 @@ sealed class _Terms() {
   /// have so many that nothing more is known once they are used up.
   int room = 1 << 22;
 
+  /// How many calls and branches lead to what is being computed.
+  var _depth = 0;
+
+  /// What [compute] gives, or null if too many calls and branches lead there. A
+  /// function may call itself without end where the way depends on a bit.
+  T? within<T>(T? Function() compute) {
+    if (_depth == 16) return null;
+    _depth++;
+    final result = compute();
+    _depth--;
+    return result;
+  }
+
   /// Bit [index] of the word [word].
   Int64List input(int word, int index);
 

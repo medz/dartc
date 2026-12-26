@@ -129,7 +129,7 @@ final class _BitValues(
         of(array);
         if (_objects[array] case final symbol?) return _element(symbol, index);
       case final StaticCall call:
-        if (_called(call) case final result?) {
+        if (terms.within(() => _called(call)) case final result?) {
           calls.add(v);
           return result;
         }
@@ -214,6 +214,7 @@ final class _BitValues(
   List<_Bit> _element(String symbol, ValueId index) {
     final places = of(index), terms = this.terms;
     if (_number(places) case final place?) {
+      if (place < 0) return _unknown;
       final element = _data.fieldOf(symbol, _firstElement + place);
       return element == null ? _unknown : _word(element.bits);
     }
@@ -229,6 +230,7 @@ final class _BitValues(
     final elements = Int64List(256);
     final values = _valuesOf(places, byte!);
     for (var i = 0; i < 256; i++) {
+      if (values[i] < 0) return _unknown;
       final element = _data.fieldOf(symbol, _firstElement + values[i]);
       if (element == null || element.reference != null) return _unknown;
       elements[i] = element.bits;
@@ -318,7 +320,9 @@ final class _BitValues(
             edge = holds == 0 ? no : yes;
           } else {
             final join = _joined(bits, yes, no);
-            if (join == null) return null;
+            // What the two ways of an outer branch share is not computed for
+            // each of them.
+            if (join == null || stops(join.id)) return null;
             block = join;
             continue;
           }
@@ -347,7 +351,7 @@ final class _BitValues(
       return _follow(block, (id) => _body.incoming.count(id) > 1)?.edge;
     }
 
-    final a = end(yes), b = end(no);
+    final a = terms.within(() => end(yes)), b = terms.within(() => end(no));
     if (a == null || b == null || a.block != b.block) return null;
     final block = _body.blockTable[a.block]!;
     final chosen = [

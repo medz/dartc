@@ -49,11 +49,32 @@ int _entry(String table, int at) => switch (int.parse(table)) {
 };
 
 final ProgramData _program = (
-  bodyOf: (_) => null,
-  fieldOf: (symbol, field) => field < 2 || field > 257
+  bodyOf: (_) => _endless,
+  fieldOf: (symbol, field) => field < 0
+      ? throw RangeError.value(field)
+      : field < 2 || field > 257
       ? null
       : (bits: _entry(symbol, field - 2), reference: null, text: null),
 );
+
+/// Calls itself for one number less while the lowest bit of that is one.
+final _endless = () {
+  final w = _Writer(1), n = w.parameters.single;
+  final odd = w.and(n, 1), zero = w.number(0);
+  w.end(
+    Branch(
+      odd,
+      Edge(const BlockId(1), const []),
+      Edge(const BlockId(2), [zero]),
+    ),
+  );
+  final less = w.add(IntAdd(n, w.number(-1)));
+  final rest = w.add(
+    StaticCall(const Declaration(library: 'test', name: 'endless'), [less]),
+  );
+  final [result] = w.end(Jump(Edge(const BlockId(2), [w.xor(rest, n)])), 1);
+  return w.function([result]);
+}();
 
 /// Writes the blocks of a function, whose last operations are what it returns.
 final class _Writer(int count) {
@@ -172,6 +193,67 @@ MirFunction _product({int rest = 0xe1 << 56, int trips = 128}) {
   w.end(Unreachable());
   w.parameters = [w.make(), w.make()];
   return w.function(w.parameters);
+}
+
+/// A round of AES that reads what a loop with a product leaves, where it left
+/// it.
+MirFunction _roundOfProduct() {
+  final product = _product(), round = _tableRound();
+  final Branch(no: Edge(arguments: [high, low])) =
+      product.blocks[1].end as Branch;
+  final [...before, last] = product.blocks;
+  final [a, b, c, d, ...keys] = round.parameters;
+  var next = product.valueLimit;
+  final places = {
+    for (final (i, key) in keys.indexed) key: product.parameters[i],
+  };
+  final definitions = [...last.definitions];
+  ValueId add(MirOp op) {
+    definitions.add((ValueId(next), op));
+    return ValueId(next++);
+  }
+
+  final half = add(IntLiteral(32)), mask = add(IntLiteral(0xffffffff));
+  for (final (word, upper, lower) in [(high, a, b), (low, c, d)]) {
+    places[upper] = add(IntShiftRight(word, half, signed: false));
+    places[lower] = add(IntAnd(word, mask));
+  }
+  final [block] = round.blocks;
+  for (final (v, op) in block.definitions) {
+    places[v] = add(op.withInputs((v) => places[v]!));
+  }
+  return product.withBlocks([
+    ...before,
+    last.changed(
+      definitions: definitions,
+      end: mapTransfer(block.end, (v) => places[v]!),
+    ),
+  ]);
+}
+
+/// A product whose words another multiplies, or if [turned] multiplies by.
+MirFunction _twoProducts({required bool turned}) {
+  final first = _product(), blocks = first.blocks.length;
+  ValueId value(ValueId v) => ValueId(first.valueLimit + v.index);
+  BlockId block(BlockId id) => BlockId(blocks + id.index);
+  final [...before, last] = first.blocks;
+  final Return(inputs: words) = last.end as Return;
+  final kept = first.parameters.take(2);
+  final given = turned ? [...kept, ...words] : [...words, ...kept];
+  return first.withBlocks([
+    ...before,
+    last.changed(end: Jump(Edge(block(const BlockId(0)), given))),
+    for (final b in first.blocks)
+      BasicBlock(
+        block(b.id),
+        [...b.parameters.map(value)],
+        [for (final (v, op) in b.definitions) (value(v), op.withInputs(value))],
+        mapTransfer(
+          b.end,
+          value,
+        ).mapEdges((e) => Edge(block(e.block), e.arguments)),
+      ),
+  ]);
 }
 
 /// What [function] returns, by the meaning of each operation.
@@ -337,6 +419,49 @@ MirFunction _changed(MirFunction function) {
   ]);
 }
 
+/// Expects that a sum of many words and [first] stays as it is.
+void _expectAlone(_Writer w, ValueId first) {
+  var sum = first;
+  for (var i = 1; i < 16; i++) {
+    sum = w.xor(sum, w.left(w.parameters.single, i));
+  }
+  final function = w.function([sum]);
+  expect(recognizeBits(function, _program, asks: false), same(function));
+}
+
+/// How many low halves [function] multiplies once it is recognized.
+int _products(MirFunction function) => [
+  for (final b in recognizeBits(function, _program, asks: false).blocks)
+    for (final (_, op) in b.definitions)
+      if (op case LanesArithmetic(operation: .polynomialLow)) op,
+].length;
+
+/// Expects that a function asks once, and is right with and without them.
+void _expectAsks() {
+  final round = _tableRound();
+  final next = recognizeBits(round, _program, asks: true);
+  final [(asked, call as StaticCall)] = next.blocks.first.definitions;
+  expect(call.target, cipherInstructions);
+  final Branch(:condition, :yes, :no) = next.blocks.first.end as Branch;
+  expect(condition, asked);
+  MirFunction from(Edge edge) => round.withBlocks([
+    BasicBlock(
+      const BlockId(0),
+      next.blocks.first.parameters,
+      const [],
+      Jump(edge),
+    ),
+    ...next.blocks.skip(1),
+  ]);
+  bool isPlain(BlockId id) =>
+      !next.blockTable[id]!.definitions.any((d) => d.$2 is LanesArithmetic);
+  expect([isPlain(yes.block), isPlain(no.block)], [false, true]);
+  final arguments = [for (final _ in round.parameters) _word()];
+  for (final edge in [yes, no]) {
+    expect(_run(from(edge), arguments), _run(round, arguments));
+  }
+}
+
 void main() {
   test('a round of AES from tables', () {
     final round = _tableRound(), last = _tableRound(last: true);
@@ -376,28 +501,41 @@ void main() {
     }
   });
 
-  test('a program can ask for the instructions', () {
-    final round = _tableRound();
-    final next = recognizeBits(round, _program, asks: true);
-    final [(asked, call as StaticCall)] = next.blocks.first.definitions;
-    expect(call.target, cipherInstructions);
-    final Branch(:condition, :yes, :no) = next.blocks.first.end as Branch;
-    expect(condition, asked);
-    MirFunction from(Edge edge) => round.withBlocks([
-      BasicBlock(
-        const BlockId(0),
-        next.blocks.first.parameters,
-        const [],
-        Jump(edge),
-      ),
-      ...next.blocks.skip(1),
-    ]);
-    bool isPlain(BlockId id) =>
-        !next.blockTable[id]!.definitions.any((d) => d.$2 is LanesArithmetic);
-    expect([isPlain(yes.block), isPlain(no.block)], [false, true]);
-    final arguments = [for (final _ in round.parameters) _word()];
-    for (final edge in [yes, no]) {
-      expect(_run(from(edge), arguments), _run(round, arguments));
+  test('a round takes the words of a product', () {
+    final function = _roundOfProduct();
+    expect(_found(function), {
+      LaneArithmetic.polynomialLow,
+      LaneArithmetic.polynomialHigh,
+      LaneArithmetic.xor,
+      LaneArithmetic.aesRound,
+      LaneArithmetic.takeBytes,
+    });
+    _expectSame(function);
+  });
+
+  test('a product feeds another', () {
+    for (final turned in [false, true]) {
+      final function = _twoProducts(turned: turned);
+      expect(_products(function), 2 * _products(_product()));
+      _expectSame(function);
     }
   });
+
+  test('a function that may call itself without end is left alone', () {
+    final w = _Writer(1), n = w.parameters.single;
+    final sum = w.add(
+      StaticCall(const Declaration(library: 'test', name: 'endless'), [n]),
+    );
+    _expectAlone(w, sum);
+  });
+
+  test('a place before a table is not looked up', () {
+    final w = _Writer(1), n = w.parameters.single;
+    final place = w.add(
+      IntShiftRight(w.left(n, 56), w.number(56), signed: true),
+    );
+    _expectAlone(w, w.look(4, place));
+  });
+
+  test('a program can ask for the instructions', _expectAsks);
 }

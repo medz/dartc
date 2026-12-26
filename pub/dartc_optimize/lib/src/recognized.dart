@@ -157,18 +157,22 @@ final class _Recognizer(
     }
     if (_replaced.isEmpty && _passed.isEmpty) return _body;
     ValueId use(ValueId v) => _replaced[v] ?? v;
+    // The new operations also read what others replace.
+    List<(ValueId, MirOp)> using(List<(ValueId, MirOp)> definitions) => [
+      for (final (v, op) in definitions) (v, op.withInputs(use)),
+    ];
     final next = _body.withBlocks([
       for (final block in _body.blocks)
         block.changed(
           definitions: [
             for (final (v, op) in block.definitions) ...[
               (v, op.withInputs(use)),
-              ...?_after[v],
+              if (_after[v] case final made?) ...using(made),
             ],
-            ...?_passed[block.id]?.$1,
+            if (_passed[block.id] case (final made, _)?) ...using(made),
           ],
           end: switch (_passed[block.id]) {
-            (_, final edge) => Jump(edge),
+            (_, final edge) => mapTransfer(Jump(edge), use),
             null => mapTransfer(block.end, use),
           },
         ),
@@ -201,9 +205,10 @@ final class _Recognizer(
 
   /// Takes what [maker] made if it gives the same bits as what it replaces.
   void _accept(_BitValues bits, _Maker maker, Map<ValueId, ValueId> replaced) {
+    // What is known of a value stays, also of one that is not taken.
+    _next = maker._next;
     final after = _firstOf(replaced.keys, maker.definitions);
     if (after == null || !_givesSame(bits, maker, replaced)) return;
-    _next = maker._next;
     _calls.addAll(bits.calls);
     (_after[after] ??= []).addAll(maker.definitions);
     _replaced.addAll(replaced);

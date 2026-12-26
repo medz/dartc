@@ -75,10 +75,13 @@ enum _Arguments() {
   vector,
 }
 
-/// Whether [main] reads what the process gives it.
+/// Whether [main] reads what the process gives it, or hands it to a block that
+/// may.
 _Arguments _argumentsOf(MirFunction main) {
   final [...given] = main.parameters;
-  final reads = _hasOp(main, (op) => op.inputs.any(given.contains));
+  final reads =
+      _hasOp(main, (op) => op.inputs.any(given.contains)) ||
+      main.blocks.any((block) => block.end.inputs.any(given.contains));
   return reads ? .vector : .unused;
 }
 
