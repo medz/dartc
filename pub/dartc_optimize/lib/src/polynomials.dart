@@ -181,6 +181,23 @@ final class _Product(
     return (a.$1 << 1 ^ all & q.$1, (a.$2 << 1 | a.$1 >>> 63) ^ all & q.$2);
   }
 
+  /// The factor with the sums of [words]. Words that belong together are at the
+  /// same place in each sum, so they are joined before they are added.
+  ValueId _joined(_Maker maker, List<Set<int>> words) {
+    final sums = [
+      for (final sum in words)
+        [for (final i in sum.toList()..sort()) _bits.inputs[i]],
+    ];
+    final count = sums.first.length;
+    if (sums.any((sum) => sum.length != count)) {
+      return maker.joined([for (final sum in sums) maker.sum(sum)]);
+    }
+    return [
+      for (var i = 0; i < count; i++)
+        maker.joined([for (final sum in sums) sum[i]]),
+    ].reduce((a, b) => maker.lanes(.xor, a, b));
+  }
+
   List<ValueId>? _reduced(_Maker maker) {
     final carried = _gives.indexWhere((bits) => bits.$2 < 0);
     if (carried < 0 || carried + 1 == _gives.length) return null;
@@ -236,9 +253,6 @@ final class _Product(
       );
     }
 
-    ValueId joined(List<Set<int>> words) => maker.joined([
-      for (final sum in words) maker.sum(sum.map((i) => _bits.inputs[i])),
-    ]);
     // The factor that the function has first is the one that stays the same.
     final constant = maker.joined([
       maker.number(scale.$1),
@@ -253,7 +267,10 @@ final class _Product(
           final varied,
           final fixed,
         ))
-          (joined(varied), divided(whole([(joined(fixed), constant)]))),
+          (
+            _joined(maker, varied),
+            divided(whole([(_joined(maker, fixed), constant)])),
+          ),
     ];
     return maker.words(divided(whole(factors)), _outs.length);
   }
@@ -283,7 +300,7 @@ extension on _Recognizer {
   }
 
   void _findProducts() {
-    final bits = _BitValues(_body, _products, _data);
+    final bits = _BitValues(_body, _products, _data, reorders: true);
     final roots = <ValueId>{
       for (final block in _body.blocks) ...[
         for (final (_, op) in block.definitions)
@@ -306,6 +323,10 @@ extension on _Recognizer {
       final maker = _maker(), product = _Product(bits, outs);
       final made = product.make(maker);
       if (made != null) _accept(bits, maker, .fromIterables(outs, made));
+    }
+    _replaced.addAll(bits.same);
+    for (final MapEntry(key: v, value: op) in bits.turned.entries) {
+      _after[v] = [(_replaced[v] = ValueId(_next++), op)];
     }
   }
 

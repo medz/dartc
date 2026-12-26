@@ -38,6 +38,11 @@ enum LaneArithmetic() {
   /// The last round, which does not mix the columns.
   aesLastRound,
 
+  /// The two for a processor that adds the key first and nothing last. Those
+  /// have only these, and other processors only the ones before.
+  aesKeyedRound,
+  aesKeyedLastRound,
+
   /// The product of the lower halves as polynomials over the field of two
   /// elements, which is a product without carries.
   polynomialLow,

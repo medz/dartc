@@ -2,7 +2,7 @@
 
 - ChaCha20-Poly1305 takes a third less time with dartc and three fifths less with
   the Dart SDK, on x64. Four blocks are encrypted at once, with vectors.
-- AES-GCM takes a fifteenth of the time in programs that dartc compiles, on
+- AES-GCM takes a thirtieth of the time in programs that dartc compiles, on
   processors with instructions for AES and for products of polynomials. dartc
   finds both in the code, which is still plain Dart without tables.
 - `package:tls/system.dart` lets a `TlsClient` ask the system whom it trusts.

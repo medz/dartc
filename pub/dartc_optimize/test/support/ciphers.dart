@@ -120,10 +120,21 @@ final class _Writer(int count) {
 }
 
 /// A round with tables for four columns, whose first row is highest, and the
-/// key. The [last] one has a table of bytes.
-MirFunction _tableRound({bool last = false}) {
+/// key. The [last] one has a table of bytes. If [rejoined], the first word of
+/// the key was taken out of a value and put back twice.
+MirFunction _tableRound({bool last = false, bool rejoined = false}) {
   final w = _Writer(8);
   final [a, b, c, d, ...keys] = w.parameters;
+  if (rejoined) {
+    var lanes = w.add(JoinedHalves(keys[0], keys[1]));
+    for (var i = 0; i < 2; i++) {
+      final [low, high] = [
+        for (final i in [0, 1]) w.add(HalfOf(lanes, i)),
+      ];
+      lanes = w.add(JoinedHalves(low, high));
+    }
+    keys[0] = w.add(HalfOf(lanes, 0));
+  }
   final columns = [a, b, c, d];
   return w.function([
     for (var i = 0; i < 4; i++)
@@ -140,6 +151,51 @@ MirFunction _tableRound({bool last = false}) {
         ].reduce(last ? (a, b) => w.add(IntOr(a, b)) : w.xor),
         keys[i],
       ),
+  ]);
+}
+
+/// The halves of a round whose key is a value with the bytes in the other order,
+/// and a number that is one more with its lower bytes in the other order.
+MirFunction _turnedKey() {
+  final w = _Writer(7);
+  final [a, b, c, d, first, second, count] = w.parameters;
+  final columns = [a, b, c, d];
+  final whole = w.add(JoinedHalves(first, second));
+  ValueId or(ValueId a, ValueId b) => w.add(IntOr(a, b));
+  ValueId parts(ValueId x, int by, int mask) =>
+      or(w.and(w.right(x, by), mask), w.left(w.and(x, mask), by));
+  final keys = [
+    for (final half in const [1, 0])
+      () {
+        var x = w.add(HalfOf(whole, half));
+        x = parts(x, 8, 0x00ff00ff00ff00ff);
+        x = parts(x, 16, 0x0000ffff0000ffff);
+        return or(w.right(x, 32), w.left(x, 32));
+      }(),
+  ];
+  final next = w.add(IntAdd(count, w.number(1)));
+  ValueId half(int i) => [
+    for (var row = 0; row < 4; row++)
+      for (var j = 0; j < 2; j++)
+        w.left(
+          w.look(
+            row,
+            w.and(w.right(columns[(i + j + row) % 4], 24 - 8 * row), 0xff),
+          ),
+          32 * j,
+        ),
+  ].reduce(w.xor);
+  final result = w.add(
+    JoinedHalves(w.xor(half(0), keys[0]), w.xor(half(2), keys[1])),
+  );
+  return w.function([
+    for (var i = 0; i < 2; i++) w.add(HalfOf(result, i)),
+    [
+      w.and(w.right(next, 24), 0xff),
+      w.and(w.right(next, 8), 0xff00),
+      w.left(w.and(next, 0xff00), 8),
+      w.left(w.and(next, 0xff), 24),
+    ].reduce(or),
   ]);
 }
 

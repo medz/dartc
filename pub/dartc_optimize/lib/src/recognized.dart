@@ -22,7 +22,10 @@ MirFunction recognizeBits(
   // A product that is computed bit by bit sums two words and changes one.
   if (sums < 3) return body;
   final next = _Recognizer(body, data, isLong: sums + unions >= 12).result();
-  return identical(next, body) || !asks ? next : _chosen(next, body);
+  if (identical(next, body)) return body;
+  // What the new operations read of a loop can be the same on every trip.
+  final moved = _moveOut(next);
+  return asks ? _chosen(moved, body) : moved;
 }
 
 /// A function that runs [quick] on a processor with [cipherInstructions] and
@@ -143,6 +146,9 @@ final class _Recognizer(
   /// The calls that only compute bits.
   final _calls = <ValueId>{};
 
+  /// Whether there is a round or a product.
+  var _isFound = false;
+
   _Maker _maker() => _Maker(_next);
 
   MirFunction result() {
@@ -152,11 +158,19 @@ final class _Recognizer(
     // looked at from here on was in one that is gone.
     if (isLong) {
       _findRounds();
+      _replace();
       _findProducts();
+      if (identical(_body, given) && !_isFound) return given;
+      _replace();
     }
-    if (identical(_body, given) && _replaced.isEmpty) return given;
+    return identical(_body, given) ? given : _body.withBlocks(_simpler());
+  }
+
+  /// Puts what was found in the function.
+  void _replace() {
+    if (_replaced.isEmpty) return;
     ValueId use(ValueId v) => _replaced[v] ?? v;
-    return _body.withBlocks(
+    _body = _body.withBlocks(
       _withoutUnused([
         for (final block in _body.blocks)
           block.changed(
@@ -171,6 +185,80 @@ final class _Recognizer(
           ),
       ]),
     );
+    _after.clear();
+    _replaced.clear();
+    _calls.clear();
+  }
+
+  /// Joins no words that come from the halves of the same values, but combines
+  /// those.
+  List<BasicBlock<MirOp>> _simpler() {
+    final ops = _body.operations, whole = <ValueId, ValueId>{};
+    ValueId use(ValueId v) => whole[v] ?? v;
+
+    /// The value with the halves [a] and [b], which [maker] can make.
+    ValueId? joined(_Maker maker, ValueId a, ValueId b) =>
+        switch ((ops[a], ops[b])) {
+          (HalfOf(index: 0, :final lanes), HalfOf(index: 1, lanes: final other))
+              when lanes == other =>
+            // Those of a value that goes away itself are taken from its own.
+            switch (ops[lanes]) {
+                  JoinedHalves(:final left, :final right) => joined(
+                    maker,
+                    left,
+                    right,
+                  ),
+                  _ => null,
+                } ??
+                lanes,
+          (
+            SwapBytes(bytes: 8, value: final a),
+            SwapBytes(bytes: 8, value: final b),
+          ) =>
+            switch (joined(maker, b, a)) {
+              final lanes? => maker.ordered(lanes, [
+                for (var i = 15; i >= 0; i--) i,
+              ]),
+              null => null,
+            },
+          (IntXor a, IntXor b) => switch ((
+            joined(maker, a.left, b.left),
+            joined(maker, a.right, b.right),
+          )) {
+            (final x?, final y?) => maker.lanes(.xor, x, y),
+            _ => null,
+          },
+          _ => null,
+        };
+
+    final blocks = [
+      for (final block in _body.blocks)
+        block.changed(
+          definitions: [
+            for (final (v, op) in block.definitions)
+              if (op case JoinedHalves(:final left, :final right))
+                ...() {
+                  final maker = _maker();
+                  final lanes = joined(maker, left, right);
+                  if (lanes == null) return [(v, op)];
+                  whole[v] = lanes;
+                  _next = maker._next;
+                  return maker.definitions;
+                }()
+              else
+                (v, op),
+          ],
+        ),
+    ];
+    return _withoutUnused([
+      for (final block in blocks)
+        block.changed(
+          definitions: [
+            for (final (v, op) in block.definitions) (v, op.withInputs(use)),
+          ],
+          end: mapTransfer(block.end, use),
+        ),
+    ]);
   }
 
   /// Drops what computes bits that nothing uses, and [_calls] too.
@@ -202,6 +290,7 @@ final class _Recognizer(
     _next = maker._next;
     final after = _firstOf(replaced.keys, maker.definitions);
     if (after == null || !_givesSame(bits, maker, replaced)) return;
+    _isFound = true;
     _calls.addAll(bits.calls);
     (_after[after] ??= []).addAll(maker.definitions);
     _replaced.addAll(replaced);

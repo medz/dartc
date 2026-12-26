@@ -12,6 +12,7 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'assembler.dart';
 import 'src/allocation.dart' show ordinaryRegisters;
+import 'src/cipher_keys.dart';
 import 'src/ciphers.dart';
 import 'src/emitter.dart';
 import 'src/joined.dart';
@@ -34,7 +35,8 @@ Fragment compileFunction(
   bool isWindows = false,
   bool frameRoots = false,
 }) {
-  return emitSplit(joinTests(function), ordinaryRegisters, symbol, symbolOf, (
+  final keyed = addKeysFirst(joinTests(function));
+  return emitSplit(keyed, ordinaryRegisters, symbol, symbolOf, (
     function,
     symbol,
     symbolOf,

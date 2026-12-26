@@ -34,6 +34,10 @@ List<int> _run(MirFunction function, List<int> arguments) {
         ),
         LanesArithmetic(:final operation, :final left, :final right) =>
           _onLanes(operation, lanes(left), lanes(right)),
+        SwapBytes(:final bytes, :final value) => [
+          for (var i = 0; i < bytes; i++)
+            (word(value) >>> 8 * i & 0xff) << 8 * (bytes - 1 - i),
+        ].reduce((a, b) => a | b),
         BinaryWord(:final left, :final right) => _onWords(
           op,
           word(left),
@@ -207,6 +211,14 @@ int _products(MirFunction function) => [
       if (op case LanesArithmetic(operation: .polynomialLow)) op,
 ].length;
 
+void _expectEndless() {
+  final w = _Writer(1), n = w.parameters.single;
+  final sum = w.add(
+    StaticCall(const Declaration(library: 'test', name: 'endless'), [n]),
+  );
+  _expectAlone(w, sum);
+}
+
 /// Expects that the highest number is outside of a table and shifts all bits
 /// out.
 void _expectHighest() {
@@ -246,6 +258,20 @@ void _expectAsks() {
   }
 }
 
+/// Expects that bytes in the other order are taken as they are asked for.
+void _expectTurned() {
+  final function = _turnedKey(),
+      ops = [
+        for (final b in _recognized(function).blocks)
+          for (final (_, op) in b.definitions) op,
+      ];
+  expect(ops.whereType<SwapBytes>().map((op) => op.bytes), [4]);
+  expect(ops.whereType<HalfOf>().length, 2);
+  // Two columns make a half.
+  expect(ops.whereType<IntOr>().length, 2);
+  _expectSame(function);
+}
+
 void main() {
   test('a round of AES from tables', () {
     final round = _tableRound(), last = _tableRound(last: true);
@@ -256,6 +282,7 @@ void main() {
     });
     _expectSame(round);
     _expectSame(last);
+    _expectSame(_tableRound(rejoined: true));
   });
 
   test('a product modulo a polynomial, bit by bit', () {
@@ -303,15 +330,14 @@ void main() {
     }
   });
 
+  test('bytes in the other order are taken at once', _expectTurned);
+
   test('unlike words are no round', () => _expectKept(_unlikeWords()));
 
-  test('a function that may call itself without end is left alone', () {
-    final w = _Writer(1), n = w.parameters.single;
-    final sum = w.add(
-      StaticCall(const Declaration(library: 'test', name: 'endless'), [n]),
-    );
-    _expectAlone(w, sum);
-  });
+  test(
+    'a function that may call itself without end is left alone',
+    _expectEndless,
+  );
 
   test('a place before a table is not looked up', () {
     final w = _Writer(1), n = w.parameters.single;

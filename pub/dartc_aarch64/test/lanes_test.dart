@@ -85,9 +85,8 @@ void _ciphers() {
     (LaneArithmetic.takeBytes, [0x4e010000]), // TBL
     (LaneArithmetic.polynomialLow, [0x0ee1e000]), // PMULL
     (LaneArithmetic.polynomialHigh, [0x4ee1e000]), // PMULL2
-    // MOVI, AESE, AESMC and EOR.
-    (LaneArithmetic.aesRound, [0x6f00e41e, 0x4e284bc0, 0x4e286800, 0x6e211c00]),
-    (LaneArithmetic.aesLastRound, [0x6f00e41e, 0x4e284bc0, 0x6e211c00]),
+    (LaneArithmetic.aesKeyedRound, [0x4e284820, 0x4e286800]), // AESE, AESMC
+    (LaneArithmetic.aesKeyedLastRound, [0x4e284820]),
   ]) {
     const v = ValueId.new;
     final block = BasicBlock<WordOp>(
@@ -113,8 +112,8 @@ void _ciphers() {
   }
 }
 
-/// Whatever is read again later and whatever is on the stack, a round writes
-/// only its result and the two registers that no value is ever in.
+/// Whatever is read again later and whatever is on the stack, a round changes no
+/// other value than its result.
 void _crowdedRounds() {
   const v = ValueId.new;
   var spilled = 0;
@@ -132,7 +131,10 @@ void _crowdedRounds() {
           [v(0)],
           [
             for (var i = 0; i < count; i++) (v(i + 1), LoadLanes(v(0), 16 * i)),
-            (made, BinaryLanes(.aesRound, .word, v(left + 1), v(right + 1))),
+            (
+              made,
+              BinaryLanes(.aesKeyedRound, .word, v(left + 1), v(right + 1)),
+            ),
             for (var i = 0; i < count; i++)
               if (!unread.contains(i))
                 (v(count + 2 + i), StoreLanes(v(0), v(i + 1), 16 * i)),
@@ -148,20 +150,18 @@ void _crowdedRounds() {
         final words = [
           for (var i = 0; i < code.length; i += 4) view.getUint32(i, .little),
         ];
-        final start = words.indexWhere((w) => w & ~0x1f == 0x6f00e400);
-        final end = words.indexWhere((w) => w & 0xffe0fc00 == 0x6e201c00);
-        expect(start >= 0 && start < end, isTrue);
-        final written = {for (final w in words.sublist(start, end)) w & 31};
-        final result = words[end] & 31;
-        expect(written.difference({result, 30, 31}), isEmpty);
-        // The key is where the last step finds it.
-        final key = words[end] >> 16 & 31;
-        final steps = [
-          for (final w in words.sublist(start, end))
-            if (w & 31 == key && key < 30) w,
-        ];
-        expect(steps, isEmpty);
-        if (key == 30) spilled++;
+        final at = words.indexWhere((w) => w & ~0x3ff == 0x4e284800);
+        final result = words[at] & 31;
+        expect(words[at + 1], 0x4e286800 | result << 5 | result);
+        if (words[at] >> 5 & 31 >= 30 || result >= 30) spilled++;
+        // Until something is read into its register, only the result is there.
+        var isThere = true, stores = 0;
+        for (final w in words.skip(at + 2)) {
+          if (w & 31 != result) continue;
+          if (w >> 22 == 0x3dc00000 >> 22) isThere = false;
+          if (w >> 22 == 0x3d800000 >> 22 && isThere) stores++;
+        }
+        expect(stores, 1);
       }
     }
   }
