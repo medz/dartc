@@ -33,6 +33,21 @@ void _fromCharCodes() {
     assert(_throws<RangeError>(() => String.fromCharCodes(list, 3, 2)));
   }
   assert(String.fromCharCodes(Uint8List(0)) == '');
+
+  for (final part in ['abcd\xe9', 'ab\u4e00\u{1f600}\xe9']) {
+    final units = part.codeUnits;
+    final view = Uint16List.sublistView(
+      Uint16List.fromList([0x100, ...units, 0x100]),
+      1,
+      units.length + 1,
+    );
+    for (var start = 0; start <= units.length; start++) {
+      for (var end = start; end <= units.length; end++) {
+        final text = String.fromCharCodes(view, start, end);
+        assert(text == part.substring(start, end));
+      }
+    }
+  }
 }
 
 bool _throws<T extends Object>(void Function() body) {
