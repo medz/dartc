@@ -1,0 +1,6 @@
+{
+  "why": "A shuffle of lanes on ARM64 without an instruction of its own keeps its operands in registers that no other value can have. It wrote over V29, which can have another vector.",
+  "bytes": {
+    "dartc": 224
+  }
+}
