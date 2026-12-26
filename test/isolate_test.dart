@@ -18,6 +18,18 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
+  test('each isolate has its own values of the variables', () async {
+    await expectRuns(
+      await buildByCommand('test/isolates/own_values.dart'),
+      output: '''
+000 3 main2 3 [main]
+[000 200 a199 200 [a], 000 200 b199 200 [b], 000 200 c199 200 [c]]
+000 2 inner1 2 [inner]
+[sent0, sent1, here] [main0, main1, main2] false
+''',
+    );
+  });
+
   test('messages to an isolate that has ended reach no other', () async {
     await expectRuns(await buildByCommand('test/isolates/late.dart'));
   });

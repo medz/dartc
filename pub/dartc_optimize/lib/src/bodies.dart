@@ -4,7 +4,8 @@ part of '../dartc_optimize.dart';
 /// block of a call ends there, and what follows it receives the result. The
 /// blocks are numbered again in order, so that still only a back edge leads
 /// to an earlier or equal number. No edge takes a record, so each of its
-/// lanes goes on by itself.
+/// lanes goes on by itself. What a body in the place of a call with a handler
+/// calls gets that handler.
 MirFunction _moveBodies(
   MirFunction function,
   Map<ValueId, MirFunction> bodies,
@@ -35,6 +36,10 @@ MirFunction _moveBodies(
       ValueId value(ValueId v) => inputs[v] ?? ValueId(offset + v.index);
       BlockId label(BlockId b) => BlockId(first + b.index);
       final rest = BlockId(nextBlock - 1);
+      final handler = switch (block.end) {
+        Catch(:final call, :final handler) when call == result => handler,
+        _ => null,
+      };
       final lanes = body.signature.returnsLanes
           ? body.signature.resultLanes.length
           : 0;
@@ -45,27 +50,26 @@ MirFunction _moveBodies(
             for (var i = 0; i < lanes; i++)
               (ValueId(nextValue++), ProjectRecord(value(v), i)),
         ];
-        blocks.add(
-          BasicBlock(
-            label(b.id),
-            b == body.blocks.first ? const [] : b.parameters.map(value),
-            [
-              for (final (v, op) in b.definitions)
-                (value(v), op.withInputs(value)),
-              ...given,
-            ],
-            switch (b.end) {
-              Return(value: final v) => Jump(
-                Edge(
-                  rest,
-                  lanes == 0 ? [value(v)] : [for (final (v, _) in given) v],
-                ),
+        final moved = BasicBlock(
+          label(b.id),
+          b == body.blocks.first ? const [] : b.parameters.map(value),
+          [
+            for (final (v, op) in b.definitions)
+              (value(v), op.withInputs(value)),
+            ...given,
+          ],
+          switch (b.end) {
+            Return(value: final v) => Jump(
+              Edge(
+                rest,
+                lanes == 0 ? [value(v)] : [for (final (v, _) in given) v],
               ),
-              final transfer => mapTransfer(transfer, value, label),
-            },
-            cold: b.cold || block.cold,
-          ),
+            ),
+            final transfer => mapTransfer(transfer, value, label),
+          },
+          cold: b.cold || block.cold,
         );
+        _addHandled(blocks, moved, handler, () => BlockId(nextBlock++));
       }
       id = rest;
       parameters = lanes == 0
@@ -73,10 +77,54 @@ MirFunction _moveBodies(
           : [for (var i = 0; i < lanes; i++) ValueId(nextValue++)];
       definitions = [if (lanes != 0) (result, ConstructRecord(parameters))];
     }
-    end(block.end);
+    end(switch (block.end) {
+      // The body is in place of the call.
+      Catch(:final call, :final next) when bodies[call] != null => Jump(next),
+      final other => other,
+    });
   }
   // Nothing follows a call to a body that never returns.
   return function.withBlocks(_numbered(_reachable(blocks)));
+}
+
+/// Adds [block] to [blocks], where a throw in any of its calls leads to
+/// [handler], if there is one, unless the call has its own. Each such call ends
+/// a block, and nothing else may enter the places that it leads to, whose
+/// numbers come from [fresh].
+void _addHandled(
+  List<BasicBlock<MirOp>> blocks,
+  BasicBlock<MirOp> block,
+  Edge? handler,
+  BlockId Function() fresh,
+) {
+  if (handler == null) return blocks.add(block);
+  final definitions = block.definitions;
+  var rest = block, from = 0;
+  for (var i = 0; i < definitions.length; i++) {
+    final (value, op) = definitions[i];
+    if (op is! StaticCall && op is! Invoke || block.catches(value)) continue;
+    final next = fresh(), landing = fresh();
+    blocks
+      ..add(
+        rest.changed(
+          definitions: definitions.sublist(from, i + 1),
+          end: Catch(value, Edge(next), Edge(landing)),
+        ),
+      )
+      ..add(BasicBlock(landing, const [], const [], Jump(handler), cold: true));
+    from = i + 1;
+    rest = BasicBlock(
+      next,
+      const [],
+      definitions.sublist(from),
+      // What never returns is in the block before.
+      block.end is Stop && from == definitions.length
+          ? Unreachable()
+          : block.end,
+      cold: block.cold,
+    );
+  }
+  blocks.add(rest);
 }
 
 /// What a call with [arguments] gives each parameter of [body].
