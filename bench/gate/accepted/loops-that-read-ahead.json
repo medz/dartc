@@ -1,0 +1,21 @@
+{
+  "why": "A loop without calls reads before it starts the fields that no trip changes, also behind a test, loops that call what chooses by a class are divided by it, a remainder of a number that is not negative needs no correction, and small ints have a short way to their text. Writing objects to a list by index takes a tenth of the time, for over a list of ints a quarter, modPow a third and writing to a Uint8ClampedList a fifth. The second gate program builds with 1.4% fewer instructions, medium with 0.1% more. The two passes are 6 KB of the compiler and the loops that they divide the rest.",
+  "bytes": {
+    "dart_style": 3072,
+    "dartc": 14336,
+    "class_types": 112,
+    "medium": 96,
+    "record_list": 64,
+    "record_set": 64,
+    "record_sum": 112,
+    "sum": 112
+  },
+  "instructions": {
+    "run medium": 32,
+    "build medium": 3000000,
+    "build medium again": 3000000
+  },
+  "allocated": {
+    "build medium": 1500000
+  }
+}

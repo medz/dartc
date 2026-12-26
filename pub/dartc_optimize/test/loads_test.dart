@@ -41,23 +41,7 @@ void main() {
 
   test('the collector can clear a weak field between two reads', _weakField);
 
-  test('a root is not replaced by an untraced read of its slot', () {
-    // Paths for two classes, one with an integer where the other has a
-    // reference.
-    final f = MirFunction(_name, [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), ReadField(v(0), 1)),
-          (v(2), ReadField(v(0), 1, reference: true)),
-          (v(3), StaticCall(_call, [v(1)])),
-        ],
-        Return(v(2)),
-      ),
-    ], signature: const CallSignature(references: {0})).optimize();
-    expect(f.blocks.expand(_fields), [1, 1]);
-  });
+  test('a root is not replaced by an untraced read of its slot', _root);
 
   test('bytes are read again only where another write can reach them', _spans);
 
@@ -333,6 +317,24 @@ void _behindTest() {
   expect(inside(known: 0), 1);
   expect(inside(known: 2, also: [(v(20), WriteField(v(0), 1, v(1)))]), 1);
   expect(inside(known: 2, also: [(v(20), StaticCall(_call, const []))]), 1);
+}
+
+void _root() {
+  // Paths for two classes, one with an integer where the other has a
+  // reference.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), ReadField(v(0), 1)),
+        (v(2), ReadField(v(0), 1, reference: true)),
+        (v(3), StaticCall(_call, [v(1)])),
+      ],
+      Return(v(2)),
+    ),
+  ], signature: const CallSignature(references: {0})).optimize();
+  expect(f.blocks.expand(_fields), [1, 1]);
 }
 
 void _unusedObject() {
