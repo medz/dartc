@@ -1,0 +1,10 @@
+3 0 [in 2, done, left 1, done, left 0, left 0, out 0]
+text 9
+number 2 at sum
+argument 95 at sum
+Bad state: below -1 at sum
+4
+1046
+44
+[true, true, true, true]
+0p0 2p1 4p2 three 8p4 

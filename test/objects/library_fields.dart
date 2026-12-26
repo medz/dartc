@@ -16,27 +16,11 @@ Totals start() {
 
 set next(int n) => totals.sum += n;
 
-int positive(int n) {
-  if (n < 0) throw n;
-  return n;
-}
-
-void record(int a, int b) {
-  totals.count++;
-  next = positive(a);
-  next = positive(b);
-}
-
 void main() {
-  for (final n in [-1, 0, 1, 4]) {
-    try {
-      record(n, n - 1);
-    } on int catch (e) {
-      print('caught $e at ${totals.count}');
-    }
+  for (final n in [1, 2, 4]) {
+    alias.sum = next = n * ++totals.count;
   }
-  alias.sum = totals.count;
-  print('${totals.sum} ${other.sum}');
+  print('${totals.count} ${totals.sum} ${other.sum}');
   print(next = initial.sum);
   print('${totals.sum} ${initial.sum}');
 }

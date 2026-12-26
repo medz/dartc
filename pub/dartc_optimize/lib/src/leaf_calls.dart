@@ -249,7 +249,6 @@ final class LeafInliner(
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall) continue;
         final caught = block.catches(id);
-        if (caught && !_canSplit(function, block, repeated)) continue;
         final guarded = _guarded(op.target);
         final callee = guarded ?? _leaf(op.target);
         if (callee == null || values + callee.body.valueLimit > maxValues) {
@@ -347,13 +346,18 @@ final class LeafInliner(
       body.valueLimit <= maxValues ~/ 16 ||
       values + body.valueLimit <= maxValues * 5 ~/ 8;
 
-  /// Putting a handler on each inner call pays for itself in a loop.
-  /// In a body that suspends, the extra live values also enlarge its state.
-  static bool _canSplit(
-    MirFunction function,
+  /// A straight body that fits in the space of its call, even where the
+  /// caller must handle what it throws.
+  bool _isStraight(
+    _Leaf leaf,
+    ValueId id,
+    StaticCall call,
     BasicBlock<MirOp> block,
-    Set<BlockId> repeated,
-  ) => !function.has(.suspension) && repeated.contains(block.id);
+    Set<BlockId> Function() repeated,
+  ) => switch (leaf.body.blocks) {
+    [BasicBlock(end: Return())] => _isNoLarger(leaf, id, call, block, repeated),
+    _ => false,
+  };
 
   static ValueId? _tailOf(BasicBlock<MirOp> block) => switch (block.end) {
     Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -384,7 +388,6 @@ final class LeafInliner(
         if (op is NewCells) localCells.add(id);
         if (op is! StaticCall) continue;
         final caught = block.catches(id);
-        if (caught && !_canSplit(function, block, repeated)) continue;
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
@@ -410,7 +413,13 @@ final class LeafInliner(
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
         } else if (id != tail &&
-            (caught ? callee.canCatch(moves) : moves) &&
+            (caught
+                ? _isStraight(callee, id, op, block, () => repeated) ||
+                      moves &&
+                          callee.direct &&
+                          !function.has(.suspension) &&
+                          repeated.contains(block.id)
+                : moves) &&
             _hasRoom(nextValue + tailValues, callee.body, maxValues)) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;

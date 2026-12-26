@@ -48,15 +48,13 @@ final class _Leaf(final MirFunction body) {
       _usual.single.$2 is StaticCall &&
       !body.blocks.first.has(.call);
 
-  /// A single caller can take over the handlers of direct calls in a loop.
-  /// A shared wrapper must also fit in the space of the call it replaces.
-  bool canCatch(bool moves) =>
-      (moves || body.blocks.length == 1 && _room <= _callRoom) &&
-      _usual.every((d) => d.$2 is StaticCall);
+  /// Whether the usual path calls only known functions, so the caller
+  /// can take over each one's handler.
+  late final direct = _usual.every((d) => d.$2 is StaticCall);
 
   /// The calls of a body that is like a guarded one but for them.
   late final List<(ValueId, Declaration)> onward = [
-    if (straight && _usual.every((d) => d.$2 is StaticCall))
+    if (straight && direct)
       for (final (id, op) in _usual) (id, (op as StaticCall).target),
   ];
 

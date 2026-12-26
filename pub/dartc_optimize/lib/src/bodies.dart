@@ -4,7 +4,8 @@ part of '../dartc_optimize.dart';
 /// block of a call ends there, and what follows it receives the result. The
 /// blocks are numbered again in order, so that still only a back edge leads
 /// to an earlier or equal number. No edge takes a record, so each of its
-/// lanes goes on by itself.
+/// lanes goes on by itself. An inner call without a handler inherits the
+/// handler of the call it replaces.
 MirFunction _moveBodies(
   MirFunction function,
   Map<ValueId, MirFunction> bodies,
@@ -125,6 +126,10 @@ int _protectInner(
             id: id,
             parameters: parameters,
             definitions: body.definitions.skip(start),
+            // A call that never returns now ends the preceding block.
+            end: body.end is Stop && start == body.definitions.length
+                ? Unreachable()
+                : body.end,
           ),
   );
   return next;

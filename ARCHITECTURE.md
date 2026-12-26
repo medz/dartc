@@ -162,9 +162,10 @@ every test, and whenever asserts are on.
 **In:** the functions of a program. **Out:** functions with the same observable
 results, effects and exceptions, and fewer of them.
 
-Before inlining, the driver [plans library variables](pub/dartc_driver/lib/src/bindings.dart).
-A final object that starts with zeroes and is used only to read and write scalar
-fields can keep those fields directly in the isolate.
+Before inlining, the driver [finds the values each isolate can make at
+startup](pub/dartc_driver/lib/src/made_first.dart). A final object that starts
+with zeroes and is used only to read and write scalar fields can keep those
+fields directly in the isolate. It needs no initializer at startup.
 
 The driver goes through the call graph [by levels](pub/dartc_driver/lib/src/optimizing.dart),
 each after those that it calls. All functions of a level see the same bodies.

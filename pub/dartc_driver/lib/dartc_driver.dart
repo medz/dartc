@@ -59,6 +59,7 @@ part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/interface.dart';
+part 'src/made_first.dart';
 part 'src/managed.dart';
 part 'src/library_object.dart';
 part 'src/library_entries.dart';
@@ -213,7 +214,7 @@ final class ObjectPlan({
     _open(_read!);
     _read = null;
     final root = _front.start!;
-    final selected = _select([root]);
+    final selected = _select([root], start: root);
     // The functions as the front end gave them are dead now too.
     collectNext();
     final reached = _complete(selected, [root]);
