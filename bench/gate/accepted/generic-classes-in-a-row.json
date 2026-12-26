@@ -1,0 +1,5 @@
+{
+  "why": "All instances of a generic class have numbers in a row, so a test for the class is one comparison instead of a call. Switching dependencies in package:alien_signals takes 7% less time, and dartc and dart_style shrink. class_types, which asks the same of twelve classes for one type argument, compares once more.",
+  "bytes": {"class_types": 16},
+  "instructions": {"run class_types": 584091}
+}

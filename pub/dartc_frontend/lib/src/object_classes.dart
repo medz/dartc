@@ -292,15 +292,17 @@ final class _Objects(final LibraryMir sources) {
           .firstOrNull ??
       (throw const _OutsideSlice());
 
-  /// Which classes [type] is to lie next to. All that hold the same elements
-  /// do, whatever class they have, so one range is enough for most type tests.
-  Object _familyOf(InterfaceType type) =>
+  /// Which classes [type] is to lie next to in its [rows]. All collections that
+  /// hold the same elements do, whatever class they have, and all instances of
+  /// any other class, so one range is enough for most type tests.
+  Object _familyOf(InterfaceType type, _Tagged rows) =>
       type.asInstanceOf(model.iterableElement)?.typeArguments.single ??
-      type.typeArguments.join(', ');
+      (rows == .generic ? type.element : type.typeArguments.join(', '));
 
   /// A new tag for [type], which has no objects yet.
   int _tagFor(InterfaceType type) {
-    final tag = sources._tags.take(_familyOf(type), _rowsOf(type));
+    final rows = _rowsOf(type);
+    final tag = sources._tags.take(_familyOf(type, rows), rows);
     unused.add(tag);
     return tag;
   }
