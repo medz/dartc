@@ -124,7 +124,12 @@ extension ConstantNames on ConstantExpressions {
     return _constants.constructor(
       name,
       alias: alias,
-      isOpen ? _program.headers.thisType(owner) : _constantType(node, result),
+      isOpen
+          ? _program.headers.thisType(owner)
+          : _types.interface(owner, [
+              for (final type in _types.arguments(result))
+                _constantType(node, type),
+            ]),
       isOpen: isOpen,
     );
   }
