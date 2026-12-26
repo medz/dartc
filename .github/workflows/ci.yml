@@ -52,6 +52,7 @@ jobs:
       contents: read
     outputs:
       jobs: ${{ steps.changed.outputs.jobs }}
+      native: ${{ steps.changed.outputs.native }}
       linux: ${{ steps.changed.outputs.linux }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
@@ -153,6 +154,9 @@ jobs:
                 .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
           }
+          # Not whether the suites themselves are left, as `portable` runs a part.
+          native=false
+          [[ "$linux" != *linux_x64* ]] || native=true
           left=()
           for job in portable $linux $macos $windows; do
             case "$GITHUB_EVENT_NAME/$job" in
@@ -176,6 +180,7 @@ jobs:
           }
           {
             echo "jobs=$(list '')"
+            echo "native=$native"
             echo "linux=$(list linux)"
             echo "macos=$(list macos)"
             echo "windows=$(list windows)"
@@ -204,7 +209,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
       # `linux` runs this on ARM64. On x64 its suites take long enough.
-      - if: ${{ !cancelled() && contains(needs.scope.outputs.linux, 'linux_x64') }}
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
         env:
           DARTC: ${{ github.workspace }}/build/dartc
         run: |
