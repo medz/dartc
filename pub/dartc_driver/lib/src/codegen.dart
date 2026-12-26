@@ -137,16 +137,17 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
-  /// Settles the loops of [bodies]. If several isolates can make their code,
-  /// those do it for all that can wait, and this returns true.
-  bool _settleLoops(Map<Declaration, MirFunction> bodies) {
-    if (!simplifies) return false;
-    final waits = _sizeOf(bodies.values) >= 2 * _isolateSize;
+  /// Settles the loops of [bodies], or if [late] only of those that make a
+  /// chain, and leaves the others to what makes the code. The program tells
+  /// the length of a chain by the name that it has in the settled body.
+  void _settleLoops(
+    Map<Declaration, MirFunction> bodies, {
+    required bool late,
+  }) {
     bodies.updateAll(
-      (_, body) => waits && !_makesChain(body) ? body : body.settleLoops(),
+      (_, body) => late && !body.has(.chain) ? body : body.settleLoops(),
     );
     _verifyPrepared(bodies.values);
-    return waits;
   }
 
   Future<(_CompiledCode, _Arguments, bool)> _compile(
@@ -178,7 +179,7 @@ final class _Codegen(
       hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
-    final settles = _settleLoops(scheduled);
+    if (simplifies) _settleLoops(scheduled, late: usesHeap);
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -193,7 +194,6 @@ final class _Codegen(
       (
         target: target,
         simplifies: simplifies,
-        settles: settles,
         heapCalls: heapCalls,
         inputs: inputs,
         thread: thread,

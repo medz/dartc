@@ -103,6 +103,7 @@ sealed class MirOp() implements Operation {
     WriteString() => .reference,
     FrameRecord() => .frame,
     NewInstance() => .object,
+    NewChain() => .chain,
     NewByteList() => .bytes,
     ClassTag() => .classTag,
     CellOp() when this is ReadBinding || this is WriteBinding => .binding,
