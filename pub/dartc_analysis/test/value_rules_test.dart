@@ -17,6 +17,8 @@ void main() {
   test('operators', _testOperators);
   test('type arguments of constructors', _testConstructors);
   test('assigned to a dynamic variable', _testDynamic);
+  test('inferred type arguments', _testInferred);
+  test('lower bounds', _testLowerBounds);
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
@@ -276,5 +278,75 @@ final right = (Box<int>.new, Box<int>.of(1), Box.same<int>, Box.same<int>(1));
 Box<int> made = Box.new<int>(); //! type arguments go behind the class, not its constructor
 Box<int> other = .of<int>(1); //! type arguments go behind the class, not its constructor
 final torn = Box.of<int>; //! type arguments go behind the class, not its constructor
+''');
+}
+
+/// What an extension is for has type arguments within their bounds. That a
+/// type parameter is promoted is said of a value, not in a type argument.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1390-L1392)
+void _testInferred() {
+  expectRules('''
+class Shape {}
+class Box<T> extends Shape {}
+class Full<T> extends Box<T> {}
+class Open<T> extends Box<T> {}
+extension Pair<B extends Box<Never>> on (B, B) {
+  int get size => 2;
+}
+int right((Full<Never>, Full<Never>) pair) => pair.size;
+int wrong<X extends Never>((Full<Never>, Open<X>) pair) => pair.size; //! no member 'size' on (Full<Never>, Open<X>)
+extension Own<T> on T {
+  T get own => this;
+}
+T same<T>(T value) => value;
+T number<T extends int>(T value) => value;
+void two<T extends U, U extends num>(T a, U b) {}
+U above<T extends U, U>(T a, U b) => b;
+U below<U, T extends U>(U a, T b) => a;
+T alone<U, T extends U>(T a) => a;
+void take<U extends num, T extends U>(T value) {}
+void call<U extends num, T extends U>(T a, void Function(T) b) {}
+void promoted<X>(X x) {
+  if (x is int) {
+    int a = x;
+    int b = number(x);
+    int c = x.own; //! expected int, found X
+    var d = same(x);
+    int e = d; //! expected int, found X
+    List<X> f = [x];
+    two(x, 0);
+    two(x, x);
+    take(x);
+    call(x, (value) => value.isEven);
+    X g = above(x, x);
+    g = below(x, x);
+    var z = alone(x);
+    g = z;
+    int h = above(x, 0);
+  }
+}
+''');
+}
+
+/// `FutureOr<Object>` is less than `Object`, so it is what both take. Of a type
+/// without values and one with null alone, it is the first.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/upper-lower-bounds.md#L242-L278)
+void _testLowerBounds() {
+  expectRules('''
+import 'dart:async';
+Future<T> later<T>() => throw '';
+void lower(void Function(FutureOr<Object>) a, void Function(Object) b, bool c) {
+  var both = c ? a : b;
+  both = (value) {
+    int text = value = later(); //! expected int, found Future<Object>
+  };
+}
+void nothing<X extends Never, Y extends Null>(
+  void Function(X?) a,
+  void Function(Y) b,
+  bool c,
+) {
+  int both = c ? a : b; //! expected int, found void Function(X)
+}
 ''');
 }

@@ -64,6 +64,8 @@ void main() {
   const Check(!identical(const [1], const <num>[1]));
   const Check(identical(const {'a': 1}, const {if (true) 'a': 1}));
   const Check((1, a: 2) == (1, a: 2) && #name == #name);
+  const Check(identical(#_a.b, const Symbol('_a.b')));
+  const Check(!identical(#_a, const Symbol('_a')));
   const Check(Color.red != Color.blue && identical(Color.values, Color.values));
   const Check(identical(const Named(1, ''), const Named(1, '')));
   const Check(int != num && List<int> == List<int>);
@@ -205,6 +207,11 @@ class Lists {
   const Lists(int a) : all = [a]; //! not a constant expression
 }
 const sum = Sums(1, 2);
+class Forwards {
+  const Forwards(int a);
+  const Forwards.other(int a) : this(b: a); //! no parameter with this name
+}
+const forwards = [Forwards.other(1)];
 ''');
 
 void _testPlaces() => expectRules('''
