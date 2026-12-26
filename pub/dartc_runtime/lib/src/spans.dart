@@ -80,47 +80,43 @@ void _takeSpan(
 ) {
   final bucket = f.block(), seek = f.block(1), select = f.block();
   final first = f.block(), pop = f.block();
-  final top = entry.add(LoadWord(heap, .word, _top));
-  entry.end = Branch(top, bucket.edge(), miss);
+  final top = entry.read(heap, _top);
+  entry.fork(top, bucket.edge(), miss);
   final least = bucket.larger(n, bucket.number(_wide));
-  bucket.end = Jump(seek.edge([bucket.bucket(least)]));
+  bucket.jump(seek, [bucket.bucket(least)]);
   final from = seek.parameters.single;
   final initial = seek.rowOf(from);
-  final rows = seek.add(ShiftLeftI64(top, initial));
-  seek.end = Branch(rows, select.edge(), miss);
+  final rows = seek.shiftedLeft(top, initial);
+  seek.fork(rows, select.edge(), miss);
   final row = select.sum(initial, select.add(CountZerosI64(rows)));
   final mask = select.advance(index, row, 8);
-  final bits = select.add(LoadWord(mask, .word));
+  final bits = select.read(mask, 0);
   final base = select.scaled(row, 64);
   final lower = select.larger(base, from);
-  final available = select.add(ShiftLeftI64(bits, lower));
-  select.end = Branch(
-    available,
-    first.edge(),
-    seek.edge([select.offset(base, 64)]),
-  );
+  final available = select.shiftedLeft(bits, lower);
+  select.fork(available, first.edge(), seek.edge([select.offset(base, 64)]));
   final bin = first.sum(lower, first.add(CountZerosI64(available)));
   final slot = first.head(index, bin);
-  final run = first.add(LoadWord(slot, .word));
-  final end = first.add(LoadWord(run, .word, 8));
-  first.end = Branch(
+  final run = first.read(slot, 0);
+  final end = first.read(run, 8);
+  first.fork(
     first.less(first.distance(run, end), n),
     seek.edge([first.offset(bin, 1)]),
     pop.edge(),
   );
-  final next = pop.add(LoadWord(run, .word));
+  final next = pop.read(run, 0);
   pop.write(slot, 0, next);
   // The same run leaves the bin whether it still has a successor,
   // empties its bin or empties the whole row. Transfer its two bounds once.
   final clear = f.block(), last = f.block(), claim = f.block();
   final take = claim.edge();
-  pop.end = Branch(next, take, clear.edge());
-  final rest = clear.add(SubI64(bits, clear.bit(bin)));
+  pop.fork(next, take, clear.edge());
+  final rest = clear.minus(bits, clear.bit(bin));
   clear.write(mask, 0, rest);
-  clear.end = Branch(rest, take, last.edge());
-  last.write(heap, _top, last.add(SubI64(top, last.bit(row))));
+  clear.fork(rest, take, last.edge());
+  last.write(heap, _top, last.minus(top, last.bit(row)));
   last.end = Jump(take);
-  claim.end = Jump(found.edge([run, end]));
+  claim.jump(found, [run, end]);
 }
 
 /// Puts what lies between two addresses into the index if it is a wide span, or
@@ -133,54 +129,44 @@ LirFunction _insert({required bool moves}) {
   final [begin, stop] = entry.parameters;
   final length = entry.distance(begin, stop);
   done.end = Return(done.number(0));
-  entry.end = Branch(
-    entry.less(length, entry.number(_wide)),
-    done.edge(),
-    save.edge(),
-  );
-  final heap = save.add(DataAddress(heapState));
+  entry.branch(entry.less(length, entry.number(_wide)), done, save);
+  final heap = save.data(heapState);
   save.write(begin, 8, stop);
   final sort = moves ? f.block() : save;
   if (moves) {
     final young = f.block();
-    save.end = Branch(save.read(heap, _mode), young.edge(), sort.edge());
+    save.branch(save.read(heap, _mode), young, sort);
     young.write(begin, 0, young.read(heap, _spans));
     young.write(heap, _spans, begin);
-    young.end = Jump(done.edge());
+    young.jump(done);
   }
   final index = sort.offset(sort.read(heap, _start), _reserve);
   final bin = sort.bucket(length);
   final slot = sort.head(index, bin);
   final mark = f.block(), insert = f.block();
-  final old = sort.add(LoadWord(slot, .word));
-  sort.end = Branch(old, insert.edge(), mark.edge());
+  final old = sort.read(slot, 0);
+  sort.branch(old, insert, mark);
   final row = mark.rowOf(bin);
   final mask = mark.advance(index, row, 8);
-  final bits = mark.add(LoadWord(mask, .word));
-  mark.write(mask, 0, mark.add(OrI64(bits, mark.bit(bin))));
-  final top = mark.add(LoadWord(heap, .word, _top));
-  mark.write(heap, _top, mark.add(OrI64(top, mark.bit(row))));
-  mark.end = Jump(insert.edge());
+  final bits = mark.read(mask, 0);
+  mark.write(mask, 0, mark.either(bits, mark.bit(bin)));
+  final top = mark.read(heap, _top);
+  mark.write(heap, _top, mark.either(top, mark.bit(row)));
+  mark.jump(insert);
   final group = f.block(2), compare = f.block(), skip = f.block();
   final place = f.block(1);
-  insert.end = Jump(group.edge([slot, old]));
+  insert.jump(group, [slot, old]);
   final [link, run] = group.parameters;
-  group.end = Branch(run, compare.edge(), place.edge([begin]));
-  final size = compare.distance(run, compare.add(LoadWord(run, .word, 8)));
-  final tail = compare.add(LoadWord(run, .word, 16));
-  final last = compare.add(
-    SelectI64(compare.add(EqualI64(size, length)), tail, begin),
-  );
-  compare.end = Branch(
-    compare.less(length, size),
-    skip.edge(),
-    place.edge([last]),
-  );
-  skip.end = Jump(group.edge([tail, skip.add(LoadWord(tail, .word))]));
+  group.fork(run, compare.edge(), place.edge([begin]));
+  final size = compare.distance(run, compare.read(run, 8));
+  final tail = compare.read(run, 16);
+  final last = compare.choose(compare.equal(size, length), tail, begin);
+  compare.fork(compare.less(length, size), skip.edge(), place.edge([last]));
+  skip.jump(group, [tail, skip.read(tail, 0)]);
   place.write(begin, 16, place.parameters.single);
   place.write(begin, 0, run);
   place.write(link, 0, begin);
-  place.end = Jump(done.edge());
+  place.jump(done);
   return f.finish();
 }
 
@@ -203,48 +189,39 @@ void _walkFree(
   final busy = f.block(), free = f.block(), more = f.block(1);
   final test = f.block(), closed = f.block(), full = f.block();
   final lines = entry.offset(start, _work - 8);
-  ValueId line(ValueId address) => entry.add(
-    SubI64(lines, entry.shiftedRight(entry.distance(start, address), 6)),
-  );
+  ValueId line(ValueId address) =>
+      entry.minus(lines, entry.shiftedRight(entry.distance(start, address), 6));
   final first = from == null ? lines : line(from), stop = line(end);
-  entry.end = Jump(next.edge([first]));
+  entry.jump(next, [first]);
 
   final at = next.parameters.single;
-  next.end = Branch(next.less(stop, at), read.edge(), full.edge());
-  final last = full.zerosBelow(full.add(LoadWord(stop, .word, 8)));
-  full.end = Jump(
-    done.edge([full.add(SubProductI64(end, last, full.number(_granule)))]),
-  );
-  final word = read.add(LoadWord(at, .word));
-  read.end = Branch(word, busy.edge(), free.edge());
+  next.branch(next.less(stop, at), read, full);
+  final last = full.zerosBelow(full.read(stop, 8));
+  full.jump(done, [full.minusProduct(end, last, full.number(_granule))]);
+  final word = read.read(at, 0);
+  read.branch(word, busy, free);
   final inside = busy.offset(word, -_wideMark);
-  final covered = busy.add(
-    UnsignedLessI64(inside, busy.number(_wideMark ~/ 2)),
-  );
-  final passed = busy.add(SelectI64(covered, inside, busy.number(1)));
-  busy.end = Jump(
-    next.edge([busy.add(SubProductI64(at, passed, busy.number(8)))]),
-  );
+  final covered = busy.below(inside, busy.number(_wideMark ~/ 2));
+  final passed = busy.choose(covered, inside, busy.number(1));
+  busy.jump(next, [busy.minusProduct(at, passed, busy.number(8))]);
 
   // The span begins after the last mark of the word before.
-  final before = free.add(
-    SelectI64(
-      free.distance(at, first),
-      free.add(LoadWord(at, .word, 8)),
-      free.number(1),
-    ),
+  final before = free.choose(
+    free.distance(at, first),
+    free.read(at, 8),
+    free.number(1),
   );
   final p = free.granule(
     start,
     lines,
     at,
-    free.add(SubI64(free.number(0), free.zerosBelow(before))),
+    free.minus(free.number(0), free.zerosBelow(before)),
   );
-  free.end = Jump(more.edge([free.offset(at, -8)]));
+  free.jump(more, [free.offset(at, -8)]);
   final to = more.parameters.single;
-  more.end = Branch(more.less(stop, to), test.edge(), done.edge([p]));
-  final following = test.add(LoadWord(to, .word));
-  test.end = Branch(following, closed.edge(), more.edge([test.offset(to, -8)]));
+  more.fork(more.less(stop, to), test.edge(), done.edge([p]));
+  final following = test.read(to, 0);
+  test.fork(following, closed.edge(), more.edge([test.offset(to, -8)]));
   final q = closed.granule(
     start,
     lines,
@@ -273,15 +250,15 @@ final class _Refill({required final bool moves}) {
     var entry = f.block(1);
     final narrow = f.block(1), wide = f.block();
     n = entry.parameters.single;
-    heap = entry.add(DataAddress(heapState));
+    heap = entry.data(heapState);
     grant = f.block(4);
     if (moves) entry = _chunkSpan(entry);
-    start = entry.add(LoadWord(heap, .word, _start));
-    tail = entry.add(LoadWord(heap, .word, moves ? _lastMark : _tail));
-    cursor = entry.add(LoadWord(heap, .word, _cursor));
-    limit = entry.add(LoadWord(heap, .word, _limit));
-    final at = entry.add(LoadWord(heap, .word, _scan));
-    entry.end = Branch(
+    start = entry.read(heap, _start);
+    tail = entry.read(heap, moves ? _lastMark : _tail);
+    cursor = entry.read(heap, _cursor);
+    limit = entry.read(heap, _limit);
+    final at = entry.read(heap, _scan);
+    entry.fork(
       entry.less(n, entry.number(_wide)),
       narrow.edge([at]),
       wide.edge(),
@@ -299,7 +276,7 @@ final class _Refill({required final bool moves}) {
   /// next collection.
   WordBlock _chunkSpan(WordBlock entry) {
     final chunk = f.block(1), old = f.block();
-    entry.end = Branch(
+    entry.fork(
       entry.read(heap, _mode),
       chunk.edge([entry.read(heap, _spans)]),
       old.edge(),
@@ -307,14 +284,10 @@ final class _Refill({required final bool moves}) {
     final span = chunk.parameters.single, some = f.block(), fits = f.block();
     final none = f.block();
     none.end = Return(none.number(0));
-    chunk.end = Branch(span, some.edge(), none.edge());
+    chunk.branch(span, some, none);
     final following = some.read(span, 0), stop = some.read(span, 8);
     final first = some.sum(span, n);
-    some.end = Branch(
-      some.less(stop, first),
-      chunk.edge([following]),
-      fits.edge(),
-    );
+    some.fork(some.less(stop, first), chunk.edge([following]), fits.edge());
     fits.write(heap, _spans, following);
     fits.renew(
       heap,
@@ -331,33 +304,24 @@ final class _Refill({required final bool moves}) {
     final find = f.block(), skip = f.block(), tight = f.block();
     final fits = f.block(), other = f.block(), over = f.block();
     final at = narrow.parameters.single;
-    narrow.end = Branch(narrow.less(at, tail), find.edge(), over.edge());
+    narrow.branch(narrow.less(at, tail), find, over);
     over.write(heap, _scan, tail);
-    over.end = Jump(wide.edge());
+    over.jump(wide);
     final (read, p, q) = _nextRun(find, at, over.edge());
     final size = read.distance(p, q);
-    read.end = Branch(
-      read.add(
-        UnsignedLessI64(
-          read.distance(n, size),
-          read.distance(n, read.number(_wide)),
-        ),
-      ),
-      fits.edge(),
-      other.edge(),
+    read.branch(
+      read.below(read.distance(n, size), read.distance(n, read.number(_wide))),
+      fits,
+      other,
     );
     // Smaller objects can still use what is too short for this one, which any
     // wide span has room for.
-    other.end = Branch(other.less(size, n), tight.edge(), skip.edge());
-    skip.end = Jump(narrow.edge([q]));
+    other.branch(other.less(size, n), tight, skip);
+    skip.jump(narrow, [q]);
     tight.write(heap, _scan, p);
-    tight.end = Branch(
-      tight.add(LoadWord(heap, .word, _top)),
-      wide.edge(),
-      skip.edge(),
-    );
+    tight.branch(tight.read(heap, _top), wide, skip);
     fits.write(heap, _scan, q);
-    fits.end = Jump(grant.edge([p, q, fits.sum(p, n), p]));
+    fits.jump(grant, [p, q, fits.sum(p, n), p]);
   }
 
   /// The first span from [at] on in which an object of [n] bytes, or of a line
@@ -372,7 +336,7 @@ final class _Refill({required final bool moves}) {
     final lines = b.offset(start, _work - 8);
     // The last mark can lie within a word.
     final length = b.offset(b.distance(start, tail), 64 * _granule - 1);
-    final stop = b.add(SubI64(lines, b.scaled(b.shiftedRight(length, 9), 8)));
+    final stop = b.minus(lines, b.scaled(b.shiftedRight(length, 9), 8));
     final index = b.shiftedRight(b.distance(start, at), 3);
     // Room for eight granules begins where one, two and four shifts together
     // leave a mark of it. The object can do with fewer.
@@ -381,49 +345,41 @@ final class _Refill({required final bool moves}) {
       -2,
     );
     final second = b.smaller(beyond, b.number(2));
-    final third = b.add(SubI64(beyond, second));
-    b.end = Jump(
-      word.edge([
-        b.add(SubProductI64(lines, b.shiftedRight(index, 6), b.number(8))),
-        b.add(ShiftRightByI64(b.number(-1), index, signed: false)),
-      ]),
-    );
+    final third = b.minus(beyond, second);
+    b.jump(word, [
+      b.minusProduct(lines, b.shiftedRight(index, 6), b.number(8)),
+      b.add(ShiftRightByI64(b.number(-1), index, signed: false)),
+    ]);
 
     final [ptr, mask] = word.parameters;
-    word.end = Branch(word.less(stop, ptr), read.edge(), none);
-    final marks = read.add(LoadWord(ptr, .word)), all = read.number(-1);
-    final room = read.room(marks, read.add(LoadWord(ptr, .word, -8)), [
+    word.fork(word.less(stop, ptr), read.edge(), none);
+    final marks = read.read(ptr, 0), all = read.number(-1);
+    final room = read.room(marks, read.read(ptr, -8), [
       read.number(1),
       second,
       third,
     ]);
-    final starts = read.add(AndI64(room, mask));
-    read.end = Branch(starts, hit.edge(), next.edge());
-    next.end = Jump(word.edge([next.offset(ptr, -8), all]));
+    final starts = read.both(room, mask);
+    read.branch(starts, hit, next);
+    next.jump(word, [next.offset(ptr, -8), all]);
     final inside = hit.offset(marks, -_wideMark);
-    hit.end = Branch(
-      hit.add(UnsignedLessI64(inside, hit.number(_wideMark ~/ 2))),
-      wide.edge(),
-      free.edge(),
-    );
-    wide.end = Jump(
-      word.edge([wide.add(SubProductI64(ptr, inside, wide.number(8))), all]),
-    );
+    hit.branch(hit.below(inside, hit.number(_wideMark ~/ 2)), wide, free);
+    wide.jump(word, [wide.minusProduct(ptr, inside, wide.number(8)), all]);
 
     final first = free.add(CountZerosI64(starts));
     final p = free.granule(start, lines, ptr, first);
-    final rest = free.add(ShiftLeftI64(marks, first));
+    final rest = free.shiftedLeft(marks, first);
     final last = free.sum(first, free.add(CountZerosI64(rest)));
-    free.end = Branch(free.less(p, tail), begin.edge(), none);
-    begin.end = Branch(
+    free.fork(free.less(p, tail), begin.edge(), none);
+    begin.fork(
       rest,
       done.edge([begin.granule(start, lines, ptr, last)]),
       more.edge([begin.offset(ptr, -8)]),
     );
     final to = more.parameters.single;
-    more.end = Branch(more.less(stop, to), later.edge(), done.edge([tail]));
-    final occupied = later.add(LoadWord(to, .word));
-    later.end = Branch(
+    more.fork(more.less(stop, to), later.edge(), done.edge([tail]));
+    final occupied = later.read(to, 0);
+    later.fork(
       occupied,
       done.edge([
         later.granule(start, lines, to, later.add(CountZerosI64(occupied))),
@@ -437,14 +393,10 @@ final class _Refill({required final bool moves}) {
     final miss = f.block(), found = f.block(2);
     final keep = f.block(), replace = f.block();
     final leave = f.block(), none = f.block(), wide = f.block();
-    final end = entry.add(LoadWord(heap, .word, _end));
+    final end = entry.read(heap, _end);
     // What may still be used before the next collection.
     final left = entry.unspent(heap, start, end, cursor, limit);
-    entry.end = Branch(
-      entry.less(entry.number(0), left),
-      wide.edge(),
-      miss.edge(),
-    );
+    entry.branch(entry.less(entry.number(0), left), wide, miss);
     final index = wide.offset(start, _reserve);
     _takeSpan(f, wide, heap, index, n, miss.edge(), found);
 
@@ -457,36 +409,23 @@ final class _Refill({required final bool moves}) {
     final more = found.less(found.distance(cursor, limit), rest);
     final over = found.less(
       found.number(-1),
-      found.distance(tail, found.add(LoadWord(heap, .word, _scan))),
+      found.distance(tail, found.read(heap, _scan)),
     );
-    final small = found.add(
-      SelectI64(found.less(n, wideSize), over, found.number(0)),
-    );
+    final small = found.choose(found.less(n, wideSize), over, found.number(0));
     final isNarrow = found.less(rest, wideSize);
-    found.end = Branch(
-      found.add(SelectI64(isNarrow, more, small)),
-      replace.edge(),
-      keep.edge(),
-    );
+    found.branch(found.choose(isNarrow, more, small), replace, keep);
     keep.charge(heap, lo, after);
     keep.call(_keepSpan, [after, hi]);
     keep.end = Return(lo);
-    final most = replace.larger(
-      n,
-      replace.add(AndI64(left, replace.number(-8))),
-    );
+    final most = replace.larger(n, replace.both(left, replace.number(-8)));
     final cut = replace.smaller(hi, replace.sum(lo, most));
     replace.call(_keepSpan, [cut, hi]);
-    replace.end = Jump(grant.edge([lo, cut, after, lo]));
+    replace.jump(grant, [lo, cut, after, lo]);
 
     // Growth extends the grant, so that has to end where the arena does.
-    miss.end = Branch(
-      miss.add(EqualI64(limit, end)),
-      none.edge(),
-      leave.edge(),
-    );
+    miss.branch(miss.equal(limit, end), none, leave);
     leave.call(_keepSpan, [cursor, limit]);
-    leave.end = Jump(grant.edge([end, end, end, leave.number(0)]));
+    leave.jump(grant, [end, end, end, leave.number(0)]);
     none.end = Return(none.number(0));
   }
 }
@@ -495,9 +434,9 @@ final class _Refill({required final bool moves}) {
 LirFunction _hole() {
   final f = WordBuilder(_nextHole);
   final entry = f.block(1);
-  final heap = entry.add(DataAddress(heapState));
-  final start = entry.add(LoadWord(heap, .word, _start));
-  final end = entry.add(LoadWord(heap, .word, _end));
+  final heap = entry.data(heapState);
+  final start = entry.read(heap, _start);
+  final end = entry.read(heap, _end);
   final at = entry.parameters.single;
   final (b, cursor, limit) = _emptyRun(f, entry, start, end, at);
   b.grant(heap, cursor);
@@ -514,74 +453,52 @@ LirFunction _hole() {
   ValueId at,
 ) {
   final lines = entry.offset(start, _work - 8);
-  final stop = entry.add(
-    SubI64(
-      lines,
-      entry.add(
-        UnsignedDivideI64(
-          entry.distance(start, end),
-          entry.number(8 * _granule),
-        ),
-      ),
-    ),
+  final stop = entry.minus(
+    lines,
+    entry.divided(entry.distance(start, end), entry.number(8 * _granule)),
   );
-  final i = entry.add(
-    UnsignedDivideI64(entry.distance(start, at), entry.number(_granule)),
-  );
-  final keep = entry.add(LoadWord(stop, .byte, 7));
+  final i = entry.divided(entry.distance(start, at), entry.number(_granule));
+  final keep = entry.load(stop, .byte, 7);
   // Two free words followed by a busy one end both scans, even at capacity.
-  entry.add(StoreWord(stop, entry.number(63), .byte, 7));
-  final index = entry.scaled(
-    entry.add(UnsignedDivideI64(i, entry.number(64))),
-    8,
-  );
-  final base = entry.add(SubI64(lines, index));
-  final offset = entry.add(SubProductI64(i, index, entry.number(8)));
+  entry.store(stop, entry.number(63), .byte, 7);
+  final index = entry.scaled(entry.divided(i, entry.number(64)), 8);
+  final base = entry.minus(lines, index);
+  final offset = entry.minusProduct(i, index, entry.number(8));
   final scan = f.block(2), next = f.block(), test = f.block();
   final wide = f.block(), free = f.block();
-  entry.end = Jump(scan.edge([base, offset]));
+  entry.jump(scan, [base, offset]);
   final ptr = scan.parameters.first;
-  final word = scan.add(LoadWord(ptr, .word));
+  final word = scan.read(ptr, 0);
   // A start needs two clear bits. The last bit can continue into
   // the next bitmap word, which the end scan checks.
-  final following = scan.add(ShiftLeftI64(word, scan.number(1)));
-  final busy = scan.add(OrI64(word, following));
+  final following = scan.shiftedLeft(word, scan.number(1));
+  final busy = scan.either(word, following);
   final starts = scan.turned(busy);
-  final bits = scan.add(ShiftLeftI64(starts, scan.parameters.last));
-  scan.end = Branch(bits, test.edge(), next.edge());
+  final bits = scan.shiftedLeft(starts, scan.parameters.last);
+  scan.branch(bits, test, next);
   final inside = test.offset(word, -_wideMark);
-  test.end = Branch(
-    test.add(UnsignedLessI64(inside, test.number(_wideMark ~/ 2))),
-    wide.edge(),
-    free.edge(),
-  );
-  wide.end = Jump(
-    scan.edge([
-      wide.add(SubProductI64(ptr, inside, wide.number(8))),
-      wide.number(0),
-    ]),
-  );
-  next.end = Jump(scan.edge([next.offset(ptr, -8), next.number(0)]));
+  test.branch(test.below(inside, test.number(_wideMark ~/ 2)), wide, free);
+  wide.jump(scan, [
+    wide.minusProduct(ptr, inside, wide.number(8)),
+    wide.number(0),
+  ]);
+  next.jump(scan, [next.offset(ptr, -8), next.number(0)]);
   final count = free.add(CountZerosI64(bits));
   final bit = free.sum(scan.parameters.last, count);
   final first = free.advance(bit, free.distance(ptr, lines), 8);
   // The first free bit belongs to this word. Only an empty suffix
   // needs a later word to find the end of the run.
-  final rest = free.add(ShiftLeftI64(word, bit));
+  final rest = free.shiftedLeft(word, bit);
   final more = f.block(1);
   final b = f.block(2);
-  free.end = Branch(rest, b.edge([first, rest]), more.edge([ptr]));
+  free.fork(rest, b.edge([first, rest]), more.edge([ptr]));
   final p = more.offset(more.parameters.single, -8);
-  final occupied = more.add(LoadWord(p, .word));
+  final occupied = more.read(p, 0);
   final span = more.distance(p, lines);
-  more.end = Branch(
-    occupied,
-    b.edge([more.scaled(span, 8), occupied]),
-    more.edge([p]),
-  );
+  more.fork(occupied, b.edge([more.scaled(span, 8), occupied]), more.edge([p]));
   final endCount = b.add(CountZerosI64(b.parameters.last));
   final last = b.sum(b.parameters.first, endCount);
-  b.add(StoreWord(stop, keep, .byte, 7));
+  b.store(stop, keep, .byte, 7);
   final cursor = b.advance(start, first, _granule);
   final to = b.advance(start, last, _granule);
   return (b, cursor, b.smaller(end, to));

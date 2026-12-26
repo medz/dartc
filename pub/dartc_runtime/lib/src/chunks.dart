@@ -9,7 +9,7 @@ part of '../dartc_runtime.dart';
   );
   final far = b.larger(near, b.scaled(again, 4));
   final most = b.smaller(budget, b.number(_mostNooks * _nook));
-  final all = b.add(AndI64(b.smaller(far, most), b.number(-_nook)));
+  final all = b.both(b.smaller(far, most), b.number(-_nook));
   return (all, b.vain(again, all));
 }
 
@@ -29,27 +29,25 @@ LirFunction _armNooks() {
   final f = WordBuilder(_arm), b = f.block();
   final begin = f.block(), leave = f.block();
   leave.end = Return(leave.number(0));
-  final heap = b.add(DataAddress(heapState));
+  final heap = b.data(heapState);
   final start = b.read(heap, _start);
   // No chunk lies in the upper half of the reservation.
   final late = b.shiftedRight(b.distance(start, b.read(heap, _end)), 32);
   final (wanted, vain) = _chunkBytes(b, heap);
-  final never = b.add(OrI64(b.read(heap, _still), late));
-  final rests = b.add(OrI64(b.read(heap, _rests), vain));
-  b.end = Branch(b.add(OrI64(never, rests)), leave.edge(), begin.edge());
+  final never = b.either(b.read(heap, _still), late);
+  final rests = b.either(b.read(heap, _rests), vain);
+  b.branch(b.either(never, rests), leave, begin);
 
   final find = f.block(3), none = f.block(), last = f.block();
   final grow = f.block(), fewer = f.block(), rest = f.block();
   final got = f.block(2), fill = f.block(2), next = f.block();
   final done = f.block(1);
-  begin.end = Jump(find.edge([wanted, wanted, begin.number(0)]));
+  begin.jump(find, [wanted, wanted, begin.number(0)]);
   final [left, size, count] = find.parameters;
   final room = find.call(_reuse, [find.offset(size, _nook)]);
-  find.end = Branch(room, got.edge([room, size]), none.edge());
-  final half = none.add(
-    AndI64(none.shiftedRight(size, 1), none.number(-_nook)),
-  );
-  none.end = Branch(half, find.edge([left, half, count]), last.edge());
+  find.fork(room, got.edge([room, size]), none.edge());
+  final half = none.both(none.shiftedRight(size, 1), none.number(-_nook));
+  none.fork(half, find.edge([left, half, count]), last.edge());
   // The chunks may come on top of what the program may use. Beyond that the
   // arena grows for them only by a small part of it, all in all.
   final usable = last.sum(last.read(heap, _old), last.read(heap, _budget));
@@ -58,15 +56,16 @@ LirFunction _armNooks() {
   final apart = last.less(last.sum(near, last.distance(left, wanted)), arena);
   final before = last.read(heap, _grown), grown = last.sum(before, left);
   final much = last.less(arena, last.scaled(grown, _leastShare));
-  last.end = Branch(last.add(AndI64(apart, much)), fewer.edge(), grow.edge());
+  last.branch(last.both(apart, much), fewer, grow);
   // This cannot collect, as nothing counts as spent.
-  grow.write(heap, _grown, grow.add(SelectI64(apart, grown, before)));
+  grow.write(heap, _grown, grow.choose(apart, grown, before));
   grow.write(heap, _spent, grow.number(-_inChunks));
-  final more = grow.add(
-    CallDirect(allocateObject, [grow.number(0), grow.offset(left, _nook)]),
-  );
-  grow.end = Jump(got.edge([more, left]));
-  fewer.end = Branch(
+  final more = grow.call(allocateObject, [
+    grow.number(0),
+    grow.offset(left, _nook),
+  ]);
+  grow.jump(got, [more, left]);
+  fewer.fork(
     fewer.less(wanted, fewer.scaled(left, 2)),
     rest.edge(),
     done.edge([count]),
@@ -76,23 +75,19 @@ LirFunction _armNooks() {
 
   final [at, bytes] = got.parameters;
   final (from, to) = _alignedPart(got, start, at, bytes);
-  got.end = Jump(fill.edge([from, count]));
+  got.jump(fill, [from, count]);
   final [nook, i] = fill.parameters;
   fill.write(fill.advance(heap, i, 8), _nookList, nook);
   final after = fill.offset(nook, _nook), number = fill.offset(i, 1);
-  fill.end = Branch(
-    fill.less(after, to),
-    fill.edge([after, number]),
-    next.edge(),
-  );
+  fill.fork(fill.less(after, to), fill.edge([after, number]), next.edge());
   final missing = next.distance(bytes, left);
-  next.end = Branch(
+  next.fork(
     missing,
     find.edge([missing, next.smaller(size, missing), number]),
     done.edge([number]),
   );
   _enterNooks(done, heap, done.parameters.single);
-  done.end = Jump(leave.edge());
+  done.jump(leave);
   return f.finish();
 }
 
@@ -105,7 +100,7 @@ LirFunction _armNooks() {
   ValueId bytes,
 ) {
   final above = b.offset(b.distance(start, at), _nook - 1);
-  final from = b.sum(start, b.add(AndI64(above, b.number(-_nook))));
+  final from = b.sum(start, b.both(above, b.number(-_nook)));
   final to = b.sum(from, bytes);
   b.call(_keepSpan, [at, from]);
   b.call(_keepSpan, [to, b.offset(b.sum(at, bytes), _nook)]);
@@ -136,18 +131,18 @@ void _leaveNooks(
 ) {
   final each = f.block(3), read = f.block(), apart = f.block();
   final done = f.block();
-  b.end = Jump(each.edge([b.number(0), b.number(0), b.number(0)]));
+  b.jump(each, [b.number(0), b.number(0), b.number(0)]);
   final [i, from, to] = each.parameters;
-  each.end = Branch(each.less(i, count), read.edge(), done.edge());
+  each.branch(each.less(i, count), read, done);
   final nook = read.read(read.advance(heap, i, 8), _nookList);
   final after = read.offset(nook, _nook), number = read.offset(i, 1);
-  read.end = Branch(
+  read.fork(
     read.distance(to, nook),
     apart.edge(),
     each.edge([number, from, after]),
   );
   apart.call(_keepSpan, [from, to]);
-  apart.end = Jump(each.edge([number, nook, after]));
+  apart.jump(each, [number, nook, after]);
   done.call(_keepSpan, [from, to]);
   done.end = Jump(next);
 }

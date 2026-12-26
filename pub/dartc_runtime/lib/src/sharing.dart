@@ -93,20 +93,18 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     final start = f.block(1), count = f.block(), alone = f.block();
     final top = start.parameters.single, zero = start.number(0);
     alone.end = Return(zero);
-    final heap = start.add(DataAddress(heapState));
+    final heap = start.data(heapState);
     final base = start.read(heap, _start);
     final size = start.distance(base, start.read(heap, _end));
     // Ask once in a collection.
     start.write(heap, _alone, start.number(-1 >>> 1));
-    start.end = Branch(
-      start.add(
-        UnsignedLessI64(
-          start.offset(size, -_sharedHeapBytes),
-          start.number(_reserve ~/ (_commits ? 4 : 2) - _sharedHeapBytes),
-        ),
+    start.branch(
+      start.below(
+        start.offset(size, -_sharedHeapBytes),
+        start.number(_reserve ~/ (_commits ? 4 : 2) - _sharedHeapBytes),
       ),
-      count.edge(),
-      alone.edge(),
+      count,
+      alone,
     );
     final counted = _processors(count, alone);
     final width = minimum(
@@ -116,17 +114,15 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     );
     // One thread gains too: only this trace fetches objects before it reads them.
     var claimed = counted;
-    final owner = threads.hasRivals
-        ? claimed.add(DataAddress(traceOwner))
-        : null;
+    final owner = threads.hasRivals ? claimed.data(traceOwner) : null;
     if (owner != null) {
       // An exhausted stack is found here, where nothing is shared yet.
       claimed.call(_traceClaim, []);
       final next = f.block();
-      claimed.end = Branch(
+      claimed.branch(
         claimed.call(compareExchange, [owner, zero, claimed.number(1)]),
-        alone.edge(),
-        next.edge(),
+        alone,
+        next,
       );
       claimed = next;
     }
@@ -137,13 +133,13 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
       final more = claimed.offset(claimed.sum(base, half), _work);
       added = (more, half);
       final refused = f.block()..cold = true, given = f.block();
-      claimed.end = Branch(
+      claimed.branch(
         claimed.call(protectPages, [more, half, claimed.number(3)]),
-        refused.edge(),
-        given.edge(),
+        refused,
+        given,
       );
       if (owner != null) refused.add(ReleaseWord(owner, zero));
-      refused.end = Jump(alone.edge());
+      refused.jump(alone);
       claimed = given;
     }
     final launch = _uncolored(claimed, claimed.offset(base, _work), top);
@@ -166,11 +162,9 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
   WordBlock _processors(WordBlock b, WordBlock unknown) {
     if (_kernel) return _permittedCpus(f, b, unknown);
     final counted = f.block(1);
-    b.end = Jump(
-      counted.edge([
-        b.call(systemSetting, [b.number(58)]),
-      ]),
-    );
+    b.jump(counted, [
+      b.call(systemSetting, [b.number(58)]),
+    ]);
     return counted;
   }
 
@@ -179,29 +173,23 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
   WordBlock _uncolored(WordBlock b, ValueId bottom, ValueId top) {
     final each = f.block(1), read = f.block(), clear = f.block();
     final done = f.block();
-    b.end = Jump(each.edge([top]));
+    b.jump(each, [top]);
     final p = each.parameters.single;
-    each.end = Branch(
-      each.add(SignedLessI64(bottom, p)),
-      read.edge(),
-      done.edge(),
-    );
+    each.branch(each.less(bottom, p), read, done);
     final last = read.read(p, -8);
-    read.end = Branch(
-      read.add(AndI64(last, read.number(1))),
+    read.fork(
+      read.both(last, read.number(1)),
       each.edge([read.offset(p, -16)]),
       clear.edge(),
     );
     // One that waits only because the program wrote to it is not armed.
-    final color = clear.add(
-      SelectI64(
-        clear.add(LoadWord(last, .byte, _armed)),
-        clear.number(0),
-        clear.add(LoadWord(last, .byte, _color)),
-      ),
+    final color = clear.choose(
+      clear.load(last, .byte, _armed),
+      clear.number(0),
+      clear.load(last, .byte, _color),
     );
-    clear.add(StoreWord(last, color, .byte, _color));
-    clear.end = Jump(each.edge([clear.offset(p, -8)]));
+    clear.store(last, color, .byte, _color);
+    clear.jump(each, [clear.offset(p, -8)]);
     return done;
   }
 
@@ -226,11 +214,7 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     }
     b.end = stacks == null
         ? Jump(step.edge([zero]))
-        : Branch(
-            b.add(SignedLessI64(stacks, zero)),
-            trace.edge([zero]),
-            step.edge([zero]),
-          );
+        : Branch(b.less(stacks, zero), trace.edge([zero]), step.edge([zero]));
 
     /// Where the thread [i] has its record or its handle.
     ValueId place(WordBlock b, ValueId i) => stacks == null
@@ -241,14 +225,14 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
           );
 
     final i = step.parameters.single, next = make.offset(i, 1);
-    step.end = Branch(
-      step.add(SignedLessI64(step.offset(i, 1), width)),
+    step.fork(
+      step.less(step.offset(i, 1), width),
       make.edge(),
       trace.edge([i]),
     );
-    final thread = place(make, i), action = make.add(DataAddress(entry));
+    final thread = place(make, i), action = make.data(entry);
     if (_kernel) make.write(thread, _self, control);
-    make.end = Branch(
+    make.fork(
       make.status(
         _kernel ? startWorker : createThread,
         _kernel ? [action, thread] : [thread, zero, action, control],
@@ -258,16 +242,16 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     );
 
     trace.call(_traceShare, [control]);
-    trace.end = Jump(others.edge([trace.parameters.single]));
+    trace.jump(others, [trace.parameters.single]);
     final left = others.parameters.single, last = wait.offset(left, -1);
-    others.end = Branch(left, wait.edge(), done.edge());
+    others.branch(left, wait, done);
     final other = place(wait, last);
     if (_kernel) {
       wait.call(joinWorker, [other]);
     } else {
       wait.call(joinThread, [wait.read(other, 0), zero]);
     }
-    wait.end = Jump(others.edge([last]));
+    wait.jump(others, [last]);
     // The kernel refuses what is no mapping, and nothing else happens then.
     if (stacks != null) {
       done.call(unmapPages, [stacks, bytes]);
@@ -281,13 +265,13 @@ LirFunction _lockOfTrace() {
   final f = WordBuilder(_lockTrace), start = f.block(1);
   final take = f.block(), look = f.block(), done = f.block();
   final lock = start.offset(start.parameters.single, _traceLock);
-  start.end = Jump(take.edge());
-  take.end = Branch(
+  start.jump(take);
+  take.branch(
     take.call(compareExchange, [lock, take.number(0), take.number(1)]),
-    look.edge(),
-    done.edge(),
+    look,
+    done,
   );
-  look.end = Branch(look.add(AcquireWord(lock)), look.edge(), take.edge());
+  look.branch(look.add(AcquireWord(lock)), look, take);
   done.end = Return(done.number(0));
   return f.finish();
 }

@@ -27,37 +27,33 @@ LirFunction writeConsoleLine(int? maximum, {required Host host}) {
   final f = WordBuilder(consoleLine), start = f.block(1);
   final small = f.block(), prepare = f.block(1), done = f.block();
   final text = start.parameters.single;
-  final length = start.add(LoadWord(text, .word)), data = start.offset(text, 8);
+  final length = start.read(text, 0), data = start.offset(text, 8);
   final zero = start.number(0), one = start.number(1), two = start.number(2);
   final feed = start.number(10);
   // Both platforms guarantee atomic pipe writes of at least 512 bytes.
   const capacity = _pipeBuffer;
-  start.end = Branch(
-    start.add(SignedLessI64(length, start.number(capacity))),
+  start.fork(
+    start.less(length, start.number(capacity)),
     small.edge(),
     prepare.edge([zero]),
   );
   final buffer = small.add(StackSpace(capacity));
-  small.add(CallDirect(moveBytes, [buffer, data, length]));
-  small.add(StoreWord(small.add(AddI64(buffer, length)), feed, .byte));
-  final size = small.add(AddI64(length, one));
-  final bytes = small.add(CallDirect(_write, [one, buffer, size]));
-  small.end = Branch(
-    small.add(SubI64(bytes, size)),
-    prepare.edge([bytes]),
-    done.edge(),
-  );
+  small.call(moveBytes, [buffer, data, length]);
+  small.store(small.sum(buffer, length), feed, .byte);
+  final size = small.sum(length, one);
+  final bytes = small.call(_write, [one, buffer, size]);
+  small.fork(small.minus(bytes, size), prepare.edge([bytes]), done.edge());
 
   final vectors = prepare.add(StackSpace(40));
   final lf = prepare.offset(vectors, 32);
-  prepare.add(StoreWord(vectors, data, .word));
-  prepare.add(StoreWord(prepare.offset(vectors, 8), length, .word));
-  prepare.add(StoreWord(prepare.offset(vectors, 16), lf, .word));
-  prepare.add(StoreWord(prepare.offset(vectors, 24), one, .word));
-  prepare.add(StoreWord(lf, feed, .byte));
+  prepare.write(vectors, 0, data);
+  prepare.write(prepare.offset(vectors, 8), 0, length);
+  prepare.write(prepare.offset(vectors, 16), 0, lf);
+  prepare.write(prepare.offset(vectors, 24), 0, one);
+  prepare.store(lf, feed, .byte);
   final retry = f.block(2), progress = f.block(3);
   final skipped = prepare.parameters.single;
-  prepare.end = Branch(
+  prepare.fork(
     skipped,
     progress.edge([vectors, two, skipped]),
     retry.edge([vectors, two]),
@@ -79,42 +75,30 @@ void _drain(
   final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
   final [vec, count] = retry.parameters;
-  final bytes = retry.add(CallDirect(_writev, [one, vec, count]));
-  retry.end = Jump(progress.edge([vec, count, bytes]));
+  final bytes = retry.call(_writev, [one, vec, count]);
+  retry.jump(progress, [vec, count, bytes]);
   final [head, n, completed] = progress.parameters;
-  progress.end = Branch(
-    progress.add(SignedLessI64(completed, one)),
+  progress.fork(
+    progress.less(completed, one),
     stalled.edge(),
     advance.edge([head, n, completed]),
   );
   _resumeWrite(f, stalled, completed, retry.edge([head, n]), done, host: host);
 
   final [current, remaining, written] = advance.parameters;
-  final length = advance.add(LoadWord(advance.offset(current, 8), .word));
-  advance.end = Branch(
-    advance.add(SignedLessI64(written, length)),
-    partial.edge(),
-    consume.edge(),
-  );
+  final length = advance.read(advance.offset(current, 8), 0);
+  advance.branch(advance.less(written, length), partial, consume);
   final rest = consume.offset(remaining, -1);
-  consume.end = Branch(rest, next.edge(), done.edge());
-  next.end = Jump(
-    advance.edge([
-      next.offset(current, 16),
-      rest,
-      next.add(SubI64(written, length)),
-    ]),
-  );
-  final base = partial.add(LoadWord(current, .word));
-  partial.add(StoreWord(current, partial.add(AddI64(base, written)), .word));
-  partial.add(
-    StoreWord(
-      partial.offset(current, 8),
-      partial.add(SubI64(length, written)),
-      .word,
-    ),
-  );
-  partial.end = Jump(retry.edge([current, remaining]));
+  consume.branch(rest, next, done);
+  next.jump(advance, [
+    next.offset(current, 16),
+    rest,
+    next.minus(written, length),
+  ]);
+  final base = partial.read(current, 0);
+  partial.write(current, 0, partial.sum(base, written));
+  partial.write(partial.offset(current, 8), 0, partial.minus(length, written));
+  partial.jump(retry, [current, remaining]);
 }
 
 const _pipeBuffer = 512;
@@ -135,21 +119,20 @@ void _endLine(WordBlock b, ValueId at, Host host) {
 LirFunction _boundedLine(int maximum, {required Host host}) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
-  final text = start.parameters.single,
-      length = start.add(LoadWord(text, .word));
+  final text = start.parameters.single, length = start.read(text, 0);
   final first = start.offset(text, 8),
       buffer = start.add(StackSpace(maximum + 1));
-  final end = start.add(AddI64(buffer, length));
-  start.end = Branch(length, copy.edge([first, buffer]), append.edge());
+  final end = start.sum(buffer, length);
+  start.fork(length, copy.edge([first, buffer]), append.edge());
   final [src, dst] = copy.parameters;
-  copy.add(StoreWord(dst, copy.add(LoadWord(src, .byte)), .byte));
+  copy.store(dst, copy.load(src, .byte), .byte);
   final next = copy.offset(dst, 1);
-  copy.end = Branch(
-    copy.add(SubI64(next, end)),
+  copy.fork(
+    copy.minus(next, end),
     copy.edge([copy.offset(src, 1), next]),
     append.edge(),
   );
-  append.add(StoreWord(end, append.number(10), .byte));
+  append.store(end, append.number(10), .byte);
   return _sendLine(f, append, buffer, length, host);
 }
 
@@ -161,7 +144,7 @@ LirFunction writeDecimalLine({required Host host}) {
   _endLine(start, end, host);
   final ready = decimalDigits(f, start, start.parameters.single, end);
   final first = ready.parameters.single;
-  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), host);
+  return _sendLine(f, ready, first, ready.minus(end, first), host);
 }
 
 Map<Declaration, int> lineArities(Host host) => {
@@ -184,11 +167,11 @@ Map<Declaration, int> lineArities(Host host) => {
 void ignorePipe(WordBlock b) {
   const sigpipe = 13, ignore = 1;
   final action = b.add(StackSpace(32)), zero = b.number(0);
-  b.add(StoreWord(action, b.number(ignore), .word));
+  b.write(action, 0, b.number(ignore));
   for (final at in [8, 16, 24]) {
-    b.add(StoreWord(action, zero, .word, at));
+    b.write(action, at, zero);
   }
-  b.add(CallDirect(_sigaction, [b.number(sigpipe), action, zero, b.number(8)]));
+  b.call(_sigaction, [b.number(sigpipe), action, zero, b.number(8)]);
 }
 
 /// Builds identical lines backwards, without a second copy. Terminal
@@ -215,52 +198,42 @@ void emitLineRun(
   final end = first.offset(buffer, capacity);
   final fd = first.number(1);
   final terminal = host == .linux
-      ? first.add(
-          EqualI64(
-            first.add(CallDirect(_ioctl, [fd, first.number(0x5401), buffer])),
-            first.number(0),
-          ),
+      ? first.equal(
+          first.call(_ioctl, [fd, first.number(0x5401), buffer]),
+          first.number(0),
         )
-      : first.add(ZeroExtendI32(first.add(CallDirect(_terminal, [fd]))));
-  final fence = first.add(SelectI64(terminal, end, first.offset(buffer, size)));
-  first.end = Jump(line.edge([first.number(count), end, first.number(0)]));
+      : first.add(ZeroExtendI32(first.call(_terminal, [fd])));
+  final fence = first.choose(terminal, end, first.offset(buffer, size));
+  first.jump(line, [first.number(count), end, first.number(0)]);
 
   final [remaining, at, width] = line.parameters;
-  final value = line.add(CallDirect(producer, arguments));
+  final value = line.call(producer, arguments);
   final error = f.block()..cold = true;
-  line.end = Branch(
-    line.add(SignedLessI64(value, line.number(0))),
-    error.edge(),
-    append.edge(),
-  );
+  line.branch(line.less(value, line.number(0)), error, append);
   error.end = Return(error.number(1));
-  append.end = Branch(
-    width,
-    ready.edge([append.add(SubI64(at, width))]),
-    fresh.edge(),
-  );
+  append.fork(width, ready.edge([append.minus(at, width)]), fresh.edge());
   final next = fresh.offset(at, -_feedBytes(host));
   _endLine(fresh, next, host);
   final rendered = decimalDigits(f, fresh, value, next, narrow: true);
-  rendered.end = Jump(ready.edge(rendered.parameters));
+  rendered.jump(ready, rendered.parameters);
   final begin = ready.parameters.single;
   final left = ready.offset(remaining, -1);
-  ready.end = Branch(left, more.edge(), flush.edge());
-  more.end = Branch(
-    more.add(UnsignedLessI64(begin, fence)),
+  ready.branch(left, more, flush);
+  more.fork(
+    more.below(begin, fence),
     flush.edge(),
     line.edge([left, begin, width]),
   );
-  final pitch = flush.add(SubI64(at, begin));
+  final pitch = flush.minus(at, begin);
   final done = _sendBytes(
     f,
     flush,
     begin,
-    flush.add(SubI64(end, begin)),
+    flush.minus(end, begin),
     host,
     owner: true,
   );
-  done.end = Branch(left, line.edge([left, end, pitch]), exit.edge());
+  done.fork(left, line.edge([left, end, pitch]), exit.edge());
   exit.end = Return(exit.number(0));
 }
 
@@ -295,16 +268,16 @@ WordBlock _sendBytes(
   final send = f.block(2), incomplete = f.block(), stalled = f.block();
   final done = f.block();
   final one = ready.number(1);
-  ready.end = Jump(send.edge([buffer, length]));
+  ready.jump(send, [buffer, length]);
   final [at, left] = send.parameters;
   final fd = descriptor == 1 ? one : send.number(descriptor);
-  final wrote = send.add(CallDirect(_write, [fd, at, left]));
-  final remainder = send.add(SubI64(left, wrote));
-  send.end = Branch(remainder, incomplete.edge(), done.edge());
-  incomplete.end = Branch(
-    incomplete.add(SignedLessI64(wrote, one)),
+  final wrote = send.call(_write, [fd, at, left]);
+  final remainder = send.minus(left, wrote);
+  send.branch(remainder, incomplete, done);
+  incomplete.fork(
+    incomplete.less(wrote, one),
     stalled.edge(),
-    send.edge([incomplete.add(AddI64(at, wrote)), remainder]),
+    send.edge([incomplete.sum(at, wrote), remainder]),
   );
   _resumeWrite(
     f,
@@ -354,32 +327,26 @@ void _resumeWrite(
   if (host == .windows) {
     // Its writes wait, and succeed or fail as a whole.
     const writeFault = 29;
-    final error = stalled.add(SubI64(stalled.number(0), written));
+    final error = stalled.minus(stalled.number(0), written);
     final code = SelectI64(written, error, stalled.number(writeFault));
-    stalled.end = Jump(fail.edge([stalled.add(code)]));
+    stalled.jump(fail, [stalled.add(code)]);
   } else {
     _awaitOutput(f, stalled, written, retry, fail, descriptor, host == .linux);
   }
   if (diagnostic) {
-    fail.end = Jump(done.edge());
+    fail.jump(done);
     return;
   }
   if (host.hasOwnServices) {
     const epipe = 32;
     final closed = host == .windows ? windowsBrokenPipe : epipe;
     final report = f.block(), code = fail.parameters.single;
-    fail.end = Branch(fail.offset(code, -closed), report.edge(), done.edge());
+    fail.branch(fail.offset(code, -closed), report, done);
     _reportError(f, report, code, owner, host);
     return;
   }
   fail.end = Return(
-    fail.add(
-      CallDirect(_errc, [
-        fail.number(1),
-        fail.parameters.single,
-        fail.number(0),
-      ]),
-    ),
+    fail.call(_errc, [fail.number(1), fail.parameters.single, fail.number(0)]),
   );
 }
 
@@ -396,39 +363,29 @@ void _awaitOutput(
   final eagain = linux ? 11 : 35;
   final readError = f.block(linux ? 1 : 0), check = f.block(), wait = f.block();
   Edge errorOf(ValueId value) => readError.edge([if (linux) value]);
-  stalled.end = Branch(
-    written,
-    errorOf(written),
-    fail.edge([stalled.number(eio)]),
-  );
+  stalled.fork(written, errorOf(written), fail.edge([stalled.number(eio)]));
   // Linux returns -errno in the result register. There is no TLS to query.
   final error = linux
-      ? readError.add(SubI64(readError.number(0), readError.parameters.single))
-      : readError.add(LoadWord(readError.add(CallDirect(_errno, [])), .word32));
-  readError.end = Branch(readError.offset(error, -eintr), check.edge(), retry);
-  check.end = Branch(
-    check.offset(error, -eagain),
-    fail.edge([error]),
-    wait.edge(),
-  );
+      ? readError.minus(readError.number(0), readError.parameters.single)
+      : readError.load(readError.call(_errno, []), .word32);
+  readError.fork(readError.offset(error, -eintr), check.edge(), retry);
+  check.fork(check.offset(error, -eagain), fail.edge([error]), wait.edge());
 
   // pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
   final fd = wait.add(StackSpace(8));
-  wait.add(StoreWord(fd, wait.number(descriptor | (pollout << 32)), .word));
+  wait.write(fd, 0, wait.number(descriptor | (pollout << 32)));
   final ready = linux
-      ? wait.add(
-          CallDirect(_waitForFd, [
-            fd,
-            wait.number(1),
-            wait.number(0),
-            wait.number(0),
-            wait.number(8),
-          ]),
-        )
-      : wait.add(CallDirect(_poll, [fd, wait.number(1), wait.number(-1)]));
-  wait.end = Branch(
+      ? wait.call(_waitForFd, [
+          fd,
+          wait.number(1),
+          wait.number(0),
+          wait.number(0),
+          wait.number(8),
+        ])
+      : wait.call(_poll, [fd, wait.number(1), wait.number(-1)]);
+  wait.fork(
     linux
-        ? wait.add(SignedLessI64(ready, wait.number(0)))
+        ? wait.less(ready, wait.number(0))
         : wait.offset(wait.add(ZeroExtendI32(ready)), -1),
     errorOf(ready),
     retry,
@@ -445,16 +402,14 @@ void _reportError(
 ) {
   // Linux errors are in 1..4095. Allow eight prefix bytes, digits and LF.
   final end = report.offset(report.add(StackSpace(16)), 15);
-  report.add(StoreWord(end, report.number(10), .byte));
+  report.store(end, report.number(10), .byte);
   final ready = decimalDigits(f, report, code, end, narrow: true);
   final start = ready.offset(ready.parameters.single, -8);
   // "error = " or "errno = "
   final name = host == .windows ? 0x203d20726f727265 : 0x203d206f6e727265;
-  ready.add(StoreWord(start, ready.number(name), .word));
-  final length = ready.offset(ready.add(SubI64(end, start)), 1);
-  ready.add(CallDirect(writeDiagnostic, [start, length]));
+  ready.write(start, 0, ready.number(name));
+  final length = ready.offset(ready.minus(end, start), 1);
+  ready.call(writeDiagnostic, [start, length]);
   final status = ready.number(1);
-  ready.end = Return(
-    owner ? status : ready.add(CallDirect(terminateCommand, [status])),
-  );
+  ready.end = Return(owner ? status : ready.call(terminateCommand, [status]));
 }

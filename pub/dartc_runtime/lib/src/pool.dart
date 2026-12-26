@@ -77,7 +77,7 @@ LirFunction threadEntry(
   required Host host,
 }) {
   final f = WordBuilder(threadMain), start = f.block(2);
-  final pool = start.add(DataAddress(threadPool));
+  final pool = start.data(threadPool);
   if (host.hasOwnServices) {
     start.call(_open, [pool]);
     final status = start.call(threadBody, start.parameters);
@@ -86,11 +86,11 @@ LirFunction threadEntry(
     return f.finish();
   }
   final open = f.block(), main = f.block();
-  final close = start.add(DataAddress(symbol(closePool)));
+  final close = start.data(symbol(closePool));
   final status = start.status(onProcessExit, [close, pool, start.number(0)]);
-  start.end = Branch(status, main.edge(), open.edge());
+  start.branch(status, main, open);
   open.call(_open, [pool]);
-  open.end = Jump(main.edge());
+  open.jump(main);
   main.end = Return(main.call(threadBody, start.parameters));
   return f.finish();
 }
@@ -120,21 +120,13 @@ LirFunction _openPool(Host host) {
   final work = f.block(), done = f.block(), init = f.block();
   final dropWork = f.block(), dropLock = f.block(), fail = f.block();
   start.write(pool, _opened, zero);
-  start.end = Branch(
-    start.status(_mutexInit, [pool, zero]),
-    fail.edge(),
-    work.edge(),
-  );
+  start.branch(start.status(_mutexInit, [pool, zero]), fail, work);
   final ready = work.offset(pool, _ready);
-  work.end = Branch(
-    work.status(_condInit, [ready, zero]),
-    dropLock.edge(),
-    done.edge(),
-  );
-  done.end = Branch(
+  work.branch(work.status(_condInit, [ready, zero]), dropLock, done);
+  done.branch(
     done.status(_condInit, [done.offset(pool, _done), zero]),
-    dropWork.edge(),
-    init.edge(),
+    dropWork,
+    init,
   );
   for (final field in [_closing, _busy, _head, _live, _unclaimed]) {
     init.write(pool, field, zero);
@@ -143,9 +135,9 @@ LirFunction _openPool(Host host) {
   init.write(pool, _opened, one);
   init.end = Return(one);
   dropWork.call(_condDestroy, [ready]);
-  dropWork.end = Jump(dropLock.edge());
+  dropWork.jump(dropLock);
   dropLock.call(_mutexDestroy, [pool]);
-  dropLock.end = Jump(fail.edge());
+  dropLock.jump(fail);
   fail.end = Return(zero);
   return f.finish();
 }
@@ -159,12 +151,12 @@ LirFunction _closePool(bool persistent, Host host) {
       unlock = f.block(),
       done = f.block();
   final pool = start.parameters.single, zero = start.number(0);
-  start.end = Branch(start.read(pool, _opened), stop.edge(), done.edge());
+  start.branch(start.read(pool, _opened), stop, done);
   stop.lock(pool);
   stop.write(pool, _closing, stop.number(1));
-  stop.end = Branch(stop.read(pool, _busy), unlock.edge(), shutdown.edge());
+  stop.branch(stop.read(pool, _busy), unlock, shutdown);
   shutdown.call(_trim, [pool, zero]);
-  shutdown.end = Jump(unlock.edge());
+  shutdown.jump(unlock);
   unlock.unlock(pool);
   // The process lock stays valid for concurrent callers until process exit.
   if (!persistent && host == .darwin) {
@@ -172,7 +164,7 @@ LirFunction _closePool(bool persistent, Host host) {
     unlock.call(_condDestroy, [unlock.offset(pool, _ready)]);
     unlock.call(_mutexDestroy, [pool]);
   }
-  unlock.end = Jump(done.edge());
+  unlock.jump(done);
   done.end = Return(zero);
   return f.finish();
 }
@@ -185,39 +177,33 @@ LirFunction _growPool(String entry, Host host, int launchNanos) {
   final add = f.block(), release = f.block(), done = f.block();
   final [pool, target] = start.parameters;
   final zero = start.number(0);
-  start.end = Jump(check.edge([target]));
+  start.jump(check, [target]);
   final limit = check.parameters.single;
   final live = check.read(pool, _live);
-  check.end = Branch(
-    check.add(SignedLessI64(live, limit)),
-    allocate.edge(),
-    done.edge(),
-  );
+  check.branch(check.less(live, limit), allocate, done);
   final kernel = host == .linux;
   final node = kernel
       ? allocate.call(mapWorker, [])
       : allocate.call(nativeAllocate, [allocate.number(workerNodeBytes)]);
-  allocate.end = Branch(node, spawn.edge(), done.edge());
+  allocate.branch(node, spawn, done);
   spawn.write(node, _owner, pool);
   spawn.write(node, _link, spawn.read(pool, _head));
   spawn.write(node, _retire, zero);
   final before = _now(spawn, host);
   final status = spawn.status(kernel ? startWorker : createThread, [
     if (!kernel) ...[spawn.offset(node, workerHandle), zero],
-    spawn.add(DataAddress(entry)),
+    spawn.data(entry),
     node,
   ]);
-  spawn.end = Branch(status, release.edge(), add.edge());
+  spawn.branch(status, release, add);
   release.call(kernel ? unmapWorker : nativeFree, [node]);
-  release.end = Jump(done.edge());
+  release.jump(done);
   add.write(pool, _head, node);
   final count = add.offset(live, 1);
   add.write(pool, _live, count);
-  final slow = add.add(
-    SignedLessI64(add.offset(before, launchNanos), _now(add, host)),
-  );
+  final slow = add.less(add.offset(before, launchNanos), _now(add, host));
   // A slow start ends this expansion.
-  add.end = Jump(check.edge([add.add(SelectI64(slow, zero, limit))]));
+  add.jump(check, [add.choose(slow, zero, limit)]);
   done.end = Return(done.read(pool, _live));
   return f.finish();
 }
@@ -232,40 +218,28 @@ LirFunction _trimPool(Host host) {
   final [pool, keep] = start.parameters;
   final live = start.read(pool, _live), head = start.read(pool, _head);
   final zero = start.number(0);
-  start.end = Branch(
-    start.add(SignedLessI64(keep, live)),
-    mark.edge([head, live]),
-    done.edge(),
-  );
+  start.fork(start.less(keep, live), mark.edge([head, live]), done.edge());
   final [node, count] = mark.parameters;
-  mark.end = Branch(
-    mark.add(SignedLessI64(keep, count)),
-    stop.edge(),
-    signal.edge(),
-  );
+  mark.branch(mark.less(keep, count), stop, signal);
   stop.write(node, _retire, stop.number(1));
-  stop.end = Jump(mark.edge([stop.read(node, _link), stop.offset(count, -1)]));
+  stop.jump(mark, [stop.read(node, _link), stop.offset(count, -1)]);
   signal.write(pool, _head, node);
   signal.write(pool, _live, count);
   signal.wake(pool, _ready, limit: host == .linux ? live : null);
   signal.unlock(pool);
-  signal.end = Jump(join.edge([head]));
+  signal.jump(join, [head]);
   final worker = join.parameters.single;
   final kernel = host == .linux;
   final error = kernel
       ? join.status(joinWorker, [worker])
       : join.status(joinThread, [join.read(worker, workerHandle), zero]);
-  join.end = Branch(error, failed.edge(), release.edge());
+  join.branch(error, failed, release);
   failed.end = Return(failed.call(abortProcess, []));
   final next = release.read(worker, _link);
   release.call(kernel ? unmapWorker : nativeFree, [worker]);
-  release.end = Branch(
-    release.add(EqualI64(next, node)),
-    lock.edge(),
-    join.edge([next]),
-  );
+  release.fork(release.equal(next, node), lock.edge(), join.edge([next]));
   lock.lock(pool);
-  lock.end = Jump(done.edge());
+  lock.jump(done);
   done.end = Return(zero);
   return f.finish();
 }
@@ -280,16 +254,16 @@ LirFunction _workerLoop() {
   final run = f.block(), exit = f.block();
   final node = start.parameters.single, pool = start.read(node, _owner);
   start.lock(pool);
-  start.end = Jump(check.edge());
-  check.end = Branch(check.read(node, _retire), exit.edge(), ready.edge());
-  ready.end = Branch(ready.read(pool, _unclaimed), admit.edge(), wait.edge());
+  start.jump(check);
+  check.branch(check.read(node, _retire), exit, ready);
+  ready.branch(ready.read(pool, _unclaimed), admit, wait);
   final permits = admit.read(pool, _permits);
-  admit.end = Branch(permits, run.edge(), wait.edge());
+  admit.branch(permits, run, wait);
   wait.wait(pool, _ready);
-  wait.end = Jump(check.edge());
+  wait.jump(check);
   run.write(pool, _permits, run.offset(permits, -1));
   run.call(_drain, [pool]);
-  run.end = Jump(check.edge());
+  run.jump(check);
   exit.unlock(pool);
   exit.end = Return(exit.number(0));
   return f.finish();

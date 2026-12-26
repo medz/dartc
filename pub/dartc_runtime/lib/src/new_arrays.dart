@@ -89,7 +89,7 @@ void _returnCleared(
   ValueId bytes,
   bool indexed,
 ) {
-  final heap = indexed ? b.add(DataAddress(heapState)) : null;
+  final heap = indexed ? b.data(heapState) : null;
   if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
   final result = b.add(_allocation(tag, bytes));
   var used = bytes;
@@ -113,11 +113,7 @@ void _returnCleared(
   final fits = f.block(), exhausted = f.block();
   // The first page has the header. A row of ones is one instruction.
   final limit = (_reserve - 4096) ~/ stride;
-  entry.end = Branch(
-    entry.less(entry.number(limit), length),
-    exhausted.edge(),
-    fits.edge(),
-  );
+  entry.branch(entry.less(entry.number(limit), length), exhausted, fits);
   _abort(exhausted);
   // A whole-word array already ends on a word boundary.
   return (
@@ -131,11 +127,9 @@ void _returnCleared(
 /// Include the type, elements and final padding even on a recycled grant.
 void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
   final start = heapFormat.offsetOf(0);
-  b.add(
-    CallDirect(Declaration(library: 'libc', name: 'memset'), [
-      b.offset(result, start),
-      b.number(0),
-      b.offset(bytes, -start),
-    ]),
-  );
+  b.call(Declaration(library: 'libc', name: 'memset'), [
+    b.offset(result, start),
+    b.number(0),
+    b.offset(bytes, -start),
+  ]);
 }

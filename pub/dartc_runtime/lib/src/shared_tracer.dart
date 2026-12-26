@@ -24,7 +24,7 @@ final class _SharedTracer(_Features features, final int _places)
     bottom = entry.offset(start, _work);
     lines = entry.offset(bottom, -8);
     markedHeader = entry.offset(entry.scaled(entry.read(heap, _epoch), 256), 1);
-    layouts = entry.add(DataAddress(heapLayouts));
+    layouts = entry.data(heapLayouts);
     base = entry.add(StackSpace(_places * 8));
     tally = entry.add(StackSpace(_untraced + 8));
     const counts = [_old, _untraced, _scanned];
@@ -33,37 +33,35 @@ final class _SharedTracer(_Features features, final int _places)
       entry.write(tally, slot, zero);
     }
     _lock(entry);
-    entry.end = Jump(take.edge());
+    entry.jump(take);
 
     // This thread holds the lock here.
     final grab = f.block(), idle = f.block(), leave = f.block();
     final wait = f.block(), begin = f.block(1), empty = f.block();
     final shared = take.read(heap, _workTop);
     final bytes = take.distance(bottom, shared);
-    take.end = Branch(bytes, grab.edge(), idle.edge());
+    take.branch(bytes, grab, idle);
     final cut = grab.distance(
       grab.smaller(bytes, grab.number(_takenPlaces * 8)),
       shared,
     );
     // The two places of an array stay together.
-    final odd = grab.add(AndI64(grab.read(cut, 0), grab.number(1)));
-    final from = grab.add(SubProductI64(cut, odd, grab.number(8)));
+    final odd = grab.both(grab.read(cut, 0), grab.number(1));
+    final from = grab.minusProduct(cut, odd, grab.number(8));
     final size = grab.distance(from, shared);
     grab.call(moveBytes, [base, from, size]);
     grab.write(heap, _workTop, from);
     _change(grab, 1);
     _unlock(grab);
-    grab.end = Jump(begin.edge([grab.add(AddI64(base, size))]));
+    grab.jump(begin, [grab.sum(base, size)]);
 
-    empty.end = Jump(take.edge());
+    empty.jump(take);
     _lock(empty);
     _change(empty, -1);
 
-    idle.end = Branch(idle.read(control, _tracing), wait.edge(), leave.edge());
+    idle.branch(idle.read(control, _tracing), wait, leave);
     for (final slot in counts) {
-      final sum = leave.add(
-        AddI64(leave.read(heap, slot), leave.read(tally, slot)),
-      );
+      final sum = leave.sum(leave.read(heap, slot), leave.read(tally, slot));
       leave.write(heap, slot, sum);
     }
     _unlock(leave);
@@ -71,19 +69,19 @@ final class _SharedTracer(_Features features, final int _places)
 
     final look = f.block(1), again = f.block(), ready = f.block();
     _unlock(wait);
-    wait.end = Jump(look.edge([wait.number(_looks)]));
+    wait.jump(look, [wait.number(_looks)]);
     final left = look.parameters.single;
     final above = look.add(AcquireWord(look.offset(heap, _workTop)));
     final others = look.add(AcquireWord(look.offset(control, _tracing)));
-    look.end = Branch(
-      look.add(SelectI64(others, look.distance(bottom, above), look.number(1))),
-      ready.edge(),
-      again.edge(),
+    look.branch(
+      look.choose(others, look.distance(bottom, above), look.number(1)),
+      ready,
+      again,
     );
-    again.end = Branch(left, look.edge([again.offset(left, -1)]), ready.edge());
+    again.fork(left, look.edge([again.offset(left, -1)]), ready.edge());
     // Who gives work away looks for more later, so none is ever left.
     _lock(ready);
-    ready.end = Branch(left, take.edge(), leave.edge());
+    ready.branch(left, take, leave);
 
     _trace(begin, empty);
     return f.finish();
@@ -99,29 +97,23 @@ final class _SharedTracer(_Features features, final int _places)
     final give = f.block()..cold = true;
     final size = b.distance(base, top);
     final shared = b.distance(bottom, b.read(heap, _workTop));
-    final limit = b.add(
-      SelectI64(shared, b.number(_ownPlaces * 8), b.number(16)),
-    );
-    b.end = Branch(
-      b.add(SignedLessI64(limit, size)),
-      give.edge(),
-      next.edge([top]),
-    );
+    final limit = b.choose(shared, b.number(_ownPlaces * 8), b.number(16));
+    b.fork(b.less(limit, size), give.edge(), next.edge([top]));
     final half = give.scaled(give.shiftedRight(give.distance(base, top), 4), 8);
-    final cut = give.add(AddI64(base, half));
+    final cut = give.sum(base, half);
     final to = give.advance(
       cut,
-      give.add(AndI64(give.read(cut, 0), give.number(1))),
+      give.both(give.read(cut, 0), give.number(1)),
       8,
     );
     _lock(give);
     final above = give.read(heap, _workTop), given = give.distance(base, to);
     give.call(moveBytes, [above, base, given]);
-    give.write(heap, _workTop, give.add(AddI64(above, given)));
+    give.write(heap, _workTop, give.sum(above, given));
     _unlock(give);
     final kept = give.distance(to, top);
     give.call(moveBytes, [base, to, kept]);
-    give.end = Jump(next.edge([give.add(AddI64(base, kept))]));
+    give.jump(next, [give.sum(base, kept)]);
   }
 
   /// An object that leaves the stack waits in a few places while the cache
@@ -133,49 +125,45 @@ final class _SharedTracer(_Features features, final int _places)
     final fresh = f.block(), scan = f.block(1);
     final plain = f.block(), remembered = f.block();
     final zero = begin.number(0);
-    begin.end = Jump(drain.edge([begin.parameters.single, zero, zero]));
+    begin.jump(drain, [begin.parameters.single, zero, zero]);
     final [top, taken, put] = drain.parameters;
     ValueId place(WordBlock b, ValueId count) =>
-        b.advance(places, b.add(AndI64(count, b.number(_ahead - 1))), 8);
-    drain.end = Branch(
-      drain.add(EqualI64(drain.distance(taken, put), drain.number(_ahead))),
-      take.edge(),
-      more.edge(),
+        b.advance(places, b.both(count, b.number(_ahead - 1)), 8);
+    drain.branch(
+      drain.equal(drain.distance(taken, put), drain.number(_ahead)),
+      take,
+      more,
     );
-    more.end = Branch(more.distance(base, top), pop.edge(), rest.edge());
-    rest.end = Branch(rest.distance(taken, put), take.edge(), empty.edge());
+    more.branch(more.distance(base, top), pop, rest);
+    rest.branch(rest.distance(taken, put), take, empty);
 
     final popped = pop.offset(top, -8), last = pop.read(popped, 0);
-    pop.end = Branch(
-      pop.add(AndI64(last, pop.number(1))),
+    pop.fork(
+      pop.both(last, pop.number(1)),
       _elements(wait, popped, last, (t) => drain.edge([t, taken, put])).edge(),
       wait.edge([last, popped]),
     );
     final [found, above] = wait.parameters;
     wait.add(Prefetch(found));
     wait.write(place(wait, put), 0, found);
-    wait.end = Jump(drain.edge([above, taken, wait.offset(put, 1)]));
+    wait.jump(drain, [above, taken, wait.offset(put, 1)]);
 
     final object = take.read(place(take, taken), 0);
     final after = take.offset(taken, 1);
     Edge back(ValueId top) => drain.edge([top, after, put]);
-    final header = take.add(LoadWord(object, .half, _armed));
-    take.end = Branch(
-      take.add(EqualI64(header, markedHeader)),
-      back(top),
-      fresh.edge(),
-    );
+    final header = take.load(object, .half, _armed);
+    take.fork(take.equal(header, markedHeader), back(top), fresh.edge());
     _divide(fresh, top, scan);
 
     final height = scan.parameters.single;
     final layout = scan.plan(object, layouts);
-    final count = scan.add(LoadWord(layout, .word32, 4));
+    final count = scan.load(layout, .word32, 4);
     final limit = scan.details(layout, count);
-    final stride = scan.add(LoadWord(limit, .word32));
-    scan.end = Branch(
-      scan.add(EqualI64(header, scan.offset(markedHeader, -1))),
-      remembered.edge(),
-      plain.edge(),
+    final stride = scan.load(limit, .word32);
+    scan.branch(
+      scan.equal(header, scan.offset(markedHeader, -1)),
+      remembered,
+      plain,
     );
 
     final fields = f.block(1);
@@ -201,21 +189,13 @@ final class _SharedTracer(_Features features, final int _places)
     Edge Function(ValueId) back,
   ) {
     final field = f.block(2), each = f.block();
-    fields.end = Jump(
-      field.edge([fields.offset(layout, 8), fields.parameters.single]),
-    );
+    fields.jump(field, [fields.offset(layout, 8), fields.parameters.single]);
     final [p, room] = field.parameters;
-    field.end = Branch(
-      field.add(SignedLessI64(p, limit)),
-      each.edge(),
-      back(room),
-    );
-    final address = each.add(AddI64(object, each.add(LoadWord(p, .word32))));
+    field.fork(field.less(p, limit), each.edge(), back(room));
+    final address = each.sum(object, each.load(p, .word32));
     final (reference, inside) = _candidate(each, address);
     each.write(room, 0, reference);
-    each.end = Jump(
-      field.edge([each.offset(p, 4), each.advance(room, inside, 8)]),
-    );
+    each.jump(field, [each.offset(p, 4), each.advance(room, inside, 8)]);
   }
 
   /// Goes on with an object that the program wrote to, unless another thread
@@ -224,15 +204,13 @@ final class _SharedTracer(_Features features, final int _places)
   WordBlock _claimRemembered(WordBlock remembered, ValueId object, Edge lost) {
     final word = remembered.read(object, 0);
     final bit = remembered.number(1 << (_armed * 8));
-    final done = remembered.add(OrI64(word, bit));
-    final expected = remembered.add(SubI64(done, bit));
+    final done = remembered.either(word, bit);
+    final expected = remembered.minus(done, bit);
     final claimed = f.block();
-    remembered.end = Branch(
-      remembered.add(
-        EqualI64(
-          remembered.call(compareExchange, [object, expected, done]),
-          expected,
-        ),
+    remembered.fork(
+      remembered.equal(
+        remembered.call(compareExchange, [object, expected, done]),
+        expected,
       ),
       claimed.edge(),
       lost,
@@ -253,66 +231,51 @@ final class _SharedTracer(_Features features, final int _places)
     final (:from, :to, :head, :foot) = _marks(b, object, bytes);
     final between = b.distance(from, to);
     final at = _place(b, from);
-    final bits = b.add(SelectI64(between, head, b.add(AndI64(head, foot))));
+    final bits = b.choose(between, head, b.both(head, foot));
     final test = f.block(), swap = f.block(), won = f.block();
-    b.end = Jump(test.edge());
+    b.jump(test);
     // Nothing else has these marks. A free span has none, and the collector
     // took those of the objects that died.
     final seen = test.read(at, 0);
-    test.end = Branch(test.add(AndI64(seen, bits)), lost, swap.edge());
-    swap.end = Branch(
-      _exchanged(swap, at, seen, bits),
-      won.edge(),
-      test.edge(),
-    );
+    test.fork(test.both(seen, bits), lost, swap.edge());
+    swap.branch(_exchanged(swap, at, seen, bits), won, test);
 
-    won.add(StoreWord(object, markedHeader, moves ? .half : .word32, _armed));
+    won.store(object, markedHeader, moves ? .half : .word32, _armed);
     _count(won, _old, bytes);
-    final numbers = won.add(AndI64(stride, won.number(-9)));
+    final numbers = won.both(stride, won.number(-9));
     _count(
       won,
       _untraced,
-      won.add(
-        SelectI64(
-          numbers,
-          won.offset(bytes, -heapFormat.payload),
-          won.number(0),
-        ),
+      won.choose(
+        numbers,
+        won.offset(bytes, -heapFormat.payload),
+        won.number(0),
       ),
     );
     final end = f.block(), wide = f.block(), inner = f.block();
-    won.end = Branch(between, end.edge(), next);
+    won.fork(between, end.edge(), next);
     final far = _place(end, to);
-    end.end = Branch(
-      _exchanged(end, far, end.read(far, 0), foot),
-      wide.edge(),
-      end.edge(),
-    );
+    end.branch(_exchanged(end, far, end.read(far, 0), foot), wide, end);
     final whole = wide.offset(between, -1);
-    wide.end = Branch(whole, inner.edge(), next);
-    inner.add(StoreWord(at, inner.offset(whole, _wideMark), .word, -8));
+    wide.fork(whole, inner.edge(), next);
+    inner.write(at, -8, inner.offset(whole, _wideMark));
     inner.end = Jump(next);
   }
 
   /// Whether the word at [at] was still [seen], and has [bits] too now.
   ValueId _exchanged(WordBlock b, ValueId at, ValueId seen, ValueId bits) =>
-      b.add(
-        EqualI64(
-          b.call(compareExchange, [at, seen, b.add(OrI64(seen, bits))]),
-          seen,
-        ),
-      );
+      b.equal(b.call(compareExchange, [at, seen, b.either(seen, bits)]), seen);
 
   @override
   WordBlock _keep(WordBlock b, ValueId object) {
     final take = f.block(), store = f.block();
-    b.end = Jump(take.edge());
+    b.jump(take);
     final place = take.offset(heap, _waiting), seen = take.read(place, 0);
     final slot = take.offset(seen, -8);
-    take.end = Branch(
-      take.add(EqualI64(take.call(compareExchange, [place, seen, slot]), seen)),
-      store.edge(),
-      take.edge(),
+    take.branch(
+      take.equal(take.call(compareExchange, [place, seen, slot]), seen),
+      store,
+      take,
     );
     store.write(slot, 0, object);
     return store;
@@ -321,7 +284,7 @@ final class _SharedTracer(_Features features, final int _places)
   (ValueId, ValueId) _candidate(WordBlock b, ValueId address) {
     final reference = b.read(address, 0);
     final index = b.wordIndex(start, reference);
-    return (reference, b.add(UnsignedLessI64(index, low)));
+    return (reference, b.below(index, low));
   }
 
   /// Follows the elements of an array one at a time. Another thread can take
@@ -338,24 +301,24 @@ final class _SharedTracer(_Features features, final int _places)
     final (next, end) = _endOfElements(resume, top);
     final from = next.offset(last, -1);
     final size = next.distance(from, end);
-    next.end = Branch(
-      next.add(SignedLessI64(next.number(_longArray), size)),
+    next.fork(
+      next.less(next.number(_longArray), size),
       halve.edge(),
       item.edge([from]),
     );
     final half = halve.scaled(halve.shiftedRight(size, 4), 8);
-    final middle = halve.add(AddI64(from, half));
+    final middle = halve.sum(from, half);
     halve.write(popped, 0, halve.offset(middle, 1));
     halve.write(popped, 8, middle);
     halve.write(popped, 16, last);
     halve.end = Jump(drain(halve.offset(popped, 24)));
     final p = item.parameters.single;
-    item.end = Branch(item.add(SignedLessI64(p, end)), read.edge(), drain(top));
+    item.fork(item.less(p, end), read.edge(), drain(top));
     final following = read.offset(p, 8);
     final (reference, inside) = _candidate(read, p);
-    read.end = Branch(inside, child.edge(), item.edge([following]));
+    read.fork(inside, child.edge(), item.edge([following]));
     child.write(popped, 0, child.offset(following, 1));
-    child.end = Jump(wait.edge([reference, child.offset(popped, 8)]));
+    child.jump(wait, [reference, child.offset(popped, 8)]);
     return resume;
   }
 }

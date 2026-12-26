@@ -15,7 +15,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
   bool get moves => features.plan.moves;
 
   void _count(WordBlock b, int slot, ValueId bytes) =>
-      b.write(tally, slot, b.add(AddI64(b.read(tally, slot), bytes)));
+      b.write(tally, slot, b.sum(b.read(tally, slot), bytes));
 
   /// The words of marks where an object begins and ends, and its marks in each.
   ({ValueId from, ValueId to, ValueId head, ValueId foot}) _marks(
@@ -24,21 +24,21 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     ValueId bytes,
   ) {
     final first = b.distance(start, object);
-    final last = b.offset(b.add(AddI64(first, bytes)), -1);
+    final last = b.offset(b.sum(first, bytes), -1);
     // A shift takes the place in the word from the low bits of its count.
     final ones = b.number(-1);
     return (
       head: b.add(
         ShiftRightByI64(ones, b.shiftedRight(first, 3), signed: false),
       ),
-      foot: b.add(ShiftLeftI64(ones, b.turned(b.shiftedRight(last, 3)))),
+      foot: b.shiftedLeft(ones, b.turned(b.shiftedRight(last, 3))),
       from: b.shiftedRight(first, 9),
       to: b.shiftedRight(last, 9),
     );
   }
 
   ValueId _place(WordBlock b, ValueId word) =>
-      b.add(SubProductI64(lines, word, b.number(8)));
+      b.minusProduct(lines, word, b.number(8));
 
   /// Keeps an object with weak references until all that is live has marks.
   WordBlock _keep(WordBlock b, ValueId object) {
@@ -57,29 +57,25 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     bool marks = false,
   }) {
     if (features.width case final width?) return (b, b.number(width));
-    final fixed = b.add(LoadWord(layout!, .word32));
+    final fixed = b.load(layout!, .word32);
     if (stride == null) return (b, fixed);
     final array = f.block(), sized = f.block(1);
-    b.end = Branch(stride, array.edge(), sized.edge([fixed]));
-    final count = array.add(LoadWord(object, .word, heapFormat.count));
-    final inline = array.add(MulI64(stride, count));
+    b.fork(stride, array.edge(), sized.edge([fixed]));
+    final count = array.read(object, heapFormat.count);
+    final inline = array.times(stride, count);
     if (marks && reuse) {
-      final sum = array.add(LoadWord(tally, .word, _untraced));
-      final traced = array.add(EqualI64(stride, array.number(8)));
-      final more = array.add(SelectI64(traced, array.number(0), inline));
-      array.add(
-        StoreWord(tally, array.add(AddI64(sum, more)), .word, _untraced),
-      );
+      final sum = array.read(tally, _untraced);
+      final traced = array.equal(stride, array.number(8));
+      final more = array.choose(traced, array.number(0), inline);
+      array.write(tally, _untraced, array.sum(sum, more));
     }
-    array.end = Jump(sized.edge([array.add(AddI64(fixed, inline))]));
+    array.jump(sized, [array.sum(fixed, inline)]);
     if (!moves) return (sized, sized.parameters.single);
     // A word for the former address follows if the hash comes from that.
-    final former = sized.add(
-      SelectI64(
-        sized.add(LoadWord(object, .byte, _hashPlace)),
-        sized.number(8),
-        sized.number(0),
-      ),
+    final former = sized.choose(
+      sized.load(object, .byte, _hashPlace),
+      sized.number(8),
+      sized.number(0),
     );
     return (sized, sized.sum(sized.parameters.single, former));
   }
@@ -91,16 +87,12 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     final end = b.read(top, 0);
     if (!features.parts) return (b, end);
     final part = f.block()..cold = true, next = f.block(1);
-    b.end = Branch(
-      b.add(AndI64(end, b.number(_ends))),
-      part.edge(),
-      next.edge([end]),
-    );
+    b.fork(b.both(end, b.number(_ends)), part.edge(), next.edge([end]));
     final own = part.read(end, -_ends);
     part.write(end, -_ends, part.number(0));
     if (moves) _count(part, _scanned, part.number(_part));
     part.write(top, 0, own);
-    part.end = Jump(next.edge([own]));
+    part.jump(next, [own]);
     return (next, next.parameters.single);
   }
 
@@ -109,16 +101,16 @@ abstract base class _Tracer(final _Features features, Declaration id) {
   WordBlock _postpone(ValueId object, ValueId stride, WordBlock next) {
     final test = f.block(1), array = f.block();
     final top = test.parameters.single;
-    test.end = Branch(
-      test.add(EqualI64(stride, test.number(8))),
+    test.fork(
+      test.equal(stride, test.number(8)),
       array.edge(),
       next.edge([top]),
     );
-    final count = array.add(LoadWord(object, .word, heapFormat.count));
+    final count = array.read(object, heapFormat.count);
     final first = array.offset(object, heapFormat.payload);
-    array.add(StoreWord(top, array.advance(first, count, 8), .word));
-    array.add(StoreWord(top, array.offset(first, 1), .word, 8));
-    array.end = Jump(next.edge([array.offset(top, 16)]));
+    array.write(top, 0, array.advance(first, count, 8));
+    array.write(top, 8, array.offset(first, 1));
+    array.jump(next, [array.offset(top, 16)]);
     return test;
   }
 }

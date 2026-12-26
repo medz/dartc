@@ -372,10 +372,10 @@ const _returnsReference = CallSignature(returnsReference: true);
   ValueId heap,
   ValueId bytes,
 ) {
-  final cursor = attempt.add(LoadWord(heap, .word, _cursor));
+  final cursor = attempt.read(heap, _cursor);
   final after = attempt.sum(cursor, bytes);
-  final limit = attempt.add(LoadWord(heap, .word, _limit));
-  attempt.end = Branch(attempt.less(limit, after), short.edge(), fits.edge());
+  final limit = attempt.read(heap, _limit);
+  attempt.branch(attempt.less(limit, after), short, fits);
   fits.write(heap, _cursor, after);
   return (cursor, after, limit);
 }
@@ -413,7 +413,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     CallDirect collect() =>
         CallDirect(_collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
-    heap = entry.add(DataAddress(heapState));
+    heap = entry.data(heapState);
     var first = entry;
     if (!everyAllocation) {
       // The usual way is in front of the loop, so it needs no frame.
@@ -422,7 +422,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       final (cursor, _, _) = _claim(entry, usual, first, heap, bytes);
       _tag(usual, cursor, tag);
     }
-    first.end = Jump(attempt.edge([first.number(everyAllocation ? 1 : 0)]));
+    first.jump(attempt, [first.number(everyAllocation ? 1 : 0)]);
     final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
     if (everyAllocation) fits.write(heap, _limit, after);
     _tag(fits, cursor, tag);
@@ -431,30 +431,26 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     again = f.block();
     grow = f.block();
     collected = attempt.parameters.single;
-    start = none.add(LoadWord(heap, .word, _start));
-    end = none.add(LoadWord(heap, .word, _end));
+    start = none.read(heap, _start);
+    end = none.read(heap, _end);
     retry = attempt.edge([collected]);
     var short = none;
     if (plan._native) {
       short = f.block();
-      none.end = Branch(
-        none.add(LoadWord(heap, .word, _threshold)),
-        short.edge(),
-        again.edge(),
-      );
+      none.branch(none.read(heap, _threshold), short, again);
     }
     if (reuse) {
       _tryRefill(short, later, exhausted, tag);
     } else {
       final more = short.less(limit, end);
-      short.end = Branch(more, later.edge(), exhausted.edge());
-      later.add(CallDirect(_nextHole, [limit]));
+      short.branch(more, later, exhausted);
+      later.call(_nextHole, [limit]);
       later.end = Jump(retry);
-      exhausted.end = Branch(collected, grow.edge(), again.edge());
+      exhausted.branch(collected, grow, again);
     }
     // Zero until collection, one after a full walk, two after a young one.
     final young = again.add(collect());
-    again.end = Jump(attempt.edge([again.offset(young, 1)]));
+    again.jump(attempt, [again.offset(young, 1)]);
     _growArena();
     return f.finish(signature: _returnsReference);
   }
@@ -470,55 +466,51 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     WordBlock exhausted,
     ValueId tag,
   ) {
-    short.end = Branch(start, later.edge(), again.edge());
+    short.branch(start, later, again);
     final found = later.call(plan.moves ? _renew : _reuse, [bytes]);
     final ready = f.block();
-    later.end = Branch(found, ready.edge(), exhausted.edge());
+    later.branch(found, ready, exhausted);
     _tag(ready, found, tag);
     final enough = exhausted.less(
       exhausted.sum(
         // Where chunks are full, a collection comes first.
         plan.moves ? exhausted.sum(bytes, exhausted.read(heap, _mode)) : bytes,
-        exhausted.add(LoadWord(heap, .word, _spent)),
+        exhausted.read(heap, _spent),
       ),
-      exhausted.add(LoadWord(heap, .word, _budget)),
+      exhausted.read(heap, _budget),
     );
     final pressure = f.block();
-    exhausted.end = Branch(
-      exhausted.add(SelectI64(collected, collected, enough)),
-      grow.edge(),
-      pressure.edge(),
+    exhausted.branch(
+      exhausted.choose(collected, collected, enough),
+      grow,
+      pressure,
     );
-    final threshold = pressure.add(LoadWord(heap, .word, _threshold));
-    final budget = pressure.add(LoadWord(heap, .word, _budget));
+    final threshold = pressure.read(heap, _threshold);
+    final budget = pressure.read(heap, _budget);
     final large = pressure.less(budget, pressure.scaled(bytes, 2));
-    final occupied = pressure.add(LoadWord(heap, .word, _old));
+    final occupied = pressure.read(heap, _old);
     final roomy = pressure.less(
       pressure.scaled(occupied, 2),
       pressure.distance(start, end),
     );
-    final trace = pressure.add(SelectI64(large, roomy, large));
+    final trace = pressure.choose(large, roomy, large);
     pressure.write(
       heap,
       _threshold,
-      pressure.add(SelectI64(trace, pressure.number(0), threshold)),
+      pressure.choose(trace, pressure.number(0), threshold),
     );
-    pressure.end = Jump(again.edge());
+    pressure.jump(again);
   }
 
   void _growArena() {
-    final base = grow.add(LoadWord(heap, .word, _cursor));
+    final base = grow.read(heap, _cursor);
     final after = grow.sum(base, bytes);
     final failed = f.block(), grown = f.block(), stop = f.block();
     final back = grow.offset(start, _reserve);
-    grow.end = Branch(grow.less(back, after), failed.edge(), grown.edge());
+    grow.branch(grow.less(back, after), failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));
-    failed.end = Branch(
-      failed.add(EqualI64(collected, failed.number(1))),
-      stop.edge(),
-      again.edge(),
-    );
+    failed.branch(failed.equal(collected, failed.number(1)), stop, again);
     _abort(stop);
 
     final rounded = grown.sum(

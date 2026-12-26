@@ -137,7 +137,7 @@ LirFunction formatDecimal() {
   final finish = decimalDigits(f, begin, value, end);
   final start = finish.parameters.single;
   final header = finish.offset(start, -8);
-  finish.add(StoreWord(header, finish.add(SubI64(end, start)), .word));
+  finish.write(header, 0, finish.minus(end, start));
   finish.end = Return(header);
   return f.finish();
 }
@@ -157,31 +157,27 @@ WordBlock decimalDigits(
   var magnitude = value;
   if (!narrow) {
     final zero = begin.number(0);
-    signed = begin.add(SignedLessI64(value, zero));
-    magnitude = begin.add(
-      SelectI64(signed, begin.add(SubI64(zero, value)), value),
-    );
+    signed = begin.less(value, zero);
+    magnitude = begin.choose(signed, begin.minus(zero, value), value);
   }
-  begin.end = Jump(digits.edge([magnitude, end]));
+  begin.jump(digits, [magnitude, end]);
   final [n, next] = digits.parameters;
   final quotient = narrow
-      ? digits.add(
-          UnsignedDivideI64(
-            digits.add(MulI64(n, begin.number(0xcccccccd))),
-            begin.number(1 << 35),
-          ),
+      ? digits.divided(
+          digits.times(n, begin.number(0xcccccccd)),
+          begin.number(1 << 35),
         )
-      : digits.add(UnsignedDivideI64(n, ten));
-  final digit = digits.add(SubProductI64(n, quotient, ten));
+      : digits.divided(n, ten);
+  final digit = digits.minusProduct(n, quotient, ten);
   final at = digits.offset(next, -1);
-  digits.add(StoreWord(at, digits.offset(digit, 48), .byte));
-  digits.end = Branch(quotient, digits.edge([quotient, at]), sign.edge([at]));
+  digits.store(at, digits.offset(digit, 48), .byte);
+  digits.fork(quotient, digits.edge([quotient, at]), sign.edge([at]));
   if (signed == null) return sign;
   final negative = f.block(), finish = f.block(1);
   final first = sign.parameters.single;
-  sign.end = Branch(signed, negative.edge(), finish.edge([first]));
+  sign.fork(signed, negative.edge(), finish.edge([first]));
   final minus = negative.offset(first, -1);
-  negative.add(StoreWord(minus, negative.number(45), .byte));
-  negative.end = Jump(finish.edge([minus]));
+  negative.store(minus, negative.number(45), .byte);
+  negative.jump(finish, [minus]);
   return finish;
 }
