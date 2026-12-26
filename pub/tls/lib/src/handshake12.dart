@@ -3,7 +3,6 @@
 /// [RFC 8422](https://www.rfc-editor.org/rfc/rfc8422)
 library;
 
-import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'channel.dart';
@@ -38,8 +37,9 @@ final class Handshake12(
 
   /// The key that the client offered to servers of TLS 1.3.
   required final KeyShare _offered,
-  required final Random _random,
+  required super.random,
   required super.log,
+  required super.identity,
 
   /// How many records to protect with the key of AES-GCM.
   required final int _recordsPerKey,
@@ -53,6 +53,9 @@ final class Handshake12(
   /// What all keys come from.
   late final Uint8List _secret;
   Protection? _reading;
+
+  /// Whether the server takes certificates with such a key as the client has.
+  var _takesKey = false;
 
   this {
     final extensions = _answer.extensions;
@@ -112,14 +115,16 @@ final class Handshake12(
       case (.keyExchange, MessageType.serverKeyExchange):
         _exchange(message, fields);
         _step = .done;
-      case (.done, MessageType.certificateRequest) when !isAsked:
-        isAsked = true;
+      case (.done, MessageType.certificateRequest) when wanted == null:
         // Kinds of certificates and of signatures, and who may sign.
-        if (fields.list(1).isEmpty) throw malformedMessage;
+        final kinds = fields.list(1);
+        if (kinds.isEmpty) throw malformedMessage;
+        wanted = fields.list(2);
         fields
           ..list(2)
-          ..list(2)
           ..close();
+        const rsa = 1, curve = 64;
+        _takesKey = kinds.contains(identity?.key.curve == null ? rsa : curve);
       case (.done, MessageType.serverHelloDone):
         fields.close();
         _step = .verdict;
@@ -157,13 +162,22 @@ final class Handshake12(
       _share = _offered;
     } else {
       _offered.clear();
-      _share = KeyShare(group, _random);
+      _share = KeyShare(group, random);
     }
   }
 
   @override
   void accept() {
-    if (isAsked) _send(MessageType.certificate, sized(3, []));
+    final kind = _takesKey ? kindOfProof(isOld: true) : null;
+    if (wanted != null) {
+      _send(
+        MessageType.certificate,
+        sized(3, [
+          if (kind != null)
+            for (final bytes in identity!.certificates) ...sized(3, bytes),
+        ]),
+      );
+    }
     final secret = _share.secret(_public);
     if (secret == null) throw _wrong;
     _send(MessageType.clientKeyExchange, sized(1, _share.public));
@@ -182,6 +196,9 @@ final class Handshake12(
     );
     secret.fillRange(0, secret.length, 0);
     log('CLIENT_RANDOM', _secret);
+    if (kind != null) {
+      _send(MessageType.certificateVerify, proofOf(kind, said.messages));
+    }
     final (own, peer) = protections12(
       suite,
       _secret,

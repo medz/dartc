@@ -1,5 +1,4 @@
-/// The signatures by which a server shows that it has the key of its
-/// certificate.
+/// The signatures by which a side shows that it has the key of its certificate.
 library;
 
 import 'dart:typed_data';
@@ -16,7 +15,12 @@ final class _Kind(
   final SignatureScheme scheme,
   final Hash Function() hash, [
   final Curve? curve,
-]);
+]) {
+  /// Whether a key of [curve], or of RSA if that is null, makes such signatures.
+  bool fits(Curve? curve, {required bool isOld}) => isOld
+      ? (this.curve == null) == (curve == null)
+      : this.curve == curve && scheme != .pkcs1;
+}
 
 /// All kinds, those first that a client likes most. The ones of PKCS #1 are for
 /// certificates and for TLS 1.2.
@@ -34,6 +38,26 @@ final _kinds = {
 /// The numbers of the kinds that a client knows.
 Iterable<int> get signatureKinds => _kinds.keys;
 
+/// The kind of signature by [key] that this side likes most of the [wanted]
+/// ones, or null if none fits. In TLS 1.2, where [isOld], the kinds say less of
+/// the key.
+(int, SignatureAlgorithm)? kindFor(
+  PrivateKey key,
+  Uint8List wanted, {
+  bool isOld = false,
+}) {
+  if (wanted.length.isOdd) throw malformedMessage;
+  final numbers = {
+    for (var i = 0; i < wanted.length; i += 2) wanted[i] << 8 | wanted[i + 1],
+  };
+  for (final MapEntry(key: number, value: kind) in _kinds.entries) {
+    if (numbers.contains(number) && kind.fits(key.curve, isOld: isOld)) {
+      return (number, .new(kind.scheme, kind.hash));
+    }
+  }
+  return null;
+}
+
 /// Checks the signature that is the rest of [fields], made with [key] for
 /// [content]. In TLS 1.2, where [isOld], the kinds say less of the key.
 void checkSignature(
@@ -44,12 +68,7 @@ void checkSignature(
 }) {
   final kind = _kinds[fields.number(2)], signature = fields.list(2);
   fields.close();
-  final fits =
-      kind != null &&
-      (isOld
-          ? (kind.curve == null) == (key.curve == null)
-          : kind.curve == key.curve && kind.scheme != .pkcs1);
-  if (!fits) {
+  if (kind == null || !kind.fits(key.curve, isOld: isOld)) {
     throw const TlsFailure(
       .illegalParameter,
       'The server signed in a way that does not fit its key.',

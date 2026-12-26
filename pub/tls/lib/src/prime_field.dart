@@ -1,4 +1,5 @@
-/// Arithmetic modulo the primes of the curves P-256 and P-384.
+/// Arithmetic modulo primes: those of the curves P-256 and P-384, the orders of
+/// these curves, and the secret ones of RSA.
 library;
 
 import 'dart:typed_data';
@@ -20,8 +21,8 @@ const _bits = 52, _limb = (1 << _bits) - 1;
 /// result of [settle] is hardly above 2 p. Neither has a limb above 2^52 but for
 /// the last.
 abstract base class PrimeField(
+  /// From the highest byte, whose highest bit is one.
   final Uint8List _prime,
-  final Uint8List _entering,
 ) {
   /// The length of a number.
   int get bytes => _prime.length;
@@ -38,8 +39,8 @@ abstract base class PrimeField(
   /// that a number less a result has no limb below zero with this added.
   late final Int64List fourTimes = _spread();
 
-  /// The square of `R`.
-  late final Int64List _square = _read(_entering);
+  /// The remainder of the square of `R`.
+  late final Int64List _square = _findSquare();
 
   /// The remainder one.
   late final Int64List one = enter(Uint8List(bytes)..[bytes - 1] = 1);
@@ -54,11 +55,27 @@ abstract base class PrimeField(
     return result;
   }
 
+  /// 2^(8 [bytes]), which is above the prime and below its double.
+  Int64List get _power => Int64List(size)..[size - 1] = 1 << _topBits;
+
+  Int64List _findSquare() {
+    final result = _power;
+    subtract(result, 1);
+    for (var i = 8 * bytes; i < 2 * _bits * size; i++) {
+      for (var j = 0; j < size; j++) {
+        result[j] *= 2;
+      }
+      subtract(result, 1);
+      subtract(result, result[size - 1] >> 63);
+    }
+    return result;
+  }
+
   /// Writes the remainder of [a] times [b] to [out], which may be one of them.
   void multiply(Int64List out, Int64List a, Int64List b);
 
-  /// The remainder of the number below the prime that [number] gives from the
-  /// highest byte.
+  /// The remainder of the number that [number] gives from the highest byte, and
+  /// that has no more than [bytes] bytes.
   Int64List enter(Uint8List number) {
     final result = _read(number);
     multiply(result, result, _square);
@@ -89,11 +106,17 @@ abstract base class PrimeField(
     multiply(result, result, a);
     subtract(result, 1);
     subtract(result, result[size - 1] >> 63);
-    final number = Uint8List(bytes);
+    return _write(result, bytes);
+  }
+
+  /// The [length] bytes of the number that [limbs] give, which this overwrites,
+  /// from the highest byte.
+  static Uint8List _write(Int64List limbs, int length) {
+    final number = Uint8List(length);
     var bits = 0, held = 0, limb = 0;
-    for (var i = bytes - 1; i >= 0; i--) {
+    for (var i = length - 1; i >= 0; i--) {
       if (held < 8) {
-        final next = limb < size ? result[limb++] : 0;
+        final next = limb < limbs.length ? limbs[limb++] : 0;
         number[i] = bits | next << held;
         bits = next >> 8 - held;
         held += _bits - 8;
@@ -103,7 +126,7 @@ abstract base class PrimeField(
         held -= 8;
       }
     }
-    result.fillRange(0, size, 0);
+    limbs.fillRange(0, limbs.length, 0);
     return number;
   }
 
@@ -129,25 +152,43 @@ abstract base class PrimeField(
   }
 
   /// The remainder that gives one when it is multiplied by [a]: [a] to the power
-  /// of the prime less two.
-  Int64List invert(Int64List a) {
+  /// of the prime less two. The time tells the prime, whose last byte must be
+  /// above one.
+  Int64List invert(Int64List a) =>
+      power(a, Uint8List.fromList(_prime)..[bytes - 1] -= 2, isPublic: true);
+
+  /// [a] to the power of the number that [exponent] gives from the highest byte,
+  /// which the time only tells if it [isPublic].
+  Int64List power(Int64List a, Uint8List exponent, {bool isPublic = false}) {
     final powers = [Int64List.fromList(one), Int64List.fromList(a)];
     for (var i = 2; i < 16; i++) {
       powers.add(Int64List(size));
       multiply(powers[i], powers[i - 1], a);
     }
-    final result = Int64List.fromList(one);
-    for (var i = 0; i < 2 * bytes; i++) {
+    final result = Int64List.fromList(one), chosen = Int64List(size);
+    for (var i = 0; i < 2 * exponent.length; i++) {
       for (var j = 0; j < 4; j++) {
         multiply(result, result, result);
       }
-      final byte = _prime[i >> 1] - (i >> 1 == bytes - 1 ? 2 : 0);
-      multiply(result, result, powers[byte >> 4 * (~i & 1) & 15]);
+      final digit = exponent[i >> 1] >> 4 * (~i & 1) & 15;
+      if (!isPublic) _choose(chosen, powers, digit);
+      multiply(result, result, isPublic ? powers[digit] : chosen);
     }
-    for (final power in powers) {
-      power.fillRange(0, size, 0);
+    for (final used in [...powers, chosen]) {
+      used.fillRange(0, size, 0);
     }
     return result;
+  }
+
+  /// Writes the one of [numbers] at [index] to [out], and reads all.
+  void _choose(Int64List out, List<Int64List> numbers, int index) {
+    out.fillRange(0, size, 0);
+    for (var i = 0; i < numbers.length; i++) {
+      final number = numbers[i], mask = (index ^ i) - 1 >> 63;
+      for (var j = 0; j < size; j++) {
+        out[j] |= number[j] & mask;
+      }
+    }
   }
 
   /// Whether [a] is zero, where [a] is below twice the prime, as the result of
@@ -175,6 +216,105 @@ abstract base class PrimeField(
   void clear() {}
 }
 
+/// A prime about which nothing else is known.
+final class AnyPrime(super._prime) extends PrimeField {
+  @override
+  late final int size = () {
+    var size = 1;
+    while (_bits * size < 8 * bytes + 4) {
+      size++;
+    }
+    return size;
+  }();
+
+  /// How often the prime was added at each limb.
+  late final _times = Int64List(size);
+
+  /// What the lowest limb of the prime gives minus one with, modulo 2^52.
+  late final int _inverse = () {
+    final limb = _limbs[0];
+    // Each step doubles the bits that are right, of which there are three.
+    var inverse = limb;
+    for (var i = 0; i < 5; i++) {
+      inverse = inverse * (2 - limb * inverse) & _limb;
+    }
+    return -inverse & _limb;
+  }();
+
+  /// Takes only numbers whose limbs have at most 52 bits but for the last. The
+  /// parts of at most 160 products of these stay below 2^62 together.
+  @override
+  void multiply(Int64List out, Int64List a, Int64List b) {
+    final times = _times, prime = _limbs, size = this.size;
+    var below = 0;
+    for (var k = 0; k < size; k++) {
+      var low = below, high = 0;
+      for (var i = 0; i < k; i++) {
+        (low, high) = _plusProduct(low, high, a[i], b[k - i]);
+        (low, high) = _plusProduct(low, high, times[i], prime[k - i]);
+      }
+      (low, high) = _plusProduct(low, high, a[k], b[0]);
+      final time = (low & _limb) * _inverse & _limb;
+      times[k] = time;
+      (low, high) = _plusProduct(low, high, time, prime[0]);
+      below = high + (low >>> _bits);
+    }
+    for (var k = size; k < 2 * size - 1; k++) {
+      var low = below, high = 0;
+      for (var i = k - size + 1; i < size; i++) {
+        (low, high) = _plusProduct(low, high, a[i], b[k - i]);
+        (low, high) = _plusProduct(low, high, times[i], prime[k - i]);
+      }
+      out[k - size] = low & _limb;
+      below = high + (low >>> _bits);
+    }
+    out[size - 1] = below;
+  }
+
+  /// The remainder of 2^(8 [bytes]).
+  late final Int64List _half = () {
+    final half = _power;
+    multiply(half, half, _square);
+    return half;
+  }();
+
+  /// The remainder of [number], which has twice as many bytes as the prime, from
+  /// the highest.
+  Int64List enterDouble(Uint8List number) {
+    final result = enter(Uint8List.sublistView(number, 0, bytes));
+    final low = enter(Uint8List.sublistView(number, bytes));
+    multiply(result, result, _half);
+    for (var i = 0; i < size; i++) {
+      result[i] += low[i];
+    }
+    low.fillRange(0, size, 0);
+    subtract(result, 0);
+    return result;
+  }
+
+  /// The number [rest] and the prime [times], in twice as many bytes as each of
+  /// them has.
+  Uint8List multiplyAdd(Uint8List times, Uint8List rest) {
+    final a = _read(times), sum = _read(rest), prime = _limbs, size = this.size;
+    final result = Int64List(2 * size);
+    var below = 0;
+    for (var k = 0; k < 2 * size; k++) {
+      var low = below + (k < size ? sum[k] : 0), high = 0;
+      for (var i = k < size ? 0 : k - size + 1; i < size && i <= k; i++) {
+        (low, high) = _plusProduct(low, high, a[i], prime[k - i]);
+      }
+      result[k] = low & _limb;
+      below = high + (low >>> _bits);
+    }
+    a.fillRange(0, size, 0);
+    sum.fillRange(0, size, 0);
+    return PrimeField._write(result, 2 * bytes);
+  }
+
+  @override
+  void clear() => _times.fillRange(0, size, 0);
+}
+
 /// Adds the product of [a] and [b] to a number that is [high] times 2^52 and
 /// [low], where the low part takes 52 bits of the product. The two have at most
 /// 58 bits, so that with the 12 bits they are moved by, the parts of the product
@@ -186,7 +326,7 @@ abstract base class PrimeField(
 }
 
 /// 2^256 − 2^224 + 2^192 + 2^96 − 1.
-final class Prime256(super._prime, super._entering) extends PrimeField {
+final class Prime256(super._prime) extends PrimeField {
   @override
   int get size => 5;
 
@@ -251,7 +391,7 @@ final class Prime256(super._prime, super._entering) extends PrimeField {
 }
 
 /// 2^384 − 2^128 − 2^96 + 2^32 − 1.
-final class Prime384(super._prime, super._entering) extends PrimeField {
+final class Prime384(super._prime) extends PrimeField {
   @override
   int get size => 8;
 
