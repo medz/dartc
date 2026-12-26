@@ -451,15 +451,14 @@ final class RegisterFile({
   static int _hidden(CallSignature signature) =>
       (signature.indirectResult ? 1 : 0) + (signature.context ? 1 : 0);
 
-  late final _wordResult = <Location>[.inRegister(wordResults.first)];
-  late final _floatingResult = <Location>[.inRegister(floatingResults.first)];
-
   /// Where a caller finds the results.
   List<Location> results(CallSignature signature) =>
       signature.resultLanes.isEmpty
-      ? signature.returnsDouble
-            ? _floatingResult
-            : _wordResult
+      ? [
+          .inRegister(
+            (signature.returnsDouble ? floatingResults : wordResults).first,
+          ),
+        ]
       : _places(
           [for (final lane in signature.resultLanes) lane == .floating],
           wordResults,

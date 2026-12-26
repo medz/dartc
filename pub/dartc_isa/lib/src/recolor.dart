@@ -124,12 +124,8 @@ final class _Exchange(final RegisterAllocation _plan) {
   }
 
   void _add(ValueId value, ValueId other, int moves) {
-    if (_pairs[value] case final pairs?) {
-      pairs.add((other, moves));
-    } else {
-      _paired.add(value);
-      _pairs[value] = [(other, moves)];
-    }
+    if (!_pairs.containsKey(value)) _paired.add(value);
+    (_pairs[value] ??= []).add((other, moves));
   }
 
   void _pass(List<ValueId> values, List<Location> places, int moves) {
