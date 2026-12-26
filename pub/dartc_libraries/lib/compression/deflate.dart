@@ -179,13 +179,15 @@ final class _Deflater(
   /// hash are, which can be before all data. A place that is no longer there
   /// counts as another one, and only what the data has there matters.
   int _remember(int at) {
-    final hash =
-        (_data.getUint32(at) * 0x9e3779b1 & 0xffffffff) >> (_hashShift & 31);
+    final hash = _hash(at);
     final place = _origin + at, before = _last.getUint16(hash * 2);
     _before.set16((at & _window - 1) * 2, before);
     _last.set16(hash * 2, place);
     return before;
   }
+
+  int _hash(int at) =>
+      (_data.getUint32(at) * 0x9e3779b1 & 0xffffffff) >> (_hashShift & 31);
 
   /// Compresses up to [limit], or further by a repetition.
   void _compress(int limit) {
@@ -307,7 +309,11 @@ final class _Deflater(
     final at = _at;
     final places = _window - 1;
     // The window of the decoder may be smaller than ours.
-    final furthest = min(at, 1 << (_windowBits & 31)), here = _origin + at;
+    final furthest = min(at, 1 << (_windowBits & 31));
+    // A longer repetition has all bytes of the best one, so the chain of any
+    // four of them has it as well. [here] is where those are, and the chain
+    // whose next place is furthest back leaves out the most.
+    var here = _origin + at;
     final most = min(_mostMatch, _end - at);
     final nice = min(effort.nice, most);
     var left = least >= effort.good ? effort.chain >> 2 : effort.chain;
@@ -320,6 +326,16 @@ final class _Deflater(
     var word = data.getInt64(at + offset);
     // Each place is further back than the one before, or it is no longer there.
     var place = candidate, distance = 0;
+    // Without [_Effort.lazy] not all places are kept.
+    final skips = effort.lazy != 0;
+    if (skips && best >= _hashed) {
+      final last = at + best - _hashed + 1;
+      final other = _last.getUint16(_hash(last) * 2);
+      if ((_origin + last - other & 0xffff) > (here - place & 0xffff)) {
+        here = _origin + last;
+        place = other;
+      }
+    }
     while (true) {
       final next = here - place & 0xffff;
       if (next <= distance || next > furthest) break;
@@ -334,6 +350,18 @@ final class _Deflater(
           offset = max(0, best - 7);
           mask = -1 >>> (max(0, 7 - best) * 8 & 63);
           word = data.getInt64(at + offset);
+          if (skips) {
+            final first = _origin + from;
+            var step = 0;
+            for (var i = min(best - _hashed, next); i >= 0; i--) {
+              final to = first + i - before.getUint16((first + i & places) * 2);
+              if (to - 1 & 0xffff case final back when back >= step) {
+                step = back;
+                here = _origin + at + i;
+                place = first + i;
+              }
+            }
+          }
         }
       }
       if (--left == 0) break;
