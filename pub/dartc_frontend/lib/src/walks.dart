@@ -54,8 +54,11 @@ extension on _Builder {
       (value, _) {
         final at = _locals[place]!;
         _locals[place] = _integer(_define(IntAdd(at.word, _literal(1))));
-        final fields = [at, _as(value, kind.fields.last)];
-        return body(_record(kind, (i) => fields[i]).typed(pair), pair);
+        final fields = [at, value];
+        return body(
+          _record(kind, (i) => _as(fields[i], kind.fields[i])).typed(pair),
+          pair,
+        );
       },
       hidden: [place],
     );
