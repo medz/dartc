@@ -1,7 +1,6 @@
 /// The code and data of a program in sections, with symbols and relocations.
 library;
 
-import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
