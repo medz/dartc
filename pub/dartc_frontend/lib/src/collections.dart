@@ -34,13 +34,15 @@ extension on _Builder {
     // The frame keeps each value that is no constant until the list is made,
     // and every call in between tells the collector of all of them. So a long
     // list is made before most of its elements.
-    final values = <_Typed>[], kept = <ValueId>{};
-    for (final value in elements.takeWhile(
-      (e) => kept.length <= 64 && _isValue(e),
-    )) {
+    final values = <_Typed>[], seen = <ValueId>{};
+    var kept = 0;
+    for (final value in elements.takeWhile((e) => kept <= 64 && _isValue(e))) {
       final own = _evaluated(value, element);
       values.add(own);
-      kept.addAll(own.lanes.where((lane) => !_isFixed(lane)));
+      // A name gives the same value each time, which can be far back.
+      for (final lane in own.lanes) {
+        if (seen.add(lane) && !_isFixed(lane)) kept++;
+      }
     }
     final rest = elements.skip(values.length);
     final sure = elements.where(_isValue).length;
