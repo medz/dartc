@@ -30,7 +30,7 @@ LirFunction _array(
       );
       fits.end = Return(fits.add(result));
     } else {
-      _returnCleared(fits, tag, length, bytes, plan.indexed);
+      _returnCleared(f, fits, tag, length, bytes, plan);
     }
     return f.finish(signature: _returnsReference);
   }
@@ -48,21 +48,44 @@ LirFunction _array(
     ).base();
     b.write(result, 0, tag);
   } else {
-    b = fits;
+    if (plan._bumps) {
+      final usual = f.block();
+      b = f.block();
+      final object = _claimed(fits, usual, b, bytes);
+      usual.write(object, 0, tag);
+      _endUnset(usual, object, length, bytes);
+    } else {
+      b = fits;
+    }
     result = b.add(_allocation(tag, bytes));
   }
   if (like == allocateUnset) {
-    // The caller fills the payload. Equality also reads the padding at
-    // the end of the last word. For an empty String this is the count.
-    final zero = b.number(0);
-    b.write(result, heapFormat.offsetOf(0), zero);
-    b.write(b.sum(result, bytes), -8, zero);
+    _endUnset(b, result, length, bytes);
   } else {
     _clearPayload(b, result, bytes);
+    b.write(result, heapFormat.count, length);
+    b.end = Return(result);
   }
+  return f.finish(signature: _returnsReference);
+}
+
+/// The object that [bytes] of the grant in use make, in the block [usual],
+/// which needs no frame. What is left of the grant is too [short] otherwise.
+ValueId _claimed(
+  WordBlock b,
+  WordBlock usual,
+  WordBlock short,
+  ValueId bytes,
+) => _claim(b, usual, short, b.data(heapState), bytes).$1;
+
+/// Returns an array whose caller fills the payload. Equality also reads the
+/// padding at the end of the last word. For an empty String this is the count.
+void _endUnset(WordBlock b, ValueId result, ValueId length, ValueId bytes) {
+  final zero = b.number(0);
+  b.write(result, heapFormat.offsetOf(0), zero);
+  b.write(b.sum(result, bytes), -8, zero);
   b.write(result, heapFormat.count, length);
   b.end = Return(result);
-  return f.finish(signature: _returnsReference);
 }
 
 CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
@@ -72,24 +95,45 @@ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
   signature: _returnsReference,
 );
 
-LirFunction _cleared(bool indexed) {
+LirFunction _cleared(HeapPlan plan) {
   final f = WordBuilder(_allocateCleared);
   final entry = f.block(3);
   final [bytes, tag, length] = entry.parameters;
-  _returnCleared(entry, tag, length, bytes, indexed);
+  _returnCleared(f, entry, tag, length, bytes, plan);
   return f.finish(signature: _returnsReference);
 }
 
 /// Returns a new array whose elements are zero. Only what an earlier object may
-/// have used needs to be cleared.
+/// have used needs to be cleared. That is all of a small one in the grant in
+/// use, which calls nothing.
 void _returnCleared(
+  WordBuilder f,
   WordBlock b,
   ValueId tag,
   ValueId length,
   ValueId bytes,
-  bool indexed,
+  HeapPlan plan,
 ) {
-  final heap = indexed ? b.data(heapState) : null;
+  if (plan._bumps) {
+    final small = f.block(), usual = f.block(), rest = f.block();
+    b.branch(b.less(b.number(_few), bytes), rest, small);
+    final object = _claimed(small, usual, rest, bytes);
+    usual.write(object, 0, tag);
+    final last = usual.offset(usual.sum(object, bytes), -8);
+    final zero = usual.number(0);
+    usual.write(last, 0, zero);
+    // Two at a time, of which the second one can be the last again.
+    final words = f.block(1), done = f.block();
+    usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
+    final at = words.parameters.single, next = words.offset(at, 16);
+    words.write(at, 0, zero);
+    words.write(at, 8, zero);
+    words.fork(words.less(next, last), words.edge([next]), done.edge());
+    done.write(object, heapFormat.count, length);
+    done.end = Return(object);
+    b = rest;
+  }
+  final heap = plan.indexed ? b.data(heapState) : null;
   if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
   final result = b.add(_allocation(tag, bytes));
   var used = bytes;
@@ -101,6 +145,9 @@ void _returnCleared(
   b.write(result, heapFormat.count, length);
   b.end = Return(result);
 }
+
+/// A call takes longer than to clear so many bytes in place.
+const _few = 128;
 
 /// The aligned size of an array of [length] elements, in the block that
 /// follows the check. Test the count before scaling it or adding the header.

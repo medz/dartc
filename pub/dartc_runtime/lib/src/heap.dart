@@ -206,6 +206,9 @@ final class HeapPlan(
   late final bool indexed =
       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
 
+  /// Whether an object is mostly what comes next in the grant in use.
+  bool get _bumps => !_rootless && !everyAllocation;
+
   /// Whether new objects go into chunks, from which those that live on move away.
   late final bool moves = large && indexed;
 
@@ -265,7 +268,7 @@ final class HeapPlan(
           shared: shared,
           plan: this,
         ),
-      if (shared) _cleared(indexed),
+      if (shared) _cleared(this),
       _Collector(pages, anchor, features, threads: threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
