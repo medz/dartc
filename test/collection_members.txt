@@ -7,10 +7,10 @@ collection/collections.dart UnmodifiableListView
 collection/hash_map.dart _HashMap
   MapBase: addEntries cast containsValue isNotEmpty map toString
 collection/hash_set.dart _HashSet
-  SetBase: any cast containsAll difference elementAt every expand first
-    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
-    lastWhere map reduce removeAll retainAll single singleWhere skip skipWhile
-    take takeWhile toList toString union where whereType
+  SetBase: cast containsAll difference elementAt every expand first firstWhere
+    fold followedBy forEach intersection isEmpty isNotEmpty join last lastWhere
+    map reduce removeAll retainAll single singleWhere skip skipWhile take
+    takeWhile toList toString union where whereType
 collection/linked_list.dart LinkedList
   Iterable: any cast elementAt every expand firstWhere fold followedBy forEach
     isNotEmpty join lastWhere map reduce singleWhere skip skipWhile take
@@ -205,17 +205,17 @@ iterables/generated.dart GeneratedIterable
 iterables/hashed.dart ConstantMap
   MapBase: cast containsValue isNotEmpty map toString
 iterables/hashed.dart ConstantSet
-  SetBase: any cast containsAll difference elementAt every expand first
-    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
-    lastWhere map reduce single singleWhere skip skipWhile take takeWhile toList
-    toString union where whereType
+  SetBase: cast containsAll difference elementAt every expand first firstWhere
+    fold followedBy forEach intersection isEmpty isNotEmpty join last lastWhere
+    map reduce single singleWhere skip skipWhile take takeWhile toList toString
+    union where whereType
 iterables/hashed.dart HashedMap
   MapBase: addEntries cast containsValue isNotEmpty map toString
 iterables/hashed.dart HashedSet
-  SetBase: any cast containsAll difference elementAt every expand first
-    firstWhere fold followedBy forEach intersection isEmpty isNotEmpty join last
-    lastWhere map reduce removeAll retainAll single singleWhere skip skipWhile
-    take takeWhile toList toString union where whereType
+  SetBase: cast containsAll difference elementAt every expand first firstWhere
+    fold followedBy forEach intersection isEmpty isNotEmpty join last lastWhere
+    map reduce removeAll retainAll single singleWhere skip skipWhile take
+    takeWhile toList toString union where whereType
 iterables/hashed.dart _HashEntries
   Iterable: any cast contains elementAt every expand first firstWhere fold
     followedBy forEach isNotEmpty join last lastWhere map reduce single

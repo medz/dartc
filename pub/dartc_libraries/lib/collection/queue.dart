@@ -185,7 +185,7 @@ final class ListQueue<E>([int? initialCapacity])
       while (next < length) {
         final element = _slots[_slotOf(next)];
         final isKept = test(element);
-        checkUnchanged(this, length);
+        if (this.length != length) throwChanged(this);
         if (isKept) _slots[_slotOf(kept++)] = element;
         next++;
       }
