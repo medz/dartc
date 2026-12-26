@@ -25,8 +25,9 @@ final class Members(
   final _typed = Column();
   static const _inWork = 1;
 
-  /// The members of instances that were looked up in more than one type above,
-  /// with 1 added, by class and key.
+  /// The members of instances that were looked up in the types above, with 1
+  /// added, by class and key. Those with one type above have none unless they
+  /// are far from `Object`, as they are found in a step or two.
   final _found = PairTable();
 
   // Lookup.
@@ -37,7 +38,9 @@ final class Members(
   DeclarationId find(ClassId type, int key) {
     final own = _declarations.find(type, key);
     if (own != .none && !_declarations.isStatic(own)) return own;
-    final isShort = _headers.directlyAbove(type).length < 2;
+    final isShort =
+        _headers.depthOf(type) & 7 != 0 &&
+        _headers.directlyAbove(type).length < 2;
     final known = isShort ? 0 : _found.of(type.index, key);
     if (known != 0) return DeclarationId(known - 1);
     var found = findAbove(type, key);
