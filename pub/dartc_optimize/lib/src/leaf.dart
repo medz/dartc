@@ -286,31 +286,35 @@ final class _Leaf(final MirFunction body) {
   }
 
   /// Whether every call gives a new object that nothing else names.
-  late final makes = switch ([
-    for (final b in body.blocks)
-      if (b.end case Return(:final value) when failureIn(b) == null) value,
-  ]) {
-    [final object] when body.blocks.length == 1 || _short =>
-      body.operations[object] is NewInstance &&
-          body.blocks.every(
-            (b) =>
-                (b.end is Return || !b.end.inputs.contains(object)) &&
-                b.definitions.every((d) => _onlyFields(d.$2, object)),
-          ),
-    _ => false,
-  };
+  late final makes =
+      body.has(.object) &&
+      switch ([
+        for (final b in body.blocks)
+          if (b.end case Return(:final value) when failureIn(b) == null) value,
+      ]) {
+        [final object] when body.blocks.length == 1 || _short =>
+          body.operations[object] is NewInstance &&
+              body.blocks.every(
+                (b) =>
+                    (b.end is Return || !b.end.inputs.contains(object)) &&
+                    b.definitions.every((d) => _onlyFields(d.$2, object)),
+              ),
+        _ => false,
+      };
 
   /// Whether what the body returns can be a new object once the calls in it are
   /// their bodies.
-  late final mayMake = body.blocks.any(
-    (b) => switch (b.end) {
-      Return(:final value) => switch (body.operations[value]) {
-        NewInstance() || StaticCall() || null => true,
-        _ => false,
-      },
-      _ => false,
-    },
-  );
+  late final mayMake =
+      body.has(.call) &&
+      body.blocks.any(
+        (b) => switch (b.end) {
+          Return(:final value) => switch (body.operations[value]) {
+            NewInstance() || StaticCall() || null => true,
+            _ => false,
+          },
+          _ => false,
+        },
+      );
 
   /// Whether the body can stand where an object is made: it has no loop and
   /// calls only what rarely runs.

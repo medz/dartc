@@ -111,10 +111,8 @@ final class _LocalObjects(
           case WriteField(:final value):
             found.remove(value);
           case StaticCall() when !block.catches(id):
-            if (op.signature.returnsReference) {
-              final callee = _leaf(op);
-              if (callee != null && callee.makes) found[id] = {id: callee};
-            }
+            final callee = _leaf(op);
+            if (callee != null && callee.makes) found[id] = {id: callee};
           default:
             if (found.isEmpty) continue;
             for (final v in op.inputs) {
