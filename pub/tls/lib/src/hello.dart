@@ -89,9 +89,9 @@ final class ClientHello(
     },
   };
 
-  /// The message with a key of [share], and with the [cookie] of a server that
+  /// The message with the keys of [shares], and with the [cookie] of a server that
   /// asked for it.
-  Uint8List encode(KeyShare share, {Uint8List? cookie}) {
+  Uint8List encode(List<KeyShare> shares, {Uint8List? cookie}) {
     final suites = CipherSuite.liked.where(
       (suite) => allowsTls12 || suite.signer == null,
     );
@@ -137,7 +137,12 @@ final class ClientHello(
         if (cookie != null) ...extension(Extension.cookie, sized(2, cookie)),
         ...extension(
           Extension.keyShare,
-          sized(2, [...field(2, share.group.code), ...sized(2, share.public)]),
+          sized(2, [
+            for (final share in shares) ...[
+              ...field(2, share.group.code),
+              ...sized(2, share.public),
+            ],
+          ]),
         ),
       ]),
     ]);

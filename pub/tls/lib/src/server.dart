@@ -122,12 +122,11 @@ final class TlsServer._(
       );
     }
     final protocol = _chooseProtocol();
-    final share = KeyShare(group!, _random);
-    final secret = share.secret(offer.shares[group.code]!);
-    share.clear();
-    if (secret == null) throw Handshake.wrong;
+    final share = KeyShare.answer(group!, offer.shares[group.code]!, _random);
+    if (share == null) throw Handshake.wrong;
+    final (public, secret) = share;
     _said.choose(suite.hash, asksAgain: false);
-    _answer(offer.accept(suite, randomBytes(_random, 32), share));
+    _answer(offer.accept(suite, randomBytes(_random, 32), group, public));
     if (asked == null) {
       _channel.sendChange();
       if (offer.hasEarlyText) _channel.skipEarlyText();
