@@ -521,7 +521,7 @@ Future<void> otherLibrary(Files files) async {
       try {
         await talk(left, right);
         assert(host != 'example.com');
-        final chosen = identical(server, other) ? 'b' : null;
+        final chosen = _isOwn || identical(server, other) ? 'b' : null;
         assert(left.protocol == chosen && right.protocol == chosen);
         assert('${left.certificate}' == '${chain.first}');
         if (identical(client, other)) assert(keys.isNotEmpty);
