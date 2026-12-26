@@ -20,13 +20,18 @@ extension on _Builder {
 
   /// Whether [value], of any kind, has the type [wanted]. The own type of an
   /// object does not tell all, so an object is looked at as such.
-  ValueId _isOfAny(_Typed value, _Typed wanted) => switch (value.kind) {
-    _Value.managed || _Instances(nullable: false) => _isOfType(value, wanted),
-    final kind
-        when _onlyType(kind) != null || kind is _Functions && !kind.nullable =>
-      _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
-    _ => _isOfType(_toGeneral(value), wanted),
-  };
+  ValueId _isOfAny(_Typed value, _Typed wanted) {
+    sources._testsTypes = true;
+    return switch (value.kind) {
+      _Value.managed || _Instances(nullable: false) => _isOfType(value, wanted),
+      _Functions(nullable: false) => _hasOwnType(value, wanted).word,
+      final kind when _onlyType(kind) != null => _hasOwnType(
+        value,
+        wanted,
+      ).word,
+      _ => _isOfType(_toGeneral(value), wanted),
+    };
+  }
 
   _Typed _isCoveredBy(_Typed value, _Typed wanted) => _choose(
     _isCovered(value, wanted),
