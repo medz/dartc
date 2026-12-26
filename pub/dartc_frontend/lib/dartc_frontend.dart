@@ -201,7 +201,7 @@ final class LibraryMir(
   final _constants = _Constants();
 
   /// The variable of each deferred import, by its prefix.
-  final _imports = <(LibraryElement, String), Declaration>{};
+  final _imports = <_Prefix, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
 

@@ -120,6 +120,11 @@ void _placeResources(String path, String executable) {
 /// Tests that expect what a clause of the pinned specification or the comment
 /// on a declaration denies or leaves open.
 final _contrary = {
+  // What says the name of a library in its `part of` is refused from the
+  // version on that has the feature, which none has yet.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L528-L532
+  'LanguageFeatures/Parts-with-imports/grammar_A03_t01.dart':
+      'refuses a part of a named library, which every version allows',
   // conservativeJoin: a variable that a loop assigns is not definitely
   // unassigned before its condition or body, nor so after the loop.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
@@ -275,7 +280,6 @@ const _libraries = {
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
 const _drafts = {
   'augmentations',
-  'enhanced-parts',
   'static-extensions',
   'unquoted-imports',
   'variance',
@@ -342,6 +346,13 @@ Map<String, Set<int>>? _errors(String path, Set<int>? places) {
       if (!reference[1]!.contains(':')) {
         pending.add(file.parent.uri.resolve(reference[1]!).toFilePath());
       }
+    }
+  }
+  // A part that says it is a library, too, is wrong. One compiler tells it
+  // there, and the other one where the part is named.
+  if (path.contains('/Parts-with-imports/grammar_A05')) {
+    for (final file in seen.where((file) => file.endsWith('_lib.dart'))) {
+      marked[file] = {};
     }
   }
   if (marked.isEmpty) return null;

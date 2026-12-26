@@ -25,10 +25,12 @@ extension on Inference {
     }
     final own = _declaredIn(_library.id, name, slot);
     if (own != Meaning.none) return own;
-    if (_library.prefixes.contains(name)) return Meaning.of(.prefix);
+    if (_program.scopes.prefixIn(_file, name, at: (_file, at)) != null) {
+      return Meaning.of(.prefix);
+    }
     for (final next in _bothSlots(slot)) {
       final found = _program.scopes.findIn(
-        _library,
+        _file,
         .none,
         name,
         slot: next,
@@ -169,7 +171,7 @@ extension on Inference {
     if (_meaningOf(target, prefix, .get).kind != .prefix) return .none;
     final name = _tree.rightName(node);
     final found = _program.scopes.findIn(
-      _library,
+      _file,
       prefix,
       name,
       slot: slot,
