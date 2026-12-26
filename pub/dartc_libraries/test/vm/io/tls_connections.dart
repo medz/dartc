@@ -104,6 +104,17 @@ Future<void> protocolsOfContexts(Files files) async {
         ),
       );
     }
+    // A server hears it when it starts, not when somebody connects.
+    assert(
+      await fails<ArgumentError>(
+        () => SecureServerSocket.bind(
+          '127.0.0.1',
+          0,
+          server,
+          supportedProtocols: wrong,
+        ),
+      ),
+    );
   }
   SecurityContext().setAlpnProtocols(List.filled(31, 'a' * 255), false);
 }

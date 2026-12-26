@@ -77,19 +77,23 @@ class RawSecureServerSocket._(
     bool requireClientCertificate = false,
     List<String>? supportedProtocols,
     bool shared = false,
-  }) async => ._(
-    await RawServerSocket.bind(
-      address,
-      port,
-      backlog: backlog,
-      v6Only: v6Only,
-      shared: shared,
-    ),
-    context,
-    requestClientCertificate,
-    requireClientCertificate,
-    supportedProtocols,
-  );
+  }) async {
+    // What is wrong with them is told here, not once a client connects.
+    _protocolsOf(context, supportedProtocols, isServer: true);
+    return ._(
+      await RawServerSocket.bind(
+        address,
+        port,
+        backlog: backlog,
+        v6Only: v6Only,
+        shared: shared,
+      ),
+      context,
+      requestClientCertificate,
+      requireClientCertificate,
+      supportedProtocols,
+    );
+  }
 
   StreamSubscription<RawSocket>? _accepted;
 
