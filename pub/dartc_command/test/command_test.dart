@@ -43,18 +43,37 @@ void main() {
 
 void _arguments() {
   test('help is given', () async {
-    final help = await _command(['main.dart', '-h']);
-    expect((help.code, help.errors), (0, ''));
-    expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
+    final all = await _command(['--help']);
+    expect((all.code, all.errors), (0, ''));
+    for (final command in ['build', 'run', 'check']) {
+      expect(all.output, contains('\n  $command '));
+      final help = await _command([command, '-h']);
+      expect((help.code, help.errors), (0, ''));
+      expect(help.output, contains('\nUsage: dartc $command '));
+      final widest = help.output.split('\n').map((line) => line.length);
+      expect(widest.every((length) => length <= 84), isTrue);
+    }
+    final build = await _command(['build', '--help']);
+    expect((await _command(['main.dart', '-h'])).output, build.output);
+  });
+
+  test('the version is told', () async {
+    expect((await _command(['--version'])).output, startsWith('dartc '));
   });
 
   for (final (arguments, told) in [
     (<String>[], 'Usage: '),
-    (['a.dart', '-o', 'x', 'b.dart'], 'Usage: '),
+    (['build'], 'Name a source file, such as app.dart.'),
+    (['a.dart'], 'Name the file to write, such as -o app.'),
+    (['bild', 'a.dart'], 'There is no command or file "bild".'),
+    (['a.dart', '-o', 'x', 'b.dart'], 'Only one source file can be given: b'),
     (['a.dart', '-o'], 'Missing value for -o.'),
     (['a.dart', '-o', 'x', '--fast'], 'Unknown option: --fast'),
-    (['a.dart', '-o', 'x', '--symbols=1'], 'Unknown option: --symbols=1'),
-    (['a.dart', '-o', 'x', '--kind=dll'], 'Unknown kind of output: dll'),
+    (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
+    (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
+    (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
+    (['check', 'a.dart', '--split'], 'dartc check does not take --split.'),
+    (['run', '-o', 'x', 'a.dart'], 'dartc run does not take --output.'),
     (['a.dart', '-o', 'x', '--target', 'vax'], 'Unknown target: vax'),
     (['a.dart', '-o', 'x', '-D', 'name'], 'Expected name=value: name'),
     (['a.dart', '-o', 'x', '-Ddart.x=1'], 'Only the compiler tells what'),
@@ -62,11 +81,11 @@ void _arguments() {
     (['a.dart', '-o', 'x', '--header=x.h'], 'Only libraries have headers.'),
     (['a.dart', '-o', 'x', '--asset=a'], 'Expected --asset <id>=<supply>'),
     (
-      ['a.dart', '-o', 'x', '--kind=static', '--no-hooks'],
-      'are for executables.',
+      ['a.dart', '-o', 'x', '--emit=static', '--no-hooks'],
+      '--no-hooks is for programs.',
     ),
     (
-      ['a.dart', '-o', 'x', '--kind=static', '--install-name=a'],
+      ['a.dart', '-o', 'x', '--emit=static', '--install-name=a'],
       'Only macOS shared libraries have an install name.',
     ),
   ]) {
@@ -102,11 +121,72 @@ void main() => print(isSet ? 7 : 1);
     expect((run.exitCode, run.stdout, run.stderr), (0, '7\n', ''));
   }, tags: 'native');
 
+  test('a program is run with its arguments and its exit code', () async {
+    final source = _source(r'''
+import 'dart:io';
+void main(List<String> arguments) {
+  File(arguments.first).writeAsStringSync(
+    '${arguments.skip(1)} ${File(Platform.resolvedExecutable).parent.path}',
+  );
+  exitCode = 7;
+}
+''');
+    final told = File('${_work.path}/told');
+    final ran = await _command(['run', source, told.path, '--help', '-x']);
+    expect(ran, (code: 7, output: '', errors: ''));
+    final [given, directory] = told.readAsStringSync().split(') ');
+    expect(given, '(--help, -x');
+    expect(Directory(directory).existsSync(), isFalse);
+  }, tags: 'native');
+
+  test('a program is checked, and its errors are data for tools', () async {
+    final source = _source('int a = 1;\nint b = c;\n');
+    final text = await _command(['check', source]);
+    expect((text.code, text.output), (1, ''));
+    expect(text.errors, contains('main.dart:2:9: '));
+    final data = await _command(['check', '--diagnostics=json', source]);
+    expect(data.code, 1);
+    final [error, end] = data.errors.split('\n');
+    expect(end, isEmpty);
+    expect(jsonDecode(error), {
+      'path': File(source).resolveSymbolicLinksSync(),
+      'line': 2,
+      'column': 9,
+      'message': isNotEmpty,
+    });
+    // A library needs no main.
+    _source('int a = 1;');
+    expect(await _command(['check', source]), (
+      code: 0,
+      output: '',
+      errors: '',
+    ));
+  });
+
+  test('the former names still work, and times are told', () async {
+    final source = _source('void main() => print(3);');
+    final now = '${_work.path}/now', before = '${_work.path}/before';
+    final built = await _command([
+      ...['build', source, '--output', now, '--emit=exe', '--no-optimize'],
+      '--timings',
+    ]);
+    expect((built.code, built.output), (0, ''));
+    expect(
+      built.errors,
+      matches(RegExp(r'ms  translate\n(.*\n)*.* ms  in all')),
+    );
+    final former = await _command([
+      ...[source, '-o', before, '--kind=exe', '--no-simplify-mir'],
+    ]);
+    expect(former, (code: 0, output: '', errors: ''));
+    expect(File(now).readAsBytesSync(), File(before).readAsBytesSync());
+  });
+
   test('C calls a library through its header', () async {
     final library = '${_work.path}/sum.a';
     final built = await _command([
       _checkout.resolve('test/assets/add.dart').toFilePath(),
-      '--kind=static',
+      '--emit=static',
       '--header=${_work.path}/include/sum.h',
       '-o',
       library,
@@ -214,7 +294,7 @@ void _requests() {
     expect(facts['ok'], isTrue);
     expect(facts['header'], contains('int64_t add('));
     final built = await _command([
-      ...[path, '-o', library, '--kind', 'shared', '--target', 'windows-x64'],
+      ...[path, '-o', library, '--emit', 'shared', '--target', 'windows-x64'],
     ]);
     expect(built.code, 0);
     expect(file, File(library).readAsBytesSync());
@@ -239,6 +319,6 @@ void _requests() {
       'arguments': [source],
     });
     expect((ran['ok'], ran['exitCode'], ran['stdout']), (true, 64, ''));
-    expect(ran['stderr'], startsWith('Usage: '));
+    expect(ran['stderr'], startsWith('Name the file to write'));
   });
 }

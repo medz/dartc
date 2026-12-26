@@ -4,6 +4,12 @@
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
 
+### ✨ Command line
+
+- **`dartc run app.dart` compiles and runs a program in one step**, with the arguments behind the source file, and ends with its exit code. **`dartc check app.dart` only reports the errors** of a program or a library. `dartc build` is what dartc does without a command.
+- **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
+- `--emit` and `--no-optimize` are the names of `--kind` and `--no-simplify-mir` now. The former names still work.
+
 ### 🌍 Platforms
 
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.

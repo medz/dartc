@@ -1,66 +1,23 @@
+import 'dart:io';
+
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart' show CodeSupply, parseAssets;
 
-const usage = '''
-Usage: dartc <source.dart> -o <output> [options]
-
-  --kind <kind>        exe, which is the default, object, static or shared
-  --target <target>    macos-arm64, macos-x64, linux-arm64, linux-x64,
-                       windows-arm64, windows-x64, ios-arm64,
-                       ios-simulator-arm64, android-arm64 or android-x64;
-                       iOS takes objects and static libraries, and Android
-                       libraries of every kind. A shared library of Windows
-                       gets an import library beside it
-  --install-name <id>  name used to load a macOS shared library
-  --header <file.h>    where to write declarations for C
-  -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
-  --enable-asserts     check assertions
-  --symbols            keep the names of functions for profilers and debuggers
-  --no-simplify-mir    leave out optional optimization
-  --threads <number>   the most threads that share independent work of the
-                       program and its garbage collections, 1 for none beside
-                       its own. Without it, the work and the free processors
-                       decide
-  --split              write what the program imports deferred to files in
-                       <output>.features, which it loads when they are needed
-  --asset <id>=<supply>
-                       supply a code asset: a library file, which is placed
-                       in lib/ beside the executable, system:<name> or process
-  --no-hooks           run no build hooks of the program's packages
-  --report-assets      report the build hooks and where each code asset is
-                       found
-  -h, --help           show this''';
+import 'usage.dart';
 
 /// A command that cannot be understood.
 final class UsageError(final String message) implements Exception;
 
-/// The options that take no value.
-const _switches = {
-  '--enable-asserts',
-  '--symbols',
-  '--no-simplify-mir',
-  '--no-hooks',
-  '--report-assets',
-  '--split',
-};
-
-/// The options whose value follows, in the same argument after `=` or as the
-/// next argument.
-const _valued = {
-  '-o',
-  '--kind',
-  '--target',
-  '--threads',
-  '--install-name',
-  '--header',
-  '--define',
-  '--asset',
-};
-
 /// What a command asks for.
 final class CommandOptions._({
+  required final Command command,
   required final String source,
+
+  /// Where the result goes. Only [Command.build] has one.
   required final String output,
+
+  /// What the program is given that [Command.run] runs.
+  required final List<String> arguments,
 
   /// The kind of library, or null for an executable.
   required final LibraryKind? kind,
@@ -72,68 +29,96 @@ final class CommandOptions._({
 
   /// Whether the program loads what it imports deferred from files.
   required final bool splits,
+  required final bool reportsTimes,
   required final CompileOptions compile,
 }) {
-  /// Throws [UsageError] if [arguments] do not make a command.
-  factory(List<String> arguments) {
-    final given = _Arguments(arguments);
-    final source = given.sources.singleOrNull, output = given.last('-o');
-    if (source == null || output == null) throw UsageError(usage);
-    final kind = _kindOf(given.last('--kind') ?? 'exe');
-    final target = _targetOf(given.last('--target'));
-    final assets = given.values['--asset'] ?? const [];
-    final header = given.last('--header');
-    final installName = given.last('--install-name');
-    final runsHooks = !given.has('--no-hooks');
-    final reportsAssets = given.has('--report-assets');
-    if (kind == null) {
-      if (header != null) throw UsageError('Only libraries have headers.');
-    } else if (assets.isNotEmpty || reportsAssets || !runsHooks) {
+  /// Throws [UsageError] if [given] does not make a command.
+  factory(Arguments given) {
+    final command = given.command, sources = given.sources;
+    final source = sources.firstOrNull, output = given.last(.output);
+    if (source == null) {
+      throw given.error('Name a source file, such as app.dart.');
+    }
+    if (!source.endsWith('.dart') && !File(source).existsSync()) {
       throw UsageError(
-        '--asset, --no-hooks and --report-assets are for executables.',
+        'There is no command or file "$source".\n'
+        'Run "dartc --help" for the commands.',
       );
     }
-    if (!target.makes(kind)) {
-      throw UsageError(
-        'dartc makes no ${kind == null ? 'executable' : '${kind.name} library'} '
-        'for ${target.label}.',
-      );
+    if (sources.length > 1 && command != .run) {
+      throw given.error('Only one source file can be given: ${sources[1]}');
     }
-    final splits = given.has('--split');
-    if (splits && kind != null) {
-      throw UsageError('--split is for executables.');
+    if (output == null && command == .build) {
+      throw given.error('Name the file to write, such as -o app.');
     }
-    if (installName != null && (kind != .shared || target.system != .macos)) {
-      throw UsageError('Only macOS shared libraries have an install name.');
-    }
+    final kind = _kindOf(given.last(.emit) ?? 'exe');
+    final target = _targetOf(given.last(.target));
+    _requireFitting(given, kind, target);
     return CommandOptions._(
+      command: command,
       source: source,
-      output: output,
+      output: output ?? '',
+      arguments: sources.sublist(1),
       kind: kind,
-      header: header,
-      installName: installName,
-      supplies: _suppliesOf(assets),
-      runsHooks: runsHooks,
-      reportsAssets: reportsAssets,
-      splits: splits,
+      header: given.last(.header),
+      installName: given.last(.installName),
+      supplies: _suppliesOf(given.all(.asset)),
+      runsHooks: !given.has(.noHooks),
+      reportsAssets: given.has(.reportAssets),
+      splits: given.has(.split),
+      reportsTimes: given.has(.timings),
       compile: CompileOptions(
         target: target,
         environment: {
-          for (final given in given.values['--define'] ?? const <String>[])
-            ..._definition(given),
+          for (final text in given.all(.define)) ..._definition(text),
         },
-        checksAssertions: given.has('--enable-asserts'),
-        namesFunctions: given.has('--symbols'),
-        threads: _threadsOf(given.last('--threads')),
-        simplifies: !given.has('--no-simplify-mir'),
+        checksAssertions: given.has(.enableAsserts),
+        namesFunctions: given.has(.symbols),
+        threads: _threadsOf(given.last(.threads)),
+        simplifies: !given.has(.noOptimize),
       ),
     );
+  }
+
+  /// Throws [UsageError] if an option is not for the [kind] of result or not
+  /// for the [target].
+  static void _requireFitting(
+    Arguments given,
+    LibraryKind? kind,
+    Target target,
+  ) {
+    if (kind == null) {
+      if (given.has(.header)) throw UsageError('Only libraries have headers.');
+    } else {
+      for (final option in const [
+        Option.asset,
+        Option.noHooks,
+        Option.reportAssets,
+        Option.split,
+      ]) {
+        if (given.has(option)) {
+          throw UsageError('${option.name} is for programs.');
+        }
+      }
+    }
+    if (given.command != .check && !target.makes(kind)) {
+      throw UsageError(
+        'dartc makes no ${kind == null ? 'program' : '${kind.name} library'} '
+        'for ${target.label}.',
+      );
+    }
+    if (given.has(.installName) &&
+        (kind != .shared || target.system != .macos)) {
+      throw UsageError('Only macOS shared libraries have an install name.');
+    }
   }
 
   static LibraryKind? _kindOf(String name) => name == 'exe'
       ? null
       : LibraryKind.values.where((kind) => kind.name == name).firstOrNull ??
-            (throw UsageError('Unknown kind of output: $name'));
+            (throw UsageError(
+              'Expected --emit exe, object, static or shared: $name',
+            ));
 
   static Target _targetOf(String? name) {
     if (name == null) {
@@ -174,45 +159,92 @@ final class CommandOptions._({
 }
 
 /// The arguments of a command by the options that they belong to.
-final class _Arguments(List<String> arguments) {
-  final sources = <String>[];
-  final switches = <String>{};
-  final values = <String, List<String>>{};
+final class Arguments._(final Command command) {
+  /// Reads [arguments], which start with the name of a command, or else are
+  /// for [Command.build].
+  factory(List<String> arguments) {
+    for (final command in Command.values) {
+      if (command.name == arguments.first) {
+        return Arguments._(command).._read(arguments.sublist(1).iterator);
+      }
+    }
+    return Arguments._(.build).._read(arguments.iterator);
+  }
 
-  this {
-    final rest = arguments.iterator;
+  /// The source, and behind it all that is for the program that is run.
+  final sources = <String>[];
+  var wantsHelp = false;
+  final _values = <Option, List<String>>{};
+
+  /// What some options were called before. They go with the next version that
+  /// may break programs.
+  static const _former = {
+    '--kind': '--emit',
+    '--no-simplify-mir': '--no-optimize',
+  };
+
+  void _read(Iterator<String> rest) {
     while (rest.moveNext()) {
       final argument = rest.current;
-      if (!argument.startsWith('-')) {
+      final isForProgram = command == .run && sources.isNotEmpty;
+      if (isForProgram || !argument.startsWith('-')) {
         sources.add(argument);
-        continue;
-      }
-      if (argument.startsWith('-D')) {
-        final text = argument.substring(2);
-        _add('--define', text.isEmpty ? _next(rest, '-D') : text);
-        continue;
-      }
-      final equals = argument.indexOf('=');
-      final name = equals < 0 ? argument : argument.substring(0, equals);
-      final value = equals < 0 ? null : argument.substring(equals + 1);
-      if (_valued.contains(name)) {
-        _add(name, value ?? _next(rest, name));
-      } else if (_switches.contains(argument)) {
-        switches.add(argument);
+      } else if (argument == '-h' || argument == '--help') {
+        wantsHelp = true;
       } else {
-        throw UsageError('Unknown option: $argument\n$usage');
+        _readOption(argument, rest);
       }
     }
   }
 
-  static String _next(Iterator<String> rest, String name) => rest.moveNext()
-      ? rest.current
-      : throw UsageError('Missing value for $name.');
+  void _readOption(String argument, Iterator<String> rest) {
+    if (argument.startsWith('-D') && argument.length > 2) {
+      return _add(.define, argument.substring(2));
+    }
+    final equals = argument.indexOf('=');
+    var name = equals < 0 ? argument : argument.substring(0, equals);
+    name = _former[name] ?? name;
+    final option =
+        _optionOf(name) ?? (throw error('Unknown option: $argument'));
+    if (!option.commands.contains(command)) {
+      throw error('dartc ${command.name} does not take ${option.name}.');
+    }
+    if (option.value == null) {
+      if (equals >= 0) throw error('${option.name} takes no value: $argument');
+      _add(option, '');
+    } else if (equals >= 0) {
+      _add(option, argument.substring(equals + 1));
+    } else if (rest.moveNext()) {
+      _add(option, rest.current);
+    } else {
+      throw error('Missing value for $argument.');
+    }
+  }
 
-  void _add(String name, String value) => (values[name] ??= []).add(value);
+  static Option? _optionOf(String name) {
+    for (final option in Option.values) {
+      if (option.name == name || option.short == name) return option;
+    }
+    return null;
+  }
 
-  bool has(String name) => switches.contains(name);
+  void _add(Option option, String value) => (_values[option] ??= []).add(value);
 
-  /// The value of [name], of which the last one counts.
-  String? last(String name) => values[name]?.last;
+  bool has(Option option) => _values.containsKey(option);
+
+  List<String> all(Option option) => _values[option] ?? const [];
+
+  /// The value of [option], of which the last one counts.
+  String? last(Option option) => _values[option]?.last;
+
+  /// Whether errors are objects of JSON.
+  bool get writesJson => switch (last(.diagnostics)) {
+    null || 'text' => false,
+    'json' => true,
+    final other => throw error('Expected --diagnostics text or json: $other'),
+  };
+
+  UsageError error(String message) => UsageError(
+    '$message\nRun "dartc ${command.name} --help" for its options.',
+  );
 }

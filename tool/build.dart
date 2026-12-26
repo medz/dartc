@@ -79,7 +79,7 @@ Future<void> main(List<String> arguments) async {
       '${_literal(packLibraries(Directory.current.uri))});';
   final command = _writeCommandEntry(libraries);
   stdout.writeln('Compiler entry ${command.path}');
-  await _compile(seed, [command.path, '-o', output]);
+  await _compile(seed, [command.path, _version, '-o', output]);
   if (releases.isNotEmpty) {
     await _writeReleases(
       releases,
@@ -88,6 +88,13 @@ Future<void> main(List<String> arguments) async {
       command,
     );
   }
+}
+
+/// The definition of the version that the package dartc has.
+String get _version {
+  final text = File('pub/dartc/pubspec.yaml').readAsStringSync();
+  final version = RegExp(r'^version: (\S+)$', multiLine: true).firstMatch(text);
+  return '-Ddartc.version=${version![1]}';
 }
 
 /// What the compiler is called on [host].
@@ -101,7 +108,7 @@ Future<void> _writeReleases(
   String libraries,
   File command,
 ) async {
-  final library = _writeLibraryEntry(libraries);
+  final library = _writeLibraryEntry(libraries), version = _version;
   for (final target in targets) {
     final label = target.label, mac = target.system == .macos;
     final name = mac
@@ -119,7 +126,8 @@ Future<void> _writeReleases(
       [compiler],
       [
         library.path,
-        '--kind=shared',
+        version,
+        '--emit=shared',
         '--target=$label',
         '--symbols',
         if (mac) '--install-name=@rpath/$name',
@@ -129,7 +137,7 @@ Future<void> _writeReleases(
     );
     await _compile(
       [compiler],
-      [command.path, '--target=$label', '--symbols', '-o', executable],
+      [command.path, version, '--target=$label', '--symbols', '-o', executable],
     );
     final bundle = 'build/standalone/dartc-$label';
     await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));

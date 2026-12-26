@@ -60,8 +60,8 @@ void main() {
         final output = '$work/exports.${kind.extension}';
         await _compile([
           source.path,
-          '--no-simplify-mir',
-          '--kind',
+          '--no-optimize',
+          '--emit',
           kind.name,
           '--header',
           '$work/exports.h',
@@ -104,7 +104,7 @@ void main() {
         await _fixture(work);
         final exe = '$work/imports.exe';
         await commandKeeping('$_suite/imports.dart', [
-          if (!simple) '--no-simplify-mir',
+          if (!simple) '--no-optimize',
         ], exe);
         await expectResult(exe, (
           exitCode: 0,

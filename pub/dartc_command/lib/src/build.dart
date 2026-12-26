@@ -12,6 +12,8 @@ import 'package:dartc_driver/dartc_driver.dart'
         writeNativeLibrary;
 import 'package:dartc_sources/dartc_sources.dart';
 
+import 'times.dart';
+
 /// Compiles the program at [path], with the package configuration file
 /// [packages] if given.
 ///
@@ -27,6 +29,7 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Map<String, List<String>>? sources,
   bool splits = false,
+  Times? times,
 }) async {
   // Its frame ends before the functions are selected, and the analysis with it.
   Future<ObjectPlan> read() async {
@@ -38,18 +41,22 @@ Future<CommandImage> buildExecutable(
       declared: options.environment,
     );
     sources?.addAll(program.imported);
+    times?.end('read and check');
     final plan = _plan(options, splits: splits);
     await plan.readCommand(program);
+    times?.end('translate');
     return plan;
   }
 
   final emit = await _reported(path, () async {
     final plan = await read();
-    return plan.command(
+    final emit = plan.command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
     );
+    times?.end('select functions');
+    return emit;
   });
   return emit();
 }
@@ -68,9 +75,10 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
+  Times? times,
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
-  final (plan, header) = await _readLibrary(path, libraries, options);
+  final (plan, header) = await _readLibrary(path, libraries, options, times);
   final code = await plan.library();
   return (
     bytes: writeNativeLibrary(
@@ -91,10 +99,13 @@ Future<(ObjectPlan, String header)> _readLibrary(
   String path,
   StandardLibraries libraries,
   CompileOptions options,
+  Times? times,
 ) async {
   final program = Program.load(path, libraries, declared: options.environment);
-  final plan = _plan(options);
-  return (plan, await plan.readLibrary(program));
+  times?.end('read and check');
+  final plan = _plan(options), header = await plan.readLibrary(program);
+  times?.end('translate');
+  return (plan, header);
 }
 
 ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(

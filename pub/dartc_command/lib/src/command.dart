@@ -1,4 +1,5 @@
-import 'dart:convert' show utf8;
+import 'dart:convert' show jsonEncode, utf8;
+import 'dart:io';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
@@ -7,31 +8,119 @@ import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
+import 'times.dart';
+import 'usage.dart';
 
-/// Compiles as [arguments] tell, against [libraries], and gives the exit code.
+/// What `tool/build.dart` tells of the version.
+const _version = String.fromEnvironment(
+  'dartc.version',
+  defaultValue: 'from a checkout',
+);
+
+/// Does what [arguments] tell, against [libraries], and gives the exit code:
+/// 0, 1 if the program has an error, 64 if the command has one, or that of the
+/// program that was run.
 Future<int> runCommand(
   List<String> arguments,
   StandardLibraries libraries, {
   required StringSink output,
   required StringSink errors,
 }) async {
-  if (arguments.contains('-h') || arguments.contains('--help')) {
+  if (const ['-h', '--help'].contains(arguments.firstOrNull)) {
     output.writeln(usage);
     return 0;
   }
-  try {
-    final options = CommandOptions(arguments);
-    options.kind == null
-        ? await _writeExecutable(options, libraries, output)
-        : await _writeLibrary(options, options.kind!, libraries);
+  if (arguments.firstOrNull == '--version') {
+    output.writeln('dartc $_version');
     return 0;
+  }
+  if (arguments.isEmpty) {
+    errors.writeln(usage);
+    return 64;
+  }
+  var writesJson = false;
+  try {
+    final given = Arguments(arguments);
+    if (given.wantsHelp) {
+      output.writeln(usageOf(given.command));
+      return 0;
+    }
+    writesJson = given.writesJson;
+    return await _do(CommandOptions(given), libraries, output, errors);
   } on UsageError catch (error) {
     errors.writeln(error.message);
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
-    errors.writeln(failure);
+    errors.writeln(writesJson ? _dataOf(failure) : failure);
     return 1;
+  }
+}
+
+Future<int> _do(
+  CommandOptions options,
+  StandardLibraries libraries,
+  StringSink output,
+  StringSink errors,
+) async {
+  switch (options.command) {
+    case .check:
+      final declared = options.compile.environment;
+      Program.load(options.source, libraries, declared: declared);
+      return 0;
+    case .run:
+      return _run(options, libraries, output);
+    case .build:
+      final times = options.reportsTimes ? Times() : null;
+      if (options.kind case final kind?) {
+        await _writeLibrary(options, kind, libraries, times);
+      } else {
+        await _writeExecutable(
+          options,
+          libraries,
+          output,
+          options.output,
+          times,
+        );
+      }
+      if (times != null) errors.write(times.finish());
+      return 0;
+  }
+}
+
+/// What tools read of [failure]: an object of JSON on each line.
+String _dataOf(Exception failure) => failure is CompileFailure
+    ? [
+        for (final problem in failure.problems)
+          '{"path":${jsonEncode(problem.path)},"line":${problem.line},'
+              '"column":${problem.column},'
+              '"message":${jsonEncode(problem.message)}}',
+      ].join('\n')
+    : '{"message":${jsonEncode('$failure')}}';
+
+/// Builds the program for a moment and gives its exit code.
+Future<int> _run(
+  CommandOptions options,
+  StandardLibraries libraries,
+  StringSink output,
+) async {
+  final directory = Directory.systemTemp.createTempSync('dartc-run-');
+  try {
+    final name = Uri.file(options.source).pathSegments.last;
+    final program =
+        '${directory.path}/${name.replaceFirst(RegExp(r'\.dart$'), '')}'
+        '${Platform.isWindows ? '.exe' : ''}';
+    await _writeExecutable(options, libraries, output, program, null);
+    final process = await Process.start(
+      program,
+      options.arguments,
+      mode: .inheritStdio,
+    );
+    final code = await process.exitCode;
+    // As shells tell of a signal that ended a program.
+    return code < 0 && !Platform.isWindows ? 128 - code : code;
+  } finally {
+    directory.deleteSync(recursive: true);
   }
 }
 
@@ -39,6 +128,8 @@ Future<void> _writeExecutable(
   CommandOptions options,
   StandardLibraries libraries,
   StringSink output,
+  String path,
+  Times? times,
 ) async {
   final compile = options.compile, target = compile.target.label;
   final hooks = options.runsHooks
@@ -51,6 +142,7 @@ Future<void> _writeExecutable(
           threads: compile.threads,
         )
       : null;
+  times?.end('run build hooks');
   final demands = AssetDemands(hooks?.supplies ?? options.supplies);
   final image = await buildExecutable(
     options.source,
@@ -58,15 +150,14 @@ Future<void> _writeExecutable(
     compile,
     assets: demands,
     splits: options.splits,
+    times: times,
   );
   final assets = demands.assemble(target);
-  await assets.placeBeside(
-    options.output,
-    () => writeExecutable(image.stream, options.output),
-  );
+  await assets.placeBeside(path, () => writeExecutable(image.stream, path));
   if (image.modules case final modules?) {
-    _writeModules(modules, '${options.output}.features');
+    _writeModules(modules, '$path.features');
   }
+  times?.end('optimize and write');
   if (options.reportsAssets) {
     [...?hooks?.report, ...assets.report].forEach(output.writeln);
   }
@@ -113,6 +204,7 @@ Future<void> _writeLibrary(
   CommandOptions options,
   LibraryKind kind,
   StandardLibraries libraries,
+  Times? times,
 ) async {
   final (:bytes, :header, :linkedNames) = await buildLibrary(
     options.source,
@@ -121,9 +213,11 @@ Future<void> _writeLibrary(
     options.compile,
     name: options.output,
     installName: options.installName,
+    times: times,
   );
   if (options.header case final path?) {
     writeOutput(utf8.encode(header), path, isExecutable: false);
   }
   writeLibrary(bytes, linkedNames, options.output, kind);
+  times?.end('optimize and write');
 }
