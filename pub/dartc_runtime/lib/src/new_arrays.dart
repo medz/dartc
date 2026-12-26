@@ -49,11 +49,8 @@ LirFunction _array(
     b.write(result, 0, tag);
   } else {
     if (plan._bumps) {
-      final usual = f.block();
       b = f.block();
-      final object = _claimed(fits, usual, b, bytes);
-      usual.write(object, 0, tag);
-      _endUnset(usual, object, length, bytes);
+      _makeAtOnce(f, fits, b, tag, length, bytes, cleared: false);
     } else {
       b = fits;
     }
@@ -69,14 +66,42 @@ LirFunction _array(
   return f.finish(signature: _returnsReference);
 }
 
-/// The object that [bytes] of the grant in use make, in the block [usual],
-/// which needs no frame. What is left of the grant is too [short] otherwise.
-ValueId _claimed(
+/// Returns an array that the grant in use has room for, or the one put aside,
+/// without a frame. Goes on with [rest] otherwise, or if more is to be cleared
+/// than takes a call.
+void _makeAtOnce(
+  WordBuilder f,
   WordBlock b,
-  WordBlock usual,
-  WordBlock short,
-  ValueId bytes,
-) => _claim(b, usual, short, b.data(heapState), bytes).$1;
+  WordBlock rest,
+  ValueId tag,
+  ValueId length,
+  ValueId bytes, {
+  required bool cleared,
+  bool aside = false,
+}) {
+  if (cleared) {
+    final small = f.block();
+    b.branch(b.less(b.number(_few), bytes), rest, small);
+    b = small;
+  }
+  final usual = f.block();
+  final grant = b.offset(b.data(heapState), aside ? _aside - _cursor : 0);
+  final object = _claim(b, usual, rest, grant, bytes).$1;
+  usual.write(object, 0, tag);
+  if (!cleared) return _endUnset(usual, object, length, bytes);
+  final last = usual.offset(usual.sum(object, bytes), -8);
+  final zero = usual.number(0);
+  usual.write(last, 0, zero);
+  // Two at a time, of which the second one can be the last again.
+  final words = f.block(1), done = f.block();
+  usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
+  final at = words.parameters.single, next = words.offset(at, 16);
+  words.write(at, 0, zero);
+  words.write(at, 8, zero);
+  words.fork(words.less(next, last), words.edge([next]), done.edge());
+  done.write(object, heapFormat.count, length);
+  done.end = Return(object);
+}
 
 /// Returns an array whose caller fills the payload. Equality also reads the
 /// padding at the end of the last word. For an empty String this is the count.
@@ -104,8 +129,7 @@ LirFunction _cleared(HeapPlan plan) {
 }
 
 /// Returns a new array whose elements are zero. Only what an earlier object may
-/// have used needs to be cleared. That is all of a small one in the grant in
-/// use, which calls nothing.
+/// have used needs to be cleared.
 void _returnCleared(
   WordBuilder f,
   WordBlock b,
@@ -115,22 +139,8 @@ void _returnCleared(
   HeapPlan plan,
 ) {
   if (plan._bumps) {
-    final small = f.block(), usual = f.block(), rest = f.block();
-    b.branch(b.less(b.number(_few), bytes), rest, small);
-    final object = _claimed(small, usual, rest, bytes);
-    usual.write(object, 0, tag);
-    final last = usual.offset(usual.sum(object, bytes), -8);
-    final zero = usual.number(0);
-    usual.write(last, 0, zero);
-    // Two at a time, of which the second one can be the last again.
-    final words = f.block(1), done = f.block();
-    usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
-    final at = words.parameters.single, next = words.offset(at, 16);
-    words.write(at, 0, zero);
-    words.write(at, 8, zero);
-    words.fork(words.less(next, last), words.edge([next]), done.edge());
-    done.write(object, heapFormat.count, length);
-    done.end = Return(object);
+    final rest = f.block();
+    _makeAtOnce(f, b, rest, tag, length, bytes, cleared: true);
     b = rest;
   }
   final heap = plan.indexed ? b.data(heapState) : null;
@@ -147,7 +157,7 @@ void _returnCleared(
 }
 
 /// A call takes longer than to clear so many bytes in place.
-const _few = 128;
+const _few = 256;
 
 /// The aligned size of an array of [length] elements, in the block that
 /// follows the check. Test the count before scaling it or adding the header.

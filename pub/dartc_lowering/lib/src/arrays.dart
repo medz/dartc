@@ -22,7 +22,16 @@ extension on _Lowering {
     final NewArray(:length, :cleared) = op;
     final tag = _number(op.classTag);
     if (cleared) return _storage(allocateReferences, tag, length);
-    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
+    // The size of a short array of a known length is known too.
+    final made = switch (_bounds.literal(length)) {
+      final n? when n < 1 << 16 => _storage(
+        allocateObject,
+        tag,
+        _number(heapFormat.payload + 8 * n),
+      ),
+      _ => _storage(allocateUnset, tag, _wordBytes(length)),
+    };
+    _definitions.add((id, made));
     _add(StoreWord(id, length, .word, heapFormat.count));
     return null;
   }

@@ -52,7 +52,7 @@ extension on _Lowering {
   }
 
   Set<ValueId> _youngAfter(ValueId id, MirOp op) => {
-    if (op is InstanceOp) id,
+    if (op is InstanceOp || op is NewArray) id,
     ...?_ahead.renewed[id],
   };
 
