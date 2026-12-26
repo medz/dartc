@@ -23,8 +23,8 @@ collection/queue.dart DoubleLinkedQueue
     takeWhile toList toSet where whereType
 collection/queue.dart ListQueue
   Iterable: any contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet where
-    whereType
+    isNotEmpty join map reduce singleWhere skipWhile takeWhile toList toSet
+    where whereType
 collection/queue.dart _CastQueue
   Iterable: any every expand first firstWhere fold followedBy forEach isNotEmpty
     join lastWhere map reduce single singleWhere skip skipWhile take takeWhile
@@ -147,9 +147,9 @@ iterables/adapters.dart IteratorIterable
     single singleWhere skip skipWhile take takeWhile toList toSet toString where
     whereType
 iterables/adapters.dart MappedIterable
-  Iterable: any cast contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join lastWhere map reduce singleWhere skip skipWhile take
-    takeWhile toList toSet toString where whereType
+  Iterable: any cast contains every expand first firstWhere fold followedBy
+    forEach isNotEmpty join lastWhere map reduce single singleWhere skipWhile
+    take takeWhile toList toSet toString where whereType
 iterables/adapters.dart SkipIterable
   Iterable: any cast contains elementAt every expand first firstWhere fold
     followedBy forEach isEmpty isNotEmpty join last lastWhere length map reduce
@@ -186,10 +186,10 @@ iterables/cast.dart CastIterable
     where whereType
 iterables/cast.dart CastList
   ListBase: + any asMap elementAt every expand fillRange first first= firstWhere
-    fold followedBy forEach getRange indexOf indexWhere isEmpty isNotEmpty
-    iterator join last last= lastIndexOf lastIndexWhere lastWhere map reduce
-    reversed single singleWhere skip skipWhile sublist take takeWhile toList
-    toSet toString where whereType
+    fold followedBy forEach getRange indexOf indexWhere isEmpty isNotEmpty join
+    last last= lastIndexOf lastIndexWhere lastWhere map reduce reversed single
+    singleWhere skip skipWhile sublist take takeWhile toList toSet toString
+    where whereType
 iterables/cast.dart CastMap
   MapBase: addAll addEntries entries isEmpty isNotEmpty map toString
 iterables/cast.dart CastSet
@@ -232,26 +232,22 @@ iterables/hashed.dart _HashValues
     whereType
 iterables/indexed.dart GeneratedView
   Iterable: any cast contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
-    where whereType
-iterables/indexed.dart IndexedMap
-  Iterable: any cast contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
-    where whereType
+    isNotEmpty join map reduce singleWhere skipWhile takeWhile toList toSet
+    toString where whereType
 iterables/indexed.dart IndexedRange
   Iterable: any cast contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
-    where whereType
+    isNotEmpty join map reduce singleWhere skipWhile takeWhile toList toSet
+    toString where whereType
 iterables/indexed.dart ListAsMap
   MapBase: cast containsValue entries isEmpty isNotEmpty map toString
 iterables/indexed.dart ReversedView
   Iterable: any cast every expand firstWhere fold followedBy forEach isNotEmpty
-    join reduce singleWhere skipWhile takeWhile toList toSet toString where
+    join map reduce singleWhere skipWhile takeWhile toList toSet toString where
     whereType
 iterables/indexed.dart _Positions
   Iterable: any cast contains every expand firstWhere fold followedBy forEach
-    isNotEmpty join reduce singleWhere skipWhile takeWhile toList toSet toString
-    where whereType
+    isNotEmpty join map reduce singleWhere skipWhile takeWhile toList toSet
+    toString where whereType
 typed_data/floats.dart _Float32List
   ListBase: any asMap cast elementAt every expand first first= firstWhere fold
     followedBy getRange indexWhere join last last= lastIndexWhere lastWhere map

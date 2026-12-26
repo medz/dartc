@@ -3,6 +3,7 @@
 ### ⚠️ Breaking changes
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
 
 ### 🌍 Platforms
 
@@ -13,7 +14,6 @@
 - **`dartc run app.dart` compiles and runs a program in one step**, with the arguments behind the source file, and ends with its exit code, also when Ctrl-C lets the program close its things first. **`dartc check app.dart` only reports the errors** of a program or a library. `dartc build` is what dartc does without a command.
 - **`dartc test` compiles the tests of a package and runs them**, each file in a process of its own. They use `package:test` as they are.
 - **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
-- `--emit` and `--no-optimize` are the names of `--kind` and `--no-simplify-mir` now. The former names still work.
 - **dartc tells every problem at once and shows where it is**, not only the first one of each function. The line of the source is below each message, with a mark under the part that is wrong. Messages say what is expected and what was found, and paths are relative to the working directory. `SourceProblem` has the line and the length of that part as `text` and `length`.
 
 ### ⚡ Speed

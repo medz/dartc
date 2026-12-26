@@ -27,7 +27,7 @@ void main() {
     final source = await _source(directory);
     final options = CompileOptions(
       target: hostTarget!,
-      environment: _Environment({'COLOR': 'green'}),
+      define: _Environment({'COLOR': 'green'}),
     );
     // The two independent requests can reach the library from different isolates.
     final (program, library) = await (

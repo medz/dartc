@@ -131,7 +131,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
   @override
   Iterable<T> whereType<T>() => WhereTypeIterable<T>(this);
   @override
-  Iterable<T> map<T>(T Function(E element) f) => IndexedMap<E, T>(this, f);
+  Iterable<T> map<T>(T Function(E element) f) => MappedIterable<E, T>(this, f);
   @override
   Iterable<T> expand<T>(Iterable<T> Function(E element) f) =>
       ExpandIterable<E, T>(this, f);

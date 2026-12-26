@@ -330,6 +330,38 @@ extension on _Builder {
   _Typed _knownAs(DartType type, _Typed object) =>
       _Typed.of(_declared(type)!, object.word).typed(type);
 
+  /// An object that its reader knows to run the code that a class has for
+  /// [type], so that what it holds is held as there.
+  _Typed _ownAs(DartType type, _Typed object) => _Typed.of(
+    objects.receivers(type as InterfaceType)!,
+    object.word,
+  ).typed(type);
+
+  /// Whether [object] is one that [_ownAs] can give.
+  _Typed _isOwn(DartType type, _Typed object) => _deferFor(
+    [type],
+    (types) => Declaration(
+      library: 'dartc:types',
+      name: '${object.kind.key} is own ${types.single.key}',
+    ),
+    [object],
+    _Value.boolean,
+    (f, words, types) {
+      final kind = f.objects.receivers(types.single as InterfaceType)!;
+      final own = f.objects.all(kind).toSet();
+      return f._boolean(
+        f._matching(
+          [
+            for (final c in f.objects.all(words.single.kind as _Instances))
+              (c.tag, own.contains(c)),
+          ],
+          () => f._define(ClassTag(words.single.word)),
+          (_) => throw const _OutsideSlice(),
+        ),
+      );
+    },
+  );
+
   /// A function of `primitives.dart`, or a member of a number that the
   /// machine computes.
   _Typed _primitive(String name, List<_Typed> args) {

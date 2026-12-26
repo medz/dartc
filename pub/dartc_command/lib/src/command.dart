@@ -72,7 +72,7 @@ Future<int> _do(
 ) async {
   switch (options.command) {
     case .check:
-      final declared = options.compile.environment;
+      final declared = options.compile.define;
       Program.load(options.source, libraries, declared: declared);
       return 0;
     case .run:
