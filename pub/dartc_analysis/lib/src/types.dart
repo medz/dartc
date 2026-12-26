@@ -205,13 +205,11 @@ final class Types() {
   ];
 
   DeclarationId aliasOf(TypeId type) => DeclarationId(_heads[type.index]);
-  TypeId aliasArgument(TypeId type, int index) =>
-      TypeId(item(type, index) >> 2);
-  Variance aliasVariance(TypeId type, int index) =>
-      Variance.values[item(type, index) & 3];
-
   List<TypeId> aliasArguments(TypeId type) => [
-    for (var i = 0; i < count(type); i++) aliasArgument(type, i),
+    for (var i = 0; i < count(type); i++) TypeId(item(type, i) >> 2),
+  ];
+  List<Variance> aliasVariances(TypeId type) => [
+    for (var i = 0; i < count(type); i++) Variance.values[item(type, i) & 3],
   ];
 
   FunctionShape shapeOf(TypeId function) => FunctionShape(this, function);
