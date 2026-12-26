@@ -38,7 +38,7 @@
 - **A large heap uses large pages on Linux**, once it has 16 MB, and a collection waits less for memory. dartc builds itself in 7% less time, and a program with a cache of 4 million entries takes a fifth less.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
-- **`print` takes 65% less time for a line of ASCII**, and a quarter less for one with other characters. Programs that print are up to 0.8 KB smaller.
+- **`print` takes 65% less time for a line of ASCII**, and about a tenth less for one in Chinese. Programs that print are up to 0.8 KB smaller.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
 - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
