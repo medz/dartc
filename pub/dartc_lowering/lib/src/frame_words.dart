@@ -104,7 +104,9 @@ final class _FrameWords(
           _shared.addAll([(space, at & -8), (space, (at & -8) + 8)]);
         }
       }
-      b.end.inputs.forEach(_give);
+      for (final input in b.end.inputs) {
+        _give(input);
+      }
     }
     _places.removeWhere((_, place) => !_spaces.contains(place.$1));
   }

@@ -40,7 +40,9 @@ extension MirRegions on MirFunction {
           }
         }
       }
-      b.end.inputs.forEach(last.remove);
+      for (final input in b.end.inputs) {
+        last.remove(input);
+      }
     }
     return last;
   }

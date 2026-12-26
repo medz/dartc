@@ -221,18 +221,6 @@ bool _selectable(BasicBlock<MirOp> block) => switch (block.definitions) {
   _ => false,
 };
 
-ValueTable<int> _useCounts(MirFunction body) {
-  final counts = ValueTable<int>(body.valueLimit);
-  void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
-  for (final b in body.blocks) {
-    for (final (_, op) in b.definitions) {
-      op.inputs.forEach(read);
-    }
-    b.end.inputs.forEach(read);
-  }
-  return counts;
-}
-
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {

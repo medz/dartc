@@ -130,27 +130,35 @@ final class const CallSignature({
 
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
-final class FunctionBody<O extends Operation>(
+final class FunctionBody<O extends Operation>._(
   final Declaration declaration,
-  Iterable<BasicBlock<O>> blocks, {
-  final CallSignature signature = const CallSignature(),
-}) {
-  final List<BasicBlock<O>> blocks = .unmodifiableOf(blocks);
+  final List<BasicBlock<O>> blocks,
+  final CallSignature signature,
+) {
+  new(
+    Declaration declaration,
+    Iterable<BasicBlock<O>> blocks, {
+    CallSignature signature = const CallSignature(),
+  }) : this._(declaration, .unmodifiableOf(blocks), signature);
 
   /// This function with [blocks], or this one itself if they are its own.
   FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) {
     if (identical(blocks, this.blocks)) return this;
+    if (blocks is List<BasicBlock<O>> &&
+        blocks.length == this.blocks.length &&
+        sameValues(blocks, this.blocks)) {
+      return this;
+    }
     final next = FunctionBody(declaration, blocks, signature: signature);
     if (next.blocks.length != this.blocks.length) return next;
-    for (var i = 0; i < next.blocks.length; i++) {
-      if (!identical(next.blocks[i], this.blocks[i])) {
-        if (_dominators != null && _hasPathsOf(next)) {
-          next._dominators = _dominators;
-        }
-        return next;
-      }
+    if (blocks is! List<BasicBlock<O>> &&
+        sameValues(next.blocks, this.blocks)) {
+      return this;
     }
-    return this;
+    if (_dominators != null && _hasPathsOf(next)) {
+      next._dominators = _dominators;
+    }
+    return next;
   }
 
   /// Whether [other], with as many blocks, has the same ones at the same
@@ -173,8 +181,7 @@ final class FunctionBody<O extends Operation>(
   /// This function without the answers below, which take more room than it
   /// does. One that waits for the next phase needs none but its callees.
   FunctionBody<O> get atRest =>
-      FunctionBody(declaration, blocks, signature: signature)
-        .._callees = _callees;
+      FunctionBody<O>._(declaration, blocks, signature).._callees = _callees;
 
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
@@ -196,7 +203,16 @@ final class FunctionBody<O extends Operation>(
   }
 
   /// Whether an operation here is a [trait].
-  bool has(Trait trait) => blocks.any((b) => b.has(trait));
+  bool has(Trait trait) => _traits >> trait.index & 1 != 0;
+  late final int _traits = _findTraits();
+
+  int _findTraits() {
+    var traits = 0;
+    for (final b in blocks) {
+      traits |= b._traits;
+    }
+    return traits;
+  }
 
   Dominators<O> get dominators => _dominators ??= Dominators.of(blockTable);
   Dominators<O>? _dominators;
@@ -240,6 +256,10 @@ final class FunctionBody<O extends Operation>(
     return homes;
   }
 
+  /// The number of reads, including repeated reads in one block.
+  int usesOf(ValueId id) => _uses[id.index];
+  late final _uses = useCounts(blocks, valueLimit);
+
   /// The blocks that read each value, each once.
   late final ValueTable<List<BlockId>> readers = _readers();
 
@@ -256,9 +276,13 @@ final class FunctionBody<O extends Operation>(
       }
 
       for (final (_, op) in b.definitions) {
-        op.inputs.forEach(read);
+        for (final input in op.inputs) {
+          read(input);
+        }
       }
-      b.end.inputs.forEach(read);
+      for (final input in b.end.inputs) {
+        read(input);
+      }
     }
     return readers;
   }
@@ -361,8 +385,8 @@ final class BasicBlock<O extends Operation>._(
     return traits;
   }
 
-  /// Whether [id] is a call here whose exceptions go to a handler. Only the
-  /// call itself can end the block, so no body can take its place.
+  /// Whether [id] is a call here whose exceptions go to a handler. The
+  /// call must end its block, and each destination belongs to that call alone.
   bool catches(ValueId id) => switch (end) {
     Catch(:final call) => call == id,
     _ => false,

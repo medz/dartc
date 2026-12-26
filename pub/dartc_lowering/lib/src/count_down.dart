@@ -30,7 +30,6 @@ final class _CountIndex(final MirFunction f) {
   late final blocks = f.blockTable;
   late final ops = f.operations;
   late final hasForeignCalls = ops.values.any((op) => op is ForeignCall);
-  late final uses = _useCounts(f);
   Incoming<MirOp> get incoming => f.incoming;
 }
 
@@ -42,13 +41,12 @@ MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
         when header.parameters.contains(i) &&
             !header.parameters.contains(n) &&
             !header.definitions.any((d) => d.$1 == n)) {
-      final uses = index.uses;
       final at = header.parameters.indexOf(i);
       final step = _stepOf(f, ops, i);
       if (step == null ||
-          uses[i] != 2 ||
-          uses[condition] != 1 ||
-          uses[step.id] != 1 ||
+          f.usesOf(i) != 2 ||
+          f.usesOf(condition) != 1 ||
+          f.usesOf(step.id) != 1 ||
           yes.block == no.block ||
           no.block == id ||
           _reachedBefore(blocks, no.block, id).contains(step.block)) {
@@ -85,18 +83,6 @@ MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
 }
 
 bool _isOne(MirOp? op) => op is IntLiteral && op.value == 1;
-
-Map<ValueId, int> _useCounts(MirFunction f) {
-  final uses = <ValueId, int>{};
-  void use(ValueId v) => uses[v] = (uses[v] ?? 0) + 1;
-  for (final b in f.blocks) {
-    for (final (_, op) in b.definitions) {
-      op.inputs.forEach(use);
-    }
-    b.end.inputs.forEach(use);
-  }
-  return uses;
-}
 
 /// The blocks [from] reaches without passing [header].
 Set<BlockId> _reachedBefore(
@@ -258,7 +244,7 @@ bool _initialBinding(
           condition == read &&
           hit == read &&
           block == call.id &&
-          index.uses[slot] == 2) {
+          index.f.usesOf(slot) == 2) {
     final miss = index.blocks[no.block]!;
     if (miss.end is! Branch || index.incoming.count(miss.id) != 1) {
       return false;

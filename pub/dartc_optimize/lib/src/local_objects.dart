@@ -50,7 +50,9 @@ extension LocalObjects on LeafInliner {
     Set<Declaration> inlined, {
     required int maxValues,
   }) {
+    if (!function.has(.object) && !function.has(.call)) return function;
     final objects = _LocalObjects(this, function, inlined, maxValues);
+    if (objects.found.isEmpty) return function;
     final bodies = <ValueId, _Leaf>{};
     var values = function.valueLimit, hasRoom = true;
     for (final calls in {...objects.found.values}) {
@@ -109,10 +111,17 @@ final class _LocalObjects(
             final callee = _leaf(op);
             if (callee != null && callee.makes) found[id] = {id: callee};
           default:
-            op.inputs.forEach(found.remove);
+            if (found.isEmpty) continue;
+            for (final v in op.inputs) {
+              found.remove(v);
+            }
         }
       }
-      if (block.end.edges.isEmpty) block.end.inputs.forEach(found.remove);
+      if (found.isNotEmpty && block.end.edges.isEmpty) {
+        for (final v in block.end.inputs) {
+          found.remove(v);
+        }
+      }
     }
     if (found.isEmpty) return;
     final joined = _alwaysOf(function, found);
@@ -141,10 +150,16 @@ final class _LocalObjects(
               user == null ? found.remove(argument) : uses[id] = user;
             }
           default:
-            op.inputs.forEach(leave);
+            for (final input in op.inputs) {
+              leave(input);
+            }
         }
       }
-      if (block.end.edges.isEmpty) block.end.inputs.forEach(leave);
+      if (block.end.edges.isEmpty) {
+        for (final input in block.end.inputs) {
+          leave(input);
+        }
+      }
       for (final e in block.end.edges) {
         for (final (i, p) in _blocks[e.block]!.parameters.indexed) {
           if (!joined.contains(p)) leave(e.arguments[i]);
@@ -187,7 +202,9 @@ final class _LocalObjects(
         final all = _arguments[p]!;
         if (found.containsKey(p) && all.every(found.containsKey)) continue;
         found.remove(p);
-        all.forEach(found.remove);
+        for (final v in all) {
+          found.remove(v);
+        }
       }
     }
     final united = <ValueId, _Leaf>{};

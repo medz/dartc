@@ -43,12 +43,18 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
         if (op case Invoke(:final function, :final arguments)
             when selected.containsKey(function)) {
           _tables[op] = selected[function]!;
-          arguments.forEach(pass);
+          for (final v in arguments) {
+            pass(v);
+          }
         } else {
-          op.inputs.forEach(pass);
+          for (final input in op.inputs) {
+            pass(input);
+          }
         }
       }
-      block.end.inputs.forEach(pass);
+      for (final input in block.end.inputs) {
+        pass(input);
+      }
     }
   }
 

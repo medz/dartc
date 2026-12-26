@@ -229,7 +229,8 @@ final class _Leaf(final MirFunction body) {
   /// to memory scales its index and names no owner, and a comparison reads a
   /// field.
   int get _parts {
-    final ops = body.operations, reads = <ValueId, int>{}, taken = <ValueId>{};
+    final ops = body.operations, reads = ValueTable<int>(body.valueLimit);
+    final taken = ValueSet(body.valueLimit);
     for (final b in body.blocks) {
       for (final (_, op) in b.definitions) {
         final (needs, takes) = switch (op) {
@@ -241,14 +242,10 @@ final class _Leaf(final MirFunction body) {
           IntBelow() || IntLess() => (op.inputs, op.inputs),
           _ => (op.inputs, const <ValueId>[]),
         };
-        for (final v in needs) {
-          reads[v] = (reads[v] ?? 0) + 1;
-        }
+        reads.count(needs);
         taken.addAll(takes);
       }
-      for (final v in b.end.inputs) {
-        reads[v] = (reads[v] ?? 0) + 1;
-      }
+      reads.count(b.end.inputs);
     }
     bool isPart(ValueId id, MirOp op) => switch (op) {
       ReadField() => switch (reads[id]) {

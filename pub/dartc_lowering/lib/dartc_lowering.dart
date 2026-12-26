@@ -179,7 +179,6 @@ final class _Lowering(
 
   /// The int that each way into a block brings, taken out of its object.
   final _unboxed = <BlockId, ValueId>{};
-  late final _uses = _countUses();
 
   /// How many calls there were behind the last one of a block.
   final _calls = <BlockId, int>{};
@@ -220,17 +219,7 @@ final class _Lowering(
   /// cold block that calls the allocator when the hole is full follows the
   /// block that branches to it.
   final _blocks = <BasicBlock<WordOp>>[];
-  late final _wordUses = () {
-    final counts = <ValueId, int>{};
-    void use(ValueId v) => counts[v] = (counts[v] ?? 0) + 1;
-    for (final block in _blocks) {
-      for (final (_, op) in block.definitions) {
-        op.inputs.forEach(use);
-      }
-      block.end.inputs.forEach(use);
-    }
-    return counts;
-  }();
+  late final _wordUses = useCounts(_blocks, _next);
 
   final _cold =
       <(int, BlockId, List<ValueId>, List<(ValueId, WordOp)>, Transfer)>[];
@@ -336,21 +325,20 @@ final class _Lowering(
     if (_absorbed.contains(block.id)) return;
     _sourceBlock = block.id;
     _coldSource = block.cold;
-    _begin(
-      block.id,
-      block.id == function.blocks.first.id
-          ? [...block.parameters, ?_result]
-          : [...block.parameters, ?_unboxed[block.id]],
-    );
+    final first = block.id == function.blocks.first.id;
+    final extra = first ? _result : _unboxed[block.id];
+    _begin(block.id, [...block.parameters, ?extra]);
     _bindingBase = null;
     _heapBase = null;
     _elements.clear();
-    if (entry case final entry? when block.id == function.blocks.first.id) {
+    if (entry case final entry? when first) {
       if (entry.prototype case final abi?) _receive(abi);
       _enter(entry);
     }
     _carryCursorInto(block.id);
-    block.parameters.forEach(_keepPayload);
+    for (final parameter in block.parameters) {
+      _keepPayload(parameter);
+    }
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation

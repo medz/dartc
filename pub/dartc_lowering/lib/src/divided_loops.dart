@@ -169,7 +169,9 @@ extension on _Widening {
       if (!known.add(v)) return;
       final op = ahead[v] ?? _loop[v];
       if (op is ConstI64 || ahead.containsKey(v)) {
-        op!.inputs.forEach(need);
+        for (final input in op!.inputs) {
+          need(input);
+        }
         out.add((v, op));
       } else {
         out.add((
@@ -193,13 +195,17 @@ extension on _Widening {
         case AddI64(:final left, :final right) when right == _counter:
           trip.add((id, AddI64(bases[left]!, right)));
         default:
-          op.inputs.forEach(need);
+          for (final input in op.inputs) {
+            need(input);
+          }
           trip.add((id, op));
       }
     }
     final none = _add(out, ConstI64(0));
     final firsts = [for (final part in _parts) part.first];
-    firsts.forEach(need);
+    for (final input in firsts) {
+      need(input);
+    }
     final size = _add(out, ConstI64(16 * _vectors));
     ValueId bound(int at) =>
         _add(out, MulI64(_add(out, LoadWord(range, .word, at)), size));

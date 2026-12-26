@@ -83,12 +83,10 @@ _constructedCalls(MirFunction body) {
     return null;
   }
   final self = body.declaration;
-  final uses = <ValueId, int>{};
+  final uses = ValueTable<int>(body.valueLimit);
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
-      for (final input in op.inputs) {
-        uses[input] = (uses[input] ?? 0) + 1;
-      }
+      uses.count(op.inputs);
     }
   }
   final returning = _Returns(body);
@@ -133,7 +131,7 @@ int? _openField(
   Iterable<(ValueId, MirOp)> following,
   ValueId made,
   ValueId call,
-  Map<ValueId, int> uses,
+  ValueTable<int> uses,
 ) {
   int? into;
   for (final (id, op) in following) {
