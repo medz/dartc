@@ -85,7 +85,7 @@ final class TestFile._(
         throw UsageError('There is no file or directory "$path".');
       }
     }
-    return found.map(TestFile.new).toList();
+    return [for (final path in found) TestFile(path)];
   }
 }
 

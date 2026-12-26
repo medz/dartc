@@ -1,79 +1,81 @@
-import 'dart:convert' show jsonEncode, utf8;
+import 'dart:convert' show Utf8Codec, jsonEncode;
 import 'dart:io';
-import 'dart:math' show max, min;
-import 'dart:typed_data' show BytesBuilder;
-
-import 'package:dartc_sources/dartc_sources.dart';
+import 'dart:math' show max;
 
 import 'options.dart';
-import 'programs.dart';
 import 'test_files.dart';
 
-/// Builds one program of all tests that [options] name and runs it once for
-/// each file, so that no file finds what another one left.
+/// Runs each file with tests that [options] name in a process of its own, so
+/// that no file finds what another one left. [build] makes the one program that
+/// has all their tests.
 Future<int> runTests(
   CommandOptions options,
-  StandardLibraries libraries,
   StringSink output,
+  Future<void> Function() build,
 ) async {
-  final all = TestFile.below(options.arguments);
-  final files = [
-    for (final file in all)
-      if (file.skipped == null) file,
-  ];
-  for (final TestFile(:path, :skipped) in all) {
-    if (skipped != null) output.writeln('$path: skipped, $skipped');
+  final all = TestFile.below(options.arguments), files = <TestFile>[];
+  for (final file in all) {
+    if (file.skipped case final reason?) {
+      output.writeln('${file.path}: skipped, $reason');
+    } else {
+      files.add(file);
+    }
   }
   if (files.isEmpty) {
     output.writeln('There are no tests to run.');
     return all.isEmpty ? 1 : 0;
   }
-  // Below the package, so that it finds the packages that the tests use.
-  final entry = File('.dart_tool/dartc/test.dart')
-    ..createSync(recursive: true)
-    ..writeAsStringSync(_entryOf(files));
-  return withProgram(options, libraries, output, 'test', source: entry.path, (
-    program,
-    programs,
-  ) async {
-    final failed = <String>[];
-    var next = 0;
-    Future<void> work() async {
-      while (next < files.length && !programs.isAsked) {
-        final number = next++, path = files[number].path;
-        final told = BytesBuilder(copy: false);
-        final code = await programs.run(() async {
-          final process = await Process.start(program, ['$number']);
-          process.stdout.listen(told.add);
-          process.stderr.listen(told.add);
-          return process;
-        });
-        final text = utf8.decode(told.takeBytes(), allowMalformed: true);
-        final lines = [
-          if (text.trim().isNotEmpty) text.trimRight(),
-          // Tests that fail give 1.
-          if (code > 1) 'The process ended with exit code $code.',
-        ].join('\n');
-        output.writeln('$path:${lines.contains('\n') ? '\n' : ' '}$lines');
-        if (code != 0) failed.add(path);
-      }
-    }
+  // The sources and the program stay below the package, where the tests find
+  // its packages. Another dartc waits until these tests have run.
+  final lock = (File(
+    '${options.source}.lock',
+  )..createSync(recursive: true)).openSync(mode: .write);
+  lock.lockSync(.blockingExclusive);
+  File(options.source).writeAsStringSync(_entryOf(files));
+  await build();
 
-    final concurrency =
-        options.concurrency ?? max(1, Platform.numberOfProcessors ~/ 2);
-    await Future.wait([
-      for (var i = 0; i < min(concurrency, files.length); i++) work(),
-    ]);
-    if (programs.isAsked) return 130;
-    if (failed.isEmpty) {
-      output.writeln('All ${files.length} files passed.');
-      return 0;
+  final failed = <String>[];
+  var next = 0;
+  Future<void> work() async {
+    while (next < files.length) {
+      final number = next++, path = files[number].path;
+      final result = await Process.run(
+        options.output,
+        ['$number'],
+        stdoutEncoding: _text,
+        stderrEncoding: _text,
+      );
+      final code = result.exitCode;
+      final lines = [
+        for (final text in ['${result.stdout}', '${result.stderr}'])
+          if (text.trim().isNotEmpty) text.trimRight(),
+        // Tests that fail give 1.
+        if (code != 0 && code != 1) 'The process ended with exit code $code.',
+      ].join('\n');
+      output.writeln('$path:${lines.contains('\n') ? '\n' : ' '}$lines');
+      if (code != 0) failed.add(path);
     }
-    output.writeln('${failed.length} of ${files.length} files failed:');
-    failed.map((path) => '  $path').forEach(output.writeln);
-    return 1;
-  });
+  }
+
+  final concurrency =
+      options.concurrency ?? max(1, Platform.numberOfProcessors ~/ 2);
+  final workers = [for (var i = 0; i < concurrency; i++) work()];
+  for (final worker in workers) {
+    await worker;
+  }
+  lock.closeSync();
+  if (failed.isEmpty) {
+    output.writeln('All ${files.length} files passed.');
+    return 0;
+  }
+  output.writeln('${failed.length} of ${files.length} files failed:');
+  for (final path in failed) {
+    output.writeln('  $path');
+  }
+  return 1;
 }
+
+const _text = Utf8Codec(allowMalformed: true);
 
 /// The program that runs the tests of the one of [files] whose number it is
 /// given. Nothing that they leave open keeps it from ending.
@@ -86,7 +88,8 @@ String _entryOf(List<TestFile> files) {
   ]) {
     imports.writeln("import '$library';");
   }
-  for (final (i, TestFile(:path, :timeout)) in files.indexed) {
+  for (var i = 0; i < files.length; i++) {
+    final TestFile(:path, :timeout) = files[i];
     final uri = jsonEncode('${File(path).absolute.uri}')
         .replaceAll(r'$', r'\$');
     imports.writeln('import $uri as t$i;');

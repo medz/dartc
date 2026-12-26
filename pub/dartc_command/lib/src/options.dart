@@ -40,7 +40,7 @@ final class CommandOptions._({
   factory(Arguments given) {
     final command = given.command, output = given.last(.output);
     final sources = [
-      if (command == .test) '',
+      if (command == .test) _tests,
       ...given.sources,
       if (command == .test && given.sources.isEmpty) 'test',
     ];
@@ -68,7 +68,13 @@ final class CommandOptions._({
     return CommandOptions._(
       command: command,
       source: source,
-      output: output ?? '',
+      output:
+          output ??
+          (command != .test
+              ? ''
+              : Platform.isWindows
+              ? '$_tests.exe'
+              : '$_tests.program'),
       arguments: sources.sublist(1),
       concurrency: _numberOf(given, .concurrency),
       kind: kind,
@@ -144,6 +150,9 @@ final class CommandOptions._({
     }
     throw UsageError('Unknown target: $name');
   }
+
+  /// The program that [Command.test] makes of all tests.
+  static const _tests = '.dart_tool/dartc/test.dart';
 
   static int? _numberOf(Arguments given, Option option) {
     final text = given.last(option);
