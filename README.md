@@ -143,10 +143,13 @@ dartc test
 dartc test test/parser_test.dart
 ```
 
+The tests of several packages of a workspace, as in `dartc test a/test b/test`,
+become one program, which takes much less time than one for each. The tests of a
+file run in the directory of its package.
+
 It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
-no filters by name or tag. `Isolate.packageConfig` and
-`Isolate.resolvePackageUri` give null, as in every compiled program.
+no filters by name or tag.
 
 For a Dart project, resolve its dependencies before compiling the entry point:
 
@@ -422,8 +425,8 @@ command line has one.
 ### Packages at run time
 
 `dartc run` and `dartc test` tell a program where its packages are. One that was
-built does not know where that was, so it finds no package by itself. A tool that needs the files of packages gets their configuration at run
-time:
+built does not know where that was, so it finds no package by itself. A tool that
+needs the files of packages gets their configuration at run time:
 
 ```sh
 DARTC_PACKAGE_CONFIG=.dart_tool/package_config.json ./tool

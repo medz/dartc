@@ -32,13 +32,15 @@ Future<void> main() async {
       for (final package in packages)
         {
           'name': package.name,
-          'rootUri': '../${package.path}',
+          'rootUri': own.contains(package)
+              ? '../${package.path}'
+              : '${Directory(package.path).absolute.uri}',
           'packageUri': 'lib/',
           'languageVersion': package.language,
         },
     ],
     'generator': 'dartc',
-    'pubCache': 'packages',
+    'pubCache': '${Directory(_store).absolute.uri}',
   });
   _write('package_graph.json', {
     'roots': [for (final package in own) package.name]..sort(),
