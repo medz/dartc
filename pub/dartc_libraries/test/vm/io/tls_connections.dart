@@ -3,9 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Whether both sides use `package:tls`, as on Android.
-final _isOwn = const bool.fromEnvironment('dartc.tls.own') || !Platform.isMacOS;
-
 /// What the documentation comments of dart:io say about how a secure connection
 /// comes to be: its protocols, giving it up and what runs over it.
 Future<void> main() async {
@@ -17,7 +14,7 @@ Future<void> main() async {
     for (final (i, step) in [
       protocolsOfContexts, timeouts, cancellation, bufferedData, //
       secureWebSockets, thrownVerdicts, takenSockets, bothEnds, bothSides,
-      if (_isOwn) cutResponses,
+      cutResponses,
     ].indexed) {
       // Tells where an error comes from.
       stderr.writeln('Step $i');
@@ -89,10 +86,8 @@ Future<void> protocolsOfContexts(Files files) async {
       supportedProtocols: offered,
     );
     final other = await accepted;
-    // Secure Transport has no ALPN for servers.
-    final chosen = Platform.isMacOS && !_isOwn ? null : expected;
-    assert(socket.selectedProtocol == chosen, '${socket.selectedProtocol}');
-    assert(other.selectedProtocol == chosen);
+    assert(socket.selectedProtocol == expected, '${socket.selectedProtocol}');
+    assert(other.selectedProtocol == expected);
     socket.destroy();
     other.destroy();
   }
@@ -188,7 +183,6 @@ Future<void> timeouts(Files files) async {
   assert(await utf8.decodeStream(other) == 'late');
   other.destroy();
   // Nothing reads the other direction, so only this gives the connection up.
-  // Until then the program would not end on macOS.
   socket.destroy();
 }
 
@@ -302,8 +296,7 @@ Future<void> cutResponses(Files files) async {
     return utf8.decodeStream(await request.close());
   }
 
-  // Secure Transport says it only to a client that ended itself.
-  if (!Platform.isMacOS || _isOwn) assert(await get(server.port) == 'half');
+  assert(await get(server.port) == 'half');
   assert(await fails<HttpException>(() => get(relay.port)));
   client.close();
   await relay.close();

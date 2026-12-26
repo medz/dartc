@@ -1,54 +1,40 @@
 part of 'tls.dart';
 
-/// `package:tls`, which asks nothing of the system but whom it trusts.
-final class DartTls() extends TlsLibrary {
-  @override
-  TlsAbilities abilities({required bool isServer}) =>
-      const TlsAbilities('dartc', newest: .tls13, logged: {.tls12, .tls13});
+/// One side of a connection.
+final class TlsSession._(
+  final TlsIdentity _identity,
+  final TlsRequest _request,
 
-  @override
-  Object _prepare(TlsIdentity identity) =>
-      _OwnSession.run(() => _OwnIdentity(identity));
-
-  @override
-  TlsSession _connect(TlsIdentity identity, Object native, TlsRequest request) {
-    final shared = native as _OwnIdentity;
-    if (request.isServer && shared._self == null) {
+  /// Called when the system has told whether it trusts the other side.
+  final void Function() _onProgress,
+) {
+  /// Throws a [TlsFailure] if [identity] is damaged, or if a server has none.
+  static TlsSession open(
+    TlsIdentity identity,
+    TlsRequest request, {
+    required void Function() onProgress,
+  }) => _run(() {
+    if (request.host == null && identity._self == null) {
       throw const TlsFailure('A server needs a certificate and its key');
     }
-    return _OwnSession(identity, shared, request);
-  }
-}
+    return ._(identity, request, onProgress).._side;
+  });
 
-/// What all connections of an identity share.
-final class _OwnIdentity(TlsIdentity identity) {
-  final roots = own.TlsRoots.der(identity.trusted);
-  final authorities = own.TlsRoots.der(identity.authorities);
-  final own.TlsIdentity? _self = identity.chain.isEmpty
-      ? null
-      : identity.key?._identify(identity.chain);
-}
-
-final class _OwnSession(
-  final TlsIdentity _identity,
-  final _OwnIdentity _shared,
-  final TlsRequest _request,
-) extends TlsSession {
   late final own.TlsConnection _side = switch (_request.host) {
     final host? => own.TlsClient(
       host: host,
       protocols: _request.protocols,
-      identity: _shared._self,
+      identity: _identity._self,
       allowsTls12: !_identity.needsTls13,
       keyLog: _keyLog,
     ),
     null => own.TlsServer(
-      identity: _shared._self!,
+      identity: _identity._self!,
       protocols: _request.protocols,
       needsProtocol: false,
       asksClient: _request.requestsCertificate,
       needsClient: _request.requiresCertificate,
-      authorities: _shared.authorities,
+      authorities: _identity._authorities,
       allowsTls12: !_identity.needsTls13,
       keyLog: _keyLog,
     ),
@@ -69,25 +55,18 @@ final class _OwnSession(
 
   var _isClosed = false;
 
-  static T run<T>(T Function() action) {
-    try {
-      return action();
-    } on own.TlsFailure catch (failure) {
-      throw TlsFailure(failure.message);
-    }
-  }
-
-  @override
+  /// Takes what the other side sent. Nobody else may change [data] any more.
   void receive(Uint8List data) => _side.add(data);
 
-  @override
+  /// The other side sends no more.
   void receiveEnd() => _side.finish();
 
-  @override
+  /// What to send to the other side, or null.
   Uint8List? takeOutput() => _side.takeOutput();
 
-  @override
-  bool shakeHands() => run(() {
+  /// Goes on until the connection is there, or needs more from the other side.
+  /// Gives whether it is there.
+  bool shakeHands() => _run(() {
     while (_side.state != .open) {
       if (_side.state == .judging) {
         if (!_judge()) return false;
@@ -109,8 +88,8 @@ final class _OwnSession(
     certificate = _side.certificates.first;
     final now = DateTime.now();
     final answer = _identity.withSystemRoots
-        ? own.judgeAsSystem(_side, now: now, others: _shared.roots)
-        : _side.judge(_shared.roots, now: now);
+        ? own.judgeAsSystem(_side, now: now, others: _identity._roots)
+        : _side.judge(_identity._roots, now: now);
     if (answer is! Future<own.TlsFailure?>) {
       _decide(answer);
       return true;
@@ -128,7 +107,7 @@ final class _OwnSession(
   void _hear(own.TlsFailure? failure) {
     _isAsking = false;
     _verdict = (failure,);
-    if (!_isClosed) onProgress?.call();
+    if (!_isClosed) _onProgress();
   }
 
   void _decide(own.TlsFailure? failure) {
@@ -142,8 +121,9 @@ final class _OwnSession(
     );
   }
 
-  @override
-  Uint8List? read(int most) => run(() {
+  /// Gives the other side's data, an empty list if it needs more for that, or
+  /// null at its end.
+  Uint8List? read() => _run(() {
     try {
       final text = _early ?? _side.read();
       _early = null;
@@ -157,11 +137,12 @@ final class _OwnSession(
     }
   });
 
-  @override
+  /// Whether the other side ended without saying so. Then somebody else may have
+  /// cut the connection.
   var wasCut = false;
 
-  @override
-  void write(Uint8List data) => run(() {
+  /// Encrypts all bytes.
+  void write(Uint8List data) => _run(() {
     // The end of the other side closes both in TLS 1.2.
     if (_side.isClosed) throw const TlsFailure('The connection has ended');
     for (var at = 0; at < data.length;) {
@@ -169,18 +150,19 @@ final class _OwnSession(
     }
   });
 
-  @override
+  /// Tells the other side that nothing more comes, where that still lets this
+  /// side read.
   void end() => _side.close();
 
-  @override
+  /// Gives the memory back.
   void close() {
     _isClosed = true;
     _side.abandon();
   }
 
-  @override
+  /// The certificate of the other side.
   Uint8List? certificate;
 
-  @override
+  /// The protocol that both sides chose.
   String? get protocol => _side.protocol;
 }

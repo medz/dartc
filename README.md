@@ -300,12 +300,6 @@ dartc math.dart --emit shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-Secure connections with `dart:io` use the libraries of iOS. Android has none for
-programs, so they use [`pub/tls`](pub/tls) there, which is written in Dart and
-[has had no outside audit](pub/tls/SECURITY.md). It trusts the roots of the system
-that the user has not turned off, does not read the `network_security_config` of
-the app, and takes keys of RSA, P-256 and P-384.
-
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
 `compileProgram` and `compileLibrary` in the Dart API target the host too unless
@@ -506,28 +500,11 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs for Linux, Windows and Android bring their own TLS,
-[`package:tls`](pub/tls), which [has had no outside audit](pub/tls/SECURITY.md).
-They need no OpenSSL, and those for Linux need no library at all. Those for macOS
-load Network.framework and Secure Transport. Before a connection begins, it gets the library with the newest version of TLS that has all
-it asks for. It keeps that library and never tries again with less. All honor the
-roots of the system or of the program, check the name of the server and use
-certificates of clients. If no library has what a connection asks for, it fails
-with a `TlsException` that names what is missing.
-
-| | Newest version | Chooses a protocol (ALPN) | Tells the keys |
-| --- | --- | --- | --- |
-| Linux, Windows and Android, both sides | TLS 1.3 | yes | yes |
-| macOS, client | TLS 1.3 | yes | no |
-| macOS, server | TLS 1.2 | no | no |
-
-On macOS no public function serves TLS 1.3 on a connection that a socket
-accepted, chooses a protocol for such a server or tells the keys. A side that ends its
-output while the other still sends tells that on macOS only by closing its half
-of the TCP connection.
-
-On macOS, a client `SecureSocket` that is closed but neither read to its end nor
-destroyed keeps the program running. Call `destroy` when nothing reads it.
+Programs bring their own TLS, [`package:tls`](pub/tls), which
+[has had no outside audit](pub/tls/SECURITY.md). It speaks TLS 1.3 and 1.2 in the
+same way on every system, so programs need no OpenSSL, and those for Linux need no
+library at all. macOS, iOS and Windows are asked whether they trust a certificate,
+unless the program names its own roots. Keys can be of RSA, P-256 and P-384.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 
