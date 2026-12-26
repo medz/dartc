@@ -1,0 +1,6 @@
+{
+  "why": "A list literal of more than 64 new values is made before the rest of them, so that its code grows with its length and not with its square. A program with a list of 2,000 objects has 0.24 MB instead of 9.7 and builds in a tenth of the time. The rest of the compiler and the programs of the gate have no such list; the rise is the code that counts, 472 to 792 bytes with the main it joins.",
+  "bytes": {
+    "dartc": 856
+  }
+}
