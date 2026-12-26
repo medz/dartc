@@ -241,6 +241,13 @@ extension on _Builder {
     Map<int, _Word?> words,
     _Typed Function(Set<int> tabled) select,
   ) {
+    if (_allBySteps(words) case final symbols?) {
+      final table = sources._tableOf(ConstantTable(words.keys, symbols));
+      return .of(
+        sources._declared(type)!,
+        _define(SelectedConstant(tag, table)),
+      );
+    }
     final runs = _denseRuns([
       for (final MapEntry(key: tag, value: word) in words.entries)
         if (word != null) tag,
@@ -278,6 +285,17 @@ extension on _Builder {
       () => select(tabled),
       () => .of(kind, known.word),
     );
+  }
+
+  /// The symbols of [words] if no tag between them is missing. A place of a
+  /// table for all then takes less than a comparison with its jump.
+  static List<String>? _allBySteps(Map<int, _Word?> words) {
+    if (words.length < 3) return null;
+    final symbols = [for (final word in words.values) ?word?.reference];
+    final distance = words.keys.last - words.keys.first;
+    return symbols.length == words.length && distance == words.length - 1
+        ? symbols
+        : null;
   }
 
   /// The longest parts of [tags], which ascend, that a table serves best. A
