@@ -384,11 +384,12 @@ dartc check <source.dart> [options]
 `build` compiles a program or a library, and is what dartc does without a
 command: `dartc app.dart -o app`. `run` compiles a program to a temporary
 directory, runs it with the arguments behind the source file and ends with its
-exit code. It takes the options for programs. `test` does the same with the tests
-below `test/`, or with those that are named, and checks assertions. `check` reports the errors of a
-program or a library and its packages, and takes `--define` and
-`--diagnostics`. `dartc <command> --help` lists the options of each, and
-`dartc --version` shows the version.
+exit code. It takes the options for programs. `test` compiles the tests below
+`test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
+for each file and checks assertions. `check` reports the errors of a program or
+a library and its packages, and takes `--define` and `--diagnostics`.
+`dartc <command> --help` lists the options of each, and `dartc --version` shows
+the version.
 
 dartc ends with 0 if all went well, 1 if the program has an error, and 64 if the
 command line has one.
