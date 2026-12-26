@@ -217,6 +217,11 @@ extension on _Builder {
   /// The equality of [c], or null for the one of Object.
   _Member? _ownEquals(_Class c) => _ownMember(c, _message(.method, '=='));
 
+  List<_Class> get _comparing => [
+    for (final c in _covered())
+      if (_ownEquals(c) != null) c,
+  ];
+
   /// What [c] has for [message], or null for what Object has.
   _Member? _ownMember(_Class c, _Message message) {
     final m = c.member(message);
@@ -348,10 +353,7 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    final comparing = [
-      for (final c in _covered())
-        if (_ownEquals(c) != null) c,
-    ];
+    final comparing = _comparing;
     _onTag(left, [for (final c in comparing) c.tag], () {
       _exit(
         _dispatch(

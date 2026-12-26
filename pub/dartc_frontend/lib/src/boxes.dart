@@ -231,6 +231,13 @@ extension on _Builder {
         [.of(_Value.managed, general), _as(record, own.kind)],
         _Value.boolean,
         (f, args) {
+          // A different tag needs a box only for another representation of
+          // this shape, or for a receiver that defines its own equality.
+          final boxes = f.sources._madeBoxes;
+          if ((isLeft || f._comparing.isEmpty) &&
+              !boxes.any((b) => b != own && b.kind.shape == own.kind.shape)) {
+            return f._flag(false);
+          }
           final other = args.first.word;
           final object = f._packedRecord(own, args.last).word;
           return f._boolean(
