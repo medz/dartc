@@ -165,8 +165,8 @@ typedef PageServices = ({
   /// what they held before. Null where only mapping them anew does so at once.
   Declaration? discard,
 
-  /// The advice of [discardPages] that asks for large pages, if there is one. A
-  /// kernel that has none refuses it, which does no harm.
+  /// The advice of [discardPages] that asks for large pages, if there is one. The
+  /// next number refuses them. A kernel that has none fails, which does no harm.
   int? large,
   String? release,
 });

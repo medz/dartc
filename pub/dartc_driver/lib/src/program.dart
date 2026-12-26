@@ -585,7 +585,7 @@ PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
   commit: host == .windows ? protectPages : null,
   // What macOS takes with madvise counts as resident until others need it.
   discard: host == .darwin ? null : discardPages,
-  large: host == .linux ? 14 : null, // MADV_HUGEPAGE
+  large: host == .linux ? 14 : null, // MADV_HUGEPAGE, before MADV_NOHUGEPAGE
   release: release,
 );
 
