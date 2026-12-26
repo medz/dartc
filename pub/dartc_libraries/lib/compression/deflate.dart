@@ -23,7 +23,7 @@ final class const _Effort(
     _Effort(12, 6, 0, 32),
     _Effort(16, 4, 4, 16),
     _Effort(32, 8, 16, 32),
-    _Effort(128, 8, 16, 128),
+    _Effort(64, 8, 16, 128),
     _Effort(256, 8, 32, 128),
     _Effort(1024, 32, 128, 258),
     _Effort(4096, 32, 258, 258),
@@ -272,7 +272,9 @@ final class _Deflater(
       var length = _leastMatch - 1;
       if (at + _hashed <= _end) {
         final from = _remember(at);
-        if (oldLength < effort.lazy) {
+        // Often no place has these bytes, or it is out of reach.
+        final isNear = (_origin + at - from & 0xffff) <= at;
+        if (oldLength < effort.lazy && isNear) {
           length = _longest(from, oldLength, effort);
           final isTooShort =
               length <= 5 &&
