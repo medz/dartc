@@ -291,17 +291,26 @@ final class Constraints(
 
   /// Gives other types for those of promoted type parameters in [solution],
   /// which are not type arguments: the type parameter itself, or what that is
-  /// known to be where only this fits. Those behind it are often its bound.
+  /// known to be where only this fits. One can be the bound of another, so all
+  /// are looked at again after such a choice.
   void _demote(List<TypeId> solution) {
-    for (var i = _count - 1; i >= 0; i--) {
+    List<TypeId>? before;
+    for (var i = 0; i < _count; i++) {
       final type = solution[i];
       if (_types.kind(type) != .promoted) continue;
-      final own = solution[i] = _types.variable(_types.variableOf(type));
+      before ??= [...solution];
+      solution[i] = _types.variable(_types.variableOf(type));
+    }
+    if (before == null) return;
+    for (var i = 0; i < _count; i++) {
+      final own = solution[i];
+      if (own == before[i] || own == _types.promotionOf(before[i])) continue;
       final bound = _types.substitute(_boundOf(i), _first, solution);
       final upper = _merged(i).upper;
       if (!_subtypes.isSubtype(own, bound) ||
           _types.isKnown(upper) && !_subtypes.isSubtype(own, upper)) {
-        solution[i] = _types.promotionOf(type);
+        solution[i] = _types.promotionOf(before[i]);
+        i = -1;
       }
     }
   }
