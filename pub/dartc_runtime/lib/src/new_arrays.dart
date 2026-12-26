@@ -85,7 +85,8 @@ void _makeAtOnce(
     b = small;
   }
   final usual = f.block();
-  final grant = b.offset(b.data(heapState), aside ? _aside - _cursor : 0);
+  final heap = b.data(heapState);
+  final grant = aside ? b.offset(heap, _aside - _cursor) : heap;
   final object = _claim(b, usual, rest, grant, bytes).$1;
   usual.write(object, 0, tag);
   if (!cleared) return _endUnset(usual, object, length, bytes);
@@ -138,7 +139,8 @@ void _returnCleared(
   ValueId bytes,
   HeapPlan plan,
 ) {
-  if (plan._bumps) {
+  // In a small program the room for this counts for more than its time.
+  if (plan._bumps && plan.large) {
     final rest = f.block();
     _makeAtOnce(f, b, rest, tag, length, bytes, cleared: true);
     b = rest;
@@ -168,9 +170,10 @@ const _few = 256;
   int stride,
 ) {
   final fits = f.block(), exhausted = f.block();
-  // The first page has the header. A row of ones is one instruction.
-  final limit = (_reserve - 4096) ~/ stride;
-  entry.branch(entry.less(entry.number(limit), length), exhausted, fits);
+  // More than the heap can ever have, or a negative number.
+  final most = _reserve ~/ stride;
+  final beyond = entry.shiftedRight(length, most.bitLength - 1);
+  entry.branch(beyond, exhausted, fits);
   _abort(exhausted);
   // A whole-word array already ends on a word boundary.
   return (

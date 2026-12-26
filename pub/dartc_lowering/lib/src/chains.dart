@@ -253,6 +253,8 @@ extension on _Lowering {
   /// The objects of [block] that are made one after another, with nothing in
   /// between that can run the collector.
   Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
+    bool makes((ValueId, MirOp) d) => d.$2 is NewInstance || d.$2 is NewArray;
+    if (!block.definitions.any(makes)) return const {};
     final groups = <ValueId, _Share>{};
     final offsets = <ValueId, int>{};
     var bytes = 0;
@@ -279,7 +281,7 @@ extension on _Lowering {
         if (bytes + size > heapFormat.batchBytes) finish();
         offsets[id] = bytes;
         bytes += size;
-      } else if (op.effects.calls || heapCalls.mayCollect(op)) {
+      } else if (bytes > 0 && (op.effects.calls || heapCalls.mayCollect(op))) {
         finish();
       }
     }
