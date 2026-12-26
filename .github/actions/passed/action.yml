@@ -1,0 +1,30 @@
+name: Record what passed
+description: >-
+  Leaves artifacts by which `scope` in ci.yml finds that a job passed for a
+  pull request.
+inputs:
+  job:
+    description: The name of the job, as scope lists it.
+    required: true
+  tree:
+    description: The tree that it ran on.
+    required: true
+  change:
+    description: The digest of what the pull request changes, if that will do.
+runs:
+  using: composite
+  steps:
+    - if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v7
+      with:
+        name: passed-${{ inputs.job }}-${{ inputs.tree }}
+        path: LICENSE
+        retention-days: 7
+        overwrite: true
+    - if: github.event_name == 'pull_request' && inputs.change
+      uses: actions/upload-artifact@v7
+      with:
+        name: passed-${{ inputs.job }}-${{ inputs.change }}
+        path: LICENSE
+        retention-days: 7
+        overwrite: true
