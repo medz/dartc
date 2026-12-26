@@ -74,6 +74,7 @@
 
 - **Memory goes back to the system after a peak.** A program that stayed at 366 MB after building four million objects once now goes down to 47 MB.
 - **Generic objects share their run-time types.** A program with 200,000 small ones takes half the memory and a third of the time.
+- **A regular expression releases its input after each search.** A match still keeps its own input and captures.
 
 ### 🐛 Fixes
 
