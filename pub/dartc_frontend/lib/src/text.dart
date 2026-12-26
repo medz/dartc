@@ -301,7 +301,8 @@ extension on _Builder {
       known = sources._names = _Names(names);
     }
     final first = names.keys.first, last = names.keys.last;
-    final [places] = sources._ask(() => [sources._tags.count(first, last)]);
+    final tags = sources._tags;
+    final [places] = sources._ask(() => [tags.count(first, last)]);
     if (places + code >= names.length * rest) return null;
     final id = known.id ??= sources._tableOf(
       ConstantTable(names.keys, [

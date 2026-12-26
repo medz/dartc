@@ -24,7 +24,7 @@ extension on _Builder {
     ) => f._callTargets(
       targets,
       words.first.word,
-      _passed(args, words),
+      f._passed(args, words),
       types,
       dynamicCall: dynamicCall,
       checks: checks,
@@ -47,7 +47,7 @@ extension on _Builder {
         _Typed callGeneral() => f._callOpen(
           words.first,
           [
-            for (final (:name, :value) in _passed(args, words))
+            for (final (:name, :value) in f._passed(args, words))
               (
                 name: name,
                 value: _isSpread(value.kind) ? f._toGeneral(value) : value,

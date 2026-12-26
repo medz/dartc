@@ -27,7 +27,7 @@ extension on _Codegen {
     return _Bindings(
       {for (final (i, word) in ordered.indexed) word: 8 * i},
       [
-        for (final (:getter, :lane, traced: _) in ordered)
+        for (final BindingWord(:getter, :lane) in ordered)
           initial[getter]?[lane] ?? (bits: 0, reference: null),
       ],
     );

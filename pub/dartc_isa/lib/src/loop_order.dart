@@ -107,17 +107,19 @@ extension LeafLayout on RegisterAllocation {
         (arms[no.block] ??= {}).add(yes.block);
       }
     }
-    for (final b in function.blocks.skip(1)) {
+    // What most lead to is further on, so from the end each has one step to go.
+    for (var i = function.blocks.length - 1; i > 0; i--) {
+      final b = function.blocks[i];
       if (b.end case Jump(:final edge)
           when !handlers.contains(b.id) &&
               !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
-              follow(edge).block != b.id &&
               !b.definitions.any((d) => needed(d.$1, d.$2)) &&
               !_moves(edge) &&
               b.parameters.every(
                 (p) => uses(p) == edge.arguments.where((v) => v == p).length,
               )) {
-        onward[b.id] = edge;
+        final last = follow(edge);
+        if (last.block != b.id) onward[b.id] = last;
       }
     }
     if (onward.isEmpty) return function.blocks;

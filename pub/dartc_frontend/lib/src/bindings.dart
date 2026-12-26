@@ -14,7 +14,7 @@ final class LibraryVariable._(
   bool get isFinal => _variable.isFinal;
 
   BindingWord _lane(int i) =>
-      (getter: getter, lane: i, traced: _kind.lanes[i].traced);
+      BindingWord(getter, i, traced: _kind.lanes[i].traced);
 
   /// If the value is not known in advance, the word that is zero until the
   /// variable has one.

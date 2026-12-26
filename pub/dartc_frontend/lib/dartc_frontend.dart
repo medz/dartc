@@ -250,6 +250,11 @@ final class LibraryMir(
     }
   }
 
+  final _allKinds = <_Kind, _Kind>{};
+  List<_Kind> _sameKinds(List<_Kind> kinds) => [
+    for (final k in kinds) _allKinds[k] ??= k,
+  ];
+
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
   final _signatures = <CallSignature, CallSignature>{};
