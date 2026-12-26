@@ -18,6 +18,10 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
+  test('messages to an isolate that has ended reach no other', () async {
+    await expectRuns(await buildByCommand('test/isolates/late.dart'));
+  });
+
   test('isolates wake each other as they look or sleep', () async {
     await expectRuns(await buildByCommand('test/isolates/waking.dart'));
   });
