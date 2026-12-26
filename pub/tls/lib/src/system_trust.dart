@@ -29,15 +29,12 @@ FutureOr<TlsFailure?> judgeAsSystem(
   TlsRoots? others,
 }) {
   if (!systemJudges) {
-    // Reading them again for each connection would take as long as the rest.
-    final own = _filed, more = others?.certificates ?? const [];
-    return client.judge(TlsRoots([...more, ...own]), now: now);
+    final more = others?.certificates ?? const [];
+    return client.judge(TlsRoots([...more, ...rootsInFiles()]), now: now);
   }
   if (others != null && client.judge(others, now: now) == null) return null;
   return judgeBySystem(client.certificates, host: client.host, now: now);
 }
-
-final _filed = rootsInFiles(Platform.environment);
 
 /// Why the system does not trust the server [host] with [certificates], its own
 /// first, at the time [now], or null if it does.

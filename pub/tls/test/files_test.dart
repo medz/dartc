@@ -64,11 +64,17 @@ void main() {
     final off = Directory.systemTemp.createTempSync();
     addTearDown(() => off.deleteSync(recursive: true));
     final roots = certificatesIn(utf8.encode('$first\n$second'));
-    removeRefused(roots, '${off.path}/none');
-    expect(roots, hasLength(2));
-    File('${off.path}/0123abcd.0').writeAsBytesSync(roots[1].bytes);
-    removeRefused(roots, off.path);
-    expect([for (final root in roots) root.names.single.text], [_both[0]]);
+    List<String> hosts(String directory) => [
+      for (final root in withoutRefused(roots, directory))
+        root.names.single.text,
+    ];
+
+    expect(hosts('${off.path}/none'), _both);
+    final file = File('${off.path}/0123abcd.0')
+      ..writeAsBytesSync(roots[1].bytes);
+    expect(hosts(off.path), [_both[0]]);
+    file.deleteSync();
+    expect(hosts(off.path), _both);
   });
 }
 

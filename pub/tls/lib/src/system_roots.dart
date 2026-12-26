@@ -14,11 +14,13 @@ import 'roots.dart';
 ///
 /// As for OpenSSL, `SSL_CERT_FILE` in [environment] names a file to use in
 /// place of that of the system, and `SSL_CERT_DIR` names directories,
-/// separated by colons. That works on every system.
+/// separated by colons. That works on every system. Without [environment], that
+/// of the program counts, and the files are read once. What the user turned off
+/// is looked up each time.
 ///
 /// Throws an [UnsupportedError] if there are none.
 TlsRoots systemRoots({Map<String, String>? environment}) {
-  final roots = rootsInFiles(environment ?? Platform.environment);
+  final roots = rootsInFiles(environment);
   if (roots.isEmpty) {
     throw UnsupportedError('The system has no roots in files. Give some.');
   }
@@ -26,7 +28,16 @@ TlsRoots systemRoots({Map<String, String>? environment}) {
 }
 
 /// What [systemRoots] gives, or nothing if there are none.
-List<Certificate> rootsInFiles(Map<String, String> environment) {
+List<Certificate> rootsInFiles([Map<String, String>? environment]) {
+  final roots = environment == null ? _known : _read(environment);
+  final refused = _refused;
+  return refused == null ? roots : withoutRefused(roots, refused);
+}
+
+/// Reading them again for each connection would take as long as the rest.
+final _known = List<Certificate>.unmodifiable(_read(Platform.environment));
+
+List<Certificate> _read(Map<String, String> environment) {
   final file = environment['SSL_CERT_FILE'];
   final directories = environment['SSL_CERT_DIR'];
   final roots = <Certificate>[];
@@ -46,29 +57,31 @@ List<Certificate> rootsInFiles(Map<String, String> environment) {
       if (_addDirectory(roots, directory)) break;
     }
   }
-  if (_refused case final directory?) removeRefused(roots, directory);
   return roots;
 }
 
 /// Where Android keeps a copy of each root that this user turned off. An app
 /// may read it, and those in Java obey it too.
-String? get _refused {
+final _refused = () {
   if (!Platform.isAndroid) return null;
   // `Uid:`, a tab and four numbers. That of the user is their start.
   final status = File('/proc/self/status').readAsStringSync();
   final id = status.substring(status.indexOf('Uid:') + 5).split('\t').first;
   final data = Platform.environment['ANDROID_DATA'] ?? '/data';
   return '$data/misc/user/${int.parse(id) ~/ 100000}/cacerts-removed';
-}
+}();
 
-/// Takes those out of [roots] of which [directory], if there is one, has a copy.
-void removeRefused(List<Certificate> roots, String directory) {
-  if (!Directory(directory).existsSync()) return;
+/// Those of [roots] of which [directory], if there is one, has no copy.
+List<Certificate> withoutRefused(List<Certificate> roots, String directory) {
+  if (!Directory(directory).existsSync()) return roots;
   final refused = [
     for (final file in Directory(directory).listSync())
       if (file is File) file.readAsBytesSync(),
   ];
-  roots.removeWhere((root) => refused.any((one) => isSame(one, root.bytes)));
+  return [
+    for (final root in roots)
+      if (!refused.any((one) => isSame(one, root.bytes))) root,
+  ];
 }
 
 /// Where distributions of Linux keep all roots in one file: Debian and Arch,
