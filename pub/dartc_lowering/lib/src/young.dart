@@ -221,7 +221,8 @@ extension on _Lowering {
         // A library store has no local proof of the stored word's layout.
         if (op.effects.calls || op is WriteBinding) return null;
         if (!op.effects.collects) continue;
-        if (op is! NewInstance || object != null) return null;
+        // A call makes the objects of a cold block.
+        if (op is! NewInstance || b.cold || object != null) return null;
         object = id;
         after = true;
       }

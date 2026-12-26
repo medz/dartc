@@ -166,6 +166,8 @@ final class _Widening(
     if (width == null) return null;
     if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
     if (width.bytes % _loop.step != 0) return null;
+    // What is around the lanes takes as long as so few trips.
+    if (_loop.most case final most? when most < 8 * _loop.step) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
       for (final known in [
@@ -476,7 +478,7 @@ final class _Widening(
     final shift = _unit.bitLength - 1, trips = _names.block();
     final course = _course(trips, start, last, shift, out);
     final (way, shared) = switch (_division) {
-      final division? when _divides => _divide(
+      final division? when _divides(division) => _divide(
         division,
         out,
         course,

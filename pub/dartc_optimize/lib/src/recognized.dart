@@ -12,20 +12,27 @@ MirFunction recognizeBits(
   ProgramData data, {
   required bool asks,
 }) {
-  var sums = 0, unions = 0;
+  var sums = 0, unions = 0, turns = false;
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       if (op is IntXor) sums++;
       if (op is IntOr) unions++;
+      // Every way to turn the order of four or eight bytes has such a mask.
+      if (op case IntLiteral(value: 0xff00 || 0xff00ff || 0xff00ff00ff00ff)) {
+        turns = true;
+      }
     }
   }
+  _Recognizer recognizer() =>
+      _Recognizer(body, data, isLong: sums + unions >= 12);
+  final plain = turns ? recognizer().ordered() : body;
   // A product that is computed bit by bit sums two words and changes one.
-  if (sums < 3) return body;
-  final next = _Recognizer(body, data, isLong: sums + unions >= 12).result();
-  if (identical(next, body)) return body;
+  if (sums < 3) return plain;
+  final next = recognizer().result();
+  if (next == null) return plain;
   // What the new operations read of a loop can be the same on every trip.
   final moved = _moveOut(next);
-  return asks ? _chosen(moved, body) : moved;
+  return asks ? _chosen(moved, plain) : moved;
 }
 
 /// A function that runs [quick] on a processor with [cipherInstructions] and
@@ -151,7 +158,32 @@ final class _Recognizer(
 
   _Maker _maker() => _Maker(_next);
 
-  MirFunction result() {
+  /// The function with each word whose bytes have the order of another one
+  /// turned taken from that at once.
+  MirFunction ordered() {
+    final bits = _BitValues(_body, _products, _data, turns: true);
+    for (final block in _body.blocks) {
+      for (final (v, op) in block.definitions) {
+        if (op is IntOr || op is IntXor || op is IntAdd || op is IntAnd) {
+          bits.of(v);
+        }
+      }
+    }
+    if (bits.turned.isEmpty) return _body;
+    _turn(bits);
+    _replace();
+    return _body;
+  }
+
+  /// Puts what [bits] found to have bytes in the other order in the function.
+  void _turn(_BitValues bits) {
+    for (final MapEntry(key: v, value: op) in bits.turned.entries) {
+      _after[v] = [(_replaced[v] = ValueId(_next++), op)];
+    }
+  }
+
+  /// The function with the new operations, or null if there are none.
+  MirFunction? result() {
     final given = _body;
     _passLoops();
     // What a loop gave comes from the new operations by now. Nothing that is
@@ -160,10 +192,10 @@ final class _Recognizer(
       _findRounds();
       _replace();
       _findProducts();
-      if (identical(_body, given) && !_isFound) return given;
+      if (identical(_body, given) && !_isFound) return null;
       _replace();
     }
-    return identical(_body, given) ? given : _body.withBlocks(_simpler());
+    return identical(_body, given) ? null : _body.withBlocks(_simpler());
   }
 
   /// Puts what was found in the function.

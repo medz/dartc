@@ -30,8 +30,10 @@ final class _Loop._(
   final Edge entry,
   final BasicBlock<WordOp> header,
   final _Trip _trip,
-  final ValueTable<WordOp> _ops,
+  final LirFunction _function,
 ) {
+  late final _ops = _function.operations;
+
   /// What the loop defines.
   final _homes = <ValueId>{};
   final _linear = <ValueId, _Linear?>{};
@@ -68,7 +70,7 @@ final class _Loop._(
     final entry = before.end.edges.single, header = blocks[id]!;
     final trip = _Trip(blocks, f.incoming, inside);
     if (!trip.follow(header)) return null;
-    final loop = _Loop._(before, entry, header, trip, f.operations);
+    final loop = _Loop._(before, entry, header, trip, f);
     return loop._steps() && loop._tests() ? loop : null;
   }
 
@@ -120,6 +122,38 @@ final class _Loop._(
       }
     }
     return limits.isNotEmpty;
+  }
+
+  /// A number that the counter has to be below, if one is known.
+  late final int? most = [for (final limit in limits) ?_mostOf(limit)]
+      .fold(null, (least, n) => least == null || n < least ? n : least);
+
+  /// A number that [v] is not above, if it is one or the lesser of two.
+  int? _mostOf(ValueId v) {
+    switch (_ops[v]) {
+      case ConstI64(:final bits):
+        return bits;
+      case SelectI64(:final condition, :final ifTrue, :final ifFalse):
+        if (_ops[condition] case SignedLessI64(:final left, :final right)
+            when left == ifTrue && right == ifFalse) {
+          return _mostOf(left) ?? _mostOf(right);
+        }
+        return null;
+      case null:
+        final block = _function.blocks
+            .where((b) => b.parameters.contains(v))
+            .firstOrNull;
+        if (block == null) return null;
+        final from = _function.incoming[block.id]?.singleOrNull?.end;
+        if (from is Jump) {
+          return _mostOf(
+            from.edges.single.arguments[block.parameters.indexOf(v)],
+          );
+        }
+        return null;
+      default:
+        return null;
+    }
   }
 
   /// Whether [v] is a sum of what no trip changes.

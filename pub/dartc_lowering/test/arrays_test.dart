@@ -70,10 +70,17 @@ void main() {
 
 void _together() {
   const v = ValueId.new;
+  const list = Declaration(library: 'test', name: 'list');
   const other = Declaration(library: 'test', name: 'other');
-  for (final (between, tests) in [(false, 1), (true, 2)]) {
+  // Where the program calls something else anyway, a call makes objects too,
+  // but not where the function may come again and again.
+  for (final (between, tests, shared) in const [
+    (null, 1, 2),
+    (other, 0, 1),
+    (list, 2, 1),
+  ]) {
     final body = MirFunction(
-      Declaration(library: 'test', name: 'list'),
+      list,
       [
         BasicBlock(
           const BlockId(0),
@@ -87,7 +94,7 @@ void _together() {
             (v(6), WriteElement(v(4), v(5), v(0), reference: true)),
             (v(7), IntLiteral(1)),
             (v(8), WriteElement(v(4), v(7), v(2), reference: true)),
-            if (between) (v(9), StaticCall(other, const [])),
+            if (between != null) (v(9), StaticCall(between, const [])),
             (v(10), NewInstance(6, 2, storage: .heap)),
             (v(11), WriteField(v(10), 0, v(4), reference: true)),
             (v(12), WriteField(v(10), 1, v(1), reference: false)),
@@ -107,9 +114,9 @@ void _together() {
     // The collector knows nothing yet of what was made after it last ran.
     expect(ops.whereType<CallDirect>().map((c) => c.target).toSet(), {
       allocateObject,
-      if (between) other,
+      ?between,
     });
-    expect(ops.whereType<ObjectAddress>(), hasLength(3 - tests));
+    expect(ops.whereType<ObjectAddress>(), hasLength(shared));
   }
 }
 

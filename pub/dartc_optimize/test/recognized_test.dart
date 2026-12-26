@@ -258,6 +258,17 @@ void _expectAsks() {
   }
 }
 
+/// The low half of a word with its bytes in the other order: those of each pair
+/// change places, by a [mask] for the lower ones, and then the pairs do.
+MirFunction _turnedWord(int mask) {
+  final w = _Writer(1), word = w.parameters.single;
+  final pairs = w.add(
+    IntOr(w.left(w.and(word, mask), 8), w.and(w.right(word, 8), 0xff00ff)),
+  );
+  final turned = w.add(IntOr(w.left(pairs, 16), w.right(pairs, 16)));
+  return w.function([w.and(turned, 0xffffffff)]);
+}
+
 /// Expects that bytes in the other order are taken as they are asked for.
 void _expectTurned() {
   final function = _turnedKey(),
@@ -332,12 +343,11 @@ void main() {
 
   test('bytes in the other order are taken at once', _expectTurned);
 
+  test('the order of bytes turns without any other sum', _expectOrdered);
+
   test('unlike words are no round', () => _expectKept(_unlikeWords()));
 
-  test(
-    'a function that may call itself without end is left alone',
-    _expectEndless,
-  );
+  test('a call that may never return is left alone', _expectEndless);
 
   test('a place before a table is not looked up', () {
     final w = _Writer(1), n = w.parameters.single;
@@ -350,4 +360,13 @@ void main() {
   test('the highest number is a count and a place', _expectHighest);
 
   test('a program can ask for the instructions', _expectAsks);
+}
+
+void _expectOrdered() {
+  for (final (mask, swaps) in [(0xff00ff, 1), (0xff00fe, 0)]) {
+    final function = _turnedWord(mask);
+    final ops = _recognized(function).blocks.single.definitions;
+    expect(ops.where((d) => d.$2 is SwapBytes), hasLength(swaps));
+    _expectSame(function);
+  }
 }

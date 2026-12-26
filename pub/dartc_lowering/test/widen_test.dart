@@ -70,6 +70,8 @@ void main() {
     }
   });
 
+  test('a loop of less than eight trips stays as it is', _fewTrips);
+
   test('a counter of bytes moves on by one number or a part of it', () {
     for (final (step, wide) in [(4, true), (2, true), (3, false), (8, false)]) {
       final ops = widenLoops(
@@ -83,6 +85,16 @@ void main() {
   _testSingles();
 
   _testShifts();
+}
+
+void _fewTrips() {
+  for (final (most, wide) in [(7, false), (8, true)]) {
+    final ops = widenLoops(
+      _sum(.word32, most: most),
+      orders: _all,
+    ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(ops.any((op) => op is LaneOp), wide, reason: '$most trips');
+  }
 }
 
 void _testSingles() {
@@ -167,22 +179,34 @@ LirFunction _greatest(AccessWidth width) => _folding(
   ],
 );
 
-/// `for (i = 0; i < n; i++) sum += from[i]`.
-LirFunction _sum(AccessWidth width) =>
-    _folding(width, (sum, read) => [(const ValueId(9), AddI64(sum, read))]);
+/// `for (i = 0; i < n; i++) sum += from[i]`, with [most] trips if it is given.
+LirFunction _sum(AccessWidth width, {int? most}) => _folding(
+  width,
+  most: most,
+  (sum, read) => [(const ValueId(9), AddI64(sum, read))],
+);
 
 LirFunction _folding(
   AccessWidth width,
   List<(ValueId, WordOp)> Function(ValueId sum, ValueId read) change, {
   int step = 1,
+  int? most,
 }) {
   const v = ValueId.new, b = BlockId.new;
   const from = ValueId(0), n = ValueId(1), sum = ValueId(3), i = ValueId(4);
+  final limit = most == null ? n : v(18);
   return LirFunction(Declaration(library: 'test', name: 'fold'), [
     BasicBlock(
       b(0),
       [from, n],
-      [(v(2), ConstI64(0))],
+      [
+        (v(2), ConstI64(0)),
+        if (most != null) ...[
+          (v(16), ConstI64(most)),
+          (v(17), SignedLessI64(n, v(16))),
+          (v(18), SelectI64(v(17), n, v(16))),
+        ],
+      ],
       Jump(Edge(b(1), [v(2), v(2)])),
     ),
     BasicBlock(
@@ -190,8 +214,8 @@ LirFunction _folding(
       [sum, i],
       [
         (v(13), ConstI64(1 - step)),
-        (v(14), AddI64(n, v(13))),
-        (v(5), SignedLessI64(i, v(14))),
+        (v(14), AddI64(limit, v(13))),
+        (v(5), SignedLessI64(i, step == 1 ? limit : v(14))),
       ],
       Branch(v(5), Edge(b(2)), Edge(b(3))),
     ),
