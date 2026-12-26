@@ -38,8 +38,11 @@ const _reread = _gaps + 8;
 /// A larger object does not go into a gap.
 const _mostInGap = 1 << 8;
 
+/// By how much the arena grew for chunks although it had enough free space.
+const _grown = _reread + 8;
+
 /// The addresses of the chunks.
-const _nookList = _reread + 8;
+const _nookList = _grown + 8;
 const _nurseryEnd = _nookList + 8 * _mostNooks;
 
 /// Large enough that few objects are at an end, and small enough that the free

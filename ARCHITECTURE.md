@@ -262,10 +262,11 @@ class can come.
   what lives there to the old objects, so most chunks are empty again at once.
   Where most new objects live for a while and then die, as in a cache, or where
   each collection reads more old objects again than there are new ones, copies are
-  in vain. New objects then go between those that stay, until that has changed, and
-  also where those lie so far apart that the heap would have to grow for chunks. The
-  code for chunks takes about 4 KB, so programs with less than 128 KB of code
-  always do that.
+  in vain. New objects then go between those that stay, until that has changed. They
+  also do where those lie so far apart that the heap, though it has enough free
+  space, would have to grow by more than an eighth for chunks. The code for
+  chunks takes about 4 KB, so programs with less than 128 KB of code always do
+  that.
 - **Marking is precise for what the maps name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return

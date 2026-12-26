@@ -13,6 +13,14 @@ part of '../dartc_runtime.dart';
   return (all, b.vain(again, all));
 }
 
+/// The arena may grow by one part of so many for chunks that would find a place
+/// if what lives did not lie so far apart.
+const _leastShare = 8;
+
+/// By how many bits to shift what the program may use for what it cannot reach
+/// at the narrow ends of spans.
+const _narrow = 4;
+
 /// Takes chunks out of the free spans that were just gathered. New objects go
 /// there from now on. The arena grows for those that find none, but not where
 /// objects just lie too far apart in it: then there are fewer chunks, or none if
@@ -42,15 +50,17 @@ LirFunction _armNooks() {
     AndI64(none.shiftedRight(size, 1), none.number(-_nook)),
   );
   none.end = Branch(half, find.edge([left, half, count]), last.edge());
-  // The chunks may come on top of what the program may use, and no more.
+  // The chunks may come on top of what the program may use. Beyond that the
+  // arena grows for them only by a small part of it, all in all.
   final usable = last.sum(last.read(heap, _old), last.read(heap, _budget));
   final arena = last.distance(start, last.read(heap, _end));
-  last.end = Branch(
-    last.less(last.sum(usable, last.distance(left, wanted)), arena),
-    fewer.edge(),
-    grow.edge(),
-  );
+  final near = last.sum(usable, last.shiftedRight(usable, _narrow));
+  final apart = last.less(last.sum(near, last.distance(left, wanted)), arena);
+  final before = last.read(heap, _grown), grown = last.sum(before, left);
+  final much = last.less(arena, last.scaled(grown, _leastShare));
+  last.end = Branch(last.add(AndI64(apart, much)), fewer.edge(), grow.edge());
   // This cannot collect, as nothing counts as spent.
+  grow.write(heap, _grown, grow.add(SelectI64(apart, grown, before)));
   grow.write(heap, _spent, grow.number(-_inChunks));
   final more = grow.add(
     CallDirect(allocateObject, [grow.number(0), grow.offset(left, _nook)]),
