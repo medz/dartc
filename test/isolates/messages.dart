@@ -182,21 +182,6 @@ Future<void> bytes() async {
   );
   final large = await sent(Float64List(100000)..[99999] = 0.5);
   check(large.length == 100000 && large.last == 0.5, 'large lists');
-
-  // So many copies go to the other isolate as they are. Those for nobody are
-  // freed, as well as those that ended with an object that cannot be sent.
-  final many = [for (var i = 0; i < 100000; i++) '$i'];
-  final all = Uint8List(1 << 24)..fillRange(0, 1 << 24, 1);
-  final (texts, copy) = await sent((many, all));
-  check(texts.last == '99999' && texts.length == 100000, 'many objects');
-  check(copy.length == 1 << 24 && copy.last == 1, 'many bytes');
-  final closed = ReceivePort()..close();
-  for (var i = 0; i < 64; i++) {
-    closed.sendPort.send(all);
-    refuses((all, closed));
-    await sent(i);
-  }
-  check(ProcessInfo.maxRss < 1 << 29, 'copies that nobody has');
 }
 
 Future<void> closures() async {

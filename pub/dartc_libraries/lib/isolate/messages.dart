@@ -21,35 +21,21 @@ final class _Parcel(Object? value) {
 
   /// Sends it to the receiver [id] of [mailbox], unless its isolate has ended.
   void send(int mailbox, int id) {
-    final length = _copier.length, memory = _copier._memory;
-    final message = _reserve(mailbox, id, _word, length, memory);
-    if (message == 0) {
-      _Transferable.refuse(addressOf(_copier.copies), length);
-      freeMemory(memory);
-    } else {
-      if (memory == 0) {
-        final address = loadInt64(message + _addressStart);
-        Bytes.at(address, length).copy(0, _copier.copies, 0, length);
-      }
-      _send(mailbox, message, length);
-    }
+    _post(mailbox, id, _word, addressOf(_copier.copies), _copier.length);
     _copier.leave();
   }
 
   /// Leaves it to [_LastWord.sendAll]. Gives where it is.
   int keep(_SendPort port, int next) {
     final length = _copier.length;
-    final memory = needMemory(_LastWord._bytes), given = _copier._memory;
-    final copies = given == 0 ? needMemory(length) : given;
+    final memory = needMemory(_LastWord._bytes), copies = needMemory(length);
     store64(memory, next);
     store64(memory + 8, port._mailbox);
     store64(memory + 16, port._id);
     store64(memory + 24, _word);
     store64(memory + 32, length);
     store64(memory + 40, copies);
-    if (given == 0) {
-      Bytes.at(copies, length).copy(0, _copier.copies, 0, length);
-    }
+    Bytes.at(copies, length).copy(0, _copier.copies, 0, length);
     _copier.leave();
     return memory;
   }
@@ -57,6 +43,13 @@ final class _Parcel(Object? value) {
 
 // These also run when nothing of the heap can be used any more. They must not
 // make an object.
+
+void _post(int mailbox, int id, int root, int copies, int length) {
+  final message = _reserve(mailbox, id, root, length);
+  if (message == 0) return _Transferable.refuse(copies, length);
+  _fill(loadInt64(message + _addressStart), copies, length);
+  _send(mailbox, message, length);
+}
 
 void _fill(int address, int copies, int length) =>
     Bytes.at(address, length).copy(0, Bytes.at(copies, length), 0, length);
