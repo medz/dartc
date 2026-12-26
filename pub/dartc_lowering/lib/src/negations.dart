@@ -7,80 +7,63 @@ List<BasicBlock<WordOp>> _testsOfComparisons(
   List<BasicBlock<WordOp>> blocks,
   int limit,
 ) {
-  final uses = Int32List(limit), ops = ValueTable<WordOp>(limit);
+  // Tests set the lowest bit. Each other use adds two.
+  final uses = Int32List(limit);
+  final ops = ValueTable<WordOp>(limit), tested = ValueTable<ValueId>(limit);
+  void use(Iterable<ValueId> inputs, ValueId? condition) {
+    for (final v in inputs) {
+      uses[v.index] += 2;
+    }
+    if (condition case ValueId(:final index)) uses[index] = uses[index] - 2 | 1;
+  }
+
   for (final block in blocks) {
-    for (final (_, op) in block.definitions) {
-      for (final v in op.inputs) {
-        uses[v.index]++;
+    for (final (id, op) in block.definitions) {
+      ops[id] = op;
+      use(op.inputs, op is SelectI64 ? op.condition : null);
+    }
+    final end = block.end;
+    use(end.inputs, end is Branch ? end.condition : null);
+  }
+  var any = false;
+  for (final block in blocks) {
+    for (final (id, op) in block.definitions) {
+      if (op is! EqualI64 || uses[id.index] != 1) continue;
+      final (value, zero) = ops[op.left] is Comparison
+          ? (op.left, op.right)
+          : (op.right, op.left);
+      if (ops[value] is! Comparison) continue;
+      if (ops[zero] case ConstI64(bits: 0)) {
+        tested[id] = value;
+        uses[zero.index] -= 2;
+        any = true;
       }
     }
-    for (final v in block.end.inputs) {
-      uses[v.index]++;
-    }
   }
-  return [for (final block in blocks) _swapped(block, uses, ops)];
-}
-
-/// [ops] has only the operations of [block] while this lasts.
-BasicBlock<WordOp> _swapped(
-  BasicBlock<WordOp> block,
-  Int32List uses,
-  ValueTable<WordOp> ops,
-) {
-  for (final (id, op) in block.definitions) {
-    ops[id] = op;
-  }
-  final unused = <ValueId>{};
-
-  /// The comparison that the only use of [condition] tests for being zero.
-  ValueId? negated(ValueId condition) {
-    if (uses[condition.index] != 1) return null;
-    if (ops[condition] case EqualI64(:final left, :final right)) {
-      final (tested, zero) = switch ((ops[left], ops[right])) {
-        (_, ConstI64(bits: 0)) => (left, right),
-        (ConstI64(bits: 0), _) => (right, left),
-        _ => (null, null),
-      };
-      if (tested != null && ops[tested] is Comparison) {
-        unused.add(condition);
-        if (uses[zero!.index] == 1) unused.add(zero);
-        return tested;
-      }
-    }
-    return null;
-  }
-
-  final definitions = [
-    for (final (id, op) in block.definitions)
-      if (op case SelectI64(:final condition, :final ifTrue, :final ifFalse))
-        (
-          id,
-          switch (negated(condition)) {
-            final tested? => SelectI64(tested, ifFalse, ifTrue),
-            null => op,
-          },
-        )
-      else
-        (id, op),
+  if (!any) return blocks;
+  return [
+    for (final block in blocks)
+      block.changed(
+        definitions: [
+          for (final (id, op) in block.definitions)
+            if (tested[id] == null && (op is! ConstI64 || uses[id.index] != 0))
+              (
+                id,
+                switch (op) {
+                  SelectI64() => switch (tested[op.condition]) {
+                    final value? => SelectI64(value, op.ifFalse, op.ifTrue),
+                    null => op,
+                  },
+                  _ => op,
+                },
+              ),
+        ],
+        end: switch (block.end) {
+          Branch(:final condition, :final yes, :final no)
+              when tested[condition] != null =>
+            Branch(tested[condition]!, no, yes),
+          final end => end,
+        },
+      ),
   ];
-  final end = switch (block.end) {
-    Branch(:final condition, :final yes, :final no) => switch (negated(
-      condition,
-    )) {
-      final tested? => Branch(tested, no, yes),
-      null => block.end,
-    },
-    final end => end,
-  };
-  for (final (id, _) in block.definitions) {
-    ops.remove(id);
-  }
-  if (unused.isEmpty) return block;
-  return block.changed(
-    definitions: [
-      for (final d in definitions)
-        if (!unused.contains(d.$1)) d,
-    ],
-    end: end,
-  );
 }

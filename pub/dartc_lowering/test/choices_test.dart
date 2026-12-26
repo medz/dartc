@@ -189,8 +189,9 @@ bool _choosesSum({required bool carried}) {
 
 ValueId _v(int index) => ValueId(index);
 
+/// Two numbers in order, where one test chooses both.
 void _negated() {
-  final f = MirFunction(Declaration(library: 'test', name: 'least'), [
+  final f = MirFunction(Declaration(library: 'test', name: 'ordered'), [
     BasicBlock(
       BlockId(0),
       [_v(0), _v(1)],
@@ -199,17 +200,24 @@ void _negated() {
         (_v(3), IntLiteral(0)),
         (_v(4), WordEquals(_v(2), _v(3))),
       ],
-      Branch(_v(4), _to(1, _v(1)), _to(1, _v(0))),
+      Branch(
+        _v(4),
+        Edge(BlockId(1), [_v(1), _v(0)]),
+        Edge(BlockId(1), [_v(0), _v(1)]),
+      ),
     ),
-    BasicBlock(BlockId(1), [_v(5)], [], Return(_v(5))),
+    BasicBlock(
+      BlockId(1),
+      [_v(5), _v(6)],
+      [(_v(7), IntSubtract(_v(5), _v(6)))],
+      Return(_v(7)),
+    ),
   ]).lower();
   final ops = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
   expect(ops.whereType<EqualI64>(), isEmpty);
   expect(
-    ops.whereType<SelectI64>().single,
-    isA<SelectI64>()
-        .having((s) => s.condition, 'condition', _v(2))
-        .having((s) => s.ifTrue, 'ifTrue', _v(0)),
+    [for (final s in ops.whereType<SelectI64>()) (s.condition, s.ifTrue)],
+    [(_v(2), _v(0)), (_v(2), _v(1))],
   );
 }
 
