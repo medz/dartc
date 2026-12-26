@@ -305,8 +305,16 @@ int oneBits(int value) {
 }
 
 T known<T extends Object>(Object object) => object as T;
+T held<T>(T? value) => value as T;
+T own<T extends Object>(Object object) => object as T;
+bool isOwn<T extends Object>(Object object) => object is T;
 
 E entryOf<E>(List<E> table, int index) => table[index];
+(Iterator<E>, int) startWalk<E>(Iterable<E> elements) =>
+    (elements.iterator, -1);
+(int, E?) nextIn<E>(Iterator<E> walked, int length, int index) => (0, null);
+(int, E?) restOf<E>(Iterator<E> walked, int length) =>
+    walked.moveNext() ? (1, walked.current) : (0, null);
 
 double squareRoot(double value) => math.sqrt(value);
 double productSum(double term, double x, double y) => term + x * y;

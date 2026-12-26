@@ -25,9 +25,6 @@ abstract base class const IndexedView<E>()
     _ => throw tooMany(),
   };
   @override
-  Iterable<T> map<T>(T Function(E element) toElement) =>
-      IndexedMap(this, toElement);
-  @override
   Iterable<E> skip(int count) => IndexedRange.skip(this, count);
   @override
   Iterable<E> take(int count) => IndexedRange.take(this, count);
@@ -81,17 +78,6 @@ final class IndexedIterator<E>(final Iterable<E> _source)
   E get current => _current as E;
 }
 
-/// The mapped elements of a list or an [IndexedView].
-final class IndexedMap<S, T>(
-  final Iterable<S> _source,
-  final T Function(S element) _convert,
-) extends IndexedView<T> {
-  @override
-  int get length => _source.length;
-  @override
-  T elementAt(int index) => _convert(_source.elementAt(index));
-}
-
 /// The elements of a list or an [IndexedView] from the last to the first.
 final class ReversedView<E>(final Iterable<E> _source) extends IndexedView<E> {
   @override
@@ -106,26 +92,64 @@ final class ReversedView<E>(final Iterable<E> _source) extends IndexedView<E> {
 
   @override
   bool contains(Object? element) => _source.contains(element);
+  @override
+  Iterator<E> get iterator => _ReversedIterator<E>(_source);
+}
+
+/// Goes through a list or an [IndexedView] from its end and fails if its length
+/// changes.
+final class _ReversedIterator<E>(final Iterable<E> _source)
+    implements Iterator<E> {
+  final int _length = _source.length;
+  int _read = 0;
+  E? _current;
+
+  @override
+  bool moveNext() {
+    checkUnchanged(_source, _length);
+    if (_read == _length) {
+      _current = null;
+      return false;
+    }
+    _current = _source.elementAt(_length - ++_read);
+    return true;
+  }
+
+  @override
+  E get current => _current as E;
 }
 
 /// The elements of a list or an [IndexedView] from [_start] to [_end], or to
 /// its end. If the source gets shorter, so may this.
 final class IndexedRange<E>(
   final Iterable<E> _source,
-  final int _start,
-  final int? _end,
-) extends IndexedView<E> {
-  factory skip(Iterable<E> source, int count) =>
-      IndexedRange(source, RangeError.checkNotNegative(count, 'count'), null);
-  factory take(Iterable<E> source, int count) =>
-      IndexedRange(source, 0, RangeError.checkNotNegative(count, 'count'));
+  final int _start, [
+  final int _end = _noEnd,
+]) extends IndexedView<E> {
+  /// The range from [start] to [end] without its first [count] elements.
+  factory skip(
+    Iterable<E> source,
+    int count, [
+    int start = 0,
+    int end = _noEnd,
+  ]) => IndexedRange(source, countedFrom(start, count), end);
+
+  /// The first [count] elements of the range from [start] to [end].
+  factory take(
+    Iterable<E> source,
+    int count, [
+    int start = 0,
+    int end = _noEnd,
+  ]) {
+    final last = countedFrom(start, count);
+    return IndexedRange(source, start, last < end ? last : end);
+  }
 
   @override
   int get length {
     final available = _source.length;
-    final end = _end;
-    final last = end == null || end > available ? available : end;
-    return last > _start ? last - _start : 0;
+    final end = _end < available ? _end : available;
+    return end > _start ? end - _start : 0;
   }
 
   @override
@@ -137,35 +161,36 @@ final class IndexedRange<E>(
   Iterator<E> get iterator => _RangeIterator(_source, _start, _end);
 
   @override
-  Iterable<E> skip(int count) => IndexedRange(
-    _source,
-    _start + RangeError.checkNotNegative(count, 'count'),
-    _end,
-  );
-
+  Iterable<E> skip(int count) =>
+      IndexedRange.skip(_source, count, _start, _end);
   @override
-  Iterable<E> take(int count) {
-    final last = _start + RangeError.checkNotNegative(count, 'count');
-    final end = _end;
-    return end != null && end <= last
-        ? this
-        : IndexedRange(_source, _start, last);
-  }
+  Iterable<E> take(int count) =>
+      IndexedRange.take(_source, count, _start, _end);
+}
+
+/// The end of a range that goes to the end of its source.
+const _noEnd = 0x7FFFFFFFFFFFFFFF;
+
+/// The position [count] places after [start], or the last one there can be.
+int countedFrom(int start, int count) {
+  final position = start + RangeError.checkNotNegative(count, 'count');
+  return position < 0 ? _noEnd : position;
 }
 
 /// Ends early if the source gets shorter.
 final class _RangeIterator<E>(
   final Iterable<E> _source,
   var int _next,
-  final int? _end,
+  final int _end,
 ) implements Iterator<E> {
   E? _current;
 
   @override
   bool moveNext() {
-    final end = _end;
-    if (_next < _source.length && (end == null || _next < end)) {
-      _current = _source.elementAt(_next++);
+    final index = _next;
+    if (index < _end && index < _source.length) {
+      _next = index + 1;
+      _current = _source.elementAt(index);
       return true;
     }
     _current = null;
@@ -203,7 +228,7 @@ final class ListAsMap<E>(final List<E> _list)
   @override
   Iterable<int> get keys => _Positions(_list);
   @override
-  Iterable<E> get values => IndexedRange(_list, 0, null);
+  Iterable<E> get values => IndexedRange(_list, 0);
   @override
   bool containsKey(Object? key) => key is int && key >= 0 && key < length;
   @override

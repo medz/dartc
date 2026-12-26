@@ -6,7 +6,7 @@ part of 'iterables.dart';
 final class CastIterable<T>(final Iterable<Object?> _source)
     extends Iterable<T> {
   @override
-  Iterator<T> get iterator => CastIterator<T>(_source.iterator);
+  Iterator<T> get iterator => CastIterator<T>(_source);
   @override
   int get length => _source.length;
   @override
@@ -29,12 +29,13 @@ final class CastIterable<T>(final Iterable<Object?> _source)
   Iterable<R> cast<R>() => CastIterable<R>(_source);
 }
 
-final class CastIterator<T>(final Iterator<Object?> _source)
+final class CastIterator<T>(super.source)
+    extends Walker<Object?>
     implements Iterator<T> {
   @override
-  bool moveNext() => _source.moveNext();
+  bool moveNext() => advance();
   @override
-  T get current => _source.current as T;
+  T get current => value as T;
 }
 
 /// As [CastIterable] for a list. A value that is stored must also have the type
@@ -44,6 +45,8 @@ abstract final class _CastList<T>(final List<Object?> _source)
     implements List<T> {
   Object? _checked(Object? value);
 
+  @override
+  Iterator<T> get iterator => CastIterator<T>(_source);
   @override
   int get length => _source.length;
   @override
@@ -134,7 +137,7 @@ abstract final class _CastSet<T>(
   Object? _checked(Object? value);
 
   @override
-  Iterator<T> get iterator => CastIterator<T>(_source.iterator);
+  Iterator<T> get iterator => CastIterator<T>(_source);
   @override
   int get length => _source.length;
   @override
