@@ -71,6 +71,7 @@
 - **Programs copy bytes with one routine**, not a second one for ranges that overlap. Most programs with lists and strings are 260 to 510 bytes smaller on Linux and Windows.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
+- **The names in stack traces take about half the room.** dart_style is 2.2% smaller, and dartc itself 1%.
 - **Making an object stays a call where the code in its place would take more room.** dartc is 2.3% smaller, dart_style 0.8%.
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
@@ -102,6 +103,7 @@
 - **Zones run the callbacks that they are given.** Those of `scheduleMicrotask`, `createTimer` and `createPeriodicTimer` go through `run` or `runUnary`, once, and their errors to the handler of the zone. ([#623](https://github.com/medz/dartc/issues/623))
 - **`Future.onError` takes each result of the static type**, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
 - **An error whose `toString` throws ends only its isolate**, not the process. `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
+- **`Isolate.ping` and `addOnExitListener` refuse a response that is no simple value**, as they document, such as an object of a class of the program. They sent it.
 - **`List.copyRange` asks of each element whether the target can hold it**, not of the list. ([#629](https://github.com/medz/dartc/issues/629))
 - **Views follow what they show.** `elementAt` and `last` of a cast set or queue cast one element, the keys of `asMap()` follow the list, and an iterator over the values or entries of a `SplayTreeMap` keeps its `current`. ([#630](https://github.com/medz/dartc/issues/630), [#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
 - **`RegExp` has two more groups of ECMAScript:** `(?i:a)` changes flags for a part of a pattern, and groups in different alternatives can share a name. A Unicode pattern that starts between the two units of a character starts with that character. ([#633](https://github.com/medz/dartc/issues/633), [#634](https://github.com/medz/dartc/issues/634))

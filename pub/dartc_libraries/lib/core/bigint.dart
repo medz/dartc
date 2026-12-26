@@ -394,23 +394,8 @@ final class _BigInt implements BigInt {
 
   _BigInt modInverse(covariant _BigInt modulus) {
     _checkModulus(modulus);
-    // Each remainder is the matching factor times this integer, modulo
-    // [modulus].
-    var previous = modulus, rest = this % modulus;
-    var previousFactor = zero, factor = one;
-    while (rest._used != 0) {
-      final (quotient, next) = previous._divide(rest);
-      previous = rest;
-      rest = next;
-      final product = quotient * factor;
-      final nextFactor = previousFactor._sum(product, !product.isNegative);
-      previousFactor = factor;
-      factor = nextFactor;
-    }
-    if (previous != one) {
-      throw ArgumentError.value(this, 'this', 'Has no inverse');
-    }
-    return previousFactor % modulus;
+    return _inverse(this % modulus, modulus) ??
+        (throw ArgumentError.value(this, 'this', 'Has no inverse'));
   }
 
   _BigInt gcd(covariant _BigInt other) {
