@@ -142,9 +142,6 @@ final class TlsSocket._(
     return secured._opened.future;
   }
 
-  /// Reading them again for each connection would take as long as the rest.
-  static final _systemRoots = systemRoots();
-
   final _opened = Completer<TlsSocket>();
 
   /// What the server says.
@@ -252,7 +249,7 @@ final class TlsSocket._(
     final now = DateTime.now(), roots = _roots;
     final answer = systemJudges && roots == null
         ? judgeBySystem(_client.certificates, host: _client.host, now: now)
-        : _client.judge(roots ?? _systemRoots, now: now);
+        : _client.judge(roots ?? systemRoots(), now: now);
     if (answer is! Future<TlsFailure?>) {
       _decide(answer);
       return true;

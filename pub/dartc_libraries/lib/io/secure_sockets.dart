@@ -8,6 +8,10 @@ typedef BadCertificateCallback = bool Function(
 );
 
 /// A [Socket] whose bytes nobody else can read or change.
+///
+/// Many programs end a connection without saying so in it, and then this ends as
+/// any other. Whoever has to know whether somebody cut the connection needs a
+/// protocol that tells how much there is.
 abstract interface class SecureSocket._() implements Socket {
   /// Connects to [host] and checks its certificate with [context].
   ///

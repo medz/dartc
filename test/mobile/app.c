@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 typedef int (*start)(pthread_t *, const pthread_attr_t *, void *(*)(void *),
                      void *);
@@ -21,7 +22,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attributes,
 
 static int64_t host(int64_t n) { return triple(n) * 100; }
 
-int main(void) {
+int main(int count, char **arguments) {
   uint8_t text[256];
   describe(text);
   puts((char *)text);
@@ -30,6 +31,9 @@ int main(void) {
   bool known = false, fails = false;
   reach(1, &known, &fails);
   printf("%d %d\n", known, fails);
+  bool refused = false, isRead = false;
+  secure(count > 1 ? atoi(arguments[1]) : 1, &refused, &isRead);
+  printf("%d %d\n", refused, isRead);
   int before = threads;
   double serial = dependent(20000000);
   int alone = threads - before;

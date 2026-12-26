@@ -56,8 +56,18 @@ final class Disk(
       return Uri(scheme: 'invalid', path: uri);
     }
     final inside = StandardLibraries.pathOf(from);
-    if (inside != null && !asked.hasScheme) {
-      return StandardLibraries.nameOf('${Uri.parse(inside).resolveUri(asked)}');
+    if (inside != null) {
+      if (!asked.hasScheme) {
+        return StandardLibraries.nameOf(
+          '${Uri.parse(inside).resolveUri(asked)}',
+        );
+      }
+      if (asked.isScheme('package') && !isSystem(asked)) {
+        final [package, ...rest] = asked.path.split('/');
+        return StandardLibraries.nameOf(
+          StandardLibraries.pathInPackage(package, rest.join('/')),
+        );
+      }
     }
     if (StandardLibraries.pathOf(asked) case final path?) {
       return StandardLibraries.nameOf(path);
@@ -69,7 +79,7 @@ final class Disk(
   @override
   Uint8List? read(Uri source) {
     if (isSystem(source)) {
-      return _standard.files[StandardLibraries.pathOf(source)];
+      return _standard.files[StandardLibraries.pathOf(source)]?.call();
     }
     final file = fileOf(source);
     if (file == null) return null;

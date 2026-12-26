@@ -66,9 +66,16 @@ abstract base class _HttpConnection(final Socket _socket) {
 
   void _ended() {
     _isAtEnd = true;
-    _body?._end();
+    _body?._end(wasCut: _wasCut);
     _gone();
   }
+
+  /// Whether the peer ended in a way that anybody could have.
+  /// [Section 9.8](https://www.rfc-editor.org/rfc/rfc9112#section-9.8)
+  bool get _wasCut => switch (_socket) {
+    _SecureSocket(_raw: _RawSecureSocket(:final _session)) => _session.wasCut,
+    _ => false,
+  };
 
   /// Reads what is there as far as somebody wants it.
   void _read() {
@@ -313,8 +320,8 @@ abstract base class _Body() {
       ..close();
   }
 
-  /// The peer sends no more.
-  void _end() => _fail(
+  /// The peer sends no more. Without the word of a secure one, [wasCut].
+  void _end({required bool wasCut}) => _fail(
     const HttpException('The connection closed within a message'),
     StackTrace.current,
   );
@@ -334,7 +341,8 @@ final class _PlainBody(var int _left) extends _Body {
   }
 
   @override
-  void _end() => _left < 0 ? _events.close() : super._end();
+  void _end({required bool wasCut}) =>
+      _left < 0 && !wasCut ? _events.close() : super._end(wasCut: wasCut);
 }
 
 /// A body in chunks, each after its size.
