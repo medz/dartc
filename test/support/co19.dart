@@ -119,7 +119,7 @@ void _placeResources(String path, String executable) {
 
 /// Tests that expect what a clause of the pinned specification or the comment
 /// on a declaration denies or leaves open.
-const _contrary = {
+final _contrary = {
   // conservativeJoin: a variable that a loop assigns is not definitely
   // unassigned before its condition or body, nor so after the loop.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
@@ -163,6 +163,21 @@ const _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L783-L786
   'LanguageFeatures/Class-modifiers/versioning_A02_t04.dart':
       'expects an older library to have to use modifiers that it has not',
+  // Const type variable elimination: the inferred type arguments have none of
+  // the type parameters around, as their least closure takes the place.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L894-L902
+  'LanguageFeatures/Static-access-shorthand/constant_expression_A07_t01.dart':
+      'expects an inferred type argument to keep a type parameter',
+  // `?.` is a single token, also in front of a name.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L122-L126
+  'LanguageFeatures/Static-access-shorthand/non_ambiguity_A02_t02.dart':
+      'expects ?. to be read as two tokens',
+  // A shorthand stands behind a fresh name of the declaration, whatever names
+  // the library has.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L152-L155
+  for (var i = 1; i <= 8; i++)
+    'LanguageFeatures/Static-access-shorthand/type_inference_A09_t0$i.dart':
+        'expects a shorthand to need a name for the class that it is of',
   // The types of a getter and a setter with one name have nothing to do with
   // each other.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L43-L45
@@ -254,13 +269,29 @@ const _libraries = {
   'typed_data',
 };
 
+/// What tests ask for that no version of the language has: static extensions and
+/// variance are drafts, the others wait for a version to come. A test that asks
+/// for anything else runs, whatever a tool calls an experiment.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
+const _drafts = {
+  'augmentations',
+  'enhanced-parts',
+  'static-extensions',
+  'unquoted-imports',
+  'variance',
+};
+
 /// Why the test is not for dartc, if it is not.
 String? _outOfScope(String source) {
-  if (RegExp(
-    r'^// SharedOptions=.*--enable-experiment',
+  for (final option in RegExp(
+    r'^// SharedOptions=.*--enable-experiment=(\S+)',
     multiLine: true,
-  ).hasMatch(source)) {
-    return 'needs an experiment, which is no part of the language';
+  ).allMatches(source)) {
+    for (final feature in option[1]!.split(',')) {
+      if (_drafts.contains(feature)) {
+        return 'needs $feature, which no version of the language has';
+      }
+    }
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {

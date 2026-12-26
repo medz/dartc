@@ -134,6 +134,10 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   null => null,
 };
 
+/// Moves or [fill]s up to 64 bytes, and leaves more to [longer].
+Fragment fewBytesFor(String symbol, String longer, {required bool fill}) =>
+    fewBytes(symbol, longer, fill: fill);
+
 Map<String, int> transferStorage(Iterable<Relocation> code) =>
     linuxStorage(code);
 

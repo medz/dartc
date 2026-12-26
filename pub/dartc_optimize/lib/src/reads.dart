@@ -42,22 +42,19 @@ MirFunction _shareReads(MirFunction body) {
 MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
   if (dominators.loops.isEmpty) return body;
   final loops = _Loops(_LoopGraph(body), dominators);
-  final homes = <ValueId, BlockId>{
-    for (final b in body.blocks) ...{
-      for (final p in b.parameters) p: b.id,
-      for (final (id, _) in b.definitions) id: b.id,
-    },
-  };
-  final definitions = {for (final b in body.blocks) b.id: b.definitions};
+  // Where reads have moved, and the blocks that this changed.
+  final moved = <ValueId, BlockId>{};
+  final changed = <BlockId, List<(ValueId, MirOp)>>{};
+  List<(ValueId, MirOp)> definitions(BlockId block) =>
+      changed[block] ?? body.blockTable[block]!.definitions;
   late final references = body.references;
-  var changed = false;
   for (final header in dominators.order.reversed) {
     final inside = loops.blocks(header);
     if (inside.isEmpty) continue;
     final before = loops.entering(header).singleOrNull;
     if (before == null || before.end is! Jump) continue;
     final last = <ValueId, int>{};
-    for (final (_, op) in definitions[header]!) {
+    for (final (_, op) in definitions(header)) {
       if (op case ReadField(:final receiver, :final field, :final size)) {
         last[receiver] = max(max(field, size - 1), last[receiver] ?? 0);
       }
@@ -67,40 +64,42 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
     bool isPassed(BlockId b) =>
         !calls && ends.every((e) => dominators.dominates(b, e));
     final tested = _Tested(loops, header, () => references);
+    bool isOutside(ValueId v) =>
+        !inside.contains(moved[v] ?? loops.homes.block(v));
     bool leaves(BlockId block, MirOp op) {
       if (op
           case StringLength(:final value) || ElementCount(array: final value)) {
-        return block == header && !inside.contains(homes[value]);
+        return block == header && isOutside(value);
       }
       final place = _readPlace(op);
       if (place == null || place.index != null) return false;
-      return !inside.contains(homes[place.owner]) &&
+      return isOutside(place.owner) &&
           loops.changes(header).keeps(place) &&
           ((place.field ?? 0) <= (last[place.owner] ?? -1) ||
               isPassed(block) && !tested.tells(place.owner));
     }
 
     for (final block in dominators.inOrder(header)) {
-      final own = definitions[block]!;
+      final own = definitions(block);
       final moving = <(ValueId, MirOp)>[], staying = <(ValueId, MirOp)>[];
       for (final d in own) {
         if (leaves(block, d.$2)) {
           moving.add(d);
-          homes[d.$1] = before.id;
+          moved[d.$1] = before.id;
         } else {
           staying.add(d);
         }
       }
       tested.add(loops.graph.blocks[block]!.end);
       if (moving.isEmpty) continue;
-      changed = true;
-      definitions[before.id] = [...definitions[before.id]!, ...moving];
-      definitions[block] = staying;
+      changed[before.id] = [...definitions(before.id), ...moving];
+      changed[block] = staying;
     }
   }
-  if (!changed) return body;
+  if (changed.isEmpty) return body;
   return body.withBlocks([
-    for (final b in body.blocks) b.changed(definitions: definitions[b.id]!),
+    for (final b in body.blocks)
+      if (changed[b.id] case final own?) b.changed(definitions: own) else b,
   ]);
 }
 

@@ -1,0 +1,9 @@
+{
+  "why": "The compiler gives back the memory that only reading a program takes, and its heap then grows no further than it has to. Building pana peaks at 488 MB instead of 601 and dartdoc at 466 instead of 601, in the same time. Only a program that accounts for memory outside the heap has the code. Of those that the gate builds, that is the compiler. It collects a little earlier, so what a build is granted moves by less than one percent.",
+  "bytes": {
+    "dartc": 1100
+  },
+  "allocated": {
+    "build medium": 1200000
+  }
+}

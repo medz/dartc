@@ -23,6 +23,9 @@ const _external = 208, _releasing = 216;
 // How many external bytes make a full trace due.
 const _externalLimit = 224;
 
+/// No program holds as many bytes elsewhere.
+const _mostExternal = 1 << 49;
+
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>
       b.call(_releaseDue, [b.number(shutdown)]);
@@ -251,6 +254,9 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
         b.branch(b.less(limit, total), due, kept);
         // The next object finds no space, and then the threshold.
         due.write(h, _threshold, due.number(0));
+        // More than there can be says that a peak is over.
+        final rest = due.distance(total, due.number(_mostExternal));
+        due.write(h, _needed, due.smaller(due.read(h, _needed), rest));
         final cursor = due.read(h, _cursor);
         due.write(h, _limit, cursor);
         due.jump(kept);

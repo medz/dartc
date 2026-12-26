@@ -7,7 +7,7 @@ extension on _Builder {
     type = scope.resolve(type);
     return type.isOpen
         ? _typeOfWord(_typeWord(type))
-        : _object(sources._typeObject(type, library), sources._typeClass);
+        : _object(sources._typeObject(type), sources._typeClass);
   }
 
   /// The text of [type]. A program that makes types can describe any, and
@@ -158,8 +158,7 @@ extension on _Builder {
               }
               return f._typeOfWord(
                 f._byBox(value, boxes, [
-                  for (final t in types)
-                    f.sources._typeObject(t, f.library).reference!,
+                  for (final t in types) f.sources._typeObject(t).reference!,
                 ]),
               );
             }
@@ -184,7 +183,7 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: type.isOpen ? null : sources._typeObject(type, library),
+          c.tag: type.isOpen ? null : sources._typeObject(type),
       },
       (tabled) => _selectByTag(
         [
@@ -225,8 +224,7 @@ extension on _Builder {
     if (!_isSmallerTable(byFields)) return null;
     return sources._tableOf(
       ConstantTable(byFields.map((t) => t.$1), [
-        for (final (_, type) in byFields)
-          sources._typeObject(type, library).reference!,
+        for (final (_, type) in byFields) sources._typeObject(type).reference!,
       ]),
     );
   }

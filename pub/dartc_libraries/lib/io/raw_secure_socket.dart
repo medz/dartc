@@ -1,6 +1,6 @@
 part of 'io.dart';
 
-/// Moves the bytes between a raw socket and the library for TLS.
+/// Moves the bytes between a raw socket and TLS.
 final class _RawSecureSocket(
   final RawSocket _raw,
   SecurityContext? context,
@@ -16,15 +16,14 @@ final class _RawSecureSocket(
       throw ArgumentError.value(subscription, 'subscription', 'Is paused');
     }
     try {
-      final used = _SecurityContext._of(context);
-      final library = used._libraryFor(_request);
-      _session = library.open(used._identity, _request)..onProgress = _progress;
+      _session = .open(
+        _SecurityContext._of(context)._identity,
+        _request,
+        onProgress: _progress,
+      );
     } on TlsFailure catch (failure) {
       _raw.close();
       throw TlsException._of(failure);
-    } on TlsException {
-      _raw.close();
-      rethrow;
     }
     if (early != null) _session.receive(Uint8List.fromList(early));
     final events = subscription ?? _raw.listen(null);
@@ -32,7 +31,7 @@ final class _RawSecureSocket(
       ..onData(_handle)
       ..onError((Object error) => _fail(error))
       ..onDone(() {
-        // After the end of both sides the library may still read the last.
+        // After the end of both sides the last may still be read.
         if (!_isInputOver) _fail(const SocketException.closed());
       });
     _raw
@@ -90,10 +89,7 @@ final class _RawSecureSocket(
       _fail(const SocketException('Connection attempt cancelled'));
 
   void _progress() {
-    if (_isClosed) {
-      _send();
-      return _closeRaw();
-    }
+    if (_isClosed) return;
     _flush();
     _advance();
   }
@@ -128,9 +124,7 @@ final class _RawSecureSocket(
   /// Gets the next part unless one is waiting.
   void _decrypt() {
     if (_input.isNotEmpty || _isAtEnd || _isClosed) return;
-    // Most records have no more.
-    const most = 16384;
-    final bytes = _session.read(most);
+    final bytes = _session.read();
     // An answer that the protocol itself asks for.
     _flush();
     if (bytes == null) {
@@ -144,7 +138,7 @@ final class _RawSecureSocket(
   var _isAtEnd = false;
 
   /// Whether the raw socket took all that was written.
-  bool get _takesMore => _sent == _output.length && !_session.isBusy;
+  bool get _takesMore => _sent == _output.length;
 
   /// Tells the listener what it waits for.
   void _tell() {
@@ -199,7 +193,7 @@ final class _RawSecureSocket(
   }
 
   void _flush() {
-    if (!_send() || !_isEnding || _isWriteOver || _session.isBusy) return;
+    if (!_send() || !_isEnding || _isWriteOver) return;
     _isWriteOver = true;
     _raw.shutdown(.send);
     if (_isReadOver) _end();
@@ -285,13 +279,7 @@ final class _RawSecureSocket(
   @override
   void _release() {
     _session.close();
-    _closeRaw();
-  }
-
-  /// Closes the raw socket once the library wrote its last.
-  void _closeRaw() {
-    // What the system did not take yet still has to go out.
-    if (!_session.isBusy) _raw.close();
+    _raw.close();
   }
 
   @override

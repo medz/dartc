@@ -4,10 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/digests.dart' show sha1;
-import 'package:dartc_libraries/tls/tls.dart';
-
-/// Whether both sides use `package:tls`, as on Android.
-const _isOwn = bool.fromEnvironment('dartc.tls.own');
 
 /// What the documentation comments of dart:io say about secure connections,
 /// against the program `openssl` too.
@@ -19,7 +15,7 @@ Future<void> main() async {
     final files = Files(home.path);
     for (final (i, step) in [
       conversation, formats, rejection, protocols, rawEvents, upgrade, //
-      clientCertificates, otherSides, large, otherLibrary,
+      clientCertificates, otherSides, large,
     ].indexed) {
       // Tells where an error comes from.
       stderr.writeln('Step $i');
@@ -252,8 +248,7 @@ Future<void> rejection(Files files) async {
 
 Future<void> protocols(Files files) async {
   for (final (offered, expected) in [
-    // Secure Transport has no ALPN for servers.
-    (['h2', 'http/1.1'], Platform.isMacOS && !_isOwn ? null : 'http/1.1'),
+    (['h2', 'http/1.1'], 'http/1.1'),
     (['other'], null),
     (null, null),
   ]) {
@@ -472,129 +467,4 @@ Future<void> large(Files files) async {
   }
   assert(at == data.length);
   await listening.close();
-}
-
-/// The library of Linux talks to those of this system, without a network.
-Future<void> otherLibrary(Files files) async {
-  const places = ['/opt/homebrew/lib', '/usr/local/lib'];
-  final found = places.where((path) => File('$path/libssl.dylib').existsSync());
-  if (found.isEmpty) return;
-  final place = found.first;
-  final other = OpenSsl.load(
-    ssl: '$place/libssl.dylib',
-    crypto: '$place/libcrypto.dylib',
-  )!;
-  assert(other.abilities(isServer: true)!.newest == .tls13);
-  Uint8List read(String name) =>
-      PemPart.parse(File('${files.home}/$name').readAsStringSync()).first.data;
-  final (chain, key) = readBundle(
-    File('${files.home}/rsa.p12').readAsBytesSync(),
-    'secret',
-  );
-  assert(chain.length == 2);
-  final secret = File('${files.home}/secret.key').readAsBytesSync();
-  assert('${keyIn(secret, 'secret').der}' == '${key!.der}');
-  final pairs = [
-    (other, other),
-    for (final library in TlsLibrary.all) ...[
-      if (library.abilities(isServer: true) != null) (other, library),
-      (library, other),
-    ],
-  ];
-  for (final (client, server) in pairs) {
-    for (final host in ['localhost', '127.0.0.1', 'example.com']) {
-      // An identity belongs to one library.
-      TlsIdentity trusting() => TlsIdentity(trusted: [read('ca.pem')]);
-      final keys = <String>[];
-      final left = client.open(
-        trusting(),
-        TlsRequest(
-          host: host,
-          protocols: ['a', 'b'],
-          keyLog: identical(client, other) ? keys.add : null,
-        ),
-      );
-      final right = server.open(
-        TlsIdentity(chain: chain, key: key),
-        TlsRequest(protocols: ['b', 'a']),
-      );
-      try {
-        await talk(left, right);
-        assert(host != 'example.com');
-        final chosen = _isOwn || identical(server, other) ? 'b' : null;
-        assert(left.protocol == chosen && right.protocol == chosen);
-        assert('${left.certificate}' == '${chain.first}');
-        if (identical(client, other)) assert(keys.isNotEmpty);
-      } on TlsFailure catch (failure) {
-        assert(host == 'example.com');
-        // The other side can hear of it first.
-        assert(failure.isDistrust || await distrusts(left));
-      }
-      left.close();
-      right.close();
-    }
-  }
-}
-
-Future<bool> distrusts(TlsSession session) async {
-  while (true) {
-    try {
-      session.shakeHands();
-    } on TlsFailure catch (failure) {
-      return failure.isDistrust;
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 1));
-  }
-}
-
-Future<void> talk(TlsSession left, TlsSession right) async {
-  /// Lets a library that works on threads of its own go on.
-  Future<void> turn() {
-    final result = Completer<void>();
-    for (final side in [left, right]) {
-      side.onProgress = () {
-        if (!result.isCompleted) result.complete();
-      };
-    }
-    return result.future.timeout(
-      const Duration(milliseconds: 20),
-      onTimeout: () {},
-    );
-  }
-
-  void move(TlsSession from, TlsSession to) {
-    for (var data = from.takeOutput(); data != null; data = from.takeOutput()) {
-      // One byte alone at the start.
-      to
-        ..receive(Uint8List.sublistView(data, 0, 1))
-        ..receive(Uint8List.sublistView(data, 1));
-    }
-  }
-
-  var isDone = false;
-  while (!isDone) {
-    final isLeftDone = left.shakeHands();
-    move(left, right);
-    isDone = right.shakeHands() && isLeftDone;
-    move(right, left);
-    if (!isDone) await turn();
-  }
-  Future<Uint8List?> hear(TlsSession from, TlsSession to) async {
-    while (true) {
-      move(from, to);
-      final heard = to.read(100);
-      if (heard == null || heard.isNotEmpty) return heard;
-      await turn();
-    }
-  }
-
-  left.write(utf8.encode('question'));
-  assert(utf8.decode((await hear(left, right))!) == 'question');
-  assert(right.read(100)!.isEmpty);
-  right
-    ..write(utf8.encode('answer'))
-    ..end();
-  assert(utf8.decode((await hear(right, left))!) == 'answer');
-  left.receiveEnd();
-  assert(await hear(right, left) == null);
 }

@@ -22,12 +22,8 @@ final class _Entered(final MirFunction body) {
       if (header != body.blocks.first.id && entering(header) != null) header,
   ];
 
-  late final homes = {
-    for (final b in body.blocks) ...{
-      for (final p in b.parameters) p: b.id,
-      for (final (id, _) in b.definitions) id: b.id,
-    },
-  };
+  /// The block of each value, which changes for what moves out.
+  late final homes = body.homes.copy();
 
   late final users = _users();
 

@@ -12,6 +12,7 @@ import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
 import 'package:tls/src/key_schedule.dart';
+import 'package:tls/src/ml_kem.dart';
 import 'package:tls/src/prime_field.dart';
 import 'package:tls/src/record.dart';
 import 'package:tls/src/x25519.dart';
@@ -51,6 +52,14 @@ final uses = <String, List<int> Function(Uint8List secret)>{
     final number = _prime384.enter(_fill(secret, 48));
     return _prime384.leave(_prime384.power(number, secret));
   },
+  // The matrix of a key follows from public bytes.
+  'key of ML-KEM': (secret) => MlKemKey.of(_public, secret, _public).public,
+  'sealing of ML-KEM': (secret) {
+    final (key, sealed) = sealFor(_lock.public, secret)!;
+    return key + sealed;
+  },
+  'opening of ML-KEM': (secret) =>
+      MlKemKey.of(_public, secret, secret).open(_sealed),
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
@@ -112,6 +121,8 @@ Uint8List _refuse(Aead aead, Uint8List secret) {
 }
 
 final _table = Uint8List(256), _public = Uint8List(32);
+final _lock = MlKemKey(Uint8List(64));
+final _sealed = sealFor(_lock.public, _public)!.$2;
 
 /// The prime of P-384.
 final _prime384 = Prime384(

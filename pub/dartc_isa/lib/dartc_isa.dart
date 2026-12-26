@@ -83,60 +83,41 @@ final class Copies() {
   }
 }
 
-/// Mutable text during emission and branch relaxation. Bytes and A64
-/// words occupy their actual width. Offsets stay valid as the code grows.
-final class CodePages() {
-  static const _shift = 14, _size = 1 << _shift, _mask = _size - 1;
-  final _chunks = <(Uint8List, ByteData)>[];
-  int _next = 0;
-  int get length => _next;
-  late Uint8List _tail;
-  late ByteData _data;
+/// Mutable text during emission and branch relaxation. Bytes and words of four
+/// of them occupy their actual width. Offsets stay valid as the code grows.
+final class CodeBuffer() {
+  var _bytes = Uint8List(512);
+  late var _words = ByteData.sublistView(_bytes);
+  int _length = 0;
+  int get length => _length;
 
-  void _grow() {
-    _tail = Uint8List(_size);
-    _data = ByteData.sublistView(_tail);
-    _chunks.add((_tail, _data));
+  /// Makes room for [count] more bytes, at least twice as many as before.
+  void _reserve(int count) {
+    if (_length + count <= _bytes.length) return;
+    _bytes = Uint8List(2 * _bytes.length)..setRange(0, _length, _bytes);
+    _words = ByteData.sublistView(_bytes);
   }
 
   void byte(int x) {
-    final offset = _next & _mask;
-    if (offset == 0) {
-      _grow();
-    }
-    _tail[offset] = x;
-    _next++;
+    _reserve(1);
+    _bytes[_length++] = x;
   }
 
   void word(int x) {
-    final offset = _next & _mask;
-    if (offset == 0) {
-      _grow();
-    }
-    _data.setUint32(offset, x, .little);
-    _next += 4;
+    _reserve(4);
+    _words.setUint32(_length, x, .little);
+    _length += 4;
   }
 
-  int readWord(int i) => _chunks[i >>> _shift].$2.getUint32(i & _mask, .little);
-  void setWord(int i, int v) =>
-      _chunks[i >>> _shift].$2.setUint32(i & _mask, v, .little);
+  int readWord(int i) => _words.getUint32(i, .little);
+  void setWord(int i, int v) => _words.setUint32(i, v, .little);
 
-  void copy(Uint8List out, int start, int end, int source) {
-    while (start < end) {
-      final page = _chunks[source >>> _shift].$1;
-      final skip = source & _mask;
-      final n = end - start < _size - skip ? end - start : _size - skip;
-      out.setRange(start, start + n, page, skip);
-      start += n;
-      source += n;
-    }
-  }
+  /// Copies what starts at [source] to the places of [out] from [start] to
+  /// [end].
+  void copy(Uint8List out, int start, int end, int source) =>
+      out.setRange(start, end, _bytes, source);
 
-  Uint8List bytes() {
-    final result = Uint8List(length);
-    copy(result, 0, length, 0);
-    return result;
-  }
+  Uint8List bytes() => _bytes.sublist(0, _length);
 }
 
 /// What the compiler asks of an instruction set under the conventions of one

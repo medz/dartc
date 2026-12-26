@@ -6,9 +6,6 @@ class SecureServerSocket._(final RawSecureServerSocket _raw)
     implements _ServerSocketBase<SecureSocket> {
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
-  /// Throws a [TlsException] if the system has no TLS with what this asks for:
-  /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
-  /// no protocol is selected there.
   static Future<SecureServerSocket> bind(
     dynamic address,
     int port,
@@ -70,9 +67,6 @@ class RawSecureServerSocket._(
 ) extends Stream<RawSecureSocket> {
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
-  /// Throws a [TlsException] if the system has no TLS with what this asks for:
-  /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
-  /// no protocol is selected there.
   static Future<RawSecureServerSocket> bind(
     dynamic address,
     int port,
@@ -84,13 +78,8 @@ class RawSecureServerSocket._(
     List<String>? supportedProtocols,
     bool shared = false,
   }) async {
-    final request = _serverRequest(
-      context,
-      supportedProtocols,
-      requestsCertificate: requestClientCertificate,
-      requiresCertificate: requireClientCertificate,
-    );
-    _SecurityContext._of(context)._libraryFor(request);
+    // What is wrong with them is told here, not once a client connects.
+    _protocolsOf(context, supportedProtocols, isServer: true);
     return ._(
       await RawServerSocket.bind(
         address,

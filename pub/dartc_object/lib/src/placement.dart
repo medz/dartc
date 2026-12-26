@@ -11,8 +11,8 @@ typedef CodeSpan = (int start, int end);
 final class _Chain(final int _place) {
   final functions = <Fragment>[];
 
-  /// The one that waits behind this for the same offsets, and in the first of
-  /// them the last.
+  /// The one behind this that waits for the same offsets or fills as much, and
+  /// in the first of them the last.
   _Chain? _next;
   late _Chain _last;
 
@@ -99,7 +99,11 @@ final class _Plan(
 
   /// The first of those that wait for each set of offsets.
   final _waiting = <_Chain>[];
-  final _fillers = <_Chain>[];
+  final _fillers = <_Chain>[], _filled = <_Chain>{};
+
+  /// The first of the fillers that end at each line offset if they start at the
+  /// first one. To find one takes the same time however many there are.
+  final _ending = List<_Chain?>.filled(codeLine, null);
   var padding = 0;
 
   int _bytes(_Chain chain) {
@@ -134,6 +138,8 @@ final class _Plan(
               (f) => f.loops.isEmpty && f.safepoints.isEmpty,
             )) {
           _fillers.add(chain);
+          final size = _bytes(chain) % codeLine;
+          _ending[size] = _behind(_ending[size], chain);
           continue;
         }
         if (chain.skipFrom(_at) != 0) {
@@ -147,21 +153,28 @@ final class _Plan(
     }
     _drain(all: true);
     for (final chain in _fillers) {
-      _put(chain, 0);
+      if (!_filled.contains(chain)) _put(chain, 0);
     }
   }
 
-  void _wait(_Chain chain) {
+  /// The first of those that [chain] now is the last of.
+  _Chain _behind(_Chain? first, _Chain chain) {
     chain
       .._next = null
       .._last = chain;
+    if (first == null) return chain;
+    first._last = first._last._next = chain;
+    return first;
+  }
+
+  void _wait(_Chain chain) {
     for (final first in _waiting) {
       if (first._fits == chain._fits) {
-        first._last = first._last._next = chain;
+        _behind(first, chain);
         return;
       }
     }
-    _waiting.add(chain);
+    _waiting.add(_behind(null, chain));
   }
 
   /// Places the waiting functions that fit, or [all] of them.
@@ -174,17 +187,20 @@ final class _Plan(
       final skip = chain.skipFrom(_at);
       if (skip != 0) {
         if (!all) return;
-        final gap = _filler();
-        if (gap >= 0) {
-          _put(_fillers.removeAt(gap), 0);
+        if (_filler() case final filler?) {
+          _filled.add(filler);
+          _put(filler, 0);
           continue;
         }
       }
       _waiting.remove(chain);
-      if (chain._next case final next?) _waiting.add(next.._last = chain._last);
+      if (_after(chain) case final next?) _waiting.add(next);
       _put(chain, skip);
     }
   }
+
+  /// The first of those behind [chain].
+  static _Chain? _after(_Chain chain) => chain._next?.._last = chain._last;
 
   /// Lower for what goes first here. Of the functions that skip the same,
   /// each variant prefers others. The remainder of a prime spreads them, and
@@ -193,17 +209,32 @@ final class _Plan(
       chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67 << 32 |
       chain._place;
 
-  /// The place of a filler that ends where a waiting function fits, or -1.
-  int _filler() {
+  /// The first filler that ends where a waiting function fits. It leaves
+  /// [_ending].
+  _Chain? _filler() {
     // Only the line offset a filler ends at matters.
     var ends = 0;
     for (final chain in _waiting) {
       ends |= chain._fits;
     }
-    for (var i = 0; i < _fillers.length; i++) {
-      if (ends >> (_at + _bytes(_fillers[i])) % codeLine & 1 != 0) return i;
+    var found = -1;
+    for (var size = 0; size < codeLine; size++) {
+      if (ends >> (_at + size) % codeLine & 1 == 0) continue;
+      var first = _ending[size];
+      // One whose bytes are there by now fills nothing.
+      while (first != null && _bytes(first) == 0) {
+        first = _after(first);
+      }
+      _ending[size] = first;
+      if (first != null &&
+          (found < 0 || first._place < _ending[found]!._place)) {
+        found = size;
+      }
     }
-    return -1;
+    if (found < 0) return null;
+    final filler = _ending[found]!;
+    _ending[found] = _after(filler);
+    return filler;
   }
 }
 

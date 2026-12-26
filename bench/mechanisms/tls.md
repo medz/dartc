@@ -9,56 +9,59 @@ and both ends close in order (`connect`). One pair sends 16 bytes to and fro
 Each connection adds one, each message the 16 bytes that come back, and the
 stream its length.
 
-The C uses the libraries of the system that dartc uses. On macOS its client is
-one of Network.framework and its server one of Secure Transport, which has only
-version 1.2 of TLS. On Linux both ends are OpenSSL with version 1.3, on the
-files themselves.
+Both ends of dartc are `pub/tls`, with version 1.3. The C uses the libraries of
+the system. On macOS its client is one of Network.framework and its server one of
+Secure Transport, which has only version 1.2 of TLS. On Linux both of its ends are
+OpenSSL with version 1.3, on the files themselves.
 
 The certificate is one of `127.0.0.1`, signed by itself, and starts before
 Apple's limit of 825 days came to hold.
 
 ## Native measurements
 
-At [e842faf31](https://github.com/medz/dartc/commit/e842faf31) on an Apple M3 Max, with
-Linux in a virtual machine there. macOS counts the cycles of the processor, the
-median of 7 runs, and its C is that of Apple clang. Linux has the processor time,
-the median of 9 runs, OpenSSL 3.0.22 and the C of GCC 12 with `-O3`.
+macOS was measured with the change to `pub/tls`, on an Apple M3 Max: the cycles of
+the processor, the median of 7 runs, and the C of Apple clang 21 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 200` | 1381 M | 1201 M | 1.15 |
-| `message 20000` | 2722 M | 2448 M | 1.11 |
-| `stream 4000` | 833 M | 788 M | 1.06 |
+| `connect 200` | 620 M | 957 M | 0.65 |
+| `message 20000` | 815 M | 2284 M | 0.36 |
+| `stream 4000` | 864 M | 688 M | 1.26 |
 
-| Input | Linux ARM64: dartc | C | dartc / C |
+Linux was measured with the change to `pub/tls`, on an Intel Xeon with 2.3 GHz:
+the processor time, the median of 15 runs, OpenSSL 3.0.13 and the C of GCC 13 with
+`-O3`.
+
+| Input | Linux x64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 400` | 210 ms | 194 ms | 1.08 |
-| `message 20000` | 134 ms | 122 ms | 1.09 |
-| `stream 4000` | 154 ms | 133 ms | 1.15 |
+| `connect 400` | 422 ms | 270 ms | 1.56 |
+| `message 20000` | 124 ms | 108 ms | 1.15 |
+| `stream 4000` | 357 ms | 148 ms | 2.41 |
 
-The bytes are those of dartc and C. dartc brings its runtime and libraries. There
-are no headers of OpenSSL for x64 here, so that C is missing. The peak of memory
-on macOS is 5.1 / 4.1 MB for `message` and 6.3 / 4.2 MB for `stream`.
+The bytes are those of dartc and C. dartc brings its runtime and libraries and the
+cryptography too, for which the C on Linux loads 6 MB of OpenSSL. The peak of
+memory on macOS is 2.5 / 3.9 MB for `message` and 3.8 / 3.9 MB for `stream`. On
+Linux it is 1.7 / 7.6 MB and 2.9 / 7.7 MB.
 
-| | macOS ARM64 | Linux ARM64 | Linux x64 |
-| --- | ---: | ---: | ---: |
-| Code | 221,184 / 3,300 | 189,096 / 2,556 | 195,269 / |
-| File | 361,689 / 41,552 | 327,504 / 139,616 | 340,552 / |
+| | macOS ARM64 | Linux x64 |
+| --- | ---: | ---: |
+| File | 558,969 / 41,400 | 550,040 / 88,208 |
 
 ### What is left
 
-On Linux dartc gives OpenSSL its bytes in memory and reads the socket itself, so
-that every raw socket can be below TLS. Each record is copied once more in both
-directions than in the C, which is about half of the 24 ms of user time that a
-stream has more. The lists that the program gets are the rest.
+Both ends of dartc exchange keys with X25519 and ML-KEM-768 together, which takes
+0.37 ms for each connection on Linux. OpenSSL 3.0 only has X25519. Without
+ML-KEM-768, `connect` takes 1.03 times as long as the C there.
 
-On macOS the framers of Network.framework run on a thread of the system. Each
-record goes from there to the isolate and back as a message, and each of those
-wakes the other thread. The C runs both ends on one queue and leaves the socket of
-the client to the library.
+On Linux each side of a stream takes 0.68 ns for each byte, nearly all of it in
+AES-128-GCM. OpenSSL works on many blocks at once, with instructions for vectors.
+dartc finds the instructions for one block at a time in plain Dart. A short
+message costs more too, since each of its records takes a few small lists.
 
-The cryptography of both is the same code of the system. An assembly control would
-make the same calls, so there is none.
+On macOS the framers of Network.framework run on a thread of the system, and the
+C wakes it for each record. `pub/tls` needs no other thread, so a message takes
+about a third of the cycles. In a stream the C encrypts on one thread and decrypts
+on another, and ends in half the time.
 
 ## Program and expected output
 

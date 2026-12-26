@@ -48,7 +48,7 @@ extension on _Builder {
               for (final t in types) _typeOfWord(_typeWord(t)),
             ])
           : _objectList(model.typeType, [
-              for (final t in types) sources._typeObject(t, library),
+              for (final t in types) sources._typeObject(t),
             ]),
       fields['_arguments']!: _filledList(
         '_UnmodifiableList',

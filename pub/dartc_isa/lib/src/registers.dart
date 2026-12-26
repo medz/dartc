@@ -410,9 +410,18 @@ final class RegisterFile({
     _ => null,
   };
 
+  /// Where the arguments of a call lie that passes nothing but words, by their
+  /// number.
+  late final _wordPlaces = <int, List<Location>>{};
+
   /// Where a caller puts [count] arguments. The last ones are the address of
   /// an indirect result and the context.
-  List<Location> arguments(int count, CallSignature signature) => [
+  List<Location> arguments(int count, CallSignature signature) =>
+      signature.doubles.isEmpty && _hidden(signature) == 0
+      ? _wordPlaces[count] ??= _argumentPlaces(count, signature)
+      : _argumentPlaces(count, signature);
+
+  List<Location> _argumentPlaces(int count, CallSignature signature) => [
     if (homeWords != null)
       for (var i = 0; i < count - _hidden(signature); i++)
         _positioned(

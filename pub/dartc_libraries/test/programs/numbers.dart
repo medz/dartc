@@ -53,6 +53,7 @@ void _integers() {
     (' 12 ', 12),
     ('\t-12\n', -12),
     ('12\u00a0', 12),
+    ('\u3000-0X1f\u3000', -31),
     ('0x1f', 31),
     ('-0X1F', -31),
     ('0xffffffffffffffff', -1),
@@ -65,6 +66,7 @@ void _integers() {
     '-',
     '+',
     '0x',
+    '0x\u3000',
     '1x',
     '12a',
     'a12',
@@ -82,6 +84,7 @@ void _integers() {
     assert(int.tryParse(text) == null, text);
     assert(_throws<FormatException>(() => int.parse(text)), text);
   }
+  assert(int.parse('999999999999999999', radix: 10) == 999999999999999999);
   assert(int.parse('12', radix: 3) == 5 && int.tryParse('9', radix: 9) == null);
 }
 

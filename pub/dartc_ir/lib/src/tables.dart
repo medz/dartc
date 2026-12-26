@@ -92,6 +92,17 @@ final class NumberedBlocks<O extends Operation>(
     final place = id.index < _places.length ? _places[id.index] : 0;
     return place == 0 ? null : _blocks[place - 1];
   }
+
+  /// Whether an edge leads to a block that is not behind its own. Every loop has
+  /// one.
+  bool get leadBack {
+    for (var i = 0; i < _blocks.length; i++) {
+      for (final edge in _blocks[i].end.edges) {
+        if (_places[edge.block.index] <= i + 1) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// The blocks with an edge to each block of a function, once for each edge.
