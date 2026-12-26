@@ -216,6 +216,8 @@ final class ObjectPlan({
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
+    // The functions as the front end gave them are dead now too.
+    collectNext();
     final reached = _complete(selected, [root]);
     _code._take(_front);
     _keepSymbols();
