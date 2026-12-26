@@ -88,14 +88,13 @@ final class _RegExp(
   @override
   RegExpMatch? matchAsPrefix(String string, [int start = 0]) {
     RangeError.checkValueInInterval(start, 0, string.length, 'start');
-    return _matcher.matchAt(string, start) ? _match(string) : null;
+    return _search(string, start, prefix: true);
   }
 
-  RegExpMatch? _search(String input, int start) =>
-      _matcher.search(input, start) ? _match(input) : null;
-
-  RegExpMatch _match(String input) =>
-      _RegExpMatch(this, input, _matcher.copyBounds());
+  RegExpMatch? _search(String input, int start, {bool prefix = false}) =>
+      _matcher.search(input, start, prefix: prefix)
+      ? _RegExpMatch(this, input, _matcher.copyBounds())
+      : null;
 
   @override
   String toString() {

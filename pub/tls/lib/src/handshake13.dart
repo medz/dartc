@@ -33,6 +33,8 @@ final class Handshake13(
   /// What both sides share, which this overwrites.
   Uint8List shared, {
   required super.log,
+  required super.identity,
+  required super.random,
 
   /// How many records to protect with one key.
   required final int _recordsPerKey,
@@ -80,26 +82,29 @@ final class Handshake13(
         takeExtensions(fields.extensions(), const {Extension.supportedGroups});
         fields.close();
         _step = .certificate;
-      case (.certificate, MessageType.certificateRequest) when !isAsked:
-        isAsked = true;
+      case (.certificate, MessageType.certificateRequest) when wanted == null:
         // Only a request after the handshake has a context.
         if (fields.list(1).isNotEmpty) throw _wrong;
-        final wanted = fields.extensions();
+        final extensions = fields.extensions();
         fields.close();
-        hello.check(wanted, const {
+        hello.check(extensions, const {
           Extension.signatureAlgorithms,
         }, ignoresOthers: true);
-        if (!wanted.containsKey(Extension.signatureAlgorithms)) {
+        final kinds = extensions[Extension.signatureAlgorithms];
+        if (kinds == null) {
           throw const TlsFailure(
             .missingExtension,
             'The server does not say which signatures it knows.',
           );
         }
+        final list = FieldReader(kinds);
+        wanted = list.list(2);
+        list.close();
       case (.certificate, MessageType.certificate):
         _takeCertificates(fields);
         _step = .proof;
       case (.proof, MessageType.certificateVerify):
-        checkSignature(fields, signerKey, _signed());
+        checkSignature(fields, signerKey, _signed('server'));
         _step = .finished;
       case (.finished, MessageType.finished):
         _finish(message);
@@ -128,16 +133,13 @@ final class Handshake13(
     keepCertificates(found);
   }
 
-  /// What the server signs.
-  Uint8List _signed() {
-    const context = 'TLS 1.3, server CertificateVerify';
-    return Uint8List.fromList([
-      ...List.filled(64, 0x20),
-      ...context.codeUnits,
-      0,
-      ...said.digest,
-    ]);
-  }
+  /// What the [side] signs.
+  Uint8List _signed(String side) => Uint8List.fromList([
+    ...List.filled(64, 0x20),
+    ...'TLS 1.3, $side CertificateVerify'.codeUnits,
+    0,
+    ...said.digest,
+  ]);
 
   /// Checks that the server saw the same messages, and goes on to the keys for
   /// texts.
@@ -160,12 +162,7 @@ final class Handshake13(
 
   @override
   void accept() {
-    if (isAsked) {
-      // No context and no certificate.
-      final none = message(MessageType.certificate, [0, ...sized(3, [])]);
-      said.add(none);
-      channel.sendMessage(none);
-    }
+    if (wanted != null) _introduce();
     final code = finishedOf(suite.hash, _own, said.digest);
     _own.fillRange(0, _own.length, 0);
     _own = _next!;
@@ -173,6 +170,30 @@ final class Handshake13(
       ..sendMessage(message(MessageType.finished, code))
       ..changeWriting(protectionOf(suite, _own));
     _step = .nothing;
+  }
+
+  /// Tells who the client is, or that it does not tell.
+  void _introduce() {
+    final kind = kindOfProof(isOld: false);
+    void send(int type, List<int> content) {
+      final bytes = message(type, content);
+      said.add(bytes);
+      channel.sendMessage(bytes);
+    }
+
+    // Without a context, and without extensions.
+    send(MessageType.certificate, [
+      0,
+      ...sized(3, [
+        if (kind != null)
+          for (final bytes in identity!.certificates) ...[
+            ...sized(3, bytes),
+            ...[0, 0],
+          ],
+      ]),
+    ]);
+    if (kind == null) return;
+    send(MessageType.certificateVerify, proofOf(kind, _signed('client')));
   }
 
   /// Takes a new key of the server.

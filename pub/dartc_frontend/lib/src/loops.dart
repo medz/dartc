@@ -49,8 +49,22 @@ bool? _literalCondition(Source source, Node node) {
 }
 
 extension on _Builder {
-  _Typed _booleanValue(Node node) =>
-      _arms(_condition(node), () => _flag(true), () => _flag(false));
+  /// The value of [node]. A function that returns it can end with the call that
+  /// is the last operand.
+  _Typed _booleanValue(Node node) {
+    final test = _condition(node);
+    if (test.answer case final known?) return _flag(known);
+    final yes = test.mayHold ? _block() : null;
+    final no = test.mayFail ? _block() : null, join = _block(1);
+    test.call(yes ?? join, no ?? join, join);
+    for (final block in [?yes, ?no]) {
+      _current = block;
+      final word = _flag(block == yes).word;
+      block.end = Jump(Edge(join.id, [word]));
+    }
+    _current = join;
+    return .of(_Value.boolean, join.parameters.single);
+  }
 
   /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
   /// evaluate the right operand along exactly one edge of the left test.
@@ -82,20 +96,28 @@ extension on _Builder {
         left.call(or ? skipped : next, or ? next : skipped);
         return _decision(skip().word);
       }
-      return _Decision((yes, no) {
-        left.call(or ? yes : next, or ? next : no);
-        right.call(yes, no);
-      });
+      return _Decision(
+        (yes, no, [join]) {
+          left.call(or ? yes : next, or ? next : no);
+          right.call(yes, no, join);
+        },
+        mayHold: or || right.mayHold,
+        mayFail: !or || right.mayFail,
+      );
     }
     final test = _evaluated(node, model.boolType);
     return _decision(_as(test, _Value.boolean).word);
   }
 
   _Decision _decision(ValueId value) {
-    final test = _current;
+    final test = _current, isGiven = operationOf(value)?.effects.calls ?? true;
     return _Decision(
-      (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id)),
-      _answerOf(value),
+      (yes, no, [join]) => test.end = join != null && isGiven
+          ? Jump(Edge(join.id, [value]))
+          : Branch(value, Edge(yes.id), Edge(no.id)),
+      answer: _answerOf(value),
+      mayHold: !isGiven,
+      mayFail: !isGiven,
     );
   }
 

@@ -68,3 +68,11 @@ sealed class num implements Comparable<num> {
       _doublePrecisionText(toDouble(), precision);
   String toString();
 }
+
+/// `==` where the left operand is an int, which then needs no object.
+bool _integerEquals(int a, Object? b) =>
+    b is int ? a == b : b is double && a == b;
+
+/// `==` where the left operand is a double.
+bool _doubleEquals(double a, Object? b) =>
+    b is double ? a == b : b is int && a == b;
