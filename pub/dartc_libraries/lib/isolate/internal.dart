@@ -14,9 +14,10 @@ import 'package:dartc_libraries/threads.dart';
 import 'package:dartc_libraries/typed_data/typed_data.dart';
 import 'package:dartc_libraries/typed_data/views.dart' show bufferOf, bytesOf;
 
-part 'capability.dart';
+part 'blocks.dart';
 part 'c_messages.dart';
 part 'c_objects.dart';
+part 'capability.dart';
 part 'copying.dart';
 part 'isolates.dart';
 part 'life.dart';

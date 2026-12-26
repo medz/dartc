@@ -63,6 +63,7 @@ abstract final class _Call() {
   static int get makeNotifier => isArm64 ? 26 : 294;
   static int get map => isArm64 ? 222 : 9;
   static int get unmap => isArm64 ? 215 : 11;
+  static int get remap => isArm64 ? 216 : 25;
   static int get makeMemoryFile => isArm64 ? 279 : 319;
   static int get addNotice => isArm64 ? 27 : 254;
 }
