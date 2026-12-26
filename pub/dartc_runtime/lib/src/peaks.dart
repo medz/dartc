@@ -115,6 +115,28 @@ void _giveSpan(
   give.end = Jump(next);
 }
 
+/// Indexes the wide spans after a collection. What follows the last mark
+/// becomes the grant, however little it is, where growth can extend it in
+/// place. No other span reaches into it.
+LirFunction _gather(PageServices pages, {required bool moves}) {
+  final f = WordBuilder(_gatherSpans), b = f.block(1), done = f.block(1);
+  final gives = b.parameters.single, tail = done.parameters.single;
+  final heap = b.add(DataAddress(heapState));
+  final start = b.read(heap, _start), end = b.read(heap, _end);
+  if (moves) {
+    b.end = Jump(
+      done.edge([
+        b.call(_walkSpans, [start, end, gives]),
+      ]),
+    );
+  } else {
+    _walkFree(f, b, pages, start: start, end: end, gives: gives, done: done);
+  }
+  done.write(heap, moves ? _lastMark : _tail, tail);
+  _endSooner(f, done, pages, heap, start, end, tail);
+  return f.finish();
+}
+
 /// Makes what follows [tail] the grant and returns. The arena ends sooner if
 /// there is nothing where the program does without.
 void _endSooner(

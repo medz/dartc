@@ -3,6 +3,10 @@ part of '../dartc_runtime.dart';
 // New objects go into chunks that hold nothing else. A collection moves what
 // lives there into the free spans around them, so most chunks are empty again
 // at once. What a root names stays, and new objects go around it.
+//
+// Where that would be in vain there are no chunks, and new objects go into all
+// gaps as they do in a small program: if most of them live on for a while and
+// then die, or if each collection reads more again than is new. A cache is both.
 
 /// The words of the grant that is not in use: that for old objects while new
 /// ones go into chunks, or the other way round.
@@ -14,8 +18,28 @@ const _chunks = _aside + 8 * _grantWords, _armedChunks = _chunks + 8;
 /// Not zero while no object may move, or while a new one may never do so.
 const _still = _chunks + 16, _fixed = _chunks + 24;
 
+/// Where the last mark of a collection ends. What follows was granted at once.
+const _lastMark = _fixed + 8;
+
+/// Not zero while new objects stay where they are, and what lived after the last
+/// full collection and had been granted before it.
+const _rests = _lastMark + 8, _lived = _rests + 8, _grantedThen = _lived + 8;
+
+/// Not zero if much has died among what lives on.
+const _sparse = _grantedThen + 8;
+
+/// The free part of the gap that the moved objects fill, and the first of the
+/// other gaps. They are too narrow for the index.
+const _gap = _sparse + 8, _gapEnd = _gap + 8, _gaps = _gapEnd + 8;
+
+/// What the last collection of chunks read again of objects that had their marks.
+const _reread = _gaps + 8;
+
+/// A larger object does not go into a gap.
+const _mostInGap = 1 << 8;
+
 /// The addresses of the chunks.
-const _nookList = _fixed + 8;
+const _nookList = _reread + 8;
 const _nurseryEnd = _nookList + 8 * _mostNooks;
 
 /// Large enough that few objects are at an end, and small enough that the free
@@ -23,8 +47,9 @@ const _nurseryEnd = _nookList + 8 * _mostNooks;
 const _nookBits = 15, _nook = 1 << _nookBits;
 
 /// The chunks take half of what may be allocated between two collections, and
-/// at most what the cache next to a processor holds.
-const _mostNooks = 1 << 7;
+/// at most what the cache next to a processor holds, but more if each collection
+/// reads a good part of that again.
+const _mostNooks = 1 << 9, _nearNooks = 1 << 7;
 
 /// A larger object is not worth a copy.
 const _mostMoved = 1 << 13;
@@ -53,6 +78,7 @@ const _renew = Declaration(library: 'dartc:runtime', name: 'renew');
 const _move = Declaration(library: 'dartc:runtime', name: 'move');
 const _keepNooks = Declaration(library: 'dartc:runtime', name: 'keepNooks');
 const _arm = Declaration(library: 'dartc:runtime', name: 'arm');
+const _keepGaps = Declaration(library: 'dartc:runtime', name: 'keepGaps');
 
 /// As [allocateBytes] and [allocateUnset] for memory whose address others keep.
 const allocateBuffer = Declaration(
@@ -96,6 +122,11 @@ LirFunction _holdStill({required bool moves}) {
 extension on WordBlock {
   void exchange() => call(_exchange, [number(-1)]);
 
+  /// Whether a collection of [chunks] bytes reads so much [again] that fewer
+  /// and larger ones are better.
+  ValueId vain(ValueId again, ValueId chunks) =>
+      less(advance(chunks, chunks, 2), scaled(again, 4));
+
   /// Where the word for the chunk of an object is, less [_nookPlace].
   ValueId nook(ValueId start, ValueId address) => advance(
     offset(start, _work),
@@ -105,13 +136,13 @@ extension on WordBlock {
 }
 
 List<LirFunction> _nurseryServices(PageServices pages, _Features features) => [
-  _refillWide(),
   _walkService(pages),
   _exchangeGrants(),
   _renewGrant(),
   _moveObject(features),
   _keepSomeNooks(),
   _armNooks(),
+  _keepNarrowGaps(),
   _Settler(pages, features).build(),
   for (final MapEntry(key: base, value: id) in _buffers.entries)
     if (features.entries.contains(id)) _allocateFixed(id, base),
@@ -246,18 +277,17 @@ LirFunction _moveObject(_Features features) {
     copy.edge(),
   );
 
-  final place = stay.nook(stay.read(heap, _start), object);
-  final pins = stay.add(LoadWord(place, .word32, _nookPlace));
-  stay.add(StoreWord(place, stay.offset(pins, 1), .word32, _nookPlace));
+  final nook = stay.nook(stay.read(heap, _start), object);
+  final pins = stay.add(LoadWord(nook, .word32, _nookPlace));
+  stay.add(StoreWord(nook, stay.offset(pins, 1), .word32, _nookPlace));
   stay.end = Return(object);
 
-  // This cannot collect, as nothing counts as spent.
-  final to = copy.add(CallDirect(allocateObject, [copy.number(0), all]));
+  final (place, to) = _placeOutside(f, copy, heap, all);
   final word = f.block(1), last = f.block();
-  copy.end = Jump(word.edge([copy.number(0)]));
-  final at = word.parameters.single, next = word.offset(at, 8);
+  place.end = Jump(word.edge([place.number(0)]));
+  final at = word.parameters.single, then = word.offset(at, 8);
   word.write(word.sum(to, at), 0, word.read(word.sum(object, at), 0));
-  word.end = Branch(word.less(next, bytes), word.edge([next]), last.edge());
+  word.end = Branch(word.less(then, bytes), word.edge([then]), last.edge());
   final note = f.block(), done = f.block();
   last.end = Branch(hashed, note.edge(), done.edge());
   note.write(note.sum(to, bytes), 0, object);
@@ -268,6 +298,39 @@ LirFunction _moveObject(_Features features) {
   done.write(slot, 0, to);
   done.end = Return(to);
   return f.finish();
+}
+
+/// Finds [bytes] in the old space for an object that moves, in a gap if it is
+/// small and otherwise in a wide span.
+(WordBlock, ValueId) _placeOutside(
+  WordBuilder f,
+  WordBlock b,
+  ValueId heap,
+  ValueId bytes,
+) {
+  final fill = f.block(2), more = f.block(), take = f.block();
+  final next = f.block(), other = f.block(), place = f.block(1);
+  b.end = Branch(
+    b.less(bytes, b.number(_mostInGap)),
+    fill.edge([b.read(heap, _gap), b.read(heap, _gapEnd)]),
+    other.edge(),
+  );
+  final [gap, end] = fill.parameters;
+  final after = fill.sum(gap, bytes);
+  fill.end = Branch(fill.less(end, after), more.edge(), take.edge());
+  take.write(heap, _gap, after);
+  take.end = Jump(place.edge([gap]));
+  final following = more.read(heap, _gaps);
+  more.end = Branch(following, next.edge(), other.edge());
+  final stop = next.read(following, 8);
+  next.write(heap, _gaps, next.read(following, 0));
+  next.write(heap, _gap, following);
+  next.write(heap, _gapEnd, stop);
+  next.end = Jump(fill.edge([following, stop]));
+  // This cannot collect, as nothing counts as spent.
+  final wide = other.add(CallDirect(allocateObject, [other.number(0), bytes]));
+  other.end = Jump(place.edge([wide]));
+  return (place, place.parameters.single);
 }
 
 /// Keeps the chunks in which at most as many objects stay as the parameter
@@ -299,6 +362,50 @@ LirFunction _keepSomeNooks() {
   return f.finish();
 }
 
+/// Lists the gaps among the objects that just got their marks, if many of them
+/// died. Objects that move fill them until the next search for spans.
+LirFunction _keepNarrowGaps() {
+  final f = WordBuilder(_keepGaps), b = f.block();
+  final each = f.block(1), some = f.block(), done = f.block(1);
+  final heap = b.add(DataAddress(heapState));
+  b.write(heap, _gap, b.number(0));
+  b.write(heap, _gapEnd, b.number(0));
+  final cursor = b.read(heap, _cursor), limit = b.read(heap, _limit);
+  final spent = b.read(heap, _spent);
+  // Where all is spent, the search ends with the narrow spans.
+  b.write(heap, _spent, b.number(_inChunks));
+  b.end = Branch(
+    b.read(heap, _sparse),
+    each.edge([b.number(0)]),
+    done.edge([b.number(0)]),
+  );
+  final first = each.parameters.single;
+  final gap = each.call(_reuse, [each.number(_line)]);
+  each.end = Branch(gap, some.edge(), done.edge([first]));
+  some.write(gap, 0, first);
+  some.write(gap, 8, some.read(heap, _limit));
+  some.end = Jump(each.edge([gap]));
+  done.write(heap, _gaps, done.parameters.single);
+  done.grant(heap, cursor);
+  done.write(heap, _limit, limit);
+  done.write(heap, _spent, spent);
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+/// How large the chunks are together, and whether it is better to have none.
+(ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap) {
+  final budget = b.read(heap, _budget), again = b.read(heap, _reread);
+  final near = b.smaller(
+    b.shiftedRight(budget, 1),
+    b.number(_nearNooks * _nook),
+  );
+  final far = b.larger(near, b.scaled(again, 4));
+  final most = b.smaller(budget, b.number(_mostNooks * _nook));
+  final all = b.add(AndI64(b.smaller(far, most), b.number(-_nook)));
+  return (all, b.vain(again, all));
+}
+
 /// Takes chunks out of the free spans that were just gathered, and lets the
 /// arena grow for those that find none. New objects go there from now on.
 LirFunction _armNooks() {
@@ -309,17 +416,14 @@ LirFunction _armNooks() {
   final start = b.read(heap, _start);
   // No chunk lies in the upper half of the reservation.
   final late = b.shiftedRight(b.distance(start, b.read(heap, _end)), 32);
-  b.end = Branch(
-    b.add(OrI64(b.read(heap, _still), late)),
-    leave.edge(),
-    begin.edge(),
-  );
+  final (wanted, vain) = _chunkBytes(b, heap);
+  final never = b.add(OrI64(b.read(heap, _still), late));
+  final rests = b.add(OrI64(b.read(heap, _rests), vain));
+  b.end = Branch(b.add(OrI64(never, rests)), leave.edge(), begin.edge());
 
-  final budget = begin.read(heap, _budget);
-  final wanted = begin.smaller(
-    begin.add(AndI64(begin.shiftedRight(budget, 1), begin.number(-_nook))),
-    begin.number(_mostNooks * _nook),
-  );
+  // What moves goes only into wide spans. Marks come and go meanwhile.
+  begin.call(_keepGaps, []);
+  begin.write(heap, _scan, begin.number(-1 >>> 1));
   final find = f.block(3), none = f.block(), last = f.block();
   final got = f.block(2), fill = f.block(2), next = f.block();
   final done = f.block();
@@ -331,8 +435,8 @@ LirFunction _armNooks() {
     AndI64(none.shiftedRight(size, 1), none.number(-_nook)),
   );
   none.end = Branch(half, find.edge([left, half, count]), last.edge());
-  // Nothing is spent, so this cannot collect.
-  last.write(heap, _spent, last.number(0));
+  // This cannot collect, as nothing counts as spent.
+  last.write(heap, _spent, last.number(-_inChunks));
   final more = last.add(
     CallDirect(allocateObject, [last.number(0), last.offset(left, _nook)]),
   );
@@ -394,80 +498,6 @@ LirFunction _walkService(PageServices pages) {
     done: done,
   );
   done.end = Return(done.parameters.single);
-  return f.finish();
-}
-
-/// Finds room for an object of so many bytes, or gives zero.
-///
-/// A span that is not wide stays unused until what lies beside it dies too. New
-/// objects go into chunks, so only the few that live on have to find room there.
-LirFunction _refillWide() {
-  final f = WordBuilder(_reuse), entry = f.block(1);
-  final n = entry.parameters.single;
-  final heap = entry.add(DataAddress(heapState));
-  final start = entry.read(heap, _start), end = entry.read(heap, _end);
-  final cursor = entry.read(heap, _cursor), limit = entry.read(heap, _limit);
-  // The ends of a span, where the object ends in it, and what to return.
-  final grant = f.block(4), none = f.block();
-  final [lo, hi, after, result] = grant.parameters;
-  grant.renew(heap, lo, hi, cursor: after, rest: (cursor, limit));
-  grant.end = Return(result);
-  none.end = Return(none.number(0));
-
-  final chunk = f.block(1), old = f.block();
-  entry.end = Branch(
-    entry.read(heap, _mode),
-    chunk.edge([entry.read(heap, _spans)]),
-    old.edge(),
-  );
-  // The objects are small. What is left of a span waits for the next collection.
-  final span = chunk.parameters.single, some = f.block(), fits = f.block();
-  chunk.end = Branch(span, some.edge(), none.edge());
-  final following = some.read(span, 0), stop = some.read(span, 8);
-  final first = some.sum(span, n);
-  some.end = Branch(
-    some.less(stop, first),
-    chunk.edge([following]),
-    fits.edge(),
-  );
-  fits.write(heap, _spans, following);
-  fits.end = Jump(grant.edge([span, stop, first, span]));
-
-  final miss = f.block(), found = f.block(2);
-  final keep = f.block(), replace = f.block();
-  final leave = f.block(), wide = f.block();
-  // What may still be used before the next collection.
-  final left = old.unspent(heap, start, end, cursor, limit);
-  old.end = Branch(old.less(old.number(0), left), wide.edge(), miss.edge());
-  final index = wide.offset(start, _reserve);
-  _takeSpan(f, wide, heap, index, n, miss.edge(), found);
-
-  // Small objects may break up a wide span. The rest of it goes back otherwise,
-  // unless it is narrow. Then the larger of it and what is left of the grant
-  // serves the next small objects.
-  final [low, high] = found.parameters;
-  final past = found.sum(low, n), wideSize = found.number(_wide);
-  final rest = found.distance(past, high);
-  final more = found.less(found.distance(cursor, limit), rest);
-  found.end = Branch(
-    found.add(
-      SelectI64(found.less(rest, wideSize), more, found.less(n, wideSize)),
-    ),
-    replace.edge(),
-    keep.edge(),
-  );
-  keep.charge(heap, low, past);
-  keep.call(_keepSpan, [past, high]);
-  keep.end = Return(low);
-  final most = replace.larger(n, replace.add(AndI64(left, replace.number(-8))));
-  final cut = replace.smaller(high, replace.sum(low, most));
-  replace.call(_keepSpan, [cut, high]);
-  replace.end = Jump(grant.edge([low, cut, past, low]));
-
-  // Growth extends the grant, so that has to end where the arena does.
-  miss.end = Branch(miss.add(EqualI64(limit, end)), none.edge(), leave.edge());
-  leave.call(_keepSpan, [cursor, limit]);
-  leave.end = Jump(grant.edge([end, end, end, leave.number(0)]));
   return f.finish();
 }
 

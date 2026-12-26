@@ -98,6 +98,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     );
     final own = part.read(end, -_ends);
     part.write(end, -_ends, part.number(0));
+    if (moves) _count(part, _scanned, part.number(_part));
     part.write(top, 0, own);
     part.end = Jump(next.edge([own]));
     return (next, next.parameters.single);

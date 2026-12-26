@@ -46,8 +46,7 @@ const heapSafepoints = 'dartc.safepoints';
 const _grant = 0, _start = 8, _end = 16;
 
 // The words of a grant. In a chunk the second one names the first free span
-// that comes after it. Where nothing moves, the search for narrow spans goes on
-// there.
+// that comes after it. Elsewhere the search for narrow spans goes on there.
 const _cursor = 24, _spans = 32, _scan = _spans, _limit = 40;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _spent = 48;
@@ -123,7 +122,7 @@ const _wideMark = 1 << 62;
 const _rows = 33 - _wideBits + 1; // One for each exponent of a wide size.
 const _indexBytes = _rows * 65 * 8;
 // A span this wide covers a whole word of marks wherever it begins.
-const _wideBits = 9, _wide = 1 << _wideBits;
+const _wideBits = 10, _wide = 1 << _wideBits;
 // The shortest span that is worth a search. An object in a shorter one than a
 // line of the cache shares it with others anyway.
 const _line = 64;
@@ -269,7 +268,8 @@ final class HeapPlan(
         _rememberPart(indexed, whole: entries.contains(rememberStore)),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
-        if (moves) ..._nurseryServices(pages, features) else _Refill().build(),
+        _Refill(moves: moves).build(),
+        if (moves) ..._nurseryServices(pages, features),
         _gather(pages, moves: moves),
         _insert(moves: moves),
       ] else if (!_rootless)

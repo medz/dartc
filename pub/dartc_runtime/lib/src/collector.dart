@@ -63,6 +63,8 @@ final class _Collector(
       final spent = moves ? gone : young.read(heap, _spent);
       final charge = young.add(UnsignedDivideI64(spent, young.number(8)));
       threshold = young.add(SubI64(threshold, charge));
+      // Zero would let an object that moves ask for another collection.
+      if (moves) threshold = young.add(OrI64(threshold, young.number(1)));
       young.add(StoreWord(heap, threshold, .word, _threshold));
     }
     final live = features.native
@@ -404,7 +406,26 @@ final class _Collector(
     final reference = at.add(LoadWord(address, .word));
     final index = at.wordIndex(start, reference);
     final inside = at.add(UnsignedLessI64(index, low));
-    at.end = Branch(inside, check.edge(), next);
+    if (moves && young) {
+      // The marks lie closer together than the headers, and most are set.
+      final bits = f.block();
+      at.end = Branch(inside, bits.edge(), next);
+      final word = bits.read(
+        bits.add(
+          SubProductI64(bottom, bits.shiftedRight(index, 6), bits.number(8)),
+        ),
+        -8,
+      );
+      bits.end = Branch(
+        bits.add(
+          SignedLessI64(bits.add(ShiftLeftI64(word, index)), bits.number(0)),
+        ),
+        next,
+        check.edge(),
+      );
+    } else {
+      at.end = Branch(inside, check.edge(), next);
+    }
     final prior = check.add(LoadWord(reference, .byte, _color));
     check.end = Branch(check.add(EqualI64(prior, color)), next, marked.edge());
     if (!moves) {

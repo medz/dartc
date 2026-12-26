@@ -117,10 +117,67 @@ void shapes() {
   print('chain: $length');
 }
 
+/// A cache whose entries give way at random, so that there are small gaps among
+/// old objects everywhere, with much garbage for each entry or with none. New
+/// arrays hold nothing, wherever they are.
+void cache(int entries, int garbage) {
+  final all = List<List<Object?>?>.filled(entries, null);
+  var random = 88172645463325252, sum = 0;
+  for (var i = 0; i < entries * 12; i++) {
+    random ^= random << 13;
+    random ^= random >>> 7;
+    random ^= random << 17;
+    final at = (random >>> 1) % entries;
+    final old = all[at];
+    if (old != null && (old.last as Key).number % entries != at) {
+      throw StateError('entry $at');
+    }
+    for (var k = 0; k < garbage; k++) {
+      sum += List.filled(k + 4, k).length;
+    }
+    final entry = List<Object?>.filled(2 + (random >>> 40) % 30, null);
+    if (entry.any((e) => e != null)) throw StateError('new entry $at');
+    entry.last = Key(i * entries + at);
+    all[at] = entry;
+  }
+  print('cache: ${all.nonNulls.length > entries * 0.99} $sum');
+}
+
+final class Link(final Key key) {
+  Link? next;
+}
+
+/// Old links that are dead name new ones, which moves those for nothing until
+/// all is traced. A large array may then get their place, and holds nothing.
+void queue(int links, int garbage) {
+  var first = Link(Key(0)), last = first, count = 1;
+  for (var i = 1; i < links; i++) {
+    last = last.next = Link(Key(i));
+    count++;
+    // It gets longer all the time, so the heap has to grow.
+    if (count > i ~/ 8) {
+      first = first.next!;
+      count--;
+    }
+    if (i % garbage == 0) {
+      final large = List<Object?>.filled(600 + i % 7000, null);
+      if (large.any((e) => e != null)) throw StateError('large array of $i');
+    }
+  }
+  for (Link? link = first; link != null; link = link.next) {
+    count--;
+  }
+  print('queue: $count ${last.key.number}');
+}
+
 void main() {
   storesInOld();
   hashes();
   weak();
   views();
   shapes();
+  queue(400000, 20);
+  cache(20000, 0);
+  cache(20000, 8);
+  cache(200000, 4);
 }

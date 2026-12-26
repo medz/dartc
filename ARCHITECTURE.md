@@ -259,9 +259,12 @@ class can come.
   it was lent.
 - **New objects move once, in large programs.** They go into
   [chunks](pub/dartc_runtime/lib/src/nursery.dart) of 32 KB. A collection moves
-  what lives there to the old objects, so most chunks are empty again at once. The
-  code for that takes about 3 KB, so programs with less than 128 KB of code do
-  without and look for free space between the objects that stay.
+  what lives there to the old objects, so most chunks are empty again at once.
+  Where most new objects live for a while and then die, as in a cache, or where
+  each collection reads more old objects again than there are new ones, copies are
+  in vain. New objects then go between those that stay, until that has changed. The
+  code for chunks takes about 4 KB, so programs with less than 128 KB of code
+  always do that.
 - **Marking is precise for what the maps name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return

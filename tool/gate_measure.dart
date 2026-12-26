@@ -20,6 +20,7 @@ const _ofHeap = {
   'countCollections',
   'exchangeGrants',
   'gatherSpans',
+  'keepGaps',
   'keepNooks',
   'keepSpan',
   'lockTrace',

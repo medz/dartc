@@ -31,6 +31,10 @@ abstract base class _Settling(
     final rest = f.block();
     final chunks = drained.read(heap, _chunks);
     drained.end = Branch(chunks, moved.edge(), rest.edge());
+    // Where the arena grew for them, objects from the chunks lie now.
+    moved.write(heap, _added, moved.number(-1 >>> 1));
+    final read = moved.read(heap, _scanned);
+    moved.write(heap, _reread, read);
     final zero = moved.number(0);
     final spent = moved.offset(moved.read(heap, _spent), _inChunks);
     moved.write(heap, _spent, spent);
@@ -48,9 +52,12 @@ abstract base class _Settling(
       _live(moved),
       moved.add(SelectI64(room, threshold, zero)),
     );
-    final again = moved.add(SelectI64(full, due, zero));
+    // Where it read too much again, other chunks or none are better.
+    final enough = moved.add(
+      SelectI64(moved.vain(read, moved.scaled(chunks, _nook)), zero, due),
+    );
+    final again = moved.add(SelectI64(full, enough, zero));
     moved.end = Branch(again, quick.edge(), slow.edge());
-    quick.write(heap, _added, quick.number(-1 >>> 1));
     quick.call(_exchange, [quick.number(0)]);
     final kept = quick.call(_keepNooks, [quick.number(_mostPins)]);
     final ready = f.block();
@@ -128,6 +135,7 @@ abstract base class _Settling(
     }
     final room = _spare(due, live, before, marked, budget);
     due.write(heap, _threshold, due.sum(live, room));
+    if (moves) _judge(due, before, marked);
     due.end = Jump(sized.edge());
 
     sized.write(heap, _budget, budget);
@@ -158,7 +166,7 @@ abstract base class _Settling(
       finish.adds(heap, end);
       finish.write(heap, _top, finish.number(0));
       finish.write(heap, _spent, finish.number(0));
-      if (!moves) finish.write(heap, _scan, start);
+      finish.write(heap, _scan, start);
       finish.call(_gatherSpans, [given!]);
       if (moves) finish.call(_arm, []);
     } else {
@@ -168,6 +176,25 @@ abstract base class _Settling(
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// Decides whether new objects go into chunks until the next full collection.
+  /// Where most of them live on, but half of what was kept has died since, as in
+  /// a cache, a copy of each is in vain, and they are better off in the gaps that
+  /// the others leave.
+  void _judge(WordBlock b, ValueId before, ValueId marked) {
+    final kept = b.distance(b.read(heap, _lived), before);
+    final all = b.read(heap, _granted);
+    final given = b.distance(b.read(heap, _grantedThen), all);
+    // A copy counts as granted too.
+    final many = b.less(given, b.advance(kept, kept, 2));
+    final died = b.less(kept, b.scaled(b.distance(marked, before), 2));
+    b.write(heap, _rests, b.add(AndI64(many, died)));
+    b.write(heap, _sparse, died);
+    // What made the chunks a bad bargain may be over, so try them again.
+    b.write(heap, _reread, b.shiftedRight(b.read(heap, _reread), 1));
+    b.write(heap, _lived, marked);
+    b.write(heap, _grantedThen, all);
   }
 
   /// How much young collections may add before the next full one. Where all

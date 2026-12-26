@@ -255,35 +255,13 @@ void _walkFree(
   _giveSpan(f, closed, pages, gives, p, q, next.edge([to]));
 }
 
-/// Indexes the wide spans after a collection. What follows the last mark
-/// becomes the grant, however little it is, where growth can extend it in
-/// place. No other span reaches into it.
-LirFunction _gather(PageServices pages, {required bool moves}) {
-  final f = WordBuilder(_gatherSpans), b = f.block(1), done = f.block(1);
-  final gives = b.parameters.single, tail = done.parameters.single;
-  final heap = b.add(DataAddress(heapState));
-  final start = b.read(heap, _start), end = b.read(heap, _end);
-  if (moves) {
-    b.end = Jump(
-      done.edge([
-        b.call(_walkSpans, [start, end, gives]),
-      ]),
-    );
-  } else {
-    _walkFree(f, b, pages, start: start, end: end, gives: gives, done: done);
-    done.write(heap, _tail, tail);
-  }
-  _endSooner(f, done, pages, heap, start, end, tail);
-  return f.finish();
-}
-
 /// Finds room for an object of [n] bytes, or gives zero.
 ///
 /// Small objects go into the narrow spans, one after the other as the marks
 /// tell them, and only then into the wide ones, which large objects need. The
 /// search does not touch a span before the object that it finds it for. What
 /// is left of a narrow span stays unused until the next collection.
-final class _Refill() {
+final class _Refill({required final bool moves}) {
   final f = WordBuilder(_reuse);
   late final ValueId heap, n, start, tail, cursor, limit;
 
@@ -292,12 +270,14 @@ final class _Refill() {
   late final WordBlock grant;
 
   LirFunction build() {
-    final entry = f.block(1);
+    var entry = f.block(1);
     final narrow = f.block(1), wide = f.block();
     n = entry.parameters.single;
     heap = entry.add(DataAddress(heapState));
+    grant = f.block(4);
+    if (moves) entry = _chunkSpan(entry);
     start = entry.add(LoadWord(heap, .word, _start));
-    tail = entry.add(LoadWord(heap, .word, _tail));
+    tail = entry.add(LoadWord(heap, .word, moves ? _lastMark : _tail));
     cursor = entry.add(LoadWord(heap, .word, _cursor));
     limit = entry.add(LoadWord(heap, .word, _limit));
     final at = entry.add(LoadWord(heap, .word, _scan));
@@ -306,13 +286,45 @@ final class _Refill() {
       narrow.edge([at]),
       wide.edge(),
     );
-    grant = f.block(4);
     _narrow(narrow, wide);
     _wideSpan(wide);
     final [lo, hi, after, result] = grant.parameters;
     grant.renew(heap, lo, hi, cursor: after, rest: (cursor, limit));
     grant.end = Return(result);
     return f.finish();
+  }
+
+  /// Goes on in the block that this gives if the grant in use is not in a chunk.
+  /// Objects in chunks are small. What is left of a span there waits for the
+  /// next collection.
+  WordBlock _chunkSpan(WordBlock entry) {
+    final chunk = f.block(1), old = f.block();
+    entry.end = Branch(
+      entry.read(heap, _mode),
+      chunk.edge([entry.read(heap, _spans)]),
+      old.edge(),
+    );
+    final span = chunk.parameters.single, some = f.block(), fits = f.block();
+    final none = f.block();
+    none.end = Return(none.number(0));
+    chunk.end = Branch(span, some.edge(), none.edge());
+    final following = some.read(span, 0), stop = some.read(span, 8);
+    final first = some.sum(span, n);
+    some.end = Branch(
+      some.less(stop, first),
+      chunk.edge([following]),
+      fits.edge(),
+    );
+    fits.write(heap, _spans, following);
+    fits.renew(
+      heap,
+      span,
+      stop,
+      cursor: first,
+      rest: (fits.read(heap, _cursor), fits.read(heap, _limit)),
+    );
+    fits.end = Return(span);
+    return old;
   }
 
   void _narrow(WordBlock narrow, WordBlock wide) {
