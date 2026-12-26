@@ -11,9 +11,9 @@ void main() {
     () {
       const make = Declaration(library: 'test', name: 'make');
       const b = BlockId.new, v = ValueId.new;
-      const global = (
-        getter: Declaration(library: 'test', name: 'saved'),
-        lane: 0,
+      const global = BindingWord(
+        Declaration(library: 'test', name: 'saved'),
+        0,
         traced: false,
       );
       List<BlockId> loads({

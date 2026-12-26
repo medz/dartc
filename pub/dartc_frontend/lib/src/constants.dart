@@ -272,7 +272,7 @@ Declaration _madeName(int number) =>
     Declaration(library: 'dartc:constants', name: '$number');
 
 /// The variable that has what `_kept` gives.
-BindingWord _keptWord(Declaration id) => (getter: id, lane: 0, traced: true);
+BindingWord _keptWord(Declaration id) => BindingWord(id, 0, traced: true);
 
 extension on _Builder {
   /// A constant object that [word] names.
