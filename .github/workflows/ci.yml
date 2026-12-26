@@ -208,11 +208,10 @@ jobs:
       - run: dart test --exclude-tags native test
       - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
-      # `linux` runs the rest on ARM64. On x64 its other suites take as long as
-      # all of this.
-      #
-      # What test/tls_test.dart watches programs with, and runs them on a
-      # processor that lacks instructions with.
+      # On x64, test/tls_test.dart runs here and not in `linux`: it runs one
+      # program after another, and most of them under valgrind, which would take
+      # longer than all other suites. This is what it watches programs with, and
+      # runs them on a processor that lacks instructions with.
       - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
         run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
       # The vectors of other projects that the tests of pub/tls fetch, at the
@@ -227,12 +226,9 @@ jobs:
       - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
         run: dart tool/build.dart --checkout=. --for-tests build/dartc
       - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
-        env: &built
+        env:
           DARTC: ${{ github.workspace }}/build/dartc
         run: dart test --timeout 4x test/tls_test.dart
-      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
-        env: *built
-        run: cd fuzz && dart test --tags native
       # What pub/tls says to the servers of BoringSSL. The runner has Go.
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
@@ -301,7 +297,11 @@ jobs:
           # A pull request is checked out merged, after the commit it joins.
           fetch-depth: 2
       - uses: dart-lang/setup-dart@v1
-      - run: sudo apt-get update && sudo apt-get install -y gdb time
+      # Without what is recommended, which would replace the C library too. The
+      # lists of the image serve, unless a package has gone since.
+      - run: |
+          install='sudo apt-get install -y --no-install-recommends gdb time'
+          $install || { sudo apt-get update && $install; }
       # The counter of instructions, which tool/gate.dart fetches once.
       - uses: actions/cache@v4
         with:
@@ -453,8 +453,7 @@ jobs:
           dart test --tags native --timeout 4x --concurrency=4
           ${{ matrix.target == 'linux_arm64' && 'test pub/dartc_command' ||
           '$(ls test/*_test.dart | grep -v tls_test)' }}
-      - if: matrix.target == 'linux_arm64'
-        run: cd fuzz && dart test --tags native
+      - run: cd fuzz && dart test --tags native
       - uses: ./.github/actions/passed
         with:
           job: ${{ matrix.target }}
