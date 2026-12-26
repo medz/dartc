@@ -42,6 +42,7 @@ String _textOfCodes(Iterable<int> codes, int start, int? end) {
       final text = NarrowText(last - start);
       return (text..copyBytes(0, bytesOf(codes), start, last - start)).finish();
     }
+    if (codes is Uint16List) return _textOfUnits(codes, start, last);
     return _textOfList(codes, start, last);
   }
   final buffer = StringBuffer();
@@ -50,6 +51,24 @@ String _textOfCodes(Iterable<int> codes, int start, int? end) {
     buffer.writeCharCode(code);
   }
   return buffer.toString();
+}
+
+/// Units of two bytes move as a block too, unless each fits one byte.
+String _textOfUnits(Uint16List units, int start, int end) {
+  final length = end - start;
+  var all = 0;
+  for (var i = start; i < end; i++) {
+    all |= units[i];
+  }
+  if (all >>> 8 == 0) {
+    final text = NarrowText(length);
+    for (var i = start; i < end; i++) {
+      text[i - start] = units[i];
+    }
+    return text.finish();
+  }
+  final bytes = bytesOf(Uint8List.sublistView(units));
+  return (WideText(length)..copyBytes(0, bytes, 2 * start, length)).finish();
 }
 
 String _textOfList(List<int> codes, int start, int end) {

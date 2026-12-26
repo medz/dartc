@@ -43,7 +43,9 @@
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
 - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
-- **A loop over `list.indexed` reads the list itself** and takes less than half the time.
+- **A loop over `list.indexed` or `list.cast()` reads the list itself.** The first takes less than half the time, the second up to a third less.
+- **`for` over typed data reads by index.** A loop over a `Uint8List` or an `Int32List` takes a tenth of the time or less, one over a `Float64List` a quarter.
+- **`String.fromCharCodes` takes a `Uint16List` as a block**, in a twentieth of the time or less for text beyond Latin-1.
 - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
 - **Loops read before they start what no trip changes**, also where that stands behind the test of an index. Writing objects to a list by index takes a tenth of the time, and `for` over a list of numbers a quarter.
 - **Small numbers become text in a third less time**, `BytesBuilder` takes half the time for short parts, and a loop that writes to a `Uint8ClampedList` a fifth or less.

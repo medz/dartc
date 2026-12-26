@@ -204,6 +204,12 @@ final class _Leaf(final MirFunction body) {
 
   late final multiplies = _multiplies(body);
 
+  /// Whether the body usually reads memory, so that it has to check where. One
+  /// that only computes can become part of what is around it.
+  late final reads = body.blocks.any(
+    (b) => !b.cold && b.definitions.any((d) => d.$2.effects.reads.isNotEmpty),
+  );
+
   late final _callRoom = 2 + body.parameters.length;
 
   /// What usually runs. Most literals are part of what reads them.
