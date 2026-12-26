@@ -106,21 +106,24 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
     DartType result,
-  ) => _amongFamilies(
-    receiver,
-    message,
-    args,
-    _declared(result),
-    (f, single, args, message) =>
-        f._send(single, message, args, model.voidType, held: _declared(result)),
-    admits: (c) => c.member(message) != null,
-    whole: message.access == .getter && message.name == 'runtimeType'
-        ? (f, value) =>
-              f._covered().any((c) => f._ownMember(c, message) != null)
-              ? null
-              : f._runtimeType(value)
-        : null,
-  );
+  ) {
+    final held = _declared(result);
+    return _amongFamilies(
+      receiver,
+      message,
+      args,
+      held,
+      (f, single, args, message) =>
+          f._send(single, message, args, f.model.voidType, held: held),
+      admits: (c) => c.member(message) != null,
+      whole: message.access == .getter && message.name == 'runtimeType'
+          ? (f, value) =>
+                f._covered().any((c) => f._ownMember(c, message) != null)
+                ? null
+                : f._runtimeType(value)
+          : null,
+    );
+  }
 
   _Typed _amongFamilies(
     _Typed receiver,
@@ -151,7 +154,7 @@ extension on _Builder {
       result,
       (f, words, types) {
         if (whole?.call(f, words.first) case final all?) return all;
-        final given = _passed(args, words), own = _with(message, types);
+        final given = f._passed(args, words), own = f._with(message, types);
         f._perFamily(
           words.first.word,
           (single) => f._as(each(f, single, given, own), result),

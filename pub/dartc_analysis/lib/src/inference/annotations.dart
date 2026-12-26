@@ -9,7 +9,7 @@ extension InferenceOfAnnotations on Inference {
   TypedBody inferAnnotations(List<Place> lists) {
     _function = _Function(modifiers: .none, wanted: TypeId.unknown);
     lists.forEach(_annotations);
-    return body..pack();
+    return body..finish();
   }
 
   /// Looks at the annotations of a [node] in a body.

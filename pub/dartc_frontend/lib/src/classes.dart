@@ -78,7 +78,7 @@ final class _Instances(
   int get length => classes.length + types.length;
 
   /// This where a value also has each of some types.
-  final promoted = <DartType, _Instances>{};
+  late final promoted = <DartType, _Instances>{};
 
   /// Neither side has a class or type within one of its own types, so only
   /// those of the other can hold it.
@@ -238,6 +238,17 @@ typedef _Implementation = ({
   _Field? field,
 });
 
+/// Where names mean something else than for all: private ones of a [library],
+/// and those of a super call [after] a layer.
+final class _Scoped(final LibraryElement? library, final _SuperOf? after) {
+  @override
+  bool operator ==(Object other) =>
+      other is _Scoped && other.library == library && other.after == after;
+
+  @override
+  int get hashCode => Object.hash(library, after);
+}
+
 /// What a name [found] in a class, and the member that it was at last, if the
 /// arguments of the class were [own].
 final class _Known(final _Implementation? found) {
@@ -357,7 +368,7 @@ final class _Class(
     final library = name.startsWith('_') ? message.library : null;
     final names = after == null && library == null
         ? _names
-        : _otherNames[(library, after)] ??= [{}, {}, {}];
+        : _otherNames[_Scoped(library, after)] ??= [{}, {}, {}];
     final access = message.access == .call ? _Access.method : message.access;
     final known = names[access.index][name] ??= _Known(_find(message, after));
     if (message.types.isNotEmpty) return _memberOf(known.found, message, own);
@@ -393,8 +404,7 @@ final class _Class(
 
   /// The same for private names by their library, and for what a super call
   /// finds.
-  final _otherNames =
-      <(LibraryElement?, _SuperOf?), List<Map<String, _Known>>>{};
+  final _otherNames = <_Scoped, List<Map<String, _Known>>>{};
 
   /// What the first layer that implements [message] declares for it, of those
   /// that come [after] one.

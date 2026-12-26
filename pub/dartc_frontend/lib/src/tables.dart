@@ -54,7 +54,7 @@ extension on _Builder {
   ) {
     final (given: own, :variables, :numbers) = _numbered(types);
     final name = named(own);
-    final demand = sources._shared[name] ??= _Demand(numbers);
+    final demand = sources._shared[name] ??= _Demand.of(numbers);
     final kinds = [for (final v in given) v.kind];
     final tags = <T, List<int>>{};
     for (final (tag, target) in targets) {
@@ -77,7 +77,7 @@ extension on _Builder {
         demand,
       );
       functions[target] = function.id;
-      demand.users.add(function);
+      demand.isUsedBy(function);
       words = _hiddenFor(function, variables);
     }
     final all = [...given, ...words];

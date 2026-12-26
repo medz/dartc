@@ -8,7 +8,7 @@ final class Binding._(
   final List<TypeParameterElement> _parameters,
   final List<DartType> _types,
 ) {
-  final _resolved = <DartType, DartType>{};
+  late final _resolved = <DartType, DartType>{};
 
   @override
   late final int hashCode = Object.hashAll([

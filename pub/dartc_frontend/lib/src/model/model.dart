@@ -382,13 +382,9 @@ final class Model(final Program program) {
 
 /// The answers to a question about two types.
 final class Pairs() {
-  final _known = PairTable();
+  final _known = PairAnswers();
 
-  bool of(DartType a, DartType b, bool Function() ask) {
-    final known = _known.of(a.id.index, b.id.index);
-    if (known != 0) return known == 2;
-    final answer = ask();
-    _known.set(a.id.index, b.id.index, answer ? 2 : 1);
-    return answer;
-  }
+  bool of(DartType a, DartType b, bool Function() ask) =>
+      _known.of(a.id.index, b.id.index) ??
+      _known.set(a.id.index, b.id.index, ask());
 }

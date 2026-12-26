@@ -223,9 +223,9 @@ void _bits() {
 
 void _reverseAliases() {
   const v = ValueId.new, b = BlockId.new;
-  const word = (
-    getter: Declaration(library: 'test', name: 'get'),
-    lane: 0,
+  const word = BindingWord(
+    Declaration(library: 'test', name: 'get'),
+    0,
     traced: false,
   );
   final body = MirFunction(_sum, [

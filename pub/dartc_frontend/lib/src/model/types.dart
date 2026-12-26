@@ -152,14 +152,9 @@ final class InterfaceType(
   InterfaceType? asInstanceOf(InterfaceElement superclass) {
     if (identical(superclass, element)) return plain;
     if (isDartCoreNull || isDartAsyncFutureOr) return null;
-    if (_above.containsKey(superclass)) return _above[superclass];
     final type = model.headers.supertypeOf(plain.id, superclass.classId);
-    return _above[superclass] = type == TypeId.none
-        ? null
-        : model.type(type) as InterfaceType;
+    return type == TypeId.none ? null : model.type(type) as InterfaceType;
   }
-
-  late final _above = <InterfaceElement, InterfaceType?>{};
 
   InterfaceType _seen(InterfaceType type) =>
       substitute(type, element.typeParameters, typeArguments) as InterfaceType;

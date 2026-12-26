@@ -5,10 +5,21 @@ abstract class _Unit(final _Demand demand);
 
 /// The run-time types that a function takes after its arguments. Only its
 /// code tells which of the types that its [variables] stand for it needs, so
-/// the [users], which call it, are built again when it asks for another one.
+/// the users, which call it, are built again when it asks for another one.
 final class _Demand(final List<TypeParameterElement> variables) {
+  /// That of the functions that no type parameter is around.
+  static final none = _Demand(const []);
+
+  static _Demand of(List<TypeParameterElement> variables) =>
+      variables.isEmpty ? none : _Demand(variables);
+
   final places = <int>[];
-  final users = <_Unit>{};
+  final _users = <_Unit>{};
+
+  /// Takes note that [unit] calls the function, if that can matter.
+  void isUsedBy(_Unit unit) {
+    if (variables.isNotEmpty) _users.add(unit);
+  }
 }
 
 /// A class or a function object, whose code its instances share.
@@ -291,14 +302,14 @@ extension on _Builder {
     final places = _unit.demand.places;
     if (!places.contains(place)) {
       places.add(place);
-      sources._rebuild(_unit.demand.users);
+      sources._rebuild(_unit.demand._users);
     }
     return _hidden[place] ??= value();
   }
 
   /// The words that the function [callee] takes for [types].
   List<_Typed> _hiddenFor(_Unit callee, List<DartType> types) {
-    callee.demand.users.add(_unit);
+    callee.demand.isUsedBy(_unit);
     sources._arguments.share(types);
     final words = <_Typed>[];
     // To name a type can lead to a new demand.
