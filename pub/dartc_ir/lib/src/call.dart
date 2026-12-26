@@ -160,7 +160,9 @@ final class Invoke(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiableOf(arguments);
+  final List<ValueId> arguments = arguments.isEmpty
+      ? const <ValueId>[]
+      : .unmodifiableOf(arguments);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -207,7 +209,9 @@ final class StaticCall(
   final int? classTag,
   final bool fails = false,
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiableOf(arguments);
+  final List<ValueId> arguments = arguments.isEmpty
+      ? const <ValueId>[]
+      : .unmodifiableOf(arguments);
 }
 
 /// Where [b] calls what never returns, if it does.
