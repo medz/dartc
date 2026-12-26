@@ -305,6 +305,10 @@ extension on _Builder {
     .of(_Value.string, b),
   ]);
 
+  /// Whether [a] and [b] are one word as objects.
+  _Typed _isSameWord(_Typed a, _Typed b) =>
+      _boolean(_define(WordEquals(_toGeneral(a).word, _toGeneral(b).word)));
+
   /// Whether the class with the tag [of] has the equality of Object, or false
   /// if it takes many comparisons to tell.
   _Typed _comparesByIdentity(_Typed of) =>

@@ -384,11 +384,7 @@ extension on _Builder {
         _define(ValueTag(_toGeneral(args.single).word, _tags)),
       ),
       'comparesByIdentity' => _comparesByIdentity(args.single),
-      'areSame' => _boolean(
-        _define(
-          WordEquals(_toGeneral(args.first).word, _toGeneral(args.last).word),
-        ),
-      ),
+      'areSame' => _isSameWord(args.first, args.last),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
       'swapped64' => _integer(_define(SwapBytes(8, word()))),
