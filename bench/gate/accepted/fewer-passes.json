@@ -1,0 +1,6 @@
+{
+  "why": "tables by number and checks for loops, which let a build run up to 2.7% fewer instructions",
+  "bytes": {
+    "dartc": 192
+  }
+}
