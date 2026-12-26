@@ -82,6 +82,9 @@ final class _Codegen(
     _entered = front.entries.keys;
   }
 
+  /// The bodies that are split so far. A call of one can still name it whole.
+  Suspensions? _split;
+
   void _verifyMir(
     MirFunction body,
     SsaPhase phase, {
@@ -90,7 +93,7 @@ final class _Codegen(
   }) {
     if (_signatures case final signatures?) {
       verifyMir(
-        body,
+        _split?.expand(body) ?? body,
         phase,
         signatures,
         structured: structured,
@@ -307,7 +310,7 @@ final class _Codegen(
     Set<Declaration> returningEntries = const {},
     Features? features,
   }) async {
-    final suspensions = Suspensions(bodies.values, edges);
+    final suspensions = _split = Suspensions(bodies.values, edges);
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;
