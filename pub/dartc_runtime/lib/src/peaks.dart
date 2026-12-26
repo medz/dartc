@@ -23,7 +23,7 @@ extension on WordBlock {
   }
 }
 
-extension on _Collector {
+extension on _Settling {
   /// How large the arena is from now on, and one if the program no longer uses
   /// as much of it, so that the rest can go back to the system.
   ///
