@@ -1,0 +1,28 @@
+name: dartc_daily
+description: Programs that use packages of others, measured once a day.
+publish_to: none
+environment: {sdk: ^3.14.0}
+dependencies:
+  archive: any
+  args: any
+  collection: any
+  coverage: any
+  csv: any
+  dart_style: any
+  dartdoc: any
+  fixnum: any
+  html: any
+  http: any
+  image: any
+  intl: any
+  mustache_template: any
+  pana: any
+  path: any
+  petitparser: any
+  petitparser_examples: any
+  protobuf: any
+  protoc_plugin: any
+  sass: any
+  shelf: any
+  shelf_router: any
+  xml: any
