@@ -148,6 +148,29 @@ MirFunction _tableRound({bool last = false}) {
   ]);
 }
 
+/// A last round whose first word has two columns, and the others one each.
+MirFunction _unlikeWords() {
+  final w = _Writer(4), columns = w.parameters;
+  return w.function([
+    for (final word in const [
+      [1, 0],
+      [2],
+      [3],
+    ])
+      [
+        for (final (i, column) in word.indexed)
+          for (var row = 0; row < 4; row++)
+            w.left(
+              w.look(
+                4,
+                w.and(w.right(columns[(column + row) % 4], 24 - 8 * row), 0xff),
+              ),
+              32 * (word.length - 1 - i) + 24 - 8 * row,
+            ),
+      ].reduce(w.xor),
+  ]);
+}
+
 /// The product of the 128 bits in the first two words and those in the others,
 /// highest first, as GCM defines it: the first bit is the lowest coefficient.
 /// The [rest] is what x^128 leaves, x^7 + x^2 + x + 1 for GCM.
@@ -425,9 +448,11 @@ void _expectAlone(_Writer w, ValueId first) {
   for (var i = 1; i < 16; i++) {
     sum = w.xor(sum, w.left(w.parameters.single, i));
   }
-  final function = w.function([sum]);
-  expect(recognizeBits(function, _program, asks: false), same(function));
+  _expectKept(w.function([sum]));
 }
+
+void _expectKept(MirFunction function) =>
+    expect(recognizeBits(function, _program, asks: false), same(function));
 
 /// How many low halves [function] multiplies once it is recognized.
 int _products(MirFunction function) => [
@@ -519,6 +544,10 @@ void main() {
       expect(_products(function), 2 * _products(_product()));
       _expectSame(function);
     }
+  });
+
+  test('a round whose words are not alike is left alone', () {
+    _expectKept(_unlikeWords());
   });
 
   test('a function that may call itself without end is left alone', () {

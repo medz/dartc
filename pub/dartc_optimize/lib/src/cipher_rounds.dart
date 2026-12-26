@@ -104,6 +104,8 @@ extension on _Recognizer {
         ..sort((a, b) => bits.inputs[a].index - bits.inputs[b].index);
       final from = [for (final v in outs) ...found[v]!];
       if (from.length != 16 || ins.length != 2 && ins.length != 4) continue;
+      // Two words with eight bytes each, or four with four.
+      if (outs.length.isOdd) continue;
       final width = 16 ~/ ins.length;
       if (from.any((bytes) => bytes.any((b) => b & 7 >= width))) continue;
       final order = _blockOrder([
