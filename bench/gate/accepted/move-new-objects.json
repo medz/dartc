@@ -2,7 +2,7 @@
   "why": "Programs with at least 128 KB of code put new objects into chunks and move what lives on out of them. The compiler builds itself in 20% less time and with 19% less memory, dart_style in 25% less time, and medium in 12% less time. Reading a large document with package:yaml takes 63% less time. The code for that takes 3 KB in dart_style, of which 1.2 KB is for what would otherwise be slower or larger than before: a cache whose entries give way at random. What makes the code takes 53 KB in the compiler, which stays below its limit. Smaller programs keep the collector that they had, and run the same number of instructions: their few bytes are padding before loops.",
   "bytes": {
     "dart_style": 3104,
-    "dartc": 53240,
+    "dartc": 53336,
     "record_list": 16,
     "record_map": 16,
     "trees": 32
