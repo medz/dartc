@@ -180,10 +180,10 @@ abstract mixin class Iterable<E> {
 
   E elementAt(int index) {
     RangeError.checkNotNegative(index, 'index');
+    final rest = iterator;
     var left = index;
-    for (final element in this) {
-      if (left == 0) return element;
-      left--;
+    for (; rest.moveNext(); left--) {
+      if (left == 0) return rest.current;
     }
     throw IndexError.withLength(index, index - left, indexable: this);
   }
