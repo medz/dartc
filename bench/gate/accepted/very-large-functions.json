@@ -1,0 +1,6 @@
+{
+  "why": "Slots, spills and the places of functions are chosen without a search through all others, so that the time to build very large functions and classes no longer grows with the square of their size. Building medium runs 0.28% fewer instructions.",
+  "bytes": {
+    "dartc": 1700
+  }
+}

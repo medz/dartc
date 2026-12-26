@@ -141,11 +141,9 @@ extension on RegisterAllocation {
     final busy = _busy(value, others) | 1 << register;
     final free = _registerFor(value, _poolOf(value), busy);
     if (free != null) {
-      _take(value, free, others);
+      _take(value, free);
     } else {
-      locations[value] = slot == null
-          ? _memoryFor(value, others)
-          : .inSlot(slot);
+      locations[value] = slot == null ? _memoryFor(value) : .inSlot(slot);
     }
   }
 
