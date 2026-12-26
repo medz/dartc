@@ -25,6 +25,10 @@ void main() {
 
   test('a loop reads ahead unless a test tells what the object is', _ahead);
 
+  test('a loop reads before it what stands behind a test', _behindTest);
+
+  test('a new object that nothing uses is dropped', _unusedObject);
+
   test('a flag from the trip before tells what set it', _carriedFlag);
 
   test('only an object made later is known to be another one', _laterObject);
@@ -37,23 +41,7 @@ void main() {
 
   test('the collector can clear a weak field between two reads', _weakField);
 
-  test('a root is not replaced by an untraced read of its slot', () {
-    // Paths for two classes, one with an integer where the other has a
-    // reference.
-    final f = MirFunction(_name, [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), ReadField(v(0), 1)),
-          (v(2), ReadField(v(0), 1, reference: true)),
-          (v(3), StaticCall(_call, [v(1)])),
-        ],
-        Return(v(2)),
-      ),
-    ], signature: const CallSignature(references: {0})).optimize();
-    expect(f.blocks.expand(_fields), [1, 1]);
-  });
+  test('a root is not replaced by an untraced read of its slot', _root);
 
   test('bytes are read again only where another write can reach them', _spans);
 
@@ -288,6 +276,77 @@ void _laterObject() {
     ], signature: const CallSignature(references: {0, 1})).optimize();
     expect(f.blocks.expand(_fields), hasLength(reads));
   }
+}
+
+/// The length is read before the loop, and the storage behind the test of the
+/// index, unless nothing tells that the object has it.
+void _behindTest() {
+  int inside({required int known, List<(ValueId, MirOp)> also = const []}) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ReadField(v(0), known)), (v(3), IntLiteral(0))],
+        Jump(Edge(b(1), [v(3)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(4)],
+        [(v(5), IntBelow(v(4), v(2)))],
+        Branch(v(5), Edge(b(2)), Edge(b(3))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(6), ReadField(v(0), 1, reference: true)),
+        (v(7), WriteElement(v(6), v(4), v(4), reference: false)),
+        ...also,
+        (v(8), IntLiteral(1)),
+        (v(9), IntAdd(v(4), v(8))),
+        (v(10), IntLess(v(9), v(1))),
+      ], Branch(v(10), Edge(b(1), [v(9)]), Edge(b(3)))),
+      BasicBlock(b(3), [], [], Return(v(4))),
+    ], signature: const CallSignature(references: {0})).settleLoops();
+    final loop = f.dominators.loops.values.single;
+    return f.blocks
+        .where((b) => loop.contains(b.id))
+        .expand(_fields)
+        .where((field) => field == 1)
+        .length;
+  }
+
+  expect(inside(known: 2), 0);
+  expect(inside(known: 0), 1);
+  expect(inside(known: 2, also: [(v(20), WriteField(v(0), 1, v(1)))]), 1);
+  expect(inside(known: 2, also: [(v(20), StaticCall(_call, const []))]), 1);
+}
+
+void _root() {
+  // Paths for two classes, one with an integer where the other has a
+  // reference.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), ReadField(v(0), 1)),
+        (v(2), ReadField(v(0), 1, reference: true)),
+        (v(3), StaticCall(_call, [v(1)])),
+      ],
+      Return(v(2)),
+    ),
+  ], signature: const CallSignature(references: {0})).optimize();
+  expect(f.blocks.expand(_fields), [1, 1]);
+}
+
+void _unusedObject() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), NewInstance(7, 1, storage: .heap))],
+      Return(v(0)),
+    ),
+  ]).optimize();
+  expect(f.blocks.single.definitions, isEmpty);
 }
 
 void _weakField() {

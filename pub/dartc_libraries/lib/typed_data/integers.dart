@@ -167,7 +167,8 @@ final class _Uint8ClampedList(super._bytes, super._start, super._length)
 
   @override
   void _put(int index, int value) =>
-      _bytes.set8(index, value < 0 ? 0 : (value > 255 ? 255 : value));
+      // Above 255 all bits are set, and below zero none is.
+      _bytes.set8(index, (value | 255 - value >> 63) & ~(value >> 63));
 
   @override
   Uint8ClampedList _over(Bytes bytes, int start, int length) =>

@@ -32,8 +32,8 @@ sealed class ScalarOp() extends MirOp {
       signed: o.signed,
     ),
     IntCarry o => IntCarry(use(o.left), use(o.right)),
-    IntModulo o => IntModulo(use(o.left), use(o.right)),
-    IntQuotient o => IntQuotient(use(o.left), use(o.right)),
+    IntModulo o => IntModulo(use(o.left), use(o.right), natural: o.natural),
+    IntQuotient o => IntQuotient(use(o.left), use(o.right), natural: o.natural),
     IntShiftLeft o => IntShiftLeft(use(o.left), use(o.right)),
     IntShiftRight o => IntShiftRight(
       use(o.left),
@@ -85,6 +85,8 @@ sealed class ScalarOp() extends MirOp {
     ShiftedLanes(:final shift) => (ShiftedLanes, shift),
     IntShiftRight(:final signed) => (IntShiftRight, signed),
     IntMultiplyHigh(:final signed) => (IntMultiplyHigh, signed),
+    IntModulo(:final natural) => (IntModulo, natural),
+    IntQuotient(:final natural) => (IntQuotient, natural),
     NullLiteral() ||
     Uncaught() ||
     IntToDouble() ||
@@ -196,11 +198,15 @@ final class DoubleEquals(super.left, super.right) extends BinaryWord;
 final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
 /// Euclidean remainder. The divisor is the magnitude of an int other than zero.
-final class IntModulo(super.left, super.right) extends BinaryWord;
+/// The dividend is known not to be negative if [natural].
+final class IntModulo(super.left, super.right, {final bool natural = false})
+    extends BinaryWord;
 
 /// The signed left word divided by the right one, which is an unsigned word
-/// other than zero. The quotient is rounded toward zero.
-final class IntQuotient(super.left, super.right) extends BinaryWord;
+/// other than zero. The quotient is rounded toward zero. The dividend is known
+/// not to be negative if [natural].
+final class IntQuotient(super.left, super.right, {final bool natural = false})
+    extends BinaryWord;
 
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;

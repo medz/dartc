@@ -2,6 +2,7 @@ const _largest = 0x7fffffffffffffff;
 const _smallest = -0x8000000000000000;
 
 void main() {
+  _texts();
   _bits();
   _division();
   _modular();
@@ -88,6 +89,20 @@ void _integers() {
   assert(int.parse('12', radix: 3) == 5 && int.tryParse('9', radix: 9) == null);
 }
 
+void _texts() {
+  for (final (value, text) in [
+    (0, '0'),
+    (9, '9'),
+    (10, '10'),
+    (99, '99'),
+    (100, '100'),
+    (-1, '-1'),
+    (-10, '-10'),
+  ]) {
+    assert('$value' == text && value.toString() == text);
+  }
+}
+
 void _bits() {
   // x.bitLength == (-x-1).bitLength, and the length excludes the sign.
   for (final (value, length) in [(0, 0), (1, 1), (2, 2), (3, 2), (-4, 2)]) {
@@ -157,6 +172,13 @@ void _modular() {
   assert(5.modInverse(1) == 0);
   assert(_throws<Object>(() => 4.modInverse(8)));
   assert(_throws<Error>(() => 3.modPow(-1, 5)));
+  // Up to this modulus a product of two remainders is an int.
+  const last = 1 << 31;
+  for (final modulus in [last - 1, last, last + 1]) {
+    assert((-1).modPow(2, modulus) == 1);
+    assert((modulus - 1).modPow(3, modulus) == modulus - 1);
+    assert((modulus - 2).modPow(2, modulus) == 4);
+  }
   assert(_throws<Error>(() => 3.modInverse(0)));
 }
 

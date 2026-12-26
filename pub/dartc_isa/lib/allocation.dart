@@ -12,6 +12,7 @@ import 'package:dartc_object/dartc_object.dart'
 
 import 'moves.dart';
 
+part 'src/arms.dart';
 part 'src/cold_calls.dart';
 part 'src/frame_bounds.dart';
 part 'src/frame_split.dart';

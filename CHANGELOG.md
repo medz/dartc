@@ -45,6 +45,9 @@
 - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
 - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
 - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
+- **Loops read before they start what no trip changes**, also where that stands behind the test of an index. Writing objects to a list by index takes a tenth of the time, and `for` over a list of numbers a quarter.
+- **Small numbers become text in a third less time**, `BytesBuilder` takes half the time for short parts, and a loop that writes to a `Uint8ClampedList` a fifth or less.
+- **A remainder of a number that cannot be negative needs no correction.** `modPow` with a modulus up to 2^31 takes a third of the time.
 - **New lists of a few elements take about half the time**, also those that a literal fills and typed ones. Building a program with dartc runs 2% to 3% fewer instructions.
 - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
 - **A program leaves out what only a null would lead to, or only a value, where a field never holds one.** dartc follows what the whole program writes to each field that can be null. A program with `HttpClient` is 5% smaller and holds nothing of a TLS server, `sass` is 2% and `dart_style` 1% smaller, and most programs build in less time.

@@ -43,13 +43,15 @@ final class _CopyingBuilder() implements BytesBuilder {
   }
 
   void _grow(int needed) {
-    final grown = Uint8List(math.max(math.max(needed, 256), 2 * _length));
+    // Nobody sees what is after the length before [takeBytes] clears it.
+    final grown = unsetBytes(math.max(math.max(needed, 256), 2 * _length));
     grown.setRange(0, _length, _buffer);
     _buffer = grown;
   }
 
   @override
   Uint8List takeBytes() {
+    _buffer.fillRange(_length, _buffer.length, 0);
     final bytes = Uint8List.sublistView(_buffer, 0, _length);
     clear();
     return bytes;

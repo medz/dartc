@@ -95,6 +95,13 @@ abstract final class int extends num {
     if (modulus <= 0) throw RangeError.range(modulus, 1, null, 'modulus');
     var result = 1 % modulus;
     var power = this % modulus;
+    if (modulus <= 1 << 31) {
+      for (var rest = exponent; rest != 0; rest >>= 1) {
+        if (rest.isOdd) result = result * power % modulus;
+        power = power * power % modulus;
+      }
+      return result;
+    }
     for (var rest = exponent; rest != 0; rest >>= 1) {
       if (rest.isOdd) result = _multiply(result, power, modulus);
       power = _multiply(power, power, modulus);
@@ -104,7 +111,6 @@ abstract final class int extends num {
 
   /// The product of [a] and [b], which are below [modulus], modulo [modulus].
   static int _multiply(int a, int b, int modulus) {
-    if (a | b < 1 << 31) return a * b % modulus;
     // A sum of two numbers below 2^63 fits in an unsigned word, so a result
     // that looks negative is also too large.
     var sum = 0;

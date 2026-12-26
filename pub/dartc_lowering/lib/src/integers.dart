@@ -173,7 +173,12 @@ extension on _Lowering {
       signed: signed,
     ),
     IntModulo() => _modulo(op, _sourceBlock),
-    IntQuotient() => _truncate(left, right, _sourceBlock),
+    IntQuotient(:final natural) => _truncate(
+      left,
+      right,
+      _sourceBlock,
+      natural: natural,
+    ),
     IntShiftLeft() => switch (_bitCount(right)) {
       final count? => ShiftLeftI64(left, count),
       null => SelectI64(
@@ -259,11 +264,16 @@ extension on _Lowering {
 
   /// The unsigned magnitude of the least int is representable as a word.
   /// Divide it before restoring the sign, as num.~/ requires.
-  WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {
+  WordOp _truncate(
+    ValueId x,
+    ValueId divisor,
+    BlockId where, {
+    required bool natural,
+  }) {
     if (_bounds.bound(x, where) case final bound?) {
       return CopyI64(_quotient(x, divisor, bound, _bounds.literal(divisor)));
     }
-    if (_bounds.nonnegative(x, where)) {
+    if (natural || _bounds.nonnegative(x, where)) {
       return _ratio(x, divisor, where, signed: false);
     }
     if (_bounds.literal(divisor) case final n? when n & (n - 1) == 0) {
@@ -324,7 +334,7 @@ extension on _Lowering {
       final quotient = _quotient(x, d, bound, divisor);
       return SubProductI64(x, quotient, d);
     }
-    if (_bounds.nonnegative(x, where)) {
+    if (op.natural || _bounds.nonnegative(x, where)) {
       return SubProductI64(x, _add(_ratio(x, d, where, signed: false)), d);
     }
     final quotient = _add(_ratio(x, d, where, signed: true));

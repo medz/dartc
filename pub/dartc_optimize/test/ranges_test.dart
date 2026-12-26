@@ -88,6 +88,13 @@ void main() {
     expect(_masksAbove(tested: true), isTrue);
     expect(_masksAbove(tested: false), isFalse);
   });
+  test('a remainder of a number that is not negative says so', () {
+    expect(_natural(IntAnd.new, 0xffff), isTrue);
+    expect(_natural(IntSubtract.new, 1), isFalse);
+    // Products of remainders by 2^31 are ints, and by 2^32 they can wrap.
+    expect(_natural(IntAnd.new, (1 << 31) - 1, squares: true), isTrue);
+    expect(_natural(IntAnd.new, (1 << 32) - 1, squares: true), isFalse);
+  });
   test('one more than an index is not zero', () {
     expect(_testsNext(0), isFalse);
     expect(_testsNext(-1), isTrue);
@@ -125,6 +132,27 @@ bool _masksAbove({required bool tested}) {
     ], Return(v(6))),
   ]).optimize();
   return f.operations.values.any((op) => op is IntAnd);
+}
+
+/// Whether the remainder of what [make] gives of a number and [n], or of the
+/// square of that, is known to be one of a number that is not negative.
+bool _natural(
+  BinaryWord Function(ValueId x, ValueId n) make,
+  int n, {
+  bool squares = false,
+}) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(1), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [
+      (v(2), IntLiteral(n)),
+      (v(3), make(v(0), v(2))),
+      (v(4), IntMultiply(v(3), v(3))),
+      (v(5), IntModulo(v(squares ? 4 : 3), v(1))),
+    ], Return(v(5))),
+    BasicBlock(b(2), [], [], Return(v(0))),
+  ]).optimize();
+  return f.operations.values.whereType<IntModulo>().single.natural;
 }
 
 /// Whether a loop that counts up from [start] still tests that the next index
