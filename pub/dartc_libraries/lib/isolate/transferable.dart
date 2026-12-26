@@ -65,14 +65,18 @@ final class _Transferable._(final int _length)
     return bufferOf(Bytes.at(_address, _length, this));
   }
 
-  /// Frees what the [length] bytes of copies at [address] took.
+  /// Frees what the [length] bytes of copies at [address] took, and the blocks.
   static void refuse(int address, int length) {
     if (length == 0) return;
     final objects = address + _objectsStart;
     var note = objects + loadInt64(address);
     for (; note < address + length; note += _wordBytes) {
       final word = loadInt64(note);
-      if (word & _kindMask != _isTransferable) continue;
+      final kind = word & _kindMask;
+      if (kind == _isBlock) {
+        freeMemory(loadInt64(objects + word - kind + _Block._memory));
+      }
+      if (kind != _isTransferable) continue;
       final object = valueOf(objects + word - _isTransferable);
       freeMemory((object! as _Transferable)._address);
     }

@@ -83,8 +83,10 @@ final class _KeepingBuilder() implements BytesBuilder {
 
   @override
   void add(List<int> bytes) {
-    _parts.add(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
-    _length += bytes.length;
+    final part = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    _parts.add(part);
+    // Reading a list may change its length.
+    _length += part.length;
   }
 
   @override

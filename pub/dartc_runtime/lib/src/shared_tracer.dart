@@ -15,8 +15,12 @@ final class _SharedTracer(_Features features, final int _places)
   void _unlock(WordBlock b) =>
       b.add(ReleaseWord(b.offset(control, _traceLock), b.number(0)));
 
+  /// A block outside of the loop over objects. The calls there save what that
+  /// loop keeps in registers, so it need not keep it in memory.
+  WordBlock _rare() => f.block()..cold = true;
+
   LirFunction build() {
-    final entry = f.block(1), take = f.block();
+    final entry = f.block(1), lock = _rare(), take = _rare();
     control = entry.read(entry.parameters.single, _self);
     heap = entry.read(control, _traced);
     start = entry.read(heap, _start);
@@ -32,12 +36,13 @@ final class _SharedTracer(_Features features, final int _places)
     for (final slot in counts) {
       entry.write(tally, slot, zero);
     }
-    _lock(entry);
-    entry.jump(take);
+    entry.jump(lock);
+    _lock(lock);
+    lock.jump(take);
 
     // This thread holds the lock here.
-    final grab = f.block(), idle = f.block(), leave = f.block();
-    final wait = f.block(), begin = f.block(1), empty = f.block();
+    final grab = _rare(), idle = _rare(), leave = _rare();
+    final wait = _rare(), begin = f.block(1), empty = _rare();
     final shared = take.read(heap, _workTop);
     final bytes = take.distance(bottom, shared);
     take.branch(bytes, grab, idle);
@@ -67,7 +72,8 @@ final class _SharedTracer(_Features features, final int _places)
     _unlock(leave);
     leave.end = Return(leave.number(0));
 
-    final look = f.block(1), again = f.block(), ready = f.block();
+    final look = f.block(1)..cold = true;
+    final again = _rare(), ready = _rare();
     _unlock(wait);
     wait.jump(look, [wait.number(_looks)]);
     final left = look.parameters.single;
@@ -145,6 +151,8 @@ final class _SharedTracer(_Features features, final int _places)
     );
     final [found, above] = wait.parameters;
     wait.add(Prefetch(found));
+    // Many an object goes on in the next line.
+    wait.add(Prefetch(wait.offset(found, 64)));
     final word = wait.shiftedRight(wait.distance(start, found), 9);
     wait.add(Prefetch(_place(wait, word)));
     wait.write(place(wait, put), 0, found);
