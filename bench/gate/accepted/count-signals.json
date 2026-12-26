@@ -1,4 +1,0 @@
-{
-  "why": "Each listener hears of a signal as often as it arrived. Before, one that looked later got a single event for several arrivals. The compiler listens to signals itself. The change takes 144 to 152 bytes, and up to 424 with what else is in main, as the tables of functions then fall differently.",
-  "bytes": {"dartc": 424}
-}
