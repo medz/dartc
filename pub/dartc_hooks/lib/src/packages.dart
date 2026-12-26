@@ -12,7 +12,8 @@ final class Packages(
   /// The root directory of each package, by name.
   final Map<String, Uri> roots,
 
-  /// The packages that each package depends on, without dev dependencies.
+  /// The packages that each package depends on. The dev dependencies are only
+  /// those of [app], and only for its tests.
   final Map<String, List<String>> dependencies,
 
   /// The version of each package.
@@ -51,15 +52,16 @@ final class Packages(
   }
 }
 
-/// The packages of the program at [program], or null if it is in none.
+/// The packages of the program at [program], or null if it is in none. Tests
+/// also have the dev dependencies.
 ///
 /// Throws [AssetFailure] if a `pubspec.yaml` above it is not resolved.
-Packages? packagesOf(String program) {
+Packages? packagesOf(String program, {bool isTest = false}) {
   final ofProgram = File(program).absolute.uri;
   var hasPubspec = false;
   for (var at = ofProgram.resolve('.'); ; at = at.resolve('..')) {
     final config = File.fromUri(at.resolve('.dart_tool/package_config.json'));
-    if (config.existsSync()) return _read(config, ofProgram);
+    if (config.existsSync()) return _read(config, ofProgram, isTest);
     hasPubspec |= File.fromUri(at.resolve('pubspec.yaml')).existsSync();
     if (at.path == '/') break;
   }
@@ -69,7 +71,7 @@ Packages? packagesOf(String program) {
   return null;
 }
 
-Packages? _read(File config, Uri program) {
+Packages? _read(File config, Uri program, bool isTest) {
   final json = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
   final roots = <String, Uri>{}, configured = <String, Object>{};
   for (final package
@@ -99,8 +101,11 @@ Packages? _read(File config, Uri program) {
     roots,
     {
       for (final package in packages)
-        package['name'] as String: (package['dependencies'] as List)
-            .cast<String>(),
+        package['name'] as String: [
+          ...package['dependencies'] as List,
+          if (isTest && package['name'] == app)
+            ...?package['devDependencies'] as List?,
+        ].cast<String>(),
     },
     {
       for (final package in packages)

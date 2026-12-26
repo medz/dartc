@@ -21,6 +21,12 @@ enum Command(
     'Everything after the source file is passed to the program. dartc ends with\n'
         'the exit code of the program, which it does not keep.',
   ),
+  test(
+    '[options] [files or directories]',
+    'Compile the tests of a package and run them.',
+    'The tests use package:test. Without a name, all files below test/ that end\n'
+        'in _test.dart run, each in a process of its own. Assertions are checked.',
+  ),
   check(
     '<source.dart> [options]',
     'Report the errors of a program or a library.',
@@ -29,7 +35,7 @@ enum Command(
 }
 
 const _builds = [Command.build];
-const _programs = [Command.build, Command.run];
+const _programs = [Command.build, Command.run, Command.test];
 
 /// An option, and what the help of its [commands] says about it.
 enum Option(
@@ -87,7 +93,7 @@ enum Option(
     value: 'name>=<value',
     short: '-D',
   ),
-  enableAsserts('--enable-asserts', _programs, 'Check assertions.'),
+  enableAsserts('--enable-asserts', [.build, .run], 'Check assertions.'),
   noOptimize(
     '--no-optimize',
     _programs,
@@ -100,6 +106,14 @@ enum Option(
         'collections of the program. 1 leaves all to one thread.\n'
         'By default, the work and the free processors decide.',
     value: 'number',
+  ),
+  concurrency(
+    '--concurrency',
+    [.test],
+    'The most files whose tests run at once, by default one for\n'
+        'every two processors.',
+    value: 'number',
+    short: '-j',
   ),
   symbols(
     '--symbols',
