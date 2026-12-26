@@ -36,7 +36,7 @@ final class _Failures(final LibraryMir sources) {
     final cls = of(failure, library);
     sources._objects.create(cls);
     sources._makeGeneral(cls.kind);
-    final symbol = sources._constants.add(cls.tag, [
+    final symbol = sources._objectWith(cls, [
       for (final MapEntry(key: field, value: _Field(:kind))
           in cls.fields.entries)
         if (failure.message case final text? when field.field.name == 'message')

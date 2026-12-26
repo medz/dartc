@@ -329,7 +329,11 @@ final class LibraryMir(
       _describeForms();
       if (reached.contains(_typeTextGeneral)) _showTypes();
       // Those have objects of their own.
-      if (_renew(reached, exports) || _idle.any(_nowEntered)) continue;
+      if (_renew(reached, exports) ||
+          _idle.any(_nowEntered) ||
+          _waiting.any((i) => reached.contains(i.id))) {
+        continue;
+      }
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];

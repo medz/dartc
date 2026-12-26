@@ -98,7 +98,7 @@ extension on LibraryMir {
     hash = hash & ~1 | (shaped.isNullable ? 1 : 0);
     final c = _typeClass;
     _objects.create(c);
-    final symbol = _constants.add(c.tag, [
+    final symbol = _objectWith(c, [
       shaped.form,
       _constantTypes([for (final a in arguments) a.word]),
       _bits(hash),
@@ -313,7 +313,7 @@ extension on LibraryMir {
       _constants.data[symbol] = (
         tag: _typeForm.tag,
         text: null,
-        fields: _formData(sort, key, type, known),
+        fields: _heldBy(_typeForm, _formData(sort, key, type, known)),
       );
     }
   }
@@ -330,7 +330,7 @@ extension on LibraryMir {
       _ => '',
     };
     return [
-      _address(_constants.add(_sortClass.tag, [_bits(sort.index)])),
+      _address(_objectWith(_sortClass, [_bits(sort.index)])),
       _bits(
         sort == .parameter
             ? int.parse(key)
@@ -367,7 +367,7 @@ extension on LibraryMir {
     final c = _shapeClass;
     _objects.create(c);
     return _address(
-      _constants.add(c.tag, [
+      _objectWith(c, [
         _constantList(model.stringType, [
           for (final n in names) _address(_string(n).symbol),
         ]),

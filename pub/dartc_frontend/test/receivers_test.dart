@@ -48,6 +48,34 @@ void main() { print(<Node>[First()].first.visit()); }
     }
   });
 
+  test('what only a field that is null leads to is not there', () async {
+    const source = '''
+final class Request { final String? host; final String? log; Request(this.host, {this.log}); }
+final class Client { int run() => 1; }
+final class Server { int run() => 2; }
+int tell(String text) => text.length;
+int open(Request r) {
+  if (r.log case final log?) tell(log);
+  return switch (r.host) { null => Server().run(), _ => Client().run() };
+}
+''';
+    final client = await _membersOf(
+      "$source void main() { print(open(Request('a'))); }",
+    );
+    expect(client, contains('Client.run'));
+    expect(client, isNot(contains('Server.run')));
+    expect(client, isNot(contains('tell')));
+
+    // The last statement makes the only server.
+    final both = await _membersOf(
+      "$source void main() { print(open(Request('a'))); later(); }"
+      "void later() { print(open(Request(null, log: 'b'))); }",
+    );
+    expect(both, contains('Client.run'));
+    expect(both, contains('Server.run'));
+    expect(both, contains('tell'));
+  });
+
   test('a closure knows the class of a new object that it captured', _captures);
 
   test('a function ends with the call that is the last operand', _ends);

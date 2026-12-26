@@ -257,7 +257,7 @@ extension on _Builder {
     objects.create(rows);
     String? symbol;
     for (final n in inner.reversed) {
-      symbol = sources._constants.add(rows.tag, [
+      symbol = sources._objectWith(rows, [
         _bits(n),
         symbol == null ? _bits(0) : _address(symbol),
       ]);

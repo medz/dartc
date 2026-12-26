@@ -89,6 +89,9 @@ final class _Objects(final LibraryMir sources) {
     return below(null);
   }
 
+  /// What the fields that can be null hold.
+  final contents = <FieldElement, _Content>{};
+
   final _simple = <InterfaceElement, _Class>{};
 
   /// The class of [e], which has no type parameters. If it is abstract, it has

@@ -43,6 +43,7 @@
 - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
 - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
 - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
+- **A program leaves out what only a null would lead to, or only a value, where a field never holds one.** dartc follows what the whole program writes to each field that can be null. A program with `HttpClient` is 5% smaller and holds nothing of a TLS server, `sass` is 2% and `dart_style` 1% smaller, and most programs build in less time.
 - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
 - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
