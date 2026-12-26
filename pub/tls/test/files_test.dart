@@ -59,6 +59,17 @@ void main() {
       throwsUnsupportedError,
     );
   });
+
+  test('roots that a user of Android turned off', () {
+    final off = Directory.systemTemp.createTempSync();
+    addTearDown(() => off.deleteSync(recursive: true));
+    final roots = certificatesIn(utf8.encode('$first\n$second'));
+    removeRefused(roots, '${off.path}/none');
+    expect(roots, hasLength(2));
+    File('${off.path}/0123abcd.0').writeAsBytesSync(roots[1].bytes);
+    removeRefused(roots, off.path);
+    expect([for (final root in roots) root.names.single.text], [_both[0]]);
+  });
 }
 
 const _both = ['p256-sha512.test', 'p384-sha512.test'];

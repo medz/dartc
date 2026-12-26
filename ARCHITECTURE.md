@@ -86,7 +86,7 @@ There is no cycle.
 | `dartc_optimize` | Rewrites MIR to do the same with less. | It never sees LIR, the target or the source. |
 | `dartc_lowering` | Translates MIR to LIR: layouts, checks, barriers and calls of the runtime. It makes loops wide. | It chooses no instructions. |
 | `dartc_runtime` | Gives the functions in LIR that programs share. Each names what else it needs. | It holds no function that every program would have to take. |
-| `dartc_libraries` | The `dart:` libraries, in Dart. Their secure connections on Android are those of `pub/tls`. | They ask the machine through `primitives.dart` alone. |
+| `dartc_libraries` | The `dart:` libraries, in Dart. On Android, clients without a certificate use `pub/tls` for secure connections. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
 | `dartc_object` | Sections, symbols and relocations, and the formats of objects and archives. | It knows nothing of Dart objects. |

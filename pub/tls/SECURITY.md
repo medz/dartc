@@ -94,8 +94,10 @@ root, and compares a limited number of bytes of names.
   root. It then holds for its own names and until its own end.
 - Limits for hosts, addresses and directories are applied. Where a signer sets
   a limit for another kind of name, a certificate with such a name is refused.
-- A root that a user turned off in the settings of Android is still in the
-  directory that `src/system_roots.dart` reads.
+- On Android, the roots of the system count, but for those that the user turned
+  off in the settings. Those that a user or an administrator added do not, as for
+  most apps. What the app says about networks in its `network_security_config`
+  is not read.
 
 macOS, iOS and Windows only tell whether they trust a certificate, not whom they
 trust. Without other roots, they decide after this package has checked the name,
