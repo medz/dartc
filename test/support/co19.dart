@@ -269,25 +269,29 @@ const _libraries = {
   'typed_data',
 };
 
-/// What was an experiment when tests began to ask for it, and is part of the
-/// language since.
-const _released = {
-  'dot-shorthands',
-  'inference-update-2',
-  'sound-flow-analysis',
+/// What tests ask for that no version of the language has: static extensions and
+/// variance are drafts, the others wait for a version to come. A test that asks
+/// for anything else runs, whatever a tool calls an experiment.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
+const _drafts = {
+  'augmentations',
+  'enhanced-parts',
+  'static-extensions',
+  'unquoted-imports',
+  'variance',
 };
 
 /// Why the test is not for dartc, if it is not.
 String? _outOfScope(String source) {
-  final experiments = {
-    for (final option in RegExp(
-      r'^// SharedOptions=.*--enable-experiment=(\S+)',
-      multiLine: true,
-    ).allMatches(source))
-      ...option[1]!.split(','),
-  };
-  if (!_released.containsAll(experiments)) {
-    return 'needs an experiment, which is no part of the language';
+  for (final option in RegExp(
+    r'^// SharedOptions=.*--enable-experiment=(\S+)',
+    multiLine: true,
+  ).allMatches(source)) {
+    for (final feature in option[1]!.split(',')) {
+      if (_drafts.contains(feature)) {
+        return 'needs $feature, which no version of the language has';
+      }
+    }
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
