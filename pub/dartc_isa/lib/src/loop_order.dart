@@ -113,13 +113,13 @@ extension LeafLayout on RegisterAllocation {
       if (b.end case Jump(:final edge)
           when !handlers.contains(b.id) &&
               !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
-              follow(edge).block != b.id &&
               !b.definitions.any((d) => needed(d.$1, d.$2)) &&
               !_moves(edge) &&
               b.parameters.every(
                 (p) => uses(p) == edge.arguments.where((v) => v == p).length,
               )) {
-        onward[b.id] = follow(edge);
+        final last = follow(edge);
+        if (last.block != b.id) onward[b.id] = last;
       }
     }
     if (onward.isEmpty) return function.blocks;
