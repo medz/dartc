@@ -5,6 +5,34 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 
+/// Whom the lowered [stores] into the first parameter tell of it.
+List<Declaration> told(List<(ValueId, MirOp)> stores) {
+  const v = ValueId.new;
+  final body = MirFunction(
+    Declaration(library: 'test', name: 'store'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2), v(3)],
+        [
+          ...stores,
+          // More than the barrier calls something, so it does not end here.
+          (v(9), NewArray(1, v(1), reference: true)),
+        ],
+        Return(v(9)),
+      ),
+    ],
+    signature: const CallSignature(references: {0, 3}, returnsReference: true),
+  ).lower();
+  return [
+    for (final block in body.blocks)
+      for (final (_, op) in block.definitions)
+        if (op case CallDirect(:final target, :final arguments)
+            when arguments.contains(v(0)))
+          target,
+  ];
+}
+
 void main() {
   test('a loop tells of its owner again only where something collects', _loop);
   test('a store of null tells nothing, and the next of an object does', () {
@@ -38,35 +66,6 @@ void main() {
 
   test('the collector is told of an element that is stored alone', () {
     const v = ValueId.new;
-    List<Declaration> told(List<(ValueId, MirOp)> stores) {
-      final body = MirFunction(
-        Declaration(library: 'test', name: 'store'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0), v(1), v(2), v(3)],
-            [
-              ...stores,
-              // More than the barrier calls something, so it does not end here.
-              (v(9), NewArray(1, v(1), reference: true)),
-            ],
-            Return(v(9)),
-          ),
-        ],
-        signature: const CallSignature(
-          references: {0, 3},
-          returnsReference: true,
-        ),
-      ).lower();
-      return [
-        for (final block in body.blocks)
-          for (final (_, op) in block.definitions)
-            if (op case CallDirect(:final target, :final arguments)
-                when arguments.contains(v(0)))
-              target,
-      ];
-    }
-
     (ValueId, MirOp) store(int id, int index) =>
         (v(id), WriteElement(v(0), v(index), v(3), reference: true));
     expect(told([store(4, 1)]), [rememberElement]);
