@@ -32,18 +32,13 @@ MirFunction _chosen(MirFunction quick, MirFunction plain) {
   final given = [
     for (var i = 1; i <= plain.parameters.length; i++) ValueId(2 * limit + i),
   ];
-  Edge first(int copy) => Edge(
-    BlockId(1 + blocks * copy + plain.blocks.first.id.index),
-    given,
-  );
+  Edge first(int copy) =>
+      Edge(BlockId(1 + blocks * copy + plain.blocks.first.id.index), given);
 
   return plain.withBlocks([
-    BasicBlock(
-      const BlockId(0),
-      given,
-      [(asked, StaticCall(cipherInstructions, const []))],
-      Branch(asked, first(0), first(1)),
-    ),
+    BasicBlock(const BlockId(0), given, [
+      (asked, StaticCall(cipherInstructions, const [])),
+    ], Branch(asked, first(0), first(1))),
     for (final (copy, body) in [quick, plain].indexed)
       for (final block in body.blocks)
         () {
@@ -56,10 +51,8 @@ MirFunction _chosen(MirFunction quick, MirFunction plain) {
                 (value(v), op.withInputs(value)),
             ],
             mapTransfer(block.end, value).mapEdges(
-              (e) => Edge(
-                BlockId(1 + blocks * copy + e.block.index),
-                e.arguments,
-              ),
+              (e) =>
+                  Edge(BlockId(1 + blocks * copy + e.block.index), e.arguments),
             ),
             cold: block.cold,
           );
@@ -176,11 +169,7 @@ final class _Recognizer(final MirFunction _body, final ProgramData _data) {
   }
 
   /// Takes what [maker] made if it gives the same bits as what it replaces.
-  void _accept(
-    _BitValues bits,
-    _Maker maker,
-    Map<ValueId, ValueId> replaced,
-  ) {
+  void _accept(_BitValues bits, _Maker maker, Map<ValueId, ValueId> replaced) {
     final after = _firstOf(replaced.keys, maker.definitions);
     if (after == null || !_givesSame(bits, maker, replaced)) return;
     _next = maker._next;

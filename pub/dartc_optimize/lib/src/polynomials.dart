@@ -153,8 +153,7 @@ final class _Product(
       places[bit ~/ _width] = p - bit % _width;
     }
     if (places.length < _outs.length) return false;
-    final order = places.keys.toList()
-      ..sort((a, b) => places[a]! - places[b]!);
+    final order = places.keys.toList()..sort((a, b) => places[a]! - places[b]!);
     int part(int i, (int, int) bits) =>
         (i < 64 ? bits.$1 >>> i : bits.$2 >>> i - 64) & (-1 >>> 64 - _width);
     for (final (p, bits) in _gives.indexed) {
@@ -177,10 +176,7 @@ final class _Product(
   /// coefficients [q].
   static (int, int) _next((int, int) a, (int, int) q) {
     final all = a.$2 >> 63;
-    return (
-      a.$1 << 1 ^ all & q.$1,
-      (a.$2 << 1 | a.$1 >>> 63) ^ all & q.$2,
-    );
+    return (a.$1 << 1 ^ all & q.$1, (a.$2 << 1 | a.$1 >>> 63) ^ all & q.$2);
   }
 
   List<ValueId>? _reduced(_Maker maker) {
@@ -214,12 +210,9 @@ final class _Product(
     }
 
     (ValueId, ValueId) whole(List<(ValueId, ValueId)> factors) {
-      ValueId sum(
-        LaneArithmetic operation,
-        List<(ValueId, ValueId)> factors,
-      ) => [
-        for (final (a, b) in factors) maker.lanes(operation, a, b),
-      ].reduce((a, b) => maker.lanes(.xor, a, b));
+      ValueId sum(LaneArithmetic operation, List<(ValueId, ValueId)> factors) =>
+          [for (final (a, b) in factors) maker.lanes(operation, a, b)]
+              .reduce((a, b) => maker.lanes(.xor, a, b));
 
       final crossed = [for (final (a, b) in factors) (a, turned(b))];
       final middle = maker.lanes(

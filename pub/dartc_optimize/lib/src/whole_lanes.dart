@@ -106,10 +106,12 @@ Map<ValueId, ValueId> _wholeLanes(MirFunction body) {
   final IntXor(left: c, right: d) = upper;
   for (final (x, low) in [(a, b), (b, a)]) {
     for (final (y, high) in [(c, d), (d, c)]) {
-      if ((ops[x], ops[y]) case (
-        HalfOf(:final lanes, index: 0),
-        HalfOf(lanes: final other, index: 1),
-      ) when lanes == other) {
+      if ((ops[x], ops[y])
+          case (
+            HalfOf(:final lanes, index: 0),
+            HalfOf(lanes: final other, index: 1),
+          )
+          when lanes == other) {
         return (lanes: lanes, low: low, high: high);
       }
     }

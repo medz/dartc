@@ -415,10 +415,14 @@ final class _BitValues(
     final values = _valuesOf(bits, byte ?? 0);
     return [
       for (var factor = 1; factor < 4; factor++)
-        _functionOf(byte ?? 0, .fromList([
-          for (final v in values)
-            _CipherBox.times(factor, _CipherBox.substitutes[v]),
-        ]), 8),
+        _functionOf(
+          byte ?? 0,
+          .fromList([
+            for (final v in values)
+              _CipherBox.times(factor, _CipherBox.substitutes[v]),
+          ]),
+          8,
+        ),
     ];
   }
 }
@@ -459,8 +463,8 @@ final class _Widths(
     return switch (op) {
       null => short.contains(v) ? 32 : 64,
       IntLiteral(:final value) => value < 0 ? 64 : value.bitLength,
-      ReadSpan(:final bytes, signed: false) || SwapBytes(:final bytes) =>
-        8 * bytes,
+      ReadSpan(:final bytes, signed: false) ||
+      SwapBytes(:final bytes) => 8 * bytes,
       IntRotateRight32() => 32,
       IntAnd(:final left, :final right) => min(
         _of(left, short),
@@ -472,12 +476,14 @@ final class _Widths(
         final n? => _of(left, short) + n,
         null => 64,
       },
-      IntShiftRight(:final left, :final right, :final signed) =>
-        switch ((_of(left, short), count(right))) {
-          (64, _) when signed => 64,
-          (final width, final n?) => max(0, width - n),
-          (final width, null) => width,
-        },
+      IntShiftRight(:final left, :final right, :final signed) => switch ((
+        _of(left, short),
+        count(right),
+      )) {
+        (64, _) when signed => 64,
+        (final width, final n?) => max(0, width - n),
+        (final width, null) => width,
+      },
       StaticCall(:final target) => _ofCall(target),
       _ => 64,
     };

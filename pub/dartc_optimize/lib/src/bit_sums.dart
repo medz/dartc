@@ -11,7 +11,8 @@ final _zero = Int64List(0), _one = Int64List.fromList([0, 1]);
 Int64List _constantBit(int value) => value & 1 == 0 ? _zero : _one;
 
 /// Whether [bit] is a constant.
-bool _isConstant(Int64List bit) => bit.isEmpty || bit.length == 2 && bit[0] == 0;
+bool _isConstant(Int64List bit) =>
+    bit.isEmpty || bit.length == 2 && bit[0] == 0;
 
 _Bit _sumOf(_Bit a, _Bit b) {
   if (a == null || b == null) return null;
@@ -127,7 +128,10 @@ final class _ByteTerms() extends _Terms {
 
   /// The function of [byte] with these [values].
   static Int64List functionOf(int byte, List<int> values) {
-    final all = -(values[0] & 1), terms = <int>[if (all != 0) ...[0, 1]];
+    final all = -(values[0] & 1),
+        terms = <int>[
+          if (all != 0) ...[0, 1],
+        ];
     for (var i = 0; i < 4; i++) {
       if (values[i] != all) {
         terms
@@ -154,14 +158,12 @@ final class _ProductTerms() extends _Terms {
   );
 
   @override
-  Int64List input(int word, int index) =>
-      .fromList([word + 1, 1 << index]);
+  Int64List input(int word, int index) => .fromList([word + 1, 1 << index]);
 
   @override
   _Bit _product(Int64List a, Int64List b) {
     final sums = <int, int>{};
-    void add(int kind, int term) =>
-        sums[kind] = (sums[kind] ?? 0) ^ term;
+    void add(int kind, int term) => sums[kind] = (sums[kind] ?? 0) ^ term;
     for (var i = 0; i < a.length; i += 2) {
       for (var j = 0; j < b.length; j += 2) {
         final x = a[i], y = b[j];
