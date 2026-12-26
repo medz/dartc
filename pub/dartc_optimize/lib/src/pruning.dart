@@ -1,8 +1,9 @@
 part of '../dartc_optimize.dart';
 
-/// Drops scalars, reads of memory and new objects that nothing uses. Returns, branches and
-/// the arguments of all edges are uses, also of those back. No such value leads
-/// back to itself, so one that is unused starts with one that nothing reads.
+/// Drops scalars, reads of memory and new objects that nothing uses. Returns,
+/// branches and the arguments of all edges are uses, also of those back. No such
+/// value leads back to itself, so one that is unused starts with one that
+/// nothing reads.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   var limit = 0;
   for (final b in blocks) {

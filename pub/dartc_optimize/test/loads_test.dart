@@ -25,6 +25,20 @@ void main() {
 
   test('a loop reads ahead unless a test tells what the object is', _ahead);
 
+  test('a loop reads before it what stands behind a test', _behindTest);
+
+  test('a new object that nothing uses is dropped', () {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [(v(1), NewInstance(7, 1, storage: .heap))],
+        Return(v(0)),
+      ),
+    ]).optimize();
+    expect(f.blocks.single.definitions, isEmpty);
+  });
+
   test('a flag from the trip before tells what set it', _carriedFlag);
 
   test('only an object made later is known to be another one', _laterObject);
@@ -288,6 +302,47 @@ void _laterObject() {
     ], signature: const CallSignature(references: {0, 1})).optimize();
     expect(f.blocks.expand(_fields), hasLength(reads));
   }
+}
+
+/// The length is read before the loop, and the storage behind the test of the
+/// index, unless nothing tells that the object has it.
+void _behindTest() {
+  int inside({required int known, List<(ValueId, MirOp)> also = const []}) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ReadField(v(0), known)), (v(3), IntLiteral(0))],
+        Jump(Edge(b(1), [v(3)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(4)],
+        [(v(5), IntBelow(v(4), v(2)))],
+        Branch(v(5), Edge(b(2)), Edge(b(3))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(6), ReadField(v(0), 1, reference: true)),
+        (v(7), WriteElement(v(6), v(4), v(4), reference: false)),
+        ...also,
+        (v(8), IntLiteral(1)),
+        (v(9), IntAdd(v(4), v(8))),
+        (v(10), IntLess(v(9), v(1))),
+      ], Branch(v(10), Edge(b(1), [v(9)]), Edge(b(3)))),
+      BasicBlock(b(3), [], [], Return(v(4))),
+    ], signature: const CallSignature(references: {0})).settleLoops();
+    final loop = f.dominators.loops.values.single;
+    return f.blocks
+        .where((b) => loop.contains(b.id))
+        .expand(_fields)
+        .where((field) => field == 1)
+        .length;
+  }
+
+  expect(inside(known: 2), 0);
+  expect(inside(known: 0), 1);
+  expect(inside(known: 2, also: [(v(20), WriteField(v(0), 1, v(1)))]), 1);
+  expect(inside(known: 2, also: [(v(20), StaticCall(_call, const []))]), 1);
 }
 
 void _weakField() {

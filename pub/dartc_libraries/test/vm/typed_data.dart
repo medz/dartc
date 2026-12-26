@@ -226,7 +226,10 @@ void _builders() {
         ..add(List.filled(1000, 5));
       expect(builder.length, 1003);
       expect(builder.toBytes().take(4), [copy ? 1 : 9, 2, 3, 5]);
-      expect(builder.takeBytes(), hasLength(1003));
+      final taken = builder.takeBytes();
+      expect(taken, hasLength(1003));
+      // Behind them is nothing that was in memory before.
+      expect(taken.buffer.asUint8List().skip(1003), everyElement(0));
       expect(builder.isEmpty, isTrue);
       expect(builder.takeBytes(), isEmpty);
     });
@@ -241,6 +244,9 @@ void _lists() {
       Uint8ClampedList.fromList(Int8List.fromList([-1, 5])),
       orderedEquals([0, 5]),
     );
+    const least = -0x8000000000000000;
+    final ends = [least, -256, -1, 0, 1, 255, 256, ~least];
+    expect(Uint8ClampedList.fromList(ends), [0, 0, 0, 0, 1, 255, 255, 255]);
   });
 
   test('+ keeps the type of equal lists and widens for others', () {
