@@ -32,21 +32,10 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
   /// innermost at the end.
   final _around = <List<TypeId>>[];
 
-  /// 1 for pairs of types that are no subtypes, and 2 for those that are.
-  final _known = PairTable();
+  final _known = PairAnswers();
 
-  bool isSubtype(TypeId a, TypeId b) {
-    if (a == b) return true;
-    final kindA = _types.kind(a), kindB = _types.kind(b);
-    if (kindA.isFixed || kindB.isFixed || !_isLong(a, b)) {
-      return _ask(a, b, kindA, kindB);
-    }
-    final known = _known.of(a.index, b.index);
-    if (known != 0) return known == 2;
-    final answer = _ask(a, b, kindA, kindB);
-    _known.set(a.index, b.index, answer ? 2 : 1);
-    return answer;
-  }
+  bool isSubtype(TypeId a, TypeId b) =>
+      a == b || _ask(a, b, _types.kind(a), _types.kind(b));
 
   bool areEqual(TypeId a, TypeId b) =>
       a == b || isSubtype(a, b) && isSubtype(b, a);
@@ -111,12 +100,12 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
     }
   }
 
-  /// Whether an answer is worth keeping: it takes a while, and does not depend
-  /// on the function types around.
-  bool _isLong(TypeId a, TypeId b) =>
-      _types.looseness(a) == 0 &&
-      _types.looseness(b) == 0 &&
-      (_types.count(b) > 0 || _types.kind(b) != .interface);
+  /// What [ask] tells of [a] and [b]. That takes a while, so it is kept unless
+  /// it depends on the function types around.
+  bool _once(TypeId a, TypeId b, bool Function() ask) {
+    if (_types.looseness(a) != 0 || _types.looseness(b) != 0) return ask();
+    return _known.of(a.index, b.index) ?? _known.set(a.index, b.index, ask());
+  }
 
   bool _ask(TypeId a, TypeId b, TypeKind kindA, TypeKind kindB) {
     if (kindB == .dynamicType || kindB == .voidType || kindA == .never) {
@@ -196,17 +185,21 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
       final own = _types.classOf(a) == wanted
           ? a
           : _classes.supertypeOf(a, wanted);
+      if (own == b) return true;
       if (own == TypeId.none) return false;
-      for (var i = 0; i < _types.count(b); i++) {
-        if (!isSubtype(_types.typeAt(own, i), _types.typeAt(b, i))) {
-          return false;
-        }
-      }
-      return true;
+      return _once(own, b, () => _hasSubtypes(own, b));
     }
     if (kindA != kindB) return false;
     if (kindA == .record) return _isRecordSubtype(a, b);
     return kindA == .function && _isFunctionSubtype(a, b);
+  }
+
+  /// Whether each type argument of [a] is a subtype of that of [b].
+  bool _hasSubtypes(TypeId a, TypeId b) {
+    for (var i = 0; i < _types.count(b); i++) {
+      if (!isSubtype(_types.typeAt(a, i), _types.typeAt(b, i))) return false;
+    }
+    return true;
   }
 
   bool _isRecordSubtype(TypeId a, TypeId b) {
@@ -234,7 +227,7 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
         own.positionalCount < wide.positionalCount) {
       return false;
     }
-    if (count == 0) return _fits(own, wide);
+    if (count == 0) return _once(a, b, () => _fits(own, wide));
     _around.add([for (var i = 0; i < count; i++) own.bound(i)]);
     var fits = true;
     for (var i = 0; fits && i < count; i++) {

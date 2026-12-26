@@ -49,6 +49,49 @@ final class PairTable() {
   }
 }
 
+/// Answers to a question about two numbers, of which it forgets some, since
+/// asking again costs little and there can be millions of pairs.
+final class PairAnswers() {
+  /// The two numbers of a pair and above them the answer, 0 where none is.
+  Int64List _all = Int64List(1 << 10);
+
+  static const _most = 1 << 17;
+
+  /// The answer about [first] and [second], or null if it is not known.
+  bool? of(int first, int second) {
+    final known = _all[_placeOf(first, second)];
+    return known >>> 2 == _pair(first, second) && known != 0
+        ? known & 1 != 0
+        : null;
+  }
+
+  bool set(int first, int second, bool answer) {
+    var at = _placeOf(first, second);
+    while (_all[at] != 0 && _all.length < _most) {
+      _spread();
+      at = _placeOf(first, second);
+    }
+    _all[at] = _pair(first, second) << 2 | 2 | (answer ? 1 : 0);
+    return answer;
+  }
+
+  static int _pair(int first, int second) => first << 31 | second;
+
+  int _placeOf(int first, int second) =>
+      _place(_pair(first, second), _all.length - 1);
+
+  static int _place(int pair, int mask) =>
+      pair * 0x9e3779b97f4a7c15 >>> 32 & mask;
+
+  void _spread() {
+    final old = _all;
+    _all = Int64List(old.length * 2);
+    for (final known in old) {
+      if (known != 0) _all[_place(known >>> 2, _all.length - 1)] = known;
+    }
+  }
+}
+
 /// Lists of numbers, one behind the other. The place of an empty one is 0.
 final class Lists([int length = 1 << 12]) {
   Uint32List _numbers = Uint32List(length);
