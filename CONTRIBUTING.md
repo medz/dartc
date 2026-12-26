@@ -150,20 +150,22 @@ issue. Before a minor or major release, all of them run on the release branch by
 hand.
 
 A failure that the official `dart` shares on the same host counts for neither
-side. Any other gets an issue with the label `needs verdict`. To judge it, find
-what the [authority](#what-decides-behavior) says and add the test to
-`tool/sdk_tests/verdicts.json`, with the digest and the failure of the issue:
+side. Any other gets an issue with the label `needs verdict`. A test has one
+issue for good: the work on it happens there, and no second issue replaces it.
+To judge it, find what the [authority](#what-decides-behavior) says:
 
 | Verdict | When | Then |
 | --- | --- | --- |
-| `defect` | dartc breaks the specification or the documentation. | Open a bug for the cause, or name the one that is open. It closes once the tests pass. |
-| `detail` | Neither of them says what the test expects. | dartc keeps what is smaller, faster or clearer. |
-| `upstream` | The test contradicts one of them. | Nothing changes here. |
-| `absent` | The test needs what dartc leaves out. | Nothing changes here. |
+| `defect` | dartc breaks the specification or the documentation. | Fix it in a pull request that names the issue with `Fixes`. To leave it for later, add the verdict: the issue stays open without the label until the test passes. |
+| `detail` | Neither of them says what the test expects. | dartc keeps what is smaller, faster or clearer. The issue closes with the reason. |
+| `upstream` | The test contradicts one of them. | Nothing changes here. The issue closes with the reason. |
+| `absent` | The test needs what dartc leaves out. | Nothing changes here. The issue closes with the reason. |
 
-`basis` links the clause or the comment that decides. A verdict ends when the
-test or its first failure changes, and the test then gets an issue again.
-Remove the entry of a test that passes.
+A verdict is an entry of `tool/sdk_tests/verdicts.json` with the digest and the
+failure of the issue. `basis` links the clause or the comment that decides. A
+verdict ends when the test or its first failure changes, and the issue of the
+test opens again, as it does for a test that passed and fails again. Remove the
+entry of a test that passes.
 
 The report gives for each library the share that passes of the tests that
 apply: those that pass, the defects and those not judged yet.

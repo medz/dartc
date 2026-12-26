@@ -92,9 +92,6 @@ final class Judgment(final Map<String, Object?> json) {
   late final String reason = json['reason']! as String;
   late final String? basis = json['basis'] as String?;
 
-  /// The issue of a [Verdict.defect].
-  late final int? issue = json['issue'] as int?;
-
   static Map<String, Judgment> read() => {
     for (final MapEntry(:key, :value) in (jsonDecode(
       File('tool/sdk_tests/verdicts.json').readAsStringSync(),
@@ -117,8 +114,9 @@ Map<String, TestResult> unjudged(
       key: value,
 };
 
-/// The failures in [results] that a change of dartc should end: the defects and
-/// those that no verdict of [judgments] covers.
+/// The failures in [results] that a change of dartc should end, each of which
+/// has an open issue: the defects and those that no verdict of [judgments]
+/// covers.
 Set<String> unsettled(Results results, Map<String, Judgment> judgments) => {
   ...unjudged(results, judgments).keys,
   for (final MapEntry(:key, :value) in results.tests.entries)
