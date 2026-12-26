@@ -546,9 +546,7 @@ void main() {
     }
   });
 
-  test('a round whose words are not alike is left alone', () {
-    _expectKept(_unlikeWords());
-  });
+  test('unlike words are no round', () => _expectKept(_unlikeWords()));
 
   test('a function that may call itself without end is left alone', () {
     final w = _Writer(1), n = w.parameters.single;
