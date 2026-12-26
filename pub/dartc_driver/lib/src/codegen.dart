@@ -191,10 +191,9 @@ final class _Codegen(
       watches: watches,
     );
     final emission = _Emission(
-      (
+      _Emitting(
         target: target,
         simplifies: simplifies,
-        heapCalls: heapCalls,
         inputs: inputs,
         thread: thread,
         threadWord: threadWord,
@@ -214,6 +213,7 @@ final class _Codegen(
         onThreads: onThreads,
       ),
       symbols,
+      heapCalls,
       grant,
     );
     return (
