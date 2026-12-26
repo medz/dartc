@@ -5,4 +5,5 @@ library;
 export 'src/client.dart' show TlsClient;
 export 'src/failure.dart' show Alert, TlsFailure;
 export 'src/handshake.dart' show TlsState;
+export 'src/identity.dart' show TlsIdentity;
 export 'src/roots.dart' show TlsRoots;

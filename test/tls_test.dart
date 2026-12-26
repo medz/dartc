@@ -61,6 +61,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'opening of AES-256-GCM',
       'X25519',
       'P-256',
+      'numbers of RSA',
       'records of TLS 1.3',
       'records of TLS 1.2',
       'secrets of TLS 1.3',
@@ -75,6 +76,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
     // bytes are a key shows, and nothing else of them.
     for (final use in [
       'public key of P-256',
+      'signature of P-256',
       'refusal by ChaCha20-Poly1305',
       'refusal by AES-256-GCM',
     ]) {

@@ -3,8 +3,11 @@
 /// exchange and the signatures of TLS.
 library;
 
+import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'hash.dart';
+import 'hmac.dart';
 import 'prime_field.dart';
 import 'public_number.dart';
 
@@ -21,6 +24,9 @@ final class Curve._(
 ) {
   late final Int64List _b = _field.enter(_bBytes);
 
+  /// The numbers modulo the order.
+  late final _scalars = AnyPrime(_order);
+
   /// The multiples of the generator.
   late final List<_Point> _generator = _multiples(
     _Point(_field.enter(_x), _field.enter(_y), Int64List.fromList(_field.one)),
@@ -36,9 +42,6 @@ final class Curve._(
       _bytes(
         'ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',
       ),
-      _bytes(
-        '000004fffffffdfffffffffffffffefffffffbffffffff000000000000000300',
-      ),
     ),
     _bytes('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
     _bytes('5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b'),
@@ -51,10 +54,6 @@ final class Curve._(
       _bytes(
         'ffffffffffffffffffffffffffffffffffffffffffffffff'
         'fffffffffffffffeffffffff0000000000000000ffffffff',
-      ),
-      _bytes(
-        '00000000000000010000000200000000fffffffe00000000'
-        '0000000200000000fffffffe000000010000000000000000',
       ),
     ),
     _bytes(
@@ -117,6 +116,69 @@ final class Curve._(
     final sum = _sumOfMultiples(times(used), times(r), _multiples(point));
     if (sum == null) return false;
     return numberOf(_coordinates(sum).$1) % n == numberOf(r);
+  }
+
+  /// The numbers of the signature by the private [key], which has a public key,
+  /// for data with the [digest] that [hash] gives. [RFC 6979][nonce] makes the
+  /// secret number that a signature needs of the key, the digest and [extra],
+  /// which should be random: then no error twice in the same signature tells the
+  /// key, and no bad source of random bytes does either.
+  ///
+  /// [nonce]: https://www.rfc-editor.org/rfc/rfc6979#section-3.6
+  (Uint8List, Uint8List) sign(
+    Uint8List key,
+    Hash Function() hash,
+    Uint8List digest,
+    Uint8List extra,
+  ) {
+    final n = _scalars, length = bytes;
+    final used = Uint8List(length);
+    digest.length < length
+        ? used.setAll(length - digest.length, digest)
+        : used.setRange(0, length, digest);
+    final data = n.enter(used), least = n.leave(data);
+    // The state of the generator.
+    var code = Uint8List(digest.length)..fillRange(0, digest.length, 1);
+    var hmac = Hmac(hash, Uint8List(digest.length));
+    void mix(List<Uint8List> parts) {
+      final next = hmac.of([code, ...parts]);
+      hmac.clear();
+      hmac = Hmac(hash, next);
+      next.fillRange(0, next.length, 0);
+      code = hmac.of([code]);
+    }
+
+    mix([Uint8List(1), key, least, extra]);
+    mix([Uint8List(1)..[0] = 1, key, least, extra]);
+    final once = Uint8List(length);
+    while (true) {
+      for (var at = 0; at < length; at += code.length) {
+        code = hmac.of([code]);
+        once.setRange(at, min(length, at + code.length), code);
+      }
+      if (_isKey(once)) break;
+      mix([Uint8List(1)]);
+    }
+    hmac.clear();
+    final (x, y) = _multiple(once, _generator);
+    y.fillRange(0, length, 0);
+    // Both are zero as seldom as somebody guesses the key.
+    final first = n.enter(x), secret = n.enter(key), number = n.enter(once);
+    final inverse = n.invert(number), second = Int64List(n.size);
+    n.multiply(second, first, secret);
+    for (var i = 0; i < n.size; i++) {
+      second[i] += data[i];
+    }
+    n.subtract(second, 0);
+    n.multiply(second, second, inverse);
+    final signature = (n.leave(first), n.leave(second));
+    once.fillRange(0, length, 0);
+    code.fillRange(0, code.length, 0);
+    for (final used in [secret, number, inverse, second]) {
+      used.fillRange(0, n.size, 0);
+    }
+    n.clear();
+    return signature;
   }
 
   /// Whether [key] is above zero and below the order. Only the answer is told.
