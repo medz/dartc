@@ -117,9 +117,20 @@ d(); //# 02: continued''');
       tests: {'a_test': (digest: '1', outcome: outcome, failure: failure)},
     );
     final fails = results(Outcome.fail, 'one');
-    final body = steps(fails, {}, {}).single.body!;
-    Issue issue({bool isOpen = true, bool waits = true, String? text}) =>
-        (number: 7, body: text ?? body, isOpen: isOpen, waits: waits);
+    final tested = DateTime.utc(2026, 1, 1, 12);
+    final body = steps(fails, {}, {}, tested).single.body!;
+    Issue issue({
+      bool isOpen = true,
+      bool waits = true,
+      String? text,
+      int closedAfter = -60,
+    }) => (
+      number: 7,
+      body: text ?? body,
+      isOpen: isOpen,
+      waits: waits,
+      closed: isOpen ? null : tested.add(Duration(minutes: closedAfter)),
+    );
     List<(Change, int?, bool?, bool)> plan(
       Results results,
       String? verdict,
@@ -129,6 +140,7 @@ d(); //# 02: continued''');
         results,
         {'a_test': ?verdict == null ? null : judgment(verdict)},
         {'a_test': ?issue},
+        tested,
       ))
         (step.change, step.number, step.waits, step.body != null),
     ];
@@ -154,6 +166,11 @@ d(); //# 02: continued''');
       (Change.reopen, 7, null, true),
     ]);
     expect(plan(other, null, issue()), [(Change.update, 7, null, true)]);
+    // Results from before a fix do not undo it.
+    expect(plan(fails, null, issue(isOpen: false, closedAfter: 3)), isEmpty);
+    expect(plan(fails, null, issue(isOpen: false, closedAfter: 0)), [
+      (Change.reopen, 7, null, false),
+    ]);
   });
 
   test('each verdict says why', () {
