@@ -144,9 +144,11 @@ final class _Plan(
   /// Places the waiting functions that fit, or [all] of them.
   void _drain({required bool all}) {
     while (_waiting.isNotEmpty) {
-      var best = 0;
-      for (var i = 1; i < _waiting.length; i++) {
-        if (_rank(_waiting[i]) < _rank(_waiting[best])) best = i;
+      var best = 0, rank = _rank(_waiting[0]);
+      // Nothing goes before what has rank 0.
+      for (var i = 1; rank != 0 && i < _waiting.length; i++) {
+        final next = _rank(_waiting[i]);
+        if (next < rank) (best, rank) = (i, next);
       }
       final skip = _waiting[best].skipFrom(_at);
       if (skip != 0) {
