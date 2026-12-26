@@ -38,6 +38,7 @@ part 'src/names.dart';
 part 'src/parallel.dart';
 part 'src/passed_objects.dart';
 part 'src/products.dart';
+part 'src/pruning.dart';
 part 'src/ranges.dart';
 part 'src/reads.dart';
 part 'src/reductions.dart';

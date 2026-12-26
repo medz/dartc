@@ -28,59 +28,98 @@ List<BasicBlock<WordOp>> _withWaysIn(
   return out;
 }
 
+/// Something that reads a value: the block it is in, and its place there. What
+/// moves takes the place of what it stands before.
+extension type const _Reader._(int _bits) implements Object {
+  new(BlockId block, int place) : this._(block.index << 32 | place);
+
+  BlockId get block => BlockId(_bits >> 32);
+  int get place => _bits & 0xffffffff;
+}
+
 /// Computes each word where every path needs it, but in no loop that it was
 /// not in before. Other paths then do without the work, and no register holds
 /// the word on the way. What it is computed from may be needed for longer, so
 /// at most one of its inputs is not needed there anyway.
-final class _Sinking(final List<BasicBlock<WordOp>> _blocks, int limit) {
+final class _Sinking(final List<BasicBlock<WordOp>> _blocks, final int _limit) {
   late final _dominators = Dominators(_blocks);
   final _definitions = BlockTable<List<(ValueId, WordOp)>>();
-  late final _calls = {
-    for (final b in _blocks)
-      if (b.end case Catch(:final call)) b.id: call,
-  };
-  final _homes = ValueTable<BlockId>(limit);
-  final _constants = ValueSet(limit);
-  final _users = ValueTable<List<BlockId>>(limit);
+
+  /// Behind all of a block but a call whose throw it catches and the lanes of
+  /// its result, which stay last.
+  final _ends = BlockTable<_Reader>();
+  final _homes = ValueTable<BlockId>(_limit);
+  final _constants = ValueSet(_limit);
+  final _readers = ValueTable<List<_Reader>>(_limit);
+
+  /// What has moved before each place of a block.
+  final _moved = <_Reader, List<(ValueId, WordOp)>>{};
 
   List<BasicBlock<WordOp>> build() {
     for (final b in _blocks) {
-      _definitions[b.id] = b.definitions.toList();
+      final definitions = _definitions[b.id] = b.definitions;
       for (final p in b.parameters) {
         _homes[p] = b.id;
       }
-      for (final (id, op) in b.definitions) {
+      for (final (i, (id, op)) in definitions.indexed) {
         _homes[id] = b.id;
         if (op is ConstI64) _constants.add(id);
-        _use(op.inputs, b.id);
+        _read(op.inputs, _Reader(b.id, i));
       }
-      _use(b.end.inputs, b.id);
+      final end = _ends[b.id] = _Reader(b.id, switch (b.end) {
+        Catch(:final call) => definitions.lastIndexWhere((d) => d.$1 == call),
+        _ => definitions.length,
+      });
+      _read(b.end.inputs, end);
       for (final edge in b.end.edges) {
-        _use(edge.arguments, b.id);
+        _read(edge.arguments, end);
       }
     }
-    // A user comes after what it reads and moves first.
+    final gone = ValueSet(_limit);
+    // What reads a value comes after it and moves first.
     for (final home in _dominators.order.reversed) {
-      for (final d in _definitions[home]!.reversed.toList()) {
-        if (_target(d, home) case final to?) _move(d, home, to);
+      final definitions = _definitions[home]!;
+      for (var i = definitions.length - 1; i >= 0; i--) {
+        final d = definitions[i];
+        if (_target(d, home) case final to?) {
+          _move(d, _Reader(home, i), to);
+          gone.add(d.$1);
+        }
       }
     }
+    if (_moved.isEmpty) return _blocks;
     return [
-      for (final b in _blocks) b.changed(definitions: _definitions[b.id]!),
+      for (final b in _blocks)
+        b.changed(
+          definitions: [
+            for (final (i, d) in b.definitions.indexed) ...[
+              ...?_moved[_Reader(b.id, i)],
+              if (!gone.contains(d.$1)) d,
+            ],
+            ...?_moved[_Reader(b.id, b.definitions.length)],
+          ],
+        ),
     ];
   }
 
-  void _use(Iterable<ValueId> values, BlockId block) {
+  void _read(Iterable<ValueId> values, _Reader reader) {
     for (final v in values) {
-      (_users[v] ??= []).add(block);
+      (_readers[v] ??= []).add(reader);
     }
   }
 
   BlockId? _target((ValueId, WordOp) definition, BlockId home) {
     final (id, op) = definition;
-    final users = _users[id];
-    if (users == null || !_movable(op) || users.contains(home)) return null;
-    var to = users.reduce(_dominators.common);
+    final readers = _readers[id];
+    if (readers == null ||
+        !_movable(op) ||
+        readers.any((r) => r.block == home)) {
+      return null;
+    }
+    var to = readers.first.block;
+    for (final r in readers) {
+      if (r.block != to) to = _dominators.common(to, r.block);
+    }
     while (_dominators.around(to).any((loop) => !loop.contains(home))) {
       to = _dominators.parent(to);
     }
@@ -88,7 +127,7 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks, int limit) {
     final passed = _dominators.around(to);
     bool needed(ValueId v) =>
         _constants.contains(v) ||
-        _users[v]!.contains(to) ||
+        _readers[v]!.any((r) => r.block == to) ||
         passed.any((loop) => !loop.contains(_homes[v]));
     return op.inputs.where((v) => !needed(v)).length > 1 ? null : to;
   }
@@ -103,21 +142,20 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks, int limit) {
       op is! ObjectAddress;
 
   /// Puts [definition] before what reads it first, where a target can still
-  /// make one instruction of both. A call whose throw the block catches stays
-  /// last.
-  void _move((ValueId, WordOp) definition, BlockId home, BlockId to) {
+  /// make one instruction of both.
+  void _move((ValueId, WordOp) definition, _Reader from, BlockId to) {
     final (id, op) = definition;
-    _definitions[home]!.remove(definition);
-    final others = _definitions[to]!;
-    final reader = others.indexWhere(
-      (d) => d.$1 == _calls[to] || d.$2.inputs.contains(id),
-    );
-    others.insert(reader < 0 ? others.length : reader, definition);
+    var reader = _ends[to]!;
+    for (final r in _readers[id]!) {
+      if (r.block == to && r.place < reader.place) reader = r;
+    }
+    final others = _moved[reader] ??= [];
+    final before = others.indexWhere((d) => d.$2.inputs.contains(id));
+    others.insert(before < 0 ? others.length : before, definition);
     _homes[id] = to;
     for (final v in op.inputs) {
-      _users[v]!
-        ..remove(home)
-        ..add(to);
+      final readers = _readers[v]!;
+      readers[readers.indexOf(from)] = reader;
     }
   }
 }
