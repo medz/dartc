@@ -9,8 +9,6 @@ import 'compile.dart';
 /// other machines of Windows with what uses the libraries of Microsoft, and
 /// else with the compiler of the system.
 Future<void> compileC(List<String> arguments) async {
-  // What C does is up to the host that runs it.
-  if (preparing) return;
   final (compiler, more) = switch (Abi.current()) {
     .windowsX64 => (
       'gcc',
@@ -79,23 +77,15 @@ Future<String> buildForC(
   final installName = options.target.system == .macos && kind == .shared
       ? '@rpath/$name.${kind.extension}'
       : null;
-  await keptOutputs(
-    ['library', kind.name, ...describe(options)],
+  final (:bytes, :header, :linkedNames) = await buildLibrary(
     source,
-    [path, '$directory/$name.h', linkedBy(path)],
-    () async {
-      final (:bytes, :header, :linkedNames) = await buildLibrary(
-        source,
-        kind,
-        libraries,
-        options,
-        name: path,
-        installName: installName,
-      );
-      writeLibrary(bytes, linkedNames, path, kind);
-      File('$directory/$name.h').writeAsStringSync(header);
-    },
+    kind,
+    options,
+    name: path,
+    installName: installName,
   );
+  writeLibrary(bytes, linkedNames, path, kind);
+  File('$directory/$name.h').writeAsStringSync(header);
   return linkedBy(path);
 }
 

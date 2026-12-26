@@ -14,15 +14,21 @@ void main() {
     final work = Directory.systemTemp.createTempSync('dartc-fuzz-');
     addTearDown(() => work.deleteSync(recursive: true));
     final judge = Judge(work);
-    for (var seed = 0; seed < 60; seed++) {
-      final program = generate(seed);
-      switch (await judge.judge(program)) {
-        case Agreed() || Refused():
-          break;
-        case Invalid(errors: final reason) ||
-            Disagreed(difference: final reason):
-          fail('Seed $seed: $reason\n$program');
+    var seed = 0;
+    Future<void> judgeTheRest() async {
+      while (seed < 60) {
+        final own = seed++, program = generate(own);
+        switch (await judge.judge(program)) {
+          case Agreed() || Refused():
+            break;
+          case Invalid(errors: final reason) ||
+              Disagreed(difference: final reason):
+            fail('Seed $own: $reason\n$program');
+        }
       }
     }
+
+    // Most of the time goes to the official dart, in processes of its own.
+    await [for (var i = 0; i < 4; i++) judgeTheRest()].wait;
   }, timeout: const Timeout(Duration(minutes: 10)));
 }

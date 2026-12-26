@@ -61,77 +61,62 @@ void main() {
     final path = '${work.path}/${name ?? to.label}.$extension';
     final label = to.label.replaceAll('_', '-');
     final header = '${work.path}/app.h';
-    await keptOutputs(
-      // A shared library holds the name of its file.
-      ['mobile', label, kind.name, File(path).uri.pathSegments.last],
-      'test/mobile/app.dart',
-      [path, header],
-      () async {
-        final built = await command([
-          'test/mobile/app.dart',
-          ...['--emit', kind.name, '--target', label],
-          ...['--header', header, '-o', path],
-        ]);
-        expect(built, (code: 0, output: '', errors: ''));
-      },
+    expect(
+      await command([
+        'test/mobile/app.dart',
+        ...['--emit', kind.name, '--target', label],
+        ...['--header', header, '-o', path],
+      ]),
+      (code: 0, output: '', errors: ''),
     );
     return path;
   }
 
-  group(
-    'iOS',
-    () {
-      for (final (to, sdk, triple, platform) in [
-        (Target.iosArm64, 'iphoneos', 'ios16', 2),
-        (Target.iosSimulatorArm64, 'iphonesimulator', 'ios16-simulator', 7),
+  group('iOS', () {
+    for (final (to, sdk, triple, platform) in [
+      (Target.iosArm64, 'iphoneos', 'ios16', 2),
+      (Target.iosSimulatorArm64, 'iphonesimulator', 'ios16-simulator', 7),
+    ]) {
+      for (final (kind, extension) in [
+        (LibraryKind.object, 'o'),
+        (LibraryKind.static, 'a'),
       ]) {
-        for (final (kind, extension) in [
-          (LibraryKind.object, 'o'),
-          (LibraryKind.static, 'a'),
-        ]) {
-          test(
-            'an app links the ${kind.name} library for ${to.label}',
-            () async {
-              final code = await library(to, kind, extension);
-              if (preparing) return;
-              expect(
-                await tool('xcrun', ['otool', '-l', code]),
-                contains(' platform $platform\n'),
-              );
-              final app = '${work.path}/app-${to.label}-$extension';
-              await tool('xcrun', [
-                ...['--sdk', sdk, 'clang', '-Wall', '-Werror'],
-                ...['-target', 'arm64-apple-$triple', '-iquote', work.path],
-                ...['test/mobile/app.c', code, '-o', app],
-              ]);
-              final run = Platform.environment['DARTC_IOS_SIMULATOR'];
-              if (to != .iosSimulatorArm64 || run == null) return;
-              // The work of the host must not decide whether a thread starts.
-              final observer = '${work.path}/observe.dylib';
-              await tool('xcrun', [
-                ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
-                ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
-              ]);
-              final [name, ...arguments] = run.split(' ');
-              expect(
-                await tool(
-                  name,
-                  [...arguments, app, '${await server}'],
-                  {
-                    'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
-                    'SIMCTL_CHILD_TEST_CPUS': '2',
-                  },
-                ),
-                _output('ios ios_arm64 8 true false'),
-              );
-            },
+        test('an app links the ${kind.name} library for ${to.label}', () async {
+          final code = await library(to, kind, extension);
+          expect(
+            await tool('xcrun', ['otool', '-l', code]),
+            contains(' platform $platform\n'),
           );
-        }
+          final app = '${work.path}/app-${to.label}-$extension';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-Wall', '-Werror'],
+            ...['-target', 'arm64-apple-$triple', '-iquote', work.path],
+            ...['test/mobile/app.c', code, '-o', app],
+          ]);
+          final run = Platform.environment['DARTC_IOS_SIMULATOR'];
+          if (to != .iosSimulatorArm64 || run == null) return;
+          // The work of the host must not decide whether a thread starts.
+          final observer = '${work.path}/observe.dylib';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
+            ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
+          ]);
+          final [name, ...arguments] = run.split(' ');
+          expect(
+            await tool(
+              name,
+              [...arguments, app, '${await server}'],
+              {
+                'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
+                'SIMCTL_CHILD_TEST_CPUS': '2',
+              },
+            ),
+            _output('ios ios_arm64 8 true false'),
+          );
+        });
       }
-    },
-    testOn: preparing ? null : 'mac-os',
-    skip: preparing && target.system != .macos,
-  );
+    }
+  }, testOn: 'mac-os');
 
   final ndk = Platform.environment['ANDROID_NDK_ROOT'];
   final sdk = Platform.environment['ANDROID_HOME'];

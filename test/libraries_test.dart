@@ -79,7 +79,7 @@ void main() {
 
   Future<void> expectServices(String executable, Set<String> expected) async {
     // An executable of Windows has no names.
-    if (Platform.isWindows || preparing) return;
+    if (Platform.isWindows) return;
     final names = await Process.run('nm', [executable]);
     expect(names.exitCode, 0, reason: '${names.stderr}');
     expect({
@@ -93,7 +93,7 @@ void main() {
   test('a date brings the time zone only for local time', () async {
     Future<String> names(String date) async {
       final executable = await buildSource('void main() => print($date.day);');
-      if (Platform.isWindows || preparing) return '';
+      if (Platform.isWindows) return '';
       final symbols = await Process.run('nm', [executable]);
       expect(symbols.exitCode, 0, reason: '${symbols.stderr}');
       expect(symbols.stdout, contains('main'));
@@ -156,7 +156,6 @@ void main() {
   stderr.writeln('error');
 }
 ''');
-    if (preparing) return;
     final process = await Process.start(executable, const []);
     process.stdin.write('one\r\ntwo\nth\u00e9\n\nlast');
     await process.stdin.close();

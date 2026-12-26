@@ -11,12 +11,15 @@ const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
 Usage: dartc-build --checkout=<path> [--with=<dartc>]
-       [--release[=<target>]] [output]
+       [--release[=<target>]] [--for-tests] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
 at output (build/dartc, or build/dartc.exe on Windows). Without one, the
 official dart on the path runs the compiler of the checkout, whose packages must
 already be resolved.
+
+With --for-tests, dartc checks its assertions and answers the tests of the
+checkout, which start what DARTC names.
 
 With --release, it archives the compiler for every target that runs it, or for
 the given one, with xz and builds its shared library:
@@ -38,6 +41,7 @@ Future<void> main(List<String> arguments) async {
           .firstOrNull,
   ];
   final options = arguments.where((a) => a.startsWith('--release')).length;
+  final forTests = arguments.contains('--for-tests');
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
@@ -49,7 +53,9 @@ Future<void> main(List<String> arguments) async {
       rest.length > 1 ||
       options > 1 ||
       options == 1 && releases.isEmpty ||
-      1 + seeds.length + rest.length + options != arguments.length) {
+      forTests && options > 0 ||
+      1 + seeds.length + rest.length + options + (forTests ? 1 : 0) !=
+          arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
@@ -77,9 +83,14 @@ Future<void> main(List<String> arguments) async {
   final libraries =
       'final _libraries = unpackLibraries('
       '${_literal(packLibraries(Directory.current.uri))});';
-  final command = _writeCommandEntry(libraries);
+  final command = _writeCommandEntry(libraries, forTests: forTests);
   stdout.writeln('Compiler entry ${command.path}');
-  await _compile(seed, [command.path, _version, '-o', output]);
+  await _compile(seed, [
+    command.path,
+    _version,
+    if (forTests) '--enable-asserts',
+    ...['-o', output],
+  ]);
   if (releases.isNotEmpty) {
     await _writeReleases(
       releases,
@@ -197,16 +208,31 @@ import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';''';
 
 /// Writes the entry point of the standalone compiler, which holds [libraries].
-File _writeCommandEntry(String libraries) => _writeEntry('main', '''
+///
+/// One that is [forTests] also answers a request of `package:dartc`: it prints
+/// the facts and writes what it built to the file that it is given.
+File _writeCommandEntry(String libraries, {required bool forTests}) =>
+    _writeEntry('main', '''
+${forTests ? "import 'dart:convert';" : ''}
 import 'dart:io';
 $_imports
 
 $libraries
 
 Future<void> main(List<String> arguments) async {
+${forTests ? _answering : ''}
   exitCode = await runCommand(arguments, _libraries, output: stdout, errors: stderr);
 }
 ''');
+
+const _answering = '''
+  if (arguments case ['--answer', final request, final output]) {
+    final asked = jsonDecode(request) as Map<String, Object?>;
+    final (facts, file) = await answerRequest(asked, _libraries);
+    if (file != null) File(output).writeAsBytesSync(file);
+    stdout.write(jsonEncode(facts));
+    return;
+  }''';
 
 /// Writes the entry point of the shared library behind the public interfaces,
 /// which holds [libraries].

@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
     paths-ignore: ['**.md']
@@ -14,66 +14,52 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its run. On main one run goes at a time
-# and only the newest commit waits for it, so merges share the runners of macOS
-# and Windows. A run started by hand, as before a release, or by the clock waits
-# for no other.
+# A new push to a pull request replaces its run, and so does its end, which runs
+# nothing. On main one run goes at a time and only the newest commit waits for
+# it, so merges share the runners of macOS and Windows. A run started by hand,
+# as before a release, or by the clock waits for no other.
 concurrency:
   group: >-
-    ci-${{ (github.event_name == 'workflow_dispatch' ||
-    github.event_name == 'schedule' ||
-    github.event.action == 'labeled' && github.event.label.name != 'ci:full')
-    && github.run_id || github.ref }}
+    ci-${{ github.event.pull_request.number ||
+    (github.event_name == 'push' && github.ref || github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # What runs follows from what changed and from how the commit comes.
+  # Which jobs run follows from what changed:
   #
-  # Runners are few for the pull requests there are, so a pull request runs the
-  # quick checks: the rules of the code, `portable` and `bootstrap`. It runs the
-  # rest once it is labelled ci:full, or as a batch: a branch ci/batch-* of this
-  # repository that holds several pull requests, which are tested once and then
-  # merged.
+  # - `portable` always.
+  # - `bootstrap`, the native suites on Linux x64 and ARM64 and the gate for
+  #   code. Documents, install scripts and what writes release notes run none of
+  #   them, and tests of pub/tls do not run the gate.
+  # - The native suites on macOS and Windows for what differs there.
   #
-  # The rest is the native suites on Linux x64 and ARM64, those on macOS or
-  # Windows if the change touches what differs there, and the gate.
-  # Documents, install scripts and what writes release notes run none of it, and
-  # a change to the tests of pub/tls alone runs only its native test. Its
-  # libraries are part of the `dart:` libraries.
+  # A job does not run for what it has passed. For a pull request that is the
+  # same files as it makes them, so a merge of main that touches none of them, a
+  # conflict in the changelog or a reason for the gate repeats no other host.
+  # The jobs on Linux x64 do run for each merge, which finds changes that are
+  # right alone but not together. On main it is the same tree. The gate always
+  # runs there, since pull requests start from its measure.
   #
-  # A job that passed for a pull request does not run again while what the
-  # pull request changes stays the same: not after a merge of main, nor once
-  # another job failed for want of a reason in bench/gate/accepted. `portable`
-  # always runs, and main tests what comes together there.
-  #
-  # A push to main whose tree a pull request passed in full runs only the gate, which keeps the
-  # measure that pull requests start from. Otherwise it is held to these rules
-  # for what it changes since the last commit that passed, and a release branch,
-  # run by hand, for what it changes since the release before it. Every host
-  # runs every suite once a day, and for any other run by hand.
+  # A pull request is held to these rules for all it changes, a push to main for
+  # what changed since the last commit that passed, and a release branch, run by
+  # hand, for what changed since the release before it. Every host runs every
+  # suite once a day, and for any other run by hand.
   scope:
-    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
-      pull-requests: read
     outputs:
-      code: ${{ steps.changed.outputs.code }}
-      native: ${{ steps.changed.outputs.native }}
-      gate: ${{ steps.changed.outputs.gate }}
-      tested: ${{ steps.changed.outputs.tested }}
-      shards: ${{ steps.changed.outputs.shards }}
-      machines: ${{ steps.changed.outputs.machines }}
-      again: ${{ steps.changed.outputs.again }}
-      key: ${{ steps.changed.outputs.key }}
-      gate_key: ${{ steps.changed.outputs.gate_key }}
-      tls: ${{ steps.changed.outputs.tls }}
+      jobs: ${{ steps.changed.outputs.jobs }}
+      linux: ${{ steps.changed.outputs.linux }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
-      targets: ${{ steps.changed.outputs.targets }}
+      tls: ${{ steps.changed.outputs.tls }}
       suites: ${{ steps.changed.outputs.suites }}
       tree: ${{ steps.changed.outputs.tree }}
+      change: ${{ steps.changed.outputs.change }}
+      gated: ${{ steps.changed.outputs.gated }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -82,168 +68,125 @@ jobs:
           filter: blob:none
       - id: changed
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD_REF: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PULL_REQUEST: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          code=true
-          native=true
-          gate=true
-          tls=true
-          shards='[0,1,2]'
-          tested=false
-          macos='["macos_arm64","macos_x64"]'
-          windows='["windows_x64","windows_arm64"]'
-          suites=
-          passed() {
+          linux='bootstrap linux_x64 linux_arm64 gate'
+          macos='macos_arm64 macos_x64' windows='windows_x64 windows_arm64'
+          tls=true suites='' base=''
+          # The commit of main that last passed for the event $1.
+          last() {
             gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f branch=main -f event="$1" -f status=success -F per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty'
           }
-          # Whether a pull request of this repository left the artifact $1,
-          # which tells what passed.
-          recorded() {
-            local found
-            found="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
-              -f name="$1" \
-              --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
-            [ "${found:-0}" -gt 0 ]
-          }
-          # A digest of what the files are that a pull request changes, but for
-          # documents and the paths $@.
-          change() {
-            local files
-            files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
-              . ':!*.md' "$@")" || return
-            printf '%s\n' "$files" "$suites $shards" |
-              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' | sha256sum | cut -c1-40
-          }
-          full=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            ! { [[ "$HEAD_REF" == ci/batch-* ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; }; then
-            # The event holds the labels from when it happened. A push just
-            # before the label can start its run last, which then replaces the
-            # run of the label.
-            full="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL_REQUEST" \
-              --jq 'any(.labels[]; .name == "ci:full")')"
-          fi
-          if [[ "$GITHUB_REF_NAME" == release/* ]]; then
-            BASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
-          # A full run stands for main, so it takes in what main has not passed
-          # yet, or a push that finds its tree would skip that for good.
-          elif [ "$GITHUB_EVENT_NAME" = push ] ||
-            { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" = true ]; }; then
-            BASE="$(passed push)"
-          elif [ "$GITHUB_EVENT_NAME" = schedule ] &&
-            [ "$(passed schedule)" = "$GITHUB_SHA" ]; then
-            code=false native=false gate=false tls=false
-            macos='[]' windows='[]'
-          fi
-          if [ -n "$BASE" ]; then
+          case "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" in
+            # It is checked out merged.
+            pull_request/*) base="$(git rev-parse HEAD^1)" ;;
+            push/*) base="$(last push)" ;;
+            workflow_dispatch/release/*)
+              base="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)" ;;
+            schedule/*)
+              test "$(last schedule)" != "$GITHUB_SHA" || linux='' macos='' windows='' ;;
+          esac
+          if [ -n "$base" ]; then
             # The shared suites are left to Linux.
             suites='--exclude-tags shared'
             # What no suite reads: documents, the workflows, how dartc is
             # installed and released, and the settings of other services.
-            changed="$(git diff --name-only "$BASE" HEAD -- . ':!*.md' ':!.github' \
+            changed="$(git diff --name-only "$base" HEAD -- . ':!*.md' ':!.github' \
               ':!LICENSE' ':!.gitignore' ':!.gitattributes' ':!.coderabbit.yaml' \
               ':!install.sh' ':!install.ps1' ':!tool/release_notes.dart' \
               ':!test/release_notes_test.dart' ':!bench/gate/accepted' \
               ':!bench/gate/limits.json')"
-            # main always has its Linux suites and the gate, whose measure its
-            # pull requests start from.
-            # This file says what runs, so a change to it runs the Linux suites.
-            test -n "$changed" || test "$GITHUB_EVENT_NAME" = push ||
-              ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ||
-              code=false native=false gate=false
-            # A change to what the gate allows is for the gate to judge.
-            git diff --quiet "$BASE" HEAD -- bench/gate/accepted bench/gate/limits.json ||
-              gate=true
-            grep -qE '^(pub/tls/|pubspec)' <<< "$changed" || tls=false
+            touches() { grep -qE "^($1)" <<< "$changed"; }
             both='pubspec|test/support/|pub/dartc_libraries/lib/(io|system|tls)/'
             both+='|pub/dartc_libraries/test/vm/io/tls'
             both+='|pub/dartc_(aarch64|assets|ffi|hooks|isa|linker|runtime|x86_64)/'
             both+='|(pub/tls/.*|test/tls)_trust'
             both+='|pub/dartc_object/lib/src/(frames|native|pack|placement)'
             # Intel Macs are few: the daily run tests them.
-            if grep -qE "^($both|pub/dartc_macos/|pub/dartc_object/lib/src/macho|test/mobile)" <<< "$changed"; then
-              macos='["macos_arm64"]'
-            else
-              macos='[]'
+            macos=macos_arm64
+            touches "$both|pub/dartc_macos/|pub/dartc_object/lib/src/macho|test/mobile" ||
+              macos=''
+            touches "$both|pub/dartc_windows/|pub/dartc_object/lib/src/coff|test/windows" ||
+              windows=''
+            touches 'pub/tls/|pubspec' || tls=false
+            # This file says what runs, so a change to it runs what Linux does.
+            if git diff --quiet "$base" HEAD -- .github/workflows/ci.yml .github/actions; then
+              test -n "$changed" || linux=''
+              grep -qvE '^(pub/tls/([^/]*$|benchmark/|example/|test/)|test/tls)' <<< "$changed" ||
+                linux="${linux/gate/}"
             fi
-            grep -qE "^($both|pub/dartc_windows/|pub/dartc_object/lib/src/coff|test/windows)" <<< "$changed" ||
-              windows='[]'
+            # A change to what the gate allows is for the gate to judge, and
+            # pull requests start from its measure of main.
+            if [ "$GITHUB_EVENT_NAME" = push ] ||
+              ! git diff --quiet "$base" HEAD -- bench/gate; then
+              linux="${linux/gate/} gate"
+            fi
           fi
-          if [ -n "$BASE" ] && [ -n "$changed" ] &&
-            ! grep -qvE '^(pub/tls/([^/]*$|benchmark/|example/|test/)|test/tls)' <<< "$changed" &&
-            git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate; then
-            shards='[0]' gate=false
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] &&
-            recorded "tested-$(git rev-parse 'HEAD^{tree}')"; then
-            tested=true code=false native=false tls=false macos='[]' windows='[]'
-          elif [ "$full" = false ]; then
-            native=false gate=false macos='[]' windows='[]'
-          fi
-          machines="$(jq -cn --argjson shards "$shards" '[$shards[] as $shard |
-            "ubuntu-24.04-arm", "ubuntu-24.04" | {runner: ., shard: $shard}]')"
-          again=false
+
+          tree="$(git rev-parse 'HEAD^{tree}')" change='' gated=''
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            key="$(change ':!bench/gate')"
-            # The limits fall on main, and the gate holds each change to them.
-            gate_key="$(change)"
-            gate_key+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
-            # What is left of the list $1 of jobs, which $2 names in jq.
-            left() {
-              local job list='[]'
-              while read -r job; do
-                if recorded "passed-$(jq -r "$2" <<< "$job")-$key"; then
-                  again=true
-                else
-                  list="$(jq -c --argjson job "$job" '. + [$job]' <<< "$list")"
-                fi
-              done < <(jq -c '.[]' <<< "$1")
-              left="$list"
+            # A digest of what the files are that it changes, but for documents
+            # and the paths $@.
+            digest() {
+              local files
+              files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
+                . ':!*.md' "$@")" || return
+              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' <<< "$files" |
+                sha256sum | cut -c1-40
             }
-            if [ "$native" = true ]; then
-              left "$machines" '"\(.runner)-\(.shard)"'
-              machines="$left"
-              [ "$machines" != '[]' ] || native=false
-            fi
-            left "$macos" . && macos="$left"
-            left "$windows" . && windows="$left"
-            if [ "$gate" = true ] && recorded "passed-gate-$gate_key"; then
-              gate=false again=true
-            fi
+            change="$(digest ':!bench/gate')"
+            # The limits fall on main, and the gate holds each change to them.
+            gated="$(digest)"
+            gated+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
           fi
+          # Whether the job $1 passed for $2, as .github/actions/passed records
+          # for a pull request of this repository.
+          passed() {
+            local found
+            found="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+              -f name="passed-$1-$2" --jq '[.artifacts[] | select((.expired | not) and
+                .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
+            [ "${found:-0}" -gt 0 ]
+          }
+          left=()
+          for job in portable $linux $macos $windows; do
+            case "$GITHUB_EVENT_NAME/$job" in
+              pull_request/gate) key="$gated" ;;
+              pull_request/linux_arm64 | pull_request/macos* | pull_request/windows*)
+                key="$change" ;;
+              push/gate | workflow_dispatch/* | schedule/*) key='' ;;
+              *) key="$tree" ;;
+            esac
+            if [ -n "$base" ] && [ -n "$key" ] && passed "$job" "$key"; then
+              echo "$job has passed for $key."
+            else
+              left+=("$job")
+            fi
+          done
+          # Those of $left that begin with $1.
+          list() {
+            printf '%s\n' "${left[@]}" | jq -Rnc --arg start "$1" \
+              '[inputs | select(. != "" and startswith($start))]'
+          }
           {
-            echo "code=$code"
-            echo "native=$native"
-            echo "gate=$gate"
-            echo "tested=$tested"
-            echo "shards=$shards"
-            echo "machines=$machines"
-            echo "again=$again"
-            echo "key=${key-}"
-            echo "gate_key=${gate_key-}"
+            echo "jobs=$(list '')"
+            echo "linux=$(list linux)"
+            echo "macos=$(list macos)"
+            echo "windows=$(list windows)"
             echo "tls=$tls"
-            echo "macos=$macos"
-            echo "windows=$windows"
-            echo "targets=$(jq -cn "$macos + $windows")"
             echo "suites=$suites"
-            echo "tree=$(git rev-parse 'HEAD^{tree}')"
+            echo "tree=$tree"
+            echo "change=$change"
+            echo "gated=$gated"
           } | tee -a "$GITHUB_OUTPUT"
-      - run: git submodule update --init --depth 1 third_party/language
-      - uses: dart-lang/setup-dart@v1
-      - run: dart pub get
-      - run: dart test test/code_rules_test.dart
 
   # The tests of the repository that no host changes. They run on the Dart VM, as
   # those of the fuzzer do, which compares with it.
   portable:
     needs: scope
-    if: needs.scope.outputs.tested != 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'portable')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -252,20 +195,23 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/language
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      # `scope` has run the rules of the code.
-      - run: dart test --exclude-tags 'native||rules' test
-      - if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+      - run: dart test --exclude-tags native test
+      - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
       # What pub/tls says to the servers of BoringSSL. The runner has Go.
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
         run: dart test -P bogo
+      - uses: ./.github/actions/passed
+        with:
+          job: portable
+          tree: ${{ needs.scope.outputs.tree }}
 
   # The contract of each package, with no Dart SDK: the latest release builds
   # the compiler, which then runs the tests of the packages as one program.
   bootstrap:
     needs: scope
-    if: needs.scope.outputs.code == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'bootstrap')
     runs-on: ubuntu-24.04
     env:
       DARTC_INSTALL: ${{ github.workspace }}/build/release
@@ -281,7 +227,9 @@ jobs:
           "$release" tool/packages.dart --no-hooks -o build/packages
           build/packages
           "$release" tool/build.dart --no-hooks -o build/builder
-          build/builder --checkout=. --with="$release" "$DARTC"
+          # The release writes the code of the first with what it knows.
+          build/builder --checkout=. --with="$release" build/first
+          build/builder --checkout=. --with=build/first "$DARTC"
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -299,30 +247,16 @@ jobs:
           tests=$(ls -d pub/*/test | grep -v pub/tls/)
           test "$TLS" != true || tests+=" $(ls pub/tls/test/*_test.dart)"
           "$DARTC" test $tests
-
-  # A pull request's tree that passed all the suites and the gate, for `scope`
-  # to find on main. It is the tree of the merge commit that was checked out.
-  mark:
-    needs: [scope, portable, bootstrap, gate, native, macos, windows]
-    if: >-
-      ${{ !failure() && !cancelled() && github.event_name == 'pull_request' &&
-      needs.gate.result == 'success' && needs.native.result == 'success' &&
-      needs.scope.outputs.again == 'false' &&
-      needs.scope.outputs.shards == '[0,1,2]' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - run: echo "$GITHUB_RUN_ID" > run
-      - uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/passed
         with:
-          name: tested-${{ needs.scope.outputs.tree }}
-          path: run
-          retention-days: 7
+          job: bootstrap
+          tree: ${{ needs.scope.outputs.tree }}
 
   # What the compiler builds may not grow, and what it and its programs execute
   # may not rise, without a recorded reason. See bench/README.md.
   gate:
     needs: scope
-    if: needs.scope.outputs.gate == 'true'
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'gate')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -394,13 +328,11 @@ jobs:
           ${{ steps.release.outputs.tag && '--release=gate-release.json' || '' }}
       - if: github.event_name != 'pull_request'
         run: dart tool/gate.dart --out=gate-base.json
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/passed
         with:
-          name: passed-gate-${{ needs.scope.outputs.gate_key }}
-          path: pubspec.yaml
-          retention-days: 7
-          overwrite: true
+          job: gate
+          tree: ${{ needs.scope.outputs.tree }}
+          change: ${{ needs.scope.outputs.gated }}
       - if: github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
@@ -429,7 +361,7 @@ jobs:
   # pull requests do not conflict over them.
   limits:
     needs: [scope, gate]
-    if: github.event_name == 'schedule' && needs.scope.outputs.gate == 'true'
+    if: github.event_name == 'schedule' && needs.gate.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -450,57 +382,18 @@ jobs:
           git commit -m 'chore(gate): lower the limits of sizes' -- bench/gate/limits.json
           git push origin HEAD:main
 
-  # A runner of macOS or Windows is slow to get and slow to compile on. What the
-  # suites build for one is compiled here, on Linux, by running them with
-  # `DARTC_PREPARE`: that runs no program, and keeps every output. The job of
-  # the host then runs those, and compiles only what was not kept, as the
-  # suites that are about its own compiler do. See `test/support/compile.dart`.
-  prepare:
+  # Each host builds the compiler once, with its asserts, and its suites start
+  # that one. See `test/support/compile.dart`.
+  linux:
     needs: scope
-    if: needs.scope.outputs.targets != '[]'
+    if: needs.scope.outputs.linux != '[]'
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.scope.outputs.targets) }}
-        shard: [0, 1]
-    runs-on: ubuntu-24.04
+        target: ${{ fromJSON(needs.scope.outputs.linux) }}
+    runs-on: ${{ matrix.target == 'linux_arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     env:
-      # What the job of the host leaves out.
-      SUITES: ${{ needs.scope.outputs.suites }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-      - run: dart pub get
-      - run: >-
-          dart test ${{ env.SUITES }} --timeout 4x --concurrency=4
-          --total-shards=2 --shard-index=${{ matrix.shard }}
-          test/images_test.dart test/isolate_test.dart
-          test/iteration_test.dart test/language_test.dart
-          test/libraries_test.dart test/library_test.dart
-          test/mobile_test.dart test/native_abi_test.dart
-          test/native_callbacks_test.dart test/objects_test.dart
-          test/parallel_test.dart test/programs_test.dart
-          test/tls_trust_test.dart
-        env:
-          DARTC_PREPARE: ${{ matrix.target }}
-          DARTC_OUTPUTS: build/outputs
-      - uses: actions/upload-artifact@v7
-        with:
-          name: outputs-${{ matrix.target }}-${{ matrix.shard }}
-          path: build/outputs
-          retention-days: 1
-
-  # Linux runners are many, so they compile what they run, each a third.
-  native:
-    needs: scope
-    if: needs.scope.outputs.native == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.scope.outputs.machines) }}
-    runs-on: ${{ matrix.runner }}
+      DARTC: ${{ github.workspace }}/build/dartc
     steps:
       - uses: actions/checkout@v6
         with:
@@ -516,62 +409,56 @@ jobs:
           path: .dart_tool/vectors
           key: *vectors
           restore-keys: vectors-
-      # How fast a runner is says nothing about the compiler.
-      # One shard stands for a change to the tests of pub/tls alone. `bootstrap`
-      # runs those of the command on x64.
-      - if: needs.scope.outputs.shards != '[0]'
-        run: >-
+      - run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      # On the Dart VM and as a program, the compiler writes the same bytes.
+      - run: |
+          dart tool/build.dart --checkout=. --for-tests --with=build/dartc build/again
+          cmp build/dartc build/again
+      # How fast a runner is says nothing about the compiler. `bootstrap` runs
+      # the tests of the command on x64.
+      - run: >-
           dart test --tags native --timeout 4x
-          --total-shards=3 --shard-index=${{ matrix.shard }}
-          test ${{ matrix.runner == 'ubuntu-24.04-arm' && 'pub/dartc_command' || '' }}
-      - if: needs.scope.outputs.shards == '[0]'
-        run: dart test --tags native --timeout 4x test/tls_test.dart
-      - if: matrix.shard == 0 && needs.scope.outputs.shards != '[0]'
-        run: cd fuzz && dart test --tags native
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+          test ${{ matrix.target == 'linux_arm64' && 'pub/dartc_command' || '' }}
+      - run: cd fuzz && dart test --tags native
+      - uses: ./.github/actions/passed
         with:
-          name: passed-${{ matrix.runner }}-${{ matrix.shard }}-${{ needs.scope.outputs.key }}
-          path: pubspec.yaml
-          retention-days: 7
-          overwrite: true
+          job: ${{ matrix.target }}
+          tree: ${{ needs.scope.outputs.tree }}
+          change: ${{ needs.scope.outputs.change }}
 
   macos:
-    needs: [scope, prepare]
-    # Without what was to be kept, the host compiles it.
-    if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' &&
-      needs.scope.outputs.macos != '[]' }}
+    needs: scope
+    if: needs.scope.outputs.macos != '[]'
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.scope.outputs.macos) }}
     runs-on: ${{ matrix.target == 'macos_arm64' && 'macos-latest' || 'macos-15-intel' }}
     env:
-      DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
+      DARTC: ${{ github.workspace }}/build/dartc
       SUITES: ${{ needs.scope.outputs.suites }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
-      - run: dart pub get
-      - uses: actions/download-artifact@v8
-        continue-on-error: true
-        with:
-          pattern: outputs-${{ matrix.target }}-*
-          merge-multiple: true
-          path: build/outputs
+      # A simulator takes long to start, so it does while the compiler is built.
       - if: matrix.target == 'macos_arm64'
         run: |
-          xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
+          phone="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')"
+          xcrun simctl boot "$phone"
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
       # As in `portable`, for what test/tls_test.dart runs from here.
       - uses: actions/cache@v4
         with:
           path: .dart_tool/vectors
           key: *vectors
           restore-keys: vectors-
+      - run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      - if: matrix.target == 'macos_arm64'
+        run: xcrun simctl bootstatus "$PHONE"
       # One file for each of the three processors of the ARM64 runner. The
       # default is half.
       - run: >-
@@ -580,7 +467,7 @@ jobs:
           --timeout 4x --file-reporter json:build/times-1.json
           test pub/dartc_command
       - if: ${{ !cancelled() }}
-        run: &outputs |
+        run: &times |
           # The seconds that the tests of each suite took, summed. Each report
           # numbers its suites and tests from the start.
           for report in build/times-*.json; do
@@ -591,25 +478,15 @@ jobs:
               group_by(.suite) | .[] |
               "\(map(.took) | add / 1000 | round) s  \(.[0].suite)"' "$report"
           done | sort -rn || true
-          test ! -f build/outputs/used || {
-            cut -d' ' -f1 build/outputs/used | sort | uniq -c
-            echo '::group::Compiled here'
-            grep '^compiled' build/outputs/used | sort | uniq -c || true
-            echo '::endgroup::'
-          }
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/passed
         with:
-          name: passed-${{ matrix.target }}-${{ needs.scope.outputs.key }}
-          path: pubspec.yaml
-          retention-days: 7
-          overwrite: true
+          job: ${{ matrix.target }}
+          tree: ${{ needs.scope.outputs.tree }}
+          change: ${{ needs.scope.outputs.change }}
 
   windows:
-    needs: [scope, prepare]
-    if: >-
-      ${{ !cancelled() && needs.scope.result == 'success' &&
-      needs.scope.outputs.windows != '[]' }}
+    needs: scope
+    if: needs.scope.outputs.windows != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -617,7 +494,7 @@ jobs:
     runs-on: ${{ matrix.target == 'windows_x64' && 'windows-latest' || 'windows-11-arm' }}
     env:
       SUITES: ${{ needs.scope.outputs.suites }}
-      DARTC_OUTPUTS: ${{ github.workspace }}/build/outputs
+      DARTC: ${{ github.workspace }}/build/dartc.exe
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6
@@ -625,12 +502,7 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      - uses: actions/download-artifact@v8
-        continue-on-error: true
-        with:
-          pattern: outputs-${{ matrix.target }}-*
-          merge-multiple: true
-          path: build/outputs
+      - run: dart tool/build.dart --checkout=. --for-tests build/dartc.exe
       - run: >-
           dart test --timeout 4x --file-reporter json:build/times-1.json
           pub/dartc_windows pub/dartc_command/test/split_test.dart
@@ -649,31 +521,36 @@ jobs:
           test/windows_test.dart
       - if: ${{ !cancelled() }}
         shell: bash
-        run: *outputs
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+        run: *times
+      - uses: ./.github/actions/passed
         with:
-          name: passed-${{ matrix.target }}-${{ needs.scope.outputs.key }}
-          path: pubspec.yaml
-          retention-days: 7
-          overwrite: true
+          job: ${{ matrix.target }}
+          tree: ${{ needs.scope.outputs.tree }}
+          change: ${{ needs.scope.outputs.change }}
 
-  # A failure on main has no pull request to show it.
+  # A failure on main has no pull request to show it. Where one job of a matrix
+  # got no runner, the result of all is that they were cancelled, so the steps
+  # look for one that failed.
   report:
-    needs: [portable, bootstrap, gate, limits, native, macos, windows]
+    needs: [portable, bootstrap, gate, limits, linux, macos, windows]
     if: >-
-      ${{ failure() && (github.event_name == 'push' ||
-      github.event_name == 'schedule') }}
+      ${{ !cancelled() && (contains(needs.*.result, 'failure') ||
+      contains(needs.*.result, 'cancelled')) &&
+      (github.event_name == 'push' || github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       issues: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          failed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          test -n "$failed" || exit 0
           title='CI fails on main'
-          body="$GITHUB_SHA failed: $RUN"
+          body="$GITHUB_SHA failed in $failed: $RUN"
           issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --search "in:title \"$title\"" --json number --jq '.[0].number')"
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"

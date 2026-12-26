@@ -7,90 +7,17 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_command/dartc_command.dart';
-import 'package:dartc_digest/dartc_digest.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
-export 'package:dartc_command/dartc_command.dart' show buildLibrary;
-
-/// The system that this run builds ahead for, as `DARTC_PREPARE` names it.
-final Target? _preparedFor = switch (Platform.environment['DARTC_PREPARE']) {
-  null => null,
-  final label => Target.values.firstWhere((target) => target.label == label),
-};
-
-/// Whether this run only keeps what the suites of another system build. It runs
-/// no program and no C compiler, so each test goes on to its next build.
-final preparing = _preparedFor != null;
 
 /// What tests build for, so that they can run what they build.
-final target = _preparedFor ?? hostTarget!;
+final target = hostTarget!;
 
-/// Where [keptOutputs] are.
-final _store = Platform.environment['DARTC_OUTPUTS'];
-
-/// Writes the files [outputs] that [make] compiles from [source], or copies
-/// what a run that was [preparing] on another host kept of the same [request].
-/// Both hosts hold the same checkout, and a program or a library is the same
-/// wherever it is compiled, so only the time differs. What was not kept is
-/// compiled here. `used` in the store tells which of the two happened.
-Future<void> keptOutputs(
-  List<String> request,
-  String source,
-  List<String> outputs,
-  Future<void> Function() make,
-) async {
-  final store = _store;
-  if (store == null) return make();
-  String portable(String text) => text.replaceAll('\\', '/');
-  final root = portable(Directory.current.resolveSymbolicLinksSync());
-  final file = File(source).resolveSymbolicLinksSync();
-  final path = portable(file);
-  // What a suite generates is in a directory of its own, which differs from one
-  // run to the next, so only its name and its text tell it from others.
-  final name =
-      path.startsWith('$root/') && !path.startsWith('$root/.dart_tool/')
-      ? path.substring(root.length + 1)
-      : path.split('/').last;
-  // A generated program can name a library of the checkout by its URI.
-  final text = File(file)
-      .readAsStringSync()
-      .replaceAll(Directory.current.uri.toString(), 'checkout:/');
-  final key = hexOf(
-    sha256(utf8.encode(jsonEncode([target.label, ...request, name, text]))),
-  );
-  final kept = Directory('$store/$key');
-  final found = kept.existsSync();
-  if (!preparing) {
-    Directory(store).createSync(recursive: true);
-    File('$store/used').writeAsStringSync(
-      '${found ? 'kept' : 'compiled'} $name\n',
-      mode: FileMode.append,
-      flush: true,
-    );
-  }
-  if (found) {
-    for (final (i, output) in outputs.indexed) {
-      final saved = File('${kept.path}/$i');
-      if (saved.existsSync()) writeProgram(saved.readAsBytesSync(), output);
-    }
-    return;
-  }
-  await make();
-  if (!preparing) return;
-  Directory(store).createSync(recursive: true);
-  final staged = Directory(store).createTempSync('staged-');
-  for (final (i, output) in outputs.indexed) {
-    if (File(output).existsSync()) File(output).copySync('${staged.path}/$i');
-  }
-  try {
-    staged.renameSync(kept.path);
-  } on FileSystemException {
-    // Another suite kept the same build first.
-    staged.deleteSync(recursive: true);
-  }
-}
+/// The dartc that the tests start: the one that `DARTC` names, or none, and
+/// then the compiler of this checkout runs here.
+final _dartc = Platform.environment['DARTC'];
 
 /// The libraries of this checkout.
 final libraries = StandardLibraries.read(Directory.current.uri);
@@ -100,35 +27,96 @@ final libraries = StandardLibraries.read(Directory.current.uri);
 /// Throws [CompileFailure] if the program has an error or is not supported
 /// yet.
 Future<String> build(String path, {CompileOptions? options}) async {
-  final chosen = options ?? CompileOptions(target: target);
-  final executable = _temporaryExecutable();
-  await keptOutputs(describe(chosen), path, [executable], () async {
-    final built = await buildExecutable(path, libraries, chosen);
-    writeProgram(built.bytes, executable);
-  });
-  return executable;
+  final (_, bytes) = await _answer('program', path, options);
+  return _written(bytes!);
 }
-
-/// All that [options] say, to tell one build from another.
-List<String> describe(CompileOptions options) => [
-  options.target.label,
-  '${options.optimize}',
-  '${options.enableAsserts}',
-  '${options.collectsAlways}',
-  '${options.symbols}',
-  '${options.threads}',
-  jsonEncode(options.define),
-];
 
 /// Builds the co19 test at [path], which finds the packages of this checkout.
 Future<String> buildCo19(String path) async {
-  final built = await buildExecutable(
-    path,
-    libraries,
-    CompileOptions(target: target),
-    packages: '.dart_tool/package_config.json',
+  final (_, bytes) = await _answer('program', path, null, {
+    'packages': '.dart_tool/package_config.json',
+  });
+  return _written(bytes!);
+}
+
+/// Builds the library at [path], which programs load as [name] unless macOS
+/// is to look for it at [installName].
+///
+/// Throws as [build] does.
+Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
+  String path,
+  LibraryKind kind,
+  CompileOptions options, {
+  required String name,
+  String? installName,
+}) async {
+  final (facts, bytes) = await _answer('library', path, options, {
+    'kind': kind.name,
+    'name': name,
+    'installName': installName,
+  });
+  final names = facts['linkedNames'] as String?;
+  return (
+    bytes: bytes!,
+    header: facts['header'] as String,
+    linkedNames: names == null ? null : base64Decode(names),
   );
-  return _written(built.bytes);
+}
+
+/// Asks the compiler for what `package:dartc` would ask it, and [more].
+Future<Answer> _answer(
+  String command,
+  String path,
+  CompileOptions? given, [
+  Map<String, Object?> more = const {},
+]) async {
+  final options = given ?? CompileOptions(target: target);
+  final request = {
+    'command': command,
+    'path': path,
+    'target': options.target.name,
+    'optimize': options.optimize,
+    'define': options.define,
+    'enableAsserts': options.enableAsserts,
+    'collectsAlways': options.collectsAlways,
+    'symbols': options.symbols,
+    'threads': options.threads,
+    ...more,
+  };
+  final answer = switch (_dartc) {
+    null => await answerRequest(request, libraries),
+    final dartc => await _asked(dartc, request),
+  };
+  if (answer.$1['problems'] case final List<Object?> problems) {
+    throw CompileFailure([
+      for (final problem in problems.cast<Map<String, Object?>>())
+        SourceProblem(
+          problem['path'] as String,
+          problem['line'] as int,
+          problem['column'] as int,
+          problem['message'] as String,
+          text: problem['text'] as String?,
+          length: problem['length'] as int,
+        ),
+    ]);
+  }
+  if (answer.$1['ok'] != true) throw StateError('$path: ${answer.$1}');
+  return answer;
+}
+
+/// What the [dartc] that `tool/build.dart --for-tests` builds answers.
+Future<Answer> _asked(String dartc, Map<String, Object?> request) async {
+  final file = File(_temporaryExecutable());
+  final run = await Process.run(dartc, [
+    '--answer',
+    jsonEncode(request),
+    file.path,
+  ]);
+  if (run.exitCode != 0) {
+    throw StateError('dartc ended with ${run.exitCode}: ${run.stderr}');
+  }
+  final facts = jsonDecode(run.stdout as String) as Map<String, Object?>;
+  return (facts, file.existsSync() ? file.readAsBytesSync() : null);
 }
 
 /// The path of a temporary executable holding [bytes]. co19 looks for a dot in
@@ -151,23 +139,18 @@ Future<String> buildByCommand(
   List<String> flags = const [],
 }) async {
   final executable = _temporaryExecutable();
-  await commandKeeping(path, flags, executable);
+  await buildTo(executable, path, flags);
   return executable;
 }
 
-/// Builds [path] to [output] by the command for [target], which must succeed
-/// and say nothing. What is kept serves in its place.
-Future<void> commandKeeping(String path, List<String> flags, String output) =>
-    keptOutputs(['command', ...flags], path, [output], () async {
-      final to = preparing
-          ? ['--target=${target.label.replaceAll('_', '-')}']
-          : const <String>[];
-      expect(await command([path, ...flags, ...to, '-o', output]), (
-        code: 0,
-        output: '',
-        errors: '',
-      ));
-    });
+/// Builds [path] to [output] by the command, which must succeed and say
+/// nothing.
+Future<void> buildTo(String output, String path, List<String> flags) async =>
+    expect(await command([path, ...flags, '-o', output]), (
+      code: 0,
+      output: '',
+      errors: '',
+    ));
 
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
@@ -182,8 +165,7 @@ Future<void> expectRuns(
   if (output != null) expect(result.stdout, output, reason: result.stderr);
 }
 
-/// Runs [executable] as [runTestProgram] does and expects [result], unless this
-/// run is [preparing].
+/// Runs [executable] as [runTestProgram] does and expects [result].
 Future<void> expectResult(
   String executable,
   ({int exitCode, String stdout, String stderr}) result, {
@@ -198,7 +180,6 @@ Future<void> expectResult(
     environment: environment,
     workingDirectory: workingDirectory,
   );
-  if (preparing) return;
   expect(run, result, reason: reason);
 }
 
@@ -227,15 +208,13 @@ Future<Process> _start(
   }
 }
 
-/// Collect both streams and stop the child if the test times out. Gives null
-/// without starting it when this run is [preparing].
+/// Collect both streams and stop the child if the test times out.
 Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   String executable, {
   List<String> arguments = const [],
   Map<String, String>? environment,
   String? workingDirectory,
 }) async {
-  if (preparing) return null;
   // A test timeout must not leave a running program for the next entry,
   // even one that starts after the test ended.
   Process? process;
@@ -307,11 +286,11 @@ Future<String> buildTrace(String directory) async {
 
 typedef CommandResult = ({int code, String output, String errors});
 
-/// Runs the `dartc` command with [arguments]: the packaged one that `DARTC`
-/// names, or else that of this checkout.
+/// Runs the `dartc` command with [arguments]: the one that `DARTC` names, or
+/// else that of this checkout.
 Future<CommandResult> command(List<String> arguments) async {
-  if (Platform.environment['DARTC'] case final packaged?) {
-    final run = await Process.run(packaged, arguments);
+  if (_dartc case final dartc?) {
+    final run = await Process.run(dartc, arguments);
     return (
       code: run.exitCode,
       output: run.stdout as String,

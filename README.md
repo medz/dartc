@@ -268,7 +268,7 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 
 ### The cache
 
-The first build on a machine keeps what dartc knows about the `dart:` libraries, up to 2 MB, and later builds start from there. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
+A build records which packages of others it found no errors in, and later builds do not check them again. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
 
 <a name="supported-platforms"></a>
 
