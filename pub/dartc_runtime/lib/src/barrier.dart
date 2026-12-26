@@ -4,8 +4,8 @@ part of '../dartc_runtime.dart';
 /// may lead to this call, and its caller has no others to save.
 const _remembering = CallSignature(changes: 3);
 
-/// To find a part takes a few more.
-const _rememberingPart = CallSignature(changes: 7);
+/// To find a part takes all that belong to the caller on Windows.
+const _rememberingPart = CallSignature(changes: 5);
 
 /// Tells the collector that a reference was stored into [object].
 CallDirect remember(ValueId object) =>
@@ -56,9 +56,8 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
     return f.finish(signature: _rememberingPart);
   }
   final wide = f.block(), add = f.block();
-  final count = old.read(array, heapFormat.count);
   old.end = Branch(
-    old.less(count, old.number(_parted ~/ 8)),
+    old.less(old.read(array, heapFormat.count), old.number(_parted ~/ 8)),
     all.edge(),
     wide.edge(),
   );
@@ -71,10 +70,9 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
   );
   wide.end = Branch(wide.read(mark, 0), done.edge(), add.edge());
   final from = add.advance(array, part, _part);
-  final end = add.smaller(
-    add.offset(from, _part),
-    add.advance(array, count, 8),
-  );
+  // Read again, since no register is left to keep it in.
+  final last = add.advance(array, add.read(array, heapFormat.count), 8);
+  final end = add.smaller(add.offset(from, _part), last);
   add.write(mark, 0, add.offset(end, heapFormat.payload));
   final top = add.read(heap, _workTop);
   add.write(top, 0, add.offset(mark, _ends));

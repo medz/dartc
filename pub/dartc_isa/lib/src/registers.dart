@@ -317,21 +317,24 @@ final class RegisterFile({
   final bool overwrites = false,
 }) {
   /// The registers left to a function that may change [count] of them.
-  RegisterFile first(int count) => RegisterFile(
-    words: words.sublist(0, count),
-    doubles: const [],
-    preserved: const [],
-    preservedDoubles: const [],
-    bank: const [],
-    wordArguments: wordArguments,
-    floatingArguments: const [],
-    resultArea: resultArea,
-    context: context,
-    wordResults: wordResults,
-    floatingResults: const [],
-    memoryArithmetic: memoryArithmetic,
-    homeWords: homeWords,
-  );
+  RegisterFile first(int count) {
+    assert(!words.take(count).any(preserves), 'Its callers rely on these.');
+    return RegisterFile(
+      words: words.sublist(0, count),
+      doubles: const [],
+      preserved: const [],
+      preservedDoubles: const [],
+      bank: const [],
+      wordArguments: wordArguments,
+      floatingArguments: const [],
+      resultArea: resultArea,
+      context: context,
+      wordResults: wordResults,
+      floatingResults: const [],
+      memoryArithmetic: memoryArithmetic,
+      homeWords: homeWords,
+    );
+  }
 
   bool preserves(int register) =>
       preserved.contains(register) || preservedDoubles.contains(register);

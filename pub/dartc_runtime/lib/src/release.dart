@@ -117,6 +117,11 @@ ValueId _endingAt(WordBlock b, ValueId marks, ValueId at) =>
 /// its bounds, to a narrow one, which the search by marks takes for unused.
 /// And threads that trace together take the first mark of an object for a sign
 /// that another of them has it.
+///
+/// A part of the array may still be on the work stack, whose entry then finds
+/// no end. Until it is taken nothing live may get this storage, whose mark would
+/// pass for that end. It does not: what such an array leaves is wide, and wide
+/// spans are only gathered at the end of a collection.
 LirFunction _releaseArray(_Features features) {
   final f = WordBuilder(releaseStorage);
   final entry = f.block(1), done = f.block();
@@ -156,10 +161,7 @@ LirFunction _releaseArray(_Features features) {
 
   final start = old.add(LoadWord(heap, .word, _start));
   final first = old.distance(start, array);
-  final last = old.offset(
-    old.add(AddI64(first, bytes)),
-    heapFormat.payload - 1,
-  );
+  final last = old.offset(old.sum(first, bytes), heapFormat.payload - 1);
   final next = old.offset(old.shiftedRight(first, 9), 1);
   final to = old.shiftedRight(last, 9);
   old.end = Branch(old.add(SignedLessI64(to, next)), done.edge(), wide.edge());
