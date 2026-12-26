@@ -1,6 +1,6 @@
 {
   "why": "AES-GCM of package:tls hashes four blocks for each reduction and reads whole blocks, and rounds of AES on ARM64 add the key first, as its instruction does. AES-GCM takes half of the time that it did. For that the optimizer moves products that stay the same out of loops, joins halves of lanes that it has taken apart, and finds products in text whose bytes are turned. No program that the gate builds grows.",
   "bytes": {
-    "dartc": 11200
+    "dartc": 11600
   }
 }

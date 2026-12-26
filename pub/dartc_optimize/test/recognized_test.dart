@@ -211,6 +211,14 @@ int _products(MirFunction function) => [
       if (op case LanesArithmetic(operation: .polynomialLow)) op,
 ].length;
 
+void _endless() {
+  final w = _Writer(1), n = w.parameters.single;
+  final sum = w.add(
+    StaticCall(const Declaration(library: 'test', name: 'endless'), [n]),
+  );
+  _expectAlone(w, sum);
+}
+
 /// Expects that the highest number is outside of a table and shifts all bits
 /// out.
 void _expectHighest() {
@@ -325,13 +333,7 @@ void main() {
 
   test('unlike words are no round', () => _expectKept(_unlikeWords()));
 
-  test('a function that may call itself without end is left alone', () {
-    final w = _Writer(1), n = w.parameters.single;
-    final sum = w.add(
-      StaticCall(const Declaration(library: 'test', name: 'endless'), [n]),
-    );
-    _expectAlone(w, sum);
-  });
+  test('a function that may call itself without end is left alone', _endless);
 
   test('a place before a table is not looked up', () {
     final w = _Writer(1), n = w.parameters.single;
