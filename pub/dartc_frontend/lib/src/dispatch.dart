@@ -16,14 +16,6 @@ const _typeTextGeneral = Declaration(
   library: 'dartc:general',
   name: 'typeText',
 );
-const _genericFunctionsGeneral = Declaration(
-  library: 'dartc:general',
-  name: 'hasGenericFunctions',
-);
-const _futureOrGeneral = Declaration(
-  library: 'dartc:general',
-  name: 'hasFutureOr',
-);
 const _instanceGeneral = Declaration(
   library: 'dartc:general',
   name: 'instanceText',
@@ -225,6 +217,11 @@ extension on _Builder {
   /// The equality of [c], or null for the one of Object.
   _Member? _ownEquals(_Class c) => _ownMember(c, _message(.method, '=='));
 
+  List<_Class> get _comparing => [
+    for (final c in _covered())
+      if (_ownEquals(c) != null) c,
+  ];
+
   /// What [c] has for [message], or null for what Object has.
   _Member? _ownMember(_Class c, _Message message) {
     final m = c.member(message);
@@ -295,10 +292,7 @@ extension on _Builder {
       word,
       (single) =>
           single.kind is _Instances ? _instanceText(single) : _stringOf(single),
-      byShape: true,
-      record: _sharesRecords
-          ? () => _callOwn('_recordText', const [], [.of(_Value.managed, word)])
-          : null,
+      record: () => _boxedText(word),
     );
   }
 
@@ -359,10 +353,7 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    final comparing = [
-      for (final c in _covered())
-        if (_ownEquals(c) != null) c,
-    ];
+    final comparing = _comparing;
     _onTag(left, [for (final c in comparing) c.tag], () {
       _exit(
         _dispatch(
@@ -435,12 +426,32 @@ extension on _Builder {
     final tags = [for (final box in boxes) box.tag];
     _onTag(left, tags, () {
       final right = _define(ValueTag(b, _tags));
-      if (isIdentity && _sharesRecords) {
+      final layouts = boxes._layoutsByTag;
+      final shared = boxes._sharesRecords && layouts._hasSeveralLayouts;
+      // A map usually asks about keys of the same tag. Only other tags
+      // of the same shape can still agree.
+      final groups = boxes._byShape;
+      if (!isIdentity || !shared) {
+        _onTrue(_define(WordEquals(left, right)), () {
+          _normal(
+            () => _byLayout(
+              left,
+              layouts,
+              (box) => _boolean(
+                _sameFields(_fieldsIn(a, box), _fieldsIn(b, box), same),
+              ),
+            ),
+          );
+        });
+        if (groups.every((g) => g.length == 1)) return _exit(_flag(false));
+      }
+      if (shared) {
+        final name = isIdentity ? '_areSameRecords' : '_areEqualRecords';
         _onTag(
           right,
           tags,
           () => _exit(
-            _callOwn('_areSameRecords', const [], [
+            _callOwn(name, const [], [
               .of(_Value.managed, a),
               .of(_Value.managed, b),
             ]),
@@ -448,35 +459,24 @@ extension on _Builder {
         );
         return _exit(_flag(false));
       }
-      _exit(
-        _perBox(
-          a,
-          boxes,
-          (record, box) => _choose(
-            _define(WordEquals(right, _tagNumber(box.tag))),
-            () => _boolean(_sameFields(record, _fieldsIn(b, box), same)),
-            () {
-              final others = [
-                for (final other in boxes)
-                  if (other != box && other.kind.shape == box.kind.shape)
-                    other.tag,
-              ];
-              return others.isEmpty
-                  ? _flag(false)
-                  : _choose(
-                      _isAmong(right, others),
-                      () => _inTwoBoxes(
-                        a,
-                        b,
-                        box.kind.general,
-                        isIdentity: isIdentity,
-                      ),
-                      () => _flag(false),
-                    );
-            },
-          ),
-        ),
-      );
+      for (final group in groups) {
+        if (group.length == 1) continue;
+        final tags = [for (final box in group) box.tag];
+        _onTag(left, tags, () {
+          _onTag(right, tags, () {
+            _exit(
+              _inTwoBoxes(
+                a,
+                b,
+                group.first.kind.general,
+                isIdentity: isIdentity,
+              ),
+            );
+          });
+          _exit(_flag(false));
+        });
+      }
+      _exit(_flag(false));
     });
   }
 

@@ -5,6 +5,16 @@ class G<T> {
   Type get t => T;
 }
 
+final class Cell {
+  @override
+  Type get runtimeType => String;
+}
+
+int read<T>(Object? value) => switch (value) {
+  (T _, :int n) => n,
+  _ => -1,
+};
+
 void main() {
   var r = (1, 'a', x: 2.0);
   print(r.runtimeType);
@@ -25,6 +35,15 @@ void main() {
   print((null, f: (1,)).runtimeType == typeOf<(Null, {(int,) f})>());
   print(typeOf<({int b, String a})>() == (a: 's', b: 1).runtimeType);
   print(typeOf<(int,)?>() == (1,).runtimeType);
+  // Record fields have their actual types, even with a getter of their own.
+  for (final cell in <Cell?>[Cell(), null]) {
+    print((inner: (cell, 1), flag: true).runtimeType);
+  }
+  // These records share a box. Neither its tag nor the first construction
+  // determines the type of the first field.
+  for (final value in <Object?>[(Cell(), n: 2), ('s', n: 3), (null, n: 4)]) {
+    print('${value.runtimeType} ${read<Cell>(value)} ${read<String>(value)}');
+  }
 }
 
 Type typeOf<T>() => T;

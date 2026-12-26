@@ -130,13 +130,14 @@ final class _Parts(final _Entered _loops, final BlockId _header) {
   Map<BlockId, Set<int>> _findLive() {
     final live = <BlockId, Set<int>>{};
     for (final (i, asked) in _asked.indexed) {
+      final home = asked is ValueId ? _loops.homes[asked] : null;
       final pending = [
         for (final b in _blocks)
           if (_reads(b, asked)) b.id,
       ];
       while (pending.isNotEmpty) {
         final id = pending.removeLast();
-        if (!(live[id] ??= {}).add(i) || _loops.homes[asked] == id) continue;
+        if (!(live[id] ??= {}).add(i) || home == id) continue;
         pending.addAll([
           for (final b in _graph.incoming[id]!)
             if (_region.contains(b.id)) b.id,

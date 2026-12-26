@@ -6,7 +6,9 @@ List<BasicBlock<WordOp>> _withWaysIn(
   List<BasicBlock<WordOp>> blocks,
   BlockId Function() label,
 ) {
-  final dominators = Dominators(blocks);
+  final numbered = NumberedBlocks(blocks);
+  if (!numbered.leadBack) return blocks;
+  final dominators = Dominators.of(numbered);
   if (dominators.loops.isEmpty) return blocks;
   bool crosses(BlockId from, BlockId to) =>
       dominators.loops[to]?.contains(from) == false &&

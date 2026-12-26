@@ -4,10 +4,47 @@ part of '../dartc_frontend.dart';
 /// them takes less than functions for all. Their `==` and `hashCode` always
 /// have such code, as maps ask for these most.
 extension on _Builder {
-  bool get _sharesRecords {
+  /// One constant per record tag.
+  ValueId _byBox(ValueId record, List<_RecordBox> boxes, List<String> refs) {
+    if (refs.every((s) => s == refs.first)) {
+      return _define(ConstantReference(refs.first));
+    }
+    final table = sources._tableOf(
+      ConstantTable(boxes.map((b) => b.tag), refs),
+    );
+    return _define(SelectedConstant(_define(ClassTag(record)), table));
+  }
+
+  /// With one layout the tag need only select the text before each field.
+  _Typed _boxedText(ValueId word) {
     final boxes = sources._madeBoxes;
-    return boxes.length > _few &&
-        boxes.every((box) => box.kind.fields.length <= 32);
+    if (!boxes._sharesRecords) {
+      return _selectByTag(boxes._shapesByTag, () => _define(ClassTag(word)), (
+        own,
+        _,
+        _,
+      ) {
+        final record = own.length == 1
+            ? _fieldsIn(word, own.single)
+            : _unboxed(word, own.first.kind.general);
+        _exit(_stringOf(record));
+        throw const _Abrupt();
+      });
+    }
+    final layout = boxes.first;
+    if (boxes.any((box) => box.kinds != layout.kinds)) {
+      return _callOwn('_recordText', const [], [.of(_Value.managed, word)]);
+    }
+    return _recordText(
+      _fieldsIn(word, layout),
+      (i) => .of(
+        _Value.string,
+        _byBox(word, boxes, [
+          for (final box in boxes)
+            sources._string(_fieldPrefix(box.kind, i)).symbol,
+        ]),
+      ),
+    );
   }
 
   /// What `recordForm` tells of [record].
@@ -15,14 +52,13 @@ extension on _Builder {
     const Declaration(library: 'dartc:general', name: 'recordForm'),
     [_toGeneral(record)],
     _Value.managed,
-    (f, words) => f._selectByTag(
-      [
-        for (final box in f.sources._madeBoxes)
-          (box.tag, f.sources._formOf(box.kind)),
-      ],
-      () => f._define(ClassTag(words.single.word)),
-      (form, _, _) => f._toGeneral(f._formObject(form)),
-    ),
+    (f, words) {
+      final boxes = f.sources._madeBoxes;
+      final form = f._byBox(words.single.word, boxes, [
+        for (final box in boxes) f.sources._formOf(box.kind).reference!,
+      ]);
+      return f._toGeneral(.of(f.sources._typeForm.kind, form));
+    },
   );
 
   /// What `recordKinds` tells of [record].
@@ -31,23 +67,20 @@ extension on _Builder {
     [_toGeneral(record)],
     _Value.integer,
     (f, words) {
-      final kinds = {
-        for (final box in f.sources._madeBoxes) box.tag: box.kinds,
-      };
+      final layouts = f.sources._madeBoxes._layoutsByTag;
       final tag = f._define(ClassTag(words.single.word));
-      return switch (f._denseRuns(kinds.keys)) {
-        [final run] when run.length == kinds.length => f._tellByTag(
-          f.model.intType,
-          tag,
-          kinds.map((tag, bits) => MapEntry(tag, _bits(bits))),
-          (_) => f._unreachable(),
-        ),
-        _ => f._selectByTag(
-          [for (final MapEntry(:key, :value) in kinds.entries) (key, value)],
-          () => tag,
-          (bits, _, _) => f._integer(f._literal(bits)),
-        ),
-      };
+      final runs = f._denseRuns([for (final (t, _) in layouts) t]);
+      if (runs case [final run]
+          when run.length == layouts.length && layouts._hasSeveralLayouts) {
+        return f._readTagRun(f._slotsOf(f.model.intType), tag, run, {
+          for (final (t, box) in layouts) t: _bits(box.kinds),
+        });
+      }
+      return f._selectByTag(
+        layouts,
+        () => tag,
+        (box, _, _) => f._integer(f._literal(box.kinds)),
+      );
     },
   );
 }

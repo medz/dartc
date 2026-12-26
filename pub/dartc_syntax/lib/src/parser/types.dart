@@ -20,7 +20,7 @@ extension on Parser {
         _advance();
         type = _add(.nullableType, start, type);
       } else if (_kind == .functionWord && _startsParameters(_at + 1)) {
-        if (declared && _namesParameter(_at)) break;
+        if (declared && _namesFunction(_at)) break;
         type = _functionType(type);
       } else {
         break;

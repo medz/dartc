@@ -104,9 +104,9 @@ extension on Parser {
       };
       if (isDeclared) return true;
     }
-    return _kind.isName &&
-        _startsParameters(_at + 1) &&
-        _startsFunction(_at + 1);
+    final name = _skipResultType(_at);
+    return name > _at && _namesFunction(name) ||
+        _kind.isName && _startsParameters(_at + 1) && _startsFunction(_at + 1);
   }
 
   /// Whether the name at [name], with a question mark in front of it, is a
@@ -141,7 +141,7 @@ extension on Parser {
       _expect(.assign);
       return _end(_add(kind, start, pattern, _expression()));
     }
-    final type = _startsTypedName ? _type() : Node.none;
+    final type = _startsDeclaredType ? _type(declared: true) : Node.none;
     if (_startsParameters(_at + 1) && modifiers == .none) {
       final place = _place, name = _name();
       final types = _typeParameters(), parameters = _parameters();

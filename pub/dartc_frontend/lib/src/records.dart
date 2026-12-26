@@ -9,19 +9,16 @@ extension on _Builder {
     final type = source.type(node) as RecordType;
     final kind = _declared(type);
     if (kind is! _Record) throw const _OutsideSlice();
-    final positional = <_Typed>[], named = <String, _Typed>{};
+    final values = List<_Typed?>.filled(kind.fields.length, null);
+    var positional = 0;
     for (final field in source.all(source.tree.leftPlace(node))) {
       final (name, value) = source.named(field);
-      if (name != null) {
-        final own = type.namedFields.firstWhere((f) => f.name == name);
-        named[name] = _evaluated(value, own.type);
-      } else {
-        final own = type.positionalFields[positional.length];
-        positional.add(_evaluated(value, own.type));
-      }
+      final at = name == null
+          ? positional++
+          : kind.positional + kind.names.indexOf(name);
+      values[at] = _evaluated(value, type.fields[at]);
     }
-    final values = [...positional, for (final name in kind.names) named[name]!];
-    return _record(kind, (i) => _as(values[i], kind.fields[i]));
+    return _record(kind, (i) => _as(values[i]!, kind.fields[i]));
   }
 
   /// A record of [kind], whose fields have the kinds that it names.
@@ -42,8 +39,15 @@ extension on _Builder {
 
   _Typed _fieldOf(_Typed record, int index) {
     final kind = record.kind as _Record;
-    final words = kind._flagged ? record.lanes.sublist(1) : record.lanes;
-    return _typed(kind.fields, words)[index];
+    final field = kind.fields[index];
+    var at = kind._flagged ? 1 : 0;
+    if (record.lanes.length == kind.fields.length + at) {
+      return .of(field, record.lanes[at + index]);
+    }
+    for (var i = 0; i < index; i++) {
+      at += kind.fields[i].lanes.length;
+    }
+    return _Typed(field, record.lanes.sublist(at, at + field.lanes.length));
   }
 
   _Typed? _recordProperty(_Typed record, String name) {
@@ -177,16 +181,33 @@ extension on _Builder {
     ).word;
   }
 
-  _Typed _recordText(_Typed value) {
+  String _fieldPrefix(_Record kind, int i) =>
+      '${i > 0 ? ', ' : '('}'
+      '${i < kind.positional ? '' : '${kind.names[i - kind.positional]}: '}';
+
+  _Typed _recordText(_Typed value, [_Typed Function(int)? prefix]) =>
+      _joined(_recordParts(value, prefix: prefix));
+
+  /// The parts of a record, before joining them or writing them to a buffer.
+  List<Object> _recordParts(
+    _Typed value, {
+    _Typed Function(int)? prefix,
+    bool forBuffer = false,
+  }) {
     final kind = value.kind as _Record;
-    return _joined([
-      '(',
+    if (kind.fields.isEmpty) return ['()'];
+    // A buffer must finish all calls to user code before the first write.
+    _Typed field(int i) {
+      final part = _fieldOf(value, i);
+      return forBuffer ? _shownValue(part) : part;
+    }
+
+    return [
       for (final i in Iterable<int>.generate(kind.fields.length)) ...[
-        '${i > 0 ? ', ' : ''}'
-            '${i < kind.positional ? '' : '${kind.names[i - kind.positional]}: '}',
-        _fieldOf(value, i),
+        prefix?.call(i) ?? _fieldPrefix(kind, i),
+        field(i),
       ],
       ')',
-    ]);
+    ];
   }
 }

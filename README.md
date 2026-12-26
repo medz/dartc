@@ -262,7 +262,7 @@ An executable is ready to run. Libraries let you bring compiled Dart functions i
 
 Use `.so` for shared-library filenames on Linux. Add `--header math.h` to generate C/C++ declarations for the exported functions.
 
-On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `secur32`, `crypt32` and `ncrypt` for secure connections, `bcrypt` for these and random numbers, and `ntdll` for the version of the system.
+On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `bcrypt` for random numbers, and `ntdll` for the version of the system.
 
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
@@ -506,41 +506,28 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load the libraries of the system, except on Android:
-OpenSSL 3 on Linux, Network.framework and Secure Transport on macOS, Schannel on
-Windows. Before a connection begins, it gets the library with the newest version
-of TLS that has all it asks for. It keeps that library and never tries again with
-less. All honor the roots of the system or of the program, check the name of the
-server and use certificates of clients. If no library has what a connection asks for, it fails with a
-`TlsException` that names what is missing.
+Programs for Linux, Windows and Android bring their own TLS,
+[`package:tls`](pub/tls), which [has had no outside audit](pub/tls/SECURITY.md).
+They need no OpenSSL, and those for Linux need no library at all. Those for macOS
+load Network.framework and Secure Transport. Before a connection begins, it gets the library with the newest version of TLS that has all
+it asks for. It keeps that library and never tries again with less. All honor the
+roots of the system or of the program, check the name of the server and use
+certificates of clients. If no library has what a connection asks for, it fails
+with a `TlsException` that names what is missing.
 
 | | Newest version | Chooses a protocol (ALPN) | Tells the keys |
 | --- | --- | --- | --- |
-| Android, both sides | TLS 1.3 | yes | yes |
-| Linux, both sides | TLS 1.3 | yes | yes |
-| Windows, both sides | TLS 1.3 | yes | no |
+| Linux, Windows and Android, both sides | TLS 1.3 | yes | yes |
 | macOS, client | TLS 1.3 | yes | no |
 | macOS, server | TLS 1.2 | no | no |
 
-On Linux an administrator can turn TLS 1.3 off, and programs then have 1.2. On
-macOS no public function serves TLS 1.3 on a connection that a socket accepted,
-chooses a protocol for such a server or tells the keys. A side that ends its
+On macOS no public function serves TLS 1.3 on a connection that a socket
+accepted, chooses a protocol for such a server or tells the keys. A side that ends its
 output while the other still sends tells that on macOS only by closing its half
 of the TCP connection.
 
-On Windows with TLS 1.2, a client with a certificate sends it before it has
-judged the server, with or without `onBadCertificate` or
-`badCertificateCallback`. A server that the client rejects still gets the
-certificate, though not its key. TLS 1.3 has no such limit, so set
-`SecurityContext.minimumTlsProtocolVersion` to `TlsProtocolVersion.tls1_3` if
-the certificate must not reach such a server.
-
 On macOS, a client `SecureSocket` that is closed but neither read to its end nor
 destroyed keeps the program running. Call `destroy` when nothing reads it.
-
-On Windows a server or client sends the certificates between its own and the
-root only if the system finds them. So dartc puts these into the store of the
-user for intermediate authorities, where they stay. Nobody trusts them for that.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 

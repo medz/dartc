@@ -3,11 +3,12 @@ part of '../dartc_optimize.dart';
 /// Calls a function once where another call before it had the same arguments
 /// and nothing was written since. What a loop repeats is called again.
 MirFunction _shareCalls(MirFunction body) {
-  final calls = <Object>{};
+  final called = <Declaration>{};
   var again = false;
   for (final b in body.blocks) {
+    if (!b.has(.call)) continue;
     for (final (_, op) in b.definitions) {
-      if (op is StaticCall && _repeats(op)) again |= !calls.add(_callOf(op));
+      if (op is StaticCall && _repeats(op)) again |= !called.add(op.target);
     }
   }
   if (!again) return body;

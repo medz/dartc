@@ -92,7 +92,7 @@ final class ClientHello(
   /// The message with a key of [share], and with the [cookie] of a server that
   /// asked for it.
   Uint8List encode(KeyShare share, {Uint8List? cookie}) {
-    final suites = CipherSuite.values.where(
+    final suites = CipherSuite.liked.where(
       (suite) => allowsTls12 || suite.signer == null,
     );
     return message(MessageType.clientHello, [

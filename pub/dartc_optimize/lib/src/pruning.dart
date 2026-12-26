@@ -10,16 +10,20 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
       if (v.index >= limit) limit = v.index + 1;
     }
   }
+  if (limit == 0) return blocks;
   final reads = Int32List(limit);
-  void read(ValueId v) {
-    if (v.index < limit) reads[v.index]++;
+  void read(List<ValueId> values) {
+    for (var i = 0; i < values.length; i++) {
+      final v = values[i];
+      if (v.index < limit) reads[v.index]++;
+    }
   }
 
   for (final b in blocks) {
     for (final (_, op) in b.definitions) {
-      op.inputs.forEach(read);
+      read(op.inputs);
     }
-    b.end.inputs.forEach(read);
+    read(b.end.inputs);
   }
   bool unused((ValueId, MirOp) definition) =>
       reads[definition.$1.index] == 0 &&

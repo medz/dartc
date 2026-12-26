@@ -78,7 +78,7 @@ final class _Emitter(
 
   late final _narrow = _narrowWords(function, alloc.constants);
   late final relative = _relativeBases();
-  late final blocks = alloc.layout(last: last);
+  late final blocks = alloc.layout(last: last, nearer: true);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
   late final _floatRight = abi._floatRight, _floatTemp = abi._floatTemp;
 
