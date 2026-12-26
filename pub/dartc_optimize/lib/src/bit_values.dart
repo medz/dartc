@@ -15,9 +15,16 @@ const _firstElement = 2;
 final class _BitValues(
   final MirFunction _body,
   final _Terms terms,
-  final ProgramData _data,
-) {
+  final ProgramData _data, {
+
+  /// Whether [same] and [turned] are wanted.
+  final bool _reorders = false,
+}) {
   final added = <ValueId, MirOp>{};
+
+  /// The values that are another one, and those that are one with the bytes in
+  /// the other order, which are inputs then.
+  final same = <ValueId, ValueId>{}, turned = <ValueId, MirOp>{};
 
   /// The calls that do nothing but compute bits.
   final calls = <ValueId>{};
@@ -106,7 +113,7 @@ final class _BitValues(
             }(),
         ];
       case BinaryWord():
-        return _binary(op);
+        return _reordered(v, _binary(v, op));
       case SwapBytes(:final bytes, :final value) when terms is _ByteTerms:
         final bits = of(value);
         return [
@@ -132,7 +139,7 @@ final class _BitValues(
       case final StaticCall call:
         if (terms.within(() => _called(call)) case final result?) {
           calls.add(v);
-          return result;
+          return _reordered(v, result);
         }
       default:
         break;
@@ -140,7 +147,60 @@ final class _BitValues(
     return _input(v);
   }
 
-  List<_Bit> _binary(BinaryWord op) {
+  /// The [bits] of [v], or those of a new input if they are those of what it is
+  /// computed from with the bytes in the other order.
+  List<_Bit> _reordered(ValueId v, List<_Bit> bits) {
+    if (!_reorders || bits.contains(null)) return bits;
+    var value = v;
+    for (var steps = 0; steps < 8; steps++) {
+      final op = _body.operations[value];
+      if (op is IntAnd || op is IntOr || op is IntShiftRight) {
+        value = op!.inputs.first;
+      } else if (op is IntShiftLeft) {
+        value = op.left;
+      } else if (op case StaticCall(arguments: [final only])) {
+        value = only;
+      } else {
+        break;
+      }
+      final old = of(value);
+      for (final bytes in const [1, 4, 8]) {
+        if (!_isTurned(bits, old, bytes)) continue;
+        if (bytes == 1) {
+          same[v] = value;
+          return bits;
+        }
+        turned[v] = SwapBytes(bytes, value);
+        return _input(v);
+      }
+    }
+    return bits;
+  }
+
+  /// Whether [bits] are those of [old] with the [count] lowest bytes in the other
+  /// order and none above, or just those if that is one. Only an input in the
+  /// other order is worth to be one too, and all of it.
+  static bool _isTurned(List<_Bit> bits, List<_Bit> old, int count) {
+    for (var i = 0; i < 64; i++) {
+      final from = count == 1
+          ? old[i]
+          : i < 8 * count
+          ? old[i ^ 8 * count - 8]
+          : _zero;
+      if (from == null || !_equalBits(bits[i], from)) return false;
+      if (count > 1 && i < 8 * count) {
+        if (from case [final kind, final place]
+            when kind == old.first?.firstOrNull &&
+                place == 1 << (i ^ 8 * count - 8)) {
+          continue;
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  List<_Bit> _binary(ValueId v, BinaryWord op) {
     final a = of(op.left), b = of(op.right);
     final x = _number(a), y = _number(b);
     if (x != null && y != null) {
@@ -168,6 +228,8 @@ final class _BitValues(
       IntRotateRight32() when y != null => [
         for (var i = 0; i < 64; i++) i < 32 ? a[i + y & 31] : _zero,
       ],
+      // A sum that is not known is worth more as a word of its own.
+      IntAdd() when _reorders && y != null => _input(v),
       IntAdd() => _columns((i) => [a[i], b[i]]),
       IntMultiply() => () {
         terms.room -= 2048;
@@ -456,89 +518,5 @@ final class _BitValues(
           8,
         ),
     ];
-  }
-}
-
-/// How many of the lower bits of each value can be ones.
-final class _Widths(
-  final MirFunction _body,
-  final MirFunction? Function(Declaration) _bodyOf, [
-  final int _depth = 0,
-]) {
-  /// The parameters that every edge gives less than 2^32.
-  late final Set<ValueId> _short = _findShort();
-
-  Set<ValueId> _findShort() {
-    final arguments = _body.arguments;
-    final short = {...arguments.keys};
-    if (short.length > 64) return const {};
-    bool isWide(ValueId p) => arguments[p]!.any((v) => _of(v, short) > 32);
-    for (var known = -1; known != short.length;) {
-      known = short.length;
-      short.removeAll(short.where(isWide).toList());
-      _known.clear();
-    }
-    return short;
-  }
-
-  final _known = <ValueId, int>{};
-
-  int of(ValueId v) => _of(v, _short);
-
-  /// How many values are being looked at, each for the one before it.
-  var _under = 0;
-
-  int _of(ValueId v, Set<ValueId> short) {
-    if (_known[v] case final bits?) return bits;
-    if (_under == 64) return 64;
-    _under++;
-    final bits = min(64, _find(v, short));
-    _under--;
-    return _known[v] = bits;
-  }
-
-  int _find(ValueId v, Set<ValueId> short) {
-    final op = _body.operations[v];
-    int? count(ValueId v) => switch (_body.operations[v]) {
-      IntLiteral(:final value) when value >= 0 && value < 64 => value,
-      _ => null,
-    };
-    return switch (op) {
-      null => short.contains(v) ? 32 : 64,
-      IntLiteral(:final value) => value < 0 ? 64 : value.bitLength,
-      ReadSpan(:final bytes, signed: false) ||
-      SwapBytes(:final bytes) => 8 * bytes,
-      IntRotateRight32() => 32,
-      IntAnd(:final left, :final right) => min(
-        _of(left, short),
-        _of(right, short),
-      ),
-      IntOr(:final left, :final right) || IntXor(:final left, :final right) =>
-        max(_of(left, short), _of(right, short)),
-      IntShiftLeft(:final left, :final right) => switch (count(right)) {
-        final n? => _of(left, short) + n,
-        null => 64,
-      },
-      IntShiftRight(:final left, :final right, :final signed) => switch ((
-        _of(left, short),
-        count(right),
-      )) {
-        (64, _) when signed => 64,
-        (final width, final n?) => max(0, width - n),
-        (final width, null) => width,
-      },
-      StaticCall(:final target) => _ofCall(target),
-      _ => 64,
-    };
-  }
-
-  int _ofCall(Declaration target) {
-    final body = _depth < 2 ? _bodyOf(target) : null;
-    if (body == null) return 64;
-    final widths = _Widths(body, _bodyOf, _depth + 1);
-    return [
-      for (final block in body.blocks)
-        if (block.end case Return(:final value, rest: [])) widths.of(value),
-    ].fold(0, max);
   }
 }

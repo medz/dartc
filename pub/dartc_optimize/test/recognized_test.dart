@@ -34,6 +34,10 @@ List<int> _run(MirFunction function, List<int> arguments) {
         ),
         LanesArithmetic(:final operation, :final left, :final right) =>
           _onLanes(operation, lanes(left), lanes(right)),
+        SwapBytes(:final bytes, :final value) => [
+          for (var i = 0; i < bytes; i++)
+            (word(value) >>> 8 * i & 0xff) << 8 * (bytes - 1 - i),
+        ].reduce((a, b) => a | b),
         BinaryWord(:final left, :final right) => _onWords(
           op,
           word(left),
@@ -233,6 +237,20 @@ void _expectAsks() {
   }
 }
 
+/// Expects that bytes in the other order are taken as they are asked for.
+void _expectTurned() {
+  final function = _turnedKey(),
+      ops = [
+        for (final b in _recognized(function).blocks)
+          for (final (_, op) in b.definitions) op,
+      ];
+  expect(ops.whereType<SwapBytes>().map((op) => op.bytes), [4]);
+  expect(ops.whereType<HalfOf>().length, 2);
+  // Two columns make a half.
+  expect(ops.whereType<IntOr>().length, 2);
+  _expectSame(function);
+}
+
 void main() {
   test('a round of AES from tables', () {
     final round = _tableRound(), last = _tableRound(last: true);
@@ -289,6 +307,8 @@ void main() {
       }
     }
   });
+
+  test('bytes in the other order are taken at once', _expectTurned);
 
   test('unlike words are no round', () => _expectKept(_unlikeWords()));
 

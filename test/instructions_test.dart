@@ -276,9 +276,9 @@ void main() {
         _forCiphers,
         of: 'package:tls/src/aes_gcm.dart',
       );
-      // Rounds and last rounds for four blocks, and products for two.
+      // Rounds and last rounds for four blocks, and products for as many.
       final all = own.values.fold(0, (a, b) => a + b);
-      expect(all, 8022, reason: '$own');
+      expect(all, 8042, reason: '$own');
       // What is almost one of them is none.
       final changed = _ciphers
           .replaceFirst('_box = <int>[', '_box = <int>[1 ^ ')

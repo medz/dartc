@@ -29,32 +29,33 @@ final class AesGcm(Uint8List key) extends Aead {
     final counter = Uint32List(4);
     Uint8List.sublistView(counter).setAll(0, nonce);
     // The first block hides the tag, and the text starts with the second.
-    final mask = ByteData(64);
+    final mask = Int32x4List(4);
     counter[3] = 1;
-    _encrypt(_keys, counter, mask, 0, 64);
+    _encrypt(_keys, counter, mask, 0, 4);
     final sum = Int64List(2);
-    final aside = Uint8List(additional.length + 15 & -16)
-      ..setAll(0, additional);
-    _hash(_factors, sum, ByteData.sublistView(aside), 0, aside.length);
-    final data = ByteData.sublistView(buffer);
+    final aside = Int32x4List(additional.length + 15 >> 4);
+    Uint8List.sublistView(aside).setAll(0, additional);
+    _hash(_factors, sum, aside, 0, aside.length);
+    final data = Int32x4List.sublistView(buffer);
     counter[3] = 2;
-    final whole = length & -64;
+    final whole = length >> 6 << 2;
     _apply(_keys, _factors, counter, sum, data, whole, opens: opens);
-    final end = length + 15 & -16;
-    if (opens) _hash(_factors, sum, data, whole, end);
-    if (whole < length) {
-      _encrypt(_keys, counter, data, whole, whole + 64);
-      buffer.fillRange(length, whole + 64, 0);
+    // The last blocks go together with the one for both lengths.
+    final rest = (length + 15 >> 4) - whole, last = Int32x4List(rest + 1);
+    if (opens) last.setRange(0, rest, data, whole);
+    if (rest > 0) {
+      _encrypt(_keys, counter, data, whole, whole + 4);
+      buffer.fillRange(length, 16 * whole + 64, 0);
     }
-    if (!opens) _hash(_factors, sum, data, whole, end);
-    final lengths = ByteData(16)
+    if (!opens) last.setRange(0, rest, data, whole);
+    ByteData.sublistView(last, rest)
       ..setUint64(0, 8 * additional.length)
       ..setUint64(8, 8 * length);
-    _hash(_factors, sum, lengths, 0, 16);
+    _hash(_factors, sum, last, 0, rest + 1);
     final tag = Uint8List(Aead.tagBytes);
     ByteData.sublistView(tag)
-      ..setInt64(0, sum[1])
-      ..setInt64(8, sum[0]);
+      ..setInt64(0, sum[0])
+      ..setInt64(8, sum[1]);
     final hidden = Uint8List.sublistView(mask);
     for (var i = 0; i < tag.length; i++) {
       tag[i] ^= hidden[i];
@@ -66,23 +67,23 @@ final class AesGcm(Uint8List key) extends Aead {
 
   @override
   void erase() {
-    _keys.fillRange(0, _keys.length, 0);
+    _keys.fillRange(0, _keys.length, Int32x4.splat(0));
     _factors.fillRange(0, _factors.length, 0);
   }
 }
 
-/// How many bytes are encrypted before they are hashed, or hashed before they
+/// How many blocks are encrypted before they are hashed, or hashed before they
 /// are decrypted. So many stay in the nearest cache.
-const _stride = 1024;
+const _stride = 64;
 
-/// Hides the text in the bytes of [data] below [end], a multiple of 64, or
+/// Hides the text in the blocks of [data] below [end], a multiple of four, or
 /// shows it if [opens], and hashes what is hidden into [sum].
 void _apply(
-  Int64List keys,
+  Int32x4List keys,
   Int64List factors,
   Uint32List counter,
   Int64List sum,
-  ByteData data,
+  Int32x4List data,
   int end, {
   required bool opens,
 }) {
@@ -98,22 +99,22 @@ void _apply(
 // words in the order of the text, and so are the keys of the rounds. Within a
 // round, word `i` has bit `i` of each byte.
 
-/// The keys of the rounds for [key], two words each.
-Int64List _schedule(Uint8List key) {
+/// The keys of the rounds for [key].
+Int32x4List _schedule(Uint8List key) {
   if (key.length != 16 && key.length != 32) {
     throw ArgumentError('A key has 16 or 32 bytes.');
   }
   final given = key.length >> 2, rounds = given + 6;
-  final words = Uint32List(4 * (rounds + 1));
+  final keys = Int32x4List(rounds + 1), words = Uint32List.sublistView(keys);
   Uint8List.sublistView(words).setAll(0, key);
   // One round for a block of four equal columns substitutes the bytes of one.
-  final none = Int64List(4), column = Uint32List(4), block = ByteData(64);
+  final none = Int32x4List(2), column = Uint32List(4), block = Int32x4List(4);
   int substituted(int word) {
     column.fillRange(0, 3, word);
     column[3] = _swapped(word);
-    block.setInt32(0, 0);
-    _encrypt(none, column, block, 0, 64);
-    return block.getUint32(0, .little);
+    block[0] = Int32x4.splat(0);
+    _encrypt(none, column, block, 0, 4);
+    return block[0].x & 0xffffffff;
   }
 
   var constant = 1;
@@ -128,29 +129,24 @@ Int64List _schedule(Uint8List key) {
     }
     words[i] = words[i - given] ^ word;
   }
-  final keys = Int64List(words.length >> 1);
-  for (var i = 0; i < keys.length; i++) {
-    keys[i] = words[2 * i] | words[2 * i + 1] << 32;
-  }
-  words.fillRange(0, words.length, 0);
   column.fillRange(0, 4, 0);
-  block.buffer.asUint8List().fillRange(0, 64, 0);
+  block.fillRange(0, 4, Int32x4.splat(0));
   return keys;
 }
 
-/// Combines the bytes of [data] from [start] to [end] with the encrypted blocks
+/// Combines the blocks of [data] from [start] to [end] with the encrypted blocks
 /// from [counter] on, whose last word counts them.
 void _encrypt(
-  Int64List keys,
+  Int32x4List keys,
   Uint32List counter,
-  ByteData data,
+  Int32x4List data,
   int start,
   int end,
 ) {
-  final last = keys.length - 2;
-  final first = counter[0] ^ counter[1] << 32 ^ keys[0];
-  final second = counter[2] ^ keys[1];
-  for (var at = start; at < end; at += 64) {
+  final last = keys.length - 1;
+  final first = counter[0] ^ counter[1] << 32 ^ _first(keys[0]);
+  final second = counter[2] ^ _second(keys[0]);
+  for (var at = start; at < end; at += 4) {
     final count = counter[3];
     counter[3] = count + 4;
     var a = first, c = first, e = first, g = first;
@@ -158,7 +154,7 @@ void _encrypt(
     var d = second ^ _swapped(count + 1) << 32;
     var f = second ^ _swapped(count + 2) << 32;
     var h = second ^ _swapped(count + 3) << 32;
-    for (var i = 2; ; i += 2) {
+    for (var i = 1; ; i++) {
       (a, b, c, d, e, f, g, h) = _exchange(a, b, c, d, e, f, g, h, 1, _bits);
       (a, c, b, d, e, g, f, h) = _exchange(a, c, b, d, e, g, f, h, 2, _pairs);
       (a, e, b, f, c, g, d, h) = _exchange(a, e, b, f, c, g, d, h, 4, _halves);
@@ -176,7 +172,7 @@ void _encrypt(
       (a, b, c, d, e, f, g, h) = _exchange(a, b, c, d, e, f, g, h, 1, _bits);
       (a, c, b, d, e, g, f, h) = _exchange(a, c, b, d, e, g, f, h, 2, _pairs);
       (a, e, b, f, c, g, d, h) = _exchange(a, e, b, f, c, g, d, h, 4, _halves);
-      final low = keys[i], high = keys[i + 1];
+      final low = _first(keys[i]), high = _second(keys[i]);
       a ^= low;
       b ^= high;
       c ^= low;
@@ -189,19 +185,27 @@ void _encrypt(
     (a, b, c, d, e, f, g, h) = _exchange(a, b, c, d, e, f, g, h, 1, _bits);
     (a, c, b, d, e, g, f, h) = _exchange(a, c, b, d, e, g, f, h, 2, _pairs);
     (a, e, b, f, c, g, d, h) = _exchange(a, e, b, f, c, g, d, h, 4, _halves);
-    final low = keys[last], high = keys[last + 1];
-    _add(data, at, a ^ low, b ^ high);
-    _add(data, at + 16, c ^ low, d ^ high);
-    _add(data, at + 32, e ^ low, f ^ high);
-    _add(data, at + 48, g ^ low, h ^ high);
+    final low = _first(keys[last]), high = _second(keys[last]);
+    data
+      ..[at] ^= _joined(a ^ low, b ^ high)
+      ..[at + 1] ^= _joined(c ^ low, d ^ high)
+      ..[at + 2] ^= _joined(e ^ low, f ^ high)
+      ..[at + 3] ^= _joined(g ^ low, h ^ high);
   }
 }
 
-/// Combines the block of [data] at [at] with the words [low] and [high].
+/// The first eight bytes of [block], the first one lowest.
 @pragma('vm:prefer-inline')
-void _add(ByteData data, int at, int low, int high) => data
-  ..setInt64(at, data.getInt64(at, .little) ^ low, .little)
-  ..setInt64(at + 8, data.getInt64(at + 8, .little) ^ high, .little);
+int _first(Int32x4 block) => block.x & 0xffffffff | block.y << 32;
+
+/// The other eight bytes of [block].
+@pragma('vm:prefer-inline')
+int _second(Int32x4 block) => block.z & 0xffffffff | block.w << 32;
+
+/// The block with the bytes of [first] and then those of [second].
+@pragma('vm:prefer-inline')
+Int32x4 _joined(int first, int second) =>
+    Int32x4(first, first >> 32, second, second >> 32);
 
 /// The low four bytes of [x] in the other order.
 @pragma('vm:prefer-inline')
@@ -337,17 +341,21 @@ int _twice(int x) =>
 // GHASH. A number is a polynomial modulo x^128 + x^7 + x^2 + x + 1. The first
 // bit of a block is its lowest coefficient, and the highest bit of its word.
 
-/// Both words of the hash key H, which is the encrypted block of zeros, the low
-/// one first, and then those of its square.
-Int64List _factorsOf(Int64List keys) {
-  final block = ByteData(64), factors = Int64List(4), square = Int64List(2);
-  _encrypt(keys, Uint32List(4), block, 0, 64);
-  factors[0] = block.getInt64(8);
-  factors[1] = block.getInt64(0);
-  _hash(factors, square, block, 0, 16);
-  factors.setAll(2, square);
-  block.buffer.asUint8List().fillRange(0, 64, 0);
-  square.fillRange(0, 2, 0);
+/// The powers of the hash key H, which is the encrypted block of zeros, from the
+/// fourth down to H. Each has two words, the high one first, as a block does.
+Int64List _factorsOf(Int32x4List keys) {
+  final block = Int32x4List(4), factors = Int64List(8), power = Int64List(2);
+  _encrypt(keys, Uint32List(4), block, 0, 4);
+  power[0] = _backward(_first(block[0]));
+  power[1] = _backward(_second(block[0]));
+  factors.setAll(6, power);
+  block.fillRange(0, 4, Int32x4.splat(0));
+  // A block of zeros leaves the power, and multiplies it by H.
+  for (var at = 4; at >= 0; at -= 2) {
+    _hash(factors, power, block, 0, 1);
+    factors.setAll(at, power);
+  }
+  power.fillRange(0, 2, 0);
   return factors;
 }
 
@@ -356,54 +364,62 @@ Int64List _factorsOf(Int64List keys) {
 void _hash(
   Int64List factors,
   Int64List sum,
-  ByteData data,
+  Int32x4List data,
   int start,
   int end,
 ) {
-  final low = factors[0], high = factors[1];
-  final pairs = start + (end - start & -32);
-  // Of two blocks, the first is multiplied by H twice.
-  _addBlocks(factors[2], factors[3], low, high, sum, data, start, pairs, 32);
-  _addBlocks(low, high, 0, 0, sum, data, pairs, end, 16);
+  final rest = end - start & 3;
+  if (rest > 0) {
+    // Blocks of zeros before the first one that is added to a sum that is zero
+    // change nothing.
+    final last = Int32x4List(4)..setRange(4 - rest, 4, data, start);
+    last[4 - rest] ^= _joined(_backward(sum[0]), _backward(sum[1]));
+    sum.fillRange(0, 2, 0);
+    _addBlocks(factors, sum, last, 0, 4);
+  }
+  _addBlocks(factors, sum, data, start + rest, end);
 }
 
-/// Adds [step] bytes of [data] at a time, which are one block or two, to [sum],
-/// and multiplies the first by [f1] and [f0] and the second by [g1] and [g0].
+/// Adds four blocks of [data] at a time to [sum], and multiplies the first by
+/// the fourth power of H and the last by H.
+///
+/// Three products give the four words of a whole one. What a product has above
+/// 64 bits is, reversed, below 64 in the product of what is reversed.
 void _addBlocks(
-  int f0,
-  int f1,
-  int g0,
-  int g1,
+  Int64List factors,
   Int64List sum,
-  ByteData data,
+  Int32x4List data,
   int start,
   int end,
-  int step,
 ) {
-  var low = sum[0], high = sum[1];
-  for (var at = start; at < end; at += step) {
-    high ^= data.getInt64(at);
-    low ^= data.getInt64(at + 8);
-    var nextLow = 0, nextHigh = 0;
-    if (step == 32) {
-      nextHigh = data.getInt64(at + 16);
-      nextLow = data.getInt64(at + 24);
-    }
-    // Three products give the four words of the whole one. What a product has
-    // above 64 bits is, reversed, below 64 in the product of what is reversed.
-    final a = _reversed(low), b = _reversed(high);
-    final c = _reversed(nextLow), d = _reversed(nextHigh);
-    final f2 = _reversed(f0), f3 = _reversed(f1);
-    final g2 = _reversed(g0), g3 = _reversed(g1);
-    final p0 = _products(low, f0, nextLow, g0);
-    final p1 = _products(high, f1, nextHigh, g1);
+  final f0 = factors[0], f1 = factors[1], f2 = factors[2], f3 = factors[3];
+  final f4 = factors[4], f5 = factors[5], f6 = factors[6], f7 = factors[7];
+  final g0 = _reversed(f0), g1 = _reversed(f1), g2 = _reversed(f2);
+  final g3 = _reversed(f3), g4 = _reversed(f4), g5 = _reversed(f5);
+  final g6 = _reversed(f6), g7 = _reversed(f7);
+  var high = sum[0], low = sum[1];
+  for (var at = start; at < end; at += 4) {
+    final d0 = data[at], d1 = data[at + 1];
+    final d2 = data[at + 2], d3 = data[at + 3];
+    final a0 = high ^ _backward(_first(d0)), a1 = low ^ _backward(_second(d0));
+    final a2 = _backward(_first(d1)), a3 = _backward(_second(d1));
+    final a4 = _backward(_first(d2)), a5 = _backward(_second(d2));
+    final a6 = _backward(_first(d3)), a7 = _backward(_second(d3));
+    final b0 = _reversed(a0), b1 = _reversed(a1), b2 = _reversed(a2);
+    final b3 = _reversed(a3), b4 = _reversed(a4), b5 = _reversed(a5);
+    final b6 = _reversed(a6), b7 = _reversed(a7);
+    final p0 = _products(a1, f1, a3, f3) ^ _products(a5, f5, a7, f7);
+    final p1 = _products(a0, f0, a2, f2) ^ _products(a4, f4, a6, f6);
     final p2 =
-        _products(low ^ high, f0 ^ f1, nextLow ^ nextHigh, g0 ^ g1) ^ p0 ^ p1;
-    final q0 = _products(a, f2, c, g2);
-    final q1 = _products(b, f3, d, g3);
-    final q2 = _products(a ^ b, f2 ^ f3, c ^ d, g2 ^ g3) ^ q0 ^ q1;
-    var w0 = p0, w1 = _reversed(q0) >>> 1 ^ p2;
-    var w2 = p1 ^ _reversed(q2) >>> 1, w3 = _reversed(q1) >>> 1;
+        _products(a0 ^ a1, f0 ^ f1, a2 ^ a3, f2 ^ f3) ^
+        _products(a4 ^ a5, f4 ^ f5, a6 ^ a7, f6 ^ f7);
+    final q0 = _products(b1, g1, b3, g3) ^ _products(b5, g5, b7, g7);
+    final q1 = _products(b0, g0, b2, g2) ^ _products(b4, g4, b6, g6);
+    final q2 =
+        _products(b0 ^ b1, g0 ^ g1, b2 ^ b3, g2 ^ g3) ^
+        _products(b4 ^ b5, g4 ^ g5, b6 ^ b7, g6 ^ g7);
+    var w0 = p0, w1 = _reversed(q0) >>> 1 ^ p2 ^ p0 ^ p1;
+    var w2 = p1 ^ _reversed(q2 ^ q0 ^ q1) >>> 1, w3 = _reversed(q1) >>> 1;
     // The bits of both factors are reversed, so the product is one bit short.
     w3 = w3 << 1 | w2 >>> 63;
     w2 = w2 << 1 | w1 >>> 63;
@@ -419,8 +435,8 @@ void _addBlocks(
     high = w3;
   }
   sum
-    ..[0] = low
-    ..[1] = high;
+    ..[0] = high
+    ..[1] = low;
 }
 
 const _every4th = 0x1111111111111111;
@@ -458,6 +474,11 @@ int _reversed(int x) {
   x = x >>> 1 & 0x5555555555555555 | (x & 0x5555555555555555) << 1;
   x = x >>> 2 & 0x3333333333333333 | (x & 0x3333333333333333) << 2;
   x = x >>> 4 & 0x0f0f0f0f0f0f0f0f | (x & 0x0f0f0f0f0f0f0f0f) << 4;
+  return _backward(x);
+}
+
+/// The bytes of [x] in the other order.
+int _backward(int x) {
   x = x >>> 8 & 0x00ff00ff00ff00ff | (x & 0x00ff00ff00ff00ff) << 8;
   x = x >>> 16 & 0x0000ffff0000ffff | (x & 0x0000ffff0000ffff) << 16;
   return x >>> 32 | x << 32;

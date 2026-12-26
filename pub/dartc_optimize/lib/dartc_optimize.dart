@@ -11,6 +11,7 @@ part 'src/accumulators.dart';
 part 'src/affine.dart';
 part 'src/bit_sums.dart';
 part 'src/bit_values.dart';
+part 'src/bit_widths.dart';
 part 'src/bodies.dart';
 part 'src/busy.dart';
 part 'src/carries.dart';
