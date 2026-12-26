@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Whether clients use `package:tls`, as on Android.
+/// Whether both sides use `package:tls`, as on Android.
 const _isOwn = bool.fromEnvironment('dartc.tls.own');
 
 /// What the documentation comments of dart:io say about how a secure connection
@@ -90,7 +90,7 @@ Future<void> protocolsOfContexts(Files files) async {
     );
     final other = await accepted;
     // Secure Transport has no ALPN for servers.
-    final chosen = Platform.isMacOS ? null : expected;
+    final chosen = Platform.isMacOS && !_isOwn ? null : expected;
     assert(socket.selectedProtocol == chosen, '${socket.selectedProtocol}');
     assert(other.selectedProtocol == chosen);
     socket.destroy();
@@ -268,7 +268,8 @@ Future<void> bothSides(Files files) async {
   final refused = fails<TlsException>(() => lacking.first);
   Future<SecureSocket> connect(int port) =>
       SecureSocket.connect('localhost', port, context: context);
-  assert(await fails<TlsException>(() => connect(lacking.port)));
+  // Some systems tell only that the server closed before it had read all.
+  assert(await fails<IOException>(() => connect(lacking.port)));
   assert(await refused);
   final server = await SecureServerSocket.bind('localhost', 0, files.server());
   final accepted = server.first;
@@ -302,7 +303,7 @@ Future<void> cutResponses(Files files) async {
   }
 
   // Secure Transport says it only to a client that ended itself.
-  if (!Platform.isMacOS) assert(await get(server.port) == 'half');
+  if (!Platform.isMacOS || _isOwn) assert(await get(server.port) == 'half');
   assert(await fails<HttpException>(() => get(relay.port)));
   client.close();
   await relay.close();

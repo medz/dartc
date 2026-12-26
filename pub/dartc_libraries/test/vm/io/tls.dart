@@ -6,6 +6,9 @@ import 'dart:typed_data';
 import 'package:dartc_libraries/digests.dart' show sha1;
 import 'package:dartc_libraries/tls/tls.dart';
 
+/// Whether both sides use `package:tls`, as on Android.
+const _isOwn = bool.fromEnvironment('dartc.tls.own');
+
 /// What the documentation comments of dart:io say about secure connections,
 /// against the program `openssl` too.
 Future<void> main() async {
@@ -250,7 +253,7 @@ Future<void> rejection(Files files) async {
 Future<void> protocols(Files files) async {
   for (final (offered, expected) in [
     // Secure Transport has no ALPN for servers.
-    (['h2', 'http/1.1'], Platform.isMacOS ? null : 'http/1.1'),
+    (['h2', 'http/1.1'], Platform.isMacOS && !_isOwn ? null : 'http/1.1'),
     (['other'], null),
     (null, null),
   ]) {

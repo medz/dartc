@@ -55,7 +55,7 @@ const _ofPosix = {
   'io/signals',
 };
 
-/// Those with secure connections. Their clients can use `package:tls`
+/// Those with secure connections. They can use `package:tls`
 /// everywhere.
 const _secure = {
   'io/http', 'io/tls', 'io/tls_connections', 'io/tls_versions', //
