@@ -1,0 +1,6 @@
+{
+  "why": "An isolate keeps the arrays in which it makes a message for the next one. A message of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in. When dartc builds itself, its main isolate takes 0.13 s to send functions to the others, where it took 0.58 s.",
+  "bytes": {
+    "dartc": 704
+  }
+}
