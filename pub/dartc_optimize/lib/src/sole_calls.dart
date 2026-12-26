@@ -10,14 +10,14 @@ extension SoleCalls on LeafInliner {
       !(callee.loops && (_counts[call.target]?.isCounted ?? false));
 
   /// Tells of a call in [function] whether the callee can move there. If
-  /// several others call [function], it matters more that it needs no frame than
+  /// many others call [function], it matters more that it needs no frame than
   /// that it is small enough for them to take in. That can still save them a
   /// new object.
   bool Function(ValueId, StaticCall, _Leaf) _moves(
     MirFunction function, {
     required bool isLast,
   }) {
-    final isShared = (_uses[function.declaration] ?? 0) >= 4;
+    final isShared = (_uses[function.declaration] ?? 0) >= 8;
     late final wraps = !isLast && _wraps(function);
     late final multiplies = _multiplies(function);
     return (id, call, callee) =>

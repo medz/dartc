@@ -440,9 +440,9 @@ void _grown() {
     expect(_moves(ends: true), isFalse);
     expect(_moves(ends: true, more: true), isTrue);
     // Before the last round this matters only if several call the function.
-    expect(_moves(ends: true, callers: 3), isTrue);
-    expect(_moves(ends: true, callers: 4), isFalse);
-    expect(_moves(callers: 4), isTrue);
+    expect(_moves(ends: true, callers: 7), isTrue);
+    expect(_moves(ends: true, callers: 8), isFalse);
+    expect(_moves(callers: 8), isTrue);
   });
 }
 

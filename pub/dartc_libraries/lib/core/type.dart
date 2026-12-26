@@ -396,7 +396,8 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
   }
   var found = 0;
   for (var i = 0; i < own._names.length; i++) {
-    final at = other._names.indexOf(own._names._at(i));
+    var at = other._names.length;
+    while (--at >= 0 && other._names._at(at) != own._names._at(i)) {}
     if (at < 0) {
       if (own._required._at(i)) return false;
       continue;

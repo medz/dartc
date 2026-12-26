@@ -1,9 +1,0 @@
-{
-  "why": "The general == and toString are functions without a frame now, as the calls in them end them. == takes 15% to 40% less time. In small programs that costs up to 48 bytes, for bodies that stay functions of their own; dart_style and dartc get smaller.",
-  "bytes": {
-    "class_types": 32,
-    "medium": 32,
-    "record_sum": 48,
-    "sum": 48
-  }
-}
