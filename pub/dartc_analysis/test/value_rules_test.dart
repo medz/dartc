@@ -18,7 +18,7 @@ void main() {
   test('type arguments of constructors', _testConstructors);
   test('assigned to a dynamic variable', _testDynamic);
   test('inferred type arguments', _testInferred);
-  test('lower bounds of Object', _testLowerBounds);
+  test('lower bounds', _testLowerBounds);
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
@@ -313,8 +313,9 @@ void promoted<X>(X x) {
 ''');
 }
 
-/// `FutureOr<Object>` is less than `Object`, so it is what both take.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/upper-lower-bounds.md#L261-L263)
+/// `FutureOr<Object>` is less than `Object`, so it is what both take. Of a type
+/// without values and one with null alone, it is the first.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/upper-lower-bounds.md#L242-L278)
 void _testLowerBounds() {
   expectRules('''
 import 'dart:async';
@@ -324,6 +325,13 @@ void lower(void Function(FutureOr<Object>) a, void Function(Object) b, bool c) {
   both = (value) {
     int text = value = later(); //! expected int, found Future<Object>
   };
+}
+void nothing<X extends Never, Y extends Null>(
+  void Function(X?) a,
+  void Function(Y) b,
+  bool c,
+) {
+  int both = c ? a : b; //! expected int, found void Function(X)
 }
 ''');
 }
