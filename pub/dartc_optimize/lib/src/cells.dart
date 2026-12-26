@@ -3,25 +3,21 @@ part of '../dartc_optimize.dart';
 /// Projection can expose a fresh object behind a nullable field. Remove
 /// its impossible failure edge. The sole straight-line continuation can
 /// now see the allocation and its stores, even through the old assertion.
-MirFunction _nonNullPaths(
-  MirFunction body, {
-  int? Function(String)? constantTag,
-}) {
+MirFunction _nonNullPaths(MirFunction body) {
   bool test(MirOp op) => op is IsNull || op is ValueTag || op is ClassTag;
   if (!body.blocks.any((b) => b.definitions.any((d) => test(d.$2)))) {
     return body;
   }
   final graph = _LoopGraph(body);
   final ops = graph.ops;
-  if (constantTag == null &&
-      !ops.values.any((op) => op is NewInstance || op is NewByteList)) {
+  if (!ops.values.any((op) => op is NewInstance || op is NewByteList)) {
     return body;
   }
   final tags = <ValueId, int?>{}, tagsBeyondNull = <ValueId, int?>{};
   int? tag(ValueId value, {bool nonNull = false}) =>
       (nonNull ? tagsBeyondNull : tags).putIfAbsent(
         value,
-        () => _knownTag(graph, value, constantTag, nonNull),
+        () => _knownTag(graph, value, nonNull),
       );
   final values = <ValueId, int>{};
   final aliases = <ValueId, ValueId>{};
@@ -455,12 +451,7 @@ ValueId? _nonNullReceiver(_LoopGraph graph, BlockId block) {
 
 /// Follow all sources of a tag, visiting each definition once. A join
 /// can describe a single class even around a loop.
-int? _knownTag(
-  _LoopGraph graph,
-  ValueId value,
-  int? Function(String)? constantTag,
-  bool nonNull,
-) {
+int? _knownTag(_LoopGraph graph, ValueId value, bool nonNull) {
   int? found;
   final seen = <ValueId>{};
   final pending = [value];
@@ -478,7 +469,6 @@ int? _knownTag(
     final tag = switch (op) {
       NewInstance(:final classTag) => classTag,
       NewByteList(:final classTag) => classTag,
-      ConstantReference(:final symbol) => constantTag?.call(symbol),
       _ => null,
     };
     if (tag == null || found != null && tag != found) return null;

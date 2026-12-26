@@ -1,0 +1,6 @@
+{
+  "why": "Inlining happens in one phase instead of two, so different functions of dart_style take in others: some grow and some shrink, and its programs execute the same. The compiler loses 640 lines and 29 KB, and it needs 5% less time for itself and for dart_style.",
+  "bytes": {
+    "dart_style": 928
+  }
+}
