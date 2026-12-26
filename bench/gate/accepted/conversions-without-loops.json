@@ -2,6 +2,6 @@
   "why": "A conversion to a double in a function without a loop no longer waits for the result before it in the same register. Called one after another, sin takes 7.9 ns instead of 21.3, exp and log 13.9 instead of 34, pow 15.4 instead of 34.9 and atan2 15.2 instead of 36.5.",
   "bytes": {
     "dart_style": 48,
-    "dartc": 192
+    "dartc": 220
   }
 }
