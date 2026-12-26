@@ -97,7 +97,11 @@ void takeMemory(int to, int from, int length) {
   // target that failed could leave a hole there for another thread.
   final between = _remap(from + start, size, canMove | leavesZeros, 0);
   if (between == 0) return target.copy(start, source, start, size);
-  if (_remap(between, size, canMove | isFixed, to + start) == 0) _abort();
+  if (_remap(between, size, canMove | isFixed, to + start) != 0) return;
+  // The process has too many mappings, which the kernel sees before it changes
+  // the target.
+  target.copy(start, Bytes.at(between, size), 0, size);
+  unmapMemory(between, size);
 }
 
 /// Where the pages are now, or 0 if they did not move.
