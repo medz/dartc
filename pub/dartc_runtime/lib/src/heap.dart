@@ -264,6 +264,7 @@ final class HeapPlan(
           plan: this,
         ),
       if (shared) _cleared(indexed),
+      _Collector(pages, anchor, features, threads: threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(indexed, whole: entries.contains(rememberStore)),
@@ -275,7 +276,6 @@ final class HeapPlan(
       ],
       if (entries.contains(releaseStorage)) _releaseArray(features),
       _reportExhausted(pages),
-      _Collector(pages, anchor, features, threads: threads).build(),
       if (!indexed && !_rootless) _hole(),
       if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) _extend(features, commit),
