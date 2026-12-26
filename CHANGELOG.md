@@ -2,7 +2,9 @@
 
 ### ⚡ Speed
 
+- **Small heaps have more room before a collection**, up to as much again as lives in 16 MB, not only in 4 MB. Building a program that serves HTTP takes 6% less of the processor, and a cache of 400,000 entries a fifth less time with a sixth more memory.
 - **A loop over `list.cast()` reads the list itself** and takes up to a third less time.
+- **A test or a cast of a value of any class goes straight to its answer** for null, an int and a bool, and an int needs no second look at how it is kept. A loop over `list.cast()` takes a quarter to two fifths less time once more.
 - **`for` over typed data reads by index.** A loop over a `Uint8List` or an `Int32List` takes a tenth of the time or less, one over a `Float64List` a quarter.
 - **`String.fromCharCodes` takes a `Uint16List` as a block**, in a twentieth of the time or less for text beyond Latin-1.
 - **Loops read before they start what no trip changes**, also where that stands behind the test of an index. Writing objects to a list by index takes a tenth of the time, and `for` over a list of numbers a quarter.

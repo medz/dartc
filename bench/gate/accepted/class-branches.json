@@ -1,0 +1,6 @@
+{
+  "why": "A branch that only asks for the class of a value goes straight to where null, an int or a bool leads, and an int that was asked for is not looked at twice. A loop over list.cast() takes a quarter to two fifths less time, and programs with such tests get smaller. Building with sass runs 0.2% fewer instructions.",
+  "bytes": {
+    "dartc": 2048
+  }
+}

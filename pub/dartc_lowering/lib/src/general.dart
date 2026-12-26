@@ -11,6 +11,7 @@ extension on _Lowering {
       _add(ShiftLeftI64(value, _number(2))),
       _number(falseWord),
     ),
+    FromGeneral(to: .integer) when _unboxed[_sourceBlock] == id => null,
     FromGeneral(:final value, to: .integer) => _unboxInteger(id, value),
     FromGeneral(:final value, to: .boolean) => ShiftRightI64(value, 2),
     final ValueTag op => _valueTag(id, op),
