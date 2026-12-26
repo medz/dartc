@@ -44,6 +44,11 @@ final class _Isolates<Q, R>._(int count) {
     }
   }
 
+  /// Whether each one has enough to do until an answer comes. What waits for
+  /// longer than that only takes memory.
+  bool get areBusy => _owed.reduce(min) >= _mostOwed;
+  static const _mostOwed = 4;
+
   /// Sends [request] to the one that owes the fewest answers.
   void send(Q request) {
     var least = 0;

@@ -178,9 +178,15 @@ final class _Opening(
   List<T> _several<T>(T Function() next) =>
       .generate(_number(), (_) => next(), growable: false);
 
+  List<ValueId> _values() {
+    final count = _number();
+    if (count == 0) return const <ValueId>[];
+    return .generate(count, (_) => _value(), growable: false);
+  }
+
   BasicBlock<MirOp> _block() {
     final head = _number();
-    final parameters = _several(_value), definitions = _several(_definition);
+    final parameters = _values(), definitions = _several(_definition);
     return BasicBlock(
       BlockId(head >> 1),
       parameters,
@@ -192,11 +198,11 @@ final class _Opening(
 
   (ValueId, MirOp) _definition() {
     final op = _operations[_number()];
-    return (_value(), op._on(_several(_value)));
+    return (_value(), op._on(_values()));
   }
 
   Transfer _end() => switch (_PackedEnd.values[_number()]) {
-    .give => Return(_value(), _several(_value)),
+    .give => Return(_value(), _values()),
     .jump => Jump(_edge()),
     .branch => Branch(_value(), _edge(), _edge()),
     .guard => Catch(_value(), _edge(), _edge()),
@@ -204,7 +210,7 @@ final class _Opening(
     .never => Unreachable(),
   };
 
-  Edge _edge() => Edge(BlockId(_number()), _several(_value));
+  Edge _edge() => Edge(BlockId(_number()), _values());
 
   ValueId _value() {
     final number = _number();

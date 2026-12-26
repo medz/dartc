@@ -2,6 +2,11 @@ part of '../dartc_optimize.dart';
 
 /// A body that calls can become, and what decides where it does.
 final class _Leaf(final MirFunction body) {
+  /// The body with those of the functions that it calls, if it can take them
+  /// in, and whether that was looked for.
+  _Leaf? whole;
+  bool isWhole = false;
+
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
