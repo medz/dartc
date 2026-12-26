@@ -103,7 +103,7 @@ final class CommandOptions._({
     }
     if (given.command != .check && !target.makes(kind)) {
       throw UsageError(
-        'dartc makes no ${kind == null ? 'program' : '${kind.name} library'} '
+        'dartc makes no ${kind == null ? 'executable' : '${kind.name} library'} '
         'for ${target.label}.',
       );
     }

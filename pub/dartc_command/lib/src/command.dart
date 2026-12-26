@@ -136,6 +136,7 @@ Future<int> _run(
 /// Deletes [directory]. Windows refuses that for a moment after a program has
 /// ended, and longer if another one looks at its file, which then stays.
 Future<void> _delete(Directory directory) async {
+  if (!Platform.isWindows) return directory.deleteSync(recursive: true);
   for (var i = 0; i < 20; i++) {
     try {
       return directory.deleteSync(recursive: true);
