@@ -380,6 +380,11 @@ extension on _Builder {
     }
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
+      'classOf' => _integer(
+        _define(ValueTag(_toGeneral(args.single).word, _tags)),
+      ),
+      'comparesByIdentity' => _comparesByIdentity(args.single),
+      'areSame' => _isSameWord(args.first, args.last),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
       'swapped64' => _integer(_define(SwapBytes(8, word()))),

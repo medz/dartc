@@ -9,6 +9,7 @@ void main() {
   _open();
   _changes();
   _once();
+  _indexed();
 }
 
 /// [elements] in lists of every kind, of which two are a user's.
@@ -255,4 +256,50 @@ void _once() {
     }
   }
   assert(asked == 4);
+}
+
+String _places<T>(Iterable<T> source) =>
+    [for (final (i, x) in source.indexed) '$i$x'].join(' ');
+
+void _hasPlaces<T>(List<T> elements, String places) {
+  for (final list in _lists(elements)) {
+    assert(_places<T>(list) == places);
+  }
+}
+
+void _indexed() {
+  _hasPlaces<int>([5, 6], '05 16');
+  _hasPlaces<num>(<int>[5, 6], '05 16');
+  _hasPlaces<Object?>([5, null], '05 1null');
+  _hasPlaces<double?>([2.5, null], '02.5 1null');
+  _hasPlaces<(int, String)>([(1, 'a'), (2, 'b')], '0(1, a) 1(2, b)');
+  assert(_places({'a', 'b'}) == '0a 1b' && _places(<int>[]) == '');
+  assert(_places([1, 2, 3].skip(1).indexed) == '0(0, 2) 1(1, 3)');
+  final Iterable<(num, Object)> wide = <int>[7, 8].indexed;
+  final seen = <Object>[];
+  for (var (i, x) in wide) {
+    if (i == 0) continue;
+    i += 0.5;
+    seen.add((i, x));
+  }
+  assert(seen.single == (1.5, 8));
+  final list = ['a', 'b', 'c'], made = <String Function()>[];
+  outer:
+  for (final (i, x) in list.indexed) {
+    for (final (j, y) in list.indexed) {
+      if (j > i) continue outer;
+      if (i == 2) break outer;
+      made.add(() => '$i$x$j$y');
+    }
+  }
+  assert(made.map((f) => f()).join(' ') == '0a0a 1b0a 1b1b');
+  var fails = false;
+  try {
+    for (final (_, x) in list.indexed) {
+      list.add(x);
+    }
+  } on ConcurrentModificationError {
+    fails = true;
+  }
+  assert(fails);
 }

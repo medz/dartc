@@ -250,6 +250,22 @@ external int rounded(double value);
 /// Whether [index] is at least zero and below [length], which is not negative.
 external bool isIndex(int index, int length);
 
+/// Whether each value of [E] is held as an object, so that all code for lists of
+/// these is shared. An int can be one.
+external bool holdsObjects<E>();
+
+/// A number for the class of [object].
+external int classOf(Object? object);
+
+/// Whether all objects of the class that has the [number] have the equality of
+/// Object, so that [areSame] compares one with another object. A program with
+/// so many classes that this is no fast question gets false.
+external bool comparesByIdentity(int number);
+
+/// Whether [a] and [b] are the same object. Two numbers or records can be
+/// identical without that.
+external bool areSame(Object? a, Object? b);
+
 /// [object], which is a [T] that is not null, without a test.
 external T known<T extends Object>(Object object);
 
