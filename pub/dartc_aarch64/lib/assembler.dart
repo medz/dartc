@@ -157,6 +157,11 @@ final class Arm64Assembler() extends Assembler {
   @override
   void breakpoint() => _emit(a64.breakpoint);
 
+  /// How many words of 4 bytes [zeroLine] clears, as a power of two, or more
+  /// than 15 if it may not be used.
+  void readZeroLine(int d) => _emit(0xd53b00e0 | d); // mrs x[d], dczid_el0
+  void zeroLine(int n) => _emit(0xd50b7420 | n); // dc zva, x[n]
+
   void supervisorCall() => _emit(0xd4000001); // svc #0
 
   /// The Linux synchronization word is 32 bits on both target ABIs.

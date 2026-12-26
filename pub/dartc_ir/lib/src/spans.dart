@@ -67,7 +67,8 @@ sealed class SpanOp() extends MirOp {
   };
 }
 
-/// The address of the first byte in [object], which never moves.
+/// The address of the first byte in [object], which stays where it is while
+/// anything names that.
 final class PayloadOf(final ValueId object) extends SpanOp;
 
 /// The String that [text] has become after the last write to it.

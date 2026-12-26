@@ -44,13 +44,15 @@ void main() {
       final bytes = memory.asTypedList(original.length);
       final fill = library.lookupFunction<_Fill, _Fills>('fill');
       for (final length in _lengths) {
-        bytes.setAll(0, original);
-        expect(fill(memory + 5, -257, length), memory + 5);
-        expect(
-          bytes,
-          [...original]..fillRange(5, 5 + length, 255),
-          reason: 'fill $length',
-        );
+        for (final (value, byte) in [(-257, 255), (256, 0)]) {
+          bytes.setAll(0, original);
+          expect(fill(memory + 5, value, length), memory + 5);
+          expect(
+            bytes,
+            [...original]..fillRange(5, 5 + length, byte),
+            reason: 'fill $length with $byte',
+          );
+        }
       }
       for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
         for (final length in _lengths) {

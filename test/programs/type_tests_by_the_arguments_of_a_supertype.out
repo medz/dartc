@@ -1,0 +1,15 @@
+0110010
+1000010
+0011010
+0001010
+0000010
+0010110
+0110010
+1111111
+[true, true, true, false, true]
+[false, true, true, false, false]
+[true, true, true, true, true]
+[true, true, true, false, true]
+low Level.low true
+middle Level.middle true
+high Level.high true

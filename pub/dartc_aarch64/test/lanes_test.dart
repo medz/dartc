@@ -8,6 +8,10 @@ import 'package:test/test.dart';
 void main() {
   test('lanes are read, combined and written at an index', _combined);
 
+  test('a round of AES takes several instructions', _ciphers);
+
+  test('a round of AES keeps the other values', _crowdedRounds);
+
   test('vectors are read and written at the index of an element', _indexed);
 
   test('lanes of 16 and 32 bits are shifted by a number', _shifts);
@@ -74,6 +78,94 @@ void _combined() {
       [repeat, 0x3ce16801, combine, 0x3ca16801],
     );
   }
+}
+
+void _ciphers() {
+  for (final (operation, opcodes) in [
+    (LaneArithmetic.takeBytes, [0x4e010000]), // TBL
+    (LaneArithmetic.polynomialLow, [0x0ee1e000]), // PMULL
+    (LaneArithmetic.polynomialHigh, [0x4ee1e000]), // PMULL2
+    // MOVI, AESE, AESMC and EOR.
+    (LaneArithmetic.aesRound, [0x6f00e41e, 0x4e284bc0, 0x4e286800, 0x6e211c00]),
+    (LaneArithmetic.aesLastRound, [0x6f00e41e, 0x4e284bc0, 0x6e211c00]),
+  ]) {
+    const v = ValueId.new;
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0), v(1)],
+      [
+        (v(2), LoadLanes(v(0))),
+        (v(3), LoadLanes(v(1))),
+        (v(4), BinaryLanes(operation, .word, v(2), v(3))),
+        (v(5), StoreLanes(v(0), v(4))),
+      ],
+      Return(v(0)),
+    );
+    final f = LirFunction(Declaration(library: 'test', name: 'cipher'), [
+      block,
+    ]);
+    final code = compileFunction(f, 'cipher', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    expect([
+      for (var i = 0; i < opcodes.length; i++)
+        words.getUint32(8 + 4 * i, .little),
+    ], opcodes);
+  }
+}
+
+/// Whatever is read again later and whatever is on the stack, a round writes
+/// only its result and the two registers that no value is ever in.
+void _crowdedRounds() {
+  const v = ValueId.new;
+  var spilled = 0;
+  for (final count in [2, 8, 29, 30, 31, 40]) {
+    for (final (left, right) in [(0, 1), (1, 0), (0, count - 1), (0, 0)]) {
+      for (final unread in [
+        <int>{},
+        {left},
+        {right},
+        {left, right},
+      ]) {
+        final made = v(count + 1);
+        final block = BasicBlock<WordOp>(
+          const BlockId(0),
+          [v(0)],
+          [
+            for (var i = 0; i < count; i++) (v(i + 1), LoadLanes(v(0), 16 * i)),
+            (made, BinaryLanes(.aesRound, .word, v(left + 1), v(right + 1))),
+            for (var i = 0; i < count; i++)
+              if (!unread.contains(i))
+                (v(count + 2 + i), StoreLanes(v(0), v(i + 1), 16 * i)),
+            (v(2 * count + 2), StoreLanes(v(0), made, 16 * count)),
+          ],
+          Return(v(0)),
+        );
+        final f = LirFunction(Declaration(library: 'test', name: 'crowded'), [
+          block,
+        ]);
+        final code = compileFunction(f, 'crowded', (d) => d.name).code;
+        final view = ByteData.sublistView(code);
+        final words = [
+          for (var i = 0; i < code.length; i += 4) view.getUint32(i, .little),
+        ];
+        final start = words.indexWhere((w) => w & ~0x1f == 0x6f00e400);
+        final end = words.indexWhere((w) => w & 0xffe0fc00 == 0x6e201c00);
+        expect(start >= 0 && start < end, isTrue);
+        final written = {for (final w in words.sublist(start, end)) w & 31};
+        final result = words[end] & 31;
+        expect(written.difference({result, 30, 31}), isEmpty);
+        // The key is where the last step finds it.
+        final key = words[end] >> 16 & 31;
+        final steps = [
+          for (final w in words.sublist(start, end))
+            if (w & 31 == key && key < 30) w,
+        ];
+        expect(steps, isEmpty);
+        if (key == 30) spilled++;
+      }
+    }
+  }
+  expect(spilled, greaterThan(0));
 }
 
 void _indexed() {

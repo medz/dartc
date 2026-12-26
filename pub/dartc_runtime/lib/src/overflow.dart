@@ -101,9 +101,9 @@ void _setSignalStack(WordBlock b, SignalHost host, ValueId address) {
 
 LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
   final f = WordBuilder(watchStack), b = f.block();
-  _setSignalStack(b, host, b.add(DataAddress(signalStack)));
-  final handler = b.add(DataAddress(symbol(stackExhausted)));
-  final restorer = host.linux ? b.add(DataAddress(symbol(signalReturn))) : null;
+  _setSignalStack(b, host, b.data(signalStack));
+  final handler = b.data(symbol(stackExhausted));
+  final restorer = host.linux ? b.data(symbol(signalReturn)) : null;
   for (final signal in host.signals) {
     _setAction(b, host, b.number(signal), handler, restorer: restorer);
   }
@@ -127,15 +127,16 @@ LirFunction _onFault(
   final [number, info, context] = b.parameters;
   const reach = 64 * 1024;
   final registers = host.linux ? context : b.read(context, 48);
-  final distance = b.add(
-    SubI64(b.read(info, host.address), b.read(registers, host.stackPointer)),
+  final distance = b.minus(
+    b.read(info, host.address),
+    b.read(registers, host.stackPointer),
   );
-  b.end = Branch(
-    b.add(UnsignedLessI64(b.offset(distance, reach), b.number(2 * reach))),
-    report.edge(),
-    other.edge(),
+  b.branch(
+    b.below(b.offset(distance, reach), b.number(2 * reach)),
+    report,
+    other,
   );
-  final text = report.add(DataAddress(stackExhaustedText));
+  final text = report.data(stackExhaustedText);
   final data = report.offset(text, 8), length = report.read(text, 0);
   if (host.linux) {
     report.call(writeDiagnostic, [data, length]);
@@ -148,16 +149,13 @@ LirFunction _onFault(
   }
   var exit = report;
   if (isolates != null) {
-    final block = report.add(
-      AndI64(report.add(FrameAddress()), report.number(-isolates.bytes)),
+    final block = report.both(
+      report.add(FrameAddress()),
+      report.number(-isolates.bytes),
     );
     final leave = f.block();
     exit = f.block();
-    report.end = Branch(
-      report.read(block, isolateMailbox),
-      leave.edge(),
-      exit.edge(),
-    );
+    report.branch(report.read(block, isolateMailbox), leave, exit);
     // As after a call, for a stack that is aligned before each.
     final top = leave.offset(
       leave.read(block, isolateStackBase),
@@ -166,11 +164,7 @@ LirFunction _onFault(
     leave
       ..write(registers, host.stackPointer, top)
       ..write(registers, host.isolate, block)
-      ..write(
-        registers,
-        host.counter,
-        leave.add(DataAddress(symbol(isolateExhausted))),
-      )
+      ..write(registers, host.counter, leave.data(symbol(isolateExhausted)))
       ..end = Return(block);
   }
   final status = exit.number(1);

@@ -24,14 +24,26 @@ extension on Inference {
   // Declarations and assignments.
 
   void _declarePattern(Node pattern, Node value, {required bool isFinal}) {
-    final type = _use(value, _patternContext(pattern));
+    final type = _patternValue(value, _patternContext(pattern));
     _bindPattern(pattern, type, isFinal: isFinal);
   }
 
   TypeId _assignPattern(Node node) {
     final pattern = _tree.leftNode(node);
-    final type = _use(_tree.rightNode(node), _patternContext(pattern));
+    final type = _patternValue(_tree.rightNode(node), _patternContext(pattern));
     _bindPattern(pattern, type, assigns: true);
+    return type;
+  }
+
+  /// The type of a [value] that a pattern takes apart, which is the method
+  /// `call` of an object if the pattern needs a function.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1695-L1701)
+  TypeId _patternValue(Node value, TypeId context) {
+    final own = _use(value, context);
+    if (_callOf(own, context) == TypeId.none) return own;
+    // A variable can have a wider type than the one that it wants here.
+    final type = _made(value, own, context);
+    if (type != own) body.setCoerced(value, type);
     return type;
   }
 
@@ -287,9 +299,8 @@ extension on Inference {
     }
     if (_assigns) {
       final declared = _declaredType(pattern, local);
-      final own = _typeOf(value);
       if (_flow.whyUnwritable(local) case final why?) _fail(pattern, why);
-      return _flow.assign(local, _coerced(pattern, own, declared));
+      return _flow.assign(local, _taken(pattern, value, declared));
     }
     final type = _tree.kind(pattern) == .variablePattern
         ? _tree.nodeAt(_tree.rightPlace(pattern), 1)
@@ -323,7 +334,10 @@ extension on Inference {
     final TypeId type;
     if (_tree.kind(constant) == .namePattern) {
       _slot = Flow.noSlot;
-      type = _name(constant);
+      final known = _name(constant);
+      type = _types.kind(known) == .function
+          ? _specialized(constant, known, own)
+          : known;
       body.setCoerced(constant, type);
     } else {
       type = _infer(constant, own);

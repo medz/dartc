@@ -41,34 +41,36 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
   final start = f.block(2), old = f.block(), done = f.block();
   final all = f.block();
   final [array, index] = start.parameters;
-  final heap = start.add(DataAddress(heapState));
+  final heap = start.data(heapState);
   final barrier = writeBarrier(start.add, heap, array);
-  start.end = Branch(barrier.needed, old.edge(), done.edge());
+  start.branch(barrier.needed, old, done);
   if (whole) {
     all.end = Return(all.add(remember(array)));
   } else {
     barrier.record(all.add);
-    all.end = Jump(done.edge());
+    all.jump(done);
   }
   done.end = Return(done.number(0));
   if (!parts) {
-    old.end = Jump(all.edge());
+    old.jump(all);
     return f.finish(signature: _rememberingPart);
   }
   final wide = f.block(), add = f.block();
-  old.end = Branch(
+  old.branch(
     old.less(old.read(array, heapFormat.count), old.number(_parted ~/ 8)),
-    all.edge(),
-    wide.edge(),
+    all,
+    wide,
   );
   final base = wide.read(heap, _start);
   final part = wide.shiftedRight(index, 7);
   final word = wide.sum(wide.shiftedRight(wide.distance(base, array), 9), part);
   // Past the words for the first end and for what lies between.
-  final mark = wide.add(
-    SubProductI64(wide.offset(base, _work - 8 * 3), word, wide.number(8)),
+  final mark = wide.minusProduct(
+    wide.offset(base, _work - 8 * 3),
+    word,
+    wide.number(8),
   );
-  wide.end = Branch(wide.read(mark, 0), done.edge(), add.edge());
+  wide.branch(wide.read(mark, 0), done, add);
   final from = add.advance(array, part, _part);
   // Read again, since no register is left to keep it in.
   final last = add.advance(array, add.read(array, heapFormat.count), 8);
@@ -78,7 +80,7 @@ LirFunction _rememberPart(bool parts, {required bool whole}) {
   add.write(top, 0, add.offset(mark, _ends));
   add.write(top, 8, add.offset(from, heapFormat.payload + 1));
   add.write(heap, _workTop, add.offset(top, 16));
-  add.end = Jump(done.edge());
+  add.jump(done);
   return f.finish(signature: _rememberingPart);
 }
 
@@ -92,9 +94,9 @@ void _afterStore(WordBlock store, ValueId object, WordBlock? push, Edge next) {
     store.end = Jump(next);
     return;
   }
-  final heap = store.add(DataAddress(heapState));
+  final heap = store.data(heapState);
   final barrier = writeBarrier(store.add, heap, object);
-  store.end = Branch(barrier.needed, push.edge(), next);
+  store.fork(barrier.needed, push.edge(), next);
   barrier.record(push.add);
   push.end = Jump(next);
 }

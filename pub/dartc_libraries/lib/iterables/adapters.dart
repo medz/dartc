@@ -104,7 +104,7 @@ final class _WhereTypeIterator<T>(super.source)
   }
 
   @override
-  T get current => value as T;
+  T get current => _value as T;
 }
 
 final class ExpandIterable<S, T>(

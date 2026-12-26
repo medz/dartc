@@ -17,30 +17,28 @@ final class _Arena(
   late final ValueId heap, start, address;
 
   this {
-    heap = entry.add(DataAddress(heapState));
-    start = entry.add(LoadWord(heap, .word, _start));
-    entry.end = Branch(start, prior.edge(), first.edge());
+    heap = entry.data(heapState);
+    start = entry.read(heap, _start);
+    entry.branch(start, prior, first);
     address = opened.parameters.single;
     var map = first;
     if (handsOn) {
       final held = first.read(heap, _held);
       map = f.block();
-      first.end = Branch(held, opened.edge([held]), map.edge());
+      first.fork(held, opened.edge([held]), map.edge());
       opened.write(heap, _held, address);
     }
     _openArena(map, pages, map.number(mapped), failed, opened);
     opened.write(heap, _start, address);
     if (pages.release case final release?) {
-      opened.add(
-        CallDirect(releaseAtUnload, [opened.add(DataAddress(release))]),
-      );
+      opened.call(releaseAtUnload, [opened.data(release)]);
     }
   }
 
   (WordBlock, ValueId) base() {
     final ready = f.block(1);
-    opened.end = Jump(ready.edge([address]));
-    prior.end = Jump(ready.edge([start]));
+    opened.jump(ready, [address]);
+    prior.jump(ready, [start]);
     return (ready, ready.parameters.single);
   }
 
@@ -49,13 +47,9 @@ final class _Arena(
     opened.write(heap, _limit, opened.offset(address, _chunk));
     final (ready, base) = this.base();
     final claim = f.block();
-    ready.end = Branch(
-      ready.add(SignedLessI64(ready.number(_reserve), bytes)),
-      failed.edge(),
-      claim.edge(),
-    );
-    final after = claim.add(AddI64(base, bytes));
-    final high = claim.larger(after, claim.add(LoadWord(heap, .word, _limit)));
+    ready.branch(ready.less(ready.number(_reserve), bytes), failed, claim);
+    final after = claim.sum(base, bytes);
+    final high = claim.larger(after, claim.read(heap, _limit));
     claim.write(heap, _limit, high);
     claim.grant(heap, after);
     return (claim, base);
@@ -71,8 +65,8 @@ void _openArena(
   WordBlock opened,
 ) {
   final address = _mapPages(first, pages, bytes);
-  first.end = Branch(
-    first.add(EqualI64(address, first.number(-1))),
+  first.fork(
+    first.equal(address, first.number(-1)),
     failed.edge(),
     opened.edge([address]),
   );
@@ -85,22 +79,20 @@ ValueId _mapPages(
   PageServices pages,
   ValueId bytes, {
   ValueId? at,
-}) => block.add(
-  CallDirect(pages.map, [
-    at ?? block.number(0),
-    bytes,
-    // PROT_READ | PROT_WRITE
-    block.number(pages.commit == null ? 3 : 0),
-    // MAP_PRIVATE and MAP_FIXED
-    block.number((at == null ? 2 : 0x12) | pages.anonymous),
-    block.number(-1),
-    block.number(0),
-  ]),
-);
+}) => block.call(pages.map, [
+  at ?? block.number(0),
+  bytes,
+  // PROT_READ | PROT_WRITE
+  block.number(pages.commit == null ? 3 : 0),
+  // MAP_PRIVATE and MAP_FIXED
+  block.number((at == null ? 2 : 0x12) | pages.anonymous),
+  block.number(-1),
+  block.number(0),
+]);
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block) {
-  block.end = Stop(block.add(CallDirect(_exhaustHeap, [])));
+  block.end = Stop(block.call(_exhaustHeap, []));
 }
 
 const _exhaustHeap = Declaration(library: 'dartc:runtime', name: 'exhaustHeap');

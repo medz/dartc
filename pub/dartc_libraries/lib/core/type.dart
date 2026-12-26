@@ -272,20 +272,40 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
 
 /// Whether [type] is a subtype of [wanted], where a parameter stands for what
 /// [_typeWithin] takes from [object]. The types of one class differ only in
-/// their arguments, so this makes neither.
+/// their arguments, and most supertypes name each parameter alone, as
+/// `List<E>` does. This makes no type for those.
 bool _isSubtypeWithin(
   _RuntimeType type,
   Storage<_RuntimeType> object,
   _RuntimeType wanted,
 ) {
-  if (!identical(type._form, wanted._form)) {
-    return _isSubtype(_typeWithin(type, object), wanted);
-  }
-  for (var i = 0; i < type._arguments.length; i++) {
-    final own = _typeWithin(type._arguments._at(i), object);
-    if (!_isSubtype(own, wanted._arguments._at(i))) return false;
+  final own = type._arguments, isSame = identical(type._form, wanted._form);
+  final named = isSame ? own : _supertypeArguments(type._form, wanted._form);
+  if (named == null) return _isSubtype(_typeWithin(type, object), wanted);
+  for (var i = 0; i < named.length; i++) {
+    final given = own._at(isSame ? i : named._at(i)._form._hash);
+    final held = _typeWithin(given, object), other = wanted._arguments._at(i);
+    if (!identical(held, other) && !_isSubtype(held, other)) return false;
   }
   return true;
+}
+
+/// The arguments of the supertype of [form] that is of [wanted], if there is
+/// one and each of them is only a parameter of the class.
+_Types? _supertypeArguments(_TypeForm form, _TypeForm wanted) {
+  for (var i = 0; i < form._supertypes.length; i++) {
+    final type = form._supertypes._at(i);
+    if (!identical(type._form, wanted)) continue;
+    final arguments = type._arguments;
+    for (var j = 0; j < arguments.length; j++) {
+      final argument = arguments._at(j);
+      if (argument._form._sort != .parameter || argument._isNullable) {
+        return null;
+      }
+    }
+    return arguments;
+  }
+  return null;
 }
 
 /// Future with the argument of [type], which is a FutureOr.

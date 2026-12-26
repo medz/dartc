@@ -182,6 +182,19 @@ void main() {
     );
   });
 
+  test('a library has each part once', () {
+    _write('part.dart', "part of 'main.dart';\n");
+    final path = _write('main.dart', '''
+part 'part.dart';
+part 'part.dart';
+void main() {}
+''');
+    expect(
+      () => Program.load(path, _standard),
+      _problems([('main.dart', 2, 6)]),
+    );
+  });
+
   test('a package: import that names no file is an error', () {
     for (final uri in ['package:', 'package://a.dart', 'package:none/a.dart']) {
       final path = _write('main.dart', "import '$uri';\nvoid main() {}\n");

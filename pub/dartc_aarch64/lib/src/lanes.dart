@@ -178,6 +178,25 @@ extension on FunctionEmitter {
     put(3, n);
   }
 
+  /// AESE adds a key before it substitutes the bytes. That of [op] comes last,
+  /// so the one before is zero. The key is read last too: what holds the zero
+  /// is free for it by then, so that two registers are enough.
+  void _cipherRound(BinaryLanes op, int d) {
+    final n = _readLanes(op.left, _doubleScratch);
+    final key = _allocation.locations[op.right]!;
+    final keyed = key.isRegister && key.register - d0 == d;
+    final made = keyed ? _doubleScratch - d0 : d;
+    final zero = made == n ? 30 : made, other = made == n ? zero : n;
+    _words
+      ..add(0x6f00e400 | zero) // MOVI
+      ..add(0x4e284800 | other << 5 | made); // AESE
+    if (op.operation == .aesRound) {
+      _words.add(0x4e286800 | made << 5 | made); // AESMC
+    }
+    final m = _readLanes(op.right, d0 + 30);
+    _words.add(0x6e201c00 | m << 16 | made << 5 | d); // EOR
+  }
+
   void _makeLanes(ValueId id, WordOp op) {
     final at = _allocation.locations[id]!;
     final d = (at.isRegister ? at.register : _doubleScratch) - d0;
@@ -193,6 +212,8 @@ extension on FunctionEmitter {
       case RepeatLane(:final value, :final width):
         final n = _read(value, _left);
         _words.add(0x4e000c00 | width.bytes << 16 | n << 5 | d); // DUP
+      case BinaryLanes(operation: .aesRound || .aesLastRound):
+        _cipherRound(op, d);
       case BinaryLanes(:final operation, :final width, :final left):
         final l = _readLanes(left, _doubleScratch);
         final r = _readLanes(op.right, d0 + 30);
@@ -265,6 +286,10 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .equalFloating => 0x4e20e400 | _twoLanes(width),
       .lessFloating => 0x6ea0e400 | _twoLanes(width),
       .lessOrEqualFloating => 0x6e20e400 | _twoLanes(width),
+      .polynomialLow => 0x0ee0e000, // PMULL
+      .polynomialHigh => 0x4ee0e000, // PMULL2
+      .takeBytes => 0x4e000000, // TBL
+      .aesRound || .aesLastRound => throw StateError('Several instructions'),
     };
 
 /// The bit for two floating lanes in place of four.

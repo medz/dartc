@@ -90,11 +90,22 @@ extension on Inference {
     _ => false,
   };
 
-  /// The type of a variable in a pattern that is [written] there. A value that
-  /// has to match is made one of that type as in a declaration.
-  TypeId _requireVariable(Node pattern, _Matched value, TypeId written) {
-    if (!value.isCertain) return _require(pattern, value, written);
-    final own = _coerce(pattern, _typeOf(value), written);
-    return _subtypes.isSubtype(own, written) ? own : written;
+  /// The type of a variable in a pattern that is [written] there.
+  TypeId _requireVariable(Node pattern, _Matched value, TypeId written) =>
+      value.isCertain
+      ? _taken(pattern, value, written)
+      : _require(pattern, value, written);
+
+  /// The type that a variable of the type [declared] gets of a [value] that has
+  /// to match. Only one that is dynamic is made one of that type here.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1718-L1751)
+  TypeId _taken(Node pattern, _Matched value, TypeId declared) {
+    final own = _typeOf(value);
+    if (own == TypeId.voidType && declared != own) {
+      _fail(pattern, Inference._noValue);
+    }
+    if (_subtypes.isSubtype(own, declared)) return own;
+    if (_types.kind(own) == .dynamicType) return declared;
+    _fail(pattern, 'expected ${_text(declared)}, found ${_text(own)}');
   }
 }
