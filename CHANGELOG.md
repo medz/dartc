@@ -40,6 +40,8 @@
 - **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
 - **Comparing values of any class is faster.** `==` takes 15% to 40% less time where nothing tells their classes, and a lookup in a map or set with texts or objects as keys about a tenth less. `identical` of two objects takes less than half the time.
 - **A function can end with the last operand of `&&` or `||`.** What a call gives there is no longer tested first, and the call needs no frame of its caller.
+- **A `switch` on texts or on an enum takes 40% less time.** A switch expression goes to its case by halving the constants, as a statement did already, and a text is only compared with the cases of its length.
+- **The `name` and `toString` of an enum value take 60% less time**, and `is T` for a type such as `List<int>` a third less.
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
 - **A local function knows the class of a new list, set or map that it uses from outside**, such as `final all = <int>[]`. Adding to one goes straight to its code.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).

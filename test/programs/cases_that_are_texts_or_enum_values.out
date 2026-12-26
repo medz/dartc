@@ -1,0 +1,9 @@
+(short, short, empty, color, name, name, loop, wide)
+73
+29
+(light, light, light, none, all)
+(red, green, blue, black, white)
+(11, 22, 32, 0, 0)
+zero
+[open a, a, -]
+[3, 1, 2]
