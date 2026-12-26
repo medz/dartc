@@ -349,6 +349,13 @@ jobs:
           path: gate-base.json
           retention-days: 7
 
+      # Pull requests do not build the library of the compiler, which has rules
+      # of its own.
+      - if: github.event_name == 'schedule'
+        run: |
+          dart tool/build.dart --checkout=. --release=linux_x64
+          cd pub/dartc && dart test
+
   # The limits of sizes fall with main. Only this writes them, once a day, so
   # pull requests do not conflict over them.
   limits:
