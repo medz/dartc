@@ -119,13 +119,16 @@ final class _FunctionLabels(
   /// many at once.
   static (List<int>, List<int>, int) _paired(List<int> text) {
     var codes = [...text, 0];
-    final pairs = <int>[], ends = {0, 10};
+    final pairs = <int>[], endCodes = <int>[];
+    final ends = Uint8List(4096)..[0] = 1;
+    ends[10] = 1;
     while (pairs.length < 4096 - 128) {
       final counts = <int, int>{};
       for (var i = 1; i < codes.length; i++) {
         final a = codes[i - 1], b = codes[i];
-        if (b == 0 || ends.contains(a)) continue;
-        counts.update(a << 16 | b, (n) => n + 1, ifAbsent: () => 1);
+        if (b == 0 || ends[a] != 0) continue;
+        final pair = a << 16 | b;
+        counts[pair] = (counts[pair] ?? 0) + 1;
       }
       final most = counts.values.fold(0, max);
       if (most < 3) break;
@@ -135,20 +138,24 @@ final class _FunctionLabels(
           if (count >= least) count << 32 | pair,
       ]..sort();
       // No place may be in two of them.
-      final left = <int>{}, right = <int>{}, chosen = <int, int>{};
+      final left = Uint8List(4096), right = Uint8List(4096);
+      final chosen = <int, int>{};
       for (final counted in often.reversed) {
         if (pairs.length == 4096 - 128) break;
         final pair = counted & 0xffffffff, a = pair >> 16, b = pair & 0xffff;
-        if (right.contains(a) || left.contains(b)) continue;
-        left.add(a);
-        right.add(b);
+        if (right[a] != 0 || left[b] != 0) continue;
+        left[a] = 1;
+        right[b] = 1;
         final code = chosen[pair] = 128 + pairs.length;
-        if (ends.contains(b)) ends.add(code);
+        if (ends[b] != 0) {
+          ends[code] = 1;
+          endCodes.add(code);
+        }
         pairs.add(pair);
       }
       final next = <int>[];
       for (var i = 0; i < codes.length; i++) {
-        final code = i + 1 < codes.length
+        final code = i + 1 < codes.length && left[codes[i]] != 0
             ? chosen[codes[i] << 16 | codes[i + 1]]
             : null;
         next.add(code ?? codes[i]);
@@ -159,10 +166,10 @@ final class _FunctionLabels(
     final order = [
       for (var i = 0; i < 128; i++) i,
       for (var i = 128; i < 128 + pairs.length; i++)
-        if (!ends.contains(i)) i,
+        if (ends[i] == 0) i,
     ];
     final first = order.length;
-    order.addAll(ends.skip(2));
+    order.addAll(endCodes);
     final places = List.filled(order.length, 0);
     for (final (i, code) in order.indexed) {
       places[code] = i;
