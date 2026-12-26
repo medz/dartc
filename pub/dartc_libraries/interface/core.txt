@@ -464,7 +464,7 @@ Runes: final class is Iterable<int>
 Set.add: bool (E)
 Set.addAll: void (Iterable<E>)
 Set.cast: Set<R> <R>()
-Set.castFrom: static Set<T> <S, T>(Set<S>, {Set<R> Function<R>()? newSet})
+Set.castFrom: static Set<T> <S, T>(Set<S>, {Set<A> Function<A>()? newSet})
 Set.clear: void ()
 Set.containsAll: bool (Iterable<Object?>)
 Set.difference: Set<E> (Set<Object?>)

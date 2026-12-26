@@ -48,7 +48,6 @@ Timeline.timeSync: static T <T>(String, T Function(), {Flow? flow, Map<dynamic, 
 Timeline: final class
 TimelineAsyncFunction: typedef Future<dynamic> Function()
 TimelineRecorder.chrome: static get TimelineRecorder = TimelineRecorder
-TimelineRecorder.new: const TimelineRecorder ()
 TimelineRecorder.perfetto: static get TimelineRecorder = TimelineRecorder
 TimelineRecorder.systrace: static get TimelineRecorder = TimelineRecorder
 TimelineRecorder.values: static get List<TimelineRecorder> = List<TimelineRecorder>
@@ -62,7 +61,6 @@ TimelineStream.embedder: static get TimelineStream = TimelineStream
 TimelineStream.gc: static get TimelineStream = TimelineStream
 TimelineStream.isolate: static get TimelineStream = TimelineStream
 TimelineStream.microtask: static get TimelineStream = TimelineStream
-TimelineStream.new: const TimelineStream ()
 TimelineStream.values: static get List<TimelineStream> = List<TimelineStream>
 TimelineStream.vm: static get TimelineStream = TimelineStream
 TimelineStream: enum is Enum
