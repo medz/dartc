@@ -12,7 +12,8 @@ extension SoleCalls on LeafInliner {
   /// Tells of a call in [function] whether the callee can move there. If
   /// many others call [function], it matters more that it needs no frame than
   /// that it is small enough for them to take in. That can still save them a
-  /// new object.
+  /// new object. What chooses by a class stays apart until the loops are
+  /// divided.
   bool Function(ValueId, StaticCall, _Leaf) _moves(
     MirFunction function, {
     required bool isLast,
@@ -20,8 +21,14 @@ extension SoleCalls on LeafInliner {
     final isShared = (_uses[function.declaration] ?? 0) >= 8;
     late final wraps = !isLast && _wraps(function);
     late final multiplies = _multiplies(function);
+    late final divides =
+        !isLast &&
+        _tags != null &&
+        !_seen.contains(function.declaration) &&
+        _hasLoop(function);
     return (id, call, callee) =>
         _movable(call, callee) &&
+        !(_usual(call.target) != null && divides) &&
         !((isLast || isShared) && callee.needsFrameIn(function, id)) &&
         !((!isShared || callee.makes) && wraps) &&
         (!callee.multiplies || multiplies);
