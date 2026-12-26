@@ -195,6 +195,7 @@ Future<String> _writeExecutable(
           (source, packages, executable) =>
               _compileHooks(source, packages, executable, libraries, compile),
           threads: compile.threads,
+          isTest: options.command == .test,
         )
       : null;
   times?.end('run build hooks');

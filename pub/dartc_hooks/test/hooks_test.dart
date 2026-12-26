@@ -71,8 +71,12 @@ void main() {
 late Directory work;
 
 /// Writes a workspace whose `app` depends on [hooks], by package name, each
-/// on the packages before it, as pub would resolve it.
-Future<void> _workspace(Map<String, String> hooks) async {
+/// on the packages before it, as pub would resolve it. With [forTests], it is a
+/// dev dependency.
+Future<void> _workspace(
+  Map<String, String> hooks, {
+  bool forTests = false,
+}) async {
   final resolved = (await Isolate.packageConfig)!;
   final config = jsonDecode(
     File.fromUri(resolved).readAsStringSync(),
@@ -136,7 +140,8 @@ Future<void> _workspace(Map<String, String> hooks) async {
         {
           'name': 'app',
           'version': '1.0.0',
-          'dependencies': [names.last],
+          'dependencies': [if (!forTests) names.last],
+          'devDependencies': [if (forTests) names.last],
         },
       ],
     }),
@@ -196,6 +201,7 @@ Future<HookAssets> _run({
   Map<String, CodeSupply> given = const {},
   int? threads,
   String target = 'linux_x64',
+  bool isTest = false,
 }) {
   _compiled = [];
   return runBuildHooks(
@@ -204,6 +210,7 @@ Future<HookAssets> _run({
     given,
     _compile,
     threads: threads,
+    isTest: isTest,
   );
 }
 
@@ -300,6 +307,14 @@ void _reuse() {
 }
 
 void _configurations() {
+  test('only tests need the hooks of dev dependencies', () async {
+    await _workspace({'bundles': _bundles}, forTests: true);
+    expect((await _run()).supplies, isEmpty);
+    expect(_compiled, isEmpty);
+    expect((await _run(isTest: true)).supplies, isNotEmpty);
+    expect(_compiled, ['bundles']);
+  });
+
   test('the workspace configures a hook', () async {
     await _workspace({'configured': _configured});
     final pubspec = File('${work.path}/pubspec.yaml');

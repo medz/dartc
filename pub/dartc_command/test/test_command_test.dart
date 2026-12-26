@@ -49,6 +49,11 @@ void main() {
       'only for browser',
     );
     expect(read("@TestOn(r'windows ? a : b') library;").skipped, isNotNull);
+    expect(read("@TestOn('''vm''') library;").skipped, isNull);
+    expect(
+      read("@TestOn('vm' ' && no') library;").skipped,
+      'only for vm && no',
+    );
     expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
     final limited = read(
       "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",

@@ -37,7 +37,7 @@ final class TestFile._(
       );
       final match = _annotation.firstMatch(text);
       if (match == null) continue;
-      final said = _text.firstMatch(match[2]!)?[2];
+      final said = _textIn(match[2]!);
       switch (match[1]) {
         case 'Timeout':
           timeout = 'Timeout${match[2]}';
@@ -57,7 +57,22 @@ final class TestFile._(
     r'^@\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout)\b(.*)$',
     dotAll: true,
   );
-  static final _text = RegExp(r'''^\s*\(\s*r?(['"])(.*?)\1''', dotAll: true);
+
+  /// The text that the first argument in [arguments] is, if it is a string.
+  static String? _textIn(String arguments) {
+    var said = '';
+    var match = _string.matchAsPrefix(arguments, arguments.indexOf('(') + 1);
+    while (match != null) {
+      said += match[2]!;
+      match = _string.matchAsPrefix(arguments, match.end);
+    }
+    return said.isEmpty ? null : said;
+  }
+
+  static final _string = RegExp(
+    r"""\s*r?('{3}|"{3}|['"])(.*?)\1""",
+    dotAll: true,
+  );
 
   /// What a selector can ask for that is true here.
   static final _platform = {
