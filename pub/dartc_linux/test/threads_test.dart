@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:ffi';
 import 'dart:io';
 

@@ -22,6 +22,13 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/late.dart'));
   });
 
+  test('the last message of an isolate gives its large arrays away', () async {
+    await expectRuns(await buildByCommand('test/isolates/last_words.dart'));
+    await expectRuns(
+      await buildByCommand('test/isolates/last_words_of_c.dart'),
+    );
+  });
+
   test('isolates wake each other as they look or sleep', () async {
     await expectRuns(await buildByCommand('test/isolates/waking.dart'));
   });

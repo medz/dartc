@@ -454,7 +454,8 @@ jobs:
       # for every other one. `bootstrap` runs the tests of the command on x64.
       - run: >-
           dart test --tags native --timeout 4x --concurrency=4
-          ${{ matrix.target == 'linux_arm64' && 'test pub/dartc_command' ||
+          ${{ matrix.target == 'linux_arm64' &&
+          'test pub/dartc_command pub/dartc_linux/test/threads_test.dart' ||
           '$(ls test/*_test.dart | grep -v tls_test)' }}
       - run: cd fuzz && dart test --tags native
       - uses: ./.github/actions/passed
