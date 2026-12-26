@@ -64,6 +64,8 @@ void main() {
 
   test('words that move stand before what reads them first', _together);
 
+  test('a word that moves stands before a call and all it returns', _lanes);
+
   test('a counter grows after its last read, and stores stand together', _late);
 }
 
@@ -96,6 +98,42 @@ void _together() {
         if (op is! ConstI64) op.runtimeType,
     ],
     [XorI64, CallDirect, MulI64, SubI64, CallDirect],
+  );
+}
+
+/// Only the handler of what the call throws reads the word.
+void _lanes() {
+  const v = ValueId.new, b = BlockId.new;
+  const other = Declaration(library: 'test', name: 'other');
+  final body = MirFunction(Declaration(library: 'test', name: 'caught'), [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(5)), (v(2), IntMultiply(v(0), v(1)))],
+      Branch(v(0), Edge(b(1)), Edge(b(2), [v(0)])),
+    ),
+    BasicBlock(b(1), const [], [
+      (
+        v(3),
+        StaticCall(
+          other,
+          const [],
+          signature: .lanes(const [], const [.word, .word]),
+        ),
+      ),
+    ], Catch(v(3), Edge(b(3)), Edge(b(2), [v(2)]))),
+    BasicBlock(b(2), [v(4)], const [], Return(v(4))),
+    BasicBlock(b(3), const [], [
+      (v(5), ProjectRecord(v(3), 1)),
+    ], Jump(Edge(b(2), [v(5)]))),
+  ]).lower();
+  final caller = body.blocks.firstWhere((block) => block.end is Catch);
+  expect(
+    [
+      for (final (_, op) in caller.definitions)
+        if (op is! ConstI64) op.runtimeType,
+    ],
+    [MulI64, CallDirect, ResultLane],
   );
 }
 

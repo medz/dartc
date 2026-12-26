@@ -45,7 +45,8 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks, final int _limit) {
   late final _dominators = Dominators(_blocks);
   final _definitions = BlockTable<List<(ValueId, WordOp)>>();
 
-  /// Behind all of a block but a call whose throw it catches, which stays last.
+  /// Behind all of a block but a call whose throw it catches and the lanes of
+  /// its result, which stay last.
   final _ends = BlockTable<_Reader>();
   final _homes = ValueTable<BlockId>(_limit);
   final _constants = ValueSet(_limit);
@@ -65,10 +66,10 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks, final int _limit) {
         if (op is ConstI64) _constants.add(id);
         _read(op.inputs, _Reader(b.id, i));
       }
-      final end = _ends[b.id] = _Reader(
-        b.id,
-        b.end is Catch ? definitions.length - 1 : definitions.length,
-      );
+      final end = _ends[b.id] = _Reader(b.id, switch (b.end) {
+        Catch(:final call) => definitions.lastIndexWhere((d) => d.$1 == call),
+        _ => definitions.length,
+      });
       _read(b.end.inputs, end);
       for (final edge in b.end.edges) {
         _read(edge.arguments, end);
