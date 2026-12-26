@@ -575,15 +575,15 @@ dart tool/build.dart --checkout="$PWD"
 build/dartc --help
 ```
 
-A standalone dartc builds it without the Dart SDK. The checkout must still have
-the resolved packages at the locations in
-`.dart_tool/package_config.json`, since the build resolves no packages.
-Releases up to 0.7.0 cannot be that seed.
+The latest release builds it without the Dart SDK. `tool/packages.dart` fetches
+the packages that `pubspec.lock` names, with `curl`, `tar` and `sha256sum`, as
+`dart pub get` would.
 
 ```sh
 seed=/absolute/path/to/dartc
 mkdir -p build
-"$seed" tool/build.dart -o build/dartc-build
+"$seed" tool/packages.dart --no-hooks -o build/packages && build/packages
+"$seed" tool/build.dart --no-hooks -o build/dartc-build
 build/dartc-build --checkout="$PWD" --with="$seed"
 ```
 
