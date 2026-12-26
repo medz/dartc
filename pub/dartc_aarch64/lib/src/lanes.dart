@@ -178,23 +178,16 @@ extension on FunctionEmitter {
     put(3, n);
   }
 
-  /// AESE adds a key before it substitutes the bytes. That of [op] comes last,
-  /// so the one before is zero. The key is read last too: what holds the zero
-  /// is free for it by then, so that two registers are enough.
+  /// AESE adds the key to what it changes, so either one can be in its place.
   void _cipherRound(BinaryLanes op, int d) {
-    final n = _readLanes(op.left, _doubleScratch);
-    final key = _allocation.locations[op.right]!;
-    final keyed = key.isRegister && key.register - d0 == d;
-    final made = keyed ? _doubleScratch - d0 : d;
-    final zero = made == n ? 30 : made, other = made == n ? zero : n;
-    _words
-      ..add(0x6f00e400 | zero) // MOVI
-      ..add(0x4e284800 | other << 5 | made); // AESE
-    if (op.operation == .aesRound) {
-      _words.add(0x4e286800 | made << 5 | made); // AESMC
+    var n = _readLanes(op.left, _doubleScratch);
+    var m = _readLanes(op.right, d0 + 30);
+    if (m == d) (n, m) = (m, n);
+    if (n != d) _words.add(0x4ea01c00 | n << 16 | n << 5 | d); // MOV
+    _words.add(0x4e284800 | m << 5 | d); // AESE
+    if (op.operation == .aesKeyedRound) {
+      _words.add(0x4e286800 | d << 5 | d); // AESMC
     }
-    final m = _readLanes(op.right, d0 + 30);
-    _words.add(0x6e201c00 | m << 16 | made << 5 | d); // EOR
   }
 
   void _makeLanes(ValueId id, WordOp op) {
@@ -212,7 +205,7 @@ extension on FunctionEmitter {
       case RepeatLane(:final value, :final width):
         final n = _read(value, _left);
         _words.add(0x4e000c00 | width.bytes << 16 | n << 5 | d); // DUP
-      case BinaryLanes(operation: .aesRound || .aesLastRound):
+      case BinaryLanes(operation: .aesKeyedRound || .aesKeyedLastRound):
         _cipherRound(op, d);
       case BinaryLanes(:final operation, :final width, :final left):
         final l = _readLanes(left, _doubleScratch);
@@ -289,7 +282,10 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .polynomialLow => 0x0ee0e000, // PMULL
       .polynomialHigh => 0x4ee0e000, // PMULL2
       .takeBytes => 0x4e000000, // TBL
-      .aesRound || .aesLastRound => throw StateError('Several instructions'),
+      .aesRound ||
+      .aesLastRound ||
+      .aesKeyedRound ||
+      .aesKeyedLastRound => throw StateError('No single instruction'),
     };
 
 /// The bit for two floating lanes in place of four.
