@@ -48,7 +48,7 @@ void main() {
       final file = '${work.path}/program';
       final built = await command([
         source,
-        '--kind',
+        '--emit',
         kind,
         if (!executable) ...['--header', '${work.path}/steps.h'],
         '--symbols',

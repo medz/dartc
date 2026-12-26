@@ -43,7 +43,7 @@ void main() {
       () async {
         final built = await command([
           'test/mobile/app.dart',
-          ...['--kind', kind.name, '--target', label],
+          ...['--emit', kind.name, '--target', label],
           ...['--header', header, '-o', path],
         ]);
         expect(built, (code: 0, output: '', errors: ''));
@@ -245,7 +245,7 @@ void main() {
     ]) {
       final refused = await command([
         'test/mobile/app.dart',
-        ...['--kind', kind, '--target', 'ios-arm64'],
+        ...['--emit', kind, '--target', 'ios-arm64'],
         ...['-o', '${work.path}/none'],
       ]);
       expect((refused.code, refused.errors), (64, told));

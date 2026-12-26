@@ -4,7 +4,8 @@ reviews:
   path_instructions:
     - path: "pub/**"
       instructions: >-
-        Compare the design with ARCHITECTURE.md, especially Native acceptance.
+        Compare the design with ARCHITECTURE.md, and its evidence with Native
+        acceptance in CONTRIBUTING.md.
         Request changes for a port of another implementation's internals, even if
         rewritten as LIR. Check that
         each cited specification link names the commit the submodule pins and

@@ -266,15 +266,17 @@ extension on _Builder {
   _Typed _instanceTextOf(_Typed object) =>
       _defer(_instanceGeneral, [_toGeneral(object)], _Value.string, (f, words) {
         final word = words.single.word, classes = f._covered();
-        final isObject = f._matchTags(
-          f._presentTags,
-          () => f._define(ValueTag(word, f._tags)),
-          {for (final c in classes) c.tag},
-        );
-        f._onTrue(
-          isObject.word,
-          () => f._exit(f._objectText(.of(_Instances(classes), word))),
-        );
+        if (classes.isNotEmpty) {
+          final isObject = f._matchTags(
+            f._presentTags,
+            () => f._define(ValueTag(word, f._tags)),
+            {for (final c in classes) c.tag},
+          );
+          f._onTrue(
+            isObject.word,
+            () => f._exit(f._objectText(.of(_Instances(classes), word))),
+          );
+        }
         return .of(_Value.string, f._generalCall(_toStringGeneral, [word]));
       });
 

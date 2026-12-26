@@ -6,7 +6,7 @@ final class Edge(
 ]) {
   final List<ValueId> arguments = arguments.isEmpty
       ? const <ValueId>[]
-      : .unmodifiable(arguments);
+      : .unmodifiableOf(arguments);
 }
 
 sealed class Transfer() {

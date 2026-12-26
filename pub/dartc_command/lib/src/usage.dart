@@ -1,0 +1,197 @@
+/// What dartc can be asked for.
+enum Command(
+  /// What follows its name.
+  final String arguments,
+
+  /// What it does, for the list of all.
+  final String summary,
+
+  /// What else its own help tells.
+  final String description,
+) {
+  build(
+    '<source.dart> -o <output> [options]',
+    'Compile a program or a library to machine code.',
+    'A program needs no Dart SDK to run. Libraries that its packages bring go\n'
+        'to lib/ beside it.',
+  ),
+  run(
+    '[options] <source.dart> [arguments]',
+    'Compile a program and run it.',
+    'Everything after the source file is passed to the program. dartc ends with\n'
+        'the exit code of the program, which it does not keep.',
+  ),
+  check(
+    '<source.dart> [options]',
+    'Report the errors of a program or a library.',
+    'Nothing is compiled or written. The packages that it uses are checked too.',
+  ),
+}
+
+const _builds = [Command.build];
+const _programs = [Command.build, Command.run];
+
+/// An option, and what the help of its [commands] says about it.
+enum Option(
+  final String name,
+  final List<Command> commands,
+  final String help, {
+
+  /// What its value is, or null if it has none. The help puts it between `<`
+  /// and `>`, so these stand around the `=` of a value with two parts.
+  final String? value,
+
+  /// Another way to write it.
+  final String? short,
+}) {
+  output(
+    '--output',
+    _builds,
+    'Write the program or the library to this file.',
+    value: 'file',
+    short: '-o',
+  ),
+  emit(
+    '--emit',
+    _builds,
+    'What to make: exe (the default), object, static or shared.',
+    value: 'kind',
+  ),
+  target(
+    '--target',
+    _builds,
+    'The platform to build for, by default this machine:\n'
+        'linux-x64, linux-arm64, macos-x64, macos-arm64,\n'
+        'windows-x64 or windows-arm64. Also android-x64 or\n'
+        'android-arm64 for a library, and ios-arm64 or\n'
+        'ios-simulator-arm64 for an object or a static library.',
+    value: 'target',
+  ),
+  header(
+    '--header',
+    _builds,
+    'Write C declarations of the exported functions to this\n'
+        'file.',
+    value: 'file',
+  ),
+  installName(
+    '--install-name',
+    _builds,
+    'The name that programs use to load a macOS shared library.',
+    value: 'name',
+  ),
+  define(
+    '--define',
+    Command.values,
+    'Give String.fromEnvironment and the like this value.',
+    value: 'name>=<value',
+    short: '-D',
+  ),
+  enableAsserts('--enable-asserts', _programs, 'Check assertions.'),
+  noOptimize(
+    '--no-optimize',
+    _programs,
+    'Compile in less time to a slower program.',
+  ),
+  threads(
+    '--threads',
+    _programs,
+    'The most threads that share independent work and garbage\n'
+        'collections of the program. 1 leaves all to one thread.\n'
+        'By default, the work and the free processors decide.',
+    value: 'number',
+  ),
+  symbols(
+    '--symbols',
+    _programs,
+    'Keep the names of functions for profilers and debuggers.',
+  ),
+  split(
+    '--split',
+    _builds,
+    'Write what the program imports deferred to files in\n'
+        '<output>.features. It loads them when they are needed.',
+  ),
+  asset(
+    '--asset',
+    _programs,
+    'Supply a code asset: a library file, which is placed in\n'
+        'lib/ beside the program, system:<name> or process.',
+    value: 'id>=<supply',
+  ),
+  noHooks(
+    '--no-hooks',
+    _programs,
+    "Do not run the build hooks of the program's packages.",
+  ),
+  reportAssets(
+    '--report-assets',
+    _builds,
+    'Print which build hooks ran and where the program finds\n'
+        'each code asset.',
+  ),
+  diagnostics(
+    '--diagnostics',
+    Command.values,
+    'How to print errors: text (the default), or json for one\n'
+        'object on each line.',
+    value: 'format',
+  ),
+  timings('--timings', _builds, 'Print how long each part of the build took.');
+
+  /// How the help shows it.
+  String get usage =>
+      '${short == null ? '' : '$short, '}$name'
+      '${value == null ? '' : ' <$value>'}';
+}
+
+/// The help for all of dartc.
+String get usage {
+  final text = StringBuffer(
+    'Compile Dart to machine code.\n\n'
+    'Usage: dartc <command> <source.dart> [options]\n\n'
+    'Commands:\n',
+  );
+  for (final command in Command.values) {
+    _describe(text, command.name, command.summary);
+  }
+  text.write('\nOptions:\n');
+  _describe(text, _help, 'Show this help, or that of a command.');
+  _describe(text, '--version', 'Show the version of dartc.');
+  text.write(
+    '\nWithout a command, dartc builds: dartc app.dart -o app\n'
+    'Run "dartc <command> --help" for the options of a command.',
+  );
+  return '$text';
+}
+
+/// The help for one [command].
+String usageOf(Command command) {
+  final Command(:name, :summary, :arguments, :description) = command;
+  final text = StringBuffer(
+    '$summary\n\nUsage: dartc $name $arguments\n\n$description\n\nOptions:\n',
+  );
+  for (final option in Option.values) {
+    if (option.commands.contains(command)) {
+      _describe(text, option.usage, option.help);
+    }
+  }
+  _describe(text, _help, 'Show this help.');
+  return '$text'.trimRight();
+}
+
+const _help = '-h, --help';
+
+/// Writes [name] and beside it the lines of [help], in two columns.
+void _describe(StringBuffer text, String name, String help) {
+  const column = 26;
+  var line = '  $name';
+  if (line.length > column - 2) {
+    text.writeln(line);
+    line = '';
+  }
+  for (final part in help.split('\n')) {
+    text.writeln('${line.padRight(column)}$part');
+    line = '';
+  }
+}

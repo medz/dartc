@@ -6,25 +6,47 @@ import 'dart:typed_data';
 /// The digest of [bytes].
 Uint8List sha256(Uint8List bytes) => (Sha256()..add(bytes)).close();
 
-/// Digits that tell [bytes] from others which no one made to have the same.
-/// It takes a small part of the time of [sha256].
-String fingerprintOf(Uint8List bytes) {
-  final data = ByteData.sublistView(bytes), whole = bytes.length & ~7;
-  var a = bytes.length, b = ~a;
-  void take(int word) {
-    a = (a ^ word) * 0x9e3779b97f4a7c15;
+/// Digits that tell [bytes] from others, as a [Fingerprint] does.
+String fingerprintOf(Uint8List bytes) =>
+    hexOf((Fingerprint()..add(bytes)).close());
+
+/// Tells what it was given from anything else that no one made to have the
+/// same 16 bytes. It takes a small part of the time of [Sha256].
+final class Fingerprint() {
+  int _a = 0, _b = -1;
+
+  void number(int word) {
+    var a = (_a ^ word) * 0x9e3779b97f4a7c15;
+    var b = (_b ^ word) * 0x2545f4914f6cdd1d;
     a ^= a >>> 32;
-    b = (b ^ word) * 0x2545f4914f6cdd1d;
     b ^= b >>> 29;
+    _a = a;
+    _b = b;
   }
 
-  for (var i = 0; i < whole; i += 8) {
-    take(data.getUint64(i));
+  void add(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes), whole = bytes.length & ~7;
+    number(bytes.length);
+    for (var i = 0; i < whole; i += 8) {
+      number(data.getUint64(i));
+    }
+    for (var i = whole; i < bytes.length; i++) {
+      number(bytes[i]);
+    }
   }
-  for (var i = whole; i < bytes.length; i++) {
-    take(bytes[i]);
+
+  void text(String value) {
+    number(value.length);
+    for (var i = 0; i < value.length; i++) {
+      number(value.codeUnitAt(i));
+    }
   }
-  return '${a.toRadixString(16)} ${b.toRadixString(16)}';
+
+  Uint8List close() => Uint8List.sublistView(
+    ByteData(16)
+      ..setUint64(0, _a)
+      ..setUint64(8, _b),
+  );
 }
 
 /// [bytes] as hexadecimal digits.

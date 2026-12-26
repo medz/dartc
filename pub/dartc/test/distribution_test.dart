@@ -106,7 +106,7 @@ int answer() => 42;
   ]) {
     final file = File.fromUri(directory.uri.resolve('library'));
     final cli = await Process.run(Platform.resolvedExecutable, [
-      ...['run', 'dartc', source.path, '--kind', kind.name],
+      ...['run', 'dartc', source.path, '--emit', kind.name],
       ...['--target', target.label, '-o', file.path],
     ]);
     expect(cli.exitCode, 0, reason: '${cli.stderr}');
