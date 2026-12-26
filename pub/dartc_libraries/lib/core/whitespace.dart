@@ -15,7 +15,7 @@ bool _isWhitespace(int unit) => unit <= 0x20
 /// The index after the last unit of [text] that is not a space, or zero.
 int _endOfText(String text) {
   var end = text.length;
-  while (end > 0 && _isWhitespace(text.codeUnitAt(end - 1))) {
+  while (end > 0 && _isWhitespace(_unitAt(text, end - 1))) {
     end--;
   }
   return end;
@@ -25,7 +25,7 @@ int _endOfText(String text) {
 /// [end].
 int _startOfText(String text, int end) {
   var start = 0;
-  while (start < end && _isWhitespace(text.codeUnitAt(start))) {
+  while (start < end && _isWhitespace(_unitAt(text, start))) {
     start++;
   }
   return start;
