@@ -6,7 +6,7 @@ import 'dart:collection';
 import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:core';
 import 'dart:math' show min;
-import 'dart:typed_data' show Uint8List;
+import 'dart:typed_data' show Uint16List, Uint8List;
 
 import 'package:dartc_libraries/bytes.dart' show bytesOf;
 import 'package:dartc_libraries/decimal.dart';

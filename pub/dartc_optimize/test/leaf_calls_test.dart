@@ -78,36 +78,39 @@ bool _staysCall(List<(ValueId, MirOp)> definitions, {bool repeated = false}) {
       .any((op) => op is StaticCall && op.target == callee.declaration);
 }
 
+/// Reads an element of a list and computes [more] values from it.
+MirFunction _read({int more = 0}) => MirFunction(_id('read'), [
+  BasicBlock(
+    _b(0),
+    [_v(0), _v(1)],
+    [(_v(2), ReadField(_v(0), 1)), (_v(3), IntBelow(_v(1), _v(2)))],
+    Branch(_v(3), Edge(_b(2)), Edge(_b(1))),
+  ),
+  BasicBlock(
+    _b(1),
+    [],
+    [
+      (_v(4), StaticCall(_id('bad'), [_v(1)])),
+    ],
+    Return(_v(4)),
+    cold: true,
+  ),
+  BasicBlock(_b(2), [], [
+    (_v(5), ReadField(_v(0), 0, reference: true)),
+    (_v(6), ReadField(_v(0), 2)),
+    (_v(7), IntLiteral(4)),
+    (_v(8), IntMultiply(_v(1), _v(7))),
+    (_v(9), ReadSpan(_v(5), _v(6), _v(8), bytes: 4)),
+    for (var i = 9; i < 9 + more; i++) (_v(i + 1), IntMultiply(_v(i), _v(i))),
+  ], Return(_v(9 + more))),
+]);
+
 /// How many of two calls stay that read an element of a list and compute [more]
 /// values from it. With [other], the caller also calls a function that nothing
 /// is known of, so that it keeps its frame. With [last], it ends with a call to
 /// one that returns null, and returns null itself.
 int _readsThatStay({int more = 0, bool other = false, bool last = false}) {
-  final read = MirFunction(_id('read'), [
-    BasicBlock(
-      _b(0),
-      [_v(0), _v(1)],
-      [(_v(2), ReadField(_v(0), 1)), (_v(3), IntBelow(_v(1), _v(2)))],
-      Branch(_v(3), Edge(_b(2)), Edge(_b(1))),
-    ),
-    BasicBlock(
-      _b(1),
-      [],
-      [
-        (_v(4), StaticCall(_id('bad'), [_v(1)])),
-      ],
-      Return(_v(4)),
-      cold: true,
-    ),
-    BasicBlock(_b(2), [], [
-      (_v(5), ReadField(_v(0), 0, reference: true)),
-      (_v(6), ReadField(_v(0), 2)),
-      (_v(7), IntLiteral(4)),
-      (_v(8), IntMultiply(_v(1), _v(7))),
-      (_v(9), ReadSpan(_v(5), _v(6), _v(8), bytes: 4)),
-      for (var i = 9; i < 9 + more; i++) (_v(i + 1), IntMultiply(_v(i), _v(i))),
-    ], Return(_v(9 + more))),
-  ]);
+  final read = _read(more: more);
   const signature = CallSignature(returnsReference: true);
   final ending = MirFunction(_id('ending'), [
     BasicBlock(
@@ -209,6 +212,42 @@ bool _loopCalls(int others, {int size = 9}) {
     (b) =>
         repeated.contains(b.id) && b.definitions.any((d) => d.$2 is StaticCall),
   );
+}
+
+/// Whether a loop calls a function that reads an element or fails, if a trip
+/// has [more] operations and also makes an unknown call if it [calls].
+bool _loopCallsRead(int more, {required bool calls}) {
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(_b(0), [_v(0), _v(1)], const [], Jump(Edge(_b(1), [_v(1)]))),
+    BasicBlock(
+      _b(1),
+      [_v(2)],
+      [
+        (_v(3), StaticCall(_id('read'), [_v(0), _v(2)])),
+        if (calls) (_v(4), StaticCall(_id('other'), [_v(3)])),
+        for (var i = 5; i < 5 + more; i++) (_v(i), IntMultiply(_v(2), _v(2))),
+        (_v(5 + more), IntLess(_v(3), _v(1))),
+      ],
+      Branch(_v(5 + more), Edge(_b(1), [_v(3)]), Edge(_b(2))),
+    ),
+    BasicBlock(_b(2), const [], const [], Return(_v(2))),
+  ]);
+  // Another caller, as an only one would take the body whatever its size.
+  final beside = _body(
+    'beside',
+    [_v(0)],
+    [
+      (_v(1), StaticCall(_id('read'), [_v(0), _v(0)])),
+    ],
+  );
+  final read = _read(more: 4);
+  final inliner = LeafInliner({
+    for (final f in [read, caller, beside]) f.declaration: f,
+  });
+  return inliner
+      .inline(caller, maxValues: 1000)
+      .callees
+      .contains(read.declaration);
 }
 
 /// How many calls stay where `make` gives the first object of a loop, which
@@ -511,6 +550,12 @@ void main() {
   test('a loop takes in what makes the object it starts with', () {
     expect(_callsAround(seen: true), 5);
     expect(_callsAround(seen: false), 3);
+  });
+
+  test('a loop takes in a read unless that is a small part of a trip', () {
+    expect(_loopCallsRead(4, calls: true), isFalse);
+    expect(_loopCallsRead(40, calls: false), isFalse);
+    expect(_loopCallsRead(40, calls: true), isTrue);
   });
 
   test('a loop calls a long function', () {

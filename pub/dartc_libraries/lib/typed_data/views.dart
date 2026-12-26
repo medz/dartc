@@ -27,8 +27,3 @@ ByteBuffer bufferOf(Bytes bytes) => ByteBuffer._(bytes, false);
 
 /// New bytes that are anything until each is written. Nobody may see one before.
 Uint8List unsetBytes(int length) => _Uint8List(Bytes.unset(length), 0, length);
-
-/// The first [used] of [list], which came from [unsetBytes], with room for
-/// [length] bytes. Nobody uses [list] after that.
-Uint8List grownBytes(Uint8List list, int used, int length) =>
-    _Uint8List(bytesOf(list).grow(length, used, true), 0, length);

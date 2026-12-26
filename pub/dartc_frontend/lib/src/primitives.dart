@@ -150,19 +150,6 @@ extension on _Builder {
       );
     }
     switch (name) {
-      case 'grow':
-        final length = word(0);
-        final grown = _define(
-          GrowArray(
-            span.owner,
-            length,
-            word(1),
-            _as(args[2], _Value.boolean).word,
-            classTag: sources._byteList,
-            bytes: 1,
-          ),
-        );
-        return _Typed(kind, [_define(PayloadOf(grown)), length, grown]);
       case 'from':
         final [address, length, owner] = self.lanes;
         return _Typed(kind, [

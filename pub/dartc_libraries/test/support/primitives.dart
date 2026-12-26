@@ -55,9 +55,6 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
 
   factory over(Uint8List list) => Bytes._(0, list);
 
-  Bytes grow(int length, int used, bool releases) =>
-      Bytes(length)..copy(0, this, 0, used);
-
   Bytes from(int offset) => Bytes._(
     _address + offset,
     Uint8List.sublistView(

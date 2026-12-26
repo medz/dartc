@@ -44,10 +44,9 @@ final class _CopyingBuilder() implements BytesBuilder {
 
   void _grow(int needed) {
     // Nobody sees what is after the length before [takeBytes] clears it.
-    final room = math.max(math.max(needed, 256), 2 * _length);
-    _buffer = _length == 0
-        ? unsetBytes(room)
-        : grownBytes(_buffer, _length, room);
+    final grown = unsetBytes(math.max(math.max(needed, 256), 2 * _length));
+    grown.setRange(0, _length, _buffer);
+    _buffer = grown;
   }
 
   @override

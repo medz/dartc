@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 /// A loop over a list whose class only the run tells, for each way in which a
 /// list can hold its elements.
@@ -10,6 +11,8 @@ void main() {
   _changes();
   _once();
   _indexed();
+  _casts();
+  _typed();
 }
 
 /// [elements] in lists of every kind, of which two are a user's.
@@ -302,4 +305,74 @@ void _indexed() {
     fails = true;
   }
   assert(fails);
+}
+
+/// What a loop over [source] as [T] meets, up to an element of another type.
+String _seen<T>(Iterable<Object?> source) {
+  final seen = StringBuffer();
+  try {
+    for (final x in source.cast<T>()) {
+      seen.write('$x ');
+    }
+  } on TypeError {
+    seen.write('!');
+  }
+  return '$seen';
+}
+
+void _casts() {
+  assert(_seen<int>([1, 2]) == '1 2 ' && _seen<int>(<Object?>[]) == '');
+  assert(_seen<int>([1, 'a', 2]) == '1 !' && _seen<int>([1, null]) == '1 !');
+  assert(_seen<int?>([1, null]) == '1 null ');
+  assert(_seen<num>(<int>[1]) == '1 ' && _seen<num>([1, 2.5]) == '1 2.5 ');
+  assert(_seen<double>(<double>[0.5]) == '0.5 ');
+  assert(_seen<String>({'a', 'b', 3}) == 'a b !');
+  assert(_seen<String>(_Stepping(<Object>['a', 3])) == 'a !');
+  assert(_seen<(int, String)>([(1, 'a'), (1, 2)]) == '(1, a) !');
+  final List<num> list = [1, 2, 3];
+  var sum = 0, fails = false;
+  for (final x in list.cast<int>()) {
+    if (x == 2) continue;
+    sum += x;
+  }
+  assert(sum == 4);
+  try {
+    for (final x in list.cast<int>()) {
+      list.add(x);
+    }
+  } on ConcurrentModificationError {
+    fails = list.length == 4;
+  }
+  assert(fails);
+}
+
+/// Loops over lists of a fixed length, which hold their numbers in their own
+/// way.
+void _typed() {
+  final bytes = Uint8List.fromList([1, 0x80, 255, 4]);
+  assert([for (final x in bytes) x].join(' ') == '1 128 255 4');
+  final signed = Int8List.sublistView(bytes, 1, 3);
+  assert([for (final x in signed) x].join(' ') == '-128 -1');
+  final fixed = signed.asUnmodifiableView();
+  assert([for (final x in fixed) x].join(' ') == '-128 -1');
+  final doubles = Float32List.fromList([0.5, -2]);
+  assert([for (final x in doubles) x].join(' ') == '0.5 -2.0');
+  final lanes = Int32x4List(2)..[1] = Int32x4(1, 2, 3, 4);
+  assert([for (final x in lanes) x.w].join(' ') == '0 4');
+  for (final _ in Int64List(0)) {
+    assert(false);
+  }
+  // The loop keeps its list, and reads each element at its turn.
+  var words = Uint16List.fromList([1, 2, 3, 4]);
+  final seen = <int>[], made = <int Function()>[];
+  for (final x in words) {
+    if (x == 2) continue;
+    seen.add(x);
+    made.add(() => x);
+    if (x == 9) break;
+    words[2] = 9;
+    words = Uint16List(1);
+  }
+  assert(seen.join(' ') == '1 9');
+  assert(made.map((f) => f()).join(' ') == '1 9');
 }
