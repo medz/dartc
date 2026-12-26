@@ -351,6 +351,30 @@ Future<void> crowds() async {
   }
 }
 
+/// A chain of so many nodes, of which each has a name of its own.
+Node chain(int length) {
+  Node? first;
+  for (var i = 0; i < length; i++) {
+    first = Node('$i')..next = first;
+  }
+  return first!;
+}
+
+/// A message holds nothing of a longer or shorter one before it.
+Future<void> sizes() async {
+  for (final length in [3, 5000, 2, 700, 60000, 20, 5000, 1]) {
+    var node = await sent<Node?>(chain(length));
+    for (var i = length - 1; i >= 0; i--) {
+      if (node!.name != '$i') throw StateError('${node.name} is not $i');
+      node = node.next;
+    }
+    check(node == null, 'the end of a chain of $length');
+  }
+  // One that cannot be sent leaves the next as it is.
+  refuses([chain(900), Marked()]);
+  check((await sent(chain(9))).name == '8', 'a chain after a refusal');
+}
+
 /// A copy of the object for an isolate still controls it.
 Future<void> controllers() async {
   final copy = await sent(Isolate.current);
@@ -377,6 +401,7 @@ Future<void> main() async {
   await transfers();
   await rawPorts();
   await crowds();
+  await sizes();
   refuses(ReceivePort()..close());
   refuses(RawReceivePort()..close());
   refuses(Finalizer<int>((_) {}));

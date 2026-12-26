@@ -20,8 +20,10 @@ final class _Parcel(Object? value) {
   }
 
   /// Sends it to the receiver [id] of [mailbox], unless its isolate has ended.
-  void send(int mailbox, int id) =>
-      _post(mailbox, id, _word, addressOf(_copier.copies), _copier.length);
+  void send(int mailbox, int id) {
+    _post(mailbox, id, _word, addressOf(_copier.copies), _copier.length);
+    _copier.leave();
+  }
 
   /// Leaves it to [_LastWord.sendAll]. Gives where it is.
   int keep(_SendPort port, int next) {
@@ -34,6 +36,7 @@ final class _Parcel(Object? value) {
     store64(memory + 32, length);
     store64(memory + 40, copies);
     Bytes.at(copies, length).copy(0, _copier.copies, 0, length);
+    _copier.leave();
     return memory;
   }
 }

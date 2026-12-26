@@ -56,27 +56,48 @@ const _layoutStart = 16;
 const _noteStart = 24;
 final _knownClasses = Bytes(_classCount * _classBytes);
 
+/// What a [_Copier] leaves to the next. The collector would run far more often
+/// if each large message made these anew.
+Bytes? _leftCopies, _leftPlaces;
+
+/// The most bytes that one leaves.
+const _mostLeft = 1 << 20;
+
 /// Copies the objects that [_root] leads to, one after the other, for a heap
 /// that does not have them. The collector never moves an object, so an address
 /// tells them apart.
 final class _Copier(final Object? _root) {
   final _classes = _knownClasses;
   final _layouts = objectLayouts();
-  var _copies = Bytes.unset(0);
+  var _copies = _leftCopies ?? Bytes.unset(0);
   var _end = 0;
 
   /// The place of the last reference in words.
   var _chain = 0;
 
-  /// The address of each object and one more than its place. The size is a power
-  /// of two, at least twice the number of objects.
-  var _places = Bytes(512);
+  /// The address of each object and one more than its place, in the [_size]
+  /// bytes from [_start] on. That is a power of two, with entries for at least
+  /// twice the number of objects.
+  var _places = _leftPlaces ?? Bytes.unset(1024);
+  var _start = 0, _size = 0;
   var _count = 0;
 
   final _notes = <int>[];
 
   /// The objects that lose their bytes to the copies.
   final _givers = <_Transferable>[];
+
+  this {
+    _leftCopies = _leftPlaces = null;
+    _takePlaces(512);
+  }
+
+  /// Lets the next one have the arrays. Nobody reads the copies any more.
+  void leave() {
+    if (_copies.length + _places.length > _mostLeft) return;
+    _leftCopies = _copies;
+    _leftPlaces = _places;
+  }
 
   Bytes get copies => _copies;
   int get length => _end;
@@ -183,7 +204,7 @@ final class _Copier(final Object? _root) {
 
   /// Copies the object at [address], for which [at] is the free entry.
   int _enter(int at, int address) {
-    if (++_count * 32 > _places.length) {
+    if (++_count * 32 > _size) {
       _makeRoom(0);
       at = _entryOf(address);
     }
@@ -289,27 +310,29 @@ final class _Copier(final Object? _root) {
 
   /// The entry of [address], or a free one for it.
   int _entryOf(int address) {
-    final last = _places.length - 16;
+    final last = _size - 16;
     for (
       var at = (address * 0x9e3779b97f4a7c15 >>> 32) * 16 & last;
       ;
       at = at + 16 & last
     ) {
-      final other = _places.getInt64(at);
-      if (other == address || other == 0) return at;
+      final other = _places.getInt64(_start + at);
+      if (other == address || other == 0) return _start + at;
     }
   }
 
   /// Lets [more] objects have entries.
   void _makeRoom(int more) {
-    final old = _places, least = (_count + more) * 32;
-    if (least <= old.length) return;
-    var length = old.length;
-    while (length < least) {
-      length *= 2;
+    final least = (_count + more) * 32;
+    if (least <= _size) return;
+    final old = _places, first = _start, past = _start + _size;
+    var size = _size;
+    while (size < least) {
+      size *= 2;
     }
-    _places = Bytes(length);
-    for (var i = 0; i < old.length; i += 16) {
+    _start = past;
+    _takePlaces(size);
+    for (var i = first; i < past; i += 16) {
       final address = old.getInt64(i);
       if (address == 0) continue;
       final at = _entryOf(address);
@@ -317,6 +340,16 @@ final class _Copier(final Object? _root) {
         ..set64(at, address)
         ..set64(at + 8, old.getInt64(i + 8));
     }
+  }
+
+  /// Makes [size] bytes for entries, after those that are in use if they fit.
+  void _takePlaces(int size) {
+    _size = size;
+    if (_start + size > _places.length) {
+      _start = 0;
+      _places = Bytes.unset(2 * size);
+    }
+    _places.fill(_start, _start + size, 0);
   }
 
   int _reserve(int bytes) {
