@@ -260,7 +260,8 @@ final class Constraints(
 
   /// Learns from the bound of the type parameter at [index]. What it says of
   /// the others stays: `A<X extends Iterable<Y>, Y>(X x)` has its `Y` from it.
-  /// Returns the bound if it has to stand for `dynamic`, which is above it.
+  /// Returns the bound if it has to stand for a type that all others are below,
+  /// such as `dynamic`.
   TypeId? _boundInstead(int index, List<TypeId> solution) {
     final (:lower, :upper) = _merged(index);
     if (lower != TypeId.unknown) {
@@ -277,7 +278,8 @@ final class Constraints(
       _log.add(_Constraint(index, upper: bound));
       return null;
     }
-    return lower == TypeId.dynamicType && _types.isKnown(bound) ? bound : null;
+    final isAbove = _types.isKnown(lower) && _subtypes.isTop(lower);
+    return isAbove && _types.isKnown(bound) ? bound : null;
   }
 
   TypeId _solution(({TypeId lower, TypeId upper}) merged) {

@@ -16,6 +16,7 @@ extension on Inference {
     _shorted = null;
     var type = _assigned(node, context);
     if (_shorted case final shorted?) {
+      _leaveIfNever(type);
       type = _types.nullable(type);
       _flow.now = _flow.join(_flow.now, shorted);
     }

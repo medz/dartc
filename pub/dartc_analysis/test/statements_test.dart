@@ -74,6 +74,7 @@ void inner(bool some) {
 ''');
   });
   test('what an assertion changes', _testAssertions);
+  test('selectors after a test for null', _testSelectors);
 }
 
 /// A program without assertions does nothing of what is in them.
@@ -99,5 +100,43 @@ int cleared() {
 int tested(int? value) {
   assert(value != null, 'no value');
   return value; //! expected int, found int?
+}
+''');
+
+/// `?.` skips nothing where its target has no null. The type of that is
+/// believed as anywhere else.
+void _testSelectors() => expectRules('''
+class Box {
+  void put(int value) {}
+  Never fail() => throw '';
+}
+int put(Box? box) {
+  int value;
+  if (box != null) {
+    box?.put(value = 1);
+  } else {
+    value = 2;
+  }
+  return value;
+}
+int cascade(Box? box) {
+  int value;
+  if (box != null) {
+    box?..put(1)..put(value = 1);
+  } else {
+    value = 2;
+  }
+  return value;
+}
+int skipped(Box? box) {
+  int value;
+  box?.put(value = 1);
+  return value; //! may not be assigned yet
+}
+int left(Box box) {
+  box?.fail();
+}
+int stays(Box? box) { //! missing return of int
+  box?.fail();
 }
 ''');
