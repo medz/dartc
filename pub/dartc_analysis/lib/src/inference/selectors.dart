@@ -248,6 +248,7 @@ extension on Inference {
       _setArguments(node, arguments);
       return _core('Type');
     }
+    if (_constructorOf(left) != null) _failGeneric(node);
     var type = _target(left);
     if (_types.kind(_program.lookup.interfaceOf(type)) != .function) {
       final member = _find(node, type, .call, .get);

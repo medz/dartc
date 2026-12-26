@@ -14,6 +14,8 @@ void main() {
   test('collections', _testCollections);
   test('type parameters after a test', _testParameters);
   test('late', _testLate);
+  test('operators', _testOperators);
+  test('type arguments of constructors', _testConstructors);
   test('assigned to a dynamic variable', _testDynamic);
 }
 
@@ -237,3 +239,42 @@ void assigned((Next,) record, int Function(int) a) {
   (a,) = record; //! expected int Function(int), found Next
 }
 ''');
+
+/// `++` gives the operator an int, whatever that takes. An extension type can
+/// have operators of its own instead of those of a number.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17011-L17034)
+void _testOperators() {
+  expectRules('''
+class Text {
+  Text operator +(String other) => this;
+  Text operator -(double other) => this;
+}
+void change(Text text) {
+  text++; //! expected String, found int
+  text--; //! expected double, found int
+}
+extension type Money(int cents) implements int {
+  Money operator *(Money other) => Money(cents * other.cents);
+  Money remainder(Money other) => other;
+}
+Money product(Money a, Money b) => a * b;
+Money rest(Money a, Money b) => a.remainder(b);
+int sum(Money a, Money b) => a + b;
+Money wrong(Money a, Money b) => a + b; //! expected Money, found int
+''');
+}
+
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
+void _testConstructors() {
+  expectRules('''
+class Box<T> {
+  Box();
+  Box.of(T value);
+  static T same<T>(T value) => value;
+}
+final right = (Box<int>.new, Box<int>.of(1), Box.same<int>, Box.same<int>(1));
+Box<int> made = Box.new<int>(); //! type arguments go behind the class, not its constructor
+Box<int> other = .of<int>(1); //! type arguments go behind the class, not its constructor
+final torn = Box.of<int>; //! type arguments go behind the class, not its constructor
+''');
+}
