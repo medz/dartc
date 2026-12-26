@@ -177,10 +177,11 @@ To judge it, find what the [authority](#what-decides-behavior) says:
 | `absent` | The test needs what dartc leaves out. | Nothing changes here. The issue closes with the reason. |
 
 A verdict is an entry of `tool/sdk_tests/verdicts.json` with the digest and the
-failure of the issue. `basis` links the clause or the comment that decides. A
-verdict ends when the test or its first failure changes, and the issue of the
-test opens again, as it does for a test that passed and fails again. Remove the
-entry of a test that passes.
+failure of the issue. A failure that quotes what dartc may change, such as the
+frames of a stack trace, is cut there and ends with `…`. `basis` links the
+clause or the comment that decides. A verdict ends when the test or its first
+failure changes, and the issue of the test opens again, as it does for a test
+that passed and fails again. Remove the entry of a test that passes.
 
 The report gives for each library the share that passes of the tests that
 apply: those that pass, the defects and those not judged yet.

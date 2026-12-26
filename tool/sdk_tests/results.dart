@@ -90,7 +90,10 @@ final class Results({
 }
 
 /// One entry of `verdicts.json`. It holds as long as the test has [digest] and
-/// fails with one of [failures], since a test ends at its first failure.
+/// fails with one of [failures], since a test ends at its first failure. One
+/// that ends with `…` stands for every failure that begins as it does, for a
+/// failure that quotes what dartc may change, such as the frames of a stack
+/// trace.
 final class Judgment(final Map<String, Object?> json) {
   late final String digest = json['digest']! as String;
   late final List<Object?> failures = json['failures']! as List;
@@ -107,8 +110,18 @@ final class Judgment(final Map<String, Object?> json) {
       key: Judgment(value! as Map<String, Object?>),
   };
 
-  bool covers(TestResult result) =>
-      result.digest == digest && failures.contains(result.failure);
+  bool covers(TestResult result) {
+    final failure = result.failure;
+    if (result.digest != digest || failure == null) return false;
+    for (final known in failures.cast<String>()) {
+      if (known == failure) return true;
+      if (known.endsWith('…') &&
+          failure.startsWith(known.substring(0, known.length - 1))) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// The failures in [results] that no verdict of [judgments] covers, by name.
