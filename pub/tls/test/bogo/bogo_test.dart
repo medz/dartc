@@ -71,7 +71,7 @@ void _judge(File report, String output) {
   failed.difference(expected).map(reportOf).forEach(printOnFailure);
   expect(failed, expected);
   // The others ask for what the client does not have, or are for servers.
-  expect(all('PASS').length, greaterThanOrEqualTo(450));
+  expect(all('PASS').length, greaterThanOrEqualTo(540));
 }
 
 /// Fetches the source below [work], and builds what is in [runner] of it.
@@ -225,11 +225,36 @@ final _differences = {
     'TrailingMessageData-NewSessionTicket-TLS',
     'WrongMessageType-NewSessionTicket-TLS',
   ],
-  'The client has no certificate, so it ignores which ones a server wants '
+  'The client has one certificate, so it ignores whose ones a server wants '
       '(RFC 9846, 4.3).': [
     'ExtensionTrailingData-CertificateAuthorities-Client-TLS-TLS13',
-    'ExtensionTrailingData-SignatureAlgorithms-Client-TLS-TLS13',
     'RejectEmptyCertificateAuthorities-Client-TLS-TLS13',
+  ],
+  'A client without a certificate that fits says so and goes on '
+      '(RFC 9846, 4.5.2).': [
+    'CheckClientCertificateTypes',
+    for (final hash in ['256', '384', '512']) ...[
+      'Client-Sign-RSA_PKCS1_SHA$hash-TLS13',
+      'Client-SignDefault-RSA_PKCS1_SHA$hash-TLS13',
+    ],
+    for (final version in ['12', '13']) ...[
+      'Client-SignDefault-ECDSA_SHA1-TLS$version',
+      'Client-SignDefault-RSA_PKCS1_SHA1-TLS$version',
+      'Client-SignDefault-RSA_PKCS1_SHA256_LEGACY-TLS$version',
+    ],
+    'ClientAuth-NoFallback-ECDSA',
+    'ClientAuth-NoFallback-RSA',
+    'ClientAuth-NoFallback-TLS13',
+    'NoCommonAlgorithms',
+    'NoCommonAlgorithms-TLS13',
+  ],
+  'Nobody can choose the kind of signature that the client makes.': [
+    'Client-Sign-Negotiate-ECDSA_P384_SHA384-TLS12',
+    for (final hash in ['256', '384', '512'])
+      'Client-Sign-Negotiate-RSA_PKCS1_SHA$hash-TLS12',
+    for (final hash in ['384', '512'])
+      for (final version in ['12', '13'])
+        'Client-Sign-Negotiate-RSA_PSS_SHA$hash-TLS$version',
   ],
   'Empty texts may hide how much is sent (RFC 9846, 5.1), and each costs the '
       'server as much.': [
