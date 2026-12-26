@@ -2,6 +2,7 @@ import 'dart:collection';
 
 void main() {
   _laziness();
+  _unreadElements();
   _adapters();
   _walks();
   _ranges();
@@ -28,6 +29,52 @@ class _NumberIterator(final _Numbers _source) implements Iterator<int> {
     current++;
     return true;
   }
+}
+
+/// Counts how often the elements of a list are read.
+class _Read(final List<int> _elements) extends Iterable<int> {
+  int read = 0;
+  @override
+  Iterator<int> get iterator => _ReadIterator(this);
+}
+
+class _ReadIterator(final _Read _source) implements Iterator<int> {
+  int _index = -1;
+  @override
+  bool moveNext() => ++_index < _source._elements.length;
+  @override
+  int get current {
+    _source.read++;
+    return _source._elements[_index];
+  }
+}
+
+/// An element that is passed over is not read.
+void _unreadElements() {
+  final numbers = _Read([1, 2, 3, 4]);
+
+  /// Whether [action] gives [result] and reads that many elements.
+  bool reads(int count, Object? result, Object? Function() action) {
+    numbers.read = 0;
+    return action() == result && numbers.read == count;
+  }
+
+  assert(reads(1, 3, () => numbers.skip(2).first));
+  assert(reads(1, 4, () => numbers.skip(3).single));
+  assert(reads(1, 4, () => numbers.skip(1).skip(2).first));
+  assert(reads(0, true, () => numbers.skip(9).isEmpty));
+  assert(reads(1, 3, () => numbers.elementAt(2)));
+  assert(reads(1, 4, () => numbers.elementAtOrNull(3)));
+  assert(reads(0, null, () => numbers.elementAtOrNull(4)));
+  assert(reads(2, 3, () => numbers.skip(1).take(2).last));
+  assert(_throws<IndexError>(() => numbers.elementAt(4)));
+  final iterator = numbers.skip(5).iterator;
+  assert(!iterator.moveNext() && !iterator.moveNext());
+
+  assert([1, 2].lastOrNull == 2 && <int>[].lastOrNull == null);
+  assert([1, 2, 3].skip(1).first == 2 && [1, 2].skip(3).isEmpty);
+  assert(_isList([1, 2, 3].where((x) => true).skip(2), [3]));
+  assert(_isList([1, 2, 3].where((x) => true).skip(4), []));
 }
 
 void _laziness() {

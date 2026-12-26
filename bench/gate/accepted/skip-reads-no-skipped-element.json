@@ -1,0 +1,8 @@
+{
+  "why": "skip and elementAt pass over an element without reading it, as they did before the iterators shared a walker, so an iterator whose current fails or counts is asked only for what is used. skip over a list in place now takes one step for all of them.",
+  "fixes": "#810",
+  "bytes": {
+    "dart_style": 80,
+    "dartc": 304
+  }
+}
