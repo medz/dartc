@@ -15,13 +15,12 @@ permissions:
   contents: read
 
 # A new push to a pull request replaces its run, and so does its end, which runs
-# nothing. On main one run goes at a time and only the newest commit waits for
-# it, so merges share the runners of macOS and Windows. A run started by hand,
-# as before a release, or by the clock waits for no other.
+# nothing. Any other run waits for none. On main that is for each job to do: one
+# of a kind goes at a time and only that of the newest commit waits for it. So
+# merges share the runners, and what waits for a runner of macOS, which can take
+# an hour, does not hold up the rest.
 concurrency:
-  group: >-
-    ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.ref || github.run_id) }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -197,6 +196,7 @@ jobs:
   portable:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'portable')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-portable
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -243,6 +243,7 @@ jobs:
   bootstrap:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'bootstrap')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-bootstrap
     runs-on: ubuntu-24.04
     env:
       DARTC_INSTALL: ${{ github.workspace }}/build/release
@@ -286,6 +287,7 @@ jobs:
   gate:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'gate')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-gate
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -419,6 +421,7 @@ jobs:
   linux:
     needs: scope
     if: needs.scope.outputs.linux != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -463,6 +466,7 @@ jobs:
   macos:
     needs: scope
     if: needs.scope.outputs.macos != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -521,6 +525,7 @@ jobs:
   windows:
     needs: scope
     if: needs.scope.outputs.windows != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
