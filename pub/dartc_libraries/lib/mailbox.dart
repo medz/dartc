@@ -324,7 +324,7 @@ final class _Queue(final int _queue, var int _next) {
 }
 
 /// Nanoseconds that a thread looks for the next message before it sleeps.
-const _moment = 10000;
+const _moment = 20000;
 
 final class _Mailbox._(final int address) extends Watcher {
   final _messages = _Queue(address, loadInt64(address + _firstMessage));
