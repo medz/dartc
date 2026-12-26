@@ -30,6 +30,12 @@ void main() {
   test('values without a length at the start', _testBer);
 }
 
+/// What makes OpenSSL know its old ciphers. Version 1.1 always does.
+final _legacy =
+    '${Process.runSync('openssl', ['version']).stdout}'.startsWith('OpenSSL 1.')
+    ? ''
+    : ' -provider default -provider legacy';
+
 /// Where the command `openssl` works.
 final class _Files(final Directory _work) {
   Uint8List openssl(String arguments) {
@@ -78,7 +84,7 @@ void _testCiphers(_Files files) {
         final key = some(size), block = some(first), text = some(length);
         write('text', text);
         final data = openssl(
-          'enc -$name -provider default -provider legacy -in text '
+          'enc -$name$_legacy -in text '
           '-K ${hexOf(key)} -iv ${hexOf(block)}',
         );
         expect(make(key).decrypt(data, block), text);
@@ -125,7 +131,7 @@ void _testKeys(_Files files) {
         : 'größer';
     test('by PKCS #8 with $how', () {
       final text = openssl(
-        'pkcs8 -topk8 -in key.pem -provider default -provider legacy $how '
+        'pkcs8 -topk8 -in key.pem$_legacy $how '
         '-passout file:${password == null ? 'plain' : 'other'}',
       );
       if (password != null) return check(utf8.decode(text), () => key);
@@ -137,10 +143,10 @@ void _testKeys(_Files files) {
   for (final cipher in ['aes128', 'aes192', 'aes256', 'des', 'des3']) {
     test('by old files of OpenSSL with $cipher', () {
       final text = openssl(
-        'rsa -in key.pem -provider default -provider legacy -traditional '
+        'pkey -in key.pem$_legacy -traditional '
         '-$cipher -passout file:other',
       );
-      final plain = openssl('rsa -in key.pem -traditional -outform DER');
+      final plain = openssl('pkey -in key.pem -traditional -outform DER');
       check(utf8.decode(text), () => plain);
       check(utf8.decode(text).replaceAll('\n', '\r\n'), () => plain);
     });
@@ -274,13 +280,13 @@ void _testChain(_Files files) {
   write('others.pem', [...read('ca.pem'), ...read('middle.pem')]);
   for (final how in [
     '',
-    ' -macalg SHA512 -iter 1',
+    ' -macalg SHA512 -noiter -nomaciter',
     ' -macalg SHA384 -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-RC2-40',
     ' -nomac',
   ]) {
     run(
       'pkcs12 -export -in own.pem -inkey own.key -certfile others.pem -out '
-      'own.p12 -passout pass:secret -provider default -provider legacy$how',
+      'own.p12 -passout pass:secret$_legacy$how',
     );
     final identity = TlsIdentity.pkcs12(read('own.p12'), password: 'secret');
     expect(identity.certificates, [

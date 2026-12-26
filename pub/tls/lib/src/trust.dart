@@ -21,17 +21,26 @@ TlsFailure? judgeServer(
   required String host,
   required DateTime now,
 }) {
-  final failure = judgeServerItself(leaf, host);
+  final failure = judgeItself(leaf, host);
   if (failure != null) return failure;
-  // A certificate holds in all of its last second.
-  final seconds = (now.millisecondsSinceEpoch / 1000).floor();
-  return _Search(others, roots, seconds).judge(leaf);
+  return _Search(others, roots, now, isForServer: true).judge(leaf);
 }
 
-/// What is wrong with [leaf] as the certificate of the server [host], whoever
-/// vouches for it.
-TlsFailure? judgeServerItself(Certificate leaf, String host) {
-  if (!includesHost(leaf.names, host)) {
+/// Why [leaf] is not to be trusted as the certificate of a client, as
+/// [judgeServer] tells it for a server. Whose it is, the caller has to see.
+TlsFailure? judgeClient(
+  Certificate leaf,
+  List<Certificate> others,
+  List<Certificate> roots, {
+  required DateTime now,
+}) =>
+    judgeItself(leaf, null) ??
+    _Search(others, roots, now, isForServer: false).judge(leaf);
+
+/// What is wrong with [leaf] as the certificate of the server [host], or as that
+/// of a client if that is null, whoever vouches for it.
+TlsFailure? judgeItself(Certificate leaf, String? host) {
+  if (host != null && !includesHost(leaf.names, host)) {
     final isAscii = host.codeUnits.every((unit) => unit < 128);
     return TlsFailure(
       .badCertificate,
@@ -59,10 +68,15 @@ TlsFailure? judgeServerItself(Certificate leaf, String host) {
 final class _Search(
   final List<Certificate> _others,
   final List<Certificate> _roots,
+  DateTime now, {
 
-  /// The seconds since 1970.
-  final int _now,
-) {
+  /// Whether the first certificate has to be that of a server, or else of
+  /// a client.
+  required final bool _isForServer,
+}) {
+  /// The seconds since 1970. A certificate holds in all of its last one.
+  final int _now = (now.millisecondsSinceEpoch / 1000).floor();
+
   /// How many certificates may lie between the first one and a root.
   static const _longest = 6;
 
@@ -152,10 +166,10 @@ final class _Search(
         'A certificate has expired.',
       );
     }
-    if (!certificate.isForServers) {
-      return const TlsFailure(
+    if (!(_isForServer ? certificate.isForServers : certificate.isForClients)) {
+      return TlsFailure(
         .unsupportedCertificate,
-        'A certificate is not for servers.',
+        'A certificate is not for ${_isForServer ? 'servers' : 'clients'}.',
       );
     }
     return null;

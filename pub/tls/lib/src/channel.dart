@@ -9,18 +9,28 @@ import 'message.dart';
 import 'record.dart';
 
 /// Turns records into messages, texts and alerts, and those into records.
-final class Channel() {
+final class Channel({required bool isClient}) {
   /// Records, and what those hold of messages.
   final _arrived = Input(), _messages = Input();
-  Protection _reading = Unprotected(), _writing = Unprotected();
+  Protection _reading = Unprotected(),
+      _writing = Unprotected(beginsOld: isClient);
   final _output = <Uint8List>[];
 
-  /// Whether the server may send records that say nothing, which devices
+  /// Whether the other side may send records that say nothing, which devices
   /// between both sides expect, and whether this side has to send one.
   /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#appendix-E.4)
-  var dropsChanges = true, owesChange = false;
+  var dropsChanges = isClient, owesChange = false;
 
   var _hasDropped = false;
+
+  /// How many bytes of text to skip that no key of this connection protects.
+  var _early = 0;
+
+  /// Skips text that the client protects with a key of a former connection,
+  /// until something has a key that this side knows. No server lets more than
+  /// this follow without an answer.
+  /// [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846#section-4.3.10)
+  void skipEarlyText() => _early = 1 << 15;
 
   /// How much arrived since the last text of either side that led nowhere.
   var _idle = 0;
@@ -54,6 +64,7 @@ final class Channel() {
       final record = nextRecord(_arrived, _reading.limit);
       if (record == null) return null;
       final isChange = record[0] == ContentType.changeCipherSpec;
+      if (_early > 0 && _isEarly(record)) continue;
       final (type, content) = isChange && dropsChanges
           ? Unprotected().open(record)
           : _reading.open(record);
@@ -78,12 +89,26 @@ final class Channel() {
     }
   }
 
+  /// Whether [record] is text of a former connection.
+  bool _isEarly(Uint8List record) {
+    if (record[0] != ContentType.applicationData || _reading.fits(record)) {
+      if (record[0] != ContentType.changeCipherSpec) _early = 0;
+      return false;
+    }
+    _early -= record.length;
+    if (_early > 0) return true;
+    throw const TlsFailure(
+      .unexpectedMessage,
+      'The client sends too much that nobody can read.',
+    );
+  }
+
   /// Counts what led nowhere. An endless row of it would keep this side busy.
   void countIdle() {
     if (++_idle > 32) {
       throw const TlsFailure(
         .unexpectedMessage,
-        'The server keeps sending what leads nowhere.',
+        'The other side keeps sending what leads nowhere.',
       );
     }
   }
@@ -171,7 +196,7 @@ final class Channel() {
 
 const unexpected = TlsFailure(
   .unexpectedMessage,
-  'The server sent something that has no place there.',
+  'The other side sent something that has no place there.',
 );
 
 const changedHandshake = TlsFailure(

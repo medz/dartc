@@ -51,9 +51,10 @@ void main() {
       for (final root in systemRoots(environment: environment).certificates)
         root.names.single.text,
     ];
+    final between = Platform.isWindows ? ';' : ':';
     final file = {'SSL_CERT_FILE': '$path/roots.pem'};
     expect(hosts(file), [_both[0]]);
-    expect(hosts({...file, 'SSL_CERT_DIR': '$path/none:$path'}), _both);
+    expect(hosts({...file, 'SSL_CERT_DIR': '$path/none$between$path'}), _both);
     expect(
       () => hosts({'SSL_CERT_FILE': '$path/none'}),
       throwsUnsupportedError,

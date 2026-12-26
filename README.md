@@ -301,12 +301,10 @@ dartc math.dart --emit shared \
 ```
 
 Secure connections with `dart:io` use the libraries of iOS. Android has none for
-programs, so clients there use [`pub/tls`](pub/tls), which is written in Dart and
-[has had no outside audit](pub/tls/SECURITY.md). They trust the roots of the
-system that the user has not turned off, do not read the
-`network_security_config` of the app, and take keys of RSA, P-256 and P-384 for a
-certificate of their own. Servers still need OpenSSL there, as `libssl.so.3` and
-`libcrypto.so.3`, and fail without it.
+programs, so they use [`pub/tls`](pub/tls) there, which is written in Dart and
+[has had no outside audit](pub/tls/SECURITY.md). It trusts the roots of the system
+that the user has not turned off, does not read the `network_security_config` of
+the app, and takes keys of RSA, P-256 and P-384.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
@@ -508,17 +506,17 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load the libraries of the system, except clients on
-Android: OpenSSL 3 on Linux, Network.framework and Secure Transport on macOS, Schannel on Windows. Before a connection begins, it
-gets the library with the newest version of TLS that has all it asks for. It
-keeps that library and never tries again with less. All honor the roots of the
-system or of the program, check the name of the server and use certificates of
-clients. If no library has what a connection asks for, it fails with a
+Programs that use TLS load the libraries of the system, except on Android:
+OpenSSL 3 on Linux, Network.framework and Secure Transport on macOS, Schannel on
+Windows. Before a connection begins, it gets the library with the newest version
+of TLS that has all it asks for. It keeps that library and never tries again with
+less. All honor the roots of the system or of the program, check the name of the
+server and use certificates of clients. If no library has what a connection asks for, it fails with a
 `TlsException` that names what is missing.
 
 | | Newest version | Chooses a protocol (ALPN) | Tells the keys |
 | --- | --- | --- | --- |
-| Android, client | TLS 1.3 | yes | yes |
+| Android, both sides | TLS 1.3 | yes | yes |
 | Linux, both sides | TLS 1.3 | yes | yes |
 | Windows, both sides | TLS 1.3 | yes | no |
 | macOS, client | TLS 1.3 | yes | no |

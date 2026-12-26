@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'aead.dart';
 import 'aes_gcm.dart';
 import 'chacha20_poly1305.dart';
+import 'curve.dart';
 import 'hash.dart';
 
 /// A cipher and the length of its keys.
@@ -18,7 +19,10 @@ enum Cipher(final int keyBytes, final Aead Function(Uint8List key) use) {
 /// Who may sign the key exchange of TLS 1.2.
 enum Signer() {
   rsa,
-  curve,
+  curve;
+
+  /// The one with a key of [curve], or of RSA if that is null.
+  static Signer of(Curve? curve) => curve == null ? rsa : Signer.curve;
 }
 
 /// The cipher and the hash of a connection, by their number. The first is what

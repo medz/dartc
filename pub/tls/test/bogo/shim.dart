@@ -1,24 +1,23 @@
-/// A client that does what a case of BoGo, the test suite of BoringSSL, wants.
+/// A side that does what a case of BoGo, the test suite of BoringSSL, wants.
 /// [The protocol](https://boringssl.googlesource.com/boringssl/+/HEAD/ssl/test/PORTING.md)
 library;
 
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:tls/src/client.dart';
+import 'package:tls/src/connection.dart';
 import 'package:tls/src/failure.dart';
 import 'package:tls/src/identity.dart';
 import 'package:tls/src/key_exchange.dart';
 import 'package:tls/src/signature.dart';
 
-/// The status that says that a case needs what this client does not have.
+/// The status that says that a case needs what this side does not have.
 const _notThere = 89;
 
 /// Flags that ask for nothing here, and how many values follow them.
 const _ignored = {
   // Only the engine is tried, and there is a verdict for each certificate.
   '-trust-cert': 1,
-  '-verify-peer': 0,
   '-reverify-on-resume': 0,
   // Everything works without waiting in the same way.
   '-async': 0,
@@ -27,18 +26,18 @@ const _ignored = {
   '-expect-no-session': 0,
   '-expect-ticket-supports-early-data': 0,
   '-expect-no-offer-early-data': 0,
-  // The client speaks no older version.
+  // This side speaks no older version.
   '-no-tls1': 0,
   '-no-tls11': 0,
-  // The server sees these too, and the client does not tell.
+  // The other side sees these too, and this one does not tell.
   '-expect-curve-id': 1,
   '-expect-hrr': 0,
   '-expect-no-hrr': 0,
   '-expect-peer-signature-algorithm': 1,
 };
 
-/// Flags that restrict the client to a value, and the values that it knows
-/// anyway. It then has more to offer, which the server does not take.
+/// Flags that restrict this side to a value, and the values that it knows
+/// anyway. It then has more to offer, which the other side does not take.
 final _restricting = {
   '-curves': {for (final group in Group.values) group.code},
   '-verify-prefs': signatureKinds.toSet(),
@@ -62,6 +61,7 @@ final class _Wish() {
     '-expect-alpn',
     '-cert-file',
     '-key-file',
+    '-select-alpn',
   };
   static const _knownFlags = {
     '-ipv6',
@@ -74,6 +74,11 @@ final class _Wish() {
     '-verify-fail',
     '-use-custom-verify-callback',
     '-write-different-record-sizes',
+    '-server',
+    '-verify-peer',
+    '-require-any-client-certificate',
+    '-decline-alpn',
+    '-reject-alpn',
   };
 
   factory of(List<String> arguments) {
@@ -108,7 +113,7 @@ final class _Wish() {
     return names;
   }
 
-  /// Who the client is.
+  /// Who this side is.
   late final TlsIdentity? identity = () {
     final certificates = values['-cert-file'], key = values['-key-file'];
     if (certificates == null || key == null) return null;
@@ -130,36 +135,57 @@ final class _Exchange(final _Wish _wish) {
     _wish.flags.contains('-ipv6') ? '::1' : '127.0.0.1',
     int.parse(_wish.values['-port']!),
   );
-  late final _client = TlsClient(
-    host: _wish.values['-host-name'] ?? '192.0.2.1',
-    protocols: _wish.protocols,
-    identity: _wish.identity,
-    allowsTls12: !_wish.flags.contains('-no-tls12'),
-    recordsPerKey: _wish.flags.contains('-key-update') ? 0 : null,
-  );
+  late final TlsConnection _side = _has('-server')
+      ? TlsServer(
+          identity: _wish.identity ?? (throw StateError('No certificate')),
+          protocols: switch (_wish.values['-select-alpn']) {
+            final name? => [name],
+            null => [if (_has('-reject-alpn')) 'nothing that anybody has'],
+          },
+          needsProtocol: _has('-reject-alpn'),
+          asksClient: _has('-verify-peer'),
+          needsClient: _has('-require-any-client-certificate'),
+          allowsTls12: !_has('-no-tls12'),
+          recordsPerKey: _has('-key-update') ? 0 : null,
+        )
+      : TlsClient(
+          host: _wish.values['-host-name'] ?? '192.0.2.1',
+          protocols: _wish.protocols,
+          identity: _wish.identity,
+          allowsTls12: !_has('-no-tls12'),
+          recordsPerKey: _has('-key-update') ? 0 : null,
+        );
+
+  bool _has(String flag) => _wish.flags.contains(flag);
 
   void _flush() {
-    if (_client.takeOutput() case final bytes?) _socket.writeFromSync(bytes);
+    if (_side.takeOutput() case final bytes?) _socket.writeFromSync(bytes);
   }
 
-  /// Waits for more of the server. False if nothing follows.
+  /// Waits for more of the other side. False if nothing follows.
   bool _wait() {
     _flush();
-    final bytes = _socket.readSync(1 << 14);
+    final List<int>? bytes;
+    try {
+      bytes = _socket.readSync(1 << 14);
+    } on OSError {
+      // The other side found something wrong and went away.
+      return false;
+    }
     if (bytes == null || bytes.isEmpty) return false;
-    _client.add(.fromList(bytes));
+    _side.add(.fromList(bytes));
     return true;
   }
 
-  /// The next text of the server, or null at its end.
+  /// The next text of the other side, or null at its end.
   Uint8List? _read() {
     if (_first case final text?) {
       _first = null;
       return text;
     }
-    while (!_client.hasEnded) {
-      if (_client.read() case final text?) return text;
-      if (_client.hasEnded) break;
+    while (!_side.hasEnded) {
+      if (_side.read() case final text?) return text;
+      if (_side.hasEnded) break;
       if (!_wait()) return null;
     }
     return null;
@@ -167,7 +193,7 @@ final class _Exchange(final _Wish _wish) {
 
   void _write(Uint8List text) {
     for (var at = 0; at < text.length;) {
-      at += _client.write(Uint8List.sublistView(text, at));
+      at += _side.write(Uint8List.sublistView(text, at));
       _flush();
     }
   }
@@ -184,14 +210,14 @@ final class _Exchange(final _Wish _wish) {
     }
   }
 
-  /// Says what is left, and lets the server end the connection.
+  /// Says what is left, and lets the other side end the connection.
   void _leave() {
     try {
       _flush();
       _socket.shutdown(.send);
       while (_socket.readSync(1 << 14)?.isNotEmpty ?? false) {}
     } on OSError {
-      // The server did.
+      // The other side did.
     }
     _socket.closeSync();
   }
@@ -200,50 +226,50 @@ final class _Exchange(final _Wish _wish) {
   Uint8List? _first;
 
   void _shake() {
-    while (_client.state == .shaking) {
-      _first = _client.read();
-      if (_client.state == .shaking && !_wait()) _client.finish();
+    while (_side.state == .shaking) {
+      _first = _side.read();
+      if (_side.state == .shaking && !_wait()) _side.finish();
     }
   }
 
   void _talk() {
     _shake();
-    if (_wish.flags.contains('-verify-fail')) {
+    if (_has('-verify-fail')) {
       final failure = TlsFailure(
-        _wish.flags.contains('-use-custom-verify-callback')
+        _has('-use-custom-verify-callback')
             ? .certificateUnknown
             : .handshakeFailure,
         'It is not trusted.',
       );
-      _client.reject(failure);
+      _side.reject(failure);
       throw failure;
     }
-    _client.accept();
+    if (_side.state == .judging) _side.accept();
     _flush();
     _shake();
     final protocol = _wish.values['-expect-alpn'];
-    if (protocol != null && protocol != _client.protocol) {
-      throw StateError('The protocol is ${_client.protocol}.');
+    if (protocol != null && protocol != _side.protocol) {
+      throw StateError('The protocol is ${_side.protocol}.');
     }
-    if (_wish.flags.contains('-write-different-record-sizes')) {
+    if (_has('-write-different-record-sizes')) {
       const lengths = [1, 255, 256, 257, 16383, 16384, 16385];
       for (final length in [...lengths, 32767, 32768, 32769]) {
         _write(Uint8List(length)..fillRange(0, length, 0x42));
       }
     }
-    if (_wish.flags.contains('-shim-writes-first')) {
+    if (_has('-shim-writes-first')) {
       _write(.fromList('hello'.codeUnits));
     }
-    if (!_wish.flags.contains('-shim-shuts-down')) {
+    if (!_has('-shim-shuts-down')) {
       for (var text = _read(); text != null; text = _read()) {
         _write(Uint8List.fromList([for (final byte in text) byte ^ 0xff]));
       }
     }
-    _client.close();
+    _side.close();
     _flush();
-    if (_wish.flags.contains('-check-close-notify')) {
+    if (_has('-check-close-notify')) {
       while (_read() != null) {}
-      _client
+      _side
         ..finish()
         ..read();
     }

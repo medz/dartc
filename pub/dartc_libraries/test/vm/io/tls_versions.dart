@@ -370,7 +370,10 @@ Future<void> distrust(String home) async {
     ..useCertificateChain('$home/client.pem')
     ..usePrivateKey('$home/client.key');
   // With TLS 1.2, Schannel sends the certificate before anyone can judge.
-  for (final version in [if (!Platform.isWindows) '-tls1_2', '-tls1_3']) {
+  for (final version in [
+    if (_isOwn || !Platform.isWindows) '-tls1_2',
+    '-tls1_3',
+  ]) {
     for (final accepts in [false, true]) {
       final free = await ServerSocket.bind('127.0.0.1', 0);
       final port = free.port;

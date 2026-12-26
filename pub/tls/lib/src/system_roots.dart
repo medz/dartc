@@ -14,9 +14,9 @@ import 'roots.dart';
 ///
 /// As for OpenSSL, `SSL_CERT_FILE` in [environment] names a file to use in
 /// place of that of the system, and `SSL_CERT_DIR` names directories,
-/// separated by colons. That works on every system. Without [environment], that
-/// of the program counts, and the files are read once. What the user turned off
-/// is looked up each time.
+/// separated by colons, or by semicolons on Windows. That works on every system.
+/// Without [environment], that of the program counts, and the files are read once.
+/// What the user turned off is looked up each time.
 ///
 /// Throws an [UnsupportedError] if there are none.
 TlsRoots systemRoots({Map<String, String>? environment}) {
@@ -51,7 +51,9 @@ List<Certificate> _read(Map<String, String> environment) {
     }
   }
   if (directories != null) {
-    directories.split(':').forEach((path) => _addDirectory(roots, path));
+    directories
+        .split(Platform.isWindows ? ';' : ':')
+        .forEach((path) => _addDirectory(roots, path));
   } else if (hasFiles && roots.isEmpty && file == null) {
     for (final directory in _directories) {
       if (_addDirectory(roots, directory)) break;
@@ -123,7 +125,7 @@ bool _addDirectory(List<Certificate> roots, String path) {
   final known = roots.length;
   try {
     for (final FileSystemEntity(:path) in Directory(path).listSync()) {
-      final name = path.substring(path.lastIndexOf('/') + 1);
+      final name = path.substring(path.lastIndexOf(Platform.pathSeparator) + 1);
       if (name.indexOf('.') == 8) _addFile(roots, path);
     }
   } on FileSystemException {
