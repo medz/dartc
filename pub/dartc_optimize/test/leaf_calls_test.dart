@@ -52,21 +52,22 @@ Iterable<MirOp> _chosen(List<MirFunction> targets) {
   return inliner.inline(caller, maxValues: 100).operations.values;
 }
 
-/// Whether a call to a function of [definitions] with two parameters stays.
-bool _staysCall(List<(ValueId, MirOp)> definitions) {
+/// Whether a call to a function of [definitions] with two parameters stays,
+/// which a loop makes if [repeated].
+bool _staysCall(List<(ValueId, MirOp)> definitions, {bool repeated = false}) {
   final callee = _body('callee', [_v(0), _v(1)], definitions);
   // Two calls, as the only one would take the body whatever its size, and
   // neither is the last thing that the caller does, which has a frame anyway.
-  final caller = _body(
-    'caller',
-    [_v(0), _v(1)],
-    [
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(_b(0), [_v(0), _v(1)], const [], Jump(Edge(_b(1)))),
+    BasicBlock(_b(1), const [], [
       (_v(2), StaticCall(_id('callee'), [_v(0), _v(1)])),
       (_v(3), StaticCall(_id('callee'), [_v(1), _v(0)])),
       (_v(4), StaticCall(_id('other'), [_v(0)])),
       (_v(5), WordEquals(_v(2), _v(3))),
-    ],
-  );
+    ], Branch(_v(5), Edge(_b(repeated ? 1 : 2)), Edge(_b(2)))),
+    BasicBlock(_b(2), const [], const [], Return(_v(0))),
+  ]);
   final inliner = LeafInliner({
     for (final f in [callee, caller]) f.declaration: f,
   });
@@ -407,10 +408,10 @@ void _grown() {
   });
 
   test('a function that many call takes in what adds little', () {
-    expect(_staysWith(3, more: 1), isTrue);
-    expect(_staysWith(4, more: 1), isFalse);
+    expect(_staysWith(4, more: 1), isTrue);
+    expect(_staysWith(5, more: 1), isFalse);
     expect(_staysWith(8, more: 3), isTrue);
-    expect(_staysWith(12, more: 3), isFalse);
+    expect(_staysWith(9, more: 3), isFalse);
     expect(_staysWith(99, more: 8), isFalse);
     expect(_staysWith(99, more: 9), isTrue);
   });
@@ -426,8 +427,62 @@ void _grown() {
   });
 }
 
+void _costs() {
+  test('a record of what a small callee reads costs nothing', () {
+    List<(ValueId, MirOp)> sums(int n) => [
+      for (var i = 0; i < n; i++) (_v(i + 2), IntAdd(_v(i), _v(i + 1))),
+    ];
+    expect(_staysCall(sums(4)), isFalse);
+    expect(
+      _staysCall([
+        ...sums(4),
+        (_v(6), ConstructRecord([_v(4), _v(5)])),
+      ]),
+      isFalse,
+    );
+    expect(_staysCall(sums(5)), isTrue);
+  });
+
+  test('the high half of a product costs nothing beside the low one', () {
+    List<(ValueId, MirOp)> halves(ValueId other) => [
+      (_v(2), IntMultiply(_v(0), _v(1))),
+      (_v(3), IntMultiplyHigh(_v(0), other)),
+      (_v(4), IntAdd(_v(2), _v(0))),
+      (_v(5), IntAdd(_v(3), _v(1))),
+      (_v(6), IntAdd(_v(4), _v(5))),
+    ];
+    expect(_staysCall(halves(_v(1))), isFalse);
+    expect(_staysCall(halves(_v(0))), isTrue);
+  });
+
+  test('a call in a body costs more where no loop repeats it', () {
+    List<(ValueId, MirOp)> calls(int sums) => [
+      (_v(2), StaticCall(_id('inner'), [_v(0)])),
+      for (var i = 0; i < sums; i++) (_v(i + 3), IntAdd(_v(i + 2), _v(1))),
+    ];
+    expect(_staysCall(calls(2)), isFalse);
+    expect(_staysCall(calls(3)), isTrue);
+    expect(_staysCall(calls(3), repeated: true), isFalse);
+    expect(_staysCall(calls(4), repeated: true), isTrue);
+  });
+
+  test('a small number to compare with costs nothing', () {
+    expect(
+      _staysCall([
+        (_v(2), IntAdd(_v(0), _v(1))),
+        (_v(3), IntAdd(_v(2), _v(1))),
+        (_v(4), IntAdd(_v(3), _v(1))),
+        (_v(5), IntLiteral(7)),
+        (_v(6), IntBelow(_v(4), _v(5))),
+      ]),
+      isFalse,
+    );
+  });
+}
+
 void main() {
   group('what callers take in or get moved', _grown);
+  group('what a body costs', _costs);
 
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
@@ -463,45 +518,5 @@ void main() {
     final left = _chosen([_calls('a', 9), _calls('b', 8)]);
     expect(left.whereType<Invoke>(), hasLength(1));
     expect(left.whereType<StaticCall>(), isEmpty);
-  });
-
-  test('a record of what a small callee reads costs nothing', () {
-    List<(ValueId, MirOp)> sums(int n) => [
-      for (var i = 0; i < n; i++) (_v(i + 2), IntAdd(_v(i), _v(i + 1))),
-    ];
-    expect(_staysCall(sums(4)), isFalse);
-    expect(
-      _staysCall([
-        ...sums(4),
-        (_v(6), ConstructRecord([_v(4), _v(5)])),
-      ]),
-      isFalse,
-    );
-    expect(_staysCall(sums(5)), isTrue);
-  });
-
-  test('the high half of a product costs nothing beside the low one', () {
-    List<(ValueId, MirOp)> halves(ValueId other) => [
-      (_v(2), IntMultiply(_v(0), _v(1))),
-      (_v(3), IntMultiplyHigh(_v(0), other)),
-      (_v(4), IntAdd(_v(2), _v(0))),
-      (_v(5), IntAdd(_v(3), _v(1))),
-      (_v(6), IntAdd(_v(4), _v(5))),
-    ];
-    expect(_staysCall(halves(_v(1))), isFalse);
-    expect(_staysCall(halves(_v(0))), isTrue);
-  });
-
-  test('a small number to compare with costs nothing', () {
-    expect(
-      _staysCall([
-        (_v(2), IntAdd(_v(0), _v(1))),
-        (_v(3), IntAdd(_v(2), _v(1))),
-        (_v(4), IntAdd(_v(3), _v(1))),
-        (_v(5), IntLiteral(7)),
-        (_v(6), IntBelow(_v(4), _v(5))),
-      ]),
-      isFalse,
-    );
   });
 }

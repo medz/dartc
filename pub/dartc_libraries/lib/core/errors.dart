@@ -37,12 +37,11 @@ class Error {
     0x0d => r'\r',
     0x09 => r'\t',
     0x7f => r'\x7f',
-    < 0x10 => '\\x0${_digit(unit)}',
-    < 0x20 => '\\x1${_digit(unit - 0x10)}',
+    < 0x20 => '\\x${unit >> 4}${_digits.substring(unit & 15, (unit & 15) + 1)}',
     _ => null,
   };
 
-  static String _digit(int n) => '0123456789abcdef'.substring(n, n + 1);
+  static const _digits = '0123456789abcdef';
 
   static Never throwWithStackTrace(Object error, StackTrace stackTrace) =>
       throwAgain(error, stackTrace);

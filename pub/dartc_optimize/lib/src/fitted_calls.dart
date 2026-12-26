@@ -55,6 +55,21 @@ extension _FittedCalls on LeafInliner {
         _ => false,
       };
 
+  /// Whether [body] takes no more room than [call] in [block]. A call in it
+  /// has to have its arguments in their places and all other values where it
+  /// leaves them. That counts too unless [block] is one of [repeated], where the
+  /// body saves time.
+  bool _isNoLarger(
+    List<(ValueId, MirOp)> body,
+    StaticCall call,
+    BasicBlock<MirOp> block,
+    Set<BlockId> Function() repeated,
+  ) {
+    final room = (block.cold ? 1 : 2 + call.arguments.length) - _size(body);
+    final calls = body.where((d) => d.$2 is StaticCall).length;
+    return room >= calls || room >= 0 && repeated().contains(block.id);
+  }
+
   /// [body] where each parameter that has one in [literals] is that literal.
   static MirFunction _folded(MirFunction body, List<MirOp?> literals) {
     var next = body.valueLimit;

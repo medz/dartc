@@ -262,10 +262,15 @@ final class Members(
       );
       return _types.withResult(shape, self);
     }
-    return name == .unnamed && !_hasConstructor(type)
-        ? _types.function(self)
-        : TypeId.none;
+    if (name != .unnamed) return .none;
+    return _implied[type] ??= _hasConstructor(type)
+        ? TypeId.none
+        : _types.function(self);
   }
+
+  /// The type of the constructor that each class has without a declaration, or
+  /// none if it declares one.
+  final _implied = <ClassId, TypeId>{};
 
   bool _hasConstructor(ClassId type) {
     final isEnum = _declarations.kind(type) == .enumeration;
