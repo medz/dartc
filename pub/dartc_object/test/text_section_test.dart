@@ -151,6 +151,15 @@ void _gaps() {
   ]);
   expect(padded.symbols, {'first': 0, 'loop': 64});
   expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
+
+  // The loop that fits at 5 places in a line takes the one that both fit.
+  final picked = TextSection.assemble([
+    _body('first', 50),
+    _body('short', 40, _loop),
+    _body('long', 60, const [(0, 60)]),
+    _body('filler', 14),
+  ]);
+  expect(picked.symbols, {'first': 0, 'filler': 50, 'long': 64, 'short': 128});
 }
 
 void _loops() {

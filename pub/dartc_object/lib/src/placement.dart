@@ -27,6 +27,15 @@ final class _Chain(final List<Fragment> functions) {
     return fits == 0 ? -1 : fits;
   }();
 
+  /// At how many offsets within a line every loop stays within one.
+  late final _choices = () {
+    var n = 0;
+    for (var o = 0; o < codeLine; o++) {
+      n += _fits >> o & 1;
+    }
+    return n;
+  }();
+
   /// The fewest bytes to skip from [at] to keep every loop within a line.
   int skipFrom(int at) {
     var skip = 0;
@@ -53,11 +62,7 @@ Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
 /// [anchor], so everything up to it keeps its place. A function that
 /// [shares] the bytes of one placed before it adds none.
 ///
-/// Two orders are worked out. One places each function as soon as its
-/// loops fit. The other keeps functions without loops or call maps, apart
-/// from the first, back to fill a gap before a loop. Moving a call map
-/// would lengthen the frame table between its neighbours. The text takes
-/// the order that needs fewer padding bytes.
+/// The text takes the one of [_orders] that needs the fewest padding bytes.
 void _placeLoops(
   Iterable<Fragment> functions,
   BytesBuilder text,
@@ -66,20 +71,50 @@ void _placeLoops(
   required Object? Function(Fragment) shares,
 }) {
   final chains = _chains(functions).toList();
-  final eager = _arrange(chains, text.length, anchor, shares, fill: false);
-  // Without padding there is no gap to fill.
-  final filled = eager.padding == 0
-      ? eager
-      : _arrange(chains, text.length, anchor, shares, fill: true);
-  final plan = filled.padding < eager.padding ? filled : eager;
-  for (final (skip, chain) in plan.steps) {
+  _Plan? plan;
+  for (final (:fill, :rarest) in _orders) {
+    final next = _arrange(
+      chains,
+      text.length,
+      anchor,
+      shares,
+      fill: fill,
+      rarest: rarest,
+    );
+    if (plan == null || next.padding < plan.padding) plan = next;
+    if (plan.padding == 0) break;
+  }
+  for (final (skip, chain) in plan!.steps) {
     // Nothing runs between functions. INT3 stops anything that would.
     if (skip != 0) text.add(Uint8List(skip)..fillRange(0, skip, 0xcc));
     chain.functions.forEach(place);
   }
 }
 
+/// Each order places a function as soon as its loops fit. With `fill`,
+/// functions without loops or call maps, apart from the first, stay back to
+/// fill a gap before a loop. Moving a call map would lengthen the frame table
+/// between its neighbours. With `rarest`, the function that fits at the fewest
+/// offsets goes first among those that fit.
+const _orders = [
+  (fill: false, rarest: false),
+  (fill: true, rarest: false),
+  (fill: false, rarest: true),
+  (fill: true, rarest: true),
+];
+
 typedef _Plan = ({List<(int, _Chain)> steps, int padding});
+
+/// The place in [waiting] of a chain whose loops fit at [at], or -1.
+int _fitting(List<_Chain> waiting, int at, {required bool rarest}) {
+  var best = -1;
+  for (final (i, chain) in waiting.indexed) {
+    if (chain.skipFrom(at) != 0) continue;
+    if (!rarest) return i;
+    if (best < 0 || chain._choices < waiting[best]._choices) best = i;
+  }
+  return best;
+}
 
 _Plan _arrange(
   List<_Chain> chains,
@@ -87,6 +122,7 @@ _Plan _arrange(
   String? anchor,
   Object? Function(Fragment) shares, {
   required bool fill,
+  required bool rarest,
 }) {
   var at = start, padding = 0;
   final seen = <Object>{}, steps = <(int, _Chain)>[];
@@ -132,15 +168,15 @@ _Plan _arrange(
     put(chain);
     fixed = fixed && chain.functions.every((f) => f.symbol != anchor);
     while (!fixed) {
-      final i = waiting.indexWhere((w) => w.skipFrom(at) == 0);
+      final i = _fitting(waiting, at, rarest: rarest);
       if (i < 0) break;
       put(waiting.removeAt(i));
     }
   }
   while (waiting.isNotEmpty) {
-    var best = 0;
-    var skip = waiting[0].skipFrom(at);
-    for (var i = 1; i < waiting.length && skip != 0; i++) {
+    var best = max(_fitting(waiting, at, rarest: rarest), 0);
+    var skip = waiting[best].skipFrom(at);
+    for (var i = 0; i < waiting.length && skip != 0; i++) {
       final next = waiting[i].skipFrom(at);
       if (next < skip) (best, skip) = (i, next);
     }
