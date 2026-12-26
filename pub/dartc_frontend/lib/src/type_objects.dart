@@ -99,9 +99,7 @@ extension on LibraryMir {
     }
     hash = hash & ~1 | (shaped.isNullable ? 1 : 0);
     final c = _typeClass;
-    _objects
-      ..create(c)
-      ..create(_sortClass);
+    _objects.create(c);
     final symbol = _constants.add(c.tag, [
       shaped.form,
       _constantTypes([for (final a in arguments) a.word]),
@@ -279,7 +277,10 @@ extension on LibraryMir {
         (hash, unit) => (hash ^ unit) * _hashFactor,
       );
       _forms.add((symbol: symbol, sort: sort, key: key, type: type));
-      _objects.create(_typeForm);
+      // A boxed record can need its form without ever making a Type.
+      _objects
+        ..create(_typeForm)
+        ..create(_sortClass);
     }
     return _address(symbol);
   }
