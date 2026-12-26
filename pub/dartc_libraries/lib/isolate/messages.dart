@@ -62,7 +62,8 @@ void _fill(int address, int copies, int length) =>
     Bytes.at(address, length).copy(0, Bytes.at(copies, length), 0, length);
 
 /// A message to the receiver [id] of [mailbox] with room for [length] bytes, or
-/// 0 if nobody would get it. Only the number for commands is less than zero. Many bytes are in [memory], if that is given.
+/// 0 if nobody would get it. Only the number for commands is less than zero.
+/// Many bytes are in [memory], if that is given.
 int _reserve(int mailbox, int id, int root, int length, [int memory = 0]) {
   final queue = id < 0 ? controlsOf(mailbox) : mailbox;
   final isInside = length <= _mostInside;
