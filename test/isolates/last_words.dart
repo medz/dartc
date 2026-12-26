@@ -35,6 +35,7 @@ Future<void> main() async {
   await shapes();
   await many();
   await rounds();
+  await together();
   await failures();
   await nobody();
   if (exitCode == 0) print('done');
@@ -113,6 +114,22 @@ Future<void> rounds() async {
     final round = 6 * i;
     check(same(one, numbers(block + round * 999, round + 1)), 'round $round');
   }
+}
+
+/// An array can lie where others came in before, each in pages of its own.
+Future<void> together() async {
+  final (all, sum) = await Isolate.run(() async {
+    var sum = 0;
+    for (var i = 0; i < 40; i++) {
+      final part = await Isolate.run(() => numbers(block + 5000 * i, i));
+      sum += part.last;
+    }
+    // The parts are dead, so the next arrays can take their place.
+    final waste = [for (var i = 0; i < 200000; i++) List.filled(20, i)];
+    return (numbers(16 * block, 11), sum + waste.length);
+  });
+  check(same(all, numbers(16 * block, 11)), 'all together');
+  check(sum > 200000, 'the sum');
 }
 
 /// The isolate goes on with its bytes if something else cannot be sent.

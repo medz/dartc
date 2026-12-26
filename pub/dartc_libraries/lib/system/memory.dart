@@ -77,8 +77,8 @@ int _map(int address, int bytes, int protection, int flags, int file) {
   return result;
 }
 
-/// What pages [takeMemory] can move. A system can have larger ones.
-const pageBytes = 1 << 12;
+/// The largest pages that a kernel of this processor has.
+int get pageBytes => isArm64 ? 1 << 16 : 1 << 12;
 
 /// Copies [length] bytes, at least two pages, from memory that nobody reads
 /// again before it is written. On Linux the pages themselves move. For that both
@@ -86,28 +86,24 @@ const pageBytes = 1 << 12;
 void takeMemory(int to, int from, int length) {
   final target = Bytes.at(to, length), source = Bytes.at(from, length);
   if (isDarwin || isWindows) return target.copy(0, source, 0, length);
-  const canMove = 1, isFixed = 2, leavesZeros = 4, isInvalid = -22;
+  const canMove = 1, isFixed = 2, leavesZeros = 4;
   final start = -from & (pageBytes - 1);
   final size = length - start & -pageBytes, end = start + size;
   target
     ..copy(0, source, 0, start)
     ..copy(end, source, end, length - end);
-  final result = systemCall(
-    _Call.remap,
-    from + start,
-    size,
-    size,
-    canMove | isFixed | leavesZeros,
-    to + start,
-  );
-  if (result > 0) return;
-  // The kernel is older or has larger pages, and else it is short of memory.
-  // Then nothing can be left at the target.
-  if (result != isInvalid) {
-    const rights = _readable | _writable;
-    _map(to + start, size, rights, _private | _anonymous | _fixed, -1);
-  }
-  target.copy(start, source, start, size);
+  // The pages first go where nothing is. Nothing has changed if that fails, as
+  // before Linux 5.7 or where the source is in several mappings. A move to the
+  // target that failed could leave a hole there for another thread.
+  final between = _remap(from + start, size, canMove | leavesZeros, 0);
+  if (between == 0) return target.copy(start, source, start, size);
+  if (_remap(between, size, canMove | isFixed, to + start) == 0) _abort();
+}
+
+/// Where the pages are now, or 0 if they did not move.
+int _remap(int from, int size, int flags, int to) {
+  final result = systemCall(_Call.remap, from, size, size, flags, to);
+  return result < 0 && result >= -4095 ? 0 : result;
 }
 
 int _tryMap(int address, int bytes, int protection, int flags, int file) =>
