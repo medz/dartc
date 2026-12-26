@@ -43,14 +43,23 @@ extension SoleCalls on LeafInliner {
     },
   );
 
-  /// The body for [call] if no other enters it. One that only fails stays, and
-  /// so does one of numbers alone, whose own calls threads can share.
+  /// The body for [call] if no other enters it or if it is less than a call. One
+  /// that only fails stays, and so does one of numbers alone, whose own calls
+  /// threads can share.
   _Leaf? _sole(StaticCall call) =>
-      _uses[call.target] == 1 &&
+      (_uses[call.target] == 1 || _isBare(call.target)) &&
           !_failing.contains(call.target) &&
           !_scalars.contains(call.target)
       ? _leaf(call.target)
       : null;
+
+  /// Whether [target] does one thing at most. A function that calls others in a
+  /// circle can end like that after its callers were finished.
+  bool _isBare(Declaration target) => switch (bodyOf(target)?.blocks) {
+    [BasicBlock(:final definitions, end: Return())] =>
+      definitions.length <= 1 && definitions.every((d) => !d.$2.effects.calls),
+    _ => false,
+  };
 
   bool _callsAlone(BasicBlock<MirOp> block) =>
       !block.cold &&
@@ -59,7 +68,7 @@ extension SoleCalls on LeafInliner {
           final StaticCall call when !block.catches(d.$1) => switch (_sole(
             call,
           )) {
-            final callee? => _movable(call, callee),
+            final callee? => _isBare(call.target) || _movable(call, callee),
             null => false,
           },
           _ => false,

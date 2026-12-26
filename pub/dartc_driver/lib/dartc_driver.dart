@@ -213,9 +213,7 @@ final class ObjectPlan({
     _open(_read!);
     _read = null;
     final root = _front.start!;
-    final selected = _select([
-      root,
-    ], scope: _code.simplifies && !collectsAlways);
+    final selected = _select([root]);
     // The functions as the front end gave them are dead now too.
     collectNext();
     final reached = _complete(selected, [root]);
