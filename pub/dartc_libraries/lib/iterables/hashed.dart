@@ -254,6 +254,17 @@ base class HashedSet<E>(super.keying)
   void retainWhere(bool Function(E element) test) =>
       removeIndices((index) => !test(keySlots[index]));
 
+  @override
+  bool any(bool Function(E element) test) {
+    final changes = this.changes, removed = _removed;
+    for (var i = 0; i < used; i++) {
+      if (removed != null && _isRemoved(removed, i)) continue;
+      if (test(keySlots[i])) return true;
+      checkChanges(changes);
+    }
+    return false;
+  }
+
   /// A set that compares its elements in the same way.
   @override
   Set<E> toSet() => HashedSet<E>(keying)..addAll(this);

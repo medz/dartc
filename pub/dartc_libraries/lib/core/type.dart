@@ -6,57 +6,40 @@ abstract interface class Type {
   String toString();
 }
 
-/// Lists of one class need no dispatch. An element that the form of a type says
-/// is there needs no check either, so most of this reads it with [_List._at].
+/// The arguments of a type. Its form tells how many there are.
 typedef _Types = Storage<_RuntimeType>;
 
 /// What a type is besides its arguments. The compiler makes one form for each
 /// declaration and for each shape of functions and records.
-final class _TypeForm {
-  final _TypeSort _sort;
-  final int _hash;
+final class const _TypeForm(
+  final _TypeSort _sort,
+  final int _hash,
 
   /// The name of a class.
-  final String _name;
+  final String _name,
 
   /// This says something only of functions and records.
-  final _Shape _shape;
+  final _Shape _shape,
 
   /// These name the type parameters of a class by their numbers. A type
   /// parameter that a subtype test made has the bounds of all made with it.
-  final _Types _supertypes;
-
-  const _TypeForm(
-    this._sort,
-    this._hash,
-    this._name,
-    this._shape,
-    this._supertypes,
-  );
-}
+  final _Types _supertypes,
+);
 
 /// What a function takes or a record holds, but for the types.
-final class _Shape {
+final class const _Shape(
   /// The names of the last fields or parameters.
-  final _UnmodifiableList<String> _names;
+  final _UnmodifiableList<String> _names,
 
   /// How many fields or parameters come before the ones with [_names], and how
   /// many of these a call has to give. A name in [_required] has to be given.
-  final int _positional;
-  final int _needed;
-  final _UnmodifiableList<bool> _required;
+  final int _positional,
+  final int _needed,
+  final _UnmodifiableList<bool> _required,
 
   /// How many type parameters a function has.
-  final int _parameters;
-
-  const _Shape(
-    this._names,
-    this._positional,
-    this._needed,
-    this._required,
-    this._parameters,
-  );
-}
+  final int _parameters,
+);
 
 enum _TypeSort {
   top,
@@ -78,13 +61,13 @@ enum _TypeSort {
 
 /// A type at run time, in its normal form. The arguments of a function are its
 /// result, the types of its parameters and the bounds of its type parameters.
-final class _RuntimeType implements Type {
-  final _TypeForm _form;
-  final _Types _arguments;
+final class _RuntimeType(
+  final _TypeForm _form,
+  final _Types _arguments,
 
   /// The last bit tells whether the type takes null.
-  final int hashCode;
-
+  final int hashCode,
+) implements Type {
   /// The first tag, and how many there are from it on, whose values the
   /// compiler knows to have the type. The upper half of the count tells of
   /// another such range.
@@ -96,8 +79,6 @@ final class _RuntimeType implements Type {
   /// have the type as well, but none of a class that is not generic and has no
   /// generic supertype.
   Storage<int> _others = Storage.empty();
-
-  _RuntimeType(this._form, this._arguments, this.hashCode);
 
   bool get _isNullable => hashCode & 1 != 0;
 
@@ -192,7 +173,7 @@ _RuntimeType _madeOf(
       (b == null || identical(known._arguments[1], b))) {
     return known;
   }
-  final count = b == null ? 1 : 2, slots = Storage<_RuntimeType>(count);
+  final count = b == null ? 1 : 2, slots = _Types(count);
   slots[0] = a;
   if (b != null) slots[1] = b;
   return _newType(form, slots, hash);
@@ -253,7 +234,7 @@ _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
     final own = arguments[form._hash];
     return type._isNullable ? _nullableType(own) : own;
   }
-  final own = type._arguments, slots = Storage<_RuntimeType>(own.length);
+  final own = type._arguments, slots = _Types(own.length);
   if (own.length == 0) return type;
   for (var i = 0; i < own.length; i++) {
     slots[i] = _boundType(own[i], arguments);
@@ -268,7 +249,7 @@ _RuntimeType _boundType(_RuntimeType type, _Types arguments) {
 /// This reads the fields as elements, since only a run tells their numbers. The
 /// optimizer takes no element for a field, so it holds only for these: the
 /// fields for types get their words where the object is made and never others.
-_RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
+_RuntimeType _typeWithin(_RuntimeType type, _Types object) {
   if (type._first >= 0) return type;
   final form = type._form;
   if (form._sort == .parameter) {
@@ -285,7 +266,7 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
       type._isNullable,
     );
   }
-  final slots = Storage<_RuntimeType>(own.length);
+  final slots = _Types(own.length);
   for (var i = 0; i < own.length; i++) {
     slots[i] = _typeWithin(own[i], object);
   }
@@ -296,11 +277,7 @@ _RuntimeType _typeWithin(_RuntimeType type, Storage<_RuntimeType> object) {
 /// [_typeWithin] takes from [object]. The types of one class differ only in
 /// their arguments, and most supertypes name each parameter alone, as
 /// `List<E>` does. This makes no type for those.
-bool _isSubtypeWithin(
-  _RuntimeType type,
-  Storage<_RuntimeType> object,
-  _RuntimeType wanted,
-) {
+bool _isSubtypeWithin(_RuntimeType type, _Types object, _RuntimeType wanted) {
   final own = type._arguments, isSame = identical(type._form, wanted._form);
   final wide = isSame ? type : _plainSupertype(type._form, wanted._form);
   if (wide == null) return _isSubtype(_typeWithin(type, object), wanted);
@@ -458,8 +435,8 @@ bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
 /// inside another function. [_setBounds] gives them their bounds.
 _Types _newParameters(_Shape shape) {
   final count = shape._parameters;
-  final slots = Storage<_RuntimeType>(count);
-  final bounds = Storage<_RuntimeType>(count);
+  final slots = _Types(count);
+  final bounds = _Types(count);
   for (var i = 0; i < count; i++) {
     final own = _TypeForm(.parameter, i, '', shape, bounds);
     slots[i] = _RuntimeType(own, Storage.empty(), 2 * i);
@@ -476,7 +453,7 @@ _RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
     final own = parameters[parameters.length + inner + form._hash];
     return type._isNullable ? _nullableType(own) : own;
   }
-  final own = type._arguments, slots = Storage<_RuntimeType>(own.length);
+  final own = type._arguments, slots = _Types(own.length);
   if (own.length == 0) return type;
   inner += form._shape._parameters;
   for (var i = 0; i < own.length; i++) {

@@ -156,7 +156,7 @@ extension on _Emitter {
 
   /// Whether an instruction here may run again soon: in a loop, or in a function
   /// without one, which a loop may call.
-  bool get _repeats => _inLoops.isEmpty || _inLoops.contains(_here);
+  bool get _repeats => _inLoops.isEmpty || _inLoops.contains(_here.id);
 
   /// The register that has [value] for an instruction that keeps the upper half
   /// of its result register [d], and so waits for what was there last. Where

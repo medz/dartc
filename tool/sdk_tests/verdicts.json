@@ -332,15 +332,6 @@
     "reason": "The order between a close and a pause made in the same turn is not described.",
     "basis": "https://api.dart.dev/dart-async/StreamController-class.html"
   },
-  "lib/async/stream_timeout_test": {
-    "digest": "8dceffeb4db17b9a",
-    "failures": [
-      "In test \"stream timeout\" Expect.deepEquals(expected: <>, actual: <#0 _Timeout._expire"
-    ],
-    "verdict": "detail",
-    "reason": "The content of a stack trace is not specified.",
-    "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
-  },
   "lib/async/uncaught_error_handler_throws_test": {
     "digest": "7c398973ab0cef50",
     "failures": [
@@ -1069,6 +1060,15 @@
     "verdict": "detail",
     "reason": "Invalid arguments are reported through the future.",
     "basis": "https://api.dart.dev/dart-io/Socket/connect.html"
+  },
+  "standalone/io/secure_socket_error_test": {
+    "digest": "63e1fa102329f279",
+    "failures": [
+      "Expect.isTrue(false) fails."
+    ],
+    "verdict": "detail",
+    "reason": "A wrong password of a PKCS #12 file is a TlsException. Its osError may be null and nothing says when it is set. dartc reads the file itself, so no system reports an error.",
+    "basis": "https://api.dart.dev/dart-io/TlsException-class.html"
   },
   "standalone/io/security_context_no_private_key_test": {
     "digest": "a1d7682f293b1f59",

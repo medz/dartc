@@ -91,17 +91,18 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     if (_readOnly) _unmodifiable();
     final count = RangeError.checkValidRange(start, end, length) - start;
     RangeError.checkNotNegative(skipCount, 'skipCount');
+    if (_sameBytes(iterable)) {
+      final source = iterable as _View;
+      if (count > source._length - skipCount) _tooFew();
+      final size = elementSizeInBytes;
+      _bytes.copy(start * size, source._bytes, skipCount * size, count * size);
+      return;
+    }
     if (iterable is! List<E>) {
       _setIterated(start, count, iterable.skip(skipCount).iterator);
       return;
     }
     if (count > iterable.length - skipCount) _tooFew();
-    if (_sameBytes(iterable)) {
-      final source = iterable as _View;
-      final size = elementSizeInBytes;
-      _bytes.copy(start * size, source._bytes, skipCount * size, count * size);
-      return;
-    }
     for (var i = 0; i < count; i++) {
       _put(start + i, iterable[skipCount + i]);
     }
