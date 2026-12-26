@@ -221,9 +221,8 @@ _ProgramImage _assembleProgram(
   ];
   fragments.addAll(services.map(compiled));
   fragments.addAll(_throwEntries(target, all, anchor, isolated));
-  fragments.addAll(_ownServices(isa, used));
+  fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
-  fragments.addAll(_fewServices([...all], mover));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(isa.instructionBytes, uses: uses);
   final text = TextSection.assemble(
