@@ -220,10 +220,17 @@ TextSection _startSteps(ElfMachine machine) {
   return a.finish().text;
 }
 
-/// Frees the stack that it runs on, so it can only end the thread then.
+/// Frees the stack that it runs on, so it can only end the thread then. The
+/// kernel would clear a word of the stack at the end, where another thread may
+/// have memory by then, so it first forgets the word.
 TextSection _endThread(ElfMachine machine) {
   if (machine == .arm64) {
     final a = Arm64Assembler()
+      ..mov(2, 0)
+      ..constant(0, 0)
+      ..constant(8, 96) // set_tid_address
+      ..supervisorCall()
+      ..mov(0, 2)
       ..constant(8, 215) // munmap
       ..supervisorCall()
       ..constant(0, 0)
@@ -232,12 +239,17 @@ TextSection _endThread(ElfMachine machine) {
       ..breakpoint();
     return a.finish().text;
   }
-  const di = X64Assembler.rdi;
+  const ax = X64Assembler.rax, di = X64Assembler.rdi, dx = X64Assembler.rdx;
   final a = X64Assembler()
-    ..constant(X64Assembler.rax, 11)
+    ..mov(dx, di)
+    ..binary(.xor, di, di)
+    ..constant(ax, 218) // set_tid_address
+    ..syscall()
+    ..mov(di, dx)
+    ..constant(ax, 11) // munmap
     ..syscall()
     ..binary(.xor, di, di)
-    ..constant(X64Assembler.rax, 60)
+    ..constant(ax, 60) // exit
     ..syscall()
     ..breakpoint();
   return a.finish().text;
