@@ -1,0 +1,5 @@
+{
+  "why": "Follows clauses of the language: an extension type on a number can have operators of its own, ++ is an error for an operator that takes no int, and a constructor takes no type arguments. The value is 400 on one commit of main, and other changes move it.",
+  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17020-L17021",
+  "bytes": {"dartc": 512}
+}
