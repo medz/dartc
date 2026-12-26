@@ -1,61 +1,40 @@
-/// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. Android has
-/// none for programs, so they use `package:tls` there. All work on memory, so that
-/// others move the bytes.
+/// Secure connections with `package:tls`, which work on memory, so that others
+/// move the bytes.
 library;
 
 import 'dart:convert';
-import 'dart:ffi';
-import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartc_libraries/bytes.dart';
-import 'package:dartc_libraries/mailbox.dart';
-import 'package:dartc_libraries/primitives.dart' hide own;
-import 'package:dartc_libraries/system/c_string.dart';
-import 'package:dartc_libraries/system/core_foundation.dart' as cf;
-import 'package:dartc_libraries/system/poller.dart';
-import 'package:dartc_libraries/system/system.dart'
-    show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
 import 'package:tls/files.dart' as own;
 import 'package:tls/system.dart' as own;
 import 'package:tls/tls.dart' as own;
 
-part 'abilities.dart';
 part 'certificate.dart';
 part 'der.dart';
 part 'keys.dart';
-part 'memory_transport.dart';
-part 'network_events.dart';
-part 'network_framework.dart';
-part 'network_functions.dart';
-part 'openssl.dart';
-part 'openssl_functions.dart';
-part 'own.dart';
-part 'schannel.dart';
-part 'schannel_identity.dart';
-part 'secure_transport.dart';
-part 'secure_transport_functions.dart';
-part 'security.dart';
-part 'security_functions.dart';
-part 'windows_calls.dart';
-part 'windows_crypto.dart';
+part 'session.dart';
 
 /// Why there is no secure connection, or why a key or certificate is of no use.
 final class const TlsFailure(
   final String message, {
 
-  /// What the library says, with its number for it.
-  final String reason = '',
-  final int code = 0,
-
   /// Whether the certificate of the other side is not trusted.
   final bool isDistrust = false,
 }) implements Exception;
 
+/// Does [action] with the failures of this library.
+T _run<T>(T Function() action) {
+  try {
+    return action();
+  } on own.TlsFailure catch (failure) {
+    throw TlsFailure(failure.message);
+  }
+}
+
 /// What a side of a connection has and trusts.
 final class TlsIdentity({
-  /// The certificate of this side and those that lead to an authority.
+  /// The certificate of this side and those that lead to an authority, in any
+  /// order.
   final List<Uint8List> chain = const [],
 
   /// The private key, or null.
@@ -69,10 +48,12 @@ final class TlsIdentity({
   /// Whose certificates a server asks for.
   final List<Uint8List> authorities = const [],
   final bool needsTls13 = false,
-  final bool allowsRenegotiation = false,
 }) {
-  /// What each library made of this for its first connection.
-  final _native = <TlsLibrary, Object>{};
+  late final _roots = own.TlsRoots.der(trusted);
+  late final _authorities = own.TlsRoots.der(authorities);
+  late final own.TlsIdentity? _self = chain.isEmpty
+      ? null
+      : key?._identify(chain);
 }
 
 /// What is special about one connection.
@@ -91,10 +72,7 @@ final class TlsRequest({
   final bool requestsCertificate = false,
   final bool requiresCertificate = false,
 }) {
-  bool get isServer => host == null;
-
-  /// What [acceptsAnyway] threw. The library rejects the certificate then, as
-  /// it may wait for the answer in a call of the system.
+  /// What [acceptsAnyway] threw. The certificate is rejected then.
   (Object, StackTrace)? thrown;
 
   /// Whether the program accepts a [certificate] that is not trusted.
@@ -106,99 +84,4 @@ final class TlsRequest({
       return false;
     }
   }
-}
-
-/// A library of the system, or [_Own].
-abstract final class TlsLibrary() {
-  /// Those that this system has.
-  static final List<TlsLibrary> all = _usesOwn || !isDarwin && isMobile
-      ? [_Own()]
-      : isDarwin
-      ? [?_NetworkFramework.load(), _SecureTransport()]
-      : isWindows
-      ? [_Schannel()]
-      : [?OpenSsl.load()];
-
-  /// Whether to use `package:tls` where the system has a library too.
-  static const _usesOwn = bool.fromEnvironment('dartc.tls.own');
-
-  /// The library that has what a connection needs, which keeps it whatever
-  /// happens.
-  static TlsLibrary choose(TlsIdentity identity, TlsRequest request) {
-    final libraries = {
-      for (final library in all)
-        ?library.abilities(isServer: request.isServer): library,
-    };
-    return libraries[TlsAbilities.best(libraries.keys, identity, request)]!;
-  }
-
-  /// What it can do for that side of a connection, or null if nothing.
-  TlsAbilities? abilities({required bool isServer});
-
-  /// Begins a connection, for which it has the abilities.
-  TlsSession open(TlsIdentity identity, TlsRequest request) => _connect(
-    identity,
-    identity._native[this] ??= _prepare(identity),
-    request,
-  );
-
-  Object _prepare(TlsIdentity identity);
-  TlsSession _connect(TlsIdentity identity, Object native, TlsRequest request);
-}
-
-/// What [create] writes to a pointer that it gets the address of.
-int _written(void Function(int place) create) {
-  store64(_result, 0);
-  create(_result);
-  return loadInt64(_result);
-}
-
-// An object could move when [create] looks a function up.
-final _result = keepMemory(8);
-
-/// One side of a connection.
-abstract base class TlsSession() {
-  /// Called when a library that works on threads of its own went on.
-  void Function()? onProgress;
-
-  /// Whether the library still works on what it was given to write, on the end
-  /// or on closing, and calls [onProgress] when it is done.
-  bool get isBusy => false;
-
-  /// Takes what the other side sent. Nobody else may change [data] any more.
-  void receive(Uint8List data);
-
-  /// The other side sends no more.
-  void receiveEnd();
-
-  /// Whether the other side ended without saying so, as far as the library
-  /// tells. Then somebody else may have cut the connection.
-  bool get wasCut => false;
-
-  /// What to send to the other side, or null.
-  Uint8List? takeOutput();
-
-  /// Goes on until the connection is there, or needs more from the other side.
-  /// Gives whether it is there.
-  bool shakeHands();
-
-  /// Gives the other side's data, an empty list if it needs more for that, or
-  /// null at its end.
-  Uint8List? read(int most);
-
-  /// Encrypts all bytes.
-  void write(Uint8List data);
-
-  /// Tells the other side that nothing more comes, where that still lets this
-  /// side read.
-  void end();
-
-  /// Gives the memory back. While this [isBusy] there can still be output.
-  void close();
-
-  /// The certificate of the other side.
-  Uint8List? get certificate;
-
-  /// The protocol that both sides chose.
-  String? get protocol;
 }

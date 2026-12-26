@@ -60,14 +60,10 @@ class const TlsException._(
 
   /// The exception for what went wrong before or while the two sides agree.
   static TlsException _handshake(TlsFailure failure) => failure.isDistrust
-      ? CertificateException(failure.message, _reason(failure))
-      : HandshakeException(failure.message, _reason(failure));
+      ? CertificateException(failure.message)
+      : HandshakeException(failure.message);
 
-  static TlsException _of(TlsFailure failure) =>
-      TlsException(failure.message, _reason(failure));
-
-  static OSError? _reason(TlsFailure failure) =>
-      failure.code == 0 ? null : OSError(failure.reason, failure.code);
+  static TlsException _of(TlsFailure failure) => TlsException(failure.message);
 
   @override
   String toString() =>
@@ -131,7 +127,7 @@ abstract final class SecurityContext {
   /// The protocols of servers or clients that name none themselves.
   void setAlpnProtocols(List<String> protocols, bool isServer);
 
-  /// Whether a client lets the server begin the handshake anew.
+  /// Does nothing. No side begins the handshake anew.
   abstract bool allowLegacyUnsafeRenegotiation;
 
   /// The oldest version that connections can have.
@@ -215,9 +211,7 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
 
   @override
   void useCertificateChainBytes(List<int> chainBytes, {String? password}) =>
-      _chain = _load(
-        () => Certificate.chainOf(_certificates(chainBytes, password)),
-      );
+      _chain = _load(() => _certificates(chainBytes, password));
 
   @override
   void setClientAuthorities(String file, {String? password}) =>
@@ -240,22 +234,11 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
   @override
   TlsProtocolVersion minimumTlsProtocolVersion = .tls1_2;
 
-  /// The library of the system that has what [request] needs. Throws a
-  /// [TlsException] if there is none.
-  TlsLibrary _libraryFor(TlsRequest request) {
-    try {
-      return TlsLibrary.choose(_identity, request);
-    } on TlsFailure catch (failure) {
-      throw TlsException._of(failure);
-    }
-  }
-
   /// What new connections use. It is made anew once something changed.
   TlsIdentity get _identity {
     final current = _current;
     if (current != null &&
-        current.needsTls13 == (minimumTlsProtocolVersion == .tls1_3) &&
-        current.allowsRenegotiation == allowLegacyUnsafeRenegotiation) {
+        current.needsTls13 == (minimumTlsProtocolVersion == .tls1_3)) {
       return current;
     }
     return _current = TlsIdentity(
@@ -265,7 +248,6 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
       withSystemRoots: _hasRoots,
       authorities: _authorities,
       needsTls13: minimumTlsProtocolVersion == .tls1_3,
-      allowsRenegotiation: allowLegacyUnsafeRenegotiation,
     );
   }
 }

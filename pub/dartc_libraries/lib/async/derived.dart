@@ -346,7 +346,7 @@ final class _Timeout<T>(
       return _addError(
         AsyncError(
           TimeoutException('No stream event', _limit),
-          StackTrace.current,
+          StackTrace.empty,
         ),
       );
     }

@@ -157,10 +157,7 @@ extension on LibraryMir {
       final (:symbol, :size, :owner, :types) = _constantInstances[i];
       _constants.data[symbol]!.fields
         ..length = size
-        ..addAll([
-          for (final place in owner._held)
-            _typeObject(types[place], _typeClass.element.library),
-        ]);
+        ..addAll([for (final place in owner._held) _typeObject(types[place])]);
     }
   }
 
@@ -198,7 +195,7 @@ extension on _Builder {
     List<TypeParameterElement> bound = const [],
   ]) {
     if (!type.isOpenBeyond(bound)) {
-      final word = sources._typeObject(type, library, bound);
+      final word = sources._typeObject(type, bound);
       return _define(ConstantReference(word.reference!));
     }
     if (type case TypeParameterType(:final element)) {

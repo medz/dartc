@@ -67,14 +67,18 @@ final class _Form(
 }
 
 /// The same number for all blocks with equal forms, and found at less cost.
-int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
-  b.parameters.length,
-  b.definitions.length,
-  b.end.runtimeType,
-  b.end.inputs.length,
-  b.definitions.firstOrNull?.$2.runtimeType,
-  b.definitions.lastOrNull?.$2.runtimeType,
-);
+int _shapeOf(BasicBlock<MirOp> b) {
+  var shape = Object.hash(
+    b.parameters.length,
+    b.definitions.length,
+    b.end.runtimeType,
+    b.end.inputs.length,
+  );
+  for (final (_, op) in b.definitions) {
+    shape = shape * 31 + op.runtimeType.hashCode & 0xffffffff;
+  }
+  return shape;
+}
 
 /// The first function of each form. The form of one that is alone with its
 /// shape is never made.
@@ -137,16 +141,7 @@ MirFunction _shareEqual(MirFunction body) {
     counts[shape] = (counts[shape] ?? 0) + 1;
   }
   if (counts.length == shapes.length) return body;
-  final homes = ValueTable<BlockId>(body.valueLimit);
-  for (final b in body.blocks) {
-    for (final p in b.parameters) {
-      homes[p] = b.id;
-    }
-    for (final (id, _) in b.definitions) {
-      homes[id] = b.id;
-    }
-  }
-  final read = <BlockId>{};
+  final homes = body.homes, read = <BlockId>{};
   for (final b in body.blocks) {
     void reads(ValueId v) {
       if (homes[v] case final home? when home != b.id) read.add(home);

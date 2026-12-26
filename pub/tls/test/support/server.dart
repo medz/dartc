@@ -190,7 +190,7 @@ final class NewServer({
   }
 
   void _greet(Uint8List session, Uint8List? key, BytesBuilder output) {
-    final share = KeyShare(group, _random);
+    final share = key == null ? null : KeyShare.answer(group, key, _random)!;
     final answer = message(MessageType.serverHello, [
       ...[3, 3],
       ...key == null ? askAgain : randomBytes(_random, 32),
@@ -202,13 +202,13 @@ final class NewServer({
         ...field(2, Extension.keyShare),
         ...sized(2, [
           ...field(2, group.code),
-          if (key != null) ...sized(2, share.public),
+          if (share != null) ...sized(2, share.$1),
         ]),
       ]),
     ]);
     output.add(_message(answer));
-    if (key == null) return;
-    _schedule.mix(share.secret(key));
+    if (share == null) return;
+    _schedule.mix(share.$2);
     _own = _schedule.derive('s hs traffic', _said.digest);
     _peer = _schedule.derive('c hs traffic', _said.digest);
     _writing = protectionOf(suite, _own);

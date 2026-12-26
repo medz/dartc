@@ -5,12 +5,10 @@ part of 'tls.dart';
 final class _Der._(
   final Uint8List _bytes,
   final int tag,
-  final int _start,
 
-  /// The places of the contents, of their end, and of the next value.
+  /// The places of the contents and of their end.
   final int _contents,
   final int _end,
-  final int _next,
 ) {
   factory(Uint8List bytes) => _Der._at(bytes, 0, bytes.length);
 
@@ -18,50 +16,24 @@ final class _Der._(
     int next(int at) => at < limit ? bytes[at] : throw _wrong;
     var at = start + 2;
     var length = next(start + 1);
-    if (length == 0x80) {
-      // Files of some programs only mark the end, by two zeros.
-      while (next(at) != 0) {
-        at = _Der._at(bytes, at, limit)._next;
-      }
-      next(at + 1);
-      return ._(bytes, bytes[start], start, start + 2, at, at + 2);
-    }
-    if (length > 0x80) {
+    if (length > 0x7f) {
       final count = length & 0x7f;
-      if (count > 4) throw _wrong;
+      if (count == 0 || count > 4) throw _wrong;
       length = 0;
       for (var i = 0; i < count; i++) {
         length = length << 8 | next(at++);
       }
     }
     if (at + length > limit) throw _wrong;
-    final end = at + length;
-    return ._(bytes, bytes[start], start, at, end, end);
-  }
-
-  /// A value with that [tag].
-  static Uint8List write(int tag, List<int> contents) {
-    final length = [
-      for (var shift = 24; shift >= 0; shift -= 8)
-        if (contents.length >> shift != 0) contents.length >> shift & 255,
-    ];
-    return Uint8List.fromList([
-      tag,
-      if (contents.length >= 0x80) 0x80 | length.length,
-      if (contents.isEmpty) 0 else ...length,
-      ...contents,
-    ]);
+    return ._(bytes, bytes[start], at, at + length);
   }
 
   static const _wrong = TlsFailure('Damaged key or certificate');
 
-  static const integer = 2;
-  static const sequence = 0x30;
-
   /// The contents as values.
   late final List<_Der> parts = () {
     final parts = <_Der>[];
-    for (var at = _contents; at < _end; at = parts.last._next) {
+    for (var at = _contents; at < _end; at = parts.last._end) {
       parts.add(_Der._at(_bytes, at, _end));
     }
     return parts;
@@ -72,32 +44,6 @@ final class _Der._(
 
   /// The contents.
   Uint8List get contents => Uint8List.sublistView(_bytes, _contents, _end);
-
-  /// The contents of a string of bytes, which can consist of such strings.
-  Uint8List get octets {
-    const isMade = 0x20;
-    if (tag & isMade == 0) return contents;
-    final all = BytesBuilder();
-    for (final part in parts) {
-      all.add(part.octets);
-    }
-    return all.takeBytes();
-  }
-
-  /// The value with its tag and length.
-  Uint8List get whole => Uint8List.sublistView(_bytes, _start, _next);
-
-  /// The contents of a bit string, which start with the number of bits that are
-  /// left out at the end.
-  Uint8List get bits => Uint8List.sublistView(contents, 1);
-
-  int get number {
-    var result = 0;
-    for (final byte in contents) {
-      result = result << 8 | byte;
-    }
-    return result;
-  }
 
   /// The numbers of an object identifier with points between them.
   String get name {

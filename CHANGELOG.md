@@ -5,10 +5,11 @@
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
 - **`Future.value(value)` of a dynamic value is a `Future<Object>`**, as the language infers it, and not a `Future<dynamic>`. So it throws a `TypeError` for null, and members of its result need a cast. Write `Future<dynamic>.value(value)` for the old type. The same goes for each function with an argument of the type `FutureOr<T>?`.
 - **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
+- **Secure connections no longer use the libraries of the system**, so settings of OpenSSL and of Schannel do not count. `SSL_CERT_FILE` and `SSL_CERT_DIR` still do on Linux. Private keys of P-521 and Ed25519 are refused, so use RSA, P-256 or P-384. `HttpClient` takes a response that tells no length as cut, unless the server says that it ends.
 
 ### 🌍 Platforms
 
-- **`https` and other secure connections work on Android**, for clients and servers, with no OpenSSL. They use TLS written in Dart, which has had no outside audit. `HttpClient` takes a response that tells no length as cut there, unless the server says that it ends.
+- **Programs bring their own TLS on every system**, written in Dart, for clients and servers. It has had no outside audit. `https` and other secure connections now work on Android. Programs for Linux need no OpenSSL and stay statically linked, so that they run in an empty container. Servers on macOS now have TLS 1.3 and choose a protocol, every system tells the keys, and on Windows a client no longer shows its certificate to a server that it rejects. ([#554](https://github.com/medz/dartc/issues/554)) Keys are exchanged with X25519 and ML-KEM-768 together, if the other side can, so that nobody can read a recording once there are quantum computers. That takes about 0.2 ms more of the processor on each side of a connection. A large transfer takes more of the processor on Linux and Windows, since the code of the systems uses more of its instructions: with AES-128-GCM a client gets 1.3 to 1.4 GB each second on Linux, where it got 1.6 to 2.7, and 0.8 instead of 1.2 on Windows. On macOS it takes a third less of the processor than before.
 - **`SecurityContext` reads keys and PKCS #12 the same way on every platform**, with code in Dart, also without OpenSSL. The code of a bundle must fit its password, and a file that is encrypted in an unknown way says so.
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 
@@ -26,16 +27,18 @@
 - **dartc packs each function as soon as it is translated**, which takes a tenth of the room. Building `dart_style` takes 16% less memory and dartc itself 7% less.
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory. What passed is recorded in the user's cache directory; `DARTC_CACHE` names another directory, or none if empty.
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
-- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
+- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer. Functions without a loop skip all that is only for loops.
+- **dartc gives back the memory that only reading a program takes** before it optimizes. Building `pana` takes 19% less memory and `dartdoc` 22% less.
 - **dartc keeps less of what it finds out about types.** Building a large program such as `dartdoc` takes 8% less memory.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
-- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
+- **Very large classes and functions build in time that grows with their size**, not with its square. A program of 8,000 small functions takes 2 seconds instead of 14, a class of 10,000 methods with a list that calls for each 5 instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 22% less time and with 7% less memory, and `dart_style` in 20% less time. Reading a large document with `package:yaml` takes 59% less time, `dartdoc` 30% less and `protoc_plugin` 29% less, with 21% less memory.
 - **Long list literals build in time and size that grow with their length**, not with its square. A program with a list of 2,000 new objects has 0.24 MB instead of 9.7 and builds in 0.4 seconds instead of 3.9, with 65 MB of memory instead of 1 GB.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
+- **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
 - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
 - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
 - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
@@ -52,6 +55,7 @@
 - **The `name` and `toString` of an enum value take 60% less time**, and `is T` for a type such as `List<int>` a third less.
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
 - **A local function knows the class of a new list, set or map that it uses from outside**, such as `final all = <int>[]`. Adding to one goes straight to its code.
+- **`int.parse` and `int.tryParse` read decimal digits faster**, including when the radix is given as 10. They check the width of the text once for up to 18 digits.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
 - **`Int32x4` and other small objects stay in registers in large functions too**, and where a list of them is read through a view. ChaCha20 over four blocks at once takes 1.05 ns for each byte in programs where it took 2.8.
@@ -68,6 +72,7 @@
 - **One check for several indices.** A loop that takes eight elements on each trip checks the last index only. SHA-256 runs 6% fewer instructions.
 - **Loops check their indices before they start.** A loop such as `for (var i = 0; i < n; i++)` runs as far as its lists reach, and only a trip beyond that checks and throws. SHA-256 of `package:crypto` runs 8% fewer instructions, and a JPEG encoder and decoder 3% fewer.
 - **The optimizer passes over what it cannot improve.** dartc runs 1% fewer instructions to build a program, and is 1% smaller.
+- **Records reuse a constant `runtimeType` when dartc knows the types of their fields.** This also works for [nested records with reference fields](bench/mechanisms/record_types.md). Records stored in the same layout share code for comparison and hashing. ([#244](https://github.com/medz/dartc/issues/244))
 
 ### 📦 Size
 
@@ -77,7 +82,7 @@
 - **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
 - **Objects keep fewer types for tests such as `is T`.** The compiler knows which classes have each type, so only a class with type arguments, its own or those of a supertype, needs a type of its own there. The types that stay take less room. dartc and dart_style are 1.3% smaller, and a program of 57 KB with generic code is 8% smaller and compiles with 7% fewer instructions.
-- **The code that makes objects and lists is shorter.** The compiler counts the bytes of a list whose length it knows, and a full block of memory takes one instruction less at each place that makes an object. dartc is 1.7% smaller and dart_style 0.6%.
+- **The code that makes objects and lists is shorter.** The compiler counts the bytes of a list whose length it knows, and a full block of memory takes one instruction less at each place that makes an object. On x64 the code for that is near, so that the jumps to it are short, and its small constants take two bytes less. dartc is 3.3% smaller and dart_style 1.6%.
 - **Programs copy bytes with one routine**, not a second one for ranges that overlap. Most programs with lists and strings are 260 to 510 bytes smaller on Linux and Windows.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
@@ -98,6 +103,7 @@
 ### 🐛 Fixes
 
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
+- **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
 - **A pattern takes the method `call` of an object where it needs a function**, as in `var (int Function(int) f) = Adder();`, and a generic function as a constant in a pattern gets its type arguments. Both ended with a `TypeError` or did not match.

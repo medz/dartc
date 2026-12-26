@@ -79,7 +79,7 @@ _BigInt? _parseBigInt(String source, int? radix) {
     negative = first == 0x2d;
     if (negative || first == 0x2b) at = 1;
   }
-  if (radix == null && _startsHexadecimal(source, at)) {
+  if (radix == null && _startsHexadecimal(source, at, end)) {
     at += 2;
     radix = 16;
   }
@@ -87,11 +87,11 @@ _BigInt? _parseBigInt(String source, int? radix) {
   return _parseMagnitude(source, at, end, radix ?? 10, negative);
 }
 
-/// Whether `0x` and a further character follow [at].
-bool _startsHexadecimal(String source, int at) =>
-    at + 2 < source.length &&
-    source.codeUnitAt(at) == 0x30 &&
-    source.codeUnitAt(at + 1) | 0x20 == 0x78;
+/// Whether `0x` and a digit can fit from [at] to [end] and the prefix is there.
+bool _startsHexadecimal(String source, int at, int end) =>
+    at + 2 < end &&
+    _unitAt(source, at) == 0x30 &&
+    _unitAt(source, at + 1) | 0x20 == 0x78;
 
 _BigInt? _parseMagnitude(
   String source,

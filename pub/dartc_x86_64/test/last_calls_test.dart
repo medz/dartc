@@ -20,6 +20,30 @@ void main() {
     }
   });
 
+  test('a small constant is short where the code is rare', () {
+    const callee = Declaration(library: 'test', name: 'callee');
+    for (final cold in [false, true]) {
+      final fn = LirFunction(Declaration(library: 'test', name: 'rare'), [
+        BasicBlock(
+          BlockId(0),
+          const [ValueId(0)],
+          [
+            (ValueId(1), ConstI64(24)),
+            (ValueId(2), CallDirect(callee, [ValueId(1)])),
+          ],
+          Return(ValueId(2)),
+          cold: cold,
+        ),
+      ]);
+      final code = compileFunction(fn, 'rare', (d) => d.name).code;
+      // PUSH 24 and POP RDI, or MOV EDI, 24.
+      expect(
+        code,
+        containsAllInOrder(cold ? [0x6a, 24, 0x5f] : [0xbf, 24, 0, 0, 0]),
+      );
+    }
+  });
+
   test('a last call takes its address before the frame ends', () {
     const callee = Declaration(library: 'test', name: 'callee');
     final builder = WordBuilder(Declaration(library: 'test', name: 'last'));

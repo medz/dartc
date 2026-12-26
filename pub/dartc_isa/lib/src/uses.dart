@@ -43,10 +43,13 @@ extension on RegisterAllocation {
           }
         }
         final fp = _readsDoubles(operation);
-        final passed = _doublesOf(operation);
-        for (final (i, v) in operation.inputs.indexed) {
-          use(v);
-          if (fp || passed.contains(i)) floating[v] = (floating[v] ?? 0) + 1;
+        final passed = _doublesOf(operation), inputs = operation.inputs;
+        for (var i = 0; i < inputs.length; i++) {
+          final v = inputs[i];
+          _uses[v.index]++;
+          if (fp || passed.isNotEmpty && passed.contains(i)) {
+            floating[v] = (floating[v] ?? 0) + 1;
+          }
         }
       }
       _noteLastCall(block);
@@ -115,13 +118,14 @@ extension on RegisterAllocation {
   /// Settles what calls need of this frame. A callee can read storage that it
   /// borrows until it returns, and arguments that a call of C has on the stack.
   void _lendWords() {
-    final definitions = function.blocks.expand((b) => b.definitions);
-    if (definitions.any((d) => _lends(d.$2) && uses(d.$1) != 0)) {
+    bool any(bool Function((ValueId, WordOp)) test) =>
+        function.blocks.any((b) => b.definitions.any(test));
+    if (tailCalls.isNotEmpty && any((d) => _lends(d.$2) && uses(d.$1) != 0)) {
       tailCalls.clear();
     }
     final home = registers.homeWords;
     if (home != null &&
-        definitions.any((d) => d.$2 is CallOp && !tailCalls.contains(d.$1))) {
+        any((d) => d.$2 is CallOp && !tailCalls.contains(d.$1))) {
       outgoingBytes = max(outgoingBytes, 8 * home);
     }
   }

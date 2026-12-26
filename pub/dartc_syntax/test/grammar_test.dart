@@ -19,6 +19,8 @@ String _member(String text) {
 /// Sources that the grammar does not allow, with the place where that shows.
 const _failures = {
   'var a = ;': 8,
+  '@required() f() {}': 1,
+  '@required.a f() {}': 1,
   'var a = b == c == d;': 15,
   'var a = b[c]() = d;': 15,
   'f() { a = 1 }': 12,
@@ -63,7 +65,48 @@ const _failures = {
   'f() { late a = 1; }': 6,
 };
 
+/// The words that are keywords in some places and names in all others.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17499-L17525)
+const _names = [
+  ...['abstract', 'as', 'async', 'augment', 'await', 'base', 'covariant'],
+  ...['deferred', 'dynamic', 'export', 'extension', 'external', 'factory'],
+  ...['Function', 'get', 'hide', 'implements', 'import', 'interface', 'late'],
+  ...['library', 'mixin', 'of', 'on', 'operator', 'part', 'required'],
+  ...['sealed', 'set', 'show', 'static', 'sync', 'typedef', 'when', 'yield'],
+];
+
+/// The tokens of [source] without the places of its literals.
+List<String> _withoutPlaces(String source) => [
+  for (final token in tokensOf(utf8.encode(source)))
+    if (!RegExp(r'^@\d').hasMatch(token)) token,
+];
+
+void _takesNames() {
+  const sources = [
+    'class A { A({@W this.x, @W int W = 1, @p.W required int b}); }',
+    'class A { @W @W final int W = W; @W static int x = 1; }',
+    '@W void f(@W (int, int) a, [@W void Function()? W]) {}',
+    'f({required W, int W = 1}) => W;',
+    'f({required int W}) => g(W: W);',
+    'class A { A({this.W, required this.W}); int W(int a) => W(a); }',
+    'T W<T>(T a) => a; get W => 1; set W(a) {}',
+    'f() { @W var W = 1; W = W + 1; W++; W.a; W[0]; }',
+    'f() { @W final int a = W; int W(@W a) => a; W(1); }',
+    'f() { W: for (final W in W) { break W; } }',
+  ];
+  for (final source in sources) {
+    final tokens = _withoutPlaces(source);
+    for (final word in _names) {
+      final text = source.replaceAll(RegExp(r'\bW\b'), word);
+      final expected = [for (final t in tokens) t == 'W' ? word : t];
+      expect(_withoutPlaces(text), expected, reason: text);
+    }
+  }
+}
+
 void main() {
+  test('takes a word as a name where it is no keyword', _takesNames);
+
   test('tells what starts alike apart', () {
     const statements = {
       'a ? b(c) : d;': '⟨s ⟨e a ? b ( c ) : d ⟩ ⟩',

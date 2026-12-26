@@ -65,6 +65,11 @@ final class _Emission(
   bool get transfers => _program.transfers;
 
   String symbol(Declaration id) {
+    final _Emitting(:target, hostLinked: linked) = _program;
+    if (_few(target, id, linked: linked) case final few?) {
+      imports.add(_serviceSymbol(id));
+      return few;
+    }
     if (transfers && id == moveBytes) {
       return _serviceSymbol(moveMemory);
     }

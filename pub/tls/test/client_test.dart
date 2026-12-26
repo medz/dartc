@@ -93,7 +93,7 @@ void _handshake() {
         expect(server.heard, [
           MessageType.clientHello,
           'change',
-          if (group != .x25519) MessageType.clientHello,
+          if (group.curve != null) MessageType.clientHello,
           MessageType.finished,
           utf8.encode('question'),
         ]);

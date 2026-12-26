@@ -16,6 +16,9 @@ final class Storage<E> {
   /// The storage of no values, which takes no memory.
   external factory empty();
 
+  /// The [count] values from [start] of [source], as [copy] gives them.
+  external factory of(Storage<E> source, int start, int count);
+
   external int get length;
   external E operator [](int index);
   external void operator []=(int index, E value);
@@ -366,6 +369,9 @@ external bool isOfType(Object? object, Object type);
 /// What `_describeType` tells of a type. A program that makes no types has the texts
 /// of those that it names instead of the code for them.
 external String typeText(Object type);
+
+/// Whether this program constructs types at run time.
+external bool makesTypes();
 
 /// Whether the program names the type of a generic function.
 external bool hasGenericFunctions();

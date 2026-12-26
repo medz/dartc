@@ -44,7 +44,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     final length = this.length;
     for (var i = 0; i < length; i++) {
       if (visit(this[i])) return true;
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
     }
     return false;
   }
@@ -54,7 +54,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     final length = this.length;
     for (var i = 0; i < length; i++) {
       action(this[i]);
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
     }
   }
 
@@ -72,7 +72,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     for (var i = 0; i < length; i++) {
       final element = this[i];
       if (test(element)) return element;
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
     }
     return orElse == null ? throw noElement() : orElse();
   }
@@ -92,7 +92,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     var value = this[0];
     for (var i = 1; i < length; i++) {
       value = combine(value, this[i]);
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
     }
     return value;
   }
@@ -103,7 +103,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     var value = initialValue;
     for (var i = 0; i < length; i++) {
       value = combine(value, this[i]);
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
     }
     return value;
   }
@@ -114,7 +114,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     if (length == 0) return '';
     final out = StringBuffer(this[0].toString());
     for (var i = 1; i < length; i++) {
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
       out
         ..write(separator)
         ..write(this[i]);
@@ -207,7 +207,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     var length = this.length;
     for (final element in iterable) {
       add(element);
-      checkUnchanged(this, ++length);
+      if (this.length != ++length) throwChanged(this);
     }
   }
 
@@ -260,7 +260,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
     for (var i = 0; i < length; i++) {
       final element = this[i];
       final isKept = test(element);
-      checkUnchanged(this, length);
+      if (this.length != length) throwChanged(this);
       if (!isKept) continue;
       if (kept < i) this[kept] = element;
       kept++;

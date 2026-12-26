@@ -89,23 +89,27 @@ extension on _Lowering {
     _split(Jump(Edge(join, [word])), join, [id]);
   }
 
-  /// Null, then the tag of an object, then an int or a bool by its low bit.
+  /// The tag of an object, then that of null, then an int or a bool by its low
+  /// bit. The way of an object, the most common one, has only one jump.
   Null _valueTag(ValueId id, ValueTag op) {
     final ValueTag(:value, :tags, present: known) = op;
     assert(tags.integer == tags.boolean + 1);
-    final object = _label(), scalar = _label(), join = _label();
+    final absent = _label(), object = _label(), scalar = _label();
+    final join = _label();
     if (!known) {
       final present = _label();
-      _split(
-        Branch(value, Edge(present), Edge(join, [_number(tags.none)])),
-        present,
-        const [],
-      );
+      _split(Branch(value, Edge(present), Edge(absent)), present, const []);
     }
     final low = _add(AndI64(value, _number(7)));
     _split(Branch(low, Edge(scalar), Edge(object)), object, const []);
     final tag = _add(LoadWord(value, heapFormat.tagWidth));
-    _split(Jump(Edge(join, [tag])), scalar, const []);
+    final end = Jump(Edge(join, [tag]));
+    if (known) {
+      _split(end, scalar, const []);
+    } else {
+      _split(end, absent, const []);
+      _split(Jump(Edge(join, [_number(tags.none)])), scalar, const []);
+    }
     final kind = _add(
       AddI64(_add(AndI64(value, _number(1))), _number(tags.boolean)),
     );

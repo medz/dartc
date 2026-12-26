@@ -1,6 +1,7 @@
 /// How a connection hides what it sends.
 library;
 
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'aead.dart';
@@ -25,8 +26,7 @@ enum Signer() {
   static Signer of(Curve? curve) => curve == null ? rsa : Signer.curve;
 }
 
-/// The cipher and the hash of a connection, by their number. The first is what
-/// a client likes most: without instructions for AES, ChaCha20 is faster.
+/// The cipher and the hash of a connection, by their number.
 enum CipherSuite(
   final int code,
   final Cipher cipher,
@@ -45,5 +45,43 @@ enum CipherSuite(
   curveAes128(0xc02b, .aes128, Sha256.new, .curve),
   rsaAes128(0xc02f, .aes128, Sha256.new, .rsa),
   curveAes256(0xc02c, .aes256, Sha512.sha384, .curve),
-  rsaAes256(0xc030, .aes256, Sha512.sha384, .rsa),
+  rsaAes256(0xc030, .aes256, Sha512.sha384, .rsa);
+
+  /// All of them, from the one that a side likes most. The faster cipher comes
+  /// first: with instructions for AES that is AES, and otherwise ChaCha20.
+  static final List<CipherSuite> liked = () {
+    final ciphers = _isAesFaster()
+        ? const <Cipher>[.aes128, .chaCha20, .aes256]
+        : Cipher.values;
+    return [
+      for (final isOld in const [false, true])
+        for (final cipher in ciphers)
+          for (final suite in values)
+            if (suite.cipher == cipher && (suite.signer != null) == isOld)
+              suite,
+    ];
+  }();
+}
+
+/// Tries both ciphers, since neither the processor nor the compiler says what it
+/// knows. That takes less than a tenth of a millisecond once compiled.
+bool _isAesFaster() {
+  const length = 1024;
+  final nonce = Uint8List(Aead.nonceBytes), watch = Stopwatch()..start();
+  final buffer = Uint8List(Aead.roomFor(length));
+  // Something else may interrupt one try, and the first can take longer.
+  int timeOf(Cipher cipher) {
+    final aead = cipher.use(Uint8List(cipher.keyBytes));
+    var least = 1 << 40;
+    for (var i = 0; i < 3; i++) {
+      buffer.fillRange(length, buffer.length, 0);
+      final start = watch.elapsedTicks;
+      aead.sealIn(nonce, nonce, buffer, length);
+      least = min(least, watch.elapsedTicks - start);
+    }
+    return least;
+  }
+
+  // Where both take about as long, chance should not choose.
+  return 3 * timeOf(.aes128) < 2 * timeOf(.chaCha20);
 }

@@ -262,7 +262,9 @@ final class ClientHandshake12(
     final kind = fields.number(1), code = fields.number(2);
     _public = Uint8List.fromList(fields.list(1));
     final group = Group.of(code);
-    if (kind != Handshake12._named || group == null) throw Handshake.wrong;
+    if (kind != Handshake12._named || !Group.old.contains(group)) {
+      throw Handshake.wrong;
+    }
     final key = signerKey;
     if (Signer.of(key.curve) != suite.signer) {
       throw const TlsFailure(
@@ -281,7 +283,7 @@ final class ClientHandshake12(
       _share = _offered;
     } else {
       _offered.clear();
-      _share = KeyShare(group, random);
+      _share = KeyShare(group!, random);
     }
   }
 

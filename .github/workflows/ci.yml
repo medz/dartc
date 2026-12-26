@@ -15,13 +15,12 @@ permissions:
   contents: read
 
 # A new push to a pull request replaces its run, and so does its end, which runs
-# nothing. On main one run goes at a time and only the newest commit waits for
-# it, so merges share the runners of macOS and Windows. A run started by hand,
-# as before a release, or by the clock waits for no other.
+# nothing. Any other run waits for none. On main that is for each job to do: one
+# of a kind goes at a time and only that of the newest commit waits for it. So
+# merges share the runners, and what waits for a runner of macOS, which can take
+# an hour, does not hold up the rest.
 concurrency:
-  group: >-
-    ci-${{ github.event.pull_request.number ||
-    (github.event_name == 'push' && github.ref || github.run_id) }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -52,6 +51,7 @@ jobs:
       contents: read
     outputs:
       jobs: ${{ steps.changed.outputs.jobs }}
+      native: ${{ steps.changed.outputs.native }}
       linux: ${{ steps.changed.outputs.linux }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
@@ -153,6 +153,9 @@ jobs:
                 .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
           }
+          # Not whether the suites themselves are left, as `portable` runs a part.
+          native=false
+          [[ "$linux" != *linux_x64* ]] || native=true
           left=()
           for job in portable $linux $macos $windows; do
             case "$GITHUB_EVENT_NAME/$job" in
@@ -176,6 +179,7 @@ jobs:
           }
           {
             echo "jobs=$(list '')"
+            echo "native=$native"
             echo "linux=$(list linux)"
             echo "macos=$(list macos)"
             echo "windows=$(list windows)"
@@ -192,6 +196,7 @@ jobs:
   portable:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'portable')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-portable
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -203,6 +208,27 @@ jobs:
       - run: dart test --exclude-tags native test
       - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
+      # On x64, test/tls_test.dart runs here and not in `linux`: it runs one
+      # program after another, and most of them under valgrind, which would take
+      # longer than all other suites. This is what it watches programs with, and
+      # runs them on a processor that lacks instructions with.
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
+      # The vectors of other projects that the tests of pub/tls fetch, at the
+      # commit and with the digests that these files name. The tests check every
+      # file that they read, also one from here, so an older set may serve too.
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/vectors
+          key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          restore-keys: vectors-
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      - if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
+        env:
+          DARTC: ${{ github.workspace }}/build/dartc
+        run: dart test --timeout 4x test/tls_test.dart
       # What pub/tls says to the servers of BoringSSL. The runner has Go.
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
@@ -217,6 +243,7 @@ jobs:
   bootstrap:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'bootstrap')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-bootstrap
     runs-on: ubuntu-24.04
     env:
       DARTC_INSTALL: ${{ github.workspace }}/build/release
@@ -235,14 +262,12 @@ jobs:
           # The release writes the code of the first with what it knows.
           build/builder --checkout=. --with="$release" build/first
           build/builder --checkout=. --with=build/first "$DARTC"
-      # The vectors of other projects that the tests of pub/tls fetch, at the
-      # commit and with the digests that these files name. The tests check every
-      # file that they read, also one from here, so an older set may serve too.
+      # As in `portable`.
       - if: needs.scope.outputs.tls == 'true'
         uses: actions/cache@v4
         with:
           path: pub/tls/.dart_tool/vectors
-          key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
+          key: *vectors
           restore-keys: vectors-
       # On the Dart VM, pub/tls depends on nothing else here. Its tests of
       # servers in the Internet are in a directory of their own.
@@ -262,6 +287,7 @@ jobs:
   gate:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'gate')
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-gate
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -273,7 +299,11 @@ jobs:
           # A pull request is checked out merged, after the commit it joins.
           fetch-depth: 2
       - uses: dart-lang/setup-dart@v1
-      - run: sudo apt-get update && sudo apt-get install -y gdb time
+      # Without what is recommended, which would replace the C library too. The
+      # lists of the image serve, unless a package has gone since.
+      - run: |
+          install='sudo apt-get install -y --no-install-recommends gdb time'
+          $install || { sudo apt-get update && $install; }
       # The counter of instructions, which tool/gate.dart fetches once.
       - uses: actions/cache@v4
         with:
@@ -391,6 +421,7 @@ jobs:
   linux:
     needs: scope
     if: needs.scope.outputs.linux != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -404,11 +435,11 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      # What test/tls_test.dart watches programs with, and runs them on a
-      # processor that lacks instructions with.
-      - run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
-      # As in `portable`, for what test/tls_test.dart runs from here.
-      - uses: actions/cache@v4
+      # As in `portable`, which runs test/tls_test.dart on x64.
+      - if: matrix.target == 'linux_arm64'
+        run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
+      - if: matrix.target == 'linux_arm64'
+        uses: actions/cache@v4
         with:
           path: .dart_tool/vectors
           key: *vectors
@@ -418,11 +449,13 @@ jobs:
       - run: |
           dart tool/build.dart --checkout=. --for-tests --with=build/dartc build/again
           cmp build/dartc build/again
-      # How fast a runner is says nothing about the compiler. `bootstrap` runs
-      # the tests of the command on x64.
+      # How fast a runner is says nothing about the compiler. The tests mostly
+      # wait for what they start, so there is a file for each processor and not
+      # for every other one. `bootstrap` runs the tests of the command on x64.
       - run: >-
-          dart test --tags native --timeout 4x
-          test ${{ matrix.target == 'linux_arm64' && 'pub/dartc_command' || '' }}
+          dart test --tags native --timeout 4x --concurrency=4
+          ${{ matrix.target == 'linux_arm64' && 'test pub/dartc_command' ||
+          '$(ls test/*_test.dart | grep -v tls_test)' }}
       - run: cd fuzz && dart test --tags native
       - uses: ./.github/actions/passed
         with:
@@ -433,6 +466,7 @@ jobs:
   macos:
     needs: scope
     if: needs.scope.outputs.macos != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -445,13 +479,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # A simulator takes long to start, so it does while the compiler is built.
+      # The tests start programs in the system of a simulator, which need not
+      # boot for that. While it does, all else on the runner is slow.
       - if: matrix.target == 'macos_arm64'
         run: |
           phone="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')"
-          xcrun simctl boot "$phone"
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
-          echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+          echo "DARTC_IOS_SIMULATOR=xcrun simctl spawn --standalone $phone" >> "$GITHUB_ENV"
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       # As in `portable`, for what test/tls_test.dart runs from here.
@@ -461,8 +494,6 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       - run: dart tool/build.dart --checkout=. --for-tests build/dartc
-      - if: matrix.target == 'macos_arm64'
-        run: xcrun simctl bootstatus "$PHONE"
       # One file for each of the three processors of the ARM64 runner. The
       # default is half.
       - run: >-
@@ -491,6 +522,7 @@ jobs:
   windows:
     needs: scope
     if: needs.scope.outputs.windows != '[]'
+    concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:

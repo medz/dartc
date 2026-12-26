@@ -3,10 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartc_libraries/digests.dart';
-import 'package:dartc_libraries/tls/tls.dart';
-
-/// Whether clients use `package:tls`, as on Android.
-const _isOwn = bool.fromEnvironment('dartc.tls.own');
 
 /// Which library, version and protocol a connection gets, against the program
 /// `openssl`, which tells what it saw.
@@ -15,7 +11,6 @@ Future<void> main(List<String> arguments) async {
   // Unless all is done.
   exitCode = 1;
   digests();
-  choice();
   final home = Directory.systemTemp.createTempSync();
   try {
     certify(home.path, 'cert', 'extendedKeyUsage=serverAuth');
@@ -89,54 +84,6 @@ void digests() {
         ) ==
         '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
   );
-}
-
-/// The choice follows from what the libraries can do alone.
-void choice() {
-  const both = {TlsVersion.tls12, TlsVersion.tls13};
-  const full = TlsAbilities('full', newest: .tls13, logged: both);
-  const silent = TlsAbilities('silent', newest: .tls13);
-  const half = TlsAbilities('half', newest: .tls13, logged: {.tls12});
-  const old = TlsAbilities('old', newest: .tls12, logged: {.tls12});
-  void log(String line) {}
-  final any = TlsIdentity(), strict = TlsIdentity(needsTls13: true);
-  final plain = TlsRequest(host: 'a');
-  final logs = TlsRequest(host: 'a', keyLog: log);
-  for (final (all, identity, request, expected) in [
-    // The newest version wins, else the first library.
-    ([old, silent, full], any, plain, 'silent'),
-    ([old], any, plain, 'old'),
-    // What is missing is told, never left out.
-    ([old], strict, plain, 'old has no TLS 1.3'),
-    (<TlsAbilities>[], any, plain, 'The system has no TLS'),
-    // The log never leads to an older version.
-    ([full, old], any, logs, 'full'),
-    ([silent, old], any, logs, 'silent does not tell the keys of TLS 1.2'),
-    ([half, old], any, logs, 'half does not tell the keys of TLS 1.3'),
-    ([half], strict, logs, 'half does not tell the keys of TLS 1.3'),
-    ([old], any, logs, 'old'),
-  ]) {
-    String result;
-    try {
-      result = TlsAbilities.best(all, identity, request).library;
-    } on TlsFailure catch (failure) {
-      result = failure.message;
-    }
-    assert(result == expected, '$result, not $expected');
-  }
-  assert(OpenSsl.load(ssl: '/nowhere/ssl', crypto: '/nowhere/crypto') == null);
-  final chosen = TlsLibrary.choose(any, plain);
-  assert(
-    chosen.abilities(isServer: false)!.library ==
-        (_isOwn
-            ? 'dartc'
-            : Platform.isMacOS
-            ? 'Network.framework'
-            : Platform.isWindows
-            ? 'Schannel'
-            : 'OpenSSL'),
-  );
-  assert(identical(TlsLibrary.choose(strict, plain), chosen));
 }
 
 /// `openssl` as a server that answers each request with what it knows about the
@@ -258,7 +205,7 @@ Future<void> old(String home) async {
   await other.stop();
 }
 
-/// The log is complete, or the connection does not begin.
+/// The log has the keys of both versions.
 Future<void> keyLogs(String home) async {
   for (final (flags, label) in [
     (const <String>[], 'CLIENT_TRAFFIC_SECRET_0 '),
@@ -267,16 +214,8 @@ Future<void> keyLogs(String home) async {
     final peer = await Peer.start(home, flags);
     final lines = <String>[];
     final connecting = peer.connect(trusting(home), keyLog: lines.add);
-    final tells = _isOwn || Platform.isLinux;
-    if (!tells) {
-      final error = await failure(connecting);
-      assert(error is TlsException && error.message.contains('keys'));
-    } else {
-      await ask(await connecting);
-      assert(lines.any((line) => line.startsWith(label)));
-    }
-    final (_, count) = await ask(await peer.connect(trusting(home)));
-    assert(count == (tells ? 2 : 1));
+    await ask(await connecting);
+    assert(lines.any((line) => line.startsWith(label)));
     await peer.stop();
   }
 }
@@ -369,11 +308,7 @@ Future<void> distrust(String home) async {
   final client = SecurityContext()
     ..useCertificateChain('$home/client.pem')
     ..usePrivateKey('$home/client.key');
-  // With TLS 1.2, Schannel sends the certificate before anyone can judge.
-  for (final version in [
-    if (_isOwn || !Platform.isWindows) '-tls1_2',
-    '-tls1_3',
-  ]) {
+  for (final version in ['-tls1_2', '-tls1_3']) {
     for (final accepts in [false, true]) {
       final free = await ServerSocket.bind('127.0.0.1', 0);
       final port = free.port;

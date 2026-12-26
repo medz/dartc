@@ -14,8 +14,8 @@ another secret is. The code is written for that:
   never the distance of a shift.
 - Secrets are in lists of a fixed type and size, such as `Uint32List`.
 - A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
-  holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519, the
-  curves of NIST and signatures of RSA are the exceptions. Their words, or
+  holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519,
+  ML-KEM, the curves of NIST and signatures of RSA are the exceptions. Their words, or
   products, have 64 bits.
   Whether the Dart VM allocates for one of these can depend on a secret, and so
   can the time.

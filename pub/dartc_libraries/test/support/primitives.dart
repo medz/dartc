@@ -9,6 +9,8 @@ import 'dart:typed_data';
 final class Storage<E>._(final List<Object?> _slots) {
   factory(int length) => Storage._(List.filled(length, null));
   factory empty() => Storage(0);
+  factory of(Storage<E> source, int start, int count) =>
+      Storage(count)..copy(0, source, start, count);
 
   int get length => _slots.length;
   E operator [](int index) => _slots[index] as E;
@@ -442,6 +444,7 @@ int compareExchange(int address, int expected, int value) {
 
 int loadShared(int address) => loadInt64(address);
 
+bool makesTypes() => true;
 bool hasGenericFunctions() => true;
 bool hasFutureOr() => true;
 bool receivesFromC() => false;

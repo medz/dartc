@@ -99,6 +99,7 @@ abstract mixin class const SetBase<E>() implements Set<E> {
       SkipWhileIterable<E>(this, test);
   @override
   void forEach(void Function(E element) f) => _elements.forEach(f);
+
   @override
   E reduce(E Function(E value, E element) combine) => _elements.reduce(combine);
   @override

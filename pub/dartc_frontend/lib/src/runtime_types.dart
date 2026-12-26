@@ -7,7 +7,7 @@ extension on _Builder {
     type = scope.resolve(type);
     return type.isOpen
         ? _typeOfWord(_typeWord(type))
-        : _object(sources._typeObject(type, library), sources._typeClass);
+        : _object(sources._typeObject(type), sources._typeClass);
   }
 
   /// The text of [type]. A program that makes types can describe any, and
@@ -24,21 +24,16 @@ extension on _Builder {
         return .of(_Value.string, f._define(text));
       });
 
-  /// Whether the types of generic functions are compared. Without any, the
-  /// code for that goes away.
-  _Typed _hasGenericFunctions() => _defer(
-    _genericFunctionsGeneral,
+  /// Which operations on types the libraries need once all uses are known.
+  _Typed _typeFeature(String name) => _defer(
+    Declaration(library: 'dartc:general', name: name),
     const [],
     _Value.boolean,
-    (f, _) => f._flag(f.sources._hasGenericFunctions),
-  );
-
-  /// Whether a type at run time can be a FutureOr, as above.
-  _Typed _hasFutureOr() => _defer(
-    _futureOrGeneral,
-    const [],
-    _Value.boolean,
-    (f, _) => f._flag(f.sources._hasFutureOr),
+    (f, _) => f._flag(switch (name) {
+      'hasGenericFunctions' => f.sources._hasGenericFunctions,
+      'hasFutureOr' => f.sources._hasFutureOr,
+      _ => f.sources._describesTypes,
+    }),
   );
 
   /// The class of [value] with its type arguments, as Object.runtimeType
@@ -46,8 +41,18 @@ extension on _Builder {
   /// to themselves.
   _Typed _runtimeType(_Typed value, {bool isShown = true}) {
     final kind = value.kind, how = isShown ? 'runtimeType' : 'type';
-    if (_onlyType(kind) case final type?) return _typeValue(type);
+    final type = kind is _Record
+        ? sources._onlyType(kind, isShown, settled: false)
+        : _coreType(kind);
+    if (type != null) return _typeValue(type);
     return switch (kind) {
+      final _Numbers numbers => _perNumber(
+        value,
+        numbers,
+        (single) => _typeValue(_coreType(single.kind)!),
+      ),
+      _Instances(nullable: true) ||
+      _Functions(nullable: true) ||
       _Record(nullable: true) ||
       _Value.optionalString ||
       _Value.optionalBoolean => _choose(
@@ -80,13 +85,21 @@ extension on _Builder {
         value.word,
         {for (final c in classes) c: isShown ? _shownOf(c) : _testedOf(c)},
       ),
-      final _Record record => _recordType(
-        value,
-        record,
-        (field) => _runtimeType(field, isShown: isShown),
+      final _Record record => _defer(
+        Declaration(library: 'dartc:members', name: '${kind.key}.$how'),
+        [value],
+        sources._typeKind,
+        (f, words) =>
+            f._knownRecordType(words.single, record, isShown) ??
+            f._recordType(
+              words.single,
+              record,
+              (field) => f._runtimeType(field, isShown: isShown),
+            ),
       ),
       _ => () {
         sources._typesShown.add(isShown);
+        sources._asksRecords = true;
         return _anyRuntimeType(value, _flag(isShown));
       }(),
     };
@@ -105,7 +118,7 @@ extension on _Builder {
       () => _runtimeType(value),
       () => _runtimeType(value, isShown: false),
     ),
-    final kind when _onlyType(kind) != null => _runtimeType(value),
+    final kind when _coreType(kind) != null => _runtimeType(value),
     _Functions(nullable: false) => _runtimeType(value),
     _ => _defer(
       const Declaration(library: 'dartc:members', name: 'any.runtimeType'),
@@ -114,14 +127,46 @@ extension on _Builder {
       (f, words) {
         final ways = f.sources._ask(f.sources._typesShown.toList);
         final shown = ways.length == 1 ? f._flag(ways.single) : words.last;
+        _Typed of(_Typed single) => ways.length == 1
+            ? f._runtimeType(single, isShown: ways.single)
+            : f._anyRuntimeType(single, words.last);
+        // A type test can see a private implementation where runtimeType
+        // shows a public class. Share the constant only if both agree.
+        DartType? known(_RecordBox box) {
+          final made = f.sources._madeAs(box);
+          final type = f.sources._onlyType(made, ways.first);
+          if (ways.length == 1 || type == null) return type;
+          return type == f.sources._onlyType(made, ways.last) ? type : null;
+        }
+
+        final value = words.first.word;
         f._perFamily(
-          words.first.word,
-          (single) => ways.length == 1
-              ? f._runtimeType(single, isShown: ways.single)
-              : f._anyRuntimeType(single, words.last),
-          record: f._sharesRecords
-              ? () => f._callOwn('_recordType', const [], [words.first, shown])
-              : null,
+          value,
+          of,
+          admits: f.sources._needsRecordTypes
+              ? null
+              : (c) => !c.type.isDartCoreRecord,
+          record: () {
+            final boxes = f.sources._madeBoxes;
+            if (boxes._sharesRecords) {
+              final types = [for (final box in boxes) ?known(box)];
+              if (types.length < boxes.length) {
+                return f._callOwn('_recordType', const [], [
+                  words.first,
+                  shown,
+                ]);
+              }
+              return f._typeOfWord(
+                f._byBox(value, boxes, [
+                  for (final t in types) f.sources._typeObject(t).reference!,
+                ]),
+              );
+            }
+            return f._perBox(value, boxes, (v, box) {
+              final type = known(box);
+              return type == null ? of(v) : f._typeValue(type);
+            });
+          },
         );
         return null;
       },
@@ -138,7 +183,7 @@ extension on _Builder {
       tag,
       {
         for (final MapEntry(key: c, value: type) in types.entries)
-          c.tag: type.isOpen ? null : sources._typeObject(type, library),
+          c.tag: type.isOpen ? null : sources._typeObject(type),
       },
       (tabled) => _selectByTag(
         [
@@ -179,8 +224,7 @@ extension on _Builder {
     if (!_isSmallerTable(byFields)) return null;
     return sources._tableOf(
       ConstantTable(byFields.map((t) => t.$1), [
-        for (final (_, type) in byFields)
-          sources._typeObject(type, library).reference!,
+        for (final (_, type) in byFields) sources._typeObject(type).reference!,
       ]),
     );
   }
@@ -251,18 +295,7 @@ extension on _Builder {
     ]);
     if (runs.isEmpty) return select(const {});
     final slots = _slotsOf(type);
-    _Typed read(List<int> run) {
-      final [first, ..., last] = run;
-      final table = sources._constantSlots(slots, [
-        for (var t = first; t <= last; t++) words[t] ?? _bits(0),
-      ]);
-      final base = _define(ConstantReference(table.reference!));
-      return _readSlot(
-        slots,
-        base,
-        _define(IntSubtract(tag, _tagNumber(first))),
-      );
-    }
+    _Typed read(List<int> run) => _readTagRun(slots, tag, run, words);
 
     final kind = sources._declared(type)!,
         tabled = {for (final r in runs) ...r};
@@ -282,6 +315,21 @@ extension on _Builder {
       () => select(tabled),
       () => .of(kind, known.word),
     );
+  }
+
+  /// Reads a dense run of tags. Gaps between them have an unused slot.
+  _Typed _readTagRun(
+    _Storage slots,
+    ValueId tag,
+    List<int> run,
+    Map<int, _Word?> words,
+  ) {
+    final [first, ..., last] = run;
+    final table = sources._constantSlots(slots, [
+      for (var t = first; t <= last; t++) words[t] ?? _bits(0),
+    ]);
+    final base = _define(ConstantReference(table.reference!));
+    return _readSlot(slots, base, _define(IntSubtract(tag, _tagNumber(first))));
   }
 
   /// The symbols of [words] if no tag between them is missing. A place of a
@@ -329,21 +377,66 @@ extension on _Builder {
   }
 
   /// The type of the objects of [t], as far as it is known.
-  DartType _typeOfTarget(_Target t) => scope.resolve(
-    substitute(t.type, [
-      for (final p in t.parameters.take(t.arguments.length)) p.own,
-    ], sources._argumentsOf(t)),
-  );
+  DartType _typeOfTarget(_Target t) => scope.resolve(sources._targetType(t));
 
-  /// The type of every value of [kind], if that alone says it.
-  DartType? _onlyType(_Kind kind) {
-    if (kind is! _Record || kind.nullable) return _coreType(kind);
-    final types = [for (final f in kind.fields) ?_onlyType(f)];
-    if (types.length < kind.fields.length) return null;
-    return model.recordType(types.sublist(0, kind.positional), {
-      for (final (i, name) in kind.names.indexed)
-        name: types[kind.positional + i],
-    });
+  /// Select a constant if only a few combinations of field types are
+  /// possible. Each choice wraps the ones before it. Build no branches until
+  /// we know the product fits, or we would still need the general case.
+  _Typed? _knownRecordType(_Typed value, _Record kind, bool isShown) {
+    // Where the program already builds types, reusing that code is smaller.
+    if (sources._describesTypes) return null;
+    var count = 1;
+    final types = <DartType>[];
+    _Typed Function() build = () => _typeValue(sources._ofFields(kind, types));
+    for (final (i, own) in kind.fields.indexed) {
+      final type = sources._onlyType(own, isShown);
+      types.add(type ?? model.nullType);
+      if (type != null) continue;
+      final field = _fieldOf(value, i), next = build;
+      _Typed use(DartType type) {
+        types[i] = type;
+        return next();
+      }
+
+      if (own is _Numbers) {
+        count *= own.none && own.integer && own.floating ? 3 : 2;
+        build = () =>
+            _perNumber(field, own, (single) => use(_coreType(single.kind)!));
+      } else {
+        if (own == _Value.managed) return null;
+        final nullable = _admitsNull(own);
+        final _Typed Function() present;
+        if (own is _Instances) {
+          final classes = objects.all(own);
+          if (classes.isEmpty) return null;
+          count *= classes.length + (nullable ? 1 : 0);
+          if (count > _few) return null;
+          final choices = <(int, DartType)>[];
+          for (final c in classes) {
+            final type = isShown ? _shownOf(c) : sources._typeOf(c);
+            if (type.isOpen) return null;
+            choices.add((c.tag, type));
+          }
+          present = () => _selectByTag(
+            choices,
+            () => _define(ClassTag(field.word)),
+            (type, _, _) => use(type),
+          );
+        } else {
+          if (!nullable) return null;
+          final some = _present(field, model.objectType);
+          final type = sources._onlyType(some.kind, isShown);
+          if (type == null) return null;
+          count *= 2;
+          present = () => use(type);
+        }
+        build = nullable
+            ? () => _choose(_isNull(field)!, () => use(model.nullType), present)
+            : present;
+      }
+      if (count > _few) return null;
+    }
+    return build();
   }
 
   _Typed _formObject(_Word form) =>
@@ -360,6 +453,47 @@ extension on _Builder {
 }
 
 extension on LibraryMir {
+  DartType _targetType(_Target t) => substitute(t.type, [
+    for (final p in t.parameters.take(t.arguments.length)) p.own,
+  ], _argumentsOf(t));
+
+  /// The type of every value of [kind]. Until dispatch is [settled], an open
+  /// set of receivers or functions may still gain another member.
+  DartType? _onlyType(_Kind kind, bool isShown, {bool settled = true}) {
+    if (kind is _Instances && !kind.nullable) {
+      if (!settled && kind.types.isNotEmpty) return null;
+      final c = _objects.all(kind).singleOrNull;
+      if (c == null) return null;
+      final type = _typeOf(c);
+      if (type.isOpen) return null;
+      return isShown ? _publicType(type) ?? type : type;
+    }
+    if (kind is _Functions && !kind.nullable) {
+      if (!settled && kind.isOpen) return null;
+      final targets = kind.isOpen ? _closures.within(kind.type!) : kind.targets;
+      final t = targets.singleOrNull;
+      if (t == null) return null;
+      final type = _targetType(t);
+      return type.isOpen ? null : type;
+    }
+    if (kind is! _Record || kind.nullable) return _coreType(kind);
+    final types = <DartType>[];
+    for (final field in kind.fields) {
+      final type = _onlyType(field, isShown, settled: settled);
+      if (type == null) return null;
+      types.add(type);
+    }
+    return _ofFields(kind, types);
+  }
+
+  RecordType _ofFields(_Record kind, List<DartType> types) =>
+      model.recordType(types.sublist(0, kind.positional), {
+        for (final (i, name) in kind.names.indexed)
+          name: types[kind.positional + i],
+      });
+
+  bool get _needsRecordTypes => _ask(() => [_asksRecords]).single;
+
   /// What the types of all records with the shape of [kind] have in common.
   _Word _formOf(_Record kind) {
     final shape = model.recordType(

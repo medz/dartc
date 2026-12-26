@@ -136,6 +136,28 @@ String _mover(List<Fragment> fragments) {
   return divides ? shared : _serviceSymbol(moveBytes);
 }
 
+/// What moves or fills few bytes in place of [service], if a program for
+/// [target] has that from a library of the system.
+String? _few(Target target, Declaration service, {required bool linked}) =>
+    linked ||
+        target.kernel == .linux ||
+        target.architecture != .arm64 ||
+        service != moveBytes && service != fillBytes
+    ? null
+    : 'few.${service.name}';
+
+/// What [_few] names in [fragments]. More bytes go to [mover].
+List<Fragment> _fewServices(Iterable<Fragment> fragments, String mover) => [
+  for (final service in [moveBytes, fillBytes])
+    if ('few.${service.name}' case final name
+        when fragments.any((f) => f.relocations.any((r) => r.symbol == name)))
+      fewBytesFor(
+        name,
+        service == moveBytes ? mover : _serviceSymbol(service),
+        fill: service == fillBytes,
+      ),
+];
+
 /// What exchanges a word, if only the threads of a collection do that.
 List<Fragment> _exchange(Isa isa, List<Fragment> fragments) {
   final symbol = _serviceSymbol(compareExchange);
@@ -169,7 +191,9 @@ _ProgramImage _assembleProgram(
     target,
     service,
     code.imports,
-    (id) => id == moveBytes ? mover : _serviceSymbol(id),
+    (id) =>
+        _few(target, id, linked: hostLinked) ??
+        (id == moveBytes ? mover : _serviceSymbol(id)),
     isolated: isolated,
     hostLinked: hostLinked,
   );
@@ -197,7 +221,7 @@ _ProgramImage _assembleProgram(
   ];
   fragments.addAll(services.map(compiled));
   fragments.addAll(_throwEntries(target, all, anchor, isolated));
-  fragments.addAll(_ownServices(isa, used));
+  fragments.addAll([..._ownServices(isa, used), ..._fewServices(all, mover)]);
   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(isa.instructionBytes, uses: uses);

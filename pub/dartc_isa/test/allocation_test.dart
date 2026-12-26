@@ -18,6 +18,7 @@ void main() {
   test('a trip of an inner loop takes one branch', _innerTest);
   test('an outer test follows the inner one', _bothTests);
   test('a loop ends where only rare work leads back', _rareWayBack);
+  test('a short rare way stands near only outside of loops', _nearDetour);
   test('edges share the moves that they have in common', _sharedMoves);
   test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
@@ -291,6 +292,42 @@ void _rareWayBack() {
       if (block.id.index < 6) block.id.index,
   ];
   expect(ids, [0, 1, 2, 5, 3, 4]);
+}
+
+/// A rare block comes back to the usual way, in a loop or before a return.
+void _nearDetour() {
+  const v = ValueId.new, b = BlockId.new;
+  List<int> order({required bool loops, required bool nearer}) {
+    final f = LirFunction(Declaration(library: 'test', name: 'near'), [
+      BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1)))),
+      BasicBlock(b(1), [], [
+        (v(1), LoadWord(v(0), .word)),
+      ], Branch(v(1), Edge(b(4)), Edge(b(2)))),
+      BasicBlock(
+        b(2),
+        [],
+        [],
+        loops
+            ? Branch(v(0), Edge(b(1)), Edge(b(3)))
+            : Branch(v(0), Edge(b(3)), Edge(b(5))),
+      ),
+      BasicBlock(b(3), [], [], Return(v(0))),
+      BasicBlock(
+        b(4),
+        [],
+        [(v(2), StoreWord(v(0), v(0), .word))],
+        Jump(Edge(b(2))),
+        cold: true,
+      ),
+      if (!loops) BasicBlock(b(5), [], [], Return(v(1))),
+    ]);
+    final blocks = RegisterAllocation(f, bank).layout(nearer: nearer);
+    return [for (final block in blocks) block.id.index];
+  }
+
+  expect(order(loops: false, nearer: true), containsAllInOrder([1, 4, 2]));
+  expect(order(loops: false, nearer: false).last, 4);
+  expect(order(loops: true, nearer: true).last, 4);
 }
 
 /// Two ways into a block give it the same constant and one another.

@@ -1,0 +1,11 @@
+{
+  "why": "Small constants take two bytes less where the code is rare, which takes 22 KB off dartc and 6 KB off dart_style. Each such place that runs takes one instruction more, five in all for trees, and the next function of kept begins 16 bytes later.",
+  "bytes": {"kept": 16},
+  "instructions": {
+    "run kept": 8,
+    "run medium": 8,
+    "run record_list": 8,
+    "run record_set": 8,
+    "run trees": 16
+  }
+}
