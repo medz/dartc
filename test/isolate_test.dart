@@ -43,6 +43,14 @@ void main() {
     ));
   });
 
+  test('a heap returns the memory of a peak as soon as told', () async {
+    await expectResult(await buildByCommand('test/isolates/over.dart'), (
+      exitCode: 0,
+      stdout: 'true\n30\ntrue\n',
+      stderr: '',
+    ));
+  });
+
   test('packages are where the configuration says', () async {
     final program = await buildByCommand('test/isolates/packages.dart');
     final work = Directory(

@@ -32,6 +32,9 @@ extension on _Settling {
   /// that always returns to its peak pays little for new pages. One that still
   /// needs a good part of the peak waits several times as long: with less room
   /// it would trace what lives more often, and it gets back less.
+  ///
+  /// A frugal program, which has said that a peak is over, gives that up at once,
+  /// and its arena never again gets far ahead of what it needs.
   (WordBlock, ValueId, ValueId) _share(
     WordBlock b,
     ValueId wanted,
@@ -46,18 +49,28 @@ extension on _Settling {
     b.write(heap, _granted, granted);
     final largest = b.larger(b.read(heap, _largest), current);
     b.write(heap, _largest, largest);
+    final frugal = features.entries.contains(accountExternal)
+        ? b.less(b.read(heap, _needed), b.number(0))
+        : null;
     final twice = b.scaled(wanted, 2);
+    final enough = frugal == null
+        ? twice
+        : b.choose(
+            frugal,
+            b.sum(wanted, b.start(b.shiftedRight(wanted, 2))),
+            twice,
+          );
     final more = b.choose(
       b.less(used, wanted),
-      b.larger(wanted, b.smaller(largest, twice)),
+      b.larger(wanted, b.smaller(largest, enough)),
       used,
     );
-    b.fork(b.less(used, twice), needs.edge([more, b.number(0)]), full.edge());
+    b.fork(b.less(used, enough), needs.edge([more, b.number(0)]), full.edge());
     stay.jump(next, [used, stay.number(0)]);
     full.branch(youngOnly, stay, calm);
     final last = calm.read(heap, _needed);
     final least = calm.smaller(last, calm.scaled(largest, 16));
-    final need = calm.divided(calm.scaled(twice, 16), used);
+    final need = calm.divided(calm.scaled(enough, 16), used);
     final patience = calm.times(least, calm.offset(need, 1));
     calm.branch(
       calm.less(calm.distance(last, granted), patience),
@@ -66,15 +79,20 @@ extension on _Settling {
     );
     // To read the marks takes the longer the larger the arena is.
     final few = settled.larger(
-      twice,
+      enough,
       settled.start(settled.shiftedRight(current, 3)),
     );
-    settled.branch(settled.less(used, settled.scaled(few, 2)), stay, fewer);
+    var worth = settled.scaled(few, 2);
+    if (frugal != null) worth = settled.choose(frugal, few, worth);
+    settled.branch(settled.less(used, worth), stay, fewer);
     // The peak may have left many remembered objects on the work stack. It is
     // empty now, and had room for a word for the smallest object.
     _discard(fewer, pages, bottom, fewer.shiftedRight(current, 1));
     fewer.jump(needs, [few, fewer.number(1)]);
-    needs.write(heap, _needed, granted);
+    final since = frugal == null
+        ? granted
+        : needs.choose(frugal, needs.number(-1), granted);
+    needs.write(heap, _needed, since);
     needs.jump(next, needs.parameters);
     final [share, given] = next.parameters;
     final bytes = next.larger(current, share);
