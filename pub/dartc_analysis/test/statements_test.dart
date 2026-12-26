@@ -73,4 +73,32 @@ void inner(bool some) {
 }
 ''');
   });
+
+  // A program without assertions does nothing of this.
+  test('what an assertion changes', () {
+    expectRules('''
+int later(int value) {
+  late int result;
+  assert(() {
+    result = value;
+    return true;
+  }());
+  return result;
+}
+int never(int value) {
+  int result;
+  assert((result = value) > 0);
+  return result; //! may not be assigned yet
+}
+int cleared() {
+  int? value = 1;
+  assert((value = null) == null);
+  return value; //! expected int, found int?
+}
+int tested(int? value) {
+  assert(value != null, 'no value');
+  return value; //! expected int, found int?
+}
+''');
+  });
 }
