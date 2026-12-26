@@ -9,15 +9,14 @@ import '../tool/daily_record.dart';
 
 /// A day on which dartc took [share] of the time that the SDK takes for one
 /// build, and [peak] MiB.
-DailyRecord _day(double share, {String sdk = '3.14.0', int peak = 100}) => .new(
-  '2026-12-26T04:17',
-  'abc1234',
-  sdk,
-  'a processor',
-  {
-    'compile xml': {'seconds': (share * 4, 4), 'peak': (peak << 20, 200 << 20)},
-  },
-);
+DailyRecord _day(
+  double share, {
+  String sdk = '3.14.0',
+  String cpu = 'a processor',
+  int peak = 100,
+}) => .new('2026-12-26T04:17', 'abc1234', sdk, cpu, {
+  'compile xml': {'seconds': (share * 4, 4), 'peak': (peak << 20, 200 << 20)},
+});
 
 List<double> _worse(List<double> before, double now) => [
   for (final worse in worseThan([for (final b in before) _day(b)], _day(now)))
@@ -54,6 +53,14 @@ void main() {
 
   test('days with another SDK do not count', () {
     expect(worseThan([_day(1, sdk: '3.13.0')], _day(2)), isEmpty);
+  });
+
+  test('time is compared on the same processor, memory on all', () {
+    final before = [_day(1, cpu: 'another'), _day(2)];
+    expect(worseThan(before, _day(2)), isEmpty);
+    expect(worseThan(before, _day(2.5)).single.before, 2);
+    final today = _day(9, cpu: 'a new one', peak: 120);
+    expect(worseThan(before, today).single.measure, 'peak');
   });
 
   test('a program that is new is not compared', () {

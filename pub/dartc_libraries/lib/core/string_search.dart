@@ -36,38 +36,38 @@ bool _hasTextAt(String text, int at, String part) {
   }
   final from = isNarrow(text) ? at : 2 * at, bytes = textBytes(part);
   if (from + bytes > textBytes(text)) return false;
-  final last = bytes - 8;
-  if (last < 0) return bytes == 0 || _hasWordAt(text, from, part, 8 * bytes);
-  for (var at = 0; at < last - 8; at += 16) {
-    if (!_hasWordsAt(text, from, part, at, at + 8)) return false;
+  if (bytes <= 8) {
+    return bytes == 0 || _hasWordAt(text, from + bytes, part, bytes);
   }
-  // They have some bytes again that the words before them have.
-  return _hasWordsAt(text, from, part, last < 8 ? 0 : last - 8, last);
+  final last = bytes - 8;
+  if (_xorAt(text, from, part, 0) | _xorAt(text, from, part, last) != 0) {
+    return false;
+  }
+  var i = 16;
+  for (; i < last; i += 16) {
+    final diff = _xorAt(text, from, part, i - 8) | _xorAt(text, from, part, i);
+    if (diff != 0) return false;
+  }
+  return i - 8 >= last || _xorAt(text, from, part, i - 8) == 0;
 }
 
-/// Whether the words of [part] at [first] and [second] are those of [text] as
-/// far from [from].
-bool _hasWordsAt(String text, int from, String part, int first, int second) =>
-    textWordAt(text, from + first) ^ textWordAt(part, first) |
-        textWordAt(text, from + second) ^ textWordAt(part, second) ==
-    0;
+int _xorAt(String text, int from, String part, int i) =>
+    textWordAt(text, from + i) ^ textWordAt(part, i);
 
-/// Whether [text] has the [bits] of [part], more than none and less than 64,
-/// from the byte at [from] on. It reads only words that begin in [text].
-bool _hasWordAt(String text, int from, String part, int bits) {
-  final before = 8 * from & 63, start = from & -8;
-  var word = textWordAt(text, start) >>> before;
-  if (before + bits > 64) {
-    word |= textWordAt(text, start + 8) << 1 << (~before & 63);
-  }
-  return (word ^ textWordAt(part, 0)) << (-bits & 63) == 0;
+/// Read the last [bytes] of the word ending at [end]. Shift the first word
+/// up near the start of [text]. The unused bytes of [part] are zero.
+bool _hasWordAt(String text, int end, String part, int bytes) {
+  final word = end < 8
+      ? textWordAt(text, 0) << (-8 * end & 63)
+      : textWordAt(text, end - 8);
+  return word >>> (-8 * bytes & 63) == textWordAt(part, 0);
 }
 
 /// As [_hasTextAt], where only [text] takes two bytes for each unit. The other
 /// way round no unit above 0xff is in [text].
 bool _hasNarrowAt(String text, int at, String part) {
-  final count = part.length;
-  if (at + count > text.length) return false;
+  final count = textBytes(part);
+  if (2 * (at + count) > textBytes(text)) return false;
   for (var i = 0; i < count; i++) {
     if (wideUnitAt(text, at + i) != narrowUnitAt(part, i)) return false;
   }
@@ -137,16 +137,14 @@ int _mixed(int hash, int word) {
 }
 
 int _indexOfText(String text, String part, int start) {
-  final count = part.length, last = text.length - count;
+  final count = part.length;
   if (count == 0) return start;
-  final first = _unitAt(part, 0);
-  if (count == 1) return _indexOfUnit(text, first, start, text.length);
-  for (var at = start; at <= last; at++) {
-    at = _indexOfUnit(text, first, at, last + 1);
-    if (at < 0) return -1;
-    if (_hasTextAt(text, at, part)) return at;
+  final first = _unitAt(part, 0), end = text.length - count + 1;
+  while (true) {
+    final at = _indexOfUnit(text, first, start, end);
+    if (count == 1 || at < 0 || _hasTextAt(text, at, part)) return at;
+    start = at + 1;
   }
-  return -1;
 }
 
 /// The index of the first [unit] of [text] from [start] to [end], or -1.

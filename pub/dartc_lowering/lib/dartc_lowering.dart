@@ -38,6 +38,7 @@ part 'src/sinking.dart';
 part 'src/spaces.dart';
 part 'src/spans.dart';
 part 'src/suspension.dart';
+part 'src/tag_branches.dart';
 part 'src/text.dart';
 part 'src/vectors.dart';
 part 'src/general.dart';
@@ -175,6 +176,10 @@ final class _Lowering(
 
   /// The class of each object whose header was read.
   final _tags = <ValueId, _ReadTag>{};
+
+  /// The int that each way into a block brings, taken out of its object.
+  final _unboxed = <BlockId, ValueId>{};
+  late final _uses = _countUses();
 
   /// How many calls there were behind the last one of a block.
   final _calls = <BlockId, int>{};
@@ -335,7 +340,7 @@ final class _Lowering(
       block.id,
       block.id == function.blocks.first.id
           ? [...block.parameters, ?_result]
-          : block.parameters,
+          : [...block.parameters, ?_unboxed[block.id]],
     );
     _bindingBase = null;
     _heapBase = null;
@@ -354,6 +359,7 @@ final class _Lowering(
     _shares = everyAllocation || _frames != null || regions.isNotEmpty
         ? const {}
         : _groups(block);
+    final asking = _tagBranch(block, regions);
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;
     var until = -1;
@@ -362,6 +368,7 @@ final class _Lowering(
         ? null
         : failureIn(block);
     for (final (i, (id, op)) in block.definitions.indexed) {
+      if (asking != null && i >= asking.at && op is! IntLiteral) continue;
       if (regions[i] case final last?) {
         mark ??= _mark();
         until = last;
@@ -402,7 +409,7 @@ final class _Lowering(
     }
     _definitions.addAll(_clearing());
     _ahead.last[block.id]?.forEach(_tell);
-    _finishBlock(block.end);
+    asking == null ? _finishBlock(block.end) : _branchOnTag(asking);
   }
 
   /// Ends the current block where [source] leaves the one it came from.

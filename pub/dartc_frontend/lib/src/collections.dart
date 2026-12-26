@@ -381,13 +381,21 @@ extension on _Builder {
         when kind.types.isEmpty && _ownLists(kind).length == kind.length) {
       return _readList(node, source, element ?? model.dynamicType, body);
     }
-    if ((source.kind, element)
-        case (
-          _Instances(types: [], classes: [final cls]),
-          final RecordType pair,
-        )
-        when cls.type.element == objects.ownClass('IndexedIterable')) {
-      return _walkIndexed(node, source, cls, pair, body);
+    if ((source.kind, element) case (
+      _Instances(types: [], classes: [final cls]),
+      final element?,
+    )) {
+      final of = cls.type.element;
+      if (element is RecordType && of == objects.ownClass('IndexedIterable')) {
+        return _walkIndexed(node, source, cls, element, body);
+      }
+      if (of == objects.ownClass('CastList') ||
+          of == objects.ownClass('CastIterable')) {
+        return _walkCast(node, source, cls, element, body);
+      }
+    }
+    if (element != null && _isTypedData(own)) {
+      return _walkFixed(node, source, element, body);
     }
     if (_mayBeList(own, source.kind)) {
       return _walk(node, source, element ?? model.dynamicType, body);

@@ -228,11 +228,10 @@ int lockFile(
   return contents.$2 < 0 ? null : contents;
 }
 
-/// What is left of [file], and how many bytes that is or an error. [expected]
-/// tells how many are likely.
-(Bytes, int) readRest(int file, int expected) {
-  // One byte more finds the end without another block.
-  final contents = FileContents(file, expected + 1);
+/// What is left of [file], and how many bytes that is or an error. [size] is
+/// what the system tells of it.
+(Bytes, int) readRest(int file, int size) {
+  final contents = FileContents.ofSize(file, size);
   while (contents.readMore()) {
     if (contents._isEmpty) waitForFile(file, forWriting: false);
   }
@@ -262,6 +261,11 @@ final class FileContents(final int file, int size) {
 
   /// Whether the file had nothing at the last attempt.
   var _isEmpty = false;
+
+  /// For a file that has [size] by what the system tells. One byte more finds
+  /// the end without another block. Some files of the system tell that they are
+  /// empty, and give no more than what the first attempt asks for.
+  new ofSize(int file, int size) : this(file, size == 0 ? 4096 : size + 1);
 
   /// Reads once, but no more than [most] bytes. False at the end or after an
   /// error.

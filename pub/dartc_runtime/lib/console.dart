@@ -362,6 +362,8 @@ void _awaitOutput(
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
   final readError = f.block(linux ? 1 : 0), check = f.block(), wait = f.block();
+  // Few programs meet a full pipe, and then the system takes the time.
+  wait.cold = true;
   Edge errorOf(ValueId value) => readError.edge([if (linux) value]);
   stalled.fork(written, errorOf(written), fail.edge([stalled.number(eio)]));
   // Linux returns -errno in the result register. There is no TLS to query.

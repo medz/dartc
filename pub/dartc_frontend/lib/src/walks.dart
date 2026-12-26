@@ -70,6 +70,70 @@ extension on _Builder {
     );
   }
 
+  /// Runs [body] for each element of what [source], of the class [cls], goes
+  /// through itself. Each must have the type that [source] itself casts to,
+  /// which [element] may be wider than.
+  bool _walkCast(
+    Node node,
+    _Typed source,
+    _Class cls,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) => _walk(
+    node,
+    _readField(source.word, _fieldNamed(cls, '_source')),
+    model.objectQuestionType,
+    (value, own) {
+      final cast = sources._typeOf(cls).typeArguments.last;
+      final checked = cast.isOpen
+          ? _viewing(cls, source.word, () => _checked(cast, value, own: own))
+          : _checked(cast, value, own: own);
+      final kind = _declared(element) ?? (throw const _OutsideSlice());
+      return body(_as(checked, kind).typed(element), element);
+    },
+  );
+
+  bool _isTypedData(DartType type) =>
+      type is InterfaceType &&
+      type.asInstanceOf(objects.ownClass('TypedDataList')) != null;
+
+  /// Runs [body] for each [element] of [source], a list whose length cannot
+  /// change and whose class alone tells how to read one.
+  bool _walkFixed(
+    Node node,
+    _Typed source,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final intType = model.intType;
+    final length = _send(
+      source,
+      _message(.getter, 'length'),
+      const [],
+      intType,
+    );
+    final index = model.freshVariable('index');
+    _locals[index] = _integer(_literal(0));
+    final returns = _loop(
+      node,
+      () {
+        final at = _locals[index]!;
+        final value = _send(source, _message(.method, '[]'), [
+          (name: null, value: at),
+        ], element);
+        _locals[index] = _integer(_define(IntAdd(at.word, _literal(1))));
+        return body(value, element);
+      },
+      () {
+        final at = _locals[index]!;
+        return _decision(_define(IntLess(at.word, length.word)));
+      },
+      hidden: [index],
+    );
+    _locals.remove(index);
+    return returns;
+  }
+
   /// What `_nextOf`, or `_nextCounted`, gives for the arguments [place], if every list holds an
   /// [element] the same way. Then the list need not tell how to read one, and
   /// all elements that are held the same way share this function.
@@ -111,6 +175,8 @@ extension on _Builder {
             );
           },
           () {
+            // A loop leaves here once. An iterator is the rarer source.
+            f._rare();
             final given = f._staticCall(rest, [walked, length]);
             final more = f._fieldOf(given, 0), value = f._fieldOf(given, 1);
             return step(

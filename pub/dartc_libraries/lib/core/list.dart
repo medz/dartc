@@ -5,8 +5,10 @@ part of 'core.dart';
 abstract interface class List<E> implements Iterable<E> {
   factory List.filled(int length, E fill, {bool growable = false}) {
     final slots = Storage<E>(RangeError.checkNotNegative(length, 'length'));
-    for (var i = 0; i < length; i++) {
-      slots[i] = fill;
+    if (fill != null) {
+      for (var i = 0; i < length; i++) {
+        slots[i] = fill;
+      }
     }
     return _List<E>._sized(slots, length, growable);
   }
@@ -480,7 +482,15 @@ E _slotOf<E>(_List<E> list, int index) {
 (int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {
   if (index < length) {
     final list = known<_List<E>>(walked);
-    if (list._length == length) return (index + 1, _slotOf<E>(list, index));
+    if (list._length == length) {
+      final next = index + 1;
+      // As [_slotOf]. A call of that needs a frame here, for every element.
+      if (isOwn<_List<E>>(list)) {
+        return (next, own<_List<E>>(list)._slots[index]);
+      }
+      rare();
+      return (next, list._at(index));
+    }
   }
   return _restOf<E>(walked, length);
 }

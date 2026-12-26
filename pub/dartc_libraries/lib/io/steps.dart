@@ -237,8 +237,7 @@ abstract base class _WholeReading<T>(final _File _source) extends _Steps<T> {
       );
       final status = FileStatus.ofFile(file)!;
       _canWait = !system.isWindows && status.kind != .file;
-      // One byte more finds the end without another block.
-      contents = _contents = FileContents(file, status.size + 1);
+      contents = _contents = FileContents.ofSize(file, status.size);
     }
     return _read(
           contents,

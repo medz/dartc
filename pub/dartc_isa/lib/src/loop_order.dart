@@ -437,31 +437,35 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
   ];
 }
 
+bool _leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) {
+  for (final e in from.end.edges) {
+    if (e.block == to.id) return true;
+  }
+  return false;
+}
+
 /// Brings what a block leads to right behind it where nothing else falls into
 /// it, together with all that falls through from there. Every move saves one
 /// jump. A loop takes in no block from outside, and a path that runs none
-/// that rarely does.
+/// that rarely does. What only leaves the loops goes behind them, as most trips
+/// stay.
 List<BasicBlock<WordOp>> _fallThrough(
   List<BasicBlock<WordOp>> blocks, {
   BlockId? fixed,
 }) {
-  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) {
-    for (final e in from.end.edges) {
-      if (e.block == to.id) return true;
-    }
-    return false;
-  }
-
   var kept = 1;
   while (kept < blocks.length &&
       (blocks[kept - 1].end.edges.isEmpty ||
-          leads(blocks[kept - 1], blocks[kept]))) {
+          _leads(blocks[kept - 1], blocks[kept]))) {
     kept++;
   }
-  if (kept == blocks.length) return blocks;
-  final byId = NumberedBlocks(blocks);
+  final byId = NumberedBlocks(blocks), hasLoop = byId.leadBack;
+  if (kept == blocks.length && !hasLoop) return blocks;
   late final tree = Dominators.of(byId);
   int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
+  // Whether [next] is a way out of a loop that [b] mostly stays in.
+  bool leaves(BasicBlock<WordOp> b, BasicBlock<WordOp> next) =>
+      hasLoop && !b.cold && b.end is Branch && depth(next) == 0 && depth(b) > 0;
   // By number, what stands before and after each block.
   final before = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
   final after = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
@@ -478,7 +482,7 @@ List<BasicBlock<WordOp>> _fallThrough(
     order.add(b);
     placed[b.id.index] = 1;
     next = after[b.id.index];
-    if (next == null || leads(b, next)) continue;
+    if (next == null || _leads(b, next) && !leaves(b, next)) continue;
     final last = b;
     final runs = {
       for (final edge in b.end.edges)
@@ -487,7 +491,7 @@ List<BasicBlock<WordOp>> _fallThrough(
                 to.id != fixed &&
                 to.cold == last.cold &&
                 (last.end is Jump || depth(to) >= depth(last)) &&
-                !leads(before[to.id.index]!, to))
+                !_leads(before[to.id.index]!, to))
           to,
     };
     if (runs.isEmpty) continue;
@@ -504,7 +508,7 @@ List<BasicBlock<WordOp>> _fallThrough(
     var end = first;
     for (
       var to = after[end.id.index];
-      to != null && to.id != fixed && leads(end, to);
+      to != null && to.id != fixed && _leads(end, to);
       to = after[end.id.index]
     ) {
       end = to;
