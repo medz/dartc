@@ -219,6 +219,22 @@ final class FunctionBody<O extends Operation>(
     return passed;
   }
 
+  /// The block that defines each value or has it as a parameter.
+  late final ValueTable<BlockId> homes = _homes();
+
+  ValueTable<BlockId> _homes() {
+    final homes = ValueTable<BlockId>(valueLimit);
+    for (final b in blocks) {
+      for (final p in b.parameters) {
+        homes[p] = b.id;
+      }
+      for (final (id, _) in b.definitions) {
+        homes[id] = b.id;
+      }
+    }
+    return homes;
+  }
+
   /// The blocks that read each value, each once.
   late final ValueTable<List<BlockId>> readers = _readers();
 

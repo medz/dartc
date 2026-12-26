@@ -137,16 +137,7 @@ MirFunction _shareEqual(MirFunction body) {
     counts[shape] = (counts[shape] ?? 0) + 1;
   }
   if (counts.length == shapes.length) return body;
-  final homes = ValueTable<BlockId>(body.valueLimit);
-  for (final b in body.blocks) {
-    for (final p in b.parameters) {
-      homes[p] = b.id;
-    }
-    for (final (id, _) in b.definitions) {
-      homes[id] = b.id;
-    }
-  }
-  final read = <BlockId>{};
+  final homes = body.homes, read = <BlockId>{};
   for (final b in body.blocks) {
     void reads(ValueId v) {
       if (homes[v] case final home? when home != b.id) read.add(home);
