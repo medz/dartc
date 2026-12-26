@@ -24,17 +24,9 @@ extension on _Lowering {
   };
 
   Null _writeString(ValueId id, WriteString op) {
-    final bytes = _add(
-      CallDirect(
-        stringUtf8,
-        [op.value],
-        signature: stringSignatures[stringUtf8]!,
-        collects: true,
-      ),
-    );
-    final view = _offset(bytes, heapFormat.count);
+    final view = _offset(op.value, heapFormat.count);
     _definitions.add((id, CallDirect(op.target, [view])));
-    _add(RetainReference(bytes));
+    _add(RetainReference(op.value));
   }
 
   // Inputs have already been evaluated from left to right. Place the

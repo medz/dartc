@@ -32,14 +32,14 @@ sealed class TextOp() extends MirOp {
       HeapShape(tags.narrow, stride: 1),
       HeapShape(tags.wide, stride: 1),
     ]),
-    WriteString() => const Effects(writes: [.output], collects: true),
+    WriteString() => const Effects(writes: [.output]),
     IntToString() || IntegerText() => .local,
     StringLiteral() || StringLength() => .none,
   };
 
   @override
   List<Declaration> get callees => switch (this) {
-    WriteString(:final target) => [stringUtf8, target],
+    WriteString(:final target) => [target],
     _ => const [],
   };
 }
@@ -67,7 +67,7 @@ final class JoinStrings(Iterable<ValueId> values, final GeneralTags tags)
   final List<ValueId> values = .unmodifiableOf(values);
 }
 
-/// Write a managed String. The borrowed UTF-8 view cannot leave this operation.
+/// Writes a narrow String, whose units are the bytes of UTF-8.
 final class WriteString(final ValueId value, {final bool error = false})
     extends TextOp {
   Declaration get target => error ? commandError : consoleLine;

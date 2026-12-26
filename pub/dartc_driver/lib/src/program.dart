@@ -61,7 +61,6 @@ Iterable<LirFunction> _stringServices(
   final joins = uses(joinStrings);
   if (joins) yield joinStringsService(tags);
   if (joins || uses(copyString)) yield copyStringService(tags);
-  if (uses(stringUtf8)) yield stringUtf8Service(tags);
 }
 
 SignalHost _signalHost(Target target) => signalHost(

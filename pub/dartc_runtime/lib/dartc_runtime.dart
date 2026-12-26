@@ -82,7 +82,6 @@ final libraryServices = {
   ...heapServices,
   copyString: 3,
   joinStrings: 2,
-  stringUtf8: 1,
   commandError: 1,
   consoleLine: 1,
   monotonicTime: 0,
