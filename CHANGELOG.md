@@ -8,6 +8,7 @@
 ### 🌍 Platforms
 
 - **`https` and other secure connections of clients work on Android**, with no OpenSSL. They use TLS written in Dart, which has had no outside audit. `HttpClient` takes a response that tells no length as cut there, unless the server says that it ends.
+- **`SecurityContext` reads keys and PKCS #12 the same way on every platform**, with code in Dart, also without OpenSSL. The code of a bundle must fit its password, and a file that is encrypted in an unknown way says so.
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 
 ### ✨ New

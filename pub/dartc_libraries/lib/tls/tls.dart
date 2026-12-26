@@ -10,7 +10,6 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
-import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart' hide own;
 import 'package:dartc_libraries/system/c_string.dart';
@@ -18,13 +17,12 @@ import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart'
     show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
+import 'package:tls/files.dart' as own;
 import 'package:tls/system.dart' as own;
 import 'package:tls/tls.dart' as own;
 
 part 'abilities.dart';
 part 'certificate.dart';
-part 'ciphers.dart';
-part 'common_crypto.dart';
 part 'der.dart';
 part 'keys.dart';
 part 'memory_transport.dart';
@@ -60,8 +58,8 @@ final class TlsIdentity({
   /// The certificate of this side and those that lead to an authority.
   final List<Uint8List> chain = const [],
 
-  /// The private key in DER, or null.
-  final Uint8List? key,
+  /// The private key, or null.
+  final TlsKey? key,
 
   /// The certificates to trust besides those of the system, which only count
   /// with [withSystemRoots].
@@ -126,30 +124,18 @@ abstract final class TlsLibrary() {
   /// Whether clients use `package:tls` where the system has a library too.
   static const _prefersOwn = bool.fromEnvironment('dartc.tls.own');
 
-  /// Reads keys and certificates.
-  static TlsLibrary get instance =>
-      all.where((library) => library is! _Own).firstOrNull ??
-      (throw const TlsFailure('The system has no TLS'));
-
   /// The library that has what a connection needs, which keeps it whatever
   /// happens.
   static TlsLibrary choose(TlsIdentity identity, TlsRequest request) {
     final libraries = {
       for (final library in all)
-        if (library is! _Own || identity.key == null)
-          ?library.abilities(isServer: request.isServer): library,
+        ?library.abilities(isServer: request.isServer): library,
     };
     return libraries[TlsAbilities.best(libraries.keys, identity, request)]!;
   }
 
   /// What it can do for that side of a connection, or null if nothing.
   TlsAbilities? abilities({required bool isServer});
-
-  /// The key in [pem], which is encrypted with [password].
-  Uint8List decryptKey(PemPart pem, String password);
-
-  /// The certificates and the key of PKCS #12.
-  (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password);
 
   /// Begins a connection, for which it has the abilities.
   TlsSession open(TlsIdentity identity, TlsRequest request) => _connect(

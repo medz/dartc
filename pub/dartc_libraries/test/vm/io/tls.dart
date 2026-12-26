@@ -484,15 +484,13 @@ Future<void> otherLibrary(Files files) async {
   assert(other.abilities(isServer: true)!.newest == .tls13);
   Uint8List read(String name) =>
       PemPart.parse(File('${files.home}/$name').readAsStringSync()).first.data;
-  final (chain, key) = other.readBundle(
+  final (chain, key) = readBundle(
     File('${files.home}/rsa.p12').readAsBytesSync(),
     'secret',
   );
   assert(chain.length == 2);
-  final secret = PemPart.parse(
-    File('${files.home}/secret.key').readAsStringSync(),
-  ).single;
-  assert('${other.decryptKey(secret, 'secret')}' == '$key');
+  final secret = File('${files.home}/secret.key').readAsBytesSync();
+  assert('${keyIn(secret, 'secret').der}' == '${key!.der}');
   final pairs = [
     (other, other),
     for (final library in TlsLibrary.all) ...[
