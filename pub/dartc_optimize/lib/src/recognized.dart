@@ -172,9 +172,30 @@ final class _Recognizer(
           },
         ),
     ]);
-    return next.withBlocks(
-      pruneScalars(_reachable(next.blocks).toList(), calls: _calls),
-    );
+    return next.withBlocks(_withoutUnused(_reachable(next.blocks).toList()));
+  }
+
+  /// Drops what computes bits that nothing uses, and [_calls] too.
+  List<BasicBlock<MirOp>> _withoutUnused(List<BasicBlock<MirOp>> blocks) {
+    final pruned = pruneScalars(blocks);
+    final used = {
+      for (final block in pruned) ...[
+        for (final (_, op) in block.definitions) ...op.inputs,
+        ...block.end.inputs,
+      ],
+    };
+    final unused = _calls.difference(used);
+    if (unused.isEmpty) return pruned;
+    _calls.removeAll(unused);
+    return _withoutUnused([
+      for (final block in pruned)
+        block.changed(
+          definitions: [
+            for (final definition in block.definitions)
+              if (!unused.contains(definition.$1)) definition,
+          ],
+        ),
+    ]);
   }
 
   /// Takes what [maker] made if it gives the same bits as what it replaces.
