@@ -98,7 +98,7 @@ extension on LibraryMir {
     hash = hash & ~1 | (shaped.isNullable ? 1 : 0);
     final c = _typeClass;
     _objects.create(c);
-    final symbol = _constants.add(c.tag, [
+    final symbol = _objectWith(c, [
       shaped.form,
       _constantTypes(arguments),
       _bits(hash),
@@ -313,7 +313,7 @@ extension on LibraryMir {
     }
     // Only functions and records have a shape of their own.
     _Word? empty;
-    final tag = _typeForm.tag, sortTag = _sortClass.tag;
+    final form = _typeForm, sorts = _sortClass;
     for (var i = 0; i < _forms.length; i++) {
       final (:symbol, :sort, :key, :type) = _forms[i];
       final name = switch (type) {
@@ -322,10 +322,10 @@ extension on LibraryMir {
         _ => '',
       };
       _constants.data[symbol] = (
-        tag: tag,
+        tag: form.tag,
         text: null,
-        fields: [
-          _address(_constants.add(sortTag, [_bits(sort.index)])),
+        fields: _heldBy(form, [
+          _address(_objectWith(sorts, [_bits(sort.index)])),
           _bits(sort == .parameter ? int.parse(key) : _formHashes[symbol]!),
           _address(_string(name).symbol),
           if (sort == .functionShape || sort == .recordShape)
@@ -336,7 +336,7 @@ extension on LibraryMir {
             for (final t in _formSupertypes(sort, type))
               if (known.contains(t.element)) _typeObject(t),
           ]),
-        ],
+        ]),
       );
     }
   }
@@ -363,7 +363,7 @@ extension on LibraryMir {
     final c = _shapeClass;
     _objects.create(c);
     return _address(
-      _constants.add(c.tag, [
+      _objectWith(c, [
         _constantList(model.stringType, [
           for (final n in names) _address(_string(n).symbol),
         ]),

@@ -156,7 +156,12 @@ bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
 
 /// Where a field is: its first word, how it holds a value, and how many words
 /// every object with this field has at least.
-final class _Field(final int slot, final _Kind kind, final int size) {
+final class _Field(
+  final int slot,
+  final _Kind kind,
+  final int size, [
+  final _Content? content,
+]) {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -167,6 +172,13 @@ final class _Field(final int slot, final _Kind kind, final int size) {
 
   @override
   int get hashCode => Object.hash(slot, kind);
+}
+
+/// Whether a field that can be null ever is, and whether it is ever anything
+/// else, as far as the program is built. The [readers] rely on that.
+final class _Content() {
+  bool hasNull = false, hasValue = false;
+  final readers = <_Unit>{};
 }
 
 /// A member of a class: its code, the field that it reads or writes, or the
@@ -200,7 +212,13 @@ _Field? _sameField(List<_Member> members) {
         (field.slot, field.kind) != (common.slot, common.kind)) {
       return null;
     }
-    if (field.size < common.size) common = field;
+    common = _Field(
+      field.slot,
+      field.kind,
+      min(field.size, common.size),
+      // Nothing is known of two that only lie at the same place.
+      identical(field.content, common.content) ? field.content : null,
+    );
   }
   return common;
 }
@@ -350,7 +368,10 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        result[_FieldOf(f, nth)] = _Field(next, kind, size);
+        final content = kind is! _Late && _canBeNull(kind)
+            ? objects.contents[f] ??= _Content()
+            : null;
+        result[_FieldOf(f, nth)] = _Field(next, kind, size, content);
         next += kind.lanes.length;
       }
     }

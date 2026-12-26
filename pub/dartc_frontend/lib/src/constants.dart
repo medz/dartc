@@ -234,6 +234,19 @@ extension on LibraryMir {
     return _listData(c, [element], objects.length, (_) => objects);
   }
 
+  /// The constant object of [c] with [words], first those of its fields.
+  String _objectWith(_Class c, List<_Word> words) =>
+      _constants.add(c.tag, _heldBy(c, words));
+
+  /// Takes note of what the fields of an object of [c] with [words] hold.
+  List<_Word> _heldBy(_Class c, List<_Word> words) {
+    for (final field in c.fields.values) {
+      final (:bits, :reference) = words[field.slot];
+      _hold(field, bits == 0 && reference == null ? null : _Value.address);
+    }
+    return words;
+  }
+
   _Class get _symbolClass => _objects.own('_Symbol', const []);
 
   /// The constant for the symbol [name], which is private to a [library] if
@@ -244,7 +257,7 @@ extension on LibraryMir {
     _objects.create(c);
     final from = library != null && name.startsWith('_') ? library.uri : '';
     return _address(
-      _constants.add(c.tag, [
+      _objectWith(c, [
         _address(_string(name).symbol),
         _address(_string('$from').symbol),
       ]),

@@ -158,6 +158,8 @@ extension on _Builder {
           when !model.isSubtypeOf(own, type) =>
         value.as(promised._or(nullable: nullable)),
       _ when sources._specializes(formal) => value,
+      // The words are the same, and the callee learns whether it is ever null.
+      (_Value.string || _Value.nullValue, _Value.optionalString) => value,
       _ => _as(value, formal),
     };
   }

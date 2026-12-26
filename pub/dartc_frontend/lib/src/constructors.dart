@@ -104,7 +104,7 @@ extension on _Builder {
     final parts = _Construction(cls?.fields ?? _representation(target));
     _within(target, () => _initializeWith(target, args, parts));
     final object = cls == null
-        ? parts.fields.values.single
+        ? _as(parts.fields.values.single, parts.places.values.single.kind)
         : _newObject(cls, parts.fields, (type as InterfaceType).typeArguments);
     for (final body in parts.bodies) {
       body(object);
@@ -260,7 +260,7 @@ extension on _Builder {
       _setField(parts, field, _evaluated(value, field.field.type));
 
   void _setField(_Construction parts, _FieldOf field, _Typed value) =>
-      parts.fields[field] = _as(value, parts.places[field]!.kind);
+      parts.fields[field] = value;
 
   /// A [field] that a constructor names, which no mixin has.
   _FieldOf _own(FieldElement field) => _FieldOf(field);
@@ -292,12 +292,20 @@ extension on _Builder {
     Map<_FieldOf, _Typed> values, [
     List<DartType>? types,
   ]) {
+    // What this makes of the values is there before the object is.
+    final held = [
+      for (final MapEntry(key: field, value: place) in cls.fields.entries)
+        if (values[field] case final value?) _asHeld(place, value) else null,
+    ];
     final object = _allocate(cls, types);
-    for (final MapEntry(key: field, value: place) in cls.fields.entries) {
-      if (values[field] case final value?) {
-        _writeField(object, place, value);
-      } else if (place.kind.lanes.any((lane) => !lane.traced)) {
-        _writeField(object, place, _zero(place.kind));
+    for (final (i, place) in cls.fields.values.indexed) {
+      if (held[i] case final value?) {
+        _writeWords(object, place, value);
+        continue;
+      }
+      sources._hold(place, null);
+      if (place.kind.lanes.any((lane) => !lane.traced)) {
+        _writeWords(object, place, _zero(place.kind));
       }
     }
     final type = withArguments(cls.type, types ?? cls.arguments);
@@ -306,7 +314,16 @@ extension on _Builder {
 
   // The size lets another field of the same object be read before a test
   // selects it.
-  _Typed _readField(ValueId receiver, _Field field) => _Typed(field.kind, [
+  _Typed _readField(ValueId receiver, _Field field) {
+    final content = field.content;
+    if (content == null) return _readWords(receiver, field);
+    content.readers.add(_unit);
+    if (!content.hasValue) return _null;
+    final value = _readWords(receiver, field);
+    return content.hasNull ? value : _neverNull(value);
+  }
+
+  _Typed _readWords(ValueId receiver, _Field field) => _Typed(field.kind, [
     for (final (i, lane) in field.kind.lanes.indexed)
       _define(
         ReadField(
@@ -318,8 +335,17 @@ extension on _Builder {
       ),
   ]);
 
-  void _writeField(ValueId receiver, _Field field, _Typed value) {
-    final words = _as(value, field.kind).lanes;
+  void _writeField(ValueId receiver, _Field field, _Typed value) =>
+      _writeWords(receiver, field, _asHeld(field, value));
+
+  /// [value] as [field] holds it.
+  _Typed _asHeld(_Field field, _Typed value) {
+    sources._hold(field, value.kind);
+    return _as(value, field.kind);
+  }
+
+  void _writeWords(ValueId receiver, _Field field, _Typed value) {
+    final words = value.lanes;
     for (final (i, lane) in field.kind.lanes.indexed) {
       _define(
         WriteField(
@@ -372,6 +398,20 @@ bool _hasStatements(ConstructorElement c) {
 }
 
 extension on LibraryMir {
+  /// Takes note that [field] holds a value of [kind], or null without one.
+  void _hold(_Field field, _Kind? kind) {
+    final content = field.content;
+    if (content == null) return;
+    final hasNull = kind == null || _canBeNull(kind);
+    final hasValue = kind != null && kind != _Value.nullValue;
+    if ((content.hasNull || !hasNull) && (content.hasValue || !hasValue)) {
+      return;
+    }
+    content.hasNull |= hasNull;
+    content.hasValue |= hasValue;
+    _rebuild(content.readers);
+  }
+
   /// The parameters that the body names. A shared one stays shared.
   List<FormalParameterElement> _bodyParameters(_Routine target) {
     final named = _names(target.element.source, target.element.body);

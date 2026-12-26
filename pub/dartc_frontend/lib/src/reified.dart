@@ -168,6 +168,7 @@ extension on LibraryMir {
     List<DartType> types,
     List<_Word> fields,
   ) {
+    if (r is _Class) _heldBy(r, fields);
     if (!r.isShared) return _constants.add(tag, fields);
     _note(r, types);
     final count = _constants.data.length;
