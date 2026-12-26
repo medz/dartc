@@ -197,6 +197,9 @@ final class _LibraryReader(
           if (part.tree.version != library.version) {
             part.fail(0, 'part has another language version than its library');
           }
+          if (library.files.any((file) => file.uri == uri)) {
+            file.failAt(name, 'part is already in the library');
+          }
           library.files.add(part);
         default:
           break;

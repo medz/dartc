@@ -42,9 +42,6 @@ extension on _Builder {
         return _expression(left);
       case .constant:
         return _constant(source.constant(left));
-      case .list || .setOrMap || .record || .call || .create
-          when _isConstant && (kind.index < Kind.call.index || _makes(node)):
-        return _constant(source.constant(node));
       case .list:
         return _listLiteral(node);
       case .setOrMap:
@@ -108,9 +105,6 @@ extension on _Builder {
             : _literalValue(node, kind);
     }
   }
-
-  /// Whether [node] makes an object, which is a constant if one is needed.
-  bool _makes(Node node) => source.isCreation(node);
 
   /// The type [e] that [node] names, with the type [arguments] behind it if
   /// there are any.

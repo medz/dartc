@@ -8,6 +8,7 @@ sealed class ByteListOp() extends MirOp {
       use(o.length),
       storage: o.storage,
       cleared: o.cleared,
+      named: o.named,
     ),
     ReadByte o => ReadByte(use(o.list), use(o.index)),
     WriteByte o => WriteByte(use(o.list), use(o.index), use(o.value)),
@@ -15,12 +16,7 @@ sealed class ByteListOp() extends MirOp {
 
   @override
   Object get form => switch (this) {
-    NewByteList(:final classTag, :final storage, :final cleared) => (
-      NewByteList,
-      classTag,
-      storage,
-      cleared,
-    ),
+    NewByteList o => (NewByteList, o.classTag, o.storage, o.cleared, o.named),
     ReadByte() || WriteByte() => runtimeType,
   };
 
@@ -38,12 +34,14 @@ sealed class ByteListOp() extends MirOp {
 /// A fixed count of bytes with no outgoing edges. They are zero if [cleared],
 /// and otherwise each is written before it is read. A successful allocation
 /// fits the address space, including the header and padding. One in the frame
-/// has a constant length.
+/// has a constant length. If they are [named], the program may keep their
+/// address apart from the object.
 final class NewByteList(
   final int classTag,
   final ValueId length, {
   final InstanceStorage storage = .heap,
   final bool cleared = true,
+  final bool named = false,
 }) extends ByteListOp;
 
 /// Index checks precede access. Stores truncate to the low byte.

@@ -317,6 +317,9 @@ external Object? valueOf(int word);
 /// neither a constant nor another number.
 external bool isAllocated(int word);
 
+/// Lets no object move until the same [count] is taken away again.
+external int holdObjects(int count);
+
 /// The bytes of the object at [address].
 external int objectSize(int address);
 

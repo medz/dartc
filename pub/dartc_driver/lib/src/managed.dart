@@ -16,6 +16,7 @@ final class _ManagedHeap(
     FrameUses? frames,
     Set<Declaration> calls, {
     required bool overcommits,
+    bool large = false,
   }) => HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
@@ -25,6 +26,7 @@ final class _ManagedHeap(
         calls.contains(countCollections) || calls.contains(accountExternal),
     handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
+    large: large,
   );
 
   int get bytes => _plan.bytes;
@@ -52,10 +54,16 @@ final class _ManagedHeap(
     InitialGrant? grant,
     FeatureSpace? modules,
     MarkingThreads? tracers,
+    required bool isLarge,
   }) {
     final calls = _entries(used);
     final pages = _pagesOf(target);
-    _plan = _planFor(frames, calls, overcommits: pages.commit == null);
+    _plan = _planFor(
+      frames,
+      calls,
+      overcommits: pages.commit == null,
+      large: isLarge,
+    );
     if (calls.isEmpty) return const [];
     final functions = _plan.services(
       pages,
@@ -65,7 +73,7 @@ final class _ManagedHeap(
       grant: grant,
       ownsCursor: !used.contains(heapState),
       modules: modules,
-      threads: tracers,
+      threads: isLarge ? tracers : null,
     );
     assert(
       _verifiedHeap([
@@ -111,18 +119,15 @@ typedef _ProgramImage = ({
   Map<String, int> zeroFill,
 });
 
-/// How much code a program has whose collections share their work unasked. The
-/// threads for that would add too much to a smaller one.
-const _tracedBytes = 1 << 17;
+/// How much code a program has whose collections move new objects and share
+/// their work unasked. What does that would add too much to a smaller one.
+const _largeBytes = 1 << 17;
 
-/// What gives the collections of a program with all the [fragments] threads.
-MarkingThreads? _worthTracers(
-  Iterable<Fragment> fragments,
-  MarkingThreads? tracers,
-) {
-  final bytes = fragments.fold(0, (n, f) => n + f.code.length);
-  return bytes >= _tracedBytes || tracers?.most != null ? tracers : null;
-}
+/// Whether the program with all the [fragments] is a large one, or gets what
+/// those have because it was given a number of threads.
+bool _isLarge(Iterable<Fragment> fragments, MarkingThreads? tracers) =>
+    tracers?.most != null ||
+    fragments.fold(0, (n, f) => n + f.code.length) >= _largeBytes;
 
 /// Threads share the work of a large move in a program that has them for it.
 String _mover(List<Fragment> fragments) {
@@ -159,7 +164,7 @@ _ProgramImage _assembleProgram(
   final fragments = code.fragments;
   final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
-  final mover = _mover(fragments);
+  final isa = isaOf(target), mover = _mover(fragments);
   Fragment compiled(LirFunction service) => _compileService(
     target,
     service,
@@ -169,7 +174,6 @@ _ProgramImage _assembleProgram(
     hostLinked: hostLinked,
   );
   // It keeps a reference while it allocates, which the frames have to tell.
-  final isa = isaOf(target);
   Set<String> requested() => _requested(isa, all, code.imports);
   if (requested().contains(_serviceSymbol(growStorage))) {
     fragments.add(compiled(growingService()));
@@ -187,7 +191,8 @@ _ProgramImage _assembleProgram(
         uses,
         grant: grant,
         modules: split?.space,
-        tracers: _worthTracers(all, tracers),
+        tracers: tracers,
+        isLarge: _isLarge(all, tracers),
       ),
   ];
   fragments.addAll(services.map(compiled));
