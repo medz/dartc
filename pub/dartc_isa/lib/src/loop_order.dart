@@ -10,8 +10,9 @@ extension LeafLayout on RegisterAllocation {
 
   /// Let a reference walk fall through to its test. A jump back to the
   /// test followed by a taken branch otherwise costs two transfers per link.
-  /// Keep the entry in place, and [last] behind all others.
-  List<BasicBlock<WordOp>> layout({BlockId? last}) {
+  /// Keep the entry in place, and [last] behind all others. Where [nearer] is
+  /// true, a jump to a near place is shorter than one to a far place.
+  List<BasicBlock<WordOp>> layout({BlockId? last, bool nearer = false}) {
     final blocks = _withoutWaypoints();
     final walks = <BlockId, BasicBlock<WordOp>>{};
     final defaults = <BlockId>{};
@@ -77,10 +78,56 @@ extension LeafLayout on RegisterAllocation {
         if (last != null) blocks.firstWhere((b) => b.id == last),
       ]),
     );
-    return _movesOnce(
+    final laid = _movesOnce(
       _testsLast(_fallThrough(ordered, fixed: last), fixed: last),
     );
+    return nearer ? _detoursNear(laid, last) : laid;
   }
+
+  /// Puts a short rare block with one way in and one way out behind the branch
+  /// that leads to it, so that the jumps to it and back are short. In a loop
+  /// it stays away, as the usual way then takes a jump on every trip.
+  List<BasicBlock<WordOp>> _detoursNear(
+    List<BasicBlock<WordOp>> blocks,
+    BlockId? last,
+  ) {
+    final detours = <BlockId, BasicBlock<WordOp>>{
+      for (final b in blocks)
+        if (b.cold &&
+            b.id != last &&
+            b.end is Jump &&
+            b.definitions.length <= _shortDetour)
+          b.id: b,
+    };
+    if (detours.isEmpty) return blocks;
+    final seen = <BlockId>{};
+    for (final b in blocks) {
+      for (final e in b.end.edges) {
+        if (!seen.add(e.block)) detours.remove(e.block);
+      }
+    }
+    final near = <BlockId, BasicBlock<WordOp>>{};
+    for (final b in blocks) {
+      if (b case BasicBlock(cold: false, end: Branch(:final yes, :final no))) {
+        final first = detours[yes.block], detour = first ?? detours[no.block];
+        // The moves of the usual way would then need a jump of their own.
+        if (detour != null &&
+            !_moves(first == null ? yes : no) &&
+            function.dominators.around(b.id).isEmpty) {
+          near[b.id] = detour;
+        }
+      }
+    }
+    final moved = {for (final b in near.values) b.id};
+    return [
+      for (final b in blocks)
+        if (!moved.contains(b.id)) ...[b, ?near[b.id]],
+    ];
+  }
+
+  /// The most definitions of a block that a short jump, which reaches 127
+  /// bytes, gets over.
+  static const _shortDetour = 5;
 
   /// The blocks that do more than jump on. What leads to another goes straight
   /// to where that leads. A rare one keeps its moves out of the way if the
