@@ -1,0 +1,4 @@
+{
+  "why": "Each listener hears of a signal as often as it arrived. Before, one that looked later got a single event for several arrivals. The compiler listens to signals itself.",
+  "bytes": {"dartc": 144}
+}
