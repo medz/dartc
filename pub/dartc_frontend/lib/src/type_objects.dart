@@ -58,7 +58,18 @@ extension on LibraryMir {
   /// Every type at run time.
   InterfaceType get _anyType => _typeClass.type;
 
-  _Kind get _typeKind => _declared(_anyType)!;
+  /// The constant storage of [types].
+  _Word _constantTypes(List<_Word> types) =>
+      _constantSlots(_slotsNamed('_arguments'), types);
+
+  /// The storage in the field [name] of every type.
+  _Storage _slotsNamed(String name) {
+    final fields = _typeClass.fields.entries;
+    final field = fields.firstWhere((f) => f.key.field.name == name);
+    return field.value.kind as _Storage;
+  }
+
+  _Instances get _typeKind => _typeClass.kind;
 
   /// The constant for [type]. Types that are subtypes of each other in their
   /// normal form are equal.
@@ -76,11 +87,11 @@ extension on LibraryMir {
     final key = normal.keyWithin(bound);
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
-    final arguments = [
-      for (final t in shaped.arguments) _knownObject(t, shaped.bound),
-    ];
+    final arguments = <_Word>[];
     var hash = _formHashes[shaped.form.reference]!;
-    for (final a in arguments) {
+    for (final t in shaped.arguments) {
+      final a = _knownObject(t, shaped.bound);
+      arguments.add(a.word);
       hash = (hash ^ a.hash) * _hashFactor;
       hash ^= hash >>> 29;
     }
@@ -89,12 +100,12 @@ extension on LibraryMir {
     _objects.create(c);
     final symbol = _constants.add(c.tag, [
       shaped.form,
-      _constantSlots(.references, [for (final a in arguments) a.word]),
+      _constantTypes(arguments),
       _bits(hash),
       // No range of tags. `_typeWithin` takes this for a type to fill.
       _bits(normal.isOpenBeyond(bound) ? -1 : 0),
       _bits(0),
-      _constantSlots(.words, const []),
+      _constantSlots(_slotsNamed('_others'), const []),
     ]);
     return _runtimeTypes[key] = (
       word: _address(symbol),
@@ -186,7 +197,7 @@ extension on LibraryMir {
       final [one, counts, others] = _coverage;
       fields[one] = _bits(first);
       fields[counts] = _bits(count | second << 32);
-      fields[others] = _constantSlots(.words, [
+      fields[others] = _constantSlots(_slotsNamed('_others'), [
         for (final range in ranges.skip(hasSecond ? 2 : 1))
           _bits(range.first << 32 | range.count),
       ]);
@@ -279,24 +290,24 @@ extension on LibraryMir {
   /// those of classes that have a form for another reason are there.
   void _describeForms() {
     if (_forms.isEmpty) return;
-    final supertypes = <List<InterfaceType>>[];
     final known = <InterfaceElement>{};
     final waiting = <InterfaceElement, List<InterfaceType>>{};
     // The type arguments of supertypes can add forms.
     for (var i = 0; i < _forms.length; i++) {
       final (symbol: _, :sort, key: _, :type) = _forms[i];
-      final own = _formSupertypes(sort, type);
-      supertypes.add(own);
       if (type is InterfaceType) known.add(type.element);
-      for (final t in own.followedBy(
-        type is InterfaceType
-            ? waiting.remove(type.element) ?? const <InterfaceType>[]
-            : const <InterfaceType>[],
-      )) {
+      for (final t in _formSupertypes(sort, type)) {
         if (sort != .declared || known.contains(t.element)) {
           _typeObject(t);
         } else {
           (waiting[t.element] ??= []).add(t);
+        }
+      }
+      if (type is InterfaceType) {
+        final pending = waiting.remove(type.element);
+        if (pending == null) continue;
+        for (final t in pending) {
+          _typeObject(t);
         }
       }
     }
@@ -317,12 +328,12 @@ extension on LibraryMir {
           _address(_constants.add(sortTag, [_bits(sort.index)])),
           _bits(sort == .parameter ? int.parse(key) : _formHashes[symbol]!),
           _address(_string(name).symbol),
-          if (type is FunctionType || type is RecordType)
+          if (sort == .functionShape || sort == .recordShape)
             _shapeOf(type)
           else
             empty ??= _shapeOf(type),
-          _constantSlots(.references, [
-            for (final t in supertypes[i])
+          _constantTypes([
+            for (final t in _formSupertypes(sort, type))
               if (known.contains(t.element)) _typeObject(t),
           ]),
         ],
@@ -368,7 +379,7 @@ extension on LibraryMir {
 
   /// The type of null for Never, the future for a FutureOr, and otherwise the
   /// types that a class implements.
-  List<InterfaceType> _formSupertypes(_Sort sort, DartType type) {
+  Iterable<InterfaceType> _formSupertypes(_Sort sort, DartType type) {
     if (sort == .bottom) return [model.nullType];
     if (sort == .futureOr) {
       return [model.futureType(_number(0).type)];

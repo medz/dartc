@@ -512,7 +512,7 @@ final class LibraryMir(
 
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
-  final _formHashes = <String, int>{};
+  late final _formHashes = <String, int>{};
 
   /// Type parameters by their numbers.
   final _numbered = <TypeParameterElement>[];
