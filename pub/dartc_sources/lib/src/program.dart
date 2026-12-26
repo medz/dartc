@@ -202,7 +202,10 @@ final class _Loader(
       column,
       message,
       text: text.trimRight(),
-      length: (last.line == line ? last.column : text.length + 1) - column,
+      length: max(
+        1,
+        (last.line == line ? last.column : text.length + 1) - column,
+      ),
     );
   }
 }

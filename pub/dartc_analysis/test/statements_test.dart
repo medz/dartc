@@ -41,6 +41,16 @@ int assigns(int? value) {
   half(a, value); //! too many positional arguments
   return a + value;
 }
+int reads() {
+  final int a;
+  late final int b;
+  half(a); //! not assigned yet
+  half(b); //! not assigned yet
+  a = 1;
+  b = 2;
+  a = 3; //! a final variable can only be assigned once
+  return a + b;
+}
 int throws(int? value) {
   if (value == null) throw half(''); //! expected int, found String
   return value;

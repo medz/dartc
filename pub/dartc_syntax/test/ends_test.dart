@@ -38,6 +38,7 @@ void main() {
     expect(token('var name = 1;', 4), 'name');
     expect(token('var name = 100 ;', 11), '100');
     expect(token('a ??= b', 2), '??=');
+    expect(token('a = 1', 5), '');
     expect(token("a = 'b", 4), "'");
     expect(token("a = '\$b", 4), "'");
     expect(token("a = '\$b c' /* d */;", 4), "'\$b c'");

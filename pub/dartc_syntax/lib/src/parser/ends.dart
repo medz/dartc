@@ -37,6 +37,7 @@ extension Ends on Parser {
   int _endOf(int at) {
     final kind = _tokens.kind(at), close = _tokens.closing(at);
     return switch (kind) {
+      .endOfFile => _tokens.start(at),
       .stringHead when close == 0 => _tokens.start(at) + 1,
       .stringHead => _tokens.end(close),
       _ when kind.text != '' && !kind.isKeyword =>

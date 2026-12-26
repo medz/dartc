@@ -194,7 +194,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     }
     if (!modifiers.has(.isFinal)) return null;
     final isFree = modifiers.has(.late)
-        ? !isAssigned(local)
+        ? !isAssigned(local) || isUnassigned(local)
         : isUnassigned(local);
     return isFree ? null : 'a final variable can only be assigned once';
   }
@@ -433,13 +433,13 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   }
 
   /// Tells that [local] has a new value of the type [written].
-  void assign(LocalId local, TypeId written) {
+  void assign(LocalId local, TypeId written, {bool isUnassigned = false}) {
     final slot = local.index, fact = now._of(slot) ?? const _Fact();
     final facts = [...now._with(slot, fact)._facts];
     facts[slot] = fact.copy(
       chain: fact.isCaptured ? fact.chain : _chainOf(local, fact, written),
       isAssigned: true,
-      isUnassigned: false,
+      isUnassigned: isUnassigned,
       version: ++_versions,
     );
     _forget(facts, slot);

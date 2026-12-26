@@ -48,7 +48,8 @@ extension on Inference {
         body.setType(part, TypeId.dynamicType);
         _flow.declare(local, TypeId.dynamicType, isInitialized: true);
       } else if (!_flow.isAssigned(local)) {
-        _flow.assign(local, TypeId.dynamicType);
+        // It can be read from here on, and given its first value as well.
+        _flow.assign(local, TypeId.dynamicType, isUnassigned: true);
       }
     });
     final leaves = switch (_tree.kind(node)) {
