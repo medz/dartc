@@ -12,6 +12,7 @@ const _v = ValueId.new, _b = BlockId.new;
 void main() {
   test('no choice leads to a function that nothing enters', _unentered);
   test('a loop keeps the call before one that nothing enters', _loopUnentered);
+  test('an equal body can bring back a second caller', _twoCallers);
   test('paths that call equal functions are one', () {
     MirFunction callee(Declaration id, int number) => MirFunction(id, [
       BasicBlock(
@@ -454,6 +455,38 @@ MirFunction _optimized(List<MirFunction> bodies) {
     inliner.update(result);
   }
   return result;
+}
+
+void _twoCallers() {
+  MirFunction call(Declaration id, MirOp argument) => MirFunction(id, [
+    BasicBlock(_b(0), [], [
+      (_v(0), argument),
+      (_v(1), StaticCall(_other, [_v(0)])),
+    ], Return(_v(1))),
+  ]);
+  final other = MirFunction(_other, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [(_v(1), IntLiteral(0)), (_v(2), WordEquals(_v(0), _v(1)))],
+      Return(_v(2)),
+    ),
+  ]);
+  final first = call(_first, IntLiteral(1));
+  final second = call(_second, IntLiteral(1));
+  final before = call(_caller, FunctionReference(_first));
+  final after = call(_caller, FunctionReference(_second));
+  final inliner = LeafInliner({
+    for (final f in [other, first, second, before]) f.declaration: f,
+  });
+  inliner
+    ..update(first)
+    ..update(after)
+    ..update(second);
+  // The first body went away, then took the place of the second. Both
+  // that body and the caller still need the function they call.
+  final result = inliner.inlineSole(after, maxValues: 100);
+  expect(result.callees, contains(_other));
 }
 
 void _unentered() {

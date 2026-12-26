@@ -15,23 +15,26 @@ extension UnusedFunctions on LeafInliner {
     _opens.remove(id);
   }
 
-  void _become(MirFunction body) {
-    _unused.remove(body.declaration);
-    _bodies[body.declaration] = body;
+  /// Installs [body] and gives back the body whose calls are still counted.
+  /// Putting a function away has already released its calls.
+  MirFunction? _install(MirFunction body) {
+    final id = body.declaration, old = _bodies[id]!;
+    _bodies[id] = body;
+    _leaves.remove(id);
+    _opens.remove(id);
+    return _unused.remove(id) == null ? old : null;
   }
 
   /// Replaces the body of a function. One that nothing names any longer takes
   /// its own calls with it.
   void _replace(MirFunction body) {
-    // The counts include the calls of the old body, so they come first.
-    final id = body.declaration, old = bodyOf(id)!, uses = _uses;
-    _become(body.atRest);
-    _leaves.remove(id);
-    _opens.remove(id);
+    // Count the original functions before installing the first replacement.
+    final uses = _uses, old = _install(body.atRest);
     for (final target in this._calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }
-    final released = [...this._calls(old)];
+    if (old == null) return;
+    final released = this._calls(old);
     while (released.isNotEmpty) {
       final target = released.removeLast();
       final left = uses[target] = uses[target]! - 1;

@@ -60,7 +60,7 @@ final class LeafInliner(
     return counts;
   }
 
-  Iterable<Declaration> _calls(MirFunction body) => [
+  List<Declaration> _calls(MirFunction body) => [
     for (final b in body.blocks)
       if (b.names)
         for (final (_, op) in b.definitions)
@@ -168,18 +168,16 @@ final class LeafInliner(
     if (roots.contains(id) || _activatedOnes.contains(id)) return;
     final next = _passedOn(body), first = next ?? _forms.of(body);
     if (first == id) return;
-    if (next == null) _share(first, body);
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
+    if (next == null) {
+      // If the first body was unused, it inherits the calls of its equal.
+      final shared = _knownToAll(bodyOf(first)!, body);
+      if (_install(shared) == null) return;
+    }
     for (final target in _calls(body)) {
       uses[target] = uses[target]! - 1;
     }
-  }
-
-  /// Lets [first] run in place of its equal [body] too.
-  void _share(Declaration first, MirFunction body) {
-    _become(_knownToAll(bodyOf(first)!, body));
-    _leaves.remove(first);
   }
 
   /// Makes [body] what the callers that come later see.
