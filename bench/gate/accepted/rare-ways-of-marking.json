@@ -1,0 +1,4 @@
+{
+  "why": "The loop of the collector that marks keeps in registers what the calls outside of it made it keep in memory. Marking takes 5% less time in a build of sass on one processor.",
+  "bytes": {"dart_style": 48, "dartc": 648}
+}
