@@ -370,6 +370,9 @@ external bool isOfType(Object? object, Object type);
 /// of those that it names instead of the code for them.
 external String typeText(Object type);
 
+/// Whether this program constructs types at run time.
+external bool makesTypes();
+
 /// Whether the program names the type of a generic function.
 external bool hasGenericFunctions();
 

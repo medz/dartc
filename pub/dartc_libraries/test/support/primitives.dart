@@ -444,6 +444,7 @@ int compareExchange(int address, int expected, int value) {
 
 int loadShared(int address) => loadInt64(address);
 
+bool makesTypes() => true;
 bool hasGenericFunctions() => true;
 bool hasFutureOr() => true;
 bool receivesFromC() => false;

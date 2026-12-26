@@ -489,6 +489,10 @@ extension on _Builder {
     };
   }
 
+  InterfaceType? _coreType(_Kind kind) => sources._coreType(kind);
+}
+
+extension on LibraryMir {
   /// The type of a value whose kind alone says it.
   InterfaceType? _coreType(_Kind kind) {
     return switch (kind) {

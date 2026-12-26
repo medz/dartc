@@ -21,11 +21,18 @@ Object? _fieldAt(Object record, int i, int kinds) {
 
 /// Whether two records are identical, which only their fields tell.
 /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L790)
-bool _areSameRecords(Object a, Object b) {
+bool _areSameRecords(Object a, Object b) =>
+    _compareRecords(a, b, (x, y) => identical(x, y));
+
+bool _areEqualRecords(Object a, Object b) =>
+    _compareRecords(a, b, (x, y) => x == y);
+
+/// A pair of boxes can store the same field in different ways.
+bool _compareRecords(Object a, Object b, bool Function(Object?, Object?) same) {
   if (!identical(_formOf(a), _formOf(b))) return false;
   var kinds = recordKinds(a), others = recordKinds(b);
   for (var i = 0; kinds != 0; i++) {
-    if (!identical(_fieldAt(a, i, kinds), _fieldAt(b, i, others))) return false;
+    if (!same(_fieldAt(a, i, kinds), _fieldAt(b, i, others))) return false;
     kinds >>>= 2;
     others >>>= 2;
   }
@@ -68,4 +75,12 @@ bool _fieldsHave(Object record, _RuntimeType type) {
     kinds >>>= 2;
   }
   return true;
+}
+
+/// After testing the value argument of FutureOr and the fields of matching
+/// shapes, only these supertypes of Record can still match.
+/// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256)
+bool _otherRecordType(_RuntimeType type) {
+  final sort = type._form._sort;
+  return sort == .top || sort == .object || sort == .record;
 }

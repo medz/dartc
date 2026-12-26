@@ -145,6 +145,11 @@ extension on LibraryMir {
         ([tags.narrow, tags.wide], model.stringType),
       ],
     ];
+    // A fixed type for a whole box can answer an is-test on its tag alone.
+    late final records = [
+      for (final box in _madeBoxes)
+        if (_onlyType(box.made!, false) case final type?) ([box.tag], type),
+    ];
     final below = <InterfaceElement, List<(List<int>, InterfaceType)>>{};
     final known = <int>{};
     for (final value in values) {
@@ -157,7 +162,8 @@ extension on LibraryMir {
     for (final (:word, hash: _, :type) in _runtimeTypes.values) {
       if (type.isOpen) continue;
       final candidates = switch (type) {
-        FunctionType() || RecordType() => const <(List<int>, InterfaceType)>[],
+        RecordType() => records,
+        FunctionType() => const <(List<int>, InterfaceType)>[],
         InterfaceType(:final element) when !type.isDartAsyncFutureOr =>
           below[element] ?? const [],
         _ => values,
@@ -348,7 +354,6 @@ extension on LibraryMir {
     switch (type) {
       case RecordType(:final positionalFields, :final namedFields):
         names = namedFields.map((f) => f.name!);
-        required = [for (final _ in namedFields) false];
         positional = positionalFields.length;
       case FunctionType(:final formalParameters, :final typeParameters):
         final named = formalParameters.where((p) => p.isNamed);
