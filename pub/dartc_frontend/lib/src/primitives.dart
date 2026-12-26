@@ -380,11 +380,12 @@ extension on _Builder {
     }
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
-      // Values in another form than an object have no use for this.
+      // Values in another form than an object compare as texts do: not by
+      // identity.
       'classOf' => _integer(
         args.single.kind == _Value.managed
             ? _define(ValueTag(args.single.word, _tags))
-            : _literal(-1),
+            : _tagNumber(_tags.narrow),
       ),
       'comparesByIdentity' => _comparesByIdentity(args.single),
       'areSame' => _boolean(

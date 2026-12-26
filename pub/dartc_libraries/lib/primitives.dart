@@ -250,8 +250,8 @@ external int rounded(double value);
 /// Whether [index] is at least zero and below [length], which is not negative.
 external bool isIndex(int index, int length);
 
-/// A number for the class of [object], or -1 if one that is an [E] is no
-/// object in memory, as an int.
+/// A number for the class of [object]. If one that is an [E] is no object in
+/// memory, as an int, it is that of a class without the equality of Object.
 external int classOf<E>(E object);
 
 /// Whether the objects of the class that has the [number] have the equality of

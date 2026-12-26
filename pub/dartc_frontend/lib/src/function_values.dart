@@ -439,7 +439,7 @@ extension on _Builder {
       () {
         final tag = _define(ClassTag(a));
         return _choose(
-          _define(WordEquals(tag, _define(ClassTag(b)))),
+          _define(WordEquals(tag, _define(ValueTag(b, _tags)))),
           () => byKind.entries.fold(
             same,
             (rest, group) =>
