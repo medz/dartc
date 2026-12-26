@@ -9,6 +9,9 @@ extension type BlockTable<T extends Object>._(List<T?> _items) {
       id.index < _items.length ? _items[id.index] : null;
 
   void operator []=(BlockId id, T item) => _put(_items, id.index, item);
+
+  /// The numbers of all that it has are below this.
+  int get limit => _items.length;
 }
 
 /// What belongs to some of the values of a function, by their numbers. It
@@ -63,19 +66,22 @@ final class ValueSet(int limit) {
 }
 
 void _put<T extends Object>(List<T?> items, int at, T item) {
-  while (items.length <= at) {
-    items.add(null);
-  }
+  if (at >= items.length) items.length = at + 1;
   items[at] = item;
 }
 
+/// [blocks] by their numbers, which nothing may change. It is the list itself
+/// if each has the number of its place.
 BlockTable<BasicBlock<O>> tableOf<O extends Operation>(
   List<BasicBlock<O>> blocks,
 ) {
-  var limit = 0;
-  for (final b in blocks) {
-    if (b.id.index >= limit) limit = b.id.index + 1;
+  var limit = 0, inPlace = true;
+  for (var i = 0; i < blocks.length; i++) {
+    final index = blocks[i].id.index;
+    if (index != i) inPlace = false;
+    if (index >= limit) limit = index + 1;
   }
+  if (inPlace) return ._(blocks);
   final table = BlockTable<BasicBlock<O>>(limit);
   for (final b in blocks) {
     table[b.id] = b;

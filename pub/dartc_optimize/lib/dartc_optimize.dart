@@ -420,14 +420,15 @@ BasicBlock<MirOp> _continued(
 }
 
 List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
-  final byId = tableOf(blocks), live = BlockTable<BasicBlock<MirOp>>();
+  final byId = tableOf(blocks), live = Uint8List(byId.limit);
   final pending = [blocks.first.id];
   var count = 0;
   while (pending.isNotEmpty) {
     final id = pending.removeLast();
-    if (live[id] != null) continue;
+    if (live[id.index] != 0) continue;
+    live[id.index] = 1;
     count++;
-    for (final edge in (live[id] = byId[id]!).end.edges) {
+    for (final edge in byId[id]!.end.edges) {
       pending.add(edge.block);
     }
   }
@@ -435,7 +436,7 @@ List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
       ? blocks
       : [
           for (final b in blocks)
-            if (live[b.id] != null) b,
+            if (live[b.id.index] != 0) b,
         ];
 }
 
