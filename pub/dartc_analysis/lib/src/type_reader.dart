@@ -102,7 +102,7 @@ final class TypeReader(
       final own = _headers.expand(type);
       if (_types.kind(own) == .function &&
           _types.shapeOf(own).variableCount > 0) {
-        _file.failAt(node, 'This needs version 2.14 of the language.');
+        _file.failAt(node, 'needs language version 2.14');
       }
     }
   }

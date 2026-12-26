@@ -73,7 +73,10 @@ final class WrittenTypes(final Program _program) {
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L150)
   void _checkValues(DeclarationId id) {
     if (!_program.bounds.isWell(id, _program.headers.writtenDefaultsOf(id))) {
-      _declarations.fail(id, 'The list of its values has no type.');
+      _declarations.fail(
+        id,
+        "type argument of 'values' does not match its bound",
+      );
     }
   }
 

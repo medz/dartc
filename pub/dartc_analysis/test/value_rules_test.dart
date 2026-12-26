@@ -47,15 +47,15 @@ class Takes<T extends Take<Takes<T>>> {}
 class Boths<T extends Both<Boths<T>>> {}
 Gives? gives;
 Takes? takes;
-Boths? boths; //! A type argument is not below its bound.
+Boths? boths; //! type argument does not match its bound
 typedef Above<T extends Both<T>> = void Function(T);
-Above? above; //! A type argument is not below its bound.
+Above? above; //! type argument does not match its bound
 typedef First<T extends Both<int>> = T;
 First? first;
 class Num<T extends num, S extends Both<T>> {}
 Num<num, Both<num>> made() => Num();
 enum Good<T extends Give<T>> { one<Never>() }
-enum Bad<T extends Both<T>> { one<Never>() } //! The list of its values has no type.
+enum Bad<T extends Both<T>> { one<Never>() } //! type argument of 'values' does not match its bound
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
