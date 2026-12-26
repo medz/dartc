@@ -117,7 +117,7 @@ extension MirOptimization on MirFunction {
           forwards[block.id] = edge;
         } else if (block.parameters.isEmpty &&
             _selectable(block) &&
-            incoming[block.id]?.length == 1) {
+            incoming.count(block.id) == 1) {
           movable[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
@@ -229,7 +229,7 @@ ValueTable<int> _useCounts(MirFunction body) {
 final class _LoopGraph(final MirFunction body) {
   BlockTable<BasicBlock<MirOp>> get blocks => body.blockTable;
   ValueTable<MirOp> get ops => body.operations;
-  BlockTable<List<BasicBlock<MirOp>>> get incoming => body.incoming;
+  Incoming<MirOp> get incoming => body.incoming;
   ValueTable<List<ValueId>> get arguments => body.arguments;
 }
 
@@ -389,7 +389,7 @@ List<BasicBlock<MirOp>> _joinBlocks(
   BasicBlock<MirOp>? next(Transfer end) {
     if (end is! Jump) return null;
     final id = end.edge.block;
-    return id != first && body.incoming[id]!.length == 1
+    return id != first && body.incoming.count(id) == 1
         ? body.blockTable[id]
         : null;
   }

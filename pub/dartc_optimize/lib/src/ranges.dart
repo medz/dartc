@@ -174,7 +174,7 @@ final class _Ranges(final MirFunction _body) {
         for (final (edge, stage) in [(yes, _Stage.yes), (no, _Stage.no)]) {
           final holds = stage == .yes;
           _learn(_Point(b.id, stage), condition, holds);
-          if (_graph.incoming[edge.block]!.length == 1) {
+          if (_graph.incoming.count(edge.block) == 1) {
             _learn(_Point(edge.block, .start), condition, holds);
           }
         }

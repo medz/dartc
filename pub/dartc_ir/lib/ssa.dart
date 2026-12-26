@@ -200,7 +200,7 @@ final class FunctionBody<O extends Operation>(
   /// one, once for each edge.
   late final BlockTable<BasicBlock<O>> blockTable = tableOf(blocks);
   late final ValueTable<O> operations = _operations();
-  late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
+  late final Incoming<O> incoming = Incoming(this);
 
   /// What the edges pass to each parameter.
   late final ValueTable<List<ValueId>> arguments = _arguments();
@@ -247,24 +247,6 @@ final class FunctionBody<O extends Operation>(
     for (final b in blocks) {
       for (final (id, op) in b.definitions) {
         table[id] = op;
-      }
-    }
-    return table;
-  }
-
-  BlockTable<List<BasicBlock<O>>> _incoming() {
-    final counts = Int32List(blockLimit);
-    for (final b in blocks) {
-      for (final edge in b.end.edges) {
-        counts[edge.block.index]++;
-      }
-    }
-    final table = BlockTable<List<BasicBlock<O>>>(blockLimit);
-    for (final b in blocks) {
-      for (final edge in b.end.edges) {
-        final left = --counts[edge.block.index];
-        final known = table[edge.block] ??= List.filled(left + 1, b);
-        known[known.length - 1 - left] = b;
       }
     }
     return table;

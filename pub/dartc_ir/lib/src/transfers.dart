@@ -12,13 +12,21 @@ final class Edge(
 sealed class Transfer() {
   /// Every value read by the terminator, including outgoing arguments.
   List<ValueId> get inputs => switch (this) {
+    Return(:final value, rest: []) => [value],
     Return(:final value, :final rest) => [value, ...rest],
     Jump(:final edge) => edge.arguments,
+    Branch(
+      :final condition,
+      yes: Edge(arguments: []),
+      no: Edge(arguments: []),
+    ) =>
+      [condition],
     Branch(:final condition, :final yes, :final no) => [
       condition,
       ...yes.arguments,
       ...no.arguments,
     ],
+    Catch(:final next, handler: Edge(arguments: [])) => next.arguments,
     Catch(:final next, :final handler) => [
       ...next.arguments,
       ...handler.arguments,
