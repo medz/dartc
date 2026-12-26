@@ -34,43 +34,7 @@ void main() {
     }
   });
 
-  test('a file says at its top how its tests run', () {
-    TestFile read(String top) {
-      _write('some_test.dart', '$top\nvoid main() {}');
-      return TestFile('${_work.path}/some_test.dart');
-    }
-
-    expect(read('').skipped, isNull);
-    expect(read("import 'a.dart';").skipped, isNull);
-    expect(read("@Skip('too slow') library;").skipped, 'too slow');
-    expect(read('@Skip()\nlibrary;').skipped, 'skipped');
-    expect(
-      read("@TestOn('browser') import 'a.dart';").skipped,
-      'only for browser',
-    );
-    expect(read("@TestOn(r'windows ? a : b') library;").skipped, isNotNull);
-    expect(read("@TestOn('''vm''') library;").skipped, isNull);
-    expect(
-      read("@TestOn('vm' ' && no') library;").skipped,
-      'only for vm && no',
-    );
-    expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
-    final limited = read(
-      "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
-    );
-    expect(limited.timeout, 'Timeout.factor(2)');
-    expect(read('@Timeout.none library;').timeout, 'Timeout.none');
-    expect(
-      read('@Timeout.factor(3) @Timeout.none library;').timeout,
-      'Timeout.none',
-    );
-    expect(
-      read('@Timeout.factor(3) @test.other library;').timeout,
-      'Timeout.factor(3)',
-    );
-    // It is not in front of a directive.
-    expect(read('@Skip() int a = 1;').skipped, isNull);
-  });
+  test('a file says at its top how its tests run', _reads);
 
   test('the files below a directory are those that end in _test.dart', () {
     _write('test/b_test.dart', '');
@@ -92,6 +56,42 @@ void main() {
     timeout: const Timeout(Duration(minutes: 4)),
     tags: 'native',
   );
+}
+
+void _reads() {
+  TestFile read(String top) {
+    _write('some_test.dart', '$top\nvoid main() {}');
+    return TestFile('${_work.path}/some_test.dart');
+  }
+
+  expect(read('').skipped, isNull);
+  expect(read("import 'a.dart';").skipped, isNull);
+  expect(read("@Skip('too slow') library;").skipped, 'too slow');
+  expect(read('@Skip()\nlibrary;').skipped, 'skipped');
+  expect(
+    read("@TestOn('browser') import 'a.dart';").skipped,
+    'only for browser',
+  );
+  expect(read("@TestOn(r'windows ? a : b') library;").skipped, isNotNull);
+  expect(read("@TestOn('''vm''') library;").skipped, isNull);
+  expect(read("@TestOn('vm' ' && no') library;").skipped, 'only for vm && no');
+  expect(read("@TestOn(/* a */ 'web' /**/) library;").skipped, isNotNull);
+  expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
+  final limited = read(
+    "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
+  );
+  expect(limited.timeout, 'Timeout.factor(2)');
+  expect(read('@Timeout.none library;').timeout, 'Timeout.none');
+  expect(
+    read('@Timeout.factor(3) @Timeout.none library;').timeout,
+    'Timeout.none',
+  );
+  expect(
+    read('@Timeout.factor(3) @test.other library;').timeout,
+    'Timeout.factor(3)',
+  );
+  // It is not in front of a directive.
+  expect(read('@Skip() int a = 1;').skipped, isNull);
 }
 
 /// Tests a package with files that pass, fail, end and are not for here.

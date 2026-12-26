@@ -70,8 +70,9 @@ final class TestFile._(
     return said.isEmpty ? null : said;
   }
 
+  /// A string, with the space and the comments in front of it.
   static final _string = RegExp(
-    r"""\s*r?('{3}|"{3}|['"])(.*?)\1""",
+    r"""(?:\s|//[^\n]*|/\*.*?\*/)*r?('{3}|"{3}|['"])(.*?)\1""",
     dotAll: true,
   );
 
