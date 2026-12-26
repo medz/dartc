@@ -196,7 +196,7 @@ final class ObjectPlan({
     if (entry == null) throw Refusal('no entry point');
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign, entry);
-    final read = _read = await mir.command();
+    final read = _read = mir.command();
     _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
@@ -243,7 +243,7 @@ final class ObjectPlan({
     final (:entries, :header) = _readCInterface(program, model, target);
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign);
-    final read = await mir.library({for (final e in entries) e.element});
+    final read = mir.library({for (final e in entries) e.element});
     _front = read.facts;
     _open(read);
     for (final export in entries) {
