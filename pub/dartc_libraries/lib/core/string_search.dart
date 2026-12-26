@@ -85,6 +85,18 @@ bool _textEquals(String a, String b) {
   return true;
 }
 
+/// The place of [text] among the [count] constants of the cases of a switch, no
+/// two of which are equal, or -1.
+int _placeAmong(Storage<String> cases, int count, String text) {
+  final bytes = textBytes(text);
+  var at = count - 1;
+  for (; at >= 0; at--) {
+    final other = cases[at];
+    if (textBytes(other) == bytes && _textEquals(other, text)) break;
+  }
+  return at;
+}
+
 /// `==` where the left operand is a String or null.
 bool _equalsText(String? a, Object? b) =>
     a == null ? b == null : b is String && _textEquals(a, b);
