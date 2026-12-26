@@ -110,12 +110,14 @@ jobs:
               --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
           }
-          # What a pull request changes but for documents and the paths $@, with
-          # the lines around it and without where in a file that is.
+          # A digest of what the files are that a pull request changes, but for
+          # documents and the paths $@.
           change() {
-            git diff --binary HEAD^1 HEAD -- . ':!*.md' "$@" |
-              sed '/^@@ /d; /^index /d' | cat - <(echo "$suites $shards") |
-              sha256sum | cut -c1-40
+            local files
+            files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
+              . ':!*.md' "$@")" || return
+            printf '%s\n' "$files" "$suites $shards" |
+              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' | sha256sum | cut -c1-40
           }
           full=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
@@ -189,8 +191,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             key="$(change ':!bench/gate')"
             # The limits fall on main, and the gate holds each change to them.
-            gate_key="$( (change; git rev-parse HEAD:bench/gate/limits.json) |
-              sha256sum | cut -c1-40)"
+            gate_key="$(change)"
+            gate_key+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
             # What is left of the list $1 of jobs, which $2 names in jq.
             left() {
               local job list='[]'
