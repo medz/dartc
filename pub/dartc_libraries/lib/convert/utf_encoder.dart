@@ -5,7 +5,7 @@ final class const Utf8Encoder() extends Converter<String, List<int>> {
   @override
   Uint8List convert(String string, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, string.length);
-    final result = Uint8List(utf8Length(string, start, last));
+    final result = unsetBytes(utf8Length(string, start, last)) as Uint8List;
     writeUtf8(bytesOf(result), 0, result.length, string, start, last);
     return result;
   }

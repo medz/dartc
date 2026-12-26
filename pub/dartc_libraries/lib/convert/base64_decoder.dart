@@ -30,7 +30,7 @@ final class const Base64Decoder() extends Converter<String, List<int>> {
         : _unitAt(input, last - 2) != 0x3d
         ? 1
         : 2;
-    final result = Uint8List((last - start) ~/ 4 * 3 - padding);
+    final result = unsetBytes((last - start) ~/ 4 * 3 - padding) as Uint8List;
     final bytes = bytesOf(result);
     final whole = padding == 0 ? last : last - 4;
     final table = _sextets;

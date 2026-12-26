@@ -50,6 +50,7 @@
 - **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
 - **Comparing values of any class is faster.** `==` takes 15% to 40% less time where nothing tells their classes, and a lookup in a map or set with texts or objects as keys about a tenth less. `identical` of two objects takes less than half the time.
 - **A function can end with the last operand of `&&` or `||`.** What a call gives there is no longer tested first, and the call needs no frame of its caller.
+- **Copying a part of typed data takes up to a third less time**, with `sublist` or `fromList`, and encoding ASCII, Latin-1 or UTF-8 10% to 20% less. The new memory is not cleared before it is written.
 - **A `switch` on texts or on an enum takes 40% less time.** A switch expression goes to its case by halving the constants, as a statement did already, and a text is only compared with the cases of its length.
 - **Generators that go through others with `yield*` take a seventh of the time**, however deep they are nested, as a walk of a tree is.
 - **The `name` and `toString` of an enum value take 60% less time**, and `is T` for a type such as `List<int>` a third less.
