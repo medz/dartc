@@ -18,13 +18,17 @@ part 'indexed.dart';
 part 'sort.dart';
 part 'text.dart';
 part 'unmodifiable.dart';
+part 'walker.dart';
 
 /// An iterable that knows its length without going through its elements.
 abstract interface class Sized<E>() implements Iterable<E>;
 
 /// Whether reading the length of [elements] is cheap.
 bool isSized(Iterable<Object?> elements) =>
-    elements is List || elements is Set || elements is Sized;
+    elements is List ||
+    elements is Set ||
+    elements is Sized ||
+    elements is MappedIterable && isSized(elements._source);
 
 StateError noElement() => StateError('No element');
 StateError tooMany() => StateError('Too many elements');
