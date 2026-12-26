@@ -1,7 +1,6 @@
 /// The code and data of a program in sections, with symbols and relocations.
 library;
 
-import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -63,7 +62,7 @@ final class Fragment._(
   }) : this._(
          symbol,
          code.asUnmodifiableView(),
-         .unmodifiable(_arm64(code, calls, addresses)),
+         .unmodifiableOf(_arm64(code, calls, addresses)),
          safepoints,
          exit: exit,
          frames: frames,
@@ -87,7 +86,7 @@ final class Fragment._(
          frames: frames,
        );
 
-  final List<Safepoint> safepoints = .unmodifiable(safepoints);
+  final List<Safepoint> safepoints = .unmodifiableOf(safepoints);
 
   /// Place this fragment immediately before [next] in a final image. A
   /// tail branch then has no work to do. Calls that set a return address
@@ -105,7 +104,7 @@ final class Fragment._(
       return Fragment._(
         symbol,
         Uint8List.sublistView(code, 0, size).asUnmodifiableView(),
-        .unmodifiable(relocations.where((other) => other != r)),
+        .unmodifiableOf(relocations.where((other) => other != r)),
         safepoints,
         loops: loops,
         exit: exit,
@@ -125,7 +124,7 @@ final class Fragment._(
     return Fragment._(
       symbol,
       code,
-      .unmodifiable([
+      .unmodifiableOf([
         for (final r in relocations)
           Relocation(r.offset, r.kind, named(r.symbol), r.addend),
       ]),
@@ -153,7 +152,7 @@ final class Fragment._(
     return Fragment._(
       symbol,
       code.asUnmodifiableView(),
-      .unmodifiable([
+      .unmodifiableOf([
         ...others,
         for (final r in rest.relocations)
           Relocation(at + r.offset, r.kind, r.symbol, r.addend),
@@ -250,12 +249,12 @@ final class TextSection.take(
   ]) : this.take(Uint8List.fromList(bytes), symbols, relocations, safepoints);
 
   final Uint8List bytes = bytes.asUnmodifiableView();
-  final Map<String, int> symbols = .unmodifiable(symbols);
-  final List<Relocation> relocations = .unmodifiable(relocations);
-  final List<Safepoint> safepoints = .unmodifiable(safepoints);
+  final Map<String, int> symbols = .unmodifiableOf(symbols);
+  final List<Relocation> relocations = .unmodifiableOf(relocations);
+  final List<Safepoint> safepoints = .unmodifiableOf(safepoints);
 
   /// In the order of their addresses.
-  final List<CodeFrame> frames = .unmodifiable(frames);
+  final List<CodeFrame> frames = .unmodifiableOf(frames);
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.

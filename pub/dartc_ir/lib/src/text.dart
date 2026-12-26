@@ -53,8 +53,8 @@ final class IntToString(final ValueId value) extends TextOp;
 /// Like IntToString the result is borrowed from the caller's frame.
 final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
     extends TextOp {
-  final List<String> literals = .unmodifiable(literals);
-  final List<ValueId> values = .unmodifiable(values);
+  final List<String> literals = .unmodifiableOf(literals);
+  final List<ValueId> values = .unmodifiableOf(values);
 }
 
 /// Counts the UTF-16 units, including lone surrogates.
@@ -64,7 +64,7 @@ final class StringLength(final ValueId value, final int wideTag) extends TextOp;
 /// Keep the parts separate until their last observer is known.
 final class JoinStrings(Iterable<ValueId> values, final GeneralTags tags)
     extends TextOp {
-  final List<ValueId> values = .unmodifiable(values);
+  final List<ValueId> values = .unmodifiableOf(values);
 }
 
 /// Write a managed String. The borrowed UTF-8 view cannot leave this operation.

@@ -339,6 +339,16 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
             wide._sort == .futureOr &&
             _isPresentSubtype(a, b._arguments._at(0));
   }
+  if (wide._sort == .functionShape) {
+    return form._sort == .functionShape && _isFunctionSubtype(a, b);
+  }
+  // Most types that a check compares are of one class.
+  if (identical(form, wide)) {
+    for (var i = 0; i < a._arguments.length; i++) {
+      if (!_isSubtype(a._arguments._at(i), b._arguments._at(i))) return false;
+    }
+    return true;
+  }
   switch (wide._sort) {
     case .top || .object:
       return true;
@@ -349,16 +359,7 @@ bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
       return true;
     case .record when form._sort == .recordShape:
       return true;
-    case .functionShape:
-      return form._sort == .functionShape && _isFunctionSubtype(a, b);
     default:
-      if (identical(form, wide)) {
-        for (var i = 0; i < a._arguments.length; i++) {
-          if (!_isSubtype(a._arguments._at(i), b._arguments._at(i)))
-            return false;
-        }
-        return true;
-      }
       for (var i = 0; i < form._supertypes.length; i++) {
         final type = form._supertypes._at(i);
         if (identical(type._form, wide)) {

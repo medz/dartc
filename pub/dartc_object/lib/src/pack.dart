@@ -34,9 +34,9 @@ final class DataSection._(
 }) {
   final int _next = next;
   final Uint8List bytes = bytes.asUnmodifiableView();
-  final Map<String, int> offsets = .unmodifiable(offsets);
-  final Map<int, String> pointers = .unmodifiable(pointers);
-  final List<SymbolDifference> differences = .unmodifiable(differences);
+  final Map<String, int> offsets = .unmodifiableOf(offsets);
+  final Map<int, String> pointers = .unmodifiableOf(pointers);
+  final List<SymbolDifference> differences = .unmodifiableOf(differences);
 
   int get memoryBytes => bytes.length + zeroBytes;
   Uint8List get contents =>

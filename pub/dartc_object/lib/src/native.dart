@@ -116,7 +116,7 @@ final class NativeObject._(
            zeroFill: zeroFill,
          ),
          externals,
-         .unmodifiable(exports),
+         .unmodifiableOf(exports),
          finalizer,
          buildIdSymbol,
          alignment,
@@ -138,7 +138,7 @@ final class NativeObject._(
   });
 
   /// Use local definitions for both calls and data pointers.
-  final List<String> externals = .unmodifiable(
+  final List<String> externals = .unmodifiableOf(
     imports.where(
       (name) =>
           !text.symbols.containsKey(name) &&
@@ -250,7 +250,7 @@ final class NativeObject._(
   );
 
   /// The imports and the subset needing a local branch stub, in file order.
-  late final Map<String, int> importNumbers = .unmodifiable({
+  late final Map<String, int> importNumbers = .unmodifiableOf({
     for (final (i, name) in externals.indexed) name: i,
   });
   late final taken = () {
@@ -260,74 +260,62 @@ final class NativeObject._(
         stubs[symbol] ??= stubs.length;
       }
     }
-    return Map<String, int>.unmodifiable(stubs);
+    return Map<String, int>.unmodifiableOf(stubs);
   }();
 
   /// The 16-byte identity is independent of optional profiling symbols.
   Uint8List _identify() {
-    final out = Sha256();
-    final word = ByteData(8), encoded = word.buffer.asUint8List();
-    void number(int value) {
-      word.setUint64(0, value);
-      out.add(encoded);
-    }
-
-    void bytes(Uint8List value) {
-      number(value.length);
-      out.add(value);
-    }
-
-    void name(String value) => bytes(utf8.encode(value));
-
+    final out = Fingerprint();
     void definitions(Map<String, int> symbols) {
-      number(symbols.length);
+      out.number(symbols.length);
       symbols.forEach((symbol, at) {
-        name(symbol);
-        number(at);
+        out
+          ..text(symbol)
+          ..number(at);
       });
     }
 
-    number(alignment);
-    bytes(text.bytes);
+    out.number(alignment);
+    out.add(text.bytes);
     definitions(text.symbols);
-    number(text.relocations.length);
+    out.number(text.relocations.length);
     for (final Relocation(:offset, :kind, :symbol, :addend)
         in text.relocations) {
-      number(offset);
-      number(kind.index);
-      name(symbol);
-      number(addend);
+      out.number(offset);
+      out.number(kind.index);
+      out.text(symbol);
+      out.number(addend);
     }
     for (final section in [_constants, readOnly, data]) {
-      bytes(section.bytes);
-      number(section.memoryBytes);
-      number(section.alignment);
+      out.add(section.bytes);
+      out.number(section.memoryBytes);
+      out.number(section.alignment);
       definitions(section.offsets);
-      number(section.pointers.length);
+      out.number(section.pointers.length);
       section.pointers.forEach((at, target) {
-        number(at);
-        name(target);
+        out.number(at);
+        out.text(target);
       });
-      number(section.differences.length);
+      out.number(section.differences.length);
       for (final (:offset, :base, :target) in section.differences) {
-        number(offset);
-        name(base);
-        name(target);
+        out.number(offset);
+        out.text(base);
+        out.text(target);
       }
     }
-    number(externals.length);
-    externals.forEach(name);
-    number(exports.length);
+    out.number(externals.length);
+    externals.forEach(out.text);
+    out.number(exports.length);
     exports.forEach((symbol, target) {
-      name(symbol);
-      name(target);
+      out.text(symbol);
+      out.text(target);
     });
-    if (finalizer != null) name(finalizer!);
-    if (_entry != null) number(_entry);
+    if (finalizer != null) out.text(finalizer!);
+    if (_entry != null) out.number(_entry);
     for (final Overlay(:at, :code) in overlays) {
-      number(at);
-      bytes(code.buildId);
+      out.number(at);
+      out.add(code.buildId);
     }
-    return out.close().sublist(0, 16);
+    return out.close();
   }
 }
