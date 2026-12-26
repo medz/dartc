@@ -170,7 +170,7 @@ void queue(int links, int garbage) {
   print('queue: $count ${last.key.number}');
 }
 
-final class Holder {
+final class Holder() {
   Object? held;
 }
 
