@@ -3,6 +3,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:dartc_analysis/dartc_analysis.dart';
@@ -205,7 +206,7 @@ final class LibraryMir(
   final declarations = <Declaration, ExecutableElement>{};
 
   /// What [entry] reaches.
-  Future<MirProgram> command() {
+  MirProgram command() {
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
       return _reachable({_request(main, _entryKinds(entry!)!)});
@@ -223,7 +224,7 @@ final class LibraryMir(
   }
 
   /// What the C entries of a library, [exports], reach.
-  Future<MirProgram> library(Set<ExecutableElement> exports) {
+  MirProgram library(Set<ExecutableElement> exports) {
     final roots = <Declaration>{};
     for (final e in exports) {
       final kinds = _entryKinds(e);
@@ -296,13 +297,16 @@ final class LibraryMir(
   /// the others are built. Building one can request bodies that create more,
   /// which only happens finitely often, so building them again ends. Code that
   /// followed from less can have asked for functions that nothing calls now.
-  Future<MirProgram> _reachable(
+  MirProgram _reachable(
     Set<Declaration> roots, [
     Set<ExecutableElement> exports = const {},
-  ]) async {
+  ]) {
     while (true) {
-      final reached = await _reach(roots, exports);
-      if (_renew(reached)) continue;
+      final reached = <Declaration>{};
+      _idle.clear();
+      _classesSeen = 0;
+      _reach(roots, reached, exports);
+      if (_renew(reached, exports)) continue;
       if (exports.isNotEmpty && eventLoop == null && _schedules) {
         eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
         roots.add(eventLoop!);
@@ -312,7 +316,7 @@ final class LibraryMir(
       _describeForms();
       if (reached.contains(_typeTextGeneral)) _showTypes();
       // Those have objects of their own.
-      if (_renew(reached) || reached.any(_nowEntered)) continue;
+      if (_renew(reached, exports) || _idle.any(_nowEntered)) continue;
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];
@@ -330,28 +334,31 @@ final class LibraryMir(
     }
   }
 
-  /// What [roots] reach. This builds all that has no code yet, and the deferred
-  /// functions only when nothing else is left. The classes that the others make
-  /// are known then, so their code is seldom out of date later.
+  /// Adds what [roots] reach to [reached]. This builds all that has no code
+  /// yet, and the deferred functions only when nothing else is left. The
+  /// classes that the others make are known then, so their code is seldom out
+  /// of date later.
   ///
   /// A member whose receiver can have none of the classes made so far has no
   /// caller that runs, so it is left until one is made. Classes only get more,
   /// so this ends too.
-  Future<Set<Declaration>> _reach(
-    Set<Declaration> roots,
+  void _reach(
+    Iterable<Declaration> roots,
+    Set<Declaration> reached,
     Set<ExecutableElement> exports,
-  ) async {
-    final reached = <Declaration>{}, next = Queue.of(roots);
-    final deferred = <_Deferred>[], idle = <Declaration>{};
+  ) {
+    final next = Queue.of(roots), deferred = <_Deferred>[];
     while (true) {
       if (next.isEmpty) {
-        final entered = idle.where(_nowEntered).toList();
-        if (entered.isNotEmpty) {
-          idle.removeAll(entered);
+        // Only a new class can be the receiver of more.
+        if (_classesSeen != _objects.created.length) {
+          _classesSeen = _objects.created.length;
+          final entered = _idle.where(_nowEntered).toList();
+          _idle.removeAll(entered);
           next.addAll(entered);
           continue;
         }
-        if (deferred.isEmpty) return reached;
+        if (deferred.isEmpty) return;
         for (final call in deferred) {
           call.body = _packed(_complete(call));
           next.addAll(call.body?.callees ?? const []);
@@ -364,7 +371,7 @@ final class LibraryMir(
       final isNew = reached.add(id);
       if (instance != null && instance.waits) {
         if (!_isEntered(instance)) {
-          idle.add(id);
+          _idle.add(id);
           continue;
         }
         instance.waits = false;
@@ -382,6 +389,12 @@ final class LibraryMir(
       next.addAll(body?.callees ?? const []);
     }
   }
+
+  /// The members that are reached without an object to call them on so far.
+  final _idle = <Declaration>{};
+
+  /// How many classes there were when [_idle] was last looked through.
+  int _classesSeen = 0;
 
   /// The functions among [reached] that calls have widened since, so
   /// that they are built again.

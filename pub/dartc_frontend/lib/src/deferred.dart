@@ -163,14 +163,25 @@ extension on LibraryMir {
   bool get _hasFutureOr => _ask(() => [_namesFutureOr]).single;
 
   /// Builds the deferred functions among [reached] again whose code is out of
-  /// date. Tells whether there were any.
-  bool _renew(Set<Declaration> reached) {
+  /// date, with what they reach then. Tells whether there were any.
+  ///
+  /// What a function reaches often makes objects that the same function covers,
+  /// so each is built until it is up to date. Those behind it follow from more
+  /// at once.
+  bool _renew(Set<Declaration> reached, Set<ExecutableElement> exports) {
     var isDone = true;
-    for (final id in reached) {
+    for (final id in reached.toList()) {
       final call = _deferred[id];
-      if (call == null || call.isCurrent) continue;
-      isDone = false;
-      call.body = _packed(_complete(call));
+      if (call == null) continue;
+      while (!call.isCurrent) {
+        isDone = false;
+        final body = call.body = _packed(_complete(call));
+        _reach(
+          [...?body?.callees, ..._widenedAmong(reached)],
+          reached,
+          exports,
+        );
+      }
     }
     return !isDone;
   }
