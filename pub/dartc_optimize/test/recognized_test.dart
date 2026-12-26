@@ -308,5 +308,16 @@ void main() {
     _expectAlone(w, w.look(4, place));
   });
 
+  test('the highest number is no place in a table and shifts all bits out', () {
+    const most = -1 >>> 1;
+    final looked = _Writer(1);
+    _expectAlone(looked, looked.look(4, looked.number(most)));
+    for (final signed in [false, true]) {
+      final w = _Writer(1), n = w.parameters.single;
+      final bits = IntShiftRight(n, w.number(most), signed: signed);
+      _expectAlone(w, w.add(bits));
+    }
+  });
+
   test('a program can ask for the instructions', _expectAsks);
 }
