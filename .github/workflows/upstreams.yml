@@ -1,0 +1,46 @@
+# Looks at the upstreams of what third_party pins. One that has changed what
+# dartc uses of it has one open issue, which closes once main pins the change.
+name: Upstreams
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  # A change of a pin closes its issue, and a change of the rules rewrites it.
+  push:
+    branches: [main]
+    paths:
+      - third_party/**
+      - .gitmodules
+      - tool/upstreams.dart
+      - .github/workflows/upstreams.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstreams
+
+jobs:
+  # It reads the history of each upstream and runs nothing of it.
+  issues:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Another branch only tells what it would write.
+      DRY: ${{ github.ref != 'refs/heads/main' && '--dry-run' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: |
+          if [ -z "$DRY" ]; then
+            gh label create 'upstream update' --force --color C5DEF5 \
+              --description 'An upstream of third_party has changes to take'
+          fi
+          dart tool/upstreams.dart $DRY >> "$GITHUB_STEP_SUMMARY"
