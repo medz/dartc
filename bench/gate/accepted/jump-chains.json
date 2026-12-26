@@ -1,0 +1,6 @@
+{
+  "why": "A long chain of jumps is followed once from its end, not once for each jump in it, so a function nested very deep builds in time that grows with its length.",
+  "bytes": {
+    "dartc": 72
+  }
+}
