@@ -1,0 +1,6 @@
+{
+  "why": "The compiler adds up the products of the bits at one place in one table instead of a list for each, which takes 75 ms off a program with TLS.",
+  "bytes": {
+    "dartc": 352
+  }
+}
