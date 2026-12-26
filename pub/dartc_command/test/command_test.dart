@@ -37,6 +37,7 @@ void main() {
     addTearDown(() => _work.deleteSync(recursive: true));
   });
   group('arguments', _arguments);
+  group('commands', _commands);
   group('files', _files);
   group('requests', _requests);
 }
@@ -97,30 +98,7 @@ void _arguments() {
   }
 }
 
-void _files() {
-  test('a program knows what its command defines', () async {
-    final source = _source('''
-const isSet = bool.fromEnvironment('set');
-void main() => print(isSet ? 7 : 1);
-''');
-    final program = '${_work.path}/made/program';
-    final built = await _command([
-      source,
-      '-Dset=true',
-      '--asset=extra=system:none',
-      '--report-assets',
-      '-o',
-      program,
-    ]);
-    expect(built, (
-      code: 0,
-      output: 'extra: not referenced, left out\n',
-      errors: '',
-    ));
-    final run = await Process.run(program, const []);
-    expect((run.exitCode, run.stdout, run.stderr), (0, '7\n', ''));
-  }, tags: 'native');
-
+void _commands() {
   test('a program is run with its arguments and its exit code', () async {
     final source = _source(r'''
 import 'dart:io';
@@ -181,6 +159,31 @@ void main(List<String> arguments) {
     expect(former, (code: 0, output: '', errors: ''));
     expect(File(now).readAsBytesSync(), File(before).readAsBytesSync());
   });
+}
+
+void _files() {
+  test('a program knows what its command defines', () async {
+    final source = _source('''
+const isSet = bool.fromEnvironment('set');
+void main() => print(isSet ? 7 : 1);
+''');
+    final program = '${_work.path}/made/program';
+    final built = await _command([
+      source,
+      '-Dset=true',
+      '--asset=extra=system:none',
+      '--report-assets',
+      '-o',
+      program,
+    ]);
+    expect(built, (
+      code: 0,
+      output: 'extra: not referenced, left out\n',
+      errors: '',
+    ));
+    final run = await Process.run(program, const []);
+    expect((run.exitCode, run.stdout, run.stderr), (0, '7\n', ''));
+  }, tags: 'native');
 
   test('C calls a library through its header', () async {
     final library = '${_work.path}/sum.a';
