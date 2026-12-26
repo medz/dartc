@@ -1,7 +1,7 @@
 {
   "why": "Compression looks for repetitions by four bytes, keeps places instead of distances and follows the rarest bytes of a repetition: up to a third less time, and two thirds at the highest level. HTTP connections send a small last part at once, 0.12 instead of 2.2 ms for 64 KB posted and sent back. A value of a zone is looked up once, 11 instead of 26 ns.",
   "bytes": {
-    "dart_style": 32,
-    "dartc": 296
+    "dart_style": 240,
+    "dartc": 464
   }
 }
