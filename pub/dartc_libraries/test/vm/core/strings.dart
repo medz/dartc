@@ -123,6 +123,20 @@ void _checkCase() {
     'STRAßE \u{10400}\u01c4\u0178\u039c',
   );
   expect(lowerCase('\u0130\u212a\u{10400}\u03a3\u1e9e'), 'ik\u{10428}\u03c3ß');
+  // Each character by itself, next to those of other ranges, and by halves.
+  for (final step in [1, 0x35, 0x1003]) {
+    final codes = [
+      for (var i = 0, code = 0; i < 0x20000; i++, code += step)
+        if (code & 0x1ffff case final c when c & 0x1f800 != 0xd800) c,
+    ];
+    final text = String.fromCharCodes(codes);
+    String each(String Function(String text) change) =>
+        [for (final code in codes) change(String.fromCharCode(code))].join();
+    expect(upperCase(text), each(upperCase));
+    expect(lowerCase(text), each(lowerCase));
+  }
+  expect(lowerCase('\ud801\u0410\udc00\ud801'), '\ud801\u0430\udc00\ud801');
+  expect(lowerCase('\u212a'), 'k');
   for (final text in ['lower é', '\ud834', '']) {
     expect(identical(lowerCase(text), text), isTrue);
   }
