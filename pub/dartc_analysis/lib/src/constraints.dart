@@ -292,26 +292,35 @@ final class Constraints(
   /// Gives other types for those of promoted type parameters in [solution],
   /// which are not type arguments: the type parameter itself, or what that is
   /// known to be where only this fits. One can be the bound of another, so all
-  /// are looked at again after such a choice.
+  /// are looked at again after such a choice. One without a type yet can be as
+  /// far as its own bound.
   void _demote(List<TypeId> solution) {
-    List<TypeId>? before;
+    bool isPromoted(TypeId type) => _types.kind(type) == .promoted;
+    if (!solution.any(isPromoted)) return;
+    final types = [
+      for (var i = 0; i < _count; i++)
+        if (isPromoted(solution[i]))
+          _types.variable(_types.variableOf(solution[i]))
+        else if (solution[i] == TypeId.unknown)
+          _boundOf(i)
+        else
+          solution[i],
+    ];
     for (var i = 0; i < _count; i++) {
-      final type = solution[i];
-      if (_types.kind(type) != .promoted) continue;
-      before ??= [...solution];
-      solution[i] = _types.variable(_types.variableOf(type));
-    }
-    if (before == null) return;
-    for (var i = 0; i < _count; i++) {
-      final own = solution[i];
-      if (own == before[i] || own == _types.promotionOf(before[i])) continue;
-      final bound = _types.substitute(_boundOf(i), _first, solution);
+      if (!isPromoted(solution[i])) continue;
+      final own = types[i], known = _types.promotionOf(solution[i]);
+      final bound = _types.substitute(_boundOf(i), _first, types);
       final upper = _merged(i).upper;
-      if (!_subtypes.isSubtype(own, bound) ||
-          _types.isKnown(upper) && !_subtypes.isSubtype(own, upper)) {
-        solution[i] = _types.promotionOf(before[i]);
-        i = -1;
+      if (own == known ||
+          _subtypes.isSubtype(own, bound) &&
+              (!_types.isKnown(upper) || _subtypes.isSubtype(own, upper))) {
+        continue;
       }
+      types[i] = known;
+      i = -1;
+    }
+    for (var i = 0; i < _count; i++) {
+      if (isPromoted(solution[i])) solution[i] = types[i];
     }
   }
 
