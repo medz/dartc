@@ -8,9 +8,11 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   final operations = <MirOp>[];
   final _places = <Object, int>{};
 
-  /// The places of the calls to each function. A program has so many that they
-  /// are found without an object for what each one does.
-  final _calls = <Declaration, List<int>>{};
+  /// Calls and field accesses occur so often that building a key with
+  /// every property costs more than comparing the few variants directly.
+  /// A declaration indexes calls and a field number and size index accesses.
+  final _latest = <Object, int>{};
+  final _previous = <int, int>{};
 
   this {
     known.forEach(_placeOf);
@@ -18,19 +20,38 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
 
   /// The place of an operation that does all that [op] does.
   int _placeOf(MirOp op) {
-    if (op is! StaticCall) return _places[_whole(op)] ??= _add(op);
-    final places = _calls[op.target] ??= [];
-    for (final place in places) {
-      final known = operations[place] as StaticCall;
-      if (known.writes == op.writes &&
+    final key = switch (op) {
+      StaticCall(:final target) => target,
+      FieldAccess(:final field, :final size) => size << 32 ^ field,
+      _ => null,
+    };
+    if (key == null) return _places[_whole(op)] ??= _add(op);
+    final first = _latest[key];
+    for (var at = first; at != null; at = _previous[at]) {
+      if (_matches(op, operations[at])) return at;
+    }
+    final place = _add(op);
+    if (first != null) _previous[place] = first;
+    return _latest[key] = place;
+  }
+
+  static bool _matches(MirOp op, MirOp known) {
+    if (op is StaticCall) {
+      known as StaticCall;
+      return known.writes == op.writes &&
           known.classTag == op.classTag &&
           known.fails == op.fails &&
-          known.signature == op.signature) {
-        return place;
-      }
+          known.signature == op.signature;
     }
-    places.add(operations.length);
-    return _add(op);
+    op as FieldAccess;
+    known as FieldAccess;
+    return known.field == op.field &&
+        known.size == op.size &&
+        known.reference == op.reference &&
+        switch (op) {
+          ReadField() => known is ReadField && op.weak == known.weak,
+          WriteField() => known is WriteField && op.memo == known.memo,
+        };
   }
 
   int _add(MirOp op) {
@@ -164,6 +185,14 @@ final class _Packing(final PackedForms _forms) {
   }
 
   void _number(int number) {
+    if (number < 0x80 && _length < _items.length) {
+      _items[_length++] = number;
+    } else {
+      _more(number);
+    }
+  }
+
+  void _more(int number) {
     if (_length + 10 > _items.length) {
       _items = Uint8List(2 * _items.length)..setRange(0, _length, _items);
     }
@@ -233,8 +262,12 @@ final class _Opening(
   }
 
   int _number() {
-    var number = 0;
-    for (var shift = 0; ; shift += 7) {
+    final first = _bytes[_at++];
+    return first < 0x80 ? first : _more(first & 0x7f);
+  }
+
+  int _more(int number) {
+    for (var shift = 7; ; shift += 7) {
       final next = _bytes[_at++];
       number |= (next & 0x7f) << shift;
       if (next < 0x80) return number;

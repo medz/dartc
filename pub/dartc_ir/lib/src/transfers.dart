@@ -89,11 +89,9 @@ List<ValueId> mapValues(List<ValueId> values, ValueId Function(ValueId) use) {
   List<ValueId>? mapped;
   for (var i = 0; i < values.length; i++) {
     final own = values[i], next = use(own);
-    if (mapped != null) {
-      mapped.add(next);
-    } else if (next != own) {
-      mapped = values.sublist(0, i)..add(next);
-    }
+    if (next == own) continue;
+    if (values.length == 1) return next.asList;
+    (mapped ??= values.toList(growable: false))[i] = next;
   }
   return mapped ?? values;
 }

@@ -30,6 +30,7 @@ extension UnusedFunctions on LeafInliner {
   void _replace(MirFunction body) {
     // Count the original functions before installing the first replacement.
     final uses = _uses, old = _install(body.atRest);
+    if (identical(old, body)) return;
     for (final target in this._calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }

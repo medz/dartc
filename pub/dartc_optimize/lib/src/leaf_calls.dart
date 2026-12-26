@@ -206,7 +206,9 @@ final class LeafInliner(
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = bodyOf(target);
-    return body == null || _calls(body).contains(target) || _readsFrame(body)
+    return body == null ||
+            _readsFrame(body) ||
+            body.callees.any((id) => (_equals[id] ?? id) == target)
         ? null
         : _Leaf(body);
   });

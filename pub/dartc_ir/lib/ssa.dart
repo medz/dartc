@@ -354,13 +354,10 @@ final class BasicBlock<O extends Operation>._(
   BasicBlock<O> replacing(O Function(ValueId, O) map) {
     List<(ValueId, O)>? replaced;
     for (var i = 0; i < definitions.length; i++) {
-      final definition = definitions[i];
-      final (id, op) = definition;
+      final (id, op) = definitions[i];
       final next = map(id, op);
       if (!identical(next, op)) {
-        (replaced ??= definitions.sublist(0, i)).add((id, next));
-      } else {
-        replaced?.add(definition);
+        (replaced ??= definitions.toList(growable: false))[i] = (id, next);
       }
     }
     return replaced == null ? this : changed(definitions: replaced);
