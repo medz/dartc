@@ -25,24 +25,28 @@ extension on RegisterAllocation {
     final crowds = _Crowds(this, slotRoots), chosen = <ValueId>{};
     final unpaid = Int64List.fromList(_accesses);
     for (final shortage in crowds.shortages) {
-      while (crowds.lacksAt(shortage)) {
-        final left = [
-          for (final v in crowds.at(shortage))
-            if (!chosen.contains(v)) v,
-        ];
-        final next = left.reduce((a, b) {
+      final lacking = crowds.lackingAt(shortage);
+      if (lacking <= 0) continue;
+      final left = [
+        for (final v in crowds.at(shortage))
+          if (!chosen.contains(v)) v,
+      ];
+      // What all of them pay leaves their order as it is.
+      final order = [for (var i = 0; i < left.length; i++) i]
+        ..sort((i, j) {
+          final a = left[i], b = left[j];
           final byCost = unpaid[a.index] - unpaid[b.index];
-          final order = byCost != 0
-              ? byCost
-              : crowds.reach(b) - crowds.reach(a);
-          return order <= 0 ? a : b;
+          if (byCost != 0) return byCost;
+          final byReach = crowds.reach(b) - crowds.reach(a);
+          return byReach != 0 ? byReach : i - j;
         });
-        final paid = unpaid[next.index];
-        for (final v in left) {
-          unpaid[v.index] -= paid;
-        }
-        chosen.add(next);
-        crowds.add(next, -1);
+      final paid = unpaid[left[order[lacking - 1]].index];
+      for (final i in order.take(lacking)) {
+        chosen.add(left[i]);
+        crowds.add(left[i], -1);
+      }
+      for (final v in left) {
+        unpaid[v.index] -= paid;
       }
     }
     for (final v in chosen.toList().reversed) {
@@ -262,8 +266,8 @@ final class _Crowds(
         value,
   ];
 
-  bool lacksAt(_Shortage shortage) =>
-      _excess[_kinds * shortage.point + shortage.kind] > 0;
+  int lackingAt(_Shortage shortage) =>
+      _excess[_kinds * shortage.point + shortage.kind];
 
   /// At how many points [value] is needed.
   int reach(ValueId value) => _reaches[value] ??= needs[value]!.fold(

@@ -34,6 +34,7 @@ extension on RegisterAllocation {
         ..clear()
         ..addAll(captured);
       _shelves.clear();
+      _inSlots.clear();
       slots = 0;
       _allocate(order, slotRoots, spilled: _chooseSpills(slotRoots));
     }
@@ -50,26 +51,20 @@ extension on RegisterAllocation {
     Set<ValueId>? slotRoots, {
     Set<ValueId>? spilled,
   }) {
-    final active = <ValueId>[], inMemory = <ValueId>[];
+    final active = <ValueId>[];
     for (final value in order) {
       if (locations.containsKey(value)) continue;
       final start = _first[value.index];
-      bool ended(ValueId other) => _last[other.index] < start;
-      active.removeWhere(ended);
-      inMemory.removeWhere(ended);
-      final others = active.where((other) => _meet(value, other)).toList();
-      // Only a value that needs a slot has to know these.
-      final all = others.followedBy(inMemory.where((v) => _meet(value, v)));
+      active.removeWhere((other) => _last[other.index] < start);
       if (slotRoots?.contains(value) == true) {
-        locations[value] = .inSlot(_slotFor(value, all));
-        inMemory.add(value);
+        locations[value] = .inSlot(_slotFor(value));
         continue;
       }
       if (spilled?.contains(value) == true) {
-        locations[value] = _memoryFor(value, all);
-        inMemory.add(value);
+        locations[value] = _memoryFor(value);
         continue;
       }
+      final others = active.where((other) => _meet(value, other)).toList();
       final pool = _poolOf(value), busy = _busy(value, others);
       final fixed = _divided(value);
       var register =
@@ -79,15 +74,12 @@ extension on RegisterAllocation {
       if (register == null) {
         if (spilled == null && pool.isNotEmpty) return false;
         register = _evict(value, pool.where((r) => !fixed.contains(r)), others);
-        bool isOut(ValueId other) => !locations[other]!.isRegister;
-        inMemory.addAll(active.where(isOut));
-        active.removeWhere(isOut);
+        active.removeWhere((other) => !locations[other]!.isRegister);
       }
       if (register == null) {
-        locations[value] = _memoryFor(value, all);
-        inMemory.add(value);
+        locations[value] = _memoryFor(value);
       } else {
-        _take(value, register, all);
+        _take(value, register);
         active.add(value);
       }
     }
@@ -96,12 +88,12 @@ extension on RegisterAllocation {
 
   /// Keeps [value] in [register], which the function saves if its caller
   /// needs it, and gives it a slot if a cold call changes the register.
-  void _take(ValueId value, int register, Iterable<ValueId> others) {
+  void _take(ValueId value, int register) {
     locations[value] = .inRegister(register);
     if (registers.preserves(register)) {
       if (!saved.contains(register)) saved.add(register);
     } else if (_losses(value, register) != 0) {
-      _shelves[value] = _slotFor(value, others);
+      _shelves[value] = _slotFor(value);
     }
   }
 }

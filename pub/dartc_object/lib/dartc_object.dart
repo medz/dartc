@@ -381,8 +381,8 @@ Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
     for (final f in bodies) ...f.relocations,
   ]),
   for (final chain in _chains(bodies))
-    if (chain.length > 1)
-      for (final f in chain) f.symbol,
+    if (chain.functions.length > 1)
+      for (final f in chain.functions) f.symbol,
 };
 
 /// Numbers the bodies of the [private] functions, with one number for equal

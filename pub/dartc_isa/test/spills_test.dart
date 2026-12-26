@@ -10,6 +10,38 @@ void main() {
   test('an idle value gives way to a chain of short ones', _chain);
   test('a value read in one arm gives way to one read in both', _arms);
   test('what a loop only passes on leaves its register first', _passedOn);
+  test('hundreds of values in slots leave them to as many others', _hundreds);
+}
+
+/// The results of 400 calls, then their sum, and the same again. The slots of
+/// the first ones serve the second ones.
+void _hundreds() {
+  const v = ValueId.new, count = 400;
+  const read = Declaration(library: 'example', name: 'read');
+  final groups = [
+    for (final first in [0, 2 * count])
+      [for (var i = 0; i < count; i++) v(first + i)],
+  ];
+  final plan = RegisterAllocation(
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(BlockId(0), [], [
+        for (final group in groups) ...[
+          for (final value in group) (value, CallDirect(read, [])),
+          for (final (i, value) in group.indexed)
+            (
+              v(value.index + count),
+              AddI64(i == 0 ? value : v(value.index + count - 1), value),
+            ),
+        ],
+      ], Return(v(4 * count - 1))),
+    ]),
+    bank,
+  );
+  for (final group in groups) {
+    final places = {for (final value in group) plan.locations[value]!};
+    expect(places, hasLength(count));
+  }
+  expect(plan.slots, lessThanOrEqualTo(count));
 }
 
 /// Four words live across calls, three preserved registers. The results of calls
