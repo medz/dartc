@@ -1,0 +1,6 @@
+{
+  "why": "What ends a collection has a class of its own, which a collector that moves new objects uses a second time. The compiler takes 8 bytes more for that. The programs that it builds are the same.",
+  "bytes": {
+    "dartc": 8
+  }
+}
