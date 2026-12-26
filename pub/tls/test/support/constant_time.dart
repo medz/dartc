@@ -12,6 +12,7 @@ import 'package:tls/src/curve.dart';
 import 'package:tls/src/hash.dart';
 import 'package:tls/src/hmac.dart';
 import 'package:tls/src/key_schedule.dart';
+import 'package:tls/src/prime_field.dart';
 import 'package:tls/src/record.dart';
 import 'package:tls/src/x25519.dart';
 
@@ -40,6 +41,16 @@ final uses = <String, List<int> Function(Uint8List secret)>{
   'P-256': (secret) => Curve.p256.secret(secret, _peer)!,
   // A first byte of one puts any other bytes in range.
   'public key of P-256': (secret) => Curve.p256.publicKey(secret..[0] = 1)!,
+  'signature of P-256': (secret) {
+    final digest = (Sha256()..add(_public)).close();
+    final (r, s) = Curve.p256.sign(secret..[0] = 1, Sha256.new, digest, secret);
+    return r + s;
+  },
+  'numbers of RSA': _useNumber,
+  'numbers of P-384': (secret) {
+    final number = _prime384.enter(_fill(secret, 48));
+    return _prime384.leave(_prime384.power(number, secret));
+  },
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
@@ -101,6 +112,15 @@ Uint8List _refuse(Aead aead, Uint8List secret) {
 }
 
 final _table = Uint8List(256), _public = Uint8List(32);
+
+/// The prime of P-384.
+final _prime384 = Prime384(
+  Uint8List(48)
+    ..fillRange(0, 48, 255)
+    ..[31] = 254
+    ..fillRange(36, 44, 0),
+);
+
 final _peer = Curve.p256.publicKey(Uint8List(32)..[31] = 1)!;
 
 /// [length] bytes that repeat [secret].
@@ -117,4 +137,17 @@ Uint8List _fill(Uint8List secret, int length) {
 void main(List<String> arguments) {
   final [use, secret, result] = arguments;
   File(result).writeAsBytesSync(uses[use]!(File(secret).readAsBytesSync()));
+}
+
+/// What a signature of RSA does with each prime, but with a shorter one, and
+/// before anybody sees the result.
+List<int> _useNumber(Uint8List secret) {
+  final field = AnyPrime(
+    Uint8List.fromList(secret)
+      ..[0] |= 128
+      ..[secret.length - 1] |= 1,
+  );
+  final number = field.enterDouble(Uint8List(64)..setAll(0, _public));
+  final rest = field.leave(field.power(number, secret));
+  return field.multiplyAdd(rest, secret);
 }

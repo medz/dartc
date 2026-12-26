@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'client.dart';
 import 'failure.dart';
+import 'identity.dart';
 import 'roots.dart';
 import 'system_roots.dart';
 import 'system_trust.dart';
@@ -45,6 +46,7 @@ final class TlsSocket._(
     TlsRoots? roots,
     BadCertificate? onBadCertificate,
     List<String> protocols = const [],
+    TlsIdentity? identity,
     void Function(String line)? keyLog,
     Duration? timeout,
   }) {
@@ -54,6 +56,7 @@ final class TlsSocket._(
       roots: roots,
       onBadCertificate: onBadCertificate,
       protocols: protocols,
+      identity: identity,
       keyLog: keyLog,
     );
     final connected = task.then((task) => task.socket);
@@ -74,6 +77,7 @@ final class TlsSocket._(
     TlsRoots? roots,
     BadCertificate? onBadCertificate,
     List<String> protocols = const [],
+    TlsIdentity? identity,
     void Function(String line)? keyLog,
   }) async {
     final task = await Socket.startConnect(host, port);
@@ -92,6 +96,7 @@ final class TlsSocket._(
           roots: roots,
           onBadCertificate: onBadCertificate,
           protocols: protocols,
+          identity: identity,
           keyLog: keyLog,
         );
       } on Object {
@@ -118,11 +123,13 @@ final class TlsSocket._(
     TlsRoots? roots,
     BadCertificate? onBadCertificate,
     List<String> protocols = const [],
+    TlsIdentity? identity,
     void Function(String line)? keyLog,
   }) async {
     final client = TlsClient(
       host: host is InternetAddress ? host.host : host as String,
       protocols: protocols,
+      identity: identity,
       keyLog: keyLog,
     );
     final secured = TlsSocket._(

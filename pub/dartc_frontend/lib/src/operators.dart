@@ -368,6 +368,14 @@ extension on _Builder {
         right,
       ]).word;
     }
+    if (b == _Value.managed) {
+      final name = a == _Value.integer
+          ? '_integerEquals'
+          : a == _Value.floating
+          ? '_doubleEquals'
+          : null;
+      if (name != null) return _callOwn(name, const [], [left, right]).word;
+    }
     final isText = a == _Value.managed && b == _Value.string;
     return _generalCall(isText ? _equalsText : _equalsGeneral, [
       _toGeneral(left).word,

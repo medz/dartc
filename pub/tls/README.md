@@ -30,11 +30,14 @@ final client = HttpClient()
 - Without `roots`, the client trusts whom the system trusts.
   [SECURITY.md](SECURITY.md#certificates) says what differs between systems.
   `TlsRoots.pem` reads other roots, which are judged alike on every system.
+- A server that asks for a certificate gets that of `identity`, once the client
+  trusts the server. `TlsIdentity.pem` reads it with its private key, which is of
+  RSA, P-256 or P-384. The modulus of a key of RSA has an even number of bits, as
+  that of all common ones.
 - `package:tls/tls.dart` has the client without `dart:io`. It takes the bytes
   that arrive and gives those to send.
 
-There is no server, no resumption of sessions, no early data and no certificate
-of the client yet.
+There is no server, no resumption of sessions and no early data yet.
 
 ## Inside
 
@@ -47,7 +50,7 @@ These are the algorithms that TLS needs:
 | ChaCha20-Poly1305 | `src/chacha20_poly1305.dart` |
 | AES-128-GCM, AES-256-GCM | `src/aes_gcm.dart` |
 | X25519 | `src/x25519.dart` |
-| P-256 for keys and signatures, P-384 for signatures | `src/curve.dart` |
+| P-256 and P-384 for keys and signatures | `src/curve.dart` |
 | RSA signatures of PKCS #1 v1.5 and PSS | `src/rsa.dart` |
 
 They are not public. They exist for TLS, and are no library of cryptography for

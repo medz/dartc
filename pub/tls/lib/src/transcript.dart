@@ -8,12 +8,21 @@ import 'message.dart';
 
 /// The hash of all messages so far. The server chooses its function in answer
 /// to the first.
-final class Transcript() {
+final class Transcript({
+  /// Whether a signature with another hash may need all messages.
+  final bool keepsAll = false,
+}) {
+  final _all = BytesBuilder(copy: false);
+
+  /// All messages so far, if this [keepsAll].
+  Uint8List get messages => _all.toBytes();
+
   Uint8List? _first;
   late Hash _hash;
 
   /// Adds the whole [message].
   void add(Uint8List message) {
+    if (keepsAll) _all.add(message);
     if (_first == null && !_isChosen) {
       _first = message;
     } else {

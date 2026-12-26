@@ -12,6 +12,7 @@ import 'handshake.dart';
 import 'handshake12.dart';
 import 'handshake13.dart';
 import 'hello.dart';
+import 'identity.dart';
 import 'key_exchange.dart';
 import 'message.dart';
 import 'names.dart';
@@ -33,9 +34,10 @@ final class TlsClient._(
   final Random _random,
   final void Function(String line)? _keyLog,
   final int? _recordsPerKey,
+  final TlsIdentity? _identity,
 ) {
   final _channel = Channel();
-  final _said = Transcript();
+  late final _said = Transcript(keepsAll: _identity != null);
   late var _share = KeyShare(Group.values.first, _random);
 
   /// What the server said when it asked for another first message.
@@ -50,6 +52,10 @@ final class TlsClient._(
   /// Starts a connection to [host], over which the client may speak one of
   /// [protocols], the best first.
   ///
+  /// A server that asks gets to know [identity], once somebody has accepted that
+  /// server. It gets no certificate if there is none, or if it knows no
+  /// signature that fits the key, and may end the connection then.
+  ///
   /// [keyLog] gets lines by which others can read the whole connection, in the
   /// format of [RFC 9850](https://www.rfc-editor.org/rfc/rfc9850). It is for
   /// finding errors. Unless it [allowsTls12], the server has to speak TLS 1.3.
@@ -62,6 +68,7 @@ final class TlsClient._(
   factory({
     required String host,
     List<String> protocols = const [],
+    TlsIdentity? identity,
     Random? random,
     void Function(String line)? keyLog,
     bool allowsTls12 = true,
@@ -79,7 +86,8 @@ final class TlsClient._(
       protocols: names,
       allowsTls12: allowsTls12,
     );
-    return TlsClient._(host, hello, source, keyLog, recordsPerKey).._greet();
+    return TlsClient._(host, hello, source, keyLog, recordsPerKey, identity)
+      .._greet();
   }
 
   static Uint8List _protocol(String name) {
@@ -236,6 +244,7 @@ final class TlsClient._(
       offered: _share,
       random: _random,
       log: _log,
+      identity: _identity,
       // 2^24.5, as in TLS 1.3, where a new key comes earlier.
       recordsPerKey: _recordsPerKey ?? 23726566,
     );
@@ -267,6 +276,8 @@ final class TlsClient._(
       answer.suite,
       secret,
       log: _log,
+      identity: _identity,
+      random: _random,
       recordsPerKey: _recordsPerKey ?? 1 << 23,
     );
   }
