@@ -26,12 +26,10 @@ extension on RegisterAllocation {
   /// registers run out, what goes to slots is chosen for the whole function,
   /// and the scan starts again without those values.
   void _scan(Set<ValueId>? slotRoots) {
-    final fixed = {...locations}, captured = [...saved];
+    final fixed = locations.copy(), captured = [...saved];
     final order = _scanOrder();
     if (!_allocate(order, slotRoots)) {
-      locations
-        ..clear()
-        ..addAll(fixed);
+      _locations = fixed;
       saved
         ..clear()
         ..addAll(captured);

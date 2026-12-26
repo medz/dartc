@@ -83,7 +83,7 @@ extension ColdCalls on RegisterAllocation {
     BasicBlock<WordOp> block,
     ValueId call,
     WordOp op,
-    Set<ValueId> live,
+    List<ValueId> live,
   ) {
     final signature = op is CallDirect ? op.signature : const CallSignature();
     if (block.catches(call) || !block.cold && signature.changes == null) {

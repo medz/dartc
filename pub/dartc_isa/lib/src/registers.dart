@@ -28,14 +28,14 @@ extension on RegisterAllocation {
   /// Whether [other] is needed in the block of [value] while [value] is.
   bool _finds(ValueId value, ValueId other) {
     final block = _origin[value.index];
-    final reads = _lastRead[BlockId(block)]!;
-    final end = reads[other];
+    final end = _lastReads.of(other, block);
     if (_origin[other.index] != block) {
-      return end != null && _first[value.index] <= end;
+      return end >= 0 && _first[value.index] <= end;
     }
     final start = max(_start[block], _first[value.index]);
     final from = max(_start[block], _first[other.index]);
-    return start <= (end ?? from) && from <= (reads[value] ?? start);
+    return start <= max(end, from) &&
+        from <= max(_lastReads.of(value, block), start);
   }
 
   /// The registers that [value] can have. The conventions of C preserve no more
@@ -198,7 +198,7 @@ extension on RegisterAllocation {
 /// Where a value is kept for all of its life: a register, a slot of the
 /// frame, or a word of the area through which a call passes what registers
 /// do not hold. The callee can overwrite the words that came in.
-extension type const Location._(int _code) {
+extension type const Location._(int _code) implements Object {
   const factory inRegister(int number) = Location._;
   factory inSlot(int index) => Location._(-1 - index);
   factory incoming(int index) => Location._(_area + 2 * index);

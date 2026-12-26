@@ -250,16 +250,13 @@ final class _Lowering(
           _fresh,
         ).build(),
       ),
+      _next,
     );
+    final sunk = _Sinking(_withWaysIn(blocks, _label), _next).build();
+    final opened = _openSpaces(sunk, _fresh);
     return LirFunction(
       function.declaration,
-      _lateSteps(
-        _adjacentAccesses(
-          _testsOfComparisons(
-            _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
-          ),
-        ),
-      ),
+      _lateSteps(_adjacentAccesses(_testsOfComparisons(opened, _next)), _next),
       signature: signature,
     );
   }

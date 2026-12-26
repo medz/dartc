@@ -130,32 +130,44 @@ final class _Changes(final _Loops _loops) {
   }
 }
 
+/// Where each value is defined, by its number: a block and the place there, or
+/// -1 for a parameter.
+final class _Homes(int limit) {
+  final _blocks = List.filled(limit, 0, growable: true);
+  final _indices = List.filled(limit, 0, growable: true);
+
+  BlockId block(ValueId v) => BlockId(_blocks[v.index]);
+  int index(ValueId v) => _indices[v.index];
+
+  void put(ValueId v, BlockId block, int index) {
+    while (_blocks.length <= v.index) {
+      _blocks.add(0);
+      _indices.add(0);
+    }
+    _blocks[v.index] = block.index;
+    _indices[v.index] = index;
+  }
+}
+
 /// The loops of a function by header. Every path into a loop enters its
 /// header, so what the loop keeps has the same value on each iteration.
 final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   final _changes = <BlockId, _Changes>{};
   final _reads = <Set<BlockId>, Map<_Place, MirOp>>{};
 
-  late final _places = _placesIn(graph.body);
+  late final homes = _homesIn(graph.body);
 
-  /// The places of values that the function gets while it is looked at.
-  final _added = <ValueId, (BlockId, int)>{};
-
-  /// The block of [v] and its place there, parameters before all.
-  (BlockId, int) place(ValueId v) => _places[v] ?? _added[v]!;
-
-  static ValueTable<(BlockId, int)> _placesIn(MirFunction body) {
-    final places = ValueTable<(BlockId, int)>(body.valueLimit);
+  static _Homes _homesIn(MirFunction body) {
+    final homes = _Homes(body.valueLimit);
     for (final b in body.blocks) {
-      final before = (b.id, -1);
       for (final p in b.parameters) {
-        places[p] = before;
+        homes.put(p, b.id, -1);
       }
       for (var i = 0; i < b.definitions.length; i++) {
-        places[b.definitions[i].$1] = (b.id, i);
+        homes.put(b.definitions[i].$1, b.id, i);
       }
     }
-    return places;
+    return homes;
   }
 
   /// The fields that the function reads.
@@ -179,9 +191,10 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 
   bool _made(ValueId v, {required ValueId after}) {
     if (graph.ops[v] is! NewInstance) return false;
-    final (block, i) = place(v);
-    final (before, j) = place(after);
-    return block == before ? j < i : dominators.dominates(before, block);
+    final block = homes.block(v), before = homes.block(after);
+    return block == before
+        ? homes.index(after) < homes.index(v)
+        : dominators.dominates(before, block);
   }
 
   Iterable<BasicBlock<MirOp>> entering(BlockId block) =>
@@ -353,7 +366,7 @@ final class _KnownReads(final MirFunction _source) {
   void _carry(BlockId id, _Place place) {
     final parameter = ValueId(_next++);
     (_parameters[id] ??= {})[place] = parameter;
-    _loops._added[parameter] = (id, -1);
+    _loops.homes.put(parameter, id, -1);
   }
 
   /// What a block reads before anything in it changes the place, of owners
@@ -363,7 +376,7 @@ final class _KnownReads(final MirFunction _source) {
     if (!definitions.any((d) => _readPlace(d.$2) != null)) return const {};
     final reads = <_Place, MirOp>{};
     final before = _Changes(_loops);
-    bool earlier(ValueId? v) => v == null || _loops.place(v).$1 != id;
+    bool earlier(ValueId? v) => v == null || _loops.homes.block(v) != id;
     for (final (_, op) in definitions) {
       if (_readPlace(op) case final read? when read.span == null) {
         final place = _named(read);
@@ -423,7 +436,7 @@ final class _KnownReads(final MirFunction _source) {
     if (missing.singleOrNull case final before?) {
       if (before.end is! Jump || _out[before.id] == null) return;
       final v = ValueId(_next++);
-      _loops._added[v] = (before.id, before.definitions.length);
+      _loops.homes.put(v, before.id, before.definitions.length);
       (_ahead[before.id] ??= []).add((v, op));
       _out[before.id]!.set(place, v, _time++);
     }
