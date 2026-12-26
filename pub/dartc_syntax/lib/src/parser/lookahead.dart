@@ -102,9 +102,9 @@ extension on Parser {
     return _kindAt(open) == .openParen ? _tokens.closing(open) + 1 : -1;
   }
 
-  /// Whether the `Function` at [at] is the name of a parameter that is declared
-  /// as a function is.
-  bool _namesParameter(int at) {
+  /// Whether the `Function` at [at] is the name of a function, or of a parameter
+  /// that is declared as one is.
+  bool _namesFunction(int at) {
     if (_kindAt(at) != .functionWord) return false;
     final end = _skipParameters(at + 1);
     return end >= 0 &&
