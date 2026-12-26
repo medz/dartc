@@ -248,17 +248,13 @@ final class Constraints(
         }
       }
       final merged = _merged(i);
-      solution[i] = _plain(
-        i,
-        isGrounded ? _groundedSolution(merged) : _solution(merged),
-        merged.upper,
-        solution,
-      );
+      solution[i] = isGrounded ? _groundedSolution(merged) : _solution(merged);
       if (_logged case final length?) {
         _log.length = length;
         _logged = null;
       }
     }
+    _demote(solution);
     return solution;
   }
 
@@ -291,16 +287,34 @@ final class Constraints(
     return lower != TypeId.unknown ? lower : upper;
   }
 
-  /// The [type] for the type parameter at [index], which can not be that of a
-  /// promoted type parameter: those are not type arguments. It is the type
-  /// parameter itself, or what that is known to be where only this fits.
-  TypeId _plain(int index, TypeId type, TypeId upper, List<TypeId> solution) {
-    if (_types.kind(type) != .promoted) return type;
-    final variable = _types.variable(_types.variableOf(type));
+  /// Gives other types for those of promoted type parameters in [solution],
+  /// which are not type arguments: the type parameter itself, or what that is
+  /// known to be where only this fits. One can be the bound of another.
+  void _demote(List<TypeId> solution) {
+    final promoted = [
+      for (final (i, type) in solution.indexed)
+        if (_types.kind(type) == .promoted) (i, type),
+    ];
+    for (final (i, type) in promoted) {
+      solution[i] = _types.variable(_types.variableOf(type));
+    }
+    for (var isDone = promoted.isEmpty; !isDone;) {
+      isDone = true;
+      for (final (i, type) in promoted) {
+        final known = _types.promotionOf(type);
+        if (solution[i] == known || _fits(i, solution)) continue;
+        solution[i] = known;
+        isDone = false;
+      }
+    }
+  }
+
+  bool _fits(int index, List<TypeId> solution) {
     final bound = _types.substitute(_boundOf(index), _first, solution);
-    bool fits(TypeId above) =>
-        !_types.isKnown(above) || _subtypes.isSubtype(variable, above);
-    return fits(upper) && fits(bound) ? variable : _types.promotionOf(type);
+    return [bound, _merged(index).upper].every(
+      (above) =>
+          !_types.isKnown(above) || _subtypes.isSubtype(solution[index], above),
+    );
   }
 
   TypeId _groundedSolution(({TypeId lower, TypeId upper}) merged) {

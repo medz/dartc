@@ -300,6 +300,8 @@ extension Own<T> on T {
 }
 T same<T>(T value) => value;
 T number<T extends int>(T value) => value;
+void two<T extends U, U extends num>(T a, U b) {}
+U above<T extends U, U>(T a, U b) => b;
 void promoted<X>(X x) {
   if (x is int) {
     int a = x;
@@ -308,6 +310,10 @@ void promoted<X>(X x) {
     var d = same(x);
     int e = d; //! expected int, found X
     List<X> f = [x];
+    two(x, 0);
+    two(x, x);
+    X g = above(x, x);
+    int h = above(x, 0);
   }
 }
 ''');
