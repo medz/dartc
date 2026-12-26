@@ -1,5 +1,0 @@
-{
-  "why": "A symbol literal of several names is that of a library, which is never private.",
-  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9802-L9812",
-  "bytes": {"dartc": 256}
-}

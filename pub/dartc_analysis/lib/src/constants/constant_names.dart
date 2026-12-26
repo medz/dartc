@@ -256,6 +256,7 @@ extension ConstantNames on ConstantExpressions {
         enumValue: enumValue,
       );
     } on ProgramFailure catch (failure) {
+      if (_values.isInBody(failure)) rethrow;
       _fail(node, failure.message);
     }
   }

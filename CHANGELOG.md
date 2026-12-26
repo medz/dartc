@@ -114,6 +114,7 @@
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **A symbol of several names, such as `#_a.b`, is the same one in every library**, and identical to `const Symbol('_a.b')`. It stands for the name of a library, which is never private.
+- **An error in a constant constructor is told once**, there, and not at each constant that it makes too.
 - **A `late` variable that an assertion gives its value can be read behind it**, and one that an assertion sets to null is null there.
 - **An extension applies only where the type arguments fit its bounds.** `extension on (T, T)` with a bound on `T` no longer counts for a value whose `T` would be outside of it.
 - **The type arguments that dartc infers from a type parameter after a test are the type parameter itself.** After `if (x is int)`, `[x]` is a `List<X>`, and not a list of a type that no program can write.

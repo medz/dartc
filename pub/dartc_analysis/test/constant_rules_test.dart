@@ -207,6 +207,11 @@ class Lists {
   const Lists(int a) : all = [a]; //! not a constant expression
 }
 const sum = Sums(1, 2);
+class Forwards {
+  const Forwards(int a);
+  const Forwards.other(int a) : this(b: a); //! no parameter with this name
+}
+const forwards = [Forwards.other(1)];
 ''');
 
 void _testPlaces() => expectRules('''

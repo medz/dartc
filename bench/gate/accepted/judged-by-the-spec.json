@@ -1,0 +1,5 @@
+{
+  "why": "What is inferred for a type parameter stays inside of its bound and is never a promoted type parameter, which no type argument can be. An assertion can give a late variable its value, a symbol literal of several names is that of a library and never private, and lower bounds of Object and Null are those of the language.",
+  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L725-L758",
+  "bytes": {"dartc": 1024}
+}
