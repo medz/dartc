@@ -174,7 +174,8 @@ abstract base class _Settling(
   /// Decides whether new objects go into chunks until the next full collection.
   /// Where most of them live on, but half of what was kept has died since, as in
   /// a cache, a copy of each is in vain, and they are better off in the gaps that
-  /// the others leave.
+  /// the others leave. A cache also replaces much of all that lives. Where that
+  /// is little, a program only passes from one kind of work to the next.
   void _judge(WordBlock b, ValueId before, ValueId marked) {
     final kept = b.distance(b.read(heap, _lived), before);
     final all = b.read(heap, _granted);
@@ -182,7 +183,8 @@ abstract base class _Settling(
     // A copy counts as granted too.
     final many = b.less(given, b.advance(kept, kept, 2));
     final died = b.less(kept, b.scaled(b.distance(marked, before), 2));
-    b.write(heap, _rests, b.both(many, died));
+    final enough = b.less(b.scaled(marked, 2), b.scaled(kept, 5));
+    b.write(heap, _rests, b.both(b.both(many, died), enough));
     b.write(heap, _sparse, died);
     // What made the chunks a bad bargain may be over, so try them again.
     b.write(heap, _reread, b.shiftedRight(b.read(heap, _reread), 1));
