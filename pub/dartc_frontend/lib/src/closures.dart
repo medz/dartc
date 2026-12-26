@@ -310,15 +310,15 @@ final class _CapturePlan(
   final _Closures closures,
 ) extends _ReachableNodes {
   /// What each local function captures, its nested ones included.
-  final free = <LocalFunctionElement, Set<Element>>{};
-  final writes = <VariableElement, List<int>>{};
+  var free = <LocalFunctionElement, Set<Element>>{};
+  var writes = <VariableElement, List<int>>{};
 
   /// What each variable starts with that has an initializer, but for constants,
   /// whose lists cannot grow.
-  final initializers = <VariableElement, Node>{};
+  var initializers = <VariableElement, Node>{};
 
   /// What the first read of each late variable evaluates.
-  final lateInitializers = <VariableElement, Node>{};
+  var lateInitializers = <VariableElement, Node>{};
   final _lateReads = <(VariableElement, int)>[];
   final _inside = <LocalFunctionElement>[];
 
@@ -333,7 +333,7 @@ final class _CapturePlan(
   ]..sort((a, b) => a.$1 - b.$1);
   late final _written = writes.keys.toList();
 
-  final _firsts = <Node, int>{};
+  late final _firsts = <Node, int>{};
 
   /// The first of the nodes that [node] is made of, which are all those from
   /// there up to itself.
@@ -378,6 +378,11 @@ final class _CapturePlan(
         (v) => v.isLate || writes.containsKey(v),
       ),
     );
+    // Most plans have nothing in these and last as long as the program.
+    if (free.isEmpty) free = const {};
+    if (writes.isEmpty) writes = const {};
+    if (initializers.isEmpty) initializers = const {};
+    if (lateInitializers.isEmpty) lateInitializers = const {};
   }
 
   /// A closure that reads a late variable evaluates its initializer.

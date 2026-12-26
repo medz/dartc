@@ -58,8 +58,8 @@ extension on _Builder {
     return sources._deferred[id] ??= _Deferred(
       id,
       routine,
-      demand ?? _Demand(const []),
-      kinds,
+      demand ?? _Demand.none,
+      sources._sameKinds(kinds),
       result,
       emit,
     );
@@ -86,7 +86,7 @@ extension on _Builder {
       kinds,
       result,
       (f, words) => emit(f, words, given),
-      _Demand(numbers),
+      _Demand.of(numbers),
     );
     return _calling(call.id, [
       ...arguments,
@@ -190,8 +190,8 @@ extension on _Builder {
   /// these, which only builds a deferred function again. So in others [tags]
   /// are small numbers, or all that [tag] can be.
   ValueId _isAmong(ValueId tag, Iterable<int> tags) {
-    final own = tags.toList();
-    return _isWithin(tag, sources._ask(() => sources._tags.ranges(own)));
+    final own = tags.toList(), all = sources._tags;
+    return _isWithin(tag, sources._ask(() => all.ranges(own)));
   }
 
   /// Comparisons that each halve what is left find one of many [ranges].
@@ -217,12 +217,8 @@ extension on _Builder {
   }
 
   /// The classes of the general instances that [admits] takes.
-  List<_Class> _covered([bool Function(_Class)? admits]) => sources._ask(
-    () => [
-      for (final c in objects.all(sources._generalInstances))
-        if (admits?.call(c) ?? true) c,
-    ],
-  );
+  List<_Class> _covered([bool Function(_Class)? admits]) =>
+      sources._coveredBy(admits);
 
   /// The equality of [c], or null for the one of Object.
   _Member? _ownEquals(_Class c) => _ownMember(c, _message(.method, '=='));
@@ -364,9 +360,10 @@ extension on _Builder {
       );
     });
     _onRecords(a, b, left, right, isIdentity: false);
+    final opened = closures.opened;
     final bound = sources._ask(
       () => [
-        for (final t in closures.opened.values)
+        for (final t in opened.values)
           if (t.comparesBound) t,
       ],
     );
