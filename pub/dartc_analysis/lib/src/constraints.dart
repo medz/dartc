@@ -314,14 +314,15 @@ final class Constraints(
     }
   }
 
-  /// The bound at [index] with the types of [solution] in it. If there is one
-  /// without a type yet, that can be as far as its own bound.
+  /// The bound at [index] with the types of [solution] in it. One without a
+  /// type yet can be as far as its own bound.
   TypeId _boundIn(List<TypeId> solution, int index) {
     final own = _boundOf(index);
     final bound = _types.substitute(own, _first, solution);
     if (_types.isKnown(bound)) return bound;
     return _types.substitute(own, _first, [
-      for (var i = 0; i < _count; i++) _boundOf(i),
+      for (var i = 0; i < _count; i++)
+        solution[i] == TypeId.unknown ? _boundOf(i) : solution[i],
     ]);
   }
 
