@@ -219,7 +219,7 @@ final class _Optimizers._(final int _count) {
   Future<void> _start() async {
     _served = Future.wait([
       for (var i = 0; i < _count; i++) _serve(_port.sendPort),
-    ]);
+    ], eagerError: true);
     // No more come from an isolate that failed.
     unawaited(_served.then((_) {}, onError: (_) => _port.close()));
     while (_isolates.length < _count) {

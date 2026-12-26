@@ -208,7 +208,7 @@ final class _Emission(
           share._forms.operations,
           finished.sendPort,
         ),
-    ]);
+    ], eagerError: true);
     // No more come from an isolate that failed.
     done.ignore();
     unawaited(done.then((_) {}, onError: (_) => finished.close()));
