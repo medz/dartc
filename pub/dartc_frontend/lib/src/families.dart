@@ -20,12 +20,14 @@ extension on _Builder {
   }
 
   /// Runs [each] with [value] as each of the kinds that the program makes
-  /// general, unless [admits] excludes that, and returns what it gives.
+  /// general, unless [admits] excludes that, and returns what it gives. What
+  /// [record] gives is for a record of any kind.
   void _perFamily(
     ValueId value,
     _Typed Function(_Typed single) each, {
     bool Function(_Class type)? admits,
     bool byShape = false,
+    _Typed Function()? record,
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = model;
@@ -74,13 +76,14 @@ extension on _Builder {
     on(
       [for (final (tag, _) in boxes) tag],
       objects.core(types.recordClass),
-      () => _selectByTag(boxes, () => tag, (own, _, _) {
-        final record = own.length == 1
-            ? _fieldsIn(value, own.single)
-            : _unboxed(value, own.first.kind.general);
-        _exit(each(record));
-        throw const _Abrupt();
-      }),
+      record ??
+          () => _selectByTag(boxes, () => tag, (own, _, _) {
+            final record = own.length == 1
+                ? _fieldsIn(value, own.single)
+                : _unboxed(value, own.first.kind.general);
+            _exit(each(record));
+            throw const _Abrupt();
+          }),
     );
     final functions = _anyFunctions;
     on(

@@ -8,11 +8,15 @@ part of '../allocation.dart';
 final class _Exchange(final RegisterAllocation _plan) {
   /// The moves that go away when two values share a register, and those that
   /// go away when a value is in a certain one.
-  final _pairs = <ValueId, List<(ValueId, int)>>{};
-  final _fixed = <ValueId, List<(int, int)>>{};
+  late final _pairs = ValueTable<List<(ValueId, int)>>(_limit);
+  late final _fixed = ValueTable<List<(int, int)>>(_limit);
   final _holders = <int, List<ValueId>>{};
 
-  Map<ValueId, Location> get _locations => _plan.locations;
+  /// The values with such moves, in the order in which they were found.
+  final _paired = <ValueId>[], _placed = <ValueId>[];
+
+  int get _limit => _plan.function.valueLimit;
+  ValueTable<Location> get _locations => _plan.locations;
   RegisterFile get _registers => _plan.registers;
 
   /// Exchanges until nothing saves a move, and returns the registers in use.
@@ -24,15 +28,23 @@ final class _Exchange(final RegisterAllocation _plan) {
       if (_registerOf(value) case final r?) (_holders[r] ??= []).add(value);
     }
     _collect();
-    final pending = {..._pairs.keys, ..._fixed.keys};
-    while (pending.isNotEmpty) {
-      final value = pending.first;
-      pending.remove(value);
-      final changed = _improve(value);
-      for (final v in changed) {
-        pending
-          ..add(v)
-          ..addAll((_pairs[v] ?? const []).map((p) => p.$1));
+    // Values can be added while the walk goes on, but wait just once.
+    final pending = <ValueId>[], waits = Uint8List(_limit);
+    void add(ValueId v) {
+      if (waits[v.index] == 0) pending.add(v);
+      waits[v.index] = 1;
+    }
+
+    _paired.forEach(add);
+    _placed.forEach(add);
+    for (var i = 0; i < pending.length; i++) {
+      final value = pending[i];
+      waits[value.index] = 0;
+      for (final v in _improve(value)) {
+        add(v);
+        for (final (other, _) in _pairs[v] ?? const <(ValueId, int)>[]) {
+          add(other);
+        }
       }
     }
     return {
@@ -95,14 +107,18 @@ final class _Exchange(final RegisterAllocation _plan) {
 
   void _pair(ValueId a, ValueId b, int moves) {
     if (a == b || _registerOf(a) == null || _registerOf(b) == null) return;
-    (_pairs[a] ??= []).add((b, moves));
-    (_pairs[b] ??= []).add((a, moves));
+    for (final (one, other) in [(a, b), (b, a)]) {
+      if (!_pairs.containsKey(one)) _paired.add(one);
+      (_pairs[one] ??= []).add((other, moves));
+    }
   }
 
   void _pass(List<ValueId> values, List<Location> places, int moves) {
     for (final (i, at) in places.indexed) {
       if (at.isRegister && _registerOf(values[i]) != null) {
-        (_fixed[values[i]] ??= []).add((at.register, moves));
+        final value = values[i];
+        if (!_fixed.containsKey(value)) _placed.add(value);
+        (_fixed[value] ??= []).add((at.register, moves));
       }
     }
   }

@@ -261,25 +261,35 @@ extension on _Builder {
     held: _Value.string,
   );
 
-  /// What the toString of Object tells of any object.
+  /// What the toString of Object tells of any object. That of a value which
+  /// is no object of a class tells no more.
   _Typed _instanceTextOf(_Typed object) =>
       _defer(_instanceGeneral, [_toGeneral(object)], _Value.string, (f, words) {
-        f._perFamily(
-          words.single.word,
-          (single) => single.kind is _Instances
-              ? f._objectText(single)
-              : f._stringOf(single),
-          byShape: true,
+        final word = words.single.word, classes = f._covered();
+        final isObject = f._matchTags(
+          f._presentTags,
+          () => f._define(ValueTag(word, f._tags)),
+          {for (final c in classes) c.tag},
         );
-        return null;
+        f._onTrue(
+          isObject.word,
+          () => f._exit(f._objectText(.of(_Instances(classes), word))),
+        );
+        return .of(_Value.string, f._generalCall(_toStringGeneral, [word]));
       });
 
-  void _toStringBody() => _perFamily(
-    _current.parameters.first,
-    (single) =>
-        single.kind is _Instances ? _instanceText(single) : _stringOf(single),
-    byShape: true,
-  );
+  void _toStringBody() {
+    final word = _current.parameters.first;
+    _perFamily(
+      word,
+      (single) =>
+          single.kind is _Instances ? _instanceText(single) : _stringOf(single),
+      byShape: true,
+      record: _sharesRecords
+          ? () => _callOwn('_recordText', const [], [.of(_Value.managed, word)])
+          : null,
+    );
+  }
 
   _Typed _sameText(ValueId a, ValueId b) => _callOwn('_textEquals', const [], [
     .of(_Value.string, a),
@@ -354,7 +364,7 @@ extension on _Builder {
     _onRecords(a, b, left, right, isIdentity: false);
     final bound = sources._ask(
       () => [
-        for (final t in closures.opened)
+        for (final t in closures.opened.values)
           if (t.comparesBound) t,
       ],
     );
@@ -416,7 +426,21 @@ extension on _Builder {
   }) {
     final same = isIdentity ? _identical : _equality;
     final boxes = sources._madeBoxes;
-    _onTag(left, [for (final box in boxes) box.tag], () {
+    final tags = [for (final box in boxes) box.tag];
+    _onTag(left, tags, () {
+      if (isIdentity && _sharesRecords) {
+        _onTag(
+          right,
+          tags,
+          () => _exit(
+            _callOwn('_areSameRecords', const [], [
+              .of(_Value.managed, a),
+              .of(_Value.managed, b),
+            ]),
+          ),
+        );
+        return _exit(_flag(false));
+      }
       _exit(
         _perBox(
           a,

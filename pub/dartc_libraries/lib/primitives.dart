@@ -319,6 +319,20 @@ external Never endIsolate();
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
 
+/// The form of the type of a [record], which tells its shape from others.
+external Object recordForm(Object record);
+
+/// Two bits for each field of a [record], from the lowest on: 1 where its word
+/// is one for [valueOf], 2 where it is an int and 3 where it is a double.
+external int recordKinds(Object record);
+
+/// The type of [object], as its `runtimeType` if it [isShown]. Otherwise it can
+/// be one that the libraries keep to themselves.
+external Object typeOf(Object? object, bool isShown);
+
+/// Whether [object] has the [type], an object as [typeOf] gives.
+external bool isOfType(Object? object, Object type);
+
 /// What `_describeType` tells of a type. A program that makes no types has the texts
 /// of those that it names instead of the code for them.
 external String typeText(Object type);

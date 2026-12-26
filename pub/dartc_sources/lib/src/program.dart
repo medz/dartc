@@ -69,7 +69,7 @@ final class Program._(
   };
 
   Position positionAt(analysis.SourceFile file, int offset) {
-    final (:line, :column) = positionIn(file.tree.source, offset);
+    final (:line, :column) = file.positionOf(offset);
     return (path: _disk.pathOf(file.uri), line: line, column: column);
   }
 }
@@ -169,7 +169,7 @@ final class _Loader(
           for (final library in reached)
             for (final file in library.files)
               '${file.uri} ${library.version.major}.${library.version.minor} '
-                  '${_digests[file] ??= hexOf(sha256(file.tree.source))}',
+                  '${_digests[file] ??= fingerprintOf(file.tree.source)}',
         ]..sort(),
         for (final library in used) '${library.uri}',
       ].join('\n'),

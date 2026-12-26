@@ -7,6 +7,7 @@ List<BasicBlock<WordOp>> _withWaysIn(
   BlockId Function() label,
 ) {
   final dominators = Dominators(blocks);
+  if (dominators.loops.isEmpty) return blocks;
   bool crosses(BlockId from, BlockId to) =>
       dominators.loops[to]?.contains(from) == false &&
       dominators.around(from).any((loop) => !loop.contains(to));
@@ -31,21 +32,20 @@ List<BasicBlock<WordOp>> _withWaysIn(
 /// not in before. Other paths then do without the work, and no register holds
 /// the word on the way. What it is computed from may be needed for longer, so
 /// at most one of its inputs is not needed there anyway.
-final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
+final class _Sinking(final List<BasicBlock<WordOp>> _blocks, int limit) {
   late final _dominators = Dominators(_blocks);
-  late final _definitions = {
-    for (final b in _blocks) b.id: b.definitions.toList(),
-  };
+  final _definitions = BlockTable<List<(ValueId, WordOp)>>();
   late final _calls = {
     for (final b in _blocks)
       if (b.end case Catch(:final call)) b.id: call,
   };
-  final _homes = <ValueId, BlockId>{};
-  final _constants = <ValueId>{};
-  final _users = <ValueId, List<BlockId>>{};
+  final _homes = ValueTable<BlockId>(limit);
+  final _constants = ValueSet(limit);
+  final _users = ValueTable<List<BlockId>>(limit);
 
   List<BasicBlock<WordOp>> build() {
     for (final b in _blocks) {
+      _definitions[b.id] = b.definitions.toList();
       for (final p in b.parameters) {
         _homes[p] = b.id;
       }
@@ -126,35 +126,45 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
 /// block unless it is read before. One register can then hold both, as for a
 /// counter and its next value. If the last read is such a word too, it has the
 /// register already.
-List<BasicBlock<WordOp>> _lateSteps(List<BasicBlock<WordOp>> blocks) {
-  final constants = {
-    for (final b in blocks)
-      for (final (id, op) in b.definitions)
-        if (op is ConstI64) id,
-  };
-  ValueId? source(WordOp op) => _Sinking._movable(op)
-      ? {
-          for (final v in op.inputs)
-            if (!constants.contains(v)) v,
-        }.singleOrNull
-      : null;
-  return [for (final b in blocks) _withLateSteps(b, source)];
+List<BasicBlock<WordOp>> _lateSteps(
+  List<BasicBlock<WordOp>> blocks,
+  int limit,
+) {
+  final constants = ValueSet(limit), last = Int32List(limit);
+  for (final b in blocks) {
+    for (final (id, op) in b.definitions) {
+      if (op is ConstI64) constants.add(id);
+    }
+  }
+  ValueId? source(WordOp op) {
+    if (!_Sinking._movable(op)) return null;
+    ValueId? only;
+    for (final v in op.inputs) {
+      if (v == only || constants.contains(v)) continue;
+      if (only != null) return null;
+      only = v;
+    }
+    return only;
+  }
+
+  return [for (final b in blocks) _withLateSteps(b, source, last)];
 }
 
+/// [last] gets the last place in [block] that reads each value, which lies past
+/// all operations for one that its end reads.
 BasicBlock<WordOp> _withLateSteps(
   BasicBlock<WordOp> block,
   ValueId? Function(WordOp) source,
+  Int32List last,
 ) {
   final definitions = block.definitions;
-  final kept = {
-    ...block.end.inputs,
-    for (final edge in block.end.edges) ...edge.arguments,
-  };
-  final last = <ValueId, int>{};
   for (final (i, (_, op)) in definitions.indexed) {
     for (final v in op.inputs) {
-      last[v] = i;
+      last[v.index] = i;
     }
+  }
+  for (final v in block.end.inputs) {
+    last[v.index] = definitions.length;
   }
   bool accesses(int i) => switch (definitions.elementAtOrNull(i)?.$2) {
     LoadWord() || LoadReference() || StoreWord() => true,
@@ -163,8 +173,9 @@ BasicBlock<WordOp> _withLateSteps(
   final late = <int, List<(ValueId, WordOp)>>{}, moved = <ValueId>{};
   for (final (i, (id, op)) in definitions.indexed) {
     final from = source(op);
-    if (from == null || kept.contains(from)) continue;
-    var to = last[from]!;
+    if (from == null) continue;
+    var to = last[from.index];
+    if (to == definitions.length) continue;
     final reader = definitions[to].$2;
     if (reader is CallOp || source(reader) == from) continue;
     // Two accesses that a target can join stay together.

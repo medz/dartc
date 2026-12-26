@@ -32,6 +32,34 @@ extension type ValueTable<T extends Object>._(List<T?> _items) {
   Iterable<T> get values => _items.nonNulls;
 
   bool containsKey(ValueId id) => this[id] != null;
+
+  /// The values that something belongs to, in the order of the numbers.
+  Iterable<ValueId> get keys => [
+    for (var i = 0; i < _items.length; i++)
+      if (_items[i] != null) ValueId(i),
+  ];
+
+  ValueTable<T> copy() => ._([..._items]);
+}
+
+/// Some of the values of a function, by their numbers, which are below a limit.
+final class ValueSet(int limit) {
+  final _marks = Uint8List(limit);
+  var _length = 0;
+
+  int get length => _length;
+  bool get isNotEmpty => _length != 0;
+
+  bool contains(ValueId id) =>
+      id.index < _marks.length && _marks[id.index] != 0;
+
+  void add(ValueId id) {
+    if (_marks[id.index] != 0) return;
+    _marks[id.index] = 1;
+    _length++;
+  }
+
+  void addAll(Iterable<ValueId> ids) => ids.forEach(add);
 }
 
 void _put<T extends Object>(List<T?> items, int at, T item) {

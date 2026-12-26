@@ -355,6 +355,12 @@ extension on _Builder {
       'oneBits' => _integer(_define(BitCount(.ones, word()))),
       'length' => _integer(_define(StringLength(args.single.word, _tags.wide))),
       'instanceText' => _instanceTextOf(args.single),
+      'recordForm' => _anyForm(args.single),
+      'recordKinds' => _anyKinds(args.single),
+      'typeOf' => _anyRuntimeType(args.first, args.last),
+      'isOfType' => _boolean(
+        _isOfType(args.first, _as(args.last, sources._typeKind)),
+      ),
       'typeText' => _describedText(args.single),
       'hasGenericFunctions' => _hasGenericFunctions(),
       'hasFutureOr' => _hasFutureOr(),
