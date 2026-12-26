@@ -70,13 +70,31 @@ void fill(int n) {
   }
 }
 
-var depth = 0;
+/// Each of these is small, but together they make 67 million objects, which
+/// only a read may do.
+class Tree(final Tree? a, final Tree? b, final Tree? c, final Tree? d);
+
+Tree tree0() => Tree(null, null, null, null);
+Tree tree1() => Tree(tree0(), tree0(), tree0(), tree0());
+Tree tree2() => Tree(tree1(), tree1(), tree1(), tree1());
+Tree tree3() => Tree(tree2(), tree2(), tree2(), tree2());
+Tree tree4() => Tree(tree3(), tree3(), tree3(), tree3());
+Tree tree5() => Tree(tree4(), tree4(), tree4(), tree4());
+Tree tree6() => Tree(tree5(), tree5(), tree5(), tree5());
+Tree tree7() => Tree(tree6(), tree6(), tree6(), tree6());
+Tree tree8() => Tree(tree7(), tree7(), tree7(), tree7());
+Tree tree9() => Tree(tree8(), tree8(), tree8(), tree8());
+Tree tree10() => Tree(tree9(), tree9(), tree9(), tree9());
+Tree tree11() => Tree(tree10(), tree10(), tree10(), tree10());
+Tree tree12() => Tree(tree11(), tree11(), tree11(), tree11());
+Tree tree13() => Tree(tree12(), tree12(), tree12(), tree12());
+
+final large = tree13();
+
+int leaves(Tree? tree) =>
+    tree == null ? 1 : leaves(tree.a) + leaves(tree.b) + leaves(tree.c);
 
 void main(List<String> arguments) {
-  if (depth++ == 1) {
-    print('again ${counts.runs}');
-    return;
-  }
   print('start $made');
   fill(200);
   print('${counts.runs} ${counts.sum} ${counts.last!.length}');
@@ -99,5 +117,6 @@ void main(List<String> arguments) {
   );
   print(Holder.first.own.runs);
   print(copy.last);
-  main(arguments);
+  print('again ${counts.runs}');
+  if (arguments.isNotEmpty) print(leaves(large));
 }

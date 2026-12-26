@@ -113,17 +113,20 @@ extension _MadeFirst on ObjectPlan {
 /// Tells of code whether it only makes new objects and computes, always
 /// ends, and never fails.
 final class _PlainCode(final Map<Declaration, MirFunction> _bodies) {
-  final _known = <Declaration, bool>{};
+  final _known = <Declaration, int>{};
 
-  /// How many operations can run before the program does for one variable.
+  /// How many operations can run before the program does for one variable, with
+  /// those of the functions that it calls.
   static const _most = 64;
 
   /// Whether [making] does nothing else but give the variable of [getter] its
   /// value.
   bool makes(MirFunction making, Declaration getter) =>
-      _isPlain(making, getter);
+      _operations(making, getter) <= _most;
 
-  bool _isPlain(MirFunction body, [Declaration? own]) {
+  /// How many operations [body] has, with those of each call in it, or more than
+  /// [_most] if these are too many or it is not plain.
+  int _operations(MirFunction body, [Declaration? own]) {
     var operations = 0;
     final seen = <BlockId>{};
     for (final block in body.blocks) {
@@ -131,25 +134,25 @@ final class _PlainCode(final Map<Declaration, MirFunction> _bodies) {
       // Without a way back it comes to an end.
       if (block.end is! Return && block.end is! Jump && block.end is! Branch ||
           block.end.edges.any((e) => seen.contains(e.block))) {
-        return false;
+        return _most + 1;
       }
-      operations += block.definitions.length;
-      if (operations > _most ||
-          !block.definitions.every((d) => _isPlainStep(d.$2, own))) {
-        return false;
+      for (final (_, op) in block.definitions) {
+        operations += _operationsOf(op, own);
+        if (operations > _most) return operations;
       }
     }
-    return true;
+    return operations;
   }
 
-  bool _isPlainStep(MirOp op, Declaration? own) => switch (op) {
+  int _operationsOf(MirOp op, Declaration? own) => switch (op) {
     StaticCall(:final target, :final signature) =>
-      !signature.returnsLanes && _isPlainFunction(target),
-    WriteBinding(:final word) || ReadBinding(:final word) => word.getter == own,
+      signature.returnsLanes ? _most + 1 : _ofFunction(target),
+    WriteBinding(:final word) ||
+    ReadBinding(:final word) => word.getter == own ? 1 : _most + 1,
     // All objects here are new, or constants that nothing changes.
-    NewInstance() || WriteField() => true,
-    ReadField(:final weak) => !weak,
-    _ => _isValue(op.effects),
+    NewInstance() || WriteField() => 1,
+    ReadField(:final weak) => weak ? _most + 1 : 1,
+    _ => _isValue(op.effects) ? 1 : _most + 1,
   };
 
   static bool _isValue(Effects effects) =>
@@ -159,10 +162,10 @@ final class _PlainCode(final Map<Declaration, MirFunction> _bodies) {
       effects.writes.isEmpty;
 
   /// A function that leads back to itself is not plain.
-  bool _isPlainFunction(Declaration id) {
+  int _ofFunction(Declaration id) {
     if (_known[id] case final known?) return known;
-    _known[id] = false;
+    _known[id] = _most + 1;
     final body = _bodies[id];
-    return _known[id] = body != null && _isPlain(body);
+    return _known[id] = body == null ? _most + 1 : 1 + _operations(body);
   }
 }
