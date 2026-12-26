@@ -413,6 +413,8 @@ final class _Numbers(final MirFunction _body) {
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _number(0),
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
+      IntAnd() when b == 1 && _isBit(_ops[left]) => _Same(left),
+      IntAnd() when a == 1 && _isBit(_ops[right]) => _Same(right),
       IntAnd() when b == _low && _ops[left] is IntOr => _rotated(
         _ops[left],
         masked: true,
