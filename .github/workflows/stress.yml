@@ -1,0 +1,101 @@
+# Runs programs that collect garbage all the time, once a day. A reference that
+# the collector misses then fails at once, and not in one of a thousand runs. See
+# pub/dartc_runtime/lib/src/stress.dart. What fails has one open issue, which
+# closes once all passes.
+name: Stress
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      chunks:
+        description: How many chunks new objects have, where 1 collects at each allocation
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stress-${{ github.ref }}
+
+jobs:
+  # Many small programs, for the code that dartc makes.
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CHUNKS: ${{ inputs.chunks || 8 }}
+      DARTC: ${{ github.workspace }}/build/dartc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart tool/build.dart --checkout=. --for-tests --stress="$CHUNKS" build/dartc
+      # The other suites count threads or measure time, or need no collector.
+      - run: >-
+          dart test --timeout 8x --concurrency=4 test/objects_test.dart
+          test/programs_test.dart test/language_test.dart test/iteration_test.dart
+          test/isolate_test.dart test/native_callbacks_test.dart
+
+  # One large program whose isolates and marking threads run at the same time. It
+  # is on ARM64, where another thread can see writes in another order.
+  compiler:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      CHUNKS: ${{ inputs.chunks || 32 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      # The first is an ordinary program, and the second collects all the time.
+      - run: |
+          dart tool/build.dart --checkout=. --for-tests --stress="$CHUNKS" build/first
+          dart tool/build.dart --checkout=. --for-tests --stress="$CHUNKS" --with=build/first build/second
+      - run: |
+          dart tool/build.dart --checkout=. --for-tests --stress="$CHUNKS" --with=build/second build/third
+          cmp build/second build/third
+
+  # Only this may write, and it runs nothing of what was built.
+  issue:
+    needs: [programs, compiler]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: fails under stress
+      PASSED: ${{ needs.programs.result == 'success' && needs.compiler.result == 'success' }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          gh label create "$LABEL" --force --color D93F0B \
+            --description 'A program fails when it collects garbage all the time'
+          open="$(gh issue list --label "$LABEL" --state open --limit 1 \
+            --json number --jq '.[0].number // empty')"
+          if [ "$PASSED" = true ]; then
+            test -z "$open" ||
+              gh issue close "$open" --comment "All of it passes on $GITHUB_SHA."
+            exit 0
+          fi
+          # A program that hangs ends its job, which then counts as cancelled.
+          failed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") |
+              .name as $job | (.steps[] | select(.conclusion == "failure" or
+              .conclusion == "cancelled") | "- `\($job)`: \(.name | split("\n")[0])")')"
+          body="$(printf '%s\n' "$GITHUB_SHA fails when its programs collect garbage all the time: $RUN" '' \
+            "$failed" '' 'CONTRIBUTING.md tells how to build a dartc that makes such programs.')"
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body "$body"
+          else
+            gh issue create --label "$LABEL" --body "$body" \
+              --title 'Programs that collect garbage all the time fail'
+          fi

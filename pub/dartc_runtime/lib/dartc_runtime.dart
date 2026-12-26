@@ -37,6 +37,7 @@ part 'src/settling.dart';
 part 'src/shared_tracer.dart';
 part 'src/sharing.dart';
 part 'src/spans.dart';
+part 'src/stress.dart';
 part 'src/strings.dart';
 part 'src/system.dart';
 part 'src/threads.dart';

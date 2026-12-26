@@ -11,7 +11,7 @@ const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
 Usage: dartc-build --checkout=<path> [--with=<dartc>]
-       [--release[=<target>]] [--for-tests] [output]
+       [--release[=<target>]] [--for-tests] [--stress=<chunks>] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
 at output (build/dartc, or build/dartc.exe on Windows). Without one, the
@@ -20,6 +20,12 @@ already be resolved.
 
 With --for-tests, dartc checks its assertions and answers the tests of the
 checkout, which start what DARTC names.
+
+With --stress, what dartc builds collects garbage all the time and leaves nothing
+that looks like an object behind. That is a test of the collector, and slow. With
+one chunk of new objects a program collects at each allocation, with 32 it still
+gets something done. The dartc that this builds does so itself only if the given
+one was built with --stress too.
 
 With --release, it archives the compiler for every target that runs it, or for
 the given one, with xz and builds its shared library:
@@ -42,10 +48,12 @@ Future<void> main(List<String> arguments) async {
   ];
   final options = arguments.where((a) => a.startsWith('--release')).length;
   final forTests = arguments.contains('--for-tests');
+  final stresses = values('--stress=');
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
   ];
+  final given = [...seeds, ...stresses, ...rest];
   if (checkouts.length != 1 ||
       checkouts.single.isEmpty ||
       seeds.length > 1 ||
@@ -53,9 +61,10 @@ Future<void> main(List<String> arguments) async {
       rest.length > 1 ||
       options > 1 ||
       options == 1 && releases.isEmpty ||
-      forTests && options > 0 ||
-      1 + seeds.length + rest.length + options + (forTests ? 1 : 0) !=
-          arguments.length) {
+      (forTests || stresses.isNotEmpty) && options > 0 ||
+      stresses.length > 1 ||
+      stresses.any((chunks) => (int.tryParse(chunks) ?? 0) < 1) ||
+      1 + given.length + options + (forTests ? 1 : 0) != arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
@@ -89,6 +98,7 @@ Future<void> main(List<String> arguments) async {
     command.path,
     _version,
     if (forTests) '--enable-asserts',
+    for (final chunks in stresses) '-Ddartc.stress=$chunks',
     ...['-o', output],
   ]);
   if (releases.isNotEmpty) {

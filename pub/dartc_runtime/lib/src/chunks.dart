@@ -2,6 +2,10 @@ part of '../dartc_runtime.dart';
 
 /// How large the chunks are together, and whether it is better to have none.
 (ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap) {
+  if (stressesCollector) {
+    final count = min(_stressChunks, _mostNooks);
+    return (b.number(count * _nook), b.number(0));
+  }
   final budget = b.read(heap, _budget), again = b.read(heap, _reread);
   final near = b.smaller(
     b.shiftedRight(budget, 1),
@@ -56,7 +60,11 @@ LirFunction _armNooks() {
   final apart = last.less(last.sum(near, last.distance(left, wanted)), arena);
   final before = last.read(heap, _grown), grown = last.sum(before, left);
   final much = last.less(arena, last.scaled(grown, _leastShare));
-  last.branch(last.both(apart, much), fewer, grow);
+  last.branch(
+    stressesCollector ? last.number(0) : last.both(apart, much),
+    fewer,
+    grow,
+  );
   // This cannot collect, as nothing counts as spent.
   grow.write(heap, _grown, grow.choose(apart, grown, before));
   grow.write(heap, _spent, grow.number(-_inChunks));

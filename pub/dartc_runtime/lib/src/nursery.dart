@@ -298,10 +298,13 @@ LirFunction _moveObject(_Features features) {
   note.write(note.sum(to, bytes), 0, object);
   note.store(to, note.shiftedRight(bytes, 3), .byte, _hashPlace);
   note.jump(done);
-  done.write(object, 8, to);
-  done.store(object, done.number(255), .byte, _color);
-  done.write(slot, 0, to);
-  done.end = Return(to);
+  final end = stressesCollector
+      ? _spoil(f, done, done.offset(object, 8), done.sum(object, bytes))
+      : done;
+  end.write(object, 8, to);
+  end.store(object, end.number(255), .byte, _color);
+  end.write(slot, 0, to);
+  end.end = Return(to);
   return f.finish();
 }
 

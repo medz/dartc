@@ -125,9 +125,23 @@ void _takeSpan(
 /// first span.
 LirFunction _insert({required bool moves}) {
   final f = WordBuilder(_keepSpan);
-  final entry = f.block(2), save = f.block(), done = f.block();
+  var entry = f.block(2);
+  final save = f.block(), done = f.block();
   final [begin, stop] = entry.parameters;
   final length = entry.distance(begin, stop);
+  if (stressesCollector) {
+    final state = entry.data(heapState);
+    // What a larger arena added is still zero, and an array may count on it.
+    final most = entry.choose(
+      moves ? entry.read(state, _mode) : entry.number(0),
+      stop,
+      entry.smaller(
+        entry.smaller(stop, entry.offset(begin, _wide)),
+        entry.read(state, _added),
+      ),
+    );
+    entry = _spoil(f, entry, begin, most);
+  }
   done.end = Return(done.number(0));
   entry.branch(entry.less(length, entry.number(_wide)), done, save);
   final heap = save.data(heapState);
@@ -267,6 +281,12 @@ final class _Refill({required final bool moves}) {
     _wideSpan(wide);
     final [lo, hi, after, result] = grant.parameters;
     grant.renew(heap, lo, hi, cursor: after, rest: (cursor, limit));
+    if (stressesCollector && moves) {
+      // Without chunks, new objects get little at once here too.
+      final little = grant.smaller(hi, grant.offset(after, _stressSlack));
+      final chunks = grant.read(heap, _chunks);
+      grant.write(heap, _limit, grant.choose(chunks, hi, little));
+    }
     grant.end = Return(result);
     return f.finish();
   }
@@ -296,6 +316,10 @@ final class _Refill({required final bool moves}) {
       cursor: first,
       rest: (fits.read(heap, _cursor), fits.read(heap, _limit)),
     );
+    if (stressesCollector) {
+      final little = fits.offset(first, _stressSlack);
+      fits.write(heap, _limit, fits.smaller(stop, little));
+    }
     fits.end = Return(span);
     return old;
   }
