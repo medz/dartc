@@ -224,6 +224,15 @@ void taken((Next,) record, List<Next> list) {
   var [Function b] = list; //! expected Function, found Next
   for (var (int Function(int) c) in list) {} //! expected int Function(int), found Next
 }
+class Text {
+  String call(String text) => text;
+}
+void widened(Function function) {
+  if (function is int Function(int)) {
+    (function) = Text();
+    function(1);
+  }
+}
 void assigned((Next,) record, int Function(int) a) {
   (a,) = record; //! expected int Function(int), found Next
 }

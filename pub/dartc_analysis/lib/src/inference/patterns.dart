@@ -40,9 +40,11 @@ extension on Inference {
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1695-L1701)
   TypeId _patternValue(Node value, TypeId context) {
     final own = _use(value, context);
-    return _callOf(own, context) == TypeId.none
-        ? own
-        : _coerce(value, own, context);
+    if (_callOf(own, context) == TypeId.none) return own;
+    // A variable can have a wider type than the one that it wants here.
+    final type = _made(value, own, context);
+    if (type != own) body.setCoerced(value, type);
+    return type;
   }
 
   /// Matches a [pattern] that every value of [type] has to match.
@@ -332,7 +334,10 @@ extension on Inference {
     final TypeId type;
     if (_tree.kind(constant) == .namePattern) {
       _slot = Flow.noSlot;
-      type = _specialized(constant, _name(constant), own);
+      final known = _name(constant);
+      type = _types.kind(known) == .function
+          ? _specialized(constant, known, own)
+          : known;
       body.setCoerced(constant, type);
     } else {
       type = _infer(constant, own);

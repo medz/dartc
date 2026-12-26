@@ -20,6 +20,7 @@ int next(int value) => value + 1;
 
 const int Function(int) sameInt = same;
 const String Function(String) sameText = same;
+const Object text = 'text', target = next;
 
 void main() {
   var (int Function(int) a) = Next();
@@ -51,6 +52,11 @@ void main() {
   print(switch (sameInt) {
     next => 1,
     same => 2,
+    _ => 3,
+  });
+  print(switch (next) {
+    text => 1,
+    target => 2,
     _ => 3,
   });
 }
