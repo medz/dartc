@@ -127,9 +127,16 @@ final class _OwnSession(
 
   @override
   Uint8List? read(int most) => run(() {
-    final text = _early ?? _client.read();
-    _early = null;
-    return text ?? (_client.hasEnded ? null : Uint8List(0));
+    try {
+      final text = _early ?? _client.read();
+      _early = null;
+      return text ?? (_client.hasEnded ? null : Uint8List(0));
+    } on own.TlsFailure catch (failure) {
+      // Servers that use `dart:io` of the official dart never say that they
+      // end, and others do not either.
+      if (failure.alert == .closeNotify) return null;
+      rethrow;
+    }
   });
 
   @override

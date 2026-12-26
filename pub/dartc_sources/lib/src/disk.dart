@@ -80,7 +80,7 @@ final class Disk(
   @override
   Uint8List? read(Uri source) {
     if (isSystem(source)) {
-      return _standard.files[StandardLibraries.pathOf(source)];
+      return _standard.files[StandardLibraries.pathOf(source)]?.call();
     }
     final file = fileOf(source);
     if (file == null) return null;

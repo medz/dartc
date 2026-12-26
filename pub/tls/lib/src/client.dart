@@ -396,14 +396,21 @@ final class TlsClient._(
 
   /// Takes the end of what the network brings. If the server did not say that it
   /// is the end, somebody may have cut the connection, so [read] throws once it
-  /// has given everything before.
+  /// has given everything before. The alert of the failure is
+  /// [Alert.closeNotify] if the last record is whole. Many servers end like
+  /// that, so whoever knows by other means that nothing is missing may go on.
   void finish() => _isCut = true;
 
   Never _miss() {
-    const failure = TlsFailure(
-      .closeNotify,
-      'The connection ended before the server said so.',
-    );
+    final failure = _channel.isWhole
+        ? const TlsFailure(
+            .closeNotify,
+            'The connection ended before the server said so.',
+          )
+        : const TlsFailure(
+            .decodeError,
+            'The connection ended in the middle of a message.',
+          );
     _fail(failure, tells: false);
     throw failure;
   }

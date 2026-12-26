@@ -2,6 +2,9 @@
 
 - ChaCha20-Poly1305 takes a third less time with dartc and three fifths less with
   the Dart SDK, on x64. Four blocks are encrypted at once, with vectors.
+- `package:tls/system.dart` lets a `TlsClient` ask the system whom it trusts.
+- A connection that ends in the middle of a message fails with `decodeError`, and
+  with `closeNotify` only if the last message is whole.
 
 ## 0.0.0-dev.3
 

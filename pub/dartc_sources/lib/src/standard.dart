@@ -5,8 +5,8 @@ import 'cache.dart';
 
 /// The `dart:` libraries that programs can use.
 final class StandardLibraries(
-  /// Dart files by their paths below `lib/`.
-  final Map<String, Uint8List> files, {
+  /// What gives each Dart file, by its path below `lib/`.
+  final Map<String, Uint8List Function()> files, {
 
   /// Where to keep which packages have no errors, if anywhere.
   final Cache? cache,
@@ -26,13 +26,13 @@ final class StandardLibraries(
         pathInPackage('tls', key): value,
   });
 
-  static Map<String, Uint8List> _filesBelow(Uri directory) => {
+  static Map<String, Uint8List Function()> _filesBelow(Uri directory) => {
     for (final path in [
       for (final file in Directory.fromUri(directory).listSync(recursive: true))
         if (file.path.endsWith('.dart'))
           file.uri.path.substring(directory.path.length),
     ]..sort())
-      path: File.fromUri(directory.resolve(path)).readAsBytesSync(),
+      path: File.fromUri(directory.resolve(path)).readAsBytesSync,
   };
 
   /// The path below `lib/` of the file at [path] in the libraries of [package],

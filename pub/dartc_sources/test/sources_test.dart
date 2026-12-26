@@ -142,15 +142,15 @@ void main() => SecureSocket.connect('', 0);
       packLibraries(_checkout),
       environment: const {},
     );
-    expect(packed.files.keys, _standard.files.keys);
-    final comments = RegExp(r'//.*'), core = packed.files['core/core.dart']!;
-    expect(
-      utf8.decode(core).split('\n'),
-      utf8
-          .decode(_standard.files['core/core.dart']!)
-          .replaceAll(comments, '')
-          .split('\n'),
-    );
+    expect(packed.files.keys, unorderedEquals(_standard.files.keys));
+    final comments = RegExp(r'//.*');
+    for (final path in ['core/core.dart', 'io/io.dart']) {
+      final [kept, whole] = [
+        for (final libraries in [packed, _standard])
+          utf8.decode(libraries.files[path]!()),
+      ];
+      expect(kept.split('\n'), whole.replaceAll(comments, '').split('\n'));
+    }
     final path = _write('main.dart', 'void main() => print(1);');
     expect(Program.load(path, packed).paths, [path]);
   });
