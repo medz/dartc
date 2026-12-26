@@ -73,6 +73,7 @@ part 'src/function_calls.dart';
 part 'src/open_calls.dart';
 part 'src/function_apply.dart';
 part 'src/messages.dart';
+part 'src/named_primitives.dart';
 part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';

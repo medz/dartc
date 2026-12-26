@@ -439,7 +439,7 @@ extension on _Builder {
       'keepsTraces' => _keepsTraces(),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
-      _ => _systemPrimitive(name, args),
+      _ => _ofRuntime(name, args) ?? _systemPrimitive(name, args),
     };
   }
 
@@ -454,17 +454,11 @@ extension on _Builder {
     return _integer(bytes.lanes.first);
   }
 
-  /// The address of [part], or zero in a program that is one whole.
-  _Typed _ofFeatures(Declaration part) => _integer(
-    sources._features == null ? _literal(0) : _define(FunctionReference(part)),
-  );
-
   _Typed _systemPrimitive(String name, List<_Typed> args) {
     ValueId word([int i = 0]) => _as(args[i], _Value.integer).word;
     _Typed service(Declaration id, List<ValueId> words) =>
         _integer(_define(StaticCall(id, words)));
     return switch (name) {
-      'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
       ),
@@ -476,40 +470,21 @@ extension on _Builder {
           ]),
         ),
       ),
-      'allocateMemory' => service(nativeAllocate, [word()]),
-      'freeMemory' => _command(StaticCall(nativeFree, [word()])),
-      'freeFunction' => _integer(_define(FunctionReference(nativeFree))),
       'makeThreadKey' => _command(
         StaticCall(makeThreadKey, [word(), _literal(0)]),
       ),
-      'setThreadValue' => _command(
-        StaticCall(setThreadValue, [word(), word(1)]),
-      ),
-      'claimThread' => _command(StaticCall(claimCallbacks, const [])),
       'isReleasing' => _boolean(
         _define(_not(_isZero(_define(StaticCall(runningFinalizer, const []))))),
       ),
-      'returnFromC' => _command(StaticCall(returnFromC, const [])),
       'loadShared' => _integer(_define(ReadShared(word()))),
-      'compareExchange' => service(compareExchange, [
-        for (var i = 0; i < 3; i++) word(i),
-      ]),
       'signalReturn'
           when !sources.machine.isDarwin && !sources.machine.isWindows =>
         _integer(_define(FunctionReference(signalReturn))),
-      'trampolines' => _integer(_define(FunctionReference(trampolines))),
-      'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
-      'featureSpace' => _ofFeatures(featureSpace),
-      'featureTable' => _ofFeatures(featureTable),
-      'featureLock' => _ofFeatures(featureLock),
-      'programId' => _ofFeatures(programId),
-      'collections' => service(countCollections, []),
       'addRelease' => _command(
         StaticCall(registerResource, [
           args.single.word,
         ], signature: const CallSignature(references: {0})),
       ),
-      'addExternalBytes' => _command(StaticCall(accountExternal, [word()])),
       'writeLine' => _writeLine(args.single),
       'systemCall'
           when !sources.machine.isDarwin && !sources.machine.isWindows =>
@@ -523,9 +498,7 @@ extension on _Builder {
         word(),
         _literal(sources.foreign!.localBinding),
       ]),
-      'findSymbol' => service(findSymbol, [word(), word(1)]),
       'openAsset' => _integer(_openAsset(args.single)),
-      'closeLibrary' => service(closeLibrary, [word()]),
       _ => _messagePrimitive(name, args),
     };
   }

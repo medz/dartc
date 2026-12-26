@@ -26,8 +26,6 @@ const _constantAt = Declaration(library: 'dartc:general', name: 'constantAt');
 extension on _Builder {
   _Typed _messagePrimitive(String name, List<_Typed> args) {
     ValueId word(int i) => _as(args[i], _Value.integer).word;
-    _Typed number(Declaration id, List<ValueId> words) =>
-        _integer(_define(StaticCall(id, words)));
     _Typed object(Declaration id, List<ValueId> words) => .of(
       _Value.managed,
       _define(
@@ -45,9 +43,6 @@ extension on _Builder {
       'wordOf' => _integer(_define(given(wordOfReference))),
       'valueOf' => object(referenceOfWord, [word(0)]),
       'isAllocated' => _boolean(_define(StaticCall(inArena, [word(0)]))),
-      'holdObjects' => number(holdObjects, [word(0)]),
-      'objectSize' => number(sizeOfInstance, [word(0)]),
-      'objectLayouts' => number(layoutTable, const []),
       'startIsolate' => _startIsolate(word(0)),
       'receivesFromC' => _defer(
         _receivesFromC,
