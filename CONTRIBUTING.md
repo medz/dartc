@@ -128,7 +128,9 @@ shows behavior. A skipped fixture or a symbol that nobody calls shows nothing. W
 only one system has needs the hosts of that system, on both architectures.
 
 CI runs the quick checks of every pull request, and all of them with the label
-`ci:full`. [The workflow](.github/workflows/ci.yml) lists what runs where. macOS and
+`ci:full`. What passed does not run again until the pull request changes
+something other than documents, so merge `main` when it is needed.
+[The workflow](.github/workflows/ci.yml) lists what runs where. macOS and
 Windows run what Linux [compiled for them](test/support/compile.dart), and compile
 only what tests the compiler itself there.
 

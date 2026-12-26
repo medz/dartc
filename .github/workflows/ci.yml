@@ -40,6 +40,11 @@ jobs:
   # a change to the tests of pub/tls alone runs only its native test. Its
   # libraries are part of the `dart:` libraries.
   #
+  # A job that passed for a pull request does not run again while what the
+  # pull request changes stays the same: not after a merge of main, nor once
+  # another job failed for want of a reason in bench/gate/accepted. `portable`
+  # always runs, and main tests what comes together there.
+  #
   # A push to main whose tree a pull request passed in full runs only the gate, which keeps the
   # measure that pull requests start from. Otherwise it is held to these rules
   # for what it changes since the last commit that passed, and a release branch,
@@ -58,6 +63,10 @@ jobs:
       gate: ${{ steps.changed.outputs.gate }}
       tested: ${{ steps.changed.outputs.tested }}
       shards: ${{ steps.changed.outputs.shards }}
+      machines: ${{ steps.changed.outputs.machines }}
+      again: ${{ steps.changed.outputs.again }}
+      key: ${{ steps.changed.outputs.key }}
+      gate_key: ${{ steps.changed.outputs.gate_key }}
       tls: ${{ steps.changed.outputs.tls }}
       macos: ${{ steps.changed.outputs.macos }}
       windows: ${{ steps.changed.outputs.windows }}
@@ -92,14 +101,23 @@ jobs:
               -f branch=main -f event="$1" -f status=success -F per_page=1 \
               --jq '.workflow_runs[0].head_sha // empty'
           }
-          # Whether a pull request of this repository passed in full with this
-          # very tree, which `mark` records.
-          tested() {
+          # Whether a pull request of this repository left the artifact $1,
+          # which tells what passed.
+          recorded() {
             local found
             found="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
-              -f name="tested-$(git rev-parse 'HEAD^{tree}')" \
+              -f name="$1" \
               --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
+          }
+          # A digest of what the files are that a pull request changes, but for
+          # documents and the paths $@.
+          change() {
+            local files
+            files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
+              . ':!*.md' "$@")" || return
+            printf '%s\n' "$files" "$suites $shards" |
+              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' | sha256sum | cut -c1-40
           }
           full=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
@@ -161,10 +179,42 @@ jobs:
             git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate; then
             shards='[0]' gate=false
           fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && tested; then
+          if [ "$GITHUB_EVENT_NAME" = push ] &&
+            recorded "tested-$(git rev-parse 'HEAD^{tree}')"; then
             tested=true code=false native=false tls=false macos='[]' windows='[]'
           elif [ "$full" = false ]; then
             native=false gate=false macos='[]' windows='[]'
+          fi
+          machines="$(jq -cn --argjson shards "$shards" '[$shards[] as $shard |
+            "ubuntu-24.04-arm", "ubuntu-24.04" | {runner: ., shard: $shard}]')"
+          again=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            key="$(change ':!bench/gate')"
+            # The limits fall on main, and the gate holds each change to them.
+            gate_key="$(change)"
+            gate_key+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
+            # What is left of the list $1 of jobs, which $2 names in jq.
+            left() {
+              local job list='[]'
+              while read -r job; do
+                if recorded "passed-$(jq -r "$2" <<< "$job")-$key"; then
+                  again=true
+                else
+                  list="$(jq -c --argjson job "$job" '. + [$job]' <<< "$list")"
+                fi
+              done < <(jq -c '.[]' <<< "$1")
+              left="$list"
+            }
+            if [ "$native" = true ]; then
+              left "$machines" '"\(.runner)-\(.shard)"'
+              machines="$left"
+              [ "$machines" != '[]' ] || native=false
+            fi
+            left "$macos" . && macos="$left"
+            left "$windows" . && windows="$left"
+            if [ "$gate" = true ] && recorded "passed-gate-$gate_key"; then
+              gate=false again=true
+            fi
           fi
           {
             echo "code=$code"
@@ -172,6 +222,10 @@ jobs:
             echo "gate=$gate"
             echo "tested=$tested"
             echo "shards=$shards"
+            echo "machines=$machines"
+            echo "again=$again"
+            echo "key=${key-}"
+            echo "gate_key=${gate_key-}"
             echo "tls=$tls"
             echo "macos=$macos"
             echo "windows=$windows"
@@ -246,6 +300,7 @@ jobs:
     if: >-
       ${{ !failure() && !cancelled() && github.event_name == 'pull_request' &&
       needs.gate.result == 'success' && needs.native.result == 'success' &&
+      needs.scope.outputs.again == 'false' &&
       needs.scope.outputs.shards == '[0,1,2]' }}
     runs-on: ubuntu-24.04
     steps:
@@ -332,6 +387,13 @@ jobs:
           ${{ steps.release.outputs.tag && '--release=gate-release.json' || '' }}
       - if: github.event_name != 'pull_request'
         run: dart tool/gate.dart --out=gate-base.json
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: passed-gate-${{ needs.scope.outputs.gate_key }}
+          path: pubspec.yaml
+          retention-days: 7
+          overwrite: true
       - if: github.event_name != 'pull_request'
         uses: actions/cache/save@v4
         with:
@@ -430,8 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04]
-        shard: ${{ fromJSON(needs.scope.outputs.shards) }}
+        include: ${{ fromJSON(needs.scope.outputs.machines) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -459,6 +520,13 @@ jobs:
         run: dart test --tags native --timeout 4x test/tls_test.dart
       - if: matrix.shard == 0 && needs.scope.outputs.shards != '[0]'
         run: cd fuzz && dart test --tags native
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: passed-${{ matrix.runner }}-${{ matrix.shard }}-${{ needs.scope.outputs.key }}
+          path: pubspec.yaml
+          retention-days: 7
+          overwrite: true
 
   macos:
     needs: [scope, prepare]
@@ -521,6 +589,13 @@ jobs:
             grep '^compiled' build/outputs/used | sort | uniq -c || true
             echo '::endgroup::'
           }
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: passed-${{ matrix.target }}-${{ needs.scope.outputs.key }}
+          path: pubspec.yaml
+          retention-days: 7
+          overwrite: true
 
   windows:
     needs: [scope, prepare]
@@ -567,6 +642,13 @@ jobs:
       - if: ${{ !cancelled() }}
         shell: bash
         run: *outputs
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: passed-${{ matrix.target }}-${{ needs.scope.outputs.key }}
+          path: pubspec.yaml
+          retention-days: 7
+          overwrite: true
 
   # A failure on main has no pull request to show it.
   report:
