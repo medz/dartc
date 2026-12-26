@@ -211,11 +211,14 @@ enum Kind() {
   /// name?
   library,
 
-  /// string, Import
+  /// string or packagePath, Import
   import,
   export,
 
-  /// name, {string?, string}: another library if a constant has this value
+  /// The end in the source: what an import names without quotes
+  packagePath,
+
+  /// name, {string?, string or packagePath}: another library if a constant has this value
   configuration,
 
   /// `[names]`

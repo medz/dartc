@@ -1,0 +1,5 @@
+{
+  "why": "An import or an export can name a library by a path without quotes, which has to be read and made a URI.",
+  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md",
+  "bytes": {"dartc": 2048}
+}
