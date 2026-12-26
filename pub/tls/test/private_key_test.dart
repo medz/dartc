@@ -14,6 +14,35 @@ import 'package:tls/src/public_number.dart' as numbers show bytesOf;
 import 'support/vectors.dart';
 
 void main() {
+  _testExamples();
+  test('a prime of any size is computed with', _testPrimes);
+  final files = _Files(Directory.systemTemp.createTempSync('tls-keys-'));
+  tearDownAll(() => files._work.deleteSync(recursive: true));
+  _testWithOpenSsl(files);
+  test(
+    'a key whose numbers do not fit makes no signature',
+    () => _testWrongNumbers(files),
+  );
+  test('what is no key throws a failure', () => _testDamaged(files));
+}
+
+/// Where the command `openssl` works.
+final class _Files(final Directory _work) {
+  void openssl(String arguments) {
+    final run = Process.runSync(
+      'openssl',
+      arguments.split(' '),
+      workingDirectory: _work.path,
+    );
+    expect(run.exitCode, 0, reason: '$arguments: ${run.stderr}');
+  }
+
+  Uint8List read(String name) => File('${_work.path}/$name').readAsBytesSync();
+  void write(String name, List<int> bytes) =>
+      File('${_work.path}/$name').writeAsBytesSync(bytes);
+}
+
+void _testExamples() {
   // RFC 6979, A.2.5 and A.2.6, for the text `sample`.
   for (final (name, curve, key, hash, r, s) in [
     (
@@ -66,57 +95,45 @@ void main() {
       expect((hexOf(first), hexOf(second)), (r, s));
     });
   }
+}
 
-  test('a prime of any size is computed with', () {
-    final random = Random(1);
-    for (final bytes in [32, 48, 128, 192, 256, 512]) {
-      for (final byte in [128, 255]) {
-        for (var i = 0; i < 8; i++) {
-          Uint8List some(int count) => switch (i) {
-            0 => Uint8List(count)..fillRange(0, count, 255),
-            1 => Uint8List(count),
-            _ => Uint8List.fromList([
-              for (var i = 0; i < count; i++) random.nextInt(256),
-            ]),
-          };
-          // It is no prime, which only an inverse needs.
-          final modulus = some(bytes)
-            ..[0] = byte
-            ..[bytes - 1] |= 1;
-          final field = AnyPrime(modulus), m = numberOf(modulus);
-          final a = some(2 * bytes), b = some(bytes), exponent = some(9);
-          final x = field.enterDouble(a), y = field.enter(b);
-          expect(numberOf(field.leave(x)), numberOf(a) % m);
-          expect(
-            numberOf(field.leave(field.power(x, exponent))),
-            numberOf(a).modPow(numberOf(exponent), m),
-          );
-          field.multiply(x, x, y);
-          expect(numberOf(field.leave(x)), numberOf(a) * numberOf(b) % m);
-          expect(
-            field.multiplyAdd(b, modulus),
-            numbers.bytesOf(m * numberOf(b) + m, 2 * bytes),
-          );
-        }
+void _testPrimes() {
+  final random = Random(1);
+  for (final bytes in [32, 48, 128, 192, 256, 512]) {
+    for (final byte in [128, 255]) {
+      for (var i = 0; i < 8; i++) {
+        Uint8List some(int count) => switch (i) {
+          0 => Uint8List(count)..fillRange(0, count, 255),
+          1 => Uint8List(count),
+          _ => Uint8List.fromList([
+            for (var i = 0; i < count; i++) random.nextInt(256),
+          ]),
+        };
+        // It is no prime, which only an inverse needs.
+        final modulus = some(bytes)
+          ..[0] = byte
+          ..[bytes - 1] |= 1;
+        final field = AnyPrime(modulus), m = numberOf(modulus);
+        final a = some(2 * bytes), b = some(bytes), exponent = some(9);
+        final x = field.enterDouble(a), y = field.enter(b);
+        expect(numberOf(field.leave(x)), numberOf(a) % m);
+        expect(
+          numberOf(field.leave(field.power(x, exponent))),
+          numberOf(a).modPow(numberOf(exponent), m),
+        );
+        field.multiply(x, x, y);
+        expect(numberOf(field.leave(x)), numberOf(a) * numberOf(b) % m);
+        expect(
+          field.multiplyAdd(b, modulus),
+          numbers.bytesOf(m * numberOf(b) + m, 2 * bytes),
+        );
       }
     }
-  });
-
-  final work = Directory.systemTemp.createTempSync('tls-keys-');
-  tearDownAll(() => work.deleteSync(recursive: true));
-  void openssl(String arguments) {
-    final run = Process.runSync(
-      'openssl',
-      arguments.split(' '),
-      workingDirectory: work.path,
-    );
-    expect(run.exitCode, 0, reason: '$arguments: ${run.stderr}');
   }
+}
 
-  Uint8List read(String name) => File('${work.path}/$name').readAsBytesSync();
-  void write(String name, List<int> bytes) =>
-      File('${work.path}/$name').writeAsBytesSync(bytes);
-
+void _testWithOpenSsl(_Files files) {
+  final _Files(:openssl, :read, :write) = files;
   for (final (kind, algorithms) in [
     for (final bits in [2048, 3072, 4096])
       (
@@ -157,49 +174,51 @@ void main() {
       }
     });
   }
+}
 
-  test('a key whose numbers do not fit makes no signature', () {
-    openssl(
-      'genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -outform DER '
-      '-out key8',
-    );
-    final bytes = read('key8');
-    // The last byte is that of the last number.
-    bytes[bytes.length - 1] ^= 1;
-    final key = PrivateKey.of(bytes);
-    expect(
-      () => key.sign(.new(.pss, Sha256.new), Uint8List(1), Random(1)),
-      throwsA(isA<TlsFailure>()),
-    );
-  });
+void _testWrongNumbers(_Files files) {
+  final _Files(:openssl, :read) = files;
+  openssl(
+    'genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -outform DER '
+    '-out key8',
+  );
+  final bytes = read('key8');
+  // The last byte is that of the last number.
+  bytes[bytes.length - 1] ^= 1;
+  final key = PrivateKey.of(bytes);
+  expect(
+    () => key.sign(.new(.pss, Sha256.new), Uint8List(1), Random(1)),
+    throwsA(isA<TlsFailure>()),
+  );
+}
 
-  test('what is no key throws a failure', () {
-    openssl(
-      'genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER '
-      '-out key8',
-    );
-    openssl(
-      'genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-521 -outform DER '
-      '-out other',
-    );
-    openssl('genpkey -algorithm ED25519 -outform DER -out edwards');
-    openssl('genrsa -out weak.pem 1024');
-    openssl('pkey -in weak.pem -outform DER -out weak');
-    for (final name in ['other', 'edwards', 'weak']) {
-      expect(() => PrivateKey.of(read(name)), throwsA(isA<TlsFailure>()));
+void _testDamaged(_Files files) {
+  final _Files(:openssl, :read) = files;
+  openssl(
+    'genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER '
+    '-out key8',
+  );
+  openssl(
+    'genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-521 -outform DER '
+    '-out other',
+  );
+  openssl('genpkey -algorithm ED25519 -outform DER -out edwards');
+  openssl('genrsa -out weak.pem 1024');
+  openssl('pkey -in weak.pem -outform DER -out weak');
+  for (final name in ['other', 'edwards', 'weak']) {
+    expect(() => PrivateKey.of(read(name)), throwsA(isA<TlsFailure>()));
+  }
+  final bytes = read('key8'), random = Random(1);
+  for (var i = 0; i < 2000; i++) {
+    final damaged = Uint8List.fromList(bytes)
+      ..[random.nextInt(bytes.length)] = random.nextInt(256);
+    final end = i.isEven ? bytes.length : random.nextInt(bytes.length);
+    try {
+      PrivateKey.of(Uint8List.sublistView(damaged, 0, end));
+    } on TlsFailure {
+      // That is what it should be.
     }
-    final bytes = read('key8'), random = Random(1);
-    for (var i = 0; i < 2000; i++) {
-      final damaged = Uint8List.fromList(bytes)
-        ..[random.nextInt(bytes.length)] = random.nextInt(256);
-      final end = i.isEven ? bytes.length : random.nextInt(bytes.length);
-      try {
-        PrivateKey.of(Uint8List.sublistView(damaged, 0, end));
-      } on TlsFailure {
-        // That is what it should be.
-      }
-    }
-  });
+  }
 }
 
 extension on List<int> {
