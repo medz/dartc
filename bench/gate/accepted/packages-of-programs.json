@@ -1,0 +1,6 @@
+{
+  "why": "dartc run and dartc test look for the package configuration of the program and hand it over, and the tests of a file run in the directory of its package.",
+  "bytes": {
+    "dartc": 768
+  }
+}

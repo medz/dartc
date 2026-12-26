@@ -14,5 +14,11 @@ dependencies:
 
 dev_dependencies:
   code_assets: ^2.2.0
+  dartc:
+    path: ../dartc
+  dartc_command:
+    path: ../dartc_command
+  dartc_sources:
+    path: ../dartc_sources
   hooks: ^2.2.0
   test: ^1.33.0

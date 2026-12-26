@@ -72,12 +72,12 @@ ParallelWaitError.new: ParallelWaitError<V, E> (V, E, {AsyncError? defaultError,
 ParallelWaitError.values: get V
 ParallelWaitError: class<V, E> is Error
 PrintHandler: typedef void Function(Zone, ZoneDelegate, Zone, String)
-RegisterBinaryCallbackHandler: typedef R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))
-RegisterCallbackHandler: typedef R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())
-RegisterUnaryCallbackHandler: typedef R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))
-RunBinaryHandler: typedef R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)
-RunHandler: typedef R Function<R>(Zone, ZoneDelegate, Zone, R Function())
-RunUnaryHandler: typedef R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)
+RegisterBinaryCallbackHandler: typedef A Function(B, C) Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C))
+RegisterCallbackHandler: typedef A Function() Function<A>(Zone, ZoneDelegate, Zone, A Function())
+RegisterUnaryCallbackHandler: typedef A Function(B) Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B))
+RunBinaryHandler: typedef A Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C), B, C)
+RunHandler: typedef A Function<A>(Zone, ZoneDelegate, Zone, A Function())
+RunUnaryHandler: typedef A Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B), B)
 ScheduleMicrotaskHandler: typedef void Function(Zone, ZoneDelegate, Zone, void Function())
 Stream.any: Future<bool> (bool Function(T))
 Stream.asBroadcastStream: Stream<T> ({void Function(StreamSubscription<T>)? onCancel, void Function(StreamSubscription<T>)? onListen})
@@ -240,16 +240,16 @@ ZoneSpecification.createPeriodicTimer: get Timer Function(Zone, ZoneDelegate, Zo
 ZoneSpecification.createTimer: get Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())?
 ZoneSpecification.errorCallback: get AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)?
 ZoneSpecification.fork: get Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)?
-ZoneSpecification.from: ZoneSpecification (ZoneSpecification, {AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())? registerCallback, R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))? registerUnaryCallback, R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))? registerBinaryCallback, R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)? runBinary, R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)? runUnary, R Function<R>(Zone, ZoneDelegate, Zone, R Function())? run, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
+ZoneSpecification.from: ZoneSpecification (ZoneSpecification, {A Function() Function<A>(Zone, ZoneDelegate, Zone, A Function())? registerCallback, A Function(B) Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B))? registerUnaryCallback, A Function(B, C) Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C))? registerBinaryCallback, A Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C), B, C)? runBinary, A Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B), B)? runUnary, A Function<A>(Zone, ZoneDelegate, Zone, A Function())? run, AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
 ZoneSpecification.handleUncaughtError: get void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)?
-ZoneSpecification.new: const ZoneSpecification ({AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())? registerCallback, R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))? registerUnaryCallback, R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))? registerBinaryCallback, R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)? runBinary, R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)? runUnary, R Function<R>(Zone, ZoneDelegate, Zone, R Function())? run, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
+ZoneSpecification.new: const ZoneSpecification ({A Function() Function<A>(Zone, ZoneDelegate, Zone, A Function())? registerCallback, A Function(B) Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B))? registerUnaryCallback, A Function(B, C) Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C))? registerBinaryCallback, A Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C), B, C)? runBinary, A Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B), B)? runUnary, A Function<A>(Zone, ZoneDelegate, Zone, A Function())? run, AsyncError? Function(Zone, ZoneDelegate, Zone, Object, StackTrace?)? errorCallback, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function())? createTimer, Timer Function(Zone, ZoneDelegate, Zone, Duration, void Function(Timer))? createPeriodicTimer, Zone Function(Zone, ZoneDelegate, Zone, ZoneSpecification?, Map<Object?, Object?>?)? fork, void Function(Zone, ZoneDelegate, Zone, Object, StackTrace)? handleUncaughtError, void Function(Zone, ZoneDelegate, Zone, String)? print, void Function(Zone, ZoneDelegate, Zone, void Function())? scheduleMicrotask})
 ZoneSpecification.print: get void Function(Zone, ZoneDelegate, Zone, String)?
-ZoneSpecification.registerBinaryCallback: get R Function(T1, T2) Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2))?
-ZoneSpecification.registerCallback: get R Function() Function<R>(Zone, ZoneDelegate, Zone, R Function())?
-ZoneSpecification.registerUnaryCallback: get R Function(T) Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T))?
-ZoneSpecification.run: get R Function<R>(Zone, ZoneDelegate, Zone, R Function())?
-ZoneSpecification.runBinary: get R Function<R, T1, T2>(Zone, ZoneDelegate, Zone, R Function(T1, T2), T1, T2)?
-ZoneSpecification.runUnary: get R Function<R, T>(Zone, ZoneDelegate, Zone, R Function(T), T)?
+ZoneSpecification.registerBinaryCallback: get A Function(B, C) Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C))?
+ZoneSpecification.registerCallback: get A Function() Function<A>(Zone, ZoneDelegate, Zone, A Function())?
+ZoneSpecification.registerUnaryCallback: get A Function(B) Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B))?
+ZoneSpecification.run: get A Function<A>(Zone, ZoneDelegate, Zone, A Function())?
+ZoneSpecification.runBinary: get A Function<A, B, C>(Zone, ZoneDelegate, Zone, A Function(B, C), B, C)?
+ZoneSpecification.runUnary: get A Function<A, B>(Zone, ZoneDelegate, Zone, A Function(B), B)?
 ZoneSpecification.scheduleMicrotask: get void Function(Zone, ZoneDelegate, Zone, void Function())?
 ZoneSpecification: final class
 ZoneUnaryCallback: typedef<R, T> R Function(T)

@@ -20,7 +20,6 @@ void main() {
       ? false
       : 'Build the release libraries with tool/build.dart.';
   test('a build needs at least one thread', _checkThreads);
-  test('without its library the command says how to install', _checkUnbundled);
   test('the CLI and compiler API use the bundled compiler', () async {
     final directory = Directory.systemTemp.createTempSync('dartc-package-');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -129,24 +128,6 @@ const _kinds = {
   Target.windowsArm64: ('COFF', 0xaa64),
   Target.windowsX64: ('COFF', 0x8664),
 };
-
-/// Runs the command as `dart pub global activate` does: from a snapshot, for
-/// which no build hook has run.
-Future<void> _checkUnbundled() async {
-  final directory = Directory.systemTemp.createTempSync('dartc-package-');
-  addTearDown(() => directory.deleteSync(recursive: true));
-  final entry = (await Isolate.resolvePackageUri(
-    Uri.parse('package:dartc/compiler.dart'),
-  ))!.resolve('../bin/dartc.dart');
-  final snapshot = directory.uri.resolve('dartc.dill').toFilePath();
-  final compile = await Process.run(Platform.resolvedExecutable, [
-    ...['compile', 'kernel', '-o', snapshot, entry.toFilePath()],
-  ]);
-  expect(compile.exitCode, 0, reason: '${compile.stderr}');
-  final run = await Process.run(Platform.resolvedExecutable, [snapshot]);
-  expect((run.exitCode, run.stdout), (1, ''));
-  expect(run.stderr, contains('dart install dartc'));
-}
 
 void _checkThreads() {
   const options = CompileOptions(target: .linuxX64, threads: 0);

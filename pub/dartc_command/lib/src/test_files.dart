@@ -52,6 +52,15 @@ final class TestFile._(
     return TestFile._(path, skipped: skipped, timeout: timeout);
   }
 
+  /// The directory of the package that has it, where its tests run: the nearest
+  /// one around with a pubspec.yaml, or else the current one.
+  String get package {
+    for (var at = File(path).absolute.parent; ; at = at.parent) {
+      if (File('${at.path}/pubspec.yaml').existsSync()) return at.path;
+      if (at.parent.path == at.path) return '.';
+    }
+  }
+
   /// An annotation of `package:test`, with or without the prefix of an import.
   /// The `@` of one without arguments is at the end of what is in front of it.
   static final _annotation = RegExp(

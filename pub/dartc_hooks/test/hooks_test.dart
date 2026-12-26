@@ -2,9 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:dartc/compiler_api.dart'
+    show CompileOptions, hostTarget, writeExecutable;
 import 'package:dartc_assets/dartc_assets.dart';
+import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_hooks/dartc_hooks.dart';
 import 'package:dartc_hooks/src/protocol.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 /// A hook that bundles a library file and tells its dependents a symbol.
@@ -151,50 +155,41 @@ Future<void> _workspace(
 /// The packages whose hooks the last [_run] compiled.
 var _compiled = <String>[];
 
-/// Compiles the program of hooks with the official `dart`, as dartc's command
-/// does with itself, and gives the files that each hook reaches.
+/// Compiles the program of hooks as the command does, and gives the files that
+/// each hook reaches.
 Future<Map<String, List<String>>> _compile(
   String source,
   String packages,
   String output,
 ) async {
-  final hooks = [
-    for (final import in RegExp(
-      'import r"(.*)"',
-    ).allMatches(File(source).readAsStringSync()))
-      Uri.parse(import[1]!).toFilePath(),
+  final files = <String, List<String>>{};
+  await _build(source, packages, output, files);
+  _compiled = [
+    for (final hook in files.keys) hook.split('/').reversed.elementAt(2),
   ];
-  _compiled = [for (final hook in hooks) hook.split('/').reversed.elementAt(2)];
-  await _official('exe', source, packages, output);
-  return {
-    for (final hook in hooks)
-      hook: await _official('kernel', hook, packages, '$output.dill'),
-  };
+  return files;
 }
 
-/// Compiles [source] to a [kind] of output and gives the files that it reaches.
-Future<List<String>> _official(
-  String kind,
+final _libraries = StandardLibraries.read(
+  Directory.current.uri.resolve('../../'),
+);
+
+/// Builds the program at [source] and records in [files] what each library that
+/// it imports reaches.
+Future<void> _build(
   String source,
   String packages,
-  String output,
-) async {
-  final result = await Process.run(Platform.resolvedExecutable, [
-    'compile',
-    kind,
-    '--packages=$packages',
-    '--depfile=$output.d',
-    '-o',
-    output,
+  String output, [
+  Map<String, List<String>>? files,
+]) async {
+  final image = await buildExecutable(
     source,
-  ]);
-  if (result.exitCode != 0) {
-    throw ProcessException('dart', [], '${result.stderr}');
-  }
-  final depfile = File('$output.d').readAsStringSync();
-  final files = depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
-  // It names the configuration too, which is no file of the program.
-  return [...files.where((file) => file.endsWith('.dart'))];
+    _libraries,
+    CompileOptions(target: hostTarget!, optimize: false),
+    packages: packages,
+    sources: files,
+  );
+  await writeExecutable(image.stream, output);
 }
 
 Future<HookAssets> _run({
@@ -396,10 +391,11 @@ Future<void> main(List<String> args) async {
   }
 }
 ''');
+    final compiler = File('${work.path}/compiler');
+    final packages = (await Isolate.packageConfig)!.toFilePath();
+    await _build(script.path, packages, compiler.path);
     Future<String> run() async {
-      final result = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${(await Isolate.packageConfig)!.toFilePath()}',
-        script.path,
+      final result = await Process.run(compiler.path, [
         '${work.path}/main.dart',
       ]);
       expect(result.stderr, isEmpty);
@@ -409,7 +405,7 @@ Future<void> main(List<String> args) async {
     const failed = 'The build hook of fails failed with exit code 3:\n';
     expect(await run(), 'compiled\n$failed');
     expect(await run(), failed);
-    script.setLastModifiedSync(DateTime(2000));
+    compiler.setLastModifiedSync(DateTime(2000));
     expect(await run(), 'compiled\n$failed');
   });
 }
