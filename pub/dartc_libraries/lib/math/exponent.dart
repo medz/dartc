@@ -381,6 +381,8 @@ double _raised(double x, int count, double r, int sign) {
 }
 
 double _power(double x, double y) {
+  // The most common exponent, for which the product is the nearest double.
+  if (y == 2) return x * x;
   var base = doubleBits(x), sign = 0;
   final exponent = _exponentOf(y);
   // An exponent from 2^-64 to 2^64 for a plain base needs no more care.

@@ -77,9 +77,13 @@ Future<void> _talk(String key, List<String> options, {String? own}) async {
   expect(client.selectedProtocol, 'echo');
   // More than one record.
   final line = '${'0123456789' * 1000}abc';
-  client.write('$line\nCLOSE\n');
-  final text = await utf8.decodeStream(client);
-  expect(text, '${line.split('').reversed.join()}\n');
+  client.writeln(line);
+  // The server of OpenSSL 1.1 ends without saying so, so its end is not read.
+  final lines = client.cast<List<int>>().transform(utf8.decoder);
+  expect(
+    await lines.transform(const LineSplitter()).first,
+    line.split('').reversed.join(),
+  );
 }
 
 void main() {

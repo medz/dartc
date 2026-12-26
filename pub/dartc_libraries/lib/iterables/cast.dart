@@ -35,7 +35,7 @@ final class CastIterator<T>(super.source)
   @override
   bool moveNext() => advance();
   @override
-  T get current => value as T;
+  T get current => _value as T;
 }
 
 /// As [CastIterable] for a list. A value that is stored must also have the type
