@@ -810,7 +810,8 @@
   "standalone/io/http_proxy_advanced_test": {
     "digest": "317ee2b8501e5a60",
     "failures": [
-      "SocketException: Failed host lookup: '//localhost' (OS Error: No server answers)"
+      "SocketException: Failed host lookup: '//localhost' (OS Error: No server answers)",
+      "SocketException: Failed host lookup: '//localhost' (OS Error: No such name)"
     ],
     "verdict": "detail",
     "reason": "The target of CONNECT is an authority, so uri has its host and port, where the test takes the text apart.",
