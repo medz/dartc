@@ -1,6 +1,9 @@
 {
-  "why": "dartc run and dartc test look for the package configuration of the program and hand it over, and the tests of a file run in the directory of its package.",
+  "why": "dartc run and dartc test look for the package configuration of the program and hand it over, and the tests of a file run in the directory of its package. The build of medium takes no more instructions. What it allocates counts the copies of what lives at each collection, and those now happen at other moments.",
   "bytes": {
     "dartc": 1024
+  },
+  "allocated": {
+    "build medium": 1000000
   }
 }
