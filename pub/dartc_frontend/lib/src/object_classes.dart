@@ -292,11 +292,18 @@ final class _Objects(final LibraryMir sources) {
           .firstOrNull ??
       (throw const _OutsideSlice());
 
-  /// Which classes [type] is to lie next to. All that hold the same elements
-  /// do, whatever class they have, so one range is enough for most type tests.
-  Object _familyOf(InterfaceType type) =>
-      type.asInstanceOf(model.iterableElement)?.typeArguments.single ??
-      type.typeArguments.join(', ');
+  /// An iterable is usually tested by what it holds. A subclass of a generic
+  /// base often shares code with its siblings for the same type arguments.
+  /// Otherwise keep all instantiations of one class in a single range.
+  Object _familyOf(InterfaceType type) {
+    if (type.asInstanceOf(model.iterableElement) case final it?) {
+      return it.typeArguments.single;
+    }
+    final base = _rootOf(type.element);
+    return base != type.element && base.typeParameters.isNotEmpty
+        ? type.asInstanceOf(base)!
+        : type.element;
+  }
 
   /// A new tag for [type], which has no objects yet.
   int _tagFor(InterfaceType type) {
