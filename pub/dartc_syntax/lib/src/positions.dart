@@ -1,11 +1,11 @@
 import 'dart:typed_data';
 
 /// Where each line of [source] starts.
-List<int> lineStarts(Uint8List source) => [
+List<int> lineStarts(Uint8List source) => Uint32List.fromList([
   0,
   for (var i = 0; i < source.length; i++)
     if (source[i] == 0x0a) i + 1,
-];
+]);
 
 /// The line and the column of the byte [offset] of [source], from 1 on. A
 /// column counts what Dart calls the characters of a string, of which some take

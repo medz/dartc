@@ -85,8 +85,7 @@ final class TypedBody() {
   Uint32List _all = _none;
   static final _none = Uint32List(0);
 
-  static final _ends = _Column.values.length;
-  static final _header = _ends + 3;
+  static const _ends = 6, _header = _ends + 3;
 
   int _of(_Column column, Node node) {
     if (_open case final open?) return open.columns[column.index][node];

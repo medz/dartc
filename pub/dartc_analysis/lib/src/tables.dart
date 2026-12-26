@@ -52,8 +52,9 @@ final class PairTable() {
 /// Answers to a question about two numbers, of which it forgets some, since
 /// asking again costs little and there can be millions of pairs.
 final class PairAnswers() {
-  /// The two numbers of a pair and above them the answer, 0 where none is.
+  /// The two numbers of a pair and below them the answer, 0 where none is.
   Int64List _all = Int64List(1 << 10);
+  int _count = 0;
 
   static const _most = 1 << 17;
 
@@ -67,7 +68,7 @@ final class PairAnswers() {
 
   bool set(int first, int second, bool answer) {
     var at = _placeOf(first, second);
-    while (_all[at] != 0 && _all.length < _most) {
+    if (_all[at] == 0 && ++_count * 2 > _all.length && _all.length < _most) {
       _spread();
       at = _placeOf(first, second);
     }
@@ -86,7 +87,8 @@ final class PairAnswers() {
   void _spread() {
     final old = _all;
     _all = Int64List(old.length * 2);
-    for (final known in old) {
+    for (var i = 0; i < old.length; i++) {
+      final known = old[i];
       if (known != 0) _all[_place(known >>> 2, _all.length - 1)] = known;
     }
   }
