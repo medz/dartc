@@ -98,12 +98,7 @@ abstract mixin class const SetBase<E>() implements Set<E> {
   Iterable<E> skipWhile(bool Function(E value) test) =>
       SkipWhileIterable<E>(this, test);
   @override
-  void forEach(void Function(E element) f) {
-    any((element) {
-      f(element);
-      return false;
-    });
-  }
+  void forEach(void Function(E element) f) => _elements.forEach(f);
 
   @override
   E reduce(E Function(E value, E element) combine) => _elements.reduce(combine);
@@ -111,7 +106,7 @@ abstract mixin class const SetBase<E>() implements Set<E> {
   T fold<T>(T initialValue, T Function(T previousValue, E element) combine) =>
       _elements.fold<T>(initialValue, combine);
   @override
-  bool every(bool Function(E element) f) => !any((element) => !f(element));
+  bool every(bool Function(E element) f) => _elements.every(f);
   @override
   bool any(bool Function(E element) test) => _elements.any(test);
   @override
