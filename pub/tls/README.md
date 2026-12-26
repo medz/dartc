@@ -32,8 +32,9 @@ final client = HttpClient()
   `TlsRoots.pem` reads other roots, which are judged alike on every system.
 - A server that asks for a certificate gets that of `identity`, once the client
   trusts the server. `TlsIdentity.pem` reads it with its private key, which is of
-  RSA, P-256 or P-384. The modulus of a key of RSA has an even number of bits, as
-  that of all common ones.
+  RSA, P-256 or P-384, and `TlsIdentity.pkcs12` reads a `.p12` or `.pfx` file. A
+  password can protect either. The modulus of a key of RSA has an even number of
+  bits, as that of all common ones.
 - `package:tls/tls.dart` has the client without `dart:io`. It takes the bytes
   that arrive and gives those to send.
 
@@ -53,7 +54,10 @@ These are the algorithms that TLS needs:
 | P-256 and P-384 for keys and signatures | `src/curve.dart` |
 | RSA signatures of PKCS #1 v1.5 and PSS | `src/rsa.dart` |
 
-They are not public. They exist for TLS, and are no library of cryptography for
+Files with a password also need SHA-1, MD5, AES, DES and RC2, in
+`src/password.dart` and `src/block_cipher.dart`. No connection uses these.
+
+None of them is public. They exist for TLS, and are no library of cryptography for
 other uses.
 
 It also decides whether the certificate of a server is to be trusted, in
@@ -75,8 +79,9 @@ certificate nobody has judged. `src/socket.dart` joins it to a socket.
 
 `dart test` runs the vectors of the standards, those of
 [Wycheproof](https://github.com/C2SP/wycheproof), and the chains of
-[x509-limbo](https://github.com/C2SP/x509-limbo). The first run fetches the last
-two, each at a fixed commit. `test/limbo_test.dart` lists the chains that are
+[x509-limbo](https://github.com/C2SP/x509-limbo), and files of
+[BoringSSL](https://boringssl.googlesource.com/boringssl). The first run fetches
+the last three, each at a fixed commit. `test/limbo_test.dart` lists the chains that are
 judged otherwise here, and why. `test/tls_test.dart` at the root of the
 repository compiles the same tests with dartc, and watches the compiled
 algorithms use secrets.

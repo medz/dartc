@@ -58,10 +58,8 @@ final class Files(final String home) {
       File('$home/middle.pem').readAsStringSync(),
       mode: .append,
     );
-    run(
-      'pkcs8 -topk8 -v2 aes-256-cbc -in rsa.key -out secret.key '
-      '-passout pass:secret',
-    );
+    run('pkcs8 -topk8 -in rsa.key -out secret.key -passout pass:secret');
+    run('pkcs8 -topk8 -in rsa.key -out empty.key -passout pass:');
     run(
       'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
       'aes-256-cbc -certpbe aes-256-cbc -out rsa.p12 -passout pass:secret',
@@ -160,6 +158,8 @@ Future<void> formats(Files files) async {
     ..useCertificateChain('${files.home}/rsa.pem')
     ..usePrivateKey('${files.home}/secret.key', password: 'secret');
   await echo(secret, files.client);
+  // The password is empty.
+  SecurityContext().usePrivateKey('${files.home}/empty.key');
   for (final name in ['rsa', 'old']) {
     final bundle = File('${files.home}/$name.p12').readAsBytesSync();
     // Some programs mark the end of a value instead of telling its length.
@@ -484,15 +484,13 @@ Future<void> otherLibrary(Files files) async {
   assert(other.abilities(isServer: true)!.newest == .tls13);
   Uint8List read(String name) =>
       PemPart.parse(File('${files.home}/$name').readAsStringSync()).first.data;
-  final (chain, key) = other.readBundle(
+  final (chain, key) = readBundle(
     File('${files.home}/rsa.p12').readAsBytesSync(),
     'secret',
   );
   assert(chain.length == 2);
-  final secret = PemPart.parse(
-    File('${files.home}/secret.key').readAsStringSync(),
-  ).single;
-  assert('${other.decryptKey(secret, 'secret')}' == '$key');
+  final secret = File('${files.home}/secret.key').readAsBytesSync();
+  assert('${keyIn(secret, 'secret').der}' == '${key!.der}');
   final pairs = [
     (other, other),
     for (final library in TlsLibrary.all) ...[

@@ -81,6 +81,7 @@ const _imports = <String, Set<String>>{
   'dartc_libraries': {
     'analyzer/dart/',
     'analyzer/diagnostic/diagnostic.dart',
+    'tls/files.dart',
     'tls/system.dart',
     'tls/tls.dart',
   },

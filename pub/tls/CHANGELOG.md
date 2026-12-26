@@ -6,7 +6,8 @@
   processors with instructions for AES and for products of polynomials. dartc
   finds both in the code, which is still plain Dart without tables.
 - `package:tls/system.dart` lets a `TlsClient` ask the system whom it trusts.
-- A client can have a certificate, its `TlsIdentity`.
+- A client can have a certificate, its `TlsIdentity`. That reads PEM and
+  PKCS #12, also with a password.
 - A connection that ends in the middle of a message fails with `decodeError`, and
   with `closeNotify` only if the last message is whole.
 
