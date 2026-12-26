@@ -7,9 +7,15 @@ extension on _Lowering {
       :final classTag,
       :final length,
       :final cleared,
+      :final named,
     ) =>
       _storage(
-        cleared ? allocateBytes : allocateUnset,
+        switch ((cleared, named)) {
+          (true, true) => allocateBuffer,
+          (false, true) => allocateUnsetBuffer,
+          (true, false) => allocateBytes,
+          (false, false) => allocateUnset,
+        },
         _number(classTag),
         length,
       ),
@@ -48,7 +54,7 @@ extension on _Lowering {
   WordOp _storage(Declaration service, ValueId tag, ValueId length) =>
       CallDirect(
         service,
-        [tag, length],
+        [length, tag],
         signature: const CallSignature(returnsReference: true),
         collects: true,
       );

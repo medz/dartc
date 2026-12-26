@@ -22,8 +22,8 @@ another secret is. The code is written for that:
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
   them are public. They are not made with it.
 - How long it takes to read a private key from its file may tell something of the
-  key. A program should read it once, and use the same `TlsIdentity` for all of
-  its connections.
+  key or of its password. A program should read it once, and use the same
+  `TlsIdentity` for all of its connections.
 
 That a sealed text was altered is no secret, and shows. Where it was altered
 does not.
@@ -33,7 +33,9 @@ What that is worth depends on the compiler:
 - **dartc**: checked for each change, on Linux x64 and ARM64. A program computes
   with each of several secrets, and every instruction it executes, and every
   address it reads or writes, must be the same from its start to its end. No
-  division may take a secret. Valgrind also follows a secret through the
+  division may take a secret. AES-GCM is checked twice: with the instructions
+  that a processor has for it, and as it runs on one without them. Which way it
+  goes depends only on the processor. Valgrind also follows a secret through the
   program, and reports any branch or address that it decides. The check covers
   that program, so it is evidence, not a proof. It does not see what a processor does ahead
   of the program, one that fetches from what looks like an address in the data,
@@ -47,7 +49,8 @@ What that is worth depends on the compiler:
 
 Keys are overwritten after use. In a program that dartc compiles, that removes
 them. The Dart VM moves objects, and may leave a copy behind. Neither promises
-anything about registers, the stack or what the system writes to disk.
+anything about registers, those for vectors included, the stack or what the
+system writes to disk.
 
 ## Connections
 
@@ -55,19 +58,24 @@ anything about registers, the stack or what the system writes to disk.
   server has proved that it has the key of its certificate and the caller has
   said that this is the server that was meant. No text of the server is shown
   before that either.
-- What the client cannot accept ends the connection with an alert. After that, no
+- A server shows no text of a client that has to say who it is, and sends none
+  itself, before the client has proved that it has the key of its certificate and
+  the caller has said that this is somebody to talk to.
+- What a side cannot accept ends the connection with an alert. After that, no
   text is shown and none is sent.
 - The end of the network without a word of the server is a failure, since
   somebody may have cut the connection. Many servers of HTTP end that way, so
   what came before counts if its own length says that it is whole. An answer of
   HTTP without a length may be cut. The `HttpClient` of the Dart SDK takes it as
   whole nevertheless, and that of dartc does not.
-- A message has at most 128 KiB, so a server cannot fill the memory. It can
+- A message has at most 128 KiB, so nobody can fill the memory with one. It can
   change its key, or say something else that leads nowhere, at most 32 times in a
   row. There is no limit for tickets and empty texts, which the standard wants to
-  be ignored, and which cost the server as much.
+  be ignored, and which cost the other side as much.
 - Each key of TLS 1.3 protects at most 2^23 records. TLS 1.2 has only one, so a
   connection with AES-GCM ends after 2^24.5.
+- A `TlsServerSocket` ends a connection with a client that takes longer than its
+  `patience` to come to an agreement. It does not limit how many there are.
 - A server of TLS 1.2 has to know the extension against confused connections
   ([RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)), and nothing is
   negotiated again. One without the extended main secret
@@ -84,13 +92,19 @@ anything about registers, the stack or what the system writes to disk.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.
 
+## Files
+
+A password is worth what the program that wrote the file made of it. MD5, DES and
+RC2 are only there to read old files, and protect nothing today. Anybody can read
+a certificate that RC2 with 40 bits encrypts.
+
 ## Certificates
 
-A server chooses the bytes of its certificate, so nothing trusts them before a
+The other side chooses the bytes of its certificate, so nothing trusts them before a
 root vouches for them. Reading them needs no recursion, checks every length, and
 fails only with a `TlsFailure`. The search for a root checks at most 100
-signatures, allows at most six certificates between that of the server and the
-root, and compares a limited number of bytes of names.
+signatures, allows at most six certificates between that of the other side
+and the root, and compares a limited number of bytes of names.
 
 - Nothing asks whether a certificate was **revoked**.
 - Signatures with SHA-1 or MD5, RSA keys of less than 2,048 bits, and keys that
@@ -105,8 +119,10 @@ root, and compares a limited number of bytes of names.
   root. It then holds for its own names and until its own end.
 - Limits for hosts, addresses and directories are applied. Where a signer sets
   a limit for another kind of name, a certificate with such a name is refused.
-- A root that a user turned off in the settings of Android is still in the
-  directory that `src/system_roots.dart` reads.
+- On Android, the roots of the system count, but for those that the user turned
+  off in the settings. Those that a user or an administrator added do not, as for
+  most apps. What the app says about networks in its `network_security_config`
+  is not read.
 
 macOS, iOS and Windows only tell whether they trust a certificate, not whom they
 trust. Without other roots, they decide after this package has checked the name,

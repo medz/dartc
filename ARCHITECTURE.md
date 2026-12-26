@@ -61,7 +61,7 @@ The root is a Pub workspace that is not published.
 | --- | --- |
 | `pub/dartc/` | The published package: the `dartc` command, the compiler API and the declarations for C. |
 | `pub/dartc_*/` | The compiler and what it links into programs. None of these packages is published. |
-| `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. |
+| `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. The `dart:` libraries hold a copy of it, which is apart from the version that a program names. |
 | `third_party/` | The Dart [language specification](third_party/language) and co19, the conformance suite, each at a fixed commit. |
 | `test/` | What users see: co19, programs with their output, the command and callers in C. |
 | `bench/` | Sizes, times and memory, and [the gate](bench/README.md#the-gate) that CI holds them to. |
@@ -86,7 +86,7 @@ There is no cycle.
 | `dartc_optimize` | Rewrites MIR to do the same with less. | It never sees LIR, the target or the source. |
 | `dartc_lowering` | Translates MIR to LIR: layouts, checks, barriers and calls of the runtime. It makes loops wide. | It chooses no instructions. |
 | `dartc_runtime` | Gives the functions in LIR that programs share. Each names what else it needs. | It holds no function that every program would have to take. |
-| `dartc_libraries` | The `dart:` libraries, in Dart. | They ask the machine through `primitives.dart` alone. |
+| `dartc_libraries` | The `dart:` libraries, in Dart. On Android, clients without a certificate use `pub/tls` for secure connections. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
 | `dartc_object` | Sections, symbols and relocations, and the formats of objects and archives. | It knows nothing of Dart objects. |
@@ -254,8 +254,19 @@ class can come.
 
 ### The heap
 
-- **Objects never move.** A loop can keep the address of an element, and C can use
-  the memory that it was lent.
+- **What a frame names never moves,** and neither does the memory behind typed
+  data. A loop can keep the address of an element, and C can use the memory that
+  it was lent.
+- **New objects move once, in large programs.** They go into
+  [chunks](pub/dartc_runtime/lib/src/chunks.dart) of 32 KB. A collection moves
+  what lives there to the old objects, so most chunks are empty again at once.
+  Where most new objects live for a while and then die, as in a cache, or where
+  each collection reads more old objects again than there are new ones, copies are
+  in vain. New objects then go between those that stay, until that has changed. They
+  also do where those lie so far apart that the heap, though it has enough free
+  space, would have to grow by more than an eighth for chunks. The code for
+  chunks takes about 4 KB, so programs with less than 128 KB of code always do
+  that.
 - **Marking is precise for what the maps name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return
@@ -266,9 +277,6 @@ class can come.
 - **Each isolate has a heap of its own.** No object is in two. Several threads can
   [mark](pub/dartc_runtime/lib/src/sharing.dart) one large heap.
 - **A program without objects has no heap,** no collector and no maps.
-
-A young generation that moves what survives is planned. It will change the first
-rule for new objects.
 
 ### Throwing
 
@@ -288,6 +296,8 @@ The optimizer finds these computations in plain Dart, in any package:
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
 | [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
+| [A round of the cipher AES](pub/dartc_optimize/lib/src/cipher_rounds.dart), from tables or bit by bit, for one block or several at once | `AESENC`, `AESENCLAST` | `AESE`, `AESMC` |
+| [A product of two polynomials](pub/dartc_optimize/lib/src/polynomials.dart) over the field of two elements modulo a third one of degree 128, as in GHASH | `PCLMULQDQ` | `PMULL`, `PMULL2` |
 
 A function for the upper word can look like this:
 
@@ -307,6 +317,17 @@ the carry of a sum `s` of `a` and `b`, turns the highest bit of both first:
 const lowest = -0x8000000000000000;
 if (s ^ lowest < a ^ lowest) high++;
 ```
+
+The last two are found by what each bit of the result is, whatever computes it. For
+that, the optimizer [writes each bit](pub/dartc_optimize/lib/src/bit_values.dart) as
+an exclusive or of terms, in the only way there is. A term is a function of one
+byte, or the product of two bits. It follows calls, constant tables and loops with
+a known number of trips. What it would put in place is written out in the same way,
+and taken only if every bit is equal. A processor may lack these instructions, so
+the function holds what it was before too, and
+[asks](pub/dartc_ir/lib/ssa.dart) at its start. The answer never depends on
+the data. Programs for macOS and iOS do not ask, since every processor there has them.
+A program that has neither computation is the same byte for byte.
 
 Code in another form is right too, and only slower. [Test](test/instructions_test.dart)
 

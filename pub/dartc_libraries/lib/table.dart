@@ -3,7 +3,7 @@ library;
 
 import 'package:dartc_libraries/primitives.dart';
 
-/// Whoever reads or removes an element has its number from [add].
+/// Whoever writes or removes an element has its number from [add].
 final class Table<E>() {
   Storage<E?> _elements = Storage<E?>.empty();
 
@@ -13,7 +13,8 @@ final class Table<E>() {
   var _length = 0;
   var _freeCount = 0;
 
-  E? operator [](int index) => _elements[index];
+  /// Null if nothing has the number, even one that this never gave out.
+  E? operator [](int index) => index < _length ? _elements[index] : null;
 
   void operator []=(int index, E element) => _elements[index] = element;
 

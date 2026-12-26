@@ -73,6 +73,10 @@ final class const CallSignature({
   /// How many registers the callee may change, in the order in which the ISA
   /// hands them out, or null for those of the C convention.
   final int? changes,
+
+  /// How many of the last arguments the caller leaves out, as what becomes of
+  /// them does not matter. Their registers can hold anything.
+  final int unset = 0,
 }) {
   /// The call that passes [parameters] and returns [results]. What it returns
   /// in [returnsDouble] and [returnsReference] is the first of several.
@@ -112,6 +116,7 @@ final class const CallSignature({
           indirectResult == other.indirectResult &&
           context == other.context &&
           changes == other.changes &&
+          unset == other.unset &&
           doubles.length == other.doubles.length &&
           doubles.containsAll(other.doubles) &&
           references.length == other.references.length &&
@@ -542,6 +547,13 @@ const trampolineDataBytes = 32;
 /// Where among them [currentIsolate] of who made the function is.
 const trampolineIsolate = 24;
 const trampolineDistance = 1 << 16;
+
+/// Whether the processor has instructions for the ciphers and polynomials of
+/// [LaneArithmetic]. The answer is always the same.
+const cipherInstructions = Declaration(
+  library: 'dartc:processor',
+  name: 'cipherInstructions',
+);
 
 /// Replaces a naturally aligned word, whose address is the first argument, by
 /// the third if it is the second, and returns the old value. The one step

@@ -78,10 +78,7 @@ extension on _Builder {
       }),
       _Instances(:final classes, types: [], nullable: false) => _typeOfOne(
         value.word,
-        {
-          for (final c in classes)
-            c: isShown ? _shownOf(c) : sources._typeOf(c),
-        },
+        {for (final c in classes) c: isShown ? _shownOf(c) : _testedOf(c)},
       ),
       final _Record record => _recordType(
         value,
@@ -241,6 +238,13 @@ extension on _Builder {
     Map<int, _Word?> words,
     _Typed Function(Set<int> tabled) select,
   ) {
+    if (_allBySteps(words) case final symbols?) {
+      final table = sources._tableOf(ConstantTable(words.keys, symbols));
+      return .of(
+        sources._declared(type)!,
+        _define(SelectedConstant(tag, table)),
+      );
+    }
     final runs = _denseRuns([
       for (final MapEntry(key: tag, value: word) in words.entries)
         if (word != null) tag,
@@ -280,6 +284,17 @@ extension on _Builder {
     );
   }
 
+  /// The symbols of [words] if no tag between them is missing. A place of a
+  /// table for all then takes less than a comparison with its jump.
+  static List<String>? _allBySteps(Map<int, _Word?> words) {
+    if (words.length < 3) return null;
+    final symbols = [for (final word in words.values) ?word?.reference];
+    final distance = words.keys.last - words.keys.first;
+    return symbols.length == words.length && distance == words.length - 1
+        ? symbols
+        : null;
+  }
+
   /// The longest parts of [tags], which ascend, that a table serves best. A
   /// comparison with a jump and the address of a type take three words.
   List<List<int>> _denseRuns(Iterable<int> tags) {
@@ -298,6 +313,19 @@ extension on _Builder {
   InterfaceType _shownOf(_Class c) {
     final type = sources._typeOf(c);
     return _publicType(type) ?? type;
+  }
+
+  /// The type of [c] as far as a test of an object needs it. The tags alone
+  /// tell which types a plain class has, so it keeps no type for that.
+  DartType _testedOf(_Class c) =>
+      _isTold(c) ? model.objectType : sources._typeOf(c);
+
+  /// Whether no type argument tells instances of [c] apart, nor those of a
+  /// supertype.
+  bool _isTold(_Class c) {
+    final type = sources._typeOf(c);
+    return type.typeArguments.isEmpty &&
+        type.allSupertypes.every((t) => t.typeArguments.isEmpty);
   }
 
   /// The type of the objects of [t], as far as it is known.

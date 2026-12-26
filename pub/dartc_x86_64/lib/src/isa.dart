@@ -20,7 +20,7 @@ final class X64Isa(final X64Abi abi) implements Isa {
   CatchMark get catchMark => x64CatchMark;
 
   @override
-  Map<String, int> get storage => const {fusedState: 4};
+  Map<String, int> get storage => const {fusedState: 4, cipherState: 4};
 
   @override
   Fragment compile(
@@ -108,9 +108,13 @@ final class X64Isa(final X64Abi abi) implements Isa {
   @override
   Fragment? compareExchange(String symbol) => null;
 
+  static const _ciphers = 'dartc:processor.cipherInstructions';
+  static Fragment _probeCiphers() => cipherProbe(_ciphers);
+
   @override
   Map<String, Fragment Function()> get services => const {
     fusedProbeSymbol: fusedProbe,
+    _ciphers: _probeCiphers,
   };
 
   @override

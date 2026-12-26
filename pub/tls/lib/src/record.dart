@@ -58,6 +58,9 @@ sealed class Protection() {
   /// The type of what [record] holds, and what it holds.
   (int, Uint8List) open(Uint8List record);
 
+  /// Whether [record] is the next one, which [open] can still open then.
+  bool fits(Uint8List record) => false;
+
   /// Overwrites the key.
   void clear();
 
@@ -71,7 +74,11 @@ sealed class Protection() {
 }
 
 /// No protection, before there is a key.
-final class Unprotected() extends Protection {
+final class Unprotected({
+  /// Whether the first record names an old version, which old servers want to
+  /// see there.
+  final bool _beginsOld = false,
+}) extends Protection {
   @override
   int get limit => longestText;
 
@@ -80,8 +87,7 @@ final class Unprotected() extends Protection {
     final record = Uint8List(_headerBytes + text.length);
     Protection._describe(record, type, text.length);
     record.setAll(_headerBytes, text);
-    // Old servers want to see this version in the first record.
-    if (_count++ == 0) record[2] = 1;
+    if (_count++ == 0 && _beginsOld) record[2] = 1;
     return record;
   }
 
@@ -152,18 +158,27 @@ final class Protection13(
   }
 
   @override
+  bool fits(Uint8List record) {
+    final text = _open(record);
+    _count--;
+    return text != null;
+  }
+
+  Uint8List? _open(Uint8List record) => _aead.open(
+    _next(),
+    Uint8List.sublistView(record, 0, _headerBytes),
+    Uint8List.sublistView(record, _headerBytes),
+  );
+
+  @override
   (int, Uint8List) open(Uint8List record) {
     if (record[0] != ContentType.applicationData) {
       throw const TlsFailure(
         .unexpectedMessage,
-        'The server does not protect what it sends.',
+        'The other side does not protect what it sends.',
       );
     }
-    final text = _aead.open(
-      _next(),
-      Uint8List.sublistView(record, 0, _headerBytes),
-      Uint8List.sublistView(record, _headerBytes),
-    );
+    final text = _open(record);
     if (text == null) throw _Encryption._broken;
     if (text.length > longestText + 1) throw _overflow;
     // Zeros may follow the type.

@@ -1,7 +1,8 @@
 part of '../dartc_runtime.dart';
 
-/// A tag and an aligned byte count. The caller fills the payload before
-/// any read, publication or subsequent collection.
+/// An aligned byte count and a tag, which a caller that writes it leaves out.
+/// The caller fills the payload before any read, publication or subsequent
+/// collection.
 const allocateObject = Declaration(library: 'dartc:runtime', name: 'allocate');
 
 /// As [allocateBytes], but every byte of the new object must be written before
@@ -19,7 +20,7 @@ const allocateReferences = Declaration(
   name: 'allocateReferences',
 );
 
-/// A tag, the length of an array and its aligned byte count. What
+/// The aligned byte count of an array, its tag and its length. What
 /// [allocateBytes] and [allocateReferences] have in common.
 const _allocateCleared = Declaration(
   library: 'dartc:runtime',
@@ -43,8 +44,14 @@ const heapSafepoints = 'dartc.safepoints';
 // A processor can forward a word just stored only to a load of that word.
 // What the program reads with the cursor lies away from it, so that no load
 // of a pair waits for every allocation to reach the cache.
-const _scan = 0, _start = 8, _cursor = 16, _end = 24;
-const _limit = 32, _grant = 40;
+const _grant = 0, _start = 8, _end = 16;
+
+// The words of a grant. In a chunk the second one names the first free span
+// that comes after it. Elsewhere the search for narrow spans goes on there.
+const _cursor = 24, _spans = 32, _scan = _spans, _limit = 40;
+// Charge grants, independent of a region restoring an earlier cursor.
+const _spent = 48;
+const _grantWords = 4;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;
@@ -66,13 +73,12 @@ extension on WordBlock {
   }
 }
 
-const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
-const _budget = 80;
+const _workTop = 56, _epoch = 64, _old = 72, _threshold = 80;
+const _budget = 88;
 // The bytes that this collection read apart from the objects it marked.
-const _scanned = 88;
+const _scanned = 96;
 // A displacement below 128 takes one byte on x86-64.
-// Charge grants, independent of a region restoring an earlier cursor.
-const _top = 96, _spent = 104;
+const _top = 104;
 // How much of the arena the program does without. A collection comes before it
 // uses that too.
 const _idle = 112;
@@ -81,17 +87,23 @@ const _idle = 112;
 const _added = 120;
 // The bytes of the marked objects in which there are no references.
 const _untraced = 128;
-// Where the last mark of a collection ends. What follows was granted at once.
-const _tail = 136, _collections = 144;
+// Not zero while the grant in use is in a chunk. It is more than any budget.
+const _mode = 136, _inChunks = 1 << 40;
+// Where nothing moves, the end of the last mark of a collection. What follows
+// was granted at once.
+const _tail = _mode, _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
 // how much of that came before the program last needed all that it may use.
 const _largest = 152, _granted = 160, _needed = 168;
+// What a collection marks before other threads help.
+const _alone = 176;
 
-const _heapStateBytes = _externalLimit + 8;
+const _heapStateBytes = _nurseryEnd;
 // In an isolate, the memory for its heap, before it uses that too.
 const _held = _heapStateBytes;
 const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
 const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
+const _walkSpans = Declaration(library: 'dartc:runtime', name: 'walkSpans');
 const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 /// The address space the heap may grow into, reserved once, so objects
@@ -115,7 +127,7 @@ const _wideBits = 10, _wide = 1 << _wideBits;
 // The shortest span that is worth a search. An object in a shorter one than a
 // line of the cache shares it with others anyway.
 const _line = 64;
-const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
+const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk + _nookBytes;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
 
 /// The heap's first size.
@@ -172,6 +184,9 @@ final class HeapPlan(
   /// Whether an isolate can get the memory of one that ended.
   final bool handsOn = false,
 
+  /// Whether the program is large enough for the code that moves new objects.
+  final bool large = false,
+
   /// Whether pages take memory from others only once they are used.
   final bool overcommits = true,
 }) {
@@ -190,10 +205,13 @@ final class HeapPlan(
   late final bool indexed =
       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
 
+  /// Whether new objects go into chunks, from which those that live on move away.
+  late final bool moves = large && indexed;
+
   bool get _native => layouts.any((c) => c.weak?.native != null);
 
   int get bytes {
-    if (_rootless) return youngGrant + 8;
+    if (_rootless) return youngLimit + 8;
     if (indexed || counted) return _heapStateBytes;
     if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
@@ -216,35 +234,50 @@ final class HeapPlan(
         (!indexed || _tracerPlaces(this) > _mostPlaces(threads.host))) {
       threads = null;
     }
+    // Where nothing moves, a buffer is an array like others.
+    final buffers = {
+      for (final MapEntry(key: base, value: id) in _buffers.entries)
+        if (entries.contains(id)) base: id,
+    };
+    if (moves) entries = {...entries, ...buffers.keys};
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     final arrays = [
       for (final id in [allocateUnset, allocateBytes, allocateReferences])
-        if (entries.contains(id)) id,
+        if (entries.contains(id) || buffers.containsKey(id)) id,
     ];
     final shared = arrays.where((id) => id != allocateUnset).length == 2;
+    // In this order the loops of small programs need the least padding.
     return [
-      for (final id in arrays)
-        _array(pages, id, alone: alone, shared: shared, plan: this),
-      if (shared) _cleared(indexed),
+      _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
             entries.contains(allocateObject),
       ),
-      _reportExhausted(pages),
+      for (final id in arrays)
+        _array(
+          pages,
+          entries.contains(id) ? id : buffers[id]!,
+          like: id,
+          alone: alone,
+          shared: shared,
+          plan: this,
+        ),
+      if (shared) _cleared(indexed),
+      _Collector(pages, anchor, features, threads: threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(indexed, whole: entries.contains(rememberStore)),
-      if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
-        _Refill().build(),
-        _gather(pages),
-        _insert(),
-      ] else if (!_rootless)
-        _hole(),
-      _frameLookup(instructionBytes, anchor: anchor, features: modules),
-      _Collector(pages, anchor, features, threads: threads).build(),
+        _Refill(moves: moves).build(),
+        if (moves) ..._nurseryServices(pages, features),
+        _gather(pages, moves: moves),
+        _insert(moves: moves),
+      ],
+      if (entries.contains(releaseStorage)) _releaseArray(features),
+      _reportExhausted(pages),
+      if (!indexed && !_rootless) _hole(),
       if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) _extend(features, commit),
       ..._lifetimeServices(features),
@@ -257,6 +290,11 @@ final class HeapPlan(
       for (final id in [disposeHeap, dropHeap])
         if (entries.contains(id)) _dispose(id, features.mapped),
       if (entries.contains(sizeOfInstance)) _sizeOf(features),
+      if (entries.contains(hashAddress)) _firstAddress(moves: moves),
+      if (entries.contains(holdObjects)) _holdStill(moves: moves),
+      if (!moves)
+        for (final MapEntry(key: base, value: id) in buffers.entries)
+          if (entries.contains(base)) _sameAs(id, base),
       if (entries.contains(layoutTable)) _tableOfLayouts(),
     ];
   }
@@ -336,10 +374,10 @@ const _returnsReference = CallSignature(returnsReference: true);
   ValueId heap,
   ValueId bytes,
 ) {
-  final cursor = attempt.add(LoadWord(heap, .word, _cursor));
+  final cursor = attempt.read(heap, _cursor);
   final after = attempt.sum(cursor, bytes);
-  final limit = attempt.add(LoadWord(heap, .word, _limit));
-  attempt.end = Branch(attempt.less(limit, after), short.edge(), fits.edge());
+  final limit = attempt.read(heap, _limit);
+  attempt.branch(attempt.less(limit, after), short, fits);
   fits.write(heap, _cursor, after);
   return (cursor, after, limit);
 }
@@ -358,7 +396,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
   LirFunction build(bool initial) {
     final reuse = plan.indexed;
     final entry = f.block(2);
-    final [tag, request] = entry.parameters;
+    final [request, tag] = entry.parameters;
     bytes = request;
     if (plan._rootless && initial) {
       final opened = f.block(1);
@@ -377,7 +415,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     CallDirect collect() =>
         CallDirect(_collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
-    heap = entry.add(DataAddress(heapState));
+    heap = entry.data(heapState);
     var first = entry;
     if (!everyAllocation) {
       // The usual way is in front of the loop, so it needs no frame.
@@ -386,7 +424,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       final (cursor, _, _) = _claim(entry, usual, first, heap, bytes);
       _tag(usual, cursor, tag);
     }
-    first.end = Jump(attempt.edge([first.number(everyAllocation ? 1 : 0)]));
+    first.jump(attempt, [first.number(everyAllocation ? 1 : 0)]);
     final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
     if (everyAllocation) fits.write(heap, _limit, after);
     _tag(fits, cursor, tag);
@@ -395,30 +433,26 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     again = f.block();
     grow = f.block();
     collected = attempt.parameters.single;
-    start = none.add(LoadWord(heap, .word, _start));
-    end = none.add(LoadWord(heap, .word, _end));
+    start = none.read(heap, _start);
+    end = none.read(heap, _end);
     retry = attempt.edge([collected]);
     var short = none;
     if (plan._native) {
       short = f.block();
-      none.end = Branch(
-        none.add(LoadWord(heap, .word, _threshold)),
-        short.edge(),
-        again.edge(),
-      );
+      none.branch(none.read(heap, _threshold), short, again);
     }
     if (reuse) {
       _tryRefill(short, later, exhausted, tag);
     } else {
       final more = short.less(limit, end);
-      short.end = Branch(more, later.edge(), exhausted.edge());
-      later.add(CallDirect(_nextHole, [limit]));
+      short.branch(more, later, exhausted);
+      later.call(_nextHole, [limit]);
       later.end = Jump(retry);
-      exhausted.end = Branch(collected, grow.edge(), again.edge());
+      exhausted.branch(collected, grow, again);
     }
     // Zero until collection, one after a full walk, two after a young one.
     final young = again.add(collect());
-    again.end = Jump(attempt.edge([again.offset(young, 1)]));
+    again.jump(attempt, [again.offset(young, 1)]);
     _growArena();
     return f.finish(signature: _returnsReference);
   }
@@ -434,51 +468,51 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     WordBlock exhausted,
     ValueId tag,
   ) {
-    short.end = Branch(start, later.edge(), again.edge());
-    final found = later.add(CallDirect(_reuse, [bytes]));
+    short.branch(start, later, again);
+    final found = later.call(plan.moves ? _renew : _reuse, [bytes]);
     final ready = f.block();
-    later.end = Branch(found, ready.edge(), exhausted.edge());
+    later.branch(found, ready, exhausted);
     _tag(ready, found, tag);
     final enough = exhausted.less(
-      exhausted.sum(bytes, exhausted.add(LoadWord(heap, .word, _spent))),
-      exhausted.add(LoadWord(heap, .word, _budget)),
+      exhausted.sum(
+        // Where chunks are full, a collection comes first.
+        plan.moves ? exhausted.sum(bytes, exhausted.read(heap, _mode)) : bytes,
+        exhausted.read(heap, _spent),
+      ),
+      exhausted.read(heap, _budget),
     );
     final pressure = f.block();
-    exhausted.end = Branch(
-      exhausted.add(SelectI64(collected, collected, enough)),
-      grow.edge(),
-      pressure.edge(),
+    exhausted.branch(
+      exhausted.choose(collected, collected, enough),
+      grow,
+      pressure,
     );
-    final threshold = pressure.add(LoadWord(heap, .word, _threshold));
-    final budget = pressure.add(LoadWord(heap, .word, _budget));
+    final threshold = pressure.read(heap, _threshold);
+    final budget = pressure.read(heap, _budget);
     final large = pressure.less(budget, pressure.scaled(bytes, 2));
-    final occupied = pressure.add(LoadWord(heap, .word, _old));
+    final occupied = pressure.read(heap, _old);
     final roomy = pressure.less(
       pressure.scaled(occupied, 2),
       pressure.distance(start, end),
     );
-    final trace = pressure.add(SelectI64(large, roomy, large));
+    final trace = pressure.choose(large, roomy, large);
     pressure.write(
       heap,
       _threshold,
-      pressure.add(SelectI64(trace, pressure.number(0), threshold)),
+      pressure.choose(trace, pressure.number(0), threshold),
     );
-    pressure.end = Jump(again.edge());
+    pressure.jump(again);
   }
 
   void _growArena() {
-    final base = grow.add(LoadWord(heap, .word, _cursor));
+    final base = grow.read(heap, _cursor);
     final after = grow.sum(base, bytes);
     final failed = f.block(), grown = f.block(), stop = f.block();
     final back = grow.offset(start, _reserve);
-    grow.end = Branch(grow.less(back, after), failed.edge(), grown.edge());
+    grow.branch(grow.less(back, after), failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));
-    failed.end = Branch(
-      failed.add(EqualI64(collected, failed.number(1))),
-      stop.edge(),
-      again.edge(),
-    );
+    failed.branch(failed.equal(collected, failed.number(1)), stop, again);
     _abort(stop);
 
     final rounded = grown.sum(

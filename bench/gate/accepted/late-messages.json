@@ -1,0 +1,6 @@
+{
+  "why": "A message to an isolate that has ended is ignored, also if a later isolate got its mailbox and has fewer ports. Without the comparison it read memory outside of the table of ports and could end the program with a fault.",
+  "bytes": {
+    "dartc": 104
+  }
+}

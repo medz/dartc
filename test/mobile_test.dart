@@ -14,7 +14,11 @@ import 'support/compile.dart';
 void main() {
   late final Directory work;
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-mobile-'));
-  tearDownAll(() => work.deleteSync(recursive: true));
+  SecureServerSocket? listening;
+  tearDownAll(() async {
+    await listening?.close();
+    work.deleteSync(recursive: true);
+  });
 
   Future<String> tool(
     String name,
@@ -26,6 +30,28 @@ void main() {
     return run.stdout as String;
   }
 
+  /// A server for the apps, whose certificate nobody signed.
+  late final server = () async {
+    await tool('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '9'],
+      ...['-subj', '/CN=localhost', '-keyout', '${work.path}/key.pem'],
+      ...['-out', '${work.path}/certificate.pem'],
+    ]);
+    final server = listening = await SecureServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      SecurityContext()
+        ..useCertificateChain('${work.path}/certificate.pem')
+        ..usePrivateKey('${work.path}/key.pem'),
+    );
+    // Whoever refuses the certificate ends the connection.
+    server.listen(
+      (socket) => (socket..write('secret')).close().ignore(),
+      onError: (Object _) {},
+    );
+    return server.port;
+  }();
+
   Future<String> library(
     Target to,
     LibraryKind kind,
@@ -35,77 +61,62 @@ void main() {
     final path = '${work.path}/${name ?? to.label}.$extension';
     final label = to.label.replaceAll('_', '-');
     final header = '${work.path}/app.h';
-    await keptOutputs(
-      // A shared library holds the name of its file.
-      ['mobile', label, kind.name, File(path).uri.pathSegments.last],
-      'test/mobile/app.dart',
-      [path, header],
-      () async {
-        final built = await command([
-          'test/mobile/app.dart',
-          ...['--emit', kind.name, '--target', label],
-          ...['--header', header, '-o', path],
-        ]);
-        expect(built, (code: 0, output: '', errors: ''));
-      },
+    expect(
+      await command([
+        'test/mobile/app.dart',
+        ...['--emit', kind.name, '--target', label],
+        ...['--header', header, '-o', path],
+      ]),
+      (code: 0, output: '', errors: ''),
     );
     return path;
   }
 
-  group(
-    'iOS',
-    () {
-      for (final (to, sdk, triple, platform) in [
-        (Target.iosArm64, 'iphoneos', 'ios16', 2),
-        (Target.iosSimulatorArm64, 'iphonesimulator', 'ios16-simulator', 7),
+  group('iOS', () {
+    for (final (to, sdk, triple, platform) in [
+      (Target.iosArm64, 'iphoneos', 'ios16', 2),
+      (Target.iosSimulatorArm64, 'iphonesimulator', 'ios16-simulator', 7),
+    ]) {
+      for (final (kind, extension) in [
+        (LibraryKind.object, 'o'),
+        (LibraryKind.static, 'a'),
       ]) {
-        for (final (kind, extension) in [
-          (LibraryKind.object, 'o'),
-          (LibraryKind.static, 'a'),
-        ]) {
-          test(
-            'an app links the ${kind.name} library for ${to.label}',
-            () async {
-              final code = await library(to, kind, extension);
-              if (preparing) return;
-              expect(
-                await tool('xcrun', ['otool', '-l', code]),
-                contains(' platform $platform\n'),
-              );
-              final app = '${work.path}/app-${to.label}-$extension';
-              await tool('xcrun', [
-                ...['--sdk', sdk, 'clang', '-Wall', '-Werror'],
-                ...['-target', 'arm64-apple-$triple', '-iquote', work.path],
-                ...['test/mobile/app.c', code, '-o', app],
-              ]);
-              final run = Platform.environment['DARTC_IOS_SIMULATOR'];
-              if (to != .iosSimulatorArm64 || run == null) return;
-              // The work of the host must not decide whether a thread starts.
-              final observer = '${work.path}/observe.dylib';
-              await tool('xcrun', [
-                ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
-                ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
-              ]);
-              final [name, ...arguments] = run.split(' ');
-              expect(
-                await tool(
-                  name,
-                  [...arguments, app],
-                  {
-                    'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
-                    'SIMCTL_CHILD_TEST_CPUS': '2',
-                  },
-                ),
-                _output('ios ios_arm64 8 true false'),
-              );
-            },
+        test('an app links the ${kind.name} library for ${to.label}', () async {
+          final code = await library(to, kind, extension);
+          expect(
+            await tool('xcrun', ['otool', '-l', code]),
+            contains(' platform $platform\n'),
           );
-        }
+          final app = '${work.path}/app-${to.label}-$extension';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-Wall', '-Werror'],
+            ...['-target', 'arm64-apple-$triple', '-iquote', work.path],
+            ...['test/mobile/app.c', code, '-o', app],
+          ]);
+          final run = Platform.environment['DARTC_IOS_SIMULATOR'];
+          if (to != .iosSimulatorArm64 || run == null) return;
+          // The work of the host must not decide whether a thread starts.
+          final observer = '${work.path}/observe.dylib';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
+            ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
+          ]);
+          final [name, ...arguments] = run.split(' ');
+          expect(
+            await tool(
+              name,
+              [...arguments, app, '${await server}'],
+              {
+                'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
+                'SIMCTL_CHILD_TEST_CPUS': '2',
+              },
+            ),
+            _output('ios ios_arm64 8 true false'),
+          );
+        });
       }
-    },
-    testOn: preparing ? null : 'mac-os',
-    skip: preparing && target.system != .macos,
-  );
+    }
+  }, testOn: 'mac-os');
 
   final ndk = Platform.environment['ANDROID_NDK_ROOT'];
   final sdk = Platform.environment['ANDROID_HOME'];
@@ -160,10 +171,12 @@ void main() {
           const place = '/data/local/tmp';
           await adb(['push', watcher, app, code, place]);
           String name(String path) => path.split('/').last;
+          final port = await server;
+          await adb(['reverse', 'tcp:$port', 'tcp:$port']);
           final told = await adb([
             'shell',
             'cd $place && TEST_CPUS=4 LD_LIBRARY_PATH=. '
-                './watcher ./${name(app)} 2>&1',
+                './watcher ./${name(app)} $port 2>&1',
           ]);
           final joined = RegExp(r'^joined .*\n', multiLine: true);
           expect(joined.allMatches(told), hasLength(1));
@@ -257,4 +270,4 @@ void main() {
 /// The calls that depend on each other start no thread, and the others do. The
 /// app has [counted] whether it saw one.
 String _output(String system, {int counted = 1}) =>
-    '$system false false\n903\n1000\n1 1\n3 0 13 $counted\n';
+    '$system false false\n903\n1000\n1 1\n1 1\n3 0 13 $counted\n';

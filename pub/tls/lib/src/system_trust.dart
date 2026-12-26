@@ -1,4 +1,4 @@
-/// Whether the system trusts a server, where only the system can tell.
+/// Whether the system trusts the other side, where only the system can tell.
 library;
 
 import 'dart:async';
@@ -7,7 +7,10 @@ import 'dart:typed_data';
 
 import 'apple_trust.dart';
 import 'certificate.dart';
+import 'connection.dart';
 import 'failure.dart';
+import 'roots.dart';
+import 'system_roots.dart';
 import 'trust.dart';
 import 'windows_trust.dart';
 
@@ -16,17 +19,39 @@ import 'windows_trust.dart';
 bool get systemJudges =>
     Platform.isMacOS || Platform.isIOS || Platform.isWindows;
 
+/// Why the system does not trust the other side that [side] judges, or null if it
+/// does. That takes a future if the system has to ask others first.
+///
+/// Those in [others] may vouch for the other side too.
+FutureOr<TlsFailure?> judgeAsSystem(
+  TlsConnection side, {
+  required DateTime now,
+  TlsRoots? others,
+}) {
+  if (!systemJudges) {
+    final more = others?.certificates ?? const [];
+    return side.judge(TlsRoots([...more, ...rootsInFiles()]), now: now);
+  }
+  if (others != null && side.judge(others, now: now) == null) return null;
+  return judgeBySystem(
+    side.certificates,
+    host: side is TlsClient ? side.host : null,
+    now: now,
+  );
+}
+
 /// Why the system does not trust the server [host] with [certificates], its own
-/// first, at the time [now], or null if it does.
+/// first, at the time [now], or null if it does. Without a [host], they are those
+/// of a client.
 ///
 /// That takes a future if the system has to ask others first.
 FutureOr<TlsFailure?> judgeBySystem(
   List<Uint8List> certificates, {
-  required String host,
+  required String? host,
   required DateTime now,
 }) {
   final leaf = Certificate(certificates.first);
-  final failure = judgeServerItself(leaf, host);
+  final failure = judgeItself(leaf, host);
   if (failure != null) return failure;
   if (leaf.algorithm == null) {
     return const TlsFailure(
@@ -35,7 +60,9 @@ FutureOr<TlsFailure?> judgeBySystem(
     );
   }
   final chain = [leaf.bytes, ...certificates.skip(1).where(_isKnown)];
-  final name = host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+  final name = host != null && host.endsWith('.')
+      ? host.substring(0, host.length - 1)
+      : host;
   return Platform.isWindows
       ? judgeByWindows(chain, name, now)
       : judgeByApple(chain, name, now);

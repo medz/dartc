@@ -115,13 +115,35 @@ extension on _Builder {
       _suspendWith(_evaluated(source.left(node), type));
       return false;
     }
-    return _each(node, source.left(node), as: model.iterableType(type), (
-      value,
-      own,
-    ) {
-      _suspendWith(_checked(type, value, own: own));
-      return false;
-    });
+    final own = scope.resolve(_typeOf(source.left(node)));
+    final elements = _checked(
+      model.iterableType(type),
+      _expression(source.left(node)),
+      own: own,
+    );
+    if (own is InterfaceType && own.element != model.iterableElement) {
+      return _eachOf(node, elements, own, (value, own) {
+        _suspendWith(_checked(type, value, own: own));
+        return false;
+      });
+    }
+    _yieldAll(elements, type);
+    return false;
+  }
+
+  /// Has the iterator run the body of [elements] in place of this one until
+  /// that ends. Only an object of the same class has one that writes elements
+  /// as this one does.
+  void _yieldAll(_Typed elements, DartType type) {
+    final tag = _tagNumber(objects.own('GeneratedIterable', [type]).tag);
+    final isGenerated = _define(WordEquals(_tagOf(elements), tag));
+    _callOwn(
+      '_enterBody',
+      [type],
+      [_iterator!, elements, .of(_Value.boolean, isGenerated)],
+    );
+    _define(Suspend(_literal(0), toOne: true));
+    _callOwn('_throwFailure', [type], [_iterator!]);
   }
 
   void _suspendWith(_Typed value) {

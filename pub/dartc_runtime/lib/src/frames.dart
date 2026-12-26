@@ -235,15 +235,15 @@ LirFunction _frameLookup(
   final f = WordBuilder(_lookupFrame);
   final first = f.block(1), offset = first.parameters.single;
   if (features == null) {
-    _findFrame(f, first, offset, first.add(DataAddress(heapSafepoints)), unit);
+    _findFrame(f, first, offset, first.data(heapSafepoints), unit);
     return f.finish();
   }
   final find = f.block(2),
       own = f.block(),
-      address = first.add(AddI64(offset, first.add(DataAddress(anchor))));
+      address = first.sum(offset, first.data(anchor));
   final (inside, module, at) = features.locate(f, first, address, own.edge());
-  inside.end = Jump(find.edge([at, features.table(inside, module, .frames)]));
-  own.end = Jump(find.edge([offset, own.add(DataAddress(heapSafepoints))]));
+  inside.jump(find, [at, features.table(inside, module, .frames)]);
+  own.jump(find, [offset, own.data(heapSafepoints)]);
   final [pc, table] = find.parameters;
   _findFrame(f, find, pc, table, unit);
   return f.finish();
@@ -259,56 +259,40 @@ void _findFrame(
   final slice = f.block(), probe = f.block(4);
   final read = f.block(), step = f.block(), hit = f.block();
   final digit = f.block(), miss = f.block();
-  final n = entry.add(LoadWord(table, .word32));
-  final pc = entry.add(UnsignedDivideI64(offset, entry.number(unit)));
+  final n = entry.load(table, .word32);
+  final pc = entry.divided(offset, entry.number(unit));
   final scale = entry.number(FrameTable._slice ~/ unit);
-  final bucket = entry.add(UnsignedDivideI64(pc, scale));
-  entry.end = Branch(
-    entry.add(SignedLessI64(bucket, n)),
-    slice.edge(),
-    miss.edge(),
-  );
-  final low = slice.add(SubProductI64(pc, bucket, scale));
+  final bucket = entry.divided(pc, scale);
+  entry.branch(entry.less(bucket, n), slice, miss);
+  final low = slice.minusProduct(pc, bucket, scale);
   final range = slice.advance(table, bucket, 4);
-  final limit = slice.add(LoadWord(range, .word32, 8));
+  final limit = slice.load(range, .word32, 8);
   final zero = slice.number(0);
-  slice.end = Jump(
-    probe.edge([slice.add(LoadWord(range, .word32, 4)), low, zero, zero]),
-  );
+  slice.jump(probe, [slice.load(range, .word32, 4), low, zero, zero]);
   final [i, remaining, plan, delta] = probe.parameters;
-  probe.end = Branch(
-    probe.add(SignedLessI64(i, limit)),
-    read.edge(),
-    miss.edge(),
-  );
-  final byte = read.add(LoadWord(read.add(AddI64(table, i)), .byte));
+  probe.branch(probe.less(i, limit), read, miss);
+  final byte = read.load(read.sum(table, i), .byte);
   final next = read.offset(i, 1);
   final radix = read.number(128);
-  final joined = read.add(AddI64(byte, read.add(MulI64(delta, radix))));
-  read.end = Branch(
-    read.add(SignedLessI64(byte, radix)),
-    step.edge(),
-    digit.edge(),
-  );
-  final prefix = digit.add(SubI64(joined, radix));
-  digit.end = Jump(probe.edge([next, remaining, plan, prefix]));
+  final joined = read.sum(byte, read.times(delta, radix));
+  read.branch(read.less(byte, radix), step, digit);
+  final prefix = digit.minus(joined, radix);
+  digit.jump(probe, [next, remaining, plan, prefix]);
   final span = 128 ~/ unit;
   final limitGap = step.number(span - 1);
-  final gap = unit == 1 ? byte : step.add(AndI64(byte, limitGap));
-  final key = unit == 1
-      ? delta
-      : step.add(UnsignedDivideI64(joined, step.number(span)));
-  final program = step.add(XorI64(plan, key));
-  final rest = step.add(SubI64(remaining, gap));
-  final skip = step.add(EqualI64(byte, limitGap));
-  step.end = Branch(
-    step.add(SelectI64(skip, byte, rest)),
+  final gap = unit == 1 ? byte : step.both(byte, limitGap);
+  final key = unit == 1 ? delta : step.divided(joined, step.number(span));
+  final program = step.differs(plan, key);
+  final rest = step.minus(remaining, gap);
+  final skip = step.equal(byte, limitGap);
+  step.fork(
+    step.choose(skip, byte, rest),
     probe.edge([next, rest, program, zero]),
     hit.edge(),
   );
   final end = hit.advance(table, n, 4);
-  final plans = hit.add(AddI64(table, hit.add(LoadWord(end, .word32, 4))));
-  hit.end = Return(hit.add(AddI64(plans, program)));
+  final plans = hit.sum(table, hit.load(end, .word32, 4));
+  hit.end = Return(hit.sum(plans, program));
   miss.end = Return(miss.number(0));
 }
 
@@ -326,37 +310,32 @@ extension _Frames on _Collector {
     final visit = f.block(2), resumeFrame = f.block();
     final bank = frames._saves ? entry.add(StackSpace(16 * 8)) : null;
     final innermost = entry.add(FrameAddress());
-    entry.end = Jump(
-      walk.edge([
-        innermost,
-        if (link != null)
-          entry.add(LoadWord(entry.add(DataAddress(link)), .word)),
-      ]),
-    );
+    entry.jump(walk, [
+      innermost,
+      if (link != null) entry.read(entry.data(link), 0),
+    ]);
     final record = walk.parameters.first;
-    final text = walk.add(DataAddress(anchor));
-    final pc = walk.add(SubI64(walk.add(LoadWord(record, .word, 8)), text));
-    final descriptor = walk.add(CallDirect(_lookupFrame, [pc]));
-    final caller = walk.add(LoadWord(record, .word));
-    next.end = Jump(
-      walk.edge([caller, if (link != null) walk.parameters.last]),
-    );
+    final text = walk.data(anchor);
+    final pc = walk.minus(walk.read(record, 8), text);
+    final descriptor = walk.call(_lookupFrame, [pc]);
+    final caller = walk.read(record, 0);
+    next.jump(walk, [caller, if (link != null) walk.parameters.last]);
 
     final at = op.parameters.single;
-    final code = op.add(LoadWord(at, .byte));
+    final code = op.load(at, .byte);
     final decode = frames._masks ? f.block() : action;
-    op.end = Branch(code, decode.edge(), next.edge());
+    op.branch(code, decode, next);
     if (frames._masks) {
       _masks(decode, action, caller, bank!, at, code, op, next);
     }
     final read = frames._slots || frames._explicit ? f.block(2) : null;
     if (bank == null) {
-      action.end = Jump(read!.edge([at, action.number(0)]));
+      action.jump(read!, [at, action.number(0)]);
     } else {
       final reg = frames._slots ? f.block() : action;
       if (frames._slots) {
-        action.end = Branch(
-          action.add(SignedLessI64(code, action.number(FrameTable._register))),
+        action.fork(
+          action.less(code, action.number(FrameTable._register)),
           read!.edge([at, action.number(0)]),
           reg.edge(),
         );
@@ -366,21 +345,19 @@ extension _Frames on _Collector {
     if (read != null) _distance(read, caller, op, visit);
     final [addressOfRoot, following] = visit.parameters;
     _visit(visit, addressOfRoot, resumeFrame.edge());
-    resumeFrame.end = Jump(op.edge([following]));
+    resumeFrame.jump(op, [following]);
     final done = finish();
     final outer = f.block();
-    walk.end = Branch(descriptor, op.edge([descriptor]), outer.edge());
+    walk.fork(descriptor, op.edge([descriptor]), outer.edge());
     final stack = outer.distance(innermost, record);
-    outer.add(StoreWord(heap, stack, .word, _scanned));
+    outer.write(heap, _scanned, stack);
     if (link == null) {
-      outer.end = Jump(done.edge());
+      outer.jump(done);
     } else {
       final suspended = walk.parameters.last;
       final previous = f.block();
-      outer.end = Branch(suspended, previous.edge(), done.edge());
-      previous.end = Jump(
-        walk.edge([suspended, previous.add(LoadWord(suspended, .word, -8))]),
-      );
+      outer.branch(suspended, previous, done);
+      previous.jump(walk, [suspended, previous.read(suspended, -8)]);
     }
   }
 
@@ -401,45 +378,34 @@ extension _Frames on _Collector {
     final register = f.block(), mark = f.block(1), end = f.block();
     final restore = f.block(2), write = f.block();
     final index = decode.offset(code, -FrameTable._group);
-    decode.end = Branch(
-      decode.add(
-        UnsignedLessI64(
-          index,
-          decode.number(FrameTable._wide - FrameTable._group),
-        ),
-      ),
-      mask.edge(),
-      plain.edge(),
+    decode.branch(
+      decode.below(index, decode.number(FrameTable._wide - FrameTable._group)),
+      mask,
+      plain,
     );
-    final slots = mask.add(SignedLessI64(code, mask.number(FrameTable._bank)));
+    final slots = mask.less(code, mask.number(FrameTable._bank));
     final tail = mask.offset(code, -FrameTable._bank);
-    final bit = mask.add(AndI64(tail, mask.number(1)));
-    final high = mask.add(
-      SelectI64(slots, mask.number(0), mask.scaled(bit, 256)),
-    );
-    final low = mask.add(LoadWord(at, .byte, 1));
-    mask.end = Jump(loop.edge([mask.add(OrI64(high, low))]));
+    final bit = mask.both(tail, mask.number(1));
+    final high = mask.choose(slots, mask.number(0), mask.scaled(bit, 256));
+    final low = mask.load(at, .byte, 1);
+    mask.jump(loop, [mask.either(high, low)]);
     final bits = loop.parameters.single;
-    loop.end = Branch(bits, take.edge(), end.edge());
+    loop.branch(bits, take, end);
     final i = take.add(CountZerosI64(bits, trailing: true));
-    final more = take.add(AndI64(bits, take.offset(bits, -1)));
-    take.end = Branch(slots, slot.edge(), register.edge());
-    final word = slot.add(AddI64(i, slot.offset(index, 1)));
-    slot.end = Jump(mark.edge([slot.advance(caller, word, -8)]));
+    final more = take.both(bits, take.offset(bits, -1));
+    take.branch(slots, slot, register);
+    final word = slot.sum(i, slot.offset(index, 1));
+    slot.jump(mark, [slot.advance(caller, word, -8)]);
     final ptr = register.advance(bank, i, 8);
-    register.end = Jump(mark.edge([register.add(LoadWord(ptr, .word))]));
+    register.jump(mark, [register.read(ptr, 0)]);
     _visit(mark, mark.parameters.single, loop.edge([more]));
-    final n = end.add(UnsignedDivideI64(tail, end.number(2)));
-    end.end = Branch(
-      slots,
-      op.edge([end.offset(at, 2)]),
-      restore.edge([n, caller]),
-    );
+    final n = end.divided(tail, end.number(2));
+    end.fork(slots, op.edge([end.offset(at, 2)]), restore.edge([n, caller]));
     final [left, p] = restore.parameters;
-    restore.end = Branch(left, write.edge(), next.edge());
+    restore.branch(left, write, next);
     final j = write.offset(left, -1), source = write.offset(p, -8);
-    write.add(StoreWord(write.advance(bank, j, 8), source, .word));
-    write.end = Jump(restore.edge([j, source]));
+    write.write(write.advance(bank, j, 8), 0, source);
+    write.jump(restore, [j, source]);
   }
 
   void _register(
@@ -454,29 +420,23 @@ extension _Frames on _Collector {
   ) {
     final advance = reg.offset(at, 1);
     final restore = f.block(), record = f.block();
-    reg.end = Branch(
-      reg.add(SignedLessI64(code, reg.number(FrameTable._save))),
-      restore.edge(),
-      record.edge(),
-    );
+    reg.branch(reg.less(code, reg.number(FrameTable._save)), restore, record);
     ValueId address(WordBlock b, int first) =>
         b.advance(bank, b.offset(code, -first), 8);
     final source = address(restore, FrameTable._register);
-    restore.end = Jump(
-      visit.edge([restore.add(LoadWord(source, .word)), advance]),
-    );
+    restore.jump(visit, [restore.read(source, 0), advance]);
     if (frames._explicit) {
       final wide = frames._compact ? f.block() : record;
       if (frames._compact) {
         final small = f.block();
-        record.end = Branch(
-          record.add(SignedLessI64(code, record.number(FrameTable._compact))),
-          wide.edge(),
-          small.edge(),
+        record.branch(
+          record.less(code, record.number(FrameTable._compact)),
+          wide,
+          small,
         );
         _shortSave(small, bank, caller, code, advance, op);
       }
-      wide.end = Jump(read!.edge([advance, address(wide, FrameTable._save)]));
+      wide.jump(read!, [advance, address(wide, FrameTable._save)]);
     } else {
       _shortSave(record, bank, caller, code, advance, op);
     }
@@ -490,15 +450,15 @@ extension _Frames on _Collector {
     ValueId advance,
     WordBlock op,
   ) {
-    final r = b.add(AndI64(code, b.number(3)));
-    final k = b.add(UnsignedDivideI64(code, b.number(4)));
+    final r = b.both(code, b.number(3));
+    final k = b.divided(code, b.number(4));
     final addr = b.advance(
       caller,
       b.offset(k, 1 - FrameTable._compact ~/ 4),
       -8,
     );
-    b.add(StoreWord(b.advance(bank, r, 8), addr, .word));
-    b.end = Jump(op.edge([advance]));
+    b.write(b.advance(bank, r, 8), 0, addr);
+    b.jump(op, [advance]);
   }
 
   void _distance(
@@ -508,43 +468,39 @@ extension _Frames on _Collector {
     WordBlock visit,
   ) {
     final [at, target] = read.parameters;
-    final distance = read.add(LoadWord(at, .byte));
+    final distance = read.load(at, .byte);
     final next = read.offset(at, 1);
     var place = read, words = distance, after = next;
     if (frames._wide) {
       final wide = f.block();
       place = f.block(2);
-      read.end = Branch(
-        read.add(EqualI64(distance, read.number(FrameTable._wide))),
+      read.fork(
+        read.equal(distance, read.number(FrameTable._wide)),
         wide.edge(),
         place.edge([distance, next]),
       );
-      wide.end = Jump(
-        place.edge([wide.add(LoadWord(next, .word32)), wide.offset(next, 4)]),
-      );
+      wide.jump(place, [wide.load(next, .word32), wide.offset(next, 4)]);
       words = place.parameters.first;
       after = place.parameters.last;
     }
-    final ptr = place.add(
-      SubI64(caller, place.add(MulI64(words, place.number(8)))),
-    );
+    final ptr = place.minus(caller, place.times(words, place.number(8)));
     if (!frames._saves) {
-      place.end = Jump(visit.edge([ptr, after]));
+      place.jump(visit, [ptr, after]);
       return;
     }
     final save = frames._slots ? f.block() : place;
     if (frames._slots) {
-      place.end = Branch(target, save.edge(), visit.edge([ptr, after]));
+      place.fork(target, save.edge(), visit.edge([ptr, after]));
     }
-    save.add(StoreWord(target, ptr, .word));
-    save.end = Jump(op.edge([after]));
+    save.write(target, 0, ptr);
+    save.jump(op, [after]);
   }
 
   WordBlock _globals(WordBlock done) => roots.globals.fold(done, _words);
 
   WordBlock _words(WordBlock done, RootWords words) {
     final entry = f.block();
-    final start = entry.add(DataAddress(words.symbol));
+    final start = entry.data(words.symbol);
     final first = entry.offset(start, 8 * words.first);
     final limit = entry.offset(first, 8 * words.count);
     if (features.inline) {
@@ -553,17 +509,13 @@ extension _Frames on _Collector {
       entry.write(top, 0, limit);
       entry.write(top, 8, entry.offset(first, 1));
       entry.write(heap, _workTop, entry.offset(top, 16));
-      entry.end = Jump(done.edge());
+      entry.jump(done);
       return entry;
     }
     final loop = f.block(1), root = f.block();
-    entry.end = Jump(loop.edge([first]));
+    entry.jump(loop, [first]);
     final slot = loop.parameters.single;
-    loop.end = Branch(
-      loop.add(SignedLessI64(slot, limit)),
-      root.edge(),
-      done.edge(),
-    );
+    loop.branch(loop.less(slot, limit), root, done);
     _visit(root, slot, loop.edge([root.offset(slot, 8)]));
     return entry;
   }

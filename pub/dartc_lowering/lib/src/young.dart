@@ -294,21 +294,21 @@ extension on _Lowering {
     final join = _label();
     _split(Branch(full, Edge(slow), Edge(fast)), fast, const []);
     if (loop == null) _add(StoreWord(heap, after, .word, youngCursor));
-    if (!batch) _add(StoreWord(cursor, _number(tag), .word));
     _split(Jump(Edge(join, [cursor, if (loop != null) after])), join, [
       id,
       ?loop?.next,
     ]);
-    final tagged = _fresh(), made = _fresh();
+    // Both ways write the tag here, so the call does not need it.
+    if (!batch) _add(StoreWord(id, _number(tag), .word));
+    final made = _fresh();
     final collecting = <(ValueId, WordOp)>[
       if (loop != null) (_fresh(), StoreWord(heap, cursor, .word, youngCursor)),
-      (tagged, ConstI64(tag)),
       (
         made,
         CallDirect(
           allocateObject,
-          [tagged, bytes],
-          signature: const CallSignature(returnsReference: true),
+          [bytes],
+          signature: const CallSignature(returnsReference: true, unset: 1),
           collects: true,
         ),
       ),

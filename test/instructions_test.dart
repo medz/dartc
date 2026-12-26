@@ -67,6 +67,118 @@ int byBranch(int a, int b, int c, int d) {
 }
 ''';
 
+/// Ciphers and what authenticates their text in the ways that public code has
+/// them: a round of AES from tables, the last one, and a product of polynomials
+/// bit by bit. The last function uses those of `package:tls`.
+final _ciphers = () {
+  int times(int a, int b) {
+    var product = 0;
+    for (var i = 0; i < 8; i++) {
+      if (b >> i & 1 != 0) product ^= a << i;
+    }
+    for (var i = 14; i >= 8; i--) {
+      if (product >> i & 1 != 0) product ^= 0x11b << i - 8;
+    }
+    return product;
+  }
+
+  int substituted(int byte) {
+    var inverse = 0;
+    for (var i = 1; i < 256; i++) {
+      if (times(byte, i) == 1) inverse = i;
+    }
+    var all = 0x63;
+    for (var i = 0; i < 5; i++) {
+      all ^= inverse << i ^ inverse << i >> 8;
+    }
+    return all & 0xff;
+  }
+
+  final box = [for (var i = 0; i < 256; i++) substituted(i)];
+  final table = [
+    for (final s in box) times(s, 2) | s << 8 | s << 16 | times(s, 3) << 24,
+  ];
+  String round(String Function(int column) word) =>
+      [for (var i = 0; i < 4; i++) 'to[$i] = (${word(i)}) ^ key[$i];']
+          .join('\n    ');
+  String byte(int column, int row) =>
+      'x${column + row & 3}${row == 0 ? '' : ' >>> ${8 * row}'} & 0xff';
+  return '''
+import 'dart:ffi';
+import 'dart:typed_data';
+import 'package:dartc/interop.dart';
+import 'package:tls/src/aes_gcm.dart';
+
+const _box = <int>$box;
+const _table = <int>$table;
+
+int _turned(int x, int by) => (x << by | x >>> 32 - by) & 0xffffffff;
+
+typedef _Round = Void Function(Pointer<Uint32>, Pointer<Uint32>, Int64);
+
+@Export<_Round>(symbol: 'of_tables')
+void ofTables(Pointer<Uint32> to, Pointer<Uint32> key, int rounds) {
+  var x0 = to[0], x1 = to[1], x2 = to[2], x3 = to[3];
+  for (; rounds > 0; rounds--) {
+    ${round((i) => [for (var row = 0; row < 4; row++) row == 0 ? '_table[${byte(i, 0)}]' : '_turned(_table[${byte(i, row)}], ${8 * row})'].join(' ^ '))}
+    x0 = to[0];
+    x1 = to[1];
+    x2 = to[2];
+    x3 = to[3];
+  }
+}
+
+@Export<Void Function(Pointer<Uint32>, Pointer<Uint32>)>(symbol: 'last_round')
+void lastRound(Pointer<Uint32> to, Pointer<Uint32> key) {
+  final x0 = to[0], x1 = to[1], x2 = to[2], x3 = to[3];
+  ${round((i) => [for (var row = 0; row < 4; row++) '_box[${byte(i, row)}]${row == 0 ? '' : ' << ${8 * row}'}'].join(' | '))}
+}
+
+@Export<Void Function(Pointer<Int64>, Int64, Int64)>(symbol: 'bit_by_bit')
+void bitByBit(Pointer<Int64> to, int high, int low) {
+  final a = to[0], b = to[1];
+  var x = 0, y = 0;
+  for (var i = 0; i < 128; i++) {
+    if ((i < 64 ? a : b) >>> 63 - (i & 63) & 1 == 1) {
+      x ^= high;
+      y ^= low;
+    }
+    final last = low & 1;
+    low = low >>> 1 | high << 63;
+    high >>>= 1;
+    if (last == 1) high ^= 0xe1 << 56;
+  }
+  to[0] = x;
+  to[1] = y;
+}
+
+@Export<Void Function(Int64)>(symbol: 'of_package')
+void ofPackage(int length) {
+  final key = Uint8List(16), text = Uint8List(length);
+  AesGcm(key).apply(key, key, text, length, opens: false);
+}
+''';
+}();
+
+/// The rounds of AES and the products of polynomials in [code], in thousands
+/// and in ones.
+int _forCiphers(Uint8List code, Target target) {
+  int count(int rounds, int products) => 1000 * rounds + products;
+  if (target == Target.linuxX64) {
+    int found(String text) => RegExp(text).allMatches(_text(code)).length;
+    return count(
+      found('66 (4. )?0f 38 d[cd]'), // AESENC and AESENCLAST
+      found('66 (4. )?0f 3a 44'), // PCLMULQDQ
+    );
+  }
+  int found(int mask, int word) =>
+      _words(code).where((w) => w & mask == word).length;
+  return count(
+    found(0xfffffc00, 0x4e284800), // AESE
+    found(0xbfe0fc00, 0x0ee0e000), // PMULL and PMULL2
+  );
+}
+
 /// How often the instructions in [code] multiply.
 int _multiplications(Uint8List code, Target target) => target == Target.linuxX64
     // MUL and IMUL of one operand, and IMUL of two.
@@ -108,8 +220,9 @@ void main() {
   Future<Map<String, int>> counted(
     String text,
     Target target,
-    int Function(Uint8List code, Target target) count,
-  ) async {
+    int Function(Uint8List code, Target target) count, {
+    String? of,
+  }) async {
     final source = File('${work.path}/main.dart')..writeAsStringSync(text);
     final output = '${work.path}/built';
     await writeMap([
@@ -124,7 +237,7 @@ void main() {
       for (final row in File('$output.map').readAsLinesSync().skip(1))
         if (row.split('\t')
             case [final offset, final bytes, _, final library, final name, _]
-            when library == '${source.uri}' && !name.contains('main'))
+            when library == (of ?? '${source.uri}') && !name.contains('main'))
           name: count(
             Uint8List.sublistView(
               file,
@@ -150,6 +263,29 @@ void main() {
       // Two sums, the comparison that sets the carry, and the return.
       final lengths = await counted(_sums, target, (code, _) => code.length);
       expect(lengths.values, everyElement(lessThan(29)), reason: '$lengths');
+    });
+
+    test('ciphers have their own on ${target.label}', () async {
+      final found = await counted(_ciphers, target, _forCiphers);
+      expect(found, containsPair('ofTables', 1000));
+      expect(found, containsPair('lastRound', 1000));
+      expect(found, containsPair('bitByBit', 12));
+      final own = await counted(
+        _ciphers,
+        target,
+        _forCiphers,
+        of: 'package:tls/src/aes_gcm.dart',
+      );
+      // Rounds and last rounds for four blocks, and products for as many.
+      final all = own.values.fold(0, (a, b) => a + b);
+      expect(all, 8042, reason: '$own');
+      // What is almost one of them is none.
+      final changed = _ciphers
+          .replaceFirst('_box = <int>[', '_box = <int>[1 ^ ')
+          .replaceFirst('_table = <int>[', '_table = <int>[1 ^ ')
+          .replaceFirst('0xe1 << 56', '0x61 << 56');
+      final others = await counted(changed, target, _forCiphers);
+      expect(others.values, everyElement(0), reason: '$others');
     });
   }
 }

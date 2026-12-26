@@ -117,40 +117,32 @@ LirFunction _dispatch(bool persistent, {required bool reserves}) {
       done = f.block();
   final [table, count, base, grain] = start.parameters;
   final zero = start.number(0), one = start.number(1);
-  start.end = Jump(prepare.edge([table, count, base]));
+  start.jump(prepare, [table, count, base]);
   final [at, left, demand] = prepare.parameters;
   final job = prepare.read(at, 0);
   final size = _max(prepare, zero, prepare.read(job, _upper));
-  final pieces = _max(
-    prepare,
-    one,
-    prepare.add(UnsignedDivideI64(size, grain)),
-  );
+  final pieces = _max(prepare, one, prepare.divided(size, grain));
   prepare.write(job, _pieces, pieces);
   prepare.write(job, _result, zero);
-  final requested = prepare.add(AddI64(demand, prepare.offset(pieces, -1)));
+  final requested = prepare.sum(demand, prepare.offset(pieces, -1));
   final remaining = prepare.offset(left, -1);
-  prepare.end = Branch(
+  prepare.fork(
     remaining,
     prepare.edge([prepare.offset(at, 8), remaining, requested]),
     check.edge(),
   );
-  check.end = Branch(
-    check.add(SignedLessI64(requested, check.number(2))),
-    serial.edge(),
-    query.edge(),
-  );
+  check.branch(check.less(requested, check.number(2)), serial, query);
   if (reserves) query.call(_stackClaim, []);
   final pool = persistent
-      ? query.add(DataAddress(threadPool))
+      ? query.data(threadPool)
       : query.add(StackSpace(threadPoolBytes));
   final opened = persistent
       ? query.read(pool, _opened)
       : query.call(_open, [pool]);
-  query.end = Branch(opened, launch.edge(), serial.edge());
+  query.branch(opened, launch, serial);
   final ran = launch.call(_submit, [pool, table, count, requested]);
   if (!persistent) launch.call(closePool, [pool]);
-  launch.end = Branch(ran, done.edge(), serial.edge());
+  launch.branch(ran, done, serial);
   serial.end = Return(serial.call(_serial, [table, count]));
   done.end = Return(zero);
   return f.finish();
@@ -169,7 +161,7 @@ LirFunction _serialBatch() {
   final run = f.block(2), done = f.block();
   final zero = start.number(0), range = start.add(StackSpace(_recordSize));
   start.write(range, _first, zero);
-  start.end = Jump(run.edge(start.parameters));
+  start.jump(run, start.parameters);
   final [at, count] = run.parameters;
   final job = run.read(at, 0);
   run.write(range, _context, job);
@@ -180,16 +172,16 @@ LirFunction _serialBatch() {
     run.add(CallAddress(run.read(job, _action), [range])),
   );
   final left = run.offset(count, -1);
-  run.end = Branch(left, run.edge([run.offset(at, 8), left]), done.edge());
+  run.fork(left, run.edge([run.offset(at, 8), left]), done.edge());
   done.end = Return(zero);
   return f.finish();
 }
 
 ValueId minimum(WordBlock block, ValueId a, ValueId b) =>
-    block.add(SelectI64(block.add(SignedLessI64(a, b)), a, b));
+    block.choose(block.less(a, b), a, b);
 
 ValueId _max(WordBlock block, ValueId a, ValueId b) =>
-    block.add(SelectI64(block.add(SignedLessI64(a, b)), b, a));
+    block.choose(block.less(a, b), b, a);
 
 /// Choose a team under both the policy and the amount of useful work.
 /// With concurrent submitters the busy pool stays with the current owner.
@@ -203,10 +195,11 @@ LirFunction _submitBatch(int? maximum, bool persistent, Host host) {
       ? demand
       : minimum(start, demand, start.number(maximum));
   start.lock(pool);
-  final unavailable = start.add(
-    AddI64(start.read(pool, _closing), start.read(pool, _busy)),
+  final unavailable = start.sum(
+    start.read(pool, _closing),
+    start.read(pool, _busy),
   );
-  start.end = Branch(unavailable, serial.edge(), own.edge());
+  start.branch(unavailable, serial, own);
 
   own.write(pool, _busy, one);
   final (size, budget) = persistent
@@ -221,23 +214,23 @@ LirFunction _submitBatch(int? maximum, bool persistent, Host host) {
       check = f.block(),
       wait = f.block(),
       done = f.block();
-  size.end = Branch(live, publish.edge(), done.edge());
+  size.branch(live, publish, done);
   final helpers = minimum(publish, live, target);
   publish.write(pool, _permits, helpers);
   final width = publish.offset(helpers, 1);
   // Bound synchronization even for enormous loops. More slices than
   // participants let a faster thread take over work from a slower peer.
-  publish.write(pool, _stripes, publish.add(MulI64(width, publish.number(4))));
+  publish.write(pool, _stripes, publish.times(width, publish.number(4)));
   publish.write(pool, _batch, table);
   publish.write(pool, _unclaimed, count);
   publish.write(pool, _outstanding, zero);
   final caller = _publish(f, publish, pool, helpers, live, host);
   // The caller reserves the first slice before releasing the mutex.
   caller.call(_drain, [pool]);
-  caller.end = Jump(check.edge());
-  check.end = Branch(check.read(pool, _outstanding), wait.edge(), done.edge());
+  caller.jump(check);
+  check.branch(check.read(pool, _outstanding), wait, done);
   wait.wait(pool, _done);
-  wait.end = Jump(check.edge());
+  wait.jump(check);
 
   done.write(pool, _batch, zero);
   done.write(pool, _busy, zero);
@@ -261,16 +254,12 @@ WordBlock _publish(
     return publish;
   }
   final all = f.block(), some = f.block(1), caller = f.block();
-  publish.end = Branch(
-    publish.add(EqualI64(helpers, live)),
-    all.edge(),
-    some.edge([helpers]),
-  );
+  publish.fork(publish.equal(helpers, live), all.edge(), some.edge([helpers]));
   all.wake(pool, _ready);
-  all.end = Jump(caller.edge());
+  all.jump(caller);
   some.call(wakeWaiter, [some.offset(pool, _ready)]);
   final left = some.offset(some.parameters.single, -1);
-  some.end = Branch(left, some.edge([left]), caller.edge());
+  some.fork(left, some.edge([left]), caller.edge());
   return caller;
 }
 
@@ -283,47 +272,43 @@ LirFunction _drainBatch(Host host) {
   final check = f.block(), signal = f.block(), exit = f.block();
   final pool = start.parameters.single, stripes = start.read(pool, _stripes);
   final range = start.add(StackSpace(_recordSize));
-  start.end = Jump(claim.edge());
+  start.jump(claim);
 
   final at = claim.read(pool, _batch), job = claim.read(at, 0);
   final end = claim.read(job, _upper);
   final parts = minimum(claim, stripes, claim.read(job, _pieces));
-  final size = claim.add(UnsignedDivideI64(end, parts));
-  final first = claim.add(SubI64(end, size));
+  final size = claim.divided(end, parts);
+  final first = claim.minus(end, size);
   claim.write(range, _context, job);
   claim.write(range, _first, first);
   claim.write(range, _past, end);
   claim.write(job, _upper, first);
   final pieces = claim.offset(parts, -1);
   claim.write(job, _pieces, pieces);
-  claim.end = Branch(pieces, run.edge(), advance.edge());
+  claim.branch(pieces, run, advance);
   advance.write(pool, _batch, advance.offset(at, 8));
   advance.write(
     pool,
     _unclaimed,
     advance.offset(advance.read(pool, _unclaimed), -1),
   );
-  advance.end = Jump(run.edge());
+  advance.jump(run);
 
   run.write(pool, _outstanding, run.offset(run.read(pool, _outstanding), 1));
   run.unlock(pool);
   final contribution = run.add(CallAddress(run.read(job, _action), [range]));
   run.lock(pool);
-  run.write(
-    job,
-    _result,
-    run.add(AddI64(run.read(job, _result), contribution)),
-  );
+  run.write(job, _result, run.sum(run.read(job, _result), contribution));
   final left = run.offset(run.read(pool, _outstanding), -1);
   run.write(pool, _outstanding, left);
-  run.end = Branch(run.read(pool, _unclaimed), claim.edge(), check.edge());
-  check.end = Branch(left, exit.edge(), signal.edge());
+  run.branch(run.read(pool, _unclaimed), claim, check);
+  check.branch(left, exit, signal);
   if (host == .linux) {
     signal.wake(pool, _done, limit: signal.number(1));
   } else {
     signal.call(wakeWaiter, [signal.offset(pool, _done)]);
   }
-  signal.end = Jump(exit.edge());
+  signal.jump(exit);
   exit.end = Return(exit.number(0));
   return f.finish();
 }

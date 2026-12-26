@@ -9,14 +9,14 @@ import 'dart:typed_data';
 
 import 'failure.dart';
 
-/// Asks the system whether [certificates], that of the server [host] first, are
-/// to be trusted at the time [now].
+/// Asks the system whether [certificates], that of the server [host] first, or of
+/// a client if that is null, are to be trusted at the time [now].
 ///
 /// Windows loads a root only when somebody needs it. That can take long, so it
 /// happens in an isolate, and only if no root is there.
 FutureOr<TlsFailure?> judgeByWindows(
   List<Uint8List> certificates,
-  String host,
+  String? host,
   DateTime now,
 ) {
   final (:failure, :lacksRoot) = _judge(certificates, host, now, loads: false);
@@ -26,11 +26,11 @@ FutureOr<TlsFailure?> judgeByWindows(
   );
 }
 
-/// Why the system does not trust the server, if so, and whether it might after
+/// Why the system does not trust the other side, if so, and whether it might after
 /// it [loads] a root. It never loads what the server left out.
 ({TlsFailure? failure, bool lacksRoot}) _judge(
   List<Uint8List> certificates,
-  String host,
+  String? host,
   DateTime now, {
   required bool loads,
 }) {
@@ -43,8 +43,8 @@ FutureOr<TlsFailure?> judgeByWindows(
     chain = memory.chainOf(leaf, store, now, loads: loads);
     final wrong = Pointer<Uint32>.fromAddress(chain + 4).value;
     return (
-      failure: switch (memory.check(chain, host)) {
-        // Something may be wrong that no rule for servers names.
+      failure: switch (memory.check(chain)) {
+        // Something may be wrong that no rule for TLS names.
         0 when wrong == 0 => null,
         0 => TlsFailure(
           .certificateUnknown,
@@ -67,16 +67,21 @@ FutureOr<TlsFailure?> judgeByWindows(
 
 /// Memory for what the functions of the system take and give: structures in the
 /// first words, then the name of the server, then a certificate.
-final class _Memory._(final int address, final int _certificate, int size) {
-  factory(List<Uint8List> certificates, String host) {
-    final certificate = _texts + (host.length + 1) * 2;
+final class _Memory._(
+  final int address,
+  final int _certificate,
+  int size,
+  final String? _host,
+) {
+  factory(List<Uint8List> certificates, String? host) {
+    final certificate = _texts + ((host?.length ?? 0) + 1) * 2;
     final size = certificates.fold(
       certificate,
       (size, it) => max(size, certificate + it.length),
     );
     final address = _allocate(0x40, size);
     if (address == 0) throw const TlsFailure(.internalError, 'No memory.');
-    return _Memory._(address, certificate, size);
+    return _Memory._(address, certificate, size, host);
   }
 
   final _bytes = Pointer<Uint8>.fromAddress(address).asTypedList(size);
@@ -111,13 +116,16 @@ final class _Memory._(final int address, final int _certificate, int size) {
 
   /// The way from [leaf] to a root, by what is in [store] and in the system.
   int chainOf(int leaf, int store, DateTime now, {required bool loads}) {
-    // A CERT_CHAIN_PARA that asks for one use, that of servers.
+    // A CERT_CHAIN_PARA that asks for one use, that of servers or clients.
     _words[1] = 32;
     _words[2] = 0;
     _words[3] = 1;
     _words[4] = address + 5 * 8;
     _words[5] = address + 24 * 8;
-    _bytes.setAll(24 * 8, '1.3.6.1.5.5.7.3.1\x00'.codeUnits);
+    _bytes.setAll(
+      24 * 8,
+      '1.3.6.1.5.5.7.3.${_host == null ? 2 : 1}\x00'.codeUnits,
+    );
     // Times count tenths of microseconds from the start of 1601.
     _words[6] = (now.microsecondsSinceEpoch + 11644473600000000) * 10;
     final isFound = _find(
@@ -134,19 +142,21 @@ final class _Memory._(final int address, final int _certificate, int size) {
     return _words[0];
   }
 
-  /// What is wrong with [chain] for the server [host], or 0.
-  int check(int chain, String host) {
-    // An SSL_EXTRA_CERT_CHAIN_POLICY_PARA about a server, in what is a
+  /// What is wrong with [chain] for the other side, or 0.
+  int check(int chain) {
+    // An SSL_EXTRA_CERT_CHAIN_POLICY_PARA about that side, in what is a
     // CERT_CHAIN_POLICY_PARA, and a CERT_CHAIN_POLICY_STATUS for the answer.
     _halves[2] = 24;
-    _halves[3] = 2;
-    _words[2] = 0;
-    _words[3] = address + _texts;
-    Uint16List.sublistView(
-      _bytes,
-      _texts,
-      _texts + host.length * 2,
-    ).setAll(0, host.codeUnits);
+    _halves[3] = _host == null ? 1 : 2;
+    _words[2] = _words[3] = 0;
+    if (_host case final host?) {
+      _words[3] = address + _texts;
+      Uint16List.sublistView(
+        _bytes,
+        _texts,
+        _texts + host.length * 2,
+      ).setAll(0, host.codeUnits);
+    }
     _words[4] = 16;
     _words[5] = address + 8;
     _words[6] = 24;

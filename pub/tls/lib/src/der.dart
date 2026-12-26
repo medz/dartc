@@ -197,6 +197,12 @@ const malformed = TlsFailure(
   'The certificate is not well formed.',
 );
 
+/// Whether the identifier [id] is that of [parent] and one more number below
+/// 128.
+bool isBelow(Uint8List id, List<int> parent) =>
+    id.length == parent.length + 1 &&
+    isSame(Uint8List.sublistView(id, 0, parent.length), parent);
+
 /// Whether [a] and [b] are the same bytes.
 bool isSame(List<int> a, List<int> b) {
   if (a.length != b.length) return false;

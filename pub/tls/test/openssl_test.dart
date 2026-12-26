@@ -8,37 +8,13 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tls/io.dart';
 
-const _name = 'server.test';
-
-/// Where the keys and certificates of the servers are.
-late final Directory _files;
-
-/// How to make a key, by its name.
-const _keys = {
-  'p256': ['ec', '-pkeyopt', 'ec_paramgen_curve:P-256'],
-  'p384': ['ec', '-pkeyopt', 'ec_paramgen_curve:P-384'],
-  'rsa': ['rsa:2048'],
-};
-
-String _file(String key, String kind) => '${_files.path}/$key.$kind';
-
-Future<void> _makeKeys() async {
-  _files = await Directory.systemTemp.createTemp('tls');
-  for (final MapEntry(key: name, value: kind) in _keys.entries) {
-    final result = await Process.run('openssl', [
-      ...['req', '-x509', '-nodes', '-days', '2', '-newkey', ...kind],
-      ...['-subj', '/CN=$name', '-addext', 'subjectAltName=DNS:$_name'],
-      ...['-keyout', _file(name, 'key'), '-out', _file(name, 'pem')],
-    ]);
-    if (result.exitCode != 0) fail('${result.stderr}');
-  }
-}
+import 'support/openssl.dart';
 
 /// Starts a server that says every line backwards, and gives its port.
 Future<int> _serve(String key, List<String> options) async {
   final server = await Process.start('openssl', [
     ...['s_server', '-accept', '127.0.0.1:0', '-rev', '-alpn', 'h2,echo'],
-    ...['-cert', _file(key, 'pem'), '-key', _file(key, 'key'), ...options],
+    ...['-cert', fileOf(key, 'pem'), '-key', fileOf(key, 'key'), ...options],
   ]);
   addTearDown(server.kill);
   final errors = server.stderr.transform(utf8.decoder).join();
@@ -63,28 +39,31 @@ Future<void> _talk(String key, List<String> options, {String? own}) async {
   final port = await _serve(key, options);
   final client = await TlsSocket.secure(
     await Socket.connect('127.0.0.1', port),
-    host: _name,
-    roots: TlsRoots.pem(await File(_file(key, 'pem')).readAsString()),
+    host: hostName,
+    roots: TlsRoots.pem(await File(fileOf(key, 'pem')).readAsString()),
     protocols: ['echo'],
     identity: own == null
         ? null
         : TlsIdentity.pem(
-            await File(_file(own, 'pem')).readAsString(),
-            await File(_file(own, 'key')).readAsString(),
+            await File(fileOf(own, 'pem')).readAsString(),
+            await File(fileOf(own, 'key')).readAsString(),
           ),
   );
   addTearDown(client.destroy);
   expect(client.selectedProtocol, 'echo');
   // More than one record.
   final line = '${'0123456789' * 1000}abc';
-  client.write('$line\nCLOSE\n');
-  final text = await utf8.decodeStream(client);
-  expect(text, '${line.split('').reversed.join()}\n');
+  client.writeln(line);
+  // The server of OpenSSL 1.1 ends without saying so, so its end is not read.
+  final lines = client.cast<List<int>>().transform(utf8.decoder);
+  expect(
+    await lines.transform(const LineSplitter()).first,
+    line.split('').reversed.join(),
+  );
 }
 
 void main() {
-  setUpAll(_makeKeys);
-  tearDownAll(() => _files.delete(recursive: true));
+  useKeys();
 
   group('TLS 1.3 with', () {
     for (final suite in [
@@ -94,7 +73,7 @@ void main() {
     ]) {
       test(suite, () => _talk('p256', ['-tls1_3', '-ciphersuites', suite]));
     }
-    for (final key in _keys.keys) {
+    for (final key in keys.keys) {
       for (final group in ['X25519', 'P-256', 'P-384']) {
         test('$key and $group', () {
           return _talk(key, ['-tls1_3', '-groups', group]);
@@ -126,11 +105,11 @@ void main() {
 
   group('a client that shows who it is with', () {
     for (final version in ['-tls1_3', '-tls1_2']) {
-      for (final own in _keys.keys) {
+      for (final own in keys.keys) {
         test('$own and $version', () {
           return _talk('p256', [
             ...[version, '-Verify', '1', '-verify_return_error'],
-            ...['-CAfile', _file(own, 'pem')],
+            ...['-CAfile', fileOf(own, 'pem')],
           ], own: own);
         });
       }
@@ -146,11 +125,13 @@ void main() {
   test('a key of somebody else is refused', () async {
     final [own, other] = [
       for (final name in ['p256', 'p384'])
-        await File(_file(name, 'pem')).readAsString(),
+        await File(fileOf(name, 'pem')).readAsString(),
     ];
-    final key = await File(_file('p256', 'key')).readAsString();
-    TlsIdentity.pem('$own$other', key);
-    for (final certificates in ['$other$own', '']) {
+    final key = await File(fileOf('p256', 'key')).readAsString();
+    for (final certificates in ['$own$other', '$other$own']) {
+      expect(TlsIdentity.pem(certificates, key).certificates, hasLength(1));
+    }
+    for (final certificates in [other, '']) {
       expect(
         () => TlsIdentity.pem(certificates, key),
         throwsA(isA<TlsFailure>()),
@@ -166,8 +147,8 @@ Future<void> _http() async {
     '127.0.0.1',
     0,
     SecurityContext()
-      ..useCertificateChain(_file('p256', 'pem'))
-      ..usePrivateKey(_file('p256', 'key')),
+      ..useCertificateChain(fileOf('p256', 'pem'))
+      ..usePrivateKey(fileOf('p256', 'key')),
   );
   addTearDown(() => server.close(force: true));
   server.listen((request) async {
@@ -175,7 +156,7 @@ Future<void> _http() async {
     request.response.write('$length');
     await request.response.close();
   });
-  final roots = TlsRoots.pem(await File(_file('p256', 'pem')).readAsString());
+  final roots = TlsRoots.pem(await File(fileOf('p256', 'pem')).readAsString());
   var count = 0;
   final client = HttpClient()
     ..connectionFactory = (url, proxyHost, proxyPort) {

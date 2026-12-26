@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
-import 'package:analyzer/dart/ast/ast.dart';
+import 'syntax.dart';
 
 /// Public libraries each compiler package can use. A trailing slash names a
 /// namespace of public libraries. Keep this in step with ARCHITECTURE.md.
@@ -78,7 +77,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_object/dartc_object.dart',
   },
-  'dartc_libraries': {'analyzer/dart/', 'analyzer/diagnostic/diagnostic.dart'},
+  'dartc_libraries': {'tls/files.dart', 'tls/system.dart', 'tls/tls.dart'},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
     'dartc_aarch64/assembler.dart',
@@ -161,6 +160,7 @@ const _sdkImports = <String, Set<String>>{
 /// The libraries of such a package that may use all of them.
 const _systemLibraries = {
   'pub/tls/lib/src/apple_trust.dart',
+  'pub/tls/lib/src/server_socket.dart',
   'pub/tls/lib/src/socket.dart',
   'pub/tls/lib/src/system_roots.dart',
   'pub/tls/lib/src/system_trust.dart',
@@ -170,9 +170,12 @@ const _systemLibraries = {
 /// What the tests of every package can use. The error of a failed check is an
 /// object of a `dart:` library, so even one body needs the libraries.
 const _testImports = {
-  'test/test.dart',
+  'dartc/compiler_api.dart',
   'dartc_analysis/dartc_analysis.dart',
+  'dartc_command/dartc_command.dart',
   'dartc_sources/dartc_sources.dart',
+  'dartc_syntax/dartc_syntax.dart',
+  'test/test.dart',
 };
 
 const _irImports = <String, Set<String>>{
@@ -210,9 +213,6 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
   'pub/dartc_ffi/lib/src/convention.dart': {'Target'},
   'pub/dartc_sources/lib/src/program.dart': {'CompileFailure', 'SourceProblem'},
-  'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
-  'pub/dartc_sources/test/native_fields_test.dart': {'CompileFailure'},
-  'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
   'pub/dartc_frontend/lib/src/native_types.dart': {'Target'},
 };
 
@@ -287,25 +287,25 @@ Iterable<String> _directiveViolations(
   String path,
   String owner,
 ) sync* {
-  final unit = parseString(
-    content: File(path).readAsStringSync(),
-    path: path,
-    throwIfDiagnostics: false,
-  ).unit;
-  for (final directive in unit.directives) {
+  final source = Syntax(path, skipsBodies: true), tree = source.tree;
+  for (final directive in source.directives) {
+    final kind = tree.kind(directive);
+    if (kind == .library) continue;
     final references = [
-      if (directive is UriBasedDirective) directive.uri,
-      if (directive is PartOfDirective) ?directive.uri,
-      if (directive is NamespaceDirective)
-        for (final configuration in directive.configurations) configuration.uri,
+      tree.leftNode(directive),
+      if (kind == .import || kind == .export)
+        for (final configuration in source.all(
+          ImportParts(tree.rightPlace(directive)).configurations(tree),
+        ))
+          tree.nodeAt(tree.rightPlace(configuration), 1),
     ];
     for (final literal in references) {
-      final text = literal.stringValue;
+      final text = stringOf(tree, literal);
       if (text == null) continue;
-      final reason = _boundary(root, path, owner, Uri.parse(text), directive);
+      final reason = _boundary(root, source, owner, Uri.parse(text), directive);
       if (reason == null) continue;
-      final at = unit.lineInfo.getLocation(literal.offset);
-      yield '$path:${at.lineNumber}:${at.columnNumber}: $owner → $text: $reason';
+      final at = source.positionOf(tree.start(literal));
+      yield '$path:${at.line}:${at.column}: $owner → $text: $reason';
     }
   }
 }
@@ -317,11 +317,12 @@ String? _owner(String path) => switch (path.split('/')) {
 
 String? _boundary(
   Uri root,
-  String path,
+  Syntax source,
   String owner,
   Uri uri,
-  Directive directive,
+  Node directive,
 ) {
+  final path = source.path, kind = source.tree.kind(directive);
   if (uri.scheme == 'dart') {
     if (uri.path.startsWith('_')) {
       return 'use the public SDK, never a private SDK bridge';
@@ -352,23 +353,23 @@ String? _boundary(
       'pub/$owner/lib/${uri.pathSegments.skip(1).join('/')}',
     );
   }
-  if (directive is! NamespaceDirective) {
+  if (kind != .import && kind != .export) {
     return 'parts must stay within their package';
   }
-  if (directive is ExportDirective) {
+  if (kind == .export) {
     final names = _exports[path]?[reference];
-    return names != null && _showsOnly(directive, names)
+    return names != null && _showsOnly(source, directive, names)
         ? null
         : 'outside the cross-package re-exports';
   }
   if (path.startsWith('pub/$owner/test/') &&
-      directive is ImportDirective &&
+      kind == .import &&
       _testImports.contains(reference)) {
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&
       owner != 'dartc_command' &&
-      !_showsOnly(directive, _compilerApi[path] ?? const {'-'})) {
+      !_showsOnly(source, directive, _compilerApi[path] ?? const {'-'})) {
     return 'outside the names this file may use of the published compiler API';
   }
   final allowed = _imports[owner] ?? const <String>{};
@@ -393,10 +394,17 @@ String? _withinPackage(String owner, String path, String target) {
       : 'outside the allowed IR phase dependencies';
 }
 
-bool _showsOnly(NamespaceDirective directive, Set<String> names) =>
-    switch (directive.combinators.singleOrNull) {
-      ShowCombinator(:final shownNames) => shownNames.every(
-        (name) => names.contains(name.name),
-      ),
-      _ => false,
-    };
+bool _showsOnly(Syntax source, Node directive, Set<String> allowed) {
+  final tree = source.tree;
+  final combinators = source.all(
+    ImportParts(tree.rightPlace(directive)).combinators(tree),
+  );
+  if (combinators.length != 1 || tree.kind(combinators.single) != .show) {
+    return false;
+  }
+  final shown = tree.leftPlace(combinators.single);
+  return Iterable.generate(
+    tree.count(shown),
+    (i) => names.text(NameId(tree.item(shown, i))),
+  ).every(allowed.contains);
+}

@@ -2,7 +2,7 @@
 /// with the sockets of `dart:io`.
 library;
 
-export 'src/client.dart' show TlsClient;
+export 'src/connection.dart' show TlsClient, TlsConnection, TlsServer;
 export 'src/failure.dart' show Alert, TlsFailure;
 export 'src/handshake.dart' show TlsState;
 export 'src/identity.dart' show TlsIdentity;

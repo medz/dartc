@@ -274,11 +274,11 @@ final class Int32x4._(final double _low, final double _high) {
 
   Halves get _halves => (_low, _high);
 
-  int get x => doubleBits(_low).toSigned(32);
+  int get x => doubleBits(_low) << 32 >> 32;
 
   int get y => doubleBits(_low) >> 32;
 
-  int get z => doubleBits(_high).toSigned(32);
+  int get z => doubleBits(_high) << 32 >> 32;
 
   int get w => doubleBits(_high) >> 32;
 

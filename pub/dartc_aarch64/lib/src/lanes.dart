@@ -178,6 +178,18 @@ extension on FunctionEmitter {
     put(3, n);
   }
 
+  /// AESE adds the key to what it changes, so either one can be in its place.
+  void _cipherRound(BinaryLanes op, int d) {
+    var n = _readLanes(op.left, _doubleScratch);
+    var m = _readLanes(op.right, d0 + 30);
+    if (m == d) (n, m) = (m, n);
+    if (n != d) _words.add(0x4ea01c00 | n << 16 | n << 5 | d); // MOV
+    _words.add(0x4e284800 | m << 5 | d); // AESE
+    if (op.operation == .aesKeyedRound) {
+      _words.add(0x4e286800 | d << 5 | d); // AESMC
+    }
+  }
+
   void _makeLanes(ValueId id, WordOp op) {
     final at = _allocation.locations[id]!;
     final d = (at.isRegister ? at.register : _doubleScratch) - d0;
@@ -193,6 +205,8 @@ extension on FunctionEmitter {
       case RepeatLane(:final value, :final width):
         final n = _read(value, _left);
         _words.add(0x4e000c00 | width.bytes << 16 | n << 5 | d); // DUP
+      case BinaryLanes(operation: .aesKeyedRound || .aesKeyedLastRound):
+        _cipherRound(op, d);
       case BinaryLanes(:final operation, :final width, :final left):
         final l = _readLanes(left, _doubleScratch);
         final r = _readLanes(op.right, d0 + 30);
@@ -265,6 +279,13 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .equalFloating => 0x4e20e400 | _twoLanes(width),
       .lessFloating => 0x6ea0e400 | _twoLanes(width),
       .lessOrEqualFloating => 0x6e20e400 | _twoLanes(width),
+      .polynomialLow => 0x0ee0e000, // PMULL
+      .polynomialHigh => 0x4ee0e000, // PMULL2
+      .takeBytes => 0x4e000000, // TBL
+      .aesRound ||
+      .aesLastRound ||
+      .aesKeyedRound ||
+      .aesKeyedLastRound => throw StateError('No single instruction'),
     };
 
 /// The bit for two floating lanes in place of four.

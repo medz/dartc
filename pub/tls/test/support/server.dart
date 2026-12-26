@@ -33,6 +33,13 @@ final _key = BigInt.parse(
   radix: 16,
 );
 
+/// The key of [serverCertificate], as
+/// [RFC 5915](https://www.rfc-editor.org/rfc/rfc5915#section-3) writes it.
+final serverKey = Uint8List.fromList([
+  ...[0x30, 49, 2, 1, 1, 4, 32, ..._bytesOf(_key)],
+  ...[0xa0, 10, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7],
+]);
+
 /// The order of P-256.
 final _order = BigInt.parse(
   'ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551',

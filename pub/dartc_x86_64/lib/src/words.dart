@@ -154,12 +154,14 @@ extension on _Emitter {
       if (body.where(loops.containsKey).length == 1) ...body,
   };
 
-  bool get _repeats => _inLoops.contains(_here);
+  /// Whether an instruction here may run again soon: in a loop, or in a function
+  /// without one, which a loop may call.
+  bool get _repeats => _inLoops.isEmpty || _inLoops.contains(_here);
 
   /// The register that has [value] for an instruction that keeps the upper half
-  /// of its result register [d], and so waits for what was there last. In a loop
-  /// that can be the result of the trip before, unless [value] comes to all of
-  /// [d] first.
+  /// of its result register [d], and so waits for what was there last. Where
+  /// it [_repeats] that can be the result of the time before, unless [value]
+  /// comes to all of [d] first.
   int _whole(ValueId value, int d) {
     if (!_repeats) return _read(value, d);
     _into(d, value);

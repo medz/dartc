@@ -9,13 +9,13 @@ LirFunction _extend(_Features features, Declaration commit) {
   final failed = f.block()..cold = true, done = f.block();
   final [base, from, to] = start.parameters;
   var b = f.block();
-  start.end = Branch(start.add(SignedLessI64(from, to)), b.edge(), done.edge());
+  start.branch(start.less(from, to), b, done);
   final before = b.distance(base, from), after = b.distance(base, to);
   final added = b.distance(before, after);
 
   void part(int at, int share, {bool backwards = false, int beyond = 0}) {
     ValueId shared(ValueId bytes) =>
-        share == 1 ? bytes : b.add(UnsignedDivideI64(bytes, b.number(share)));
+        share == 1 ? bytes : b.divided(bytes, b.number(share));
     final offset = shared(backwards ? after : before);
     final place = b.offset(base, at - beyond);
     final status = b.call(commit, [
@@ -24,7 +24,7 @@ LirFunction _extend(_Features features, Declaration commit) {
       b.number(3),
     ]);
     final next = f.block();
-    b.end = Branch(status, failed.edge(), next.edge());
+    b.branch(status, failed, next);
     b = next;
   }
 
@@ -44,7 +44,7 @@ LirFunction _extend(_Features features, Declaration commit) {
       _reserve ~/ features._queueBytes(resource: true),
     );
   }
-  b.end = Jump(done.edge());
+  b.jump(done);
   _abort(failed);
   done.end = Return(done.number(0));
   return f.finish();

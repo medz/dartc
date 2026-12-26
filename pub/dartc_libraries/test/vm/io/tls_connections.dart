@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+/// Whether both sides use `package:tls`, as on Android.
+const _isOwn = bool.fromEnvironment('dartc.tls.own');
+
 /// What the documentation comments of dart:io say about how a secure connection
 /// comes to be: its protocols, giving it up and what runs over it.
 Future<void> main() async {
@@ -13,7 +16,8 @@ Future<void> main() async {
     final files = Files(home.path);
     for (final (i, step) in [
       protocolsOfContexts, timeouts, cancellation, bufferedData, //
-      secureWebSockets, thrownVerdicts, takenSockets, bothEnds,
+      secureWebSockets, thrownVerdicts, takenSockets, bothEnds, bothSides,
+      if (_isOwn) cutResponses,
     ].indexed) {
       // Tells where an error comes from.
       stderr.writeln('Step $i');
@@ -86,7 +90,7 @@ Future<void> protocolsOfContexts(Files files) async {
     );
     final other = await accepted;
     // Secure Transport has no ALPN for servers.
-    final chosen = Platform.isMacOS ? null : expected;
+    final chosen = Platform.isMacOS && !_isOwn ? null : expected;
     assert(socket.selectedProtocol == chosen, '${socket.selectedProtocol}');
     assert(other.selectedProtocol == chosen);
     socket.destroy();
@@ -254,6 +258,71 @@ Future<void> bothEnds(Files files) async {
     final drained = socket.drain<void>();
     await Future.wait([client.close(), socket.close()]);
     await drained;
+  }
+}
+
+/// The same context may be that of a server and of a client.
+Future<void> bothSides(Files files) async {
+  final context = files.client;
+  final lacking = await SecureServerSocket.bind('localhost', 0, context);
+  final refused = fails<TlsException>(() => lacking.first);
+  Future<SecureSocket> connect(int port) =>
+      SecureSocket.connect('localhost', port, context: context);
+  // Some systems tell only that the server closed before it had read all.
+  assert(await fails<IOException>(() => connect(lacking.port)));
+  assert(await refused);
+  final server = await SecureServerSocket.bind('localhost', 0, files.server());
+  final accepted = server.first;
+  final (socket, other) = await (connect(server.port), accepted).wait;
+  socket.destroy();
+  other.destroy();
+}
+
+/// RFC 9112, 9.8: only the word of the server tells that a response is whole
+/// that has no length.
+Future<void> cutResponses(Files files) async {
+  final server = await SecureServerSocket.bind('localhost', 0, files.server());
+  server.listen((socket) async {
+    await socket.first;
+    socket.write('HTTP/1.1 200 OK\r\n\r\nhalf');
+    await socket.close();
+    socket.destroy();
+  });
+  final relay = await ServerSocket.bind('localhost', 0);
+  relay.listen((socket) async {
+    final other = await Socket.connect('localhost', server.port);
+    other.addStream(socket).ignore();
+    await socket.addStream(withoutEnd(other));
+    await socket.close();
+    other.destroy();
+  });
+  final client = HttpClient(context: files.client);
+  Future<String> get(int port) async {
+    final request = await client.getUrl(.https('localhost:$port'));
+    return utf8.decodeStream(await request.close());
+  }
+
+  // Secure Transport says it only to a client that ended itself.
+  if (!Platform.isMacOS || _isOwn) assert(await get(server.port) == 'half');
+  assert(await fails<HttpException>(() => get(relay.port)));
+  client.close();
+  await relay.close();
+  await server.close();
+}
+
+/// The records of TLS 1.3 in [bytes] but for the last, whose length no other
+/// has.
+Stream<List<int>> withoutEnd(Stream<List<int>> bytes) async* {
+  const end = 19;
+  final waiting = <int>[];
+  await for (final part in bytes) {
+    waiting.addAll(part);
+    while (waiting.length >= 5) {
+      final length = waiting[3] << 8 | waiting[4];
+      if (waiting.length < 5 + length) break;
+      if (length != end) yield waiting.sublist(0, 5 + length);
+      waiting.removeRange(0, 5 + length);
+    }
   }
 }
 

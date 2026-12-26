@@ -115,20 +115,42 @@ void main() => print((one(), nothing));
     expect(Program.load(path, _standard).paths, [path]);
   });
 
+  test('a package that they use is not the one of a program', () {
+    _write('tls/lib/tls.dart', "const value = 'given';");
+    _write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "tls", "rootUri": "${_work.uri.resolve('tls/')}",
+   "packageUri": "lib/", "languageVersion": "3.14"}
+]}''');
+    final path = _write('main.dart', '''
+import 'dart:io';
+import 'package:tls/tls.dart';
+const used = value;
+void main() => SecureSocket.connect('', 0);
+''');
+    final program = Program.load(path, _standard);
+    expect(constantsOf(program), {'used': 'given'});
+    expect(program.paths, [path, '${_work.path}/tls/lib/tls.dart']);
+    expect(
+      _standard.files.keys,
+      contains(StandardLibraries.pathInPackage('tls', 'tls.dart')),
+    );
+  });
+
   test('packed libraries keep their code and its places', () {
     final packed = unpackLibraries(
       packLibraries(_checkout),
       environment: const {},
     );
-    expect(packed.files.keys, _standard.files.keys);
-    final comments = RegExp(r'//.*'), core = packed.files['core/core.dart']!;
-    expect(
-      utf8.decode(core).split('\n'),
-      utf8
-          .decode(_standard.files['core/core.dart']!)
-          .replaceAll(comments, '')
-          .split('\n'),
-    );
+    expect(packed.files.keys, unorderedEquals(_standard.files.keys));
+    final comments = RegExp(r'//.*');
+    for (final path in ['core/core.dart', 'io/io.dart']) {
+      final [kept, whole] = [
+        for (final libraries in [packed, _standard])
+          utf8.decode(libraries.files[path]!()),
+      ];
+      expect(kept.split('\n'), whole.replaceAll(comments, '').split('\n'));
+    }
     final path = _write('main.dart', 'void main() => print(1);');
     expect(Program.load(path, packed).paths, [path]);
   });
@@ -157,6 +179,19 @@ void main() {
     expect(
       () => Program.load('${_work.path}/absent.dart', _standard),
       _problems([('absent.dart', 1, 1)]),
+    );
+  });
+
+  test('a library has each part once', () {
+    _write('part.dart', "part of 'main.dart';\n");
+    final path = _write('main.dart', '''
+part 'part.dart';
+part 'part.dart';
+void main() {}
+''');
+    expect(
+      () => Program.load(path, _standard),
+      _problems([('main.dart', 2, 6)]),
     );
   });
 

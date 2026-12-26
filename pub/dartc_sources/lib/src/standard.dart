@@ -5,8 +5,8 @@ import 'cache.dart';
 
 /// The `dart:` libraries that programs can use.
 final class StandardLibraries(
-  /// Dart files by their paths below `lib/`.
-  final Map<String, Uint8List> files, {
+  /// What gives each Dart file, by its path below `lib/`.
+  final Map<String, Uint8List Function()> files, {
 
   /// Where to keep which packages have no errors, if anywhere.
   final Cache? cache,
@@ -16,17 +16,31 @@ final class StandardLibraries(
   final String? checker,
 }) {
   /// Reads the libraries in the repository [checkout].
-  static StandardLibraries read(Uri checkout) {
-    final lib = Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'));
-    return StandardLibraries({
-      for (final path in [
-        for (final file in lib.listSync(recursive: true))
-          if (file.path.endsWith('.dart'))
-            file.uri.path.substring(lib.uri.path.length),
-      ]..sort())
-        path: File.fromUri(lib.uri.resolve(path)).readAsBytesSync(),
-    });
-  }
+  static StandardLibraries read(Uri checkout) => StandardLibraries({
+    ..._filesBelow(checkout.resolve('pub/dartc_libraries/lib/')),
+    for (final MapEntry(:key, :value) in _filesBelow(
+      checkout.resolve('pub/tls/lib/'),
+    ).entries)
+      // Its sockets are for programs. `dart:io` has its own.
+      if (key != 'io.dart' && key != 'src/socket.dart')
+        pathInPackage('tls', key): value,
+  });
+
+  static Map<String, Uint8List Function()> _filesBelow(Uri directory) => {
+    for (final path in [
+      for (final file in Directory.fromUri(directory).listSync(recursive: true))
+        if (file.path.endsWith('.dart'))
+          file.uri.path.substring(directory.path.length),
+    ]..sort())
+      path: File.fromUri(directory.resolve(path)).readAsBytesSync,
+  };
+
+  /// The path below `lib/` of the file at [path] in the libraries of [package],
+  /// which the libraries of the language use. The package that a program names
+  /// can be another version of it.
+  static String pathInPackage(String package, String path) =>
+      '$_packages$package/$path';
+  static const _packages = 'packages/';
 
   /// What a program can import.
   static const public = [
@@ -73,10 +87,12 @@ final class StandardLibraries(
 
   /// The URI of the file at [path] below `lib/`. A main file has the name of
   /// its library, and a part is below that. The others are for the libraries
-  /// themselves.
+  /// themselves, like those of packages.
   static Uri nameOf(String path) {
     final slash = path.indexOf('/');
-    if (slash < 0) return Uri.parse('$_package$path');
+    if (slash < 0 || path.startsWith(_packages)) {
+      return Uri.parse('$_package$path');
+    }
     final top = path.substring(0, slash), rest = path.substring(slash + 1);
     final name = 'dart:${_publicName(top)}';
     return Uri.parse(rest == '$top.dart' ? name : '$name/$rest');

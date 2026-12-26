@@ -30,6 +30,29 @@ enum LaneArithmetic() {
   equalFloating,
   lessFloating,
   lessOrEqualFloating,
+
+  /// One round of the cipher AES for the block on the left, whose bytes are in
+  /// the order of the text, with the key on the right.
+  aesRound,
+
+  /// The last round, which does not mix the columns.
+  aesLastRound,
+
+  /// The two for a processor that adds the key first and nothing last. Those
+  /// have only these, and other processors only the ones before.
+  aesKeyedRound,
+  aesKeyedLastRound,
+
+  /// The product of the lower halves as polynomials over the field of two
+  /// elements, which is a product without carries.
+  polynomialLow,
+
+  /// The same of the upper halves.
+  polynomialHigh,
+
+  /// The bytes of the left value at the places, below 16, that the bytes of the
+  /// right one tell.
+  takeBytes,
 }
 
 /// Where the bits of each lane go. Those that come in are zeros, or copies of the

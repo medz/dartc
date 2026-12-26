@@ -6,8 +6,15 @@ resolution: workspace
 environment:
   sdk: ^3.14.0
 
+dependencies:
+  tls:
+    path: ../tls
+
 dev_dependencies:
-  analyzer: 14.7.0
+  dartc_analysis:
+    path: ../dartc_analysis
   dartc_sources:
     path: ../dartc_sources
+  dartc_syntax:
+    path: ../dartc_syntax
   test: ^1.33.0

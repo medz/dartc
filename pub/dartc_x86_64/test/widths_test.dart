@@ -164,7 +164,7 @@ void _testMasks() {
 }
 
 void _testConversions() {
-  test('a conversion in a loop does not wait for the trip before', () {
+  test('a conversion that repeats does not wait for the time before', () {
     // XORPS of a register with itself, then CVTSI2SD to it.
     bool isFresh(List<int> code) {
       final at = [
@@ -180,23 +180,47 @@ void _testConversions() {
 
     const id = Declaration(library: 'test', name: 'sum');
     const signature = CallSignature(returnsDouble: true);
-    final f = WordBuilder(id);
-    final start = f.block(1), trip = f.block(2), done = f.block(1);
-    start.end = Jump(trip.edge([start.parameters.single, start.number(0)]));
-    final [left, sum] = trip.parameters;
-    final next = trip.add(BinaryF64(.add, sum, trip.add(SignedI64ToF64(left))));
-    final rest = trip.add(SubI64(left, trip.number(1)));
-    trip.end = Branch(rest, trip.edge([rest, next]), done.edge([next]));
-    done.end = Return(done.parameters.single);
-    final loop = f.finish(signature: signature);
-    expect(isFresh(compileFunction(loop, id.name, (d) => d.name).code), isTrue);
+    bool converts(WordBuilder f) => isFresh(
+      compileFunction(
+        f.finish(signature: signature),
+        id.name,
+        (d) => d.name,
+      ).code,
+    );
 
+    /// Goes down from its argument, and converts what is left or the end.
+    WordBuilder loop({required bool inside}) {
+      final f = WordBuilder(id);
+      final start = f.block(1), trip = f.block(2), done = f.block(1);
+      final none = start.number(0);
+      start.end = Jump(trip.edge([start.parameters.single, none]));
+      final [left, sum] = trip.parameters;
+      final next = inside
+          ? trip.add(BinaryF64(.add, sum, trip.add(SignedI64ToF64(left))))
+          : trip.add(BinaryF64(.add, sum, sum));
+      final rest = trip.add(SubI64(left, trip.number(1)));
+      trip.end = Branch(rest, trip.edge([rest, next]), done.edge([next]));
+      final [last] = done.parameters;
+      done.end = Return(
+        inside
+            ? last
+            : done.add(
+                BinaryF64(
+                  .add,
+                  last,
+                  done.add(SignedI64ToF64(start.parameters.single)),
+                ),
+              ),
+      );
+      return f;
+    }
+
+    expect(converts(loop(inside: true)), isTrue);
+    expect(converts(loop(inside: false)), isFalse);
+
+    // A loop may call a function that has none.
     final once = WordBuilder(id), b = once.block(1);
     b.end = Return(b.add(SignedI64ToF64(b.parameters.single)));
-    final body = once.finish(signature: signature);
-    expect(
-      isFresh(compileFunction(body, id.name, (d) => d.name).code),
-      isFalse,
-    );
+    expect(converts(once), isTrue);
   });
 }

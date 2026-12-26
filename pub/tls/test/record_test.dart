@@ -189,7 +189,7 @@ void main() {
   });
 
   test('the first record has the version that old servers want', () {
-    final protection = Unprotected();
+    final protection = Unprotected(beginsOld: true);
     expect(hexOf(protection.seal(22, _bytes(1))), '160301000100');
     expect(hexOf(protection.seal(22, _bytes(1))), '160303000100');
     expect(Aead.tagBytes, 16);

@@ -212,6 +212,11 @@ void _checkSpecial() {
   same(pow(-0.0, -3), -inf);
   same(pow(-0.0, 3), -0.0);
   same(pow(-0.0, 2.5), 0);
+  for (final x in [0.1, -1.7, -0.0, 1e-200, -inf, 1e200, double.minPositive]) {
+    same(pow(x, 2), x * x);
+    same(pow(x, 2.0), x * x);
+  }
+  expect(pow(nan, 2).isNaN, isTrue);
   same(pow(-inf, 3), -inf);
   same(pow(-inf, -3), -0.0);
   same(pow(-1.0, inf), 1);

@@ -235,7 +235,7 @@ extension on _Builder {
     ]),
     _ => _callOwn('_madeType', const [], [
       form,
-      _filledList('_UnmodifiableList', sources._anyType, arguments),
+      _filledSlots(sources._anyType, arguments),
       _flag(isNullable),
     ]),
   };

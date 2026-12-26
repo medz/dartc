@@ -142,7 +142,7 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
   static _SecurityContext _of(SecurityContext? context) =>
       (context ?? SecurityContext.defaultContext) as _SecurityContext;
 
-  Uint8List? _key;
+  TlsKey? _key;
   List<Uint8List> _chain = const [];
   final _trusted = <Uint8List>[];
   List<Uint8List> _authorities = const [];
@@ -179,30 +179,13 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
     return certificates;
   }
 
-  static (List<Uint8List>, Uint8List?) _bundle(
-    List<int> data,
-    String? password,
-  ) => TlsLibrary.instance.readBundle(
-    _bytesFrom(data, 0, data.length),
-    password ?? '',
-  );
+  static (List<Uint8List>, TlsKey?) _bundle(List<int> data, String? password) =>
+      readBundle(_bytesFrom(data, 0, data.length), password ?? '');
 
-  static Uint8List _privateKey(List<int> data, String? password) {
-    final parts = _pem(data);
-    final key = parts.isEmpty
-        ? _bundle(data, password).$2
-        : switch (parts
-              .where((part) => part.label.endsWith('PRIVATE KEY'))
-              .firstOrNull) {
-            null => null,
-            final part when part.isEncrypted => TlsLibrary.instance.decryptKey(
-              part,
-              password ?? '',
-            ),
-            final part => part.data,
-          };
-    return key ?? (throw const TlsFailure('No private key'));
-  }
+  static TlsKey _privateKey(List<int> data, String? password) =>
+      _pem(data).isEmpty
+      ? _bundle(data, password).$2 ?? (throw const TlsFailure('No private key'))
+      : keyIn(_bytesFrom(data, 0, data.length), password ?? '');
 
   @override
   void usePrivateKey(String file, {String? password}) =>

@@ -182,6 +182,13 @@ void _checkBase64() {
 
   expect(base64.normalize('-_%2BA'), '+/+A');
   expect(base64.normalize('AA%3d%3D'), 'AA==');
+  for (final same in ['', 'AA==', 'AAA=', 'AbC9+/09']) {
+    expect(base64.normalize(same), same);
+  }
+  expect(base64.normalize('AAA'), 'AAA=');
+  expect(base64.normalize('ab_-cd-%5F12'), 'ab/+cd+/12==');
+  expect(base64.normalize('*AA*', 1, 3), '*AA==*');
+  expect(base64.normalize('*AA%3D=*', 1, 7), '*AA==*');
   expect(base64.normalize('x_AA*', 1, 4), 'x/AA=*');
   expect(() => base64.normalize('AA='), throwsFormatException);
 }

@@ -6,7 +6,7 @@ import 'options.dart';
 import 'test_files.dart';
 
 /// Runs each file with tests that [options] name in a process of its own, so
-/// that no file finds what another one left. [build] makes the one program that
+/// that no file finds what another one left, in the directory of its package. [build] makes the one program that
 /// has all their tests.
 Future<int> runTests(
   CommandOptions options,
@@ -46,14 +46,18 @@ Future<int> _runEach(
   CommandOptions options,
   StringSink output,
 ) async {
-  final failed = <String>[];
+  final failed = <String>[], environment = options.environment;
+  final program = File(options.output).absolute.path;
   var next = 0;
   Future<void> work() async {
     while (next < files.length) {
-      final number = next++, path = files[number].path;
+      final number = next++;
+      final TestFile(:path, :package) = files[number];
       final result = await Process.run(
-        options.output,
+        program,
         ['$number'],
+        workingDirectory: package,
+        environment: environment,
         stdoutEncoding: _text,
         stderrEncoding: _text,
       );

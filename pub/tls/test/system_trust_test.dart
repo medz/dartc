@@ -13,7 +13,7 @@ void main() {
 
   Future<TlsFailure?> judge(
     List<Uint8List> certificates, {
-    String host = 'github.com',
+    String? host = 'github.com',
     DateTime? now,
   }) async => judgeBySystem(certificates, host: host, now: now ?? _day);
   Matcher failsWith(Alert alert) =>
@@ -41,6 +41,10 @@ void main() {
         reason: '$year',
       );
     }
+  });
+
+  test('the certificate of a server is not that of a client', () async {
+    expect(await judge(_chain, host: null), isA<TlsFailure>());
   });
 
   test('the system does not know every signer', () async {

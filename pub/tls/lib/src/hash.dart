@@ -134,6 +134,34 @@ final class Sha512._(int digestBytes, int start) extends Hash {
   }
 }
 
+/// The hash function of files that a password protects, and of nothing that
+/// others sign.
+final class Sha1() extends Hash {
+  @override
+  final Uint32List _state = Uint32List.fromList(const [
+    0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, //
+  ]);
+
+  @override
+  final Uint32List _words = Uint32List(80);
+
+  this : super(20, 64);
+
+  @override
+  Hash _fresh() => Sha1();
+
+  @override
+  void _take(ByteData data, int start, int end) =>
+      _sha1(_state, _words, data, start, end);
+
+  @override
+  void _write(ByteData data) {
+    for (var i = 0; i < 5; i++) {
+      data.setUint32(4 * i, _state[i]);
+    }
+  }
+}
+
 const _word = 0xffffffff;
 
 /// [x], of 32 bits, turned right by [n].
@@ -196,6 +224,49 @@ void _sha256(
       ..[5] += f
       ..[6] += g
       ..[7] += h;
+  }
+}
+
+/// As [_sha256], by SHA-1.
+void _sha1(
+  Uint32List state,
+  Uint32List words,
+  ByteData data,
+  int start,
+  int end,
+) {
+  for (var at = start; at < end; at += 64) {
+    for (var i = 0; i < 16; i++) {
+      words[i] = data.getUint32(at + 4 * i);
+    }
+    for (var i = 16; i < 80; i++) {
+      words[i] = _turn32(
+        words[i - 3] ^ words[i - 8] ^ words[i - 14] ^ words[i - 16],
+        31,
+      );
+    }
+    var a = state[0], b = state[1], c = state[2], d = state[3], e = state[4];
+    for (var i = 0; i < 80; i++) {
+      final mix = i < 20
+          ? (d ^ b & (c ^ d)) + 0x5a827999
+          : i < 40
+          ? (b ^ c ^ d) + 0x6ed9eba1
+          : i < 60
+          ? (b & c | d & (b | c)) + 0x8f1bbcdc
+          : (b ^ c ^ d) + 0xca62c1d6;
+      final next = _turn32(a, 27) + mix + e + words[i] & _word;
+      e = d;
+      d = c;
+      c = _turn32(b, 2);
+      b = a;
+      a = next;
+    }
+    state
+      ..[0] += a
+      ..[1] += b
+      ..[2] += c
+      ..[3] += d
+      ..[4] += e;
   }
 }
 

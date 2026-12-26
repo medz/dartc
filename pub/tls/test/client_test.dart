@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 import 'package:tls/src/certificate.dart';
 import 'package:tls/src/cipher_suite.dart';
-import 'package:tls/src/client.dart';
+import 'package:tls/src/connection.dart';
 import 'package:tls/src/failure.dart';
 import 'package:tls/src/handshake.dart';
 import 'package:tls/src/key_exchange.dart';
@@ -340,6 +340,15 @@ void _end() {
     expect(client.read, throwsAlert(.closeNotify));
     expect(client.read, throwsAlert(.closeNotify));
     expect(client.takeOutput(), isNull);
+  });
+
+  test('is another one in the middle of a message', () {
+    final (client, server) = _open();
+    final record = server.send(ContentType.applicationData, [1]);
+    client
+      ..add(.sublistView(record, 0, record.length - 1))
+      ..finish();
+    expect(client.read, throwsAlert(.decodeError));
   });
 
   test('is answered during the handshake too', () {

@@ -112,6 +112,9 @@ class Self {
 }
 const g = h; //! type depends on itself
 const h = g; //! type depends on itself
+const int? i = 2 > 1 ? null : i;
+const bool j = true || j;
+const bool k = false || k; //! value depends on itself
 void inside<T>() {
   const [T]; //! a constant cannot use a type parameter
 }

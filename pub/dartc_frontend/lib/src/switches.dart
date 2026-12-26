@@ -98,11 +98,14 @@ extension on _Builder {
   _Typed _switched(Node node) {
     final value = _expression(source.left(node));
     final cases = source.all(source.tree.rightPlace(node));
+    final variables = _modified(node);
+    if (_switchedBetween(cases, value, variables) case final paths?) {
+      return _joinValues(variables, paths);
+    }
     final reads = _PatternReads(source);
     for (final c in cases) {
       reads.visit(source.guarded(source.left(c)).$1, _matchedValue);
     }
-    final variables = _modified(node);
     final m = _Matching(variables, repeated: reads.repeated);
     final results = <(OpenBlock, _Typed, List<ValueId>)>[];
     for (final (i, c) in cases.indexed) {
@@ -120,6 +123,33 @@ extension on _Builder {
     }
     _normal(_unreachable);
     return _joinValues(variables, results);
+  }
+
+  /// The ends of the [cases] of a switch expression if [_dense] finds the one
+  /// that matches.
+  List<(OpenBlock, _Typed, List<ValueId>)>? _switchedBetween(
+    List<Node> cases,
+    _Typed value,
+    List<Element> variables,
+  ) {
+    final ways = [for (final _ in cases) <_Way>[]];
+    final missed = _dense(
+      [for (final (i, c) in cases.indexed) (source.left(c), ways[i])],
+      value,
+      variables,
+    );
+    if (missed == null) return null;
+    if (missed) _normal(_unreachable);
+    final results = <(OpenBlock, _Typed, List<ValueId>)>[];
+    for (final (i, c) in cases.indexed) {
+      if (ways[i].isEmpty) continue;
+      _joinPaths(variables, [
+        for (final (b, values, _) in ways[i]) (b, values),
+      ]);
+      final result = _normal(() => _expression(source.right(c)));
+      if (result != null) results.add((_current, result, _values(variables)));
+    }
+    return results;
   }
 
   /// [Switch statement](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2605-L2648)
@@ -140,7 +170,14 @@ extension on _Builder {
       bodies: bodies,
     );
     final missed =
-        _dense(bodies, value, variables) ??
+        _dense(
+          [
+            for (final body in bodies)
+              for (final c in body.cases) (c, body.entries),
+          ],
+          value,
+          variables,
+        ) ??
         _inOrder(node, bodies, value, variables);
     if (missed) {
       final other = bodies.where((b) => b.isDefault).firstOrNull;
@@ -271,35 +308,72 @@ extension on _Builder {
     }
   }
 
-  /// Finds the case of an integer, a boolean or an enum value by halving the
-  /// constants, or gives null if a case has another pattern.
-  bool? _dense(List<_Body> bodies, _Typed value, List<Element> variables) {
-    final keys = <int, _Body>{};
-    for (final body in bodies) {
-      for (final c in body.cases) {
-        final (pattern, guard) = source.guarded(c);
-        if (!guard.isNone) return null;
-        for (final p in _alternatives(pattern)) {
-          final key = _ordinal(p, value.kind);
-          if (key == null) return null;
-          keys.putIfAbsent(key, () => body);
+  /// Finds the case of an integer, a text or an enum value by halving the
+  /// constants, or gives null if one of the [cases] has another pattern. The
+  /// number of a text is its place among those of the cases. Each case has the
+  /// list for the ways to it. Gives whether a value can match none, and then
+  /// goes on there.
+  bool? _dense(
+    List<(Node, List<_Way>)> cases,
+    _Typed value,
+    List<Element> variables,
+  ) {
+    final keys = <int, List<_Way>>{}, texts = <String>[];
+    List<_Way>? others;
+    search:
+    for (final (c, ways) in cases) {
+      final (pattern, guard) = source.guarded(c);
+      if (!guard.isNone) return null;
+      for (final p in _alternatives(pattern)) {
+        if (_matchesAny(p)) {
+          others = ways;
+          break search;
         }
+        final key = _ordinal(p, value.kind, texts);
+        if (key == null) return null;
+        keys.putIfAbsent(key, () => ways);
       }
     }
     if (keys.length < 3) return null;
-    final kind = value.kind;
-    final word = kind is _Instances
-        ? _define(ReadField(value.word, 0))
-        : value.word;
-    return _halve(
+    final (word, domain) = switch (value.kind) {
+      final _Instances kind => (
+        _define(ReadField(value.word, 0)),
+        (0, (kind.classes.single.element as EnumElement).constants.length),
+      ),
+      _Value.string => (_placeAmong(texts, value), (-1, texts.length)),
+      _ => (value.word, null),
+    };
+    final missed = _halve(
       word,
       keys.keys.toList()..sort(),
       keys,
       variables,
-      kind is _Instances
-          ? (0, (kind.classes.single.element as EnumElement).constants.length)
-          : null,
+      domain,
     );
+    if (!missed || others == null) return missed;
+    others.add((_current, _values(variables), const {}));
+    return false;
+  }
+
+  bool _matchesAny(Node pattern) =>
+      switch (source.kind(pattern)) {
+        .variablePattern || .namePattern => true,
+        _ => false,
+      } &&
+      source.isWildcard(pattern) &&
+      source.writtenType(pattern).isNone;
+
+  /// The place of [value] among [texts], or -1.
+  ValueId _placeAmong(List<String> texts, _Typed value) {
+    final slots = _slotsOf(model.stringType);
+    final table = sources._constantSlots(slots, [
+      for (final text in texts) _address(sources._string(text).symbol),
+    ]);
+    return _callOwn('_placeAmong', const [], [
+      .of(slots, _define(ConstantReference(table.reference!))),
+      .of(_Value.integer, _literal(texts.length)),
+      value,
+    ]).word;
   }
 
   List<Node> _alternatives(Node pattern) => source.kind(pattern) == .orPattern
@@ -309,8 +383,9 @@ extension on _Builder {
         ]
       : [pattern];
 
-  /// The number that stands for a constant of the family [kind].
-  int? _ordinal(Node pattern, _Kind kind) {
+  /// The number that stands for a constant of the family [kind]. A new text
+  /// comes to [texts].
+  int? _ordinal(Node pattern, _Kind kind, List<String> texts) {
     final Constant? constant;
     switch (source.kind(pattern)) {
       case .constantPattern:
@@ -321,6 +396,14 @@ extension on _Builder {
         return null;
     }
     if (kind == _Value.integer) return constant?.integer;
+    if (kind == _Value.string) {
+      final text = constant?.text;
+      if (text == null) return null;
+      final at = texts.indexOf(text);
+      if (at >= 0) return at;
+      texts.add(text);
+      return texts.length - 1;
+    }
     if (kind case _Instances(
       classes: [_Class(:final EnumElement element)],
       nullable: false,
@@ -330,33 +413,33 @@ extension on _Builder {
     return null;
   }
 
-  /// Sends [word] to the body of its key. A [domain] says which numbers the
+  /// Sends [word] the way of its key. A [domain] says which numbers the
   /// word can be, so that a full set of keys needs no last comparison.
   bool _halve(
     ValueId word,
     List<int> sorted,
-    Map<int, _Body> keys,
+    Map<int, List<_Way>> keys,
     List<Element> variables,
     (int, int)? domain,
   ) {
     final values = _values(variables);
     final missed = <OpenBlock>[];
     void select(int from, int to, int? low, int? high) {
-      final body = keys[sorted[from]]!;
+      final ways = keys[sorted[from]]!;
       final covers =
           low == sorted[from] &&
           high == sorted[to - 1] + 1 &&
           to - from == high! - low! &&
-          sorted.getRange(from, to).every((k) => keys[k] == body);
+          sorted.getRange(from, to).every((k) => identical(keys[k], ways));
       if (covers) {
-        body.entries.add((_current, values, const {}));
+        ways.add((_current, values, const {}));
         return;
       }
       if (to - from == 1) {
         final hit = _block(), miss = _block();
         final test = _define(WordEquals(word, _literal(sorted[from])));
         _current.end = Branch(test, Edge(hit.id), Edge(miss.id));
-        body.entries.add((hit, values, const {}));
+        ways.add((hit, values, const {}));
         missed.add(miss);
         return;
       }

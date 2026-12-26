@@ -6,14 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'client.dart';
+import 'connection.dart';
 import 'failure.dart';
 import 'identity.dart';
 import 'roots.dart';
-import 'system_roots.dart';
 import 'system_trust.dart';
 
-/// Decides about a server that [failure] speaks against, which sent
+/// Decides about another side that [failure] speaks against, which sent
 /// [certificates], its own first.
 typedef BadCertificate = bool Function(
   TlsFailure failure,
@@ -22,13 +21,14 @@ typedef BadCertificate = bool Function(
 
 /// A connection of TLS over a [Socket], to be used like one.
 ///
-/// What the server sends is a stream. It ends with an error, mostly a
+/// What the other side sends is a stream. It ends with an error, mostly a
 /// [TlsFailure], if somebody may have cut the connection.
 final class TlsSocket._(
   final Socket _socket,
-  final TlsClient _client,
+  final TlsConnection _side,
 
-  /// Whom to trust, or null for those that the system trusts.
+  /// Whom to trust, or null for those that the system trusts, or if no client
+  /// has to show who it is.
   final TlsRoots? _roots,
   final BadCertificate? _onBadCertificate,
   StreamSubscription<Uint8List>? subscription,
@@ -142,12 +142,42 @@ final class TlsSocket._(
     return secured._opened.future;
   }
 
-  /// Reading them again for each connection would take as long as the rest.
-  static final _systemRoots = systemRoots();
+  /// Goes on with TLS over [socket], which a client connected to this side, that
+  /// is [identity]. The [subscription] is as for [secure].
+  ///
+  /// The server chooses the first of [protocols] that the client may speak too.
+  /// If both name some and have none in common, there is no connection.
+  ///
+  /// With [roots], the client has to show a certificate that comes from one of
+  /// them, unless it [needsClient] not. [certificates] is then empty for who has
+  /// none. [onBadCertificate] may accept another certificate nevertheless.
+  static Future<TlsSocket> serve(
+    Socket socket, {
+    required TlsIdentity identity,
+    StreamSubscription<Uint8List>? subscription,
+    List<String> protocols = const [],
+    TlsRoots? roots,
+    bool needsClient = true,
+    BadCertificate? onBadCertificate,
+    void Function(String line)? keyLog,
+  }) => TlsSocket._(
+    socket,
+    TlsServer(
+      identity: identity,
+      protocols: protocols,
+      asksClient: roots != null,
+      needsClient: roots != null && needsClient,
+      authorities: roots,
+      keyLog: keyLog,
+    ),
+    roots,
+    onBadCertificate,
+    subscription,
+  )._opened.future;
 
   final _opened = Completer<TlsSocket>();
 
-  /// What the server says.
+  /// What the other side says.
   late final _texts = StreamController<Uint8List>(
     sync: true,
     onListen: _work,
@@ -156,7 +186,7 @@ final class TlsSocket._(
   );
   late final StreamSubscription<Uint8List> _input;
 
-  /// What goes to the server. It pauses while the system takes nothing more.
+  /// What goes to the other side. It pauses while the system takes nothing more.
   late final _output = StreamController<Uint8List>(
     sync: true,
     onResume: _makeRoom,
@@ -184,12 +214,12 @@ final class TlsSocket._(
     _input = subscription ?? _socket.listen(null);
     _input
       ..onData((bytes) {
-        _client.add(bytes);
+        _side.add(bytes);
         _work();
       })
       ..onError(_fail)
       ..onDone(() {
-        _client.finish();
+        _side.finish();
         _work();
       });
     while (_input.isPaused) {
@@ -204,7 +234,7 @@ final class TlsSocket._(
   }
 
   void _send() {
-    if (_client.takeOutput() case final bytes?) _output.add(bytes);
+    if (_side.takeOutput() case final bytes?) _output.add(bytes);
   }
 
   void _makeRoom() {
@@ -219,18 +249,18 @@ final class TlsSocket._(
     _isWorking = true;
     try {
       while (_reads && !_isOver && (!_opened.isCompleted || !_texts.isPaused)) {
-        final text = _client.read();
-        final isOpen = _client.state == .open;
+        final text = _side.read();
+        final isOpen = _side.state == .open;
         if (isOpen && !_opened.isCompleted) _opened.complete(this);
         if (text != null) {
           _texts.add(text);
-        } else if (_client.state != .judging || !_judge()) {
+        } else if (_side.state != .judging || !_judge()) {
           break;
         }
       }
       if (_isOver) return;
       _send();
-      if (_client.hasEnded) _stopReading();
+      if (_side.hasEnded) _stopReading();
       if (_reads) _wait();
     } on Object catch (error, trace) {
       _fail(error, trace);
@@ -246,13 +276,13 @@ final class TlsSocket._(
     waits ? _input.pause() : _input.resume();
   }
 
-  /// Decides about the server, or tells that the system still has to.
+  /// Decides about the other side, or tells that the system still has to.
   bool _judge() {
     if (_asksSystem) return false;
     final now = DateTime.now(), roots = _roots;
-    final answer = systemJudges && roots == null
-        ? judgeBySystem(_client.certificates, host: _client.host, now: now)
-        : _client.judge(roots ?? _systemRoots, now: now);
+    final answer = roots == null
+        ? judgeAsSystem(_side, now: now)
+        : _side.judge(roots, now: now);
     if (answer is! Future<TlsFailure?>) {
       _decide(answer);
       return true;
@@ -271,20 +301,20 @@ final class TlsSocket._(
 
   void _decide(TlsFailure? failure) {
     if (failure == null ||
-        (_onBadCertificate?.call(failure, _client.certificates) ?? false)) {
-      return _client.accept();
+        (_onBadCertificate?.call(failure, _side.certificates) ?? false)) {
+      return _side.accept();
     }
-    _client.reject(failure);
+    _side.reject(failure);
     throw failure;
   }
 
-  /// Ends what comes from the server.
+  /// Ends what comes from the other side.
   void _stopReading() {
     if (!_reads) return;
     _reads = false;
     _input.cancel();
     _texts.close();
-    if (_client.isClosed) destroy();
+    if (_side.isClosed) destroy();
   }
 
   /// Ends everything because of [error].
@@ -305,7 +335,7 @@ final class TlsSocket._(
   void destroy() {
     if (_isOver) return;
     _isOver = true;
-    _client.abandon();
+    _side.abandon();
     _socket.destroy();
     _input.cancel();
     _texts.close();
@@ -323,10 +353,10 @@ final class TlsSocket._(
   }
 
   /// Which of the protocols of the client the server chose, if any.
-  String? get selectedProtocol => _client.protocol;
+  String? get selectedProtocol => _side.protocol;
 
-  /// The certificates of the server, its own first.
-  List<Uint8List> get certificates => _client.certificates;
+  /// The certificates of the other side, its own first.
+  List<Uint8List> get certificates => _side.certificates;
 
   @override
   StreamSubscription<Uint8List> listen(
@@ -361,8 +391,8 @@ final class TlsSocket._(
   @override
   Future<void> flush() => _sink.flush();
 
-  /// Tells the server that nothing more follows, and sends nothing after that.
-  /// What the server still says can be read. With TLS 1.2 it says nothing more
+  /// Tells the other side that nothing more follows, and sends nothing after
+  /// that. What the other side still says can be read. With TLS 1.2 it says nothing more
   /// than its end.
   @override
   Future<void> close() => _sink.close();
@@ -393,7 +423,7 @@ final class TlsSocket._(
 
 const _over = SocketException('The connection is over');
 
-/// Protects what goes to the server, as fast as the system takes it.
+/// Protects what goes to the other side, as fast as the system takes it.
 final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
   /// How much to protect before the system gets it.
   static const _part = 1 << 16;
@@ -444,7 +474,7 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
         if (_to._isOver) throw _over;
         if (_to._output.isPaused) break;
         for (final end = at + _part; at < bytes.length && at < end;) {
-          at += _to._client.write(Uint8List.sublistView(bytes, at));
+          at += _to._side.write(Uint8List.sublistView(bytes, at));
         }
         _to._send();
       }
@@ -460,7 +490,7 @@ final class _Writer(final TlsSocket _to) implements StreamConsumer<List<int>> {
   Future<void> close() async {
     if (_to._isOver) return _to.done;
     _to
-      .._client.close()
+      .._side.close()
       .._send()
       .._output.close();
     // Nobody tells that all is sent once the connection is over.

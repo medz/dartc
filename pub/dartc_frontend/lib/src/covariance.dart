@@ -188,9 +188,10 @@ extension on _Builder {
       isSetter: access == .setter,
     );
     if (e == null || e is GetterElement) return false;
-    final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
+    // A FutureOr has the members of Object, but no class above it.
+    final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement);
     final slots = _argumentSlots(e, args.map((a) => a.name));
-    if (slots == null) return false;
+    if (owner == null || slots == null) return false;
     bool fits(int i, _Typed value) {
       final type = substitute(
         e.formalParameters[i].type,

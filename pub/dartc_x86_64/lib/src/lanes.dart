@@ -282,4 +282,11 @@ Sse _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .equalFloating => width == .word ? .cmpeqpd : .cmpeqps,
       .lessFloating => width == .word ? .cmpltpd : .cmpltps,
       .lessOrEqualFloating => width == .word ? .cmplepd : .cmpleps,
+      .aesRound => .aesenc,
+      .aesLastRound => .aesenclast,
+      .aesKeyedRound ||
+      .aesKeyedLastRound => throw StateError('Keys are added last'),
+      .polynomialLow => .pclmullqlqdq,
+      .polynomialHigh => .pclmulhqhqdq,
+      .takeBytes => .pshufb,
     };

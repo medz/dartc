@@ -143,10 +143,13 @@ dartc test
 dartc test test/parser_test.dart
 ```
 
+The tests of several packages of a workspace, as in `dartc test a/test b/test`,
+become one program, which takes much less time than one for each. The tests of a
+file run in the directory of its package.
+
 It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
-no filters by name or tag. `Isolate.packageConfig` and
-`Isolate.resolvePackageUri` give null, as in every compiled program.
+no filters by name or tag.
 
 For a Dart project, resolve its dependencies before compiling the entry point:
 
@@ -265,7 +268,7 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 
 ### The cache
 
-The first build on a machine keeps what dartc knows about the `dart:` libraries, up to 2 MB, and later builds start from there. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
+A build records which packages of others it found no errors in, and later builds do not check them again. The files are in `$XDG_CACHE_HOME/dartc` or `~/.cache/dartc` on Linux, `~/Library/Caches/dartc` on macOS and `%LOCALAPPDATA%\dartc` on Windows. Set `DARTC_CACHE` to use another directory, or to nothing to keep none. You can delete the directory at any time.
 
 <a name="supported-platforms"></a>
 
@@ -297,7 +300,11 @@ dartc math.dart --emit shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-Secure connections with `dart:io` use the libraries of iOS. On Android they need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have, and fail without it.
+Secure connections with `dart:io` use the libraries of iOS. Android has none for
+programs, so they use [`pub/tls`](pub/tls) there, which is written in Dart and
+[has had no outside audit](pub/tls/SECURITY.md). It trusts the roots of the system
+that the user has not turned off, does not read the `network_security_config` of
+the app, and takes keys of RSA, P-256 and P-384.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
@@ -415,9 +422,9 @@ command line has one.
 
 ### Packages at run time
 
-A program does not know where it was compiled, so it finds no package by
-itself. A tool that needs the files of packages gets their configuration at run
-time:
+`dartc run` and `dartc test` tell a program where its packages are. One that was
+built does not know where that was, so it finds no package by itself. A tool that
+needs the files of packages gets their configuration at run time:
 
 ```sh
 DARTC_PACKAGE_CONFIG=.dart_tool/package_config.json ./tool
@@ -499,16 +506,17 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load the libraries of the system: OpenSSL 3 on Linux,
-Network.framework and Secure Transport on macOS, Schannel on Windows. Before a connection begins, it
-gets the library with the newest version of TLS that has all it asks for. It
-keeps that library and never tries again with less. All honor the roots of the
-system or of the program, check the name of the server and use certificates of
-clients. If no library has what a connection asks for, it fails with a
+Programs that use TLS load the libraries of the system, except on Android:
+OpenSSL 3 on Linux, Network.framework and Secure Transport on macOS, Schannel on
+Windows. Before a connection begins, it gets the library with the newest version
+of TLS that has all it asks for. It keeps that library and never tries again with
+less. All honor the roots of the system or of the program, check the name of the
+server and use certificates of clients. If no library has what a connection asks for, it fails with a
 `TlsException` that names what is missing.
 
 | | Newest version | Chooses a protocol (ALPN) | Tells the keys |
 | --- | --- | --- | --- |
+| Android, both sides | TLS 1.3 | yes | yes |
 | Linux, both sides | TLS 1.3 | yes | yes |
 | Windows, both sides | TLS 1.3 | yes | no |
 | macOS, client | TLS 1.3 | yes | no |
@@ -565,15 +573,15 @@ dart tool/build.dart --checkout="$PWD"
 build/dartc --help
 ```
 
-A standalone dartc builds it without the Dart SDK. The checkout must still have
-the resolved packages at the locations in
-`.dart_tool/package_config.json`, since the build resolves no packages.
-Releases up to 0.7.0 cannot be that seed.
+The latest release builds it without the Dart SDK. `tool/packages.dart` fetches
+the packages that `pubspec.lock` names, with `curl`, `tar` and `sha256sum`, as
+`dart pub get` would.
 
 ```sh
 seed=/absolute/path/to/dartc
 mkdir -p build
-"$seed" tool/build.dart -o build/dartc-build
+"$seed" tool/packages.dart --no-hooks -o build/packages && build/packages
+"$seed" tool/build.dart --no-hooks -o build/dartc-build
 build/dartc-build --checkout="$PWD" --with="$seed"
 ```
 

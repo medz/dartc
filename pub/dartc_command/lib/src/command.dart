@@ -151,6 +151,7 @@ Future<int> _run(
     final started = process = await Process.start(
       program,
       options.arguments,
+      environment: options.environment,
       mode: .inheritStdio,
     );
     if (early case final signal?) started.kill(signal);

@@ -38,6 +38,7 @@ void main() {
   });
   group('arguments', _arguments);
   group('commands', _commands);
+  group('a process', _process);
   group('files', _files);
   group('requests', _requests);
 }
@@ -99,21 +100,52 @@ void _arguments() {
   }
 }
 
+void _process() {
+  // Tests that call the compiler here must find what those that start it do.
+  test('what one process builds at once is what it builds alone', () async {
+    Future<List<int>> built(int program, String output) async {
+      final source = File('${_work.path}/$program.dart')
+        ..writeAsStringSync('''
+final class Item(final int number);
+void main() => print([for (var i = 0; i < 9; i++) Item(i * $program)]
+    .map((item) => '\${item.number}').join(' ' * $program));
+''');
+      final to = '${_work.path}/$output';
+      final result = await _command([source.path, '-o', to]);
+      expect(result, (code: 0, output: '', errors: ''));
+      return File(to).readAsBytesSync();
+    }
+
+    final together = await [for (var i = 1; i <= 3; i++) built(i, 'together$i')]
+        .wait;
+    for (final (i, bytes) in together.indexed) {
+      expect(await built(i + 1, 'alone${i + 1}'), bytes);
+    }
+  }, tags: 'native');
+}
+
 void _commands() {
   test('a program is run with its arguments and its exit code', () async {
     final source = _source(r'''
 import 'dart:io';
+import 'dart:isolate';
 void main(List<String> arguments) {
   File(arguments.first).writeAsStringSync(
-    '${arguments.skip(1)} ${File(Platform.resolvedExecutable).parent.path}',
+    '${arguments.skip(1)} ${File(Platform.resolvedExecutable).parent.path}\n'
+    '${Isolate.packageConfigSync?.toFilePath()}',
   );
   exitCode = 7;
 }
 ''');
+    final packages = File('${_work.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"packages": []}');
     final told = File('${_work.path}/told');
     final ran = await _command(['run', source, told.path, '--help', '-x']);
     expect(ran, (code: 7, output: '', errors: ''));
-    final [given, directory] = told.readAsStringSync().split(') ');
+    final [first, config] = told.readAsLinesSync();
+    expect(config, packages.path);
+    final [given, directory] = first.split(') ');
     expect(given, '(--help, -x');
     expect(Directory(directory).existsSync(), isFalse);
   }, tags: 'native');

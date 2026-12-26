@@ -16,18 +16,13 @@ LirFunction failCommand({
   final f = WordBuilder(commandError);
   final b = f.block(1);
   final message = b.parameters.single;
-  b.add(
-    CallDirect(
-      own ? writeDiagnostic : Declaration(library: 'libc', name: 'write'),
-      [
-        if (!own) b.number(2),
-        b.offset(message, 8),
-        b.add(LoadWord(message, .word)),
-      ],
-    ),
-  );
+  b.call(own ? writeDiagnostic : Declaration(library: 'libc', name: 'write'), [
+    if (!own) b.number(2),
+    b.offset(message, 8),
+    b.read(message, 0),
+  ]);
   if (resources && (!own || returnToOwner)) {
-    b.add(CallDirect(closeResourcesAtExit, []));
+    b.call(closeResourcesAtExit, []);
   }
   if (returnToOwner) {
     b.end = Return(b.number(-1));
@@ -37,7 +32,7 @@ LirFunction failCommand({
   final exit = own
       ? terminateCommand
       : Declaration(library: 'libc', name: 'exit');
-  b.add(CallDirect(exit, [status]));
+  b.call(exit, [status]);
   b.end = Return(status);
   return f.finish();
 }

@@ -154,13 +154,7 @@ final class _Der._(
 final class const PemPart(
   /// The kind, like `CERTIFICATE`.
   final String label,
-
-  /// The lines before the data.
-  final Map<String, String> headers,
   final Uint8List data,
-
-  /// All of the text.
-  final String text,
 ) {
   /// What is around each label.
   static const _dashes = '-----';
@@ -171,29 +165,19 @@ final class const PemPart(
     for (final part in text.split(_begin).skip(1))
       if (part.split(_dashes) case [final label, final body, final end, _, ...]
           when end.startsWith('END '))
-        ._read(label, body, '$_begin$label$_dashes$body$_dashes$end$_dashes'),
+        ._read(label, body),
   ];
 
-  factory _read(String label, String body, String text) {
-    final headers = <String, String>{};
-    final data = StringBuffer();
-    for (final line in const LineSplitter().convert(body)) {
-      final separator = line.indexOf(':');
-      if (separator < 0) {
-        data.write(line.trim());
-      } else {
-        headers[line.substring(0, separator)] = line
-            .substring(separator + 1)
-            .trim();
-      }
-    }
+  factory _read(String label, String body) {
+    final data = [
+      for (final line in const LineSplitter().convert(body))
+        // Old files of keys say there how the password protects them.
+        if (!line.contains(':')) line.trim(),
+    ].join();
     try {
-      return PemPart(label, headers, base64.decode('$data'), text);
+      return PemPart(label, base64.decode(data));
     } on FormatException {
       throw _Der._wrong;
     }
   }
-
-  bool get isEncrypted =>
-      label.startsWith('ENCRYPTED') || headers.containsKey('DEK-Info');
 }
