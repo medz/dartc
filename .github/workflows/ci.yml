@@ -203,6 +203,13 @@ jobs:
       - run: dart test --exclude-tags native test
       - if: ${{ !cancelled() }}
         run: cd fuzz && dart test --exclude-tags native
+      # `linux` runs this on ARM64. On x64 its suites take long enough.
+      - if: ${{ !cancelled() && contains(needs.scope.outputs.linux, 'linux_x64') }}
+        env:
+          DARTC: ${{ github.workspace }}/build/dartc
+        run: |
+          dart tool/build.dart --checkout=. --for-tests "$DARTC"
+          cd fuzz && dart test --tags native
       # What pub/tls says to the servers of BoringSSL. The runner has Go.
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
@@ -418,12 +425,14 @@ jobs:
       - run: |
           dart tool/build.dart --checkout=. --for-tests --with=build/dartc build/again
           cmp build/dartc build/again
-      # How fast a runner is says nothing about the compiler. `bootstrap` runs
-      # the tests of the command on x64.
+      # How fast a runner is says nothing about the compiler. The tests mostly
+      # wait for what they start, so there is a file for each processor and not
+      # for every other one. `bootstrap` runs the tests of the command on x64.
       - run: >-
-          dart test --tags native --timeout 4x
+          dart test --tags native --timeout 4x --concurrency=4
           test ${{ matrix.target == 'linux_arm64' && 'pub/dartc_command' || '' }}
-      - run: cd fuzz && dart test --tags native
+      - if: matrix.target == 'linux_arm64'
+        run: cd fuzz && dart test --tags native
       - uses: ./.github/actions/passed
         with:
           job: ${{ matrix.target }}
