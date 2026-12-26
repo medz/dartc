@@ -120,7 +120,19 @@ Future<int> _run(
     // As shells tell of a signal that ended a program.
     return code < 0 && !Platform.isWindows ? 128 - code : code;
   } finally {
-    directory.deleteSync(recursive: true);
+    await _delete(directory);
+  }
+}
+
+/// Deletes [directory]. Windows refuses that for a moment after a program has
+/// ended, and longer if another one looks at its file, which then stays.
+Future<void> _delete(Directory directory) async {
+  for (var i = 0; i < 20; i++) {
+    try {
+      return directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 }
 
