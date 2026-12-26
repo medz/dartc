@@ -1,0 +1,4 @@
+{
+  "why": "A variable whose object only takes allocation and computing to make has it before the program runs, so a read is one load, and small functions move into try blocks. Ten workloads of package:alien_signals take 5% to 44% less time. No measured program grows.",
+  "bytes": {"dartc": 4128}
+}

@@ -247,7 +247,7 @@ final class LeafInliner(
     for (final block in function.blocks) {
       if (block.cold || !block.names) continue;
       for (final (id, op) in block.definitions) {
-        if (op is! StaticCall || block.catches(id)) continue;
+        if (op is! StaticCall) continue;
         final guarded = _guarded(op.target);
         final callee = guarded ?? (room > 0 ? _leaf(op.target) : null);
         if (callee == null || values + callee.body.valueLimit > maxValues) {
@@ -363,12 +363,14 @@ final class LeafInliner(
       final localCells = <ValueId>{};
       for (final (id, op) in block.definitions) {
         if (op is NewCells) localCells.add(id);
-        if (op is! StaticCall || block.catches(id)) continue;
+        if (op is! StaticCall) continue;
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
         final moves = !block.cold && moving(id, op, callee);
-        if (callee.parameter case final index?) {
+        // Only a body of blocks can lead to the handler of a call.
+        final caught = block.catches(id);
+        if (callee.parameter case final index? when !caught) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
         } else if (nextValue + tailValues + callee.body.valueLimit >
@@ -376,7 +378,8 @@ final class LeafInliner(
           continue;
         } else if (callee.body.blocks
             case [BasicBlock(definitions: final inner, end: Return())]
-            when (id != tail ||
+            when !caught &&
+                (id != tail ||
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
                 (moves || _isNoLarger(inner, op, block, () => repeated))) {
@@ -388,8 +391,8 @@ final class LeafInliner(
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
-        } else if (moves &&
-            id != tail &&
+        } else if (id != tail &&
+            (caught ? _isStraight(callee, op, block, () => repeated) : moves) &&
             _hasRoom(nextValue + tailValues, callee.body, maxValues)) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
@@ -446,6 +449,22 @@ final class LeafInliner(
     return {for (final loop in function.dominators.loops.values) ...loop}
         .difference(cold);
   }
+
+  /// Whether [callee] has one block that is no larger than [call].
+  bool _isStraight(
+    _Leaf callee,
+    StaticCall call,
+    BasicBlock<MirOp> block,
+    Set<BlockId> Function() repeated,
+  ) => switch (callee.body.blocks) {
+    [BasicBlock(:final definitions, end: Return())] => _isNoLarger(
+      definitions,
+      call,
+      block,
+      repeated,
+    ),
+    _ => false,
+  };
 
   int _tailCost(StaticCall call, MirFunction caller) {
     // A last call between two such entries costs two ordinary calls

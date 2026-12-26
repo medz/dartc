@@ -22,7 +22,12 @@ extension _BindingPlan on ObjectPlan {
     );
   }
 
-  Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
+  /// The bodies that [roots] reach. If one of these is the [start] of the whole
+  /// program, some variables get their values there.
+  Map<Declaration, MirFunction> _select(
+    Iterable<Declaration> roots, {
+    Declaration? start,
+  }) {
     final throws = Throws(_united(roots));
     _functions.clear();
     final candidates = _reachable(
@@ -36,8 +41,18 @@ extension _BindingPlan on ObjectPlan {
       _code._signatures?[id] = body.parameters.length;
     }
     final selected = placeInstances(candidates, _front.layouts);
-    final lazy = _front.lazy;
+    var lazy = _front.lazy;
     if (lazy.isEmpty) return selected;
+    if (start != null && _code.simplifies) {
+      final made = _makeFirst(selected, start);
+      if (made.isNotEmpty) {
+        lazy = {
+          for (final e in lazy.entries)
+            if (!made.contains(e.key)) e.key: e.value,
+        };
+        if (lazy.isEmpty) return selected;
+      }
+    }
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
     final built = lazy.keys.where(bodies.containsKey).toSet();
@@ -60,19 +75,20 @@ extension _BindingPlan on ObjectPlan {
       _pruneIntegerBranches(
         body.withBlocks([
           body.blocks.first,
-          for (final b in body.blocks.skip(1))
-            b.changed(
-              definitions: [
-                for (final (id, op) in b.definitions)
-                  (
-                    id,
-                    op is ReadBinding && op.word == init.given
-                        ? IntLiteral(0)
-                        : op,
-                  ),
-              ],
-            ),
+          ...body.blocks.skip(1).map((b) => _unbound(b, init)),
         ]),
+      );
+
+  /// What is left of the getter [body] where its variable has no value yet.
+  MirFunction _whereUnbound(MirFunction body, LazyVariable init) =>
+      _pruneIntegerBranches(
+        body.withBlocks(body.blocks.map((b) => _unbound(b, init))),
+      );
+
+  BasicBlock<MirOp> _unbound(BasicBlock<MirOp> block, LazyVariable init) =>
+      block.replacing(
+        (_, op) =>
+            op is ReadBinding && op.word == init.given ? IntLiteral(0) : op,
       );
 }
 
