@@ -61,12 +61,29 @@ extension on _Lowering {
     return null;
   }
 
+  /// Whether a call makes the object [id], which takes a third of the room and a
+  /// few instructions more. That is where the program seldom comes, or calls
+  /// something anyway, but not again and again.
+  bool _isMadeByCall(ValueId id) {
+    if (_ahead.renewed[id] != null) return false;
+    if (_coldSource) return true;
+    return !_callsItself &&
+        _dominators.around(_sourceBlock).isEmpty &&
+        function.blockTable[_sourceBlock]!.definitions.any(
+          (d) => d.$2.effects.calls,
+        );
+  }
+
   Null _allocate(ValueId id, int tag, int bytes) {
     final share = _shares[id];
-    if (share == null) {
-      _reserve(id, tag, _number(bytes));
-    } else if (share.offset == 0) {
-      _reserve(id, tag, _number(share.bytes));
+    if (share == null || share.offset == 0) {
+      final size = _number(share?.bytes ?? bytes);
+      if (_isMadeByCall(id)) {
+        _definitions.add((id, _storage(allocateObject, _number(tag), size)));
+      } else {
+        _reserve(id, tag, size);
+        if (share == null) return;
+      }
       _allocation = null;
     } else {
       _definitions.add((id, ObjectAddress(share.first, _number(share.offset))));

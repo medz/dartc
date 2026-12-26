@@ -144,6 +144,14 @@ final class _Lowering(
   }();
 
   late final _dominators = function.dominators;
+  late final _callsItself = function.blocks.any(
+    (b) => b.definitions.any(
+      (d) => switch (d.$2) {
+        StaticCall(:final target) => target == function.declaration,
+        _ => false,
+      },
+    ),
+  );
   late final _zeroTested = _findZeroTested();
 
   /// Where each object is known to have so many fields.
@@ -391,7 +399,8 @@ final class _Lowering(
       _keepPayload(id);
       if (writing) _unwritten[op.receiver]?.remove(op.field);
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
-        _definitions.insertAll(before, _clearing());
+        // Those of the object that the call makes come after it.
+        if (op is! NewInstance) _definitions.insertAll(before, _clearing());
         _elements.clear();
         _calls[_sourceBlock] = ++_callCount;
       }
