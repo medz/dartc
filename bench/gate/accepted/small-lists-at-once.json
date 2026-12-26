@@ -1,0 +1,13 @@
+{
+  "why": "The runtime makes a list of a few elements without a frame or a further call, so such a list takes about half the time. Small programs keep both this way and the one that collects. The runs are the lookups of more frames.",
+  "bytes": {
+    "record_list": 40,
+    "record_map": 32,
+    "record_set": 40,
+    "record_sum": 56,
+    "sum": 56
+  },
+  "instructions": {
+    "run record_list": 400
+  }
+}
