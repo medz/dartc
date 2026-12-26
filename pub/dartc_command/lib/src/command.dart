@@ -109,15 +109,25 @@ Future<int> _run(
 ) async {
   Directory? directory;
   Process? process;
+  ProcessSignal? early;
+  // A terminal interrupts the program too, which decides what to do. dartc
+  // waits for it. What only asks dartc to end is handed on, and so is what
+  // comes before the program is there.
+  void heed(ProcessSignal signal) {
+    if (process == null) {
+      early ??= signal;
+    } else if (signal == .sigterm) {
+      process.kill();
+    }
+  }
+
   StreamSubscription<ProcessSignal>? interrupts, ends;
   try {
     // An interrupt while dartc compiles ends it, as there is nothing to delete.
     final program = await _writeExecutable(options, libraries, output, () {
-      // A terminal interrupts the program too, which decides what to do. dartc
-      // waits for it. What only asks dartc to end is handed on.
-      interrupts = ProcessSignal.sigint.watch().listen((_) {});
+      interrupts = ProcessSignal.sigint.watch().listen(heed);
       if (!Platform.isWindows) {
-        ends = ProcessSignal.sigterm.watch().listen((_) => process?.kill());
+        ends = ProcessSignal.sigterm.watch().listen(heed);
       }
       final made = directory = Directory.systemTemp.createTempSync(
         'dartc-run-',
@@ -133,6 +143,7 @@ Future<int> _run(
       options.arguments,
       mode: .inheritStdio,
     );
+    if (early case final signal?) started.kill(signal);
     final code = await started.exitCode;
     // As shells tell of a signal that ended a program.
     return code < 0 && !Platform.isWindows ? 128 - code : code;
@@ -143,11 +154,11 @@ Future<int> _run(
   }
 }
 
-/// Deletes [directory]. Windows refuses that for a moment after a program has
-/// ended, and longer if another one looks at its file, which then stays.
+/// Deletes [directory], if that is possible: the program may have done it, and
+/// its exit code tells more. Windows refuses it for a moment after a program has
+/// ended, and longer if another one looks at its file.
 Future<void> _delete(Directory directory) async {
-  if (!Platform.isWindows) return directory.deleteSync(recursive: true);
-  for (var i = 0; i < 20; i++) {
+  for (var i = 0; i < (Platform.isWindows ? 20 : 1); i++) {
     try {
       return directory.deleteSync(recursive: true);
     } on FileSystemException {

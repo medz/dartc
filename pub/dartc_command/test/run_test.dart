@@ -79,7 +79,28 @@ void main() {
     _expectNothingLeft();
   });
 
+  test('a program is asked to end that has hardly started', () async {
+    final process = await _run(
+      "import 'dart:io'; void main() => sleep(const Duration(minutes: 1));",
+    );
+    // dartc makes the directory before it starts the program.
+    final programs = Directory('${_work.path}/programs');
+    while (programs.listSync().isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    process.kill();
+    expect(await process.exitCode, 143);
+    _expectNothingLeft();
+  });
+
   for (final (name, source, code) in [
+    (
+      'that deletes itself',
+      "import 'dart:io'; void main() { exitCode = 4; "
+          'File(Platform.resolvedExecutable).parent'
+          '.deleteSync(recursive: true); }',
+      4,
+    ),
     (
       'that a signal ends',
       "import 'dart:io'; void main() { "
