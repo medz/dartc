@@ -77,12 +77,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_object/dartc_object.dart',
   },
-  'dartc_libraries': {
-    'analyzer/dart/',
-    'analyzer/diagnostic/diagnostic.dart',
-    'tls/system.dart',
-    'tls/tls.dart',
-  },
+  'dartc_libraries': {'tls/system.dart', 'tls/tls.dart'},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
     'dartc_aarch64/assembler.dart',
@@ -174,9 +169,12 @@ const _systemLibraries = {
 /// What the tests of every package can use. The error of a failed check is an
 /// object of a `dart:` library, so even one body needs the libraries.
 const _testImports = {
-  'test/test.dart',
+  'dartc/compiler_api.dart',
   'dartc_analysis/dartc_analysis.dart',
+  'dartc_command/dartc_command.dart',
   'dartc_sources/dartc_sources.dart',
+  'dartc_syntax/dartc_syntax.dart',
+  'test/test.dart',
 };
 
 const _irImports = <String, Set<String>>{
@@ -214,9 +212,6 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
   'pub/dartc_ffi/lib/src/convention.dart': {'Target'},
   'pub/dartc_sources/lib/src/program.dart': {'CompileFailure', 'SourceProblem'},
-  'pub/dartc_sources/test/cache_test.dart': {'CompileFailure'},
-  'pub/dartc_sources/test/native_fields_test.dart': {'CompileFailure'},
-  'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
   'pub/dartc_frontend/lib/src/native_types.dart': {'Target'},
 };
 

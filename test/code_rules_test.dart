@@ -85,7 +85,15 @@ void main() {
           ))
             '$path: ${entry[1]}',
       ],
-      ['pub/dartc_libraries/analysis_options.yaml: lib/core/**'],
+      // The parts of dart:core that the Dart VM can load, and their tests.
+      [
+        for (final path in [
+          'lib/core/**',
+          'test/support/core.dart',
+          'test/vm/core/**',
+        ])
+          'pub/dartc_libraries/analysis_options.yaml: $path',
+      ],
     );
   });
 

@@ -4,7 +4,9 @@ import 'dart:isolate';
 
 import 'package:test/test.dart' show addTearDown;
 
-/// A copy of this package that runs on the Dart VM: its libraries with
+const _package = 'pub/dartc_libraries';
+
+/// A copy of `dartc_libraries` that runs on the Dart VM: its libraries with
 /// test/support/primitives.dart in place of the operations that only the
 /// compiler has. Returns the package configuration that names the copy.
 ///
@@ -20,14 +22,16 @@ Future<File> openOnVm({bool withEvents = false}) async {
     'core/core.dart': 'core.dart',
     if (withEvents) 'event_loop.dart': 'event_loop.dart',
   };
-  for (final file in Directory('lib').listSync(recursive: true)) {
-    final name = file.path.substring('lib/'.length);
+  for (final file in Directory('$_package/lib').listSync(recursive: true)) {
+    final name = file.path.substring('$_package/lib/'.length);
     switch (file) {
       case Directory():
         Directory('${lib.path}/$name').createSync(recursive: true);
       case File():
         final source = replaced[name];
-        final path = source == null ? file.path : 'test/support/$source';
+        final path = source == null
+            ? file.path
+            : '$_package/test/support/$source';
         Link('${lib.path}/$name')
             .createSync(File(path).absolute.path, recursive: true);
     }
@@ -46,12 +50,12 @@ Future<File> openOnVm({bool withEvents = false}) async {
     ..writeAsStringSync(jsonEncode(config));
 }
 
-/// Copies the test at [path], and what it imports from test/support, next to
+/// Copies the test at [path] of the package, and what it imports from test/support, next to
 /// [config]. The file or directory in test/vm that holds it names the library
 /// it tests, of which it gets ours, unless it needs that of the VM as well and
 /// imports ours itself.
 File copyTest(File config, String path) {
-  final source = File(path).readAsStringSync();
+  final source = File('$_package/$path').readAsStringSync();
   final name = path.split('/')[2].split('.').first;
   final ours = "'package:dartc_libraries/$name/$name.dart'";
   for (final import in RegExp("'../../(support/.*)'").allMatches(source)) {

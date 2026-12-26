@@ -133,10 +133,14 @@ void main() => test('ends', () => exit(0));
 @TestOn('browser')
 import 'package:nowhere/nowhere.dart';
 ''');
-  final run = await Process.run(Platform.resolvedExecutable, [
-    Directory('bin').existsSync()
-        ? File('bin/dartc.dart').absolute.path
-        : File('pub/dartc_command/bin/dartc.dart').absolute.path,
+  final built = Platform.environment['DARTC'];
+  final run = await Process.run(built ?? Platform.resolvedExecutable, [
+    if (built == null)
+      File(
+        Directory('bin').existsSync()
+            ? 'bin/dartc.dart'
+            : 'pub/dartc_command/bin/dartc.dart',
+      ).absolute.path,
     'test',
   ], workingDirectory: _work.path);
   expect(run.stderr, isEmpty);

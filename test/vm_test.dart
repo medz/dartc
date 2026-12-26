@@ -4,7 +4,8 @@ import 'package:test/test.dart';
 
 import 'support/vm.dart';
 
-/// Runs each file in test/vm against our libraries on the Dart VM.
+/// Runs each file in pub/dartc_libraries/test/vm against our libraries on the
+/// Dart VM.
 /// `test/libraries_test.dart` alone runs those that need code which only the
 /// compiler can build: TLS calls functions on threads that no isolate knows, as
 /// Linux does for a signal, and a new process of Linux shares the stack of the
@@ -26,16 +27,17 @@ Future<void> main() async {
   });
 
   final programs =
-      Directory('test/vm')
+      Directory('pub/dartc_libraries/test/vm')
           .listSync(recursive: true)
           .whereType<File>()
-          .where((file) => !file.path.contains(_unbuilt))
+          .map((file) => file.path.substring('pub/dartc_libraries/'.length))
+          .where((path) => !path.contains(_unbuilt))
           .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
-  for (final program in programs) {
-    final config = program.path.startsWith('test/vm/io/') ? onEvents : alone;
-    test(program.path, () async {
-      final run = await runOnVm(config, copyTest(config, program.path).path);
+        ..sort();
+  for (final path in programs) {
+    final config = path.startsWith('test/vm/io/') ? onEvents : alone;
+    test(path, () async {
+      final run = await runOnVm(config, copyTest(config, path).path);
       expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     });
   }
