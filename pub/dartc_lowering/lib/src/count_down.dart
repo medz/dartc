@@ -31,15 +31,7 @@ final class _CountIndex(final MirFunction f) {
   late final ops = f.operations;
   late final hasForeignCalls = ops.values.any((op) => op is ForeignCall);
   late final uses = _useCounts(f);
-  late final incoming = () {
-    final parents = <BlockId, List<BasicBlock<MirOp>>>{};
-    for (final b in f.blocks) {
-      for (final e in b.end.edges) {
-        (parents[e.block] ??= []).add(b);
-      }
-    }
-    return parents;
-  }();
+  Incoming<MirOp> get incoming => f.incoming;
 }
 
 MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
@@ -108,7 +100,7 @@ Map<ValueId, int> _useCounts(MirFunction f) {
 
 /// The blocks [from] reaches without passing [header].
 Set<BlockId> _reachedBefore(
-  BlockTable<BasicBlock<MirOp>> blocks,
+  NumberedBlocks<MirOp> blocks,
   BlockId from,
   BlockId header,
 ) {
@@ -204,7 +196,7 @@ MirFunction? _countCalls(
   }
   final Branch(:yes) = header.end as Branch;
   final first = index.blocks[yes.block]!;
-  if (first.parameters.isNotEmpty || index.incoming[first.id]!.length != 1) {
+  if (first.parameters.isNotEmpty || index.incoming.count(first.id) != 1) {
     return null;
   }
   final before = index.incoming[header.id]!
@@ -246,7 +238,7 @@ bool _initialBinding(
   BasicBlock<MirOp> first,
   BasicBlock<MirOp> call,
 ) {
-  if (index.incoming[call.id]!.length != 2 ||
+  if (index.incoming.count(call.id) != 2 ||
       call.definitions.any((d) => d.$2 is WriteCell)) {
     return false;
   }
@@ -268,12 +260,12 @@ bool _initialBinding(
           block == call.id &&
           index.uses[slot] == 2) {
     final miss = index.blocks[no.block]!;
-    if (miss.end is! Branch || index.incoming[miss.id]!.length != 1) {
+    if (miss.end is! Branch || index.incoming.count(miss.id) != 1) {
       return false;
     }
     final Branch(condition: address, :yes) = miss.end as Branch;
     final fill = index.blocks[yes.block]!;
-    if (index.incoming[fill.id]!.length != 1) return false;
+    if (index.incoming.count(fill.id) != 1) return false;
     if ((fill.definitions, fill.end) case (
       [(_, WriteCell(area: final write, slot: 0, :final value))],
       Jump(edge: Edge(block: final to, arguments: [final word])),

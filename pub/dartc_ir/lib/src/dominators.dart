@@ -1,7 +1,9 @@
 part of '../ssa.dart';
 
 /// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
+final class Dominators<O extends Operation>.of(NumberedBlocks<O> blocks) {
+  new(List<BasicBlock<O>> blocks) : this.of(NumberedBlocks(blocks));
+
   /// The reached blocks. Only a loop's back edge leads to an earlier one.
   late final List<BlockId> order;
 
@@ -14,14 +16,7 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   late final Int32List _parents;
 
   this {
-    var limit = 0;
-    for (final b in body) {
-      if (b.id.index >= limit) limit = b.id.index + 1;
-    }
-    final blocks = List<BasicBlock<O>?>.filled(limit, null);
-    for (final b in body) {
-      blocks[b.id.index] = b;
-    }
+    final body = blocks._blocks, limit = blocks.limit;
     order = _reached(body.first, blocks);
     _places = Int32List(limit)..fillRange(0, limit, -1);
     for (final (i, id) in order.indexed) {
@@ -66,11 +61,11 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// A depth-first walk gives the blocks in reverse postorder.
   static List<BlockId> _reached<O extends Operation>(
     BasicBlock<O> first,
-    List<BasicBlock<O>?> blocks,
+    NumberedBlocks<O> blocks,
   ) {
     // How often the walk looked at each block for its next edge. It looks at a
     // block as soon as it gets there.
-    final taken = Int32List(blocks.length);
+    final taken = Int32List(blocks.limit);
     final postorder = <BlockId>[];
     final pending = [first];
     while (pending.isNotEmpty) {
@@ -80,8 +75,8 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
         postorder.add(block.id);
         pending.removeLast();
       } else {
-        final next = edges[i].block.index;
-        if (taken[next] == 0) pending.add(blocks[next]!);
+        final next = edges[i].block;
+        if (taken[next.index] == 0) pending.add(blocks[next]!);
       }
     }
     return postorder.reversed.toList();
