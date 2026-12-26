@@ -318,7 +318,7 @@ extension on _Builder {
       final result = _operate(
         source.meant(pattern) as MethodElement?,
         op,
-        value,
+        _refined(value, source.type(pattern)),
         operand,
         type: source.type(pattern),
       );
