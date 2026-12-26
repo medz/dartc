@@ -64,7 +64,7 @@ final class StandardLibraries(
   static const language = '3.14';
 
   /// What `fromEnvironment` and configurable imports know, with [declared].
-  /// [Configurable URIs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
+  /// [Configurable URIs](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21049-L21064)
   static Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
     'dart.library.$_collector': 'true',

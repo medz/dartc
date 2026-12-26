@@ -15,7 +15,7 @@ void main() {
   test('labels', _testLabels);
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L892-L899)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L892-L899)
 void _testHeaders() => expectRules('''
 class One(var int a, int b) {
   int c = (a = 1); //! a final variable can only be assigned once
@@ -33,7 +33,7 @@ class Three(int a) {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L945-L958)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L945-L958)
 void _testDeclared() => expectRules('''
 class One(final a, var b);
 class Two([final a = 1, var b = null]);
@@ -45,7 +45,7 @@ int two(Two value) => value.a;
 void three(Two value) => value.b.other; //! no member 'other' on Object?
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.12/private-named-parameters/feature-specification.md#L395-L461)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.12/private-named-parameters/feature-specification.md#L395-L461)
 void _testParameters() => expectRules('''
 class Above(int a);
 class One extends Above {
@@ -59,7 +59,7 @@ class Two {
 class Three(int a, {required final int _a}); //! name is already declared
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6094-L6109)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6096-L6111)
 void _testMixins() => expectRules('''
 abstract class Above {
   int get a;
@@ -101,7 +101,7 @@ enum Two<T> {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L748-L971)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L748-L971)
 void _testExtensionTypes() => expectRules('''
 class A {
   void m(int a) {}
@@ -162,7 +162,7 @@ void seven() {
 void eight() sync* {} //! a generator cannot return void
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1753-L1890)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1753-L1890)
 void _testPatterns() => expectRules('''
 class Odd {
   int operator <(int other) => 1;

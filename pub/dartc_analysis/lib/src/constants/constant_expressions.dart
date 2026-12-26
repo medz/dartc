@@ -20,7 +20,7 @@ part 'constant_names.dart';
 /// Finds the values of the constant expressions in one body. A value that
 /// depends on a parameter without a value is unknown, and so an expression is
 /// also found not to be potentially constant.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8625-L8960)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8627-L8962)
 final class ConstantExpressions(
   final ConstantValues _values,
   final DeclarationId _owner,

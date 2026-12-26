@@ -17,7 +17,7 @@ import 'constructor_run.dart';
 typedef Given = ({List<ConstantId> positional, Map<NameId, ConstantId> named});
 
 /// Finds the values of constant variables, and makes constant instances.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12470-L12562)
 final class ConstantValues(final Program program) {
   final constants = Constants();
   late final operators = ConstantOperators(constants);
@@ -138,7 +138,7 @@ final class ConstantValues(final Program program) {
 
   /// Whether the `==` of [value] is the one of objects, and finds the same
   /// answer as `identical`.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3676-L3740)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3678-L3742)
   bool hasPrimitiveEquality(ConstantId value) {
     switch (constants.kind(value)) {
       case .floating:
@@ -300,7 +300,7 @@ final class ConstantValues(final Program program) {
     return create(made, body.meaning(target).declaration, given);
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12470-L12562)
   ConstantId _ofEnvironment(DeclarationId id, Given given) {
     final owner = _types.interface(ClassId(_declarations.ownerOf(id).index));
     final name = program.names.text(_declarations.name(id));

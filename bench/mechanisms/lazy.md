@@ -1,7 +1,7 @@
 # Generators that are not finished
 
 [Obtaining an iterable runs nothing of a `sync*`
-function](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12780-L12782). The programs only obtain n of them (`never`),
+function](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12782-L12784). The programs only obtain n of them (`never`),
 take one value of each (`first`) or three (`part`), and then drop them. The
 last 16 iterables stay reachable. [A loop over a whole one](generator.md) is
 measured alone.

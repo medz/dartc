@@ -26,7 +26,7 @@ abstract interface class Hierarchy() {
 }
 
 /// Which types are subtypes of which.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L132-L255)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L132-L255)
 final class Subtypes(final Types _types, final Hierarchy _classes) {
   /// The bounds of the type parameters of the function types around, the
   /// innermost at the end.

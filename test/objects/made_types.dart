@@ -1,7 +1,7 @@
 // A program shares the types that it makes at run time, so each has to be right
 // for all that ask for it: after many others, inside others, and with or
 // without null.
-// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
+// [Normalization](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/normalization.md)
 import 'dart:async';
 
 final class Of<T> {

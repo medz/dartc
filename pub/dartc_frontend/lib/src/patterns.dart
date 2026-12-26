@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
 /// Names one read of a matched value, or of what an earlier read gave.
-/// [Invocation keys](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L3289-L3318)
+/// [Invocation keys](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L3289-L3318)
 final class const _ReadKey(
   final Object? parent,
   final String member, {
@@ -161,7 +161,7 @@ extension on Source {
   );
 }
 
-/// [Matching](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2842-L3152)
+/// [Matching](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2842-L3152)
 extension on _Builder {
   /// Goes on in the current block only if [value] matches [pattern].
   void _matchPattern(
@@ -512,7 +512,7 @@ extension on _Builder {
 
   /// A declaration binds its variables, and an assignment stores them once
   /// the whole pattern matched.
-  /// [Pattern assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2587-L2603)
+  /// [Pattern assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2587-L2603)
   _Typed _destructure(Node pattern, Node expression, {bool assigns = false}) {
     final value = _expression(expression);
     _destructured(pattern, value, assigns: assigns);

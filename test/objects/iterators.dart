@@ -1,4 +1,4 @@
-// A [for-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18546-L18570) loop
+// A [for-in](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18548-L18572) loop
 // gets one iterator and asks it for each element. Leaving the loop asks no
 // more.
 
@@ -57,7 +57,7 @@ int known(int last) {
   return total;
 }
 
-/// Each round of the loop has [its own variable](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18555-L18561).
+/// Each round of the loop has [its own variable](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18557-L18563).
 List<int> captured(Iterable<int> values) {
   final read = <int Function()>[];
   for (var value in values) {

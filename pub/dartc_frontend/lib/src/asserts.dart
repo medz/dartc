@@ -2,7 +2,7 @@ part of '../dartc_frontend.dart';
 
 extension on _Builder {
   /// Evaluates the message only if the condition is false.
-  /// [Assert](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19902-L19929)
+  /// [Assert](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19904-L19931)
   void _assert(Node node) {
     final condition = source.left(node), message = source.right(node);
     if (!sources.checksAssertions || element.library.isInSdk) return;

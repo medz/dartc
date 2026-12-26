@@ -64,7 +64,7 @@ extension Twice on int {
 
 /// A part has imports of its own. Those of the source around it hold in it too,
 /// where its own have no such name.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L207-L306)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/parts-with-imports/feature-specification.md#L207-L306)
 void main() => test('parts have imports and parts of their own', () async {
   final directory = Directory.systemTemp.createTempSync('parts');
   addTearDown(() => directory.deleteSync(recursive: true));

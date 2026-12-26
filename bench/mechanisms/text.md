@@ -2,7 +2,7 @@
 
 Each round writes the lines of a multiplication table to a `StringBuffer`
 and reads the length and the middle unit of the result. [Interpolation
-concatenates the parts in order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9775-L9776).
+concatenates the parts in order](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9777-L9778).
 
 The answer comes from the same text formatted by another program: the sum of
 the lengths, and h → 31h + unit modulo 2³² over the units in the middle.

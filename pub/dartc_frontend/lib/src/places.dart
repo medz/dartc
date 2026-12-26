@@ -11,7 +11,7 @@ final class _Place(
 
 extension on _Builder {
   /// Every assignment evaluates its place first, then the right operand.
-  /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15850-L16290)
+  /// [Assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15852-L16292)
   _Typed _update(Node node, Node target, [Node? rhs]) {
     final kind = source.kind(node), type = source.type(target);
     final place = _placeOf(target);

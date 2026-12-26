@@ -1,7 +1,7 @@
 // An object has a type if its class is a subtype, with the type arguments
 // that the class passes on. A FutureOr<T> is a T or a Future<T>.
-// [Type test](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17791-L17835)
-// [FutureOr](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21931-L21957)
+// [Type test](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17793-L17837)
+// [FutureOr](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21935-L21961)
 
 import 'dart:async';
 

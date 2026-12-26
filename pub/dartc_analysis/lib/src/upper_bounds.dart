@@ -7,7 +7,7 @@ import 'subtypes.dart';
 import 'types.dart';
 
 /// The upper and the lower bounds of two types, or of two schemas.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/upper-lower-bounds.md#L66-L340)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/upper-lower-bounds.md#L66-L340)
 final class UpperBounds(
   final Types _types,
   final Hierarchy _classes,
@@ -337,7 +337,7 @@ final class UpperBounds(
   }
 
   // Which of two types that are the same to a program is taken.
-  // [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1131-L1172)
+  // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1131-L1172)
 
   bool _isMoreTop(TypeId a, TypeId b) {
     if (a == TypeId.voidType || b == TypeId.voidType) {

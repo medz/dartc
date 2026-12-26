@@ -17,7 +17,7 @@ void main() {
 }
 
 /// Each constant is a condition that has to hold.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8625-L8960)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8627-L8962)
 void _testValues() => expectRules(r'''
 class const Check(bool holds) {
   this : assert(holds);
@@ -40,7 +40,7 @@ void main() {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12470-L12562)
 void _testIdentity() => expectRules('''
 class const Check(bool holds) {
   this : assert(holds);
@@ -72,7 +72,7 @@ void main() {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L176-L204)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L176-L204)
 void _testFunctions() => expectRules('''
 class const Check(bool holds) {
   this : assert(holds);
@@ -93,7 +93,7 @@ void main() {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12468-L12560)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12470-L12562)
 void _testConstructors() => expectRules('''
 class Plain {}
 class Range {
@@ -170,7 +170,7 @@ const double i = 9007199254740993; //! no double has exactly this value
 const double j = 9007199254740992;
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L633-L700)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.3/unified-collections/feature-specification.md#L633-L700)
 void _testCollections() => expectRules('''
 class const Own(final int value) {
   @override
@@ -189,7 +189,7 @@ const h = [?null, ?1, ...?null];
 const i = [if (true) 1 else 1 ~/ 0];
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4791-L4880)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4793-L4882)
 void _testInitializers() => expectRules('''
 int call() => 1;
 class Sums {
@@ -238,7 +238,7 @@ enum Five {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8361-L8400)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8363-L8402)
 void _testAnnotations() => expectRules('''
 class const Mark([final int value = 0]) {
   static const none = Mark();

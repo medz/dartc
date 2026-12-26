@@ -3,7 +3,7 @@
 A search recurs eight calls deep. For one key in four it throws an object of
 one class, for one in four an object of another, and otherwise it returns.
 Every call adds one to what it gets. [The first clause whose type fits
-catches the object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19276-L19281).
+catches the object](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19278-L19283).
 
 The keys below n fall into four groups by their remainder k. They give 2k,
 -k, k + 8 and k + 8.

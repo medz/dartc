@@ -14,7 +14,7 @@ final class const _Rest(final List<Space> first, final _Rest? next);
 
 /// Tells whether cases match all values of a type, as the code of a library
 /// sees them.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
 final class Exhaustiveness(final Program _program, final SourceFile _file) {
   Types get _types => _program.types;
   Subtypes get _subtypes => _program.algebra.subtypes;
@@ -124,7 +124,7 @@ final class Exhaustiveness(final Program _program, final SourceFile _file) {
   }
 
   /// The spaces with what is in one of [all] and in one of [others].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L602-L651)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L602-L651)
   List<Space> intersection(List<Space> all, List<Space> others) => [
     for (final a in all)
       for (final b in others) ?_common(a, b),
@@ -301,7 +301,7 @@ final class Sealed(final Program _program) {
 
   /// The types directly below [type], which is sealed. A value of [type] is one
   /// of [widest], too.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L937-L989)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L937-L989)
   List<TypeId> partsOf(TypeId type, TypeId widest) => [
     for (final id in _classesBelow(_types.classOf(type)))
       ?_partOf(id, type, widest),

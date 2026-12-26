@@ -7,7 +7,7 @@ extension on Parser {
   /// Requires that the fields of a record in [list], which start with those
   /// that have a position, have names that they can have. Those with a position
   /// have one only in a type.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L206-L224)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L206-L224)
   void _checkFields(Place list, {required bool isType}) {
     final names = <NameId>{}, count = _tree.count(list);
     var positional = 0;

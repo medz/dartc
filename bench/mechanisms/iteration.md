@@ -3,7 +3,7 @@
 One function adds up what [an iterator](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/iterator.dart#L35-L60)
 gives, for a growable list (`list`) and for a class of the program (`custom`),
 and stops at a limit (`early`). [A loop asks for one value after the
-other](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18547-L18565).
+other](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18549-L18567).
 
 The numbers are 0 to 999, and 0 to 2 up to the limit of `early`, which add up
 to 499,500 and 3 in each round.

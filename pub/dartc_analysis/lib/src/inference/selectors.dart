@@ -175,7 +175,7 @@ extension on Inference {
 
   /// What a [name] alone calls that is no static declaration: a member of the
   /// extension around, or else one of `this`.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L363)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L363)
   Member _findOwn(Node node, NameId name, Slot slot) {
     if (!_hasThis) {
       _fail(node, "no name '${_names.text(name)}' here");

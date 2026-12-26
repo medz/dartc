@@ -1,6 +1,6 @@
 // What a deferred prefix names fails until its import was executed, before
 // any argument is evaluated.
-// https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20390-L20450
+// https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20392-L20452
 import 'support/deferred_library.dart' deferred as later;
 import 'support/deferred_library.dart' as now;
 

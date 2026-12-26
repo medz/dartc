@@ -142,7 +142,7 @@ extension on Inference {
   }
 
   /// The type of a parameter without one, from the type that is wanted.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L274-L284)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L274-L284)
   TypeId? _parameterType(
     FunctionShape? shape,
     Place list,
@@ -167,7 +167,7 @@ extension on Inference {
 
   /// Requires that a [parameter] without a default value can be null if it can
   /// be left out.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L578-L580)
   void _requireOptional(Node parameter, Modifiers modifiers, TypeId type) {
     final isOptional =
         modifiers.has(Modifiers.named | .optional) &&
@@ -208,7 +208,7 @@ extension on Inference {
 
   /// The type that a function with this [node] as its body returns. What is
   /// [wanted] is its written type, or that of the place where it is.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L286-L372)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L286-L372)
   TypeId _functionBody(
     Node node,
     Modifiers modifiers,

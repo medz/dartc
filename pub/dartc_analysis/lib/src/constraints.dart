@@ -8,7 +8,7 @@ import 'types.dart';
 
 /// Looks for the type arguments of one call. Each match of two types says
 /// between which types they have to be.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L644-L996)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L644-L996)
 final class Constraints(
   final Algebra _algebra,
 

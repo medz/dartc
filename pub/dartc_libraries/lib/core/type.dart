@@ -126,7 +126,7 @@ const _lastMade = 0xff;
 const _hashFactor = 0x9e3779b97f4a7c1;
 
 /// The type of [form] with [arguments] in their normal forms.
-/// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
+/// [Normalization](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/normalization.md)
 _RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
   if (hasFutureOr() && form._sort == .futureOr) {
     return _madeFutureOr(form, arguments[0], isNullable);
@@ -320,7 +320,7 @@ bool _acceptsNull(_RuntimeType type) =>
       _ => false,
     };
 
-/// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256)
+/// [Subtyping](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L130-L256)
 bool _isSubtype(_RuntimeType a, _RuntimeType b) {
   if (identical(a, b)) return true;
   final from = a._form._sort, to = b._form._sort;
@@ -464,7 +464,7 @@ _RuntimeType _openedType(_RuntimeType type, _Types parameters, int inner) {
 
 /// Gives [parameters] their bounds in the function [a], if they have equal ones
 /// in [b].
-/// [Generic function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L226-L256)
+/// [Generic function types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L226-L256)
 bool _setBounds(_Types parameters, _RuntimeType a, _RuntimeType b) {
   final count = parameters.length, bounds = parameters[0]._form._supertypes;
   final last = a._arguments.length - count, end = b._arguments.length - count;

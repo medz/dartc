@@ -29,9 +29,9 @@ final class _Target(
   /// Two closurizations of a method are equal if the receivers are the same
   /// object, and two instances of a local function if they come from the same
   /// one. Closurizations of an extension method are not.
-  /// [Instance methods](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15313-L15324)
-  /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13850-L13861)
-  /// [Extensions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7102-L7107)
+  /// [Instance methods](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15315-L15326)
+  /// [Instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13852-L13863)
+  /// [Extensions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L7104-L7109)
   bool get comparesBound =>
       bound != null && (bound is _Functions || !_isExtension(element));
 

@@ -13,7 +13,7 @@ final class _Body(final Source source, final Node member) {
 
   /// The variables that every pattern in front of the statements binds. The
   /// statements after a label can use none.
-  /// [Shared cases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2380-L2381)
+  /// [Shared cases](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2380-L2381)
   late final Set<Element> bound = labelled || isDefault
       ? const {}
       : cases
@@ -44,7 +44,7 @@ final class _Body(final Source source, final Node member) {
 }
 
 /// Whether the cases of a switch on [type] must cover all of its values.
-/// [Exhaustive types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2503-L2516)
+/// [Exhaustive types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2503-L2516)
 bool _alwaysExhaustive(DartType type) => switch (type.erased) {
   NeverType() => true,
   RecordType(:final positionalFields, :final namedFields) => [
@@ -94,7 +94,7 @@ extension on _Builder {
     return (enters: _matches(m, pattern, value), otherwise: () => _retry(m));
   }
 
-  /// [Switch expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2650-L2670)
+  /// [Switch expression](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2650-L2670)
   _Typed _switched(Node node) {
     final value = _expression(source.left(node));
     final cases = source.all(source.tree.rightPlace(node));
@@ -152,7 +152,7 @@ extension on _Builder {
     return results;
   }
 
-  /// [Switch statement](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2605-L2648)
+  /// [Switch statement](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2605-L2648)
   bool _switch(Node node) {
     final value = _expression(source.left(node));
     final variables = _modified(node);
@@ -301,7 +301,7 @@ extension on _Builder {
 
   /// Makes new variables of the shared [bound], which the closures in a guard
   /// do not see.
-  /// [Shared case scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2391-L2417)
+  /// [Shared case scope](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2391-L2417)
   void _renew(Iterable<Element> bound) {
     for (final v in bound) {
       _locals[v] = _boxed(_loadLocal(v));

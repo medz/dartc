@@ -1,6 +1,6 @@
 // Types with one normal form are one type at run time, and an extension type
 // is its representation. So constants that differ in no more are identical.
-// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
+// [Constants](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
 
 import 'dart:async';
 

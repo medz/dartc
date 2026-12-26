@@ -181,7 +181,7 @@ final class Lookup(final Program _program) {
   // Extensions.
 
   /// The member of the extension for [target] that is the most specific one.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L252-L274)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L252-L274)
   Member _extension(TypeId target, NameId name, Slot slot, SourceFile file) {
     final library = file.library;
     final found = <({DeclarationId id, List<TypeId> arguments, TypeId on})>[];

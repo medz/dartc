@@ -1,5 +1,5 @@
 /// What an assignment that only happens to null gives for a dynamic value.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1557-L1559)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1557-L1559)
 library;
 
 // ignore_for_file: invalid_assignment, return_of_invalid_type

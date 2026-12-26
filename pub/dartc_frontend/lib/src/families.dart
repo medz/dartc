@@ -168,9 +168,9 @@ extension on _Builder {
 
   /// Calls what the one class of [receiver] has for [message], as a call that
   /// no static type checked.
-  /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
-  /// [Getter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15113-L15135)
-  /// [Setter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15936-L15957)
+  /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14605-L14631)
+  /// [Getter lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15115-L15137)
+  /// [Setter lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15938-L15959)
   _Typed _dynamicSend(_Typed receiver, _Message message, List<_Argument> args) {
     final kind = receiver.kind;
     if (kind case _Record(nullable: false)) {
@@ -287,7 +287,7 @@ extension on _Builder {
   }
 
   /// [member] with the bound of each type parameter that got no argument.
-  /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13331)
+  /// [Actual type arguments](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13319-L13333)
   _Member _bounded(_Member member) {
     final _Member(:routine, :field, :handler) = member;
     return _Member(_withBounds(routine), field: field, handler: handler);
@@ -331,7 +331,7 @@ extension on _Builder {
 
   /// Calls a [value] that no static type says is a function. Only a method
   /// `call` answers, never a getter.
-  /// [Function expression invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13596-L13641)
+  /// [Function expression invocation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13598-L13643)
   _Typed _callValue(
     _Typed value,
     List<_Argument> args, [

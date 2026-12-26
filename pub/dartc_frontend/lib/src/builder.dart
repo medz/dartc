@@ -189,7 +189,7 @@ final class _Builder(
 
   /// What a function without a body does: it redirects, or its receiver has
   /// no code for it, or nothing connected it to its code.
-  /// [External functions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2817-L2821)
+  /// [External functions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2819-L2823)
   _Typed _withoutBody() {
     final e = element;
     if (e is ConstructorElement && e.redirectedConstructor != null) {

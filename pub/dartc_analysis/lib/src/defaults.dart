@@ -7,7 +7,7 @@ import 'variance.dart';
 /// the [bounds] of its type parameters, which start with [first]. One without
 /// a bound has `dynamic` here. The type changes with each of them as the
 /// [variances] tell.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
 List<TypeId> defaultArguments(
   Types types,
   VariableId first,

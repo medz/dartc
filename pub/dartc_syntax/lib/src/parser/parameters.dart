@@ -121,7 +121,7 @@ extension on Parser {
 
   /// The constant of an annotation, or its constructor. A name alone is that of
   /// a variable, which can be a built-in identifier.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8369-L8373)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8371-L8375)
   Node _annotation() {
     final isAlone = switch (_ahead()) {
       .period || .less => false,

@@ -1,6 +1,6 @@
 // An enum value has its index before the fields that the enum declares. Its
 // name and its text come from the declaration.
-// [Enums](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7295-L7311)
+// [Enums](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L7297-L7313)
 
 enum Color { red, green, blue }
 

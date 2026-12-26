@@ -59,7 +59,7 @@ extension on Inference {
       if (_isNumbers(target.before, member.id)) {
         type = _numberOf(target.before, _int);
       } else if (_types.kind(member.type) == .function) {
-        // [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17020-L17021)
+        // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17022-L17023)
         final shape = _types.shapeOf(member.type);
         _coerced(node, _int, shape.positional(0));
         type = shape.result;

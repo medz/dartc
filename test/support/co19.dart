@@ -56,6 +56,12 @@ void co19() {
 const _unquotedPart = 'names a part without quotes';
 
 /// A package with tests that import others inside of it.
+const _nullAware =
+    'LanguageFeatures/Control-flow-collections/Null-aware-elements/';
+const _promotesThis = 'expects a test to promote `this`';
+const _boundIsNever =
+    'expects Never as the lower bound of Object and a type parameter';
+
 const _ownPackages = 'LanguageFeatures/Unquoted-imports/';
 
 /// A file that tells where the packages in [directory] are, and it itself.
@@ -156,13 +162,48 @@ void _placeResources(String path, String executable) {
 /// Tests that expect what a clause of the pinned specification or the comment
 /// on a declaration denies or leaves open.
 final _contrary = {
+  // Of what `this` is, no test tells more: a variable alone is promoted.
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21302-L21325
+  'Language/Expressions/Unary_Expressions/variable_decrement_t03.dart':
+      _promotesThis,
+  'Language/Expressions/Unary_Expressions/variable_increment_t03.dart':
+      _promotesThis,
+  '${_nullAware}runtime_A01_t01.dart': _promotesThis,
+  '${_nullAware}runtime_A01_t02.dart': _promotesThis,
+  '${_nullAware}syntax_A03_t01.dart': _promotesThis,
+  '${_nullAware}syntax_additive_A01_t01.dart': _promotesThis,
+  '${_nullAware}syntax_assignment_A01_t02.dart': _promotesThis,
+  '${_nullAware}syntax_assignment_A01_t03.dart': _promotesThis,
+  '${_nullAware}syntax_assignment_A01_t04.dart': _promotesThis,
+  '${_nullAware}syntax_multiplicative_A01_t01.dart': _promotesThis,
+  '${_nullAware}syntax_multiplicative_A01_t03.dart': _promotesThis,
+  '${_nullAware}syntax_unary_postfix_A01_t01.dart': _promotesThis,
+  '${_nullAware}syntax_unary_postfix_A01_t02.dart': _promotesThis,
+  '${_nullAware}syntax_unary_prefix_A01_t01.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A01_t11.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A01_t12.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A01_t13.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A01_t14.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A02_t05.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A02_t06.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A02_t07.dart': _promotesThis,
+  'LanguageFeatures/nnbd/null_promotion_A02_t08.dart': _promotesThis,
+  // In the body of an async function, await is no identifier.
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17581-L17584
+  'Language/Expressions/Symbols/syntax_t04.dart':
+      'expects #await to be a symbol in an async function',
+  // NonNull(X) is X & Object, which has no null, so it and not Never is the
+  // lower bound of Object and a type parameter X.
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/upper-lower-bounds.md#L265-L273
+  'TypeSystem/upper-lower-bounds/down_A12_t04.dart': _boundIsNever,
+  'TypeSystem/upper-lower-bounds/down_A13_t04.dart': _boundIsNever,
   // What says the name of a library in its `part of` is refused from the
   // version on that has the feature, which none has yet.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L528-L532
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/parts-with-imports/feature-specification.md#L528-L532
   'LanguageFeatures/Parts-with-imports/grammar_A03_t01.dart':
       'refuses a part of a named library, which every version allows',
   // The names of a part and of what it is a part of keep their quotes.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L398-L401
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/unquoted-imports/feature-specification.md#L398-L401
   '${_ownPackages}lib/part_A01_t01.dart': _unquotedPart,
   '${_ownPackages}lib/part_A01_t02.dart': _unquotedPart,
   '${_ownPackages}of.parts.test/lib/part_A02_t01.dart': _unquotedPart,
@@ -172,70 +213,70 @@ final _contrary = {
       'imports what its description says it exports',
   // conservativeJoin: a variable that a loop assigns is not definitely
   // unassigned before its condition or body, nor so after the loop.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md
   'TypeSystem/flow-analysis/reachability_for_A02_t03.dart': _loopAssigns,
   'TypeSystem/flow-analysis/reachability_for_A03_t03.dart': _loopAssigns,
   'TypeSystem/flow-analysis/reachability_for_in_A03_t01.dart': _loopAssigns,
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2447-L2459
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2449-L2461
   'Language/Functions/Formal_Parameters/Optional_Formals/syntax_t08.dart':
       'refuses the colon before a default value, which means the same as =',
   // yield*: while the subscription of the generator is paused, the generator
   // waits before it listens to the stream, and once canceled it never does.
   // Then StreamController.close, by its comment, never completes.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19796-L19804
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19798-L19806
   'Language/Statements/Yield_and_Yield_Each/Yield_Each/'
           'execution_async_A03_t03.dart':
       'expects yield* to listen to a stream for a paused subscription',
   // promote: only a subtype of the current type promotes a variable.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md
   'LanguageFeatures/Extension-types/exhaustiveness_cast_A03_t01.dart':
       'expects a cast to an extension type to promote its representation type',
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L776-L778
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L776-L778
   'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
       'expects a variable without a type, set to a value of type Null, not to '
       'be dynamic',
   // equivalentToNull: the variable has the type Never?, so a comparison with
   // null promotes nothing.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L753-L755
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L761-L763
   'TypeSystem/upper-lower-bounds/up_A10_t02.dart':
       'expects a comparison with null to promote a variable of the type Never?',
   // conservativeJoin and attachFinally: a variable that the block behind try
   // assigns is not definitely unassigned after the statement.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L491-L510
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L499-L518
   'TypeSystem/flow-analysis/reachability_try_finally_A03_t02.dart':
       'expects a variable that a try block assigns to be definitely unassigned',
   // A value of the type dynamic is assignable to all types.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L927-L928
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L927-L928
   'Language/Functions/syntax_t47.dart':
       'expects a value of the type dynamic not to be allowed as a Future',
   // Only a declaration in a library of version 3.0 or later has to be base,
   // final or sealed where one above it is.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L783-L786
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L783-L786
   'LanguageFeatures/Class-modifiers/versioning_A02_t04.dart':
       'expects an older library to have to use modifiers that it has not',
   // Const type variable elimination: the inferred type arguments have none of
   // the type parameters around, as their least closure takes the place.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L894-L902
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L894-L902
   'LanguageFeatures/Static-access-shorthand/constant_expression_A07_t01.dart':
       'expects an inferred type argument to keep a type parameter',
   // `?.` is a single token, also in front of a name.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L122-L126
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L122-L126
   'LanguageFeatures/Static-access-shorthand/non_ambiguity_A02_t02.dart':
       'expects ?. to be read as two tokens',
   // A shorthand stands behind a fresh name of the declaration, whatever names
   // the library has.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L152-L155
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L152-L155
   for (var i = 1; i <= 8; i++)
     'LanguageFeatures/Static-access-shorthand/type_inference_A09_t0$i.dart':
         'expects a shorthand to need a name for the class that it is of',
   // The types of a getter and a setter with one name have nothing to do with
   // each other.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L43-L45
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L44-L47
   'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t04.dart': _setterType,
   'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t16.dart': _setterType,
   // A switch that does not match all values is an error, whatever is wrong in
   // the statements before it.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2523-L2525
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2523-L2525
   'LanguageFeatures/Patterns/Exhaustiveness/exhaustiveness_sealed_A02_t04.dart':
       _secondSwitch,
   'LanguageFeatures/Patterns/Exhaustiveness/exhaustiveness_sealed_A02_t05.dart':
@@ -244,7 +285,7 @@ final _contrary = {
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
   // A dynamic value for a FutureOr<T>? makes T Object, which has no null.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L896-L903
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L896-L903
   'LibTest/async/Future/Future.value_A01_t01.dart': _dynamicFuture,
   'LibTest/async/Stream/Stream.fromFutures_all_t01.dart': _dynamicFuture,
   'LibTest/async/Stream/Stream.fromIterable_all_t01.dart': _dynamicFuture,
@@ -322,8 +363,14 @@ const _libraries = {
 /// What tests ask for that no version of the language has: static extensions and
 /// variance are drafts, the others wait for a version to come. A test that asks
 /// for anything else runs, whatever a tool calls an experiment.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
-const _drafts = {'augmentations', 'static-extensions', 'variance'};
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/README.md#L72-L75)
+const _drafts = {
+  'augmentations',
+  'remove-old-function-syntax',
+  'single-combinators',
+  'static-extensions',
+  'variance',
+};
 
 /// Why the test is not for dartc, if it is not.
 String? _outOfScope(String source) {
@@ -417,7 +464,7 @@ final _reference = RegExp(
 /// each, and either place is right. A static warning is not an
 /// error, so a program with one still runs. What the common front end does not
 /// report anywhere in the file is a warning too.
-/// [Errors and warnings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1319-L1324)
+/// [Errors and warnings](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L1321-L1326)
 Set<int>? _errorLines(String source) {
   if (source.contains('@compile-error')) return {};
   final marked = <int>{}, others = <int>{};

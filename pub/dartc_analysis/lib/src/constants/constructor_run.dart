@@ -8,7 +8,7 @@ import 'constant_values.dart';
 
 /// Does what the constant constructor [_id] of [_type] does, for an instance
 /// with these [_fields].
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4520-L4626)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4522-L4628)
 final class ConstructorRun(
   final ConstantValues _values,
   final TypeId _type,

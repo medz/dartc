@@ -22,7 +22,7 @@ final class _Suspended(final _Kind passed, final _Kind result)
 /// callers know. With `async` that one begins with the call of [body]. With
 /// `sync*` it gives an iterable with the call of [start], which makes a call of
 /// [body] for each iterator.
-/// [Generators](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12785-L12828)
+/// [Generators](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12787-L12830)
 enum _Part() {
   start,
   body,
@@ -68,7 +68,7 @@ extension on _Builder {
 
   /// The type that the elements of a generator have, which gives a
   /// [collection].
-  /// [Element type](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2165-L2198)
+  /// [Element type](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2167-L2200)
   DartType _elementOf(InterfaceElement collection) {
     var type = model.promoteToNonNull(routine.returnType);
     while (type is InterfaceType && type.isDartAsyncFutureOr) {
@@ -208,7 +208,7 @@ extension on _Builder {
     return _finish(id, results: const [.pointer]);
   }
 
-  /// [Await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899)
+  /// [Await](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16877-L16901)
   _Typed _await(Node operand, DartType type) =>
       _waitFor(_expression(operand), type);
 
@@ -238,7 +238,7 @@ extension on _Builder {
   }
 
   /// The object that a return of [expression] settles the future with.
-  /// [Return](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L451-L462)
+  /// [Return](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L451-L462)
   _Typed _settling(Node expression) {
     final value = _expression(expression), type = _futureType;
     final future = model.futureType(scope.resolve(type));

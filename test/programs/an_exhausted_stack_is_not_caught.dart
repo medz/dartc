@@ -3,7 +3,7 @@
 import 'dart:isolate';
 
 /// An isolate that exhausts its stack has [an error that cannot be effectively
-/// caught](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679)
+/// caught](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681)
 /// and is suspended.
 int depth(int n) => n == 0 ? 0 : 1 + depth(n - 1) * (n.isEven ? 1 : 3);
 

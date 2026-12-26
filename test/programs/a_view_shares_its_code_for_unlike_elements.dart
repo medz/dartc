@@ -1,6 +1,6 @@
 /// Views of unlike elements share the code of `every`, which passes the test
 /// of one view on. No element of another type gets to that test, because a
-/// `bool Function(Pattern)` is [no subtype](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256)
+/// `bool Function(Pattern)` is [no subtype](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L130-L256)
 /// of a `bool Function(int)`.
 void main() {
   View<Pattern> patterns = View({RegExp('b.'), 'c'});

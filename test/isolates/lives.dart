@@ -258,7 +258,7 @@ void burrows(SendPort port) {
   }
 }
 
-/// [An exhausted stack](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679)
+/// [An exhausted stack](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681)
 /// ends only its isolate, whatever that says of errors, and all who listen hear
 /// of it.
 Future<void> exhaustion() async {

@@ -6,7 +6,7 @@ import 'libraries.dart';
 import 'tables.dart';
 
 /// What the names outside of classes mean in each library.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20084-L20870)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20086-L20872)
 final class Scopes(final Names _names, final Declarations _declarations) {
   this {
     _export();
@@ -106,7 +106,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
 
   /// What [name] means in [file] behind the [prefix] of some imports. What a
   /// part imports hides what the source around it does.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L207-L306)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/parts-with-imports/feature-specification.md#L207-L306)
   DeclarationId findIn(
     SourceFile file,
     NameId prefix,

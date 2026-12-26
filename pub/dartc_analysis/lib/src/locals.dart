@@ -29,7 +29,7 @@ final class Region._(
 
 /// The variables and functions inside of one member, and what each name means
 /// that is one of them.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L988-L1200)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L990-L1202)
 final class Locals() {
   final _declared = <({NameId name, Node node, LocalKind kind})>[];
 

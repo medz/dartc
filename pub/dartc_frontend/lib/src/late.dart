@@ -30,7 +30,7 @@ typedef _LateSlot = ({
   void Function(_Typed value) store,
 });
 
-/// [Late fields and variables](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1556-L1622)
+/// [Late fields and variables](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1556-L1622)
 extension on _Builder {
   _Typed _given(_Late kind, _Typed value) => _Typed(kind, [
     if (kind._flagged) _literal(1),

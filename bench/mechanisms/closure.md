@@ -3,7 +3,7 @@
 A closure captures a number that never changes and a counter that it
 increments. The input selects one of two closures, so the loop has to call
 through the function object. [Its body runs in the captured
-scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13700).
+scope](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13696-L13702).
 
 An odd factor f selects x → fx + 1 modulo 2³². It starts at zero and gives
 (fᵏ - 1)/(f - 1) after k steps. The values alternate between even and odd,
