@@ -166,10 +166,8 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
   @override
   bool contains(Object? element) {
     final length = _length;
-    for (var i = 0; i < length; i++) {
-      if (_slots[i] == element) return true;
-      if (_length != length) throwChanged(this);
-    }
+    if (indexOf(element) >= 0) return true;
+    if (_length != length) throwChanged(this);
     return false;
   }
 
@@ -185,8 +183,32 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
 
   @override
   int indexOf(Object? element, [int start = 0]) {
-    for (var i = start < 0 ? 0 : start; i < _length; i++) {
-      if (_slots[i] == element) return i;
+    var i = start < 0 ? 0 : start;
+    if (element is String) {
+      final bytes = textBytes(element);
+      for (; i < _length; i++) {
+        final own = _slots[i];
+        if (own is String
+            ? textBytes(own) == bytes && own == element
+            : own == element) {
+          return i;
+        }
+      }
+      return -1;
+    }
+    for (; i < _length; i++) {
+      var own = _slots[i];
+      // Most objects have the equality of Object, and the next one is mostly of
+      // the same class. Nothing has to be called to compare those.
+      final kind = classOf<E>(own);
+      if (comparesByIdentity(kind)) {
+        do {
+          if (areSame<E>(own, element)) return i;
+          if (++i >= _length) return -1;
+          own = _slots[i];
+        } while (classOf<E>(own) == kind);
+      }
+      if (own == element) return i;
     }
     return -1;
   }
