@@ -5,8 +5,10 @@ part of 'core.dart';
 abstract interface class List<E> implements Iterable<E> {
   factory List.filled(int length, E fill, {bool growable = false}) {
     final slots = Storage<E>(RangeError.checkNotNegative(length, 'length'));
-    for (var i = 0; fill != null && i < length; i++) {
-      slots[i] = fill;
+    if (fill != null) {
+      for (var i = 0; i < length; i++) {
+        slots[i] = fill;
+      }
     }
     return _List<E>._sized(slots, length, growable);
   }
