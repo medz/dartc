@@ -38,7 +38,7 @@ extension _FittedCalls on LeafInliner {
               : 'null',
         )
         .join(',');
-    return (_fitted[leaf] ??= {})[given] ??= switch (_given(
+    return (_fitted[leaf] ??= {})[given] ??= switch (_folded(
       leaf.body,
       literals,
     )) {
@@ -56,7 +56,7 @@ extension _FittedCalls on LeafInliner {
       };
 
   /// [body] where each parameter that has one in [literals] is that literal.
-  static MirFunction _given(MirFunction body, List<MirOp?> literals) {
+  static MirFunction _folded(MirFunction body, List<MirOp?> literals) {
     var next = body.valueLimit;
     final values = <ValueId, ValueId>{}, made = <(ValueId, MirOp)>[];
     for (final (i, parameter) in body.parameters.indexed) {

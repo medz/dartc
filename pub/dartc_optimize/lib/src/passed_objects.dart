@@ -326,13 +326,16 @@ final class _LoopEnds(final MirFunction body) {
         for (final p in b.parameters) p: b.id,
   };
   final _ends = <ValueId, BlockId?>{};
+  late final _hasLoops = _hasLoop(body);
 
   /// Whether [block] comes only after the loop that gives [parameter] a value
   /// on each trip.
-  bool follows(ValueId parameter, BlockId block) => switch (of(parameter)) {
-    final end? => _tree.dominates(end, block),
-    null => false,
-  };
+  bool follows(ValueId parameter, BlockId block) =>
+      _hasLoops &&
+      switch (of(parameter)) {
+        final end? => _tree.dominates(end, block),
+        null => false,
+      };
 
   /// The block that only the loop of [parameter] leads to, if all that reads
   /// the parameter after the loop comes after that.

@@ -90,12 +90,29 @@ extension on LeafInliner {
     }
     CallWrites? known(Declaration id) =>
         found.containsKey(id) ? found[id] : _writes[id];
+    // Of a call to one that can write anything, no more is known.
+    void lose(Declaration id) {
+      final lost = [id];
+      while (lost.isNotEmpty) {
+        final next = lost.removeLast();
+        if (!found.containsKey(next) || found[next] == null) continue;
+        found[next] = null;
+        if (!endings.contains(next)) lost.addAll(callers[next] ?? const {});
+      }
+    }
+
     final pending = [...found.keys], isPending = pending.toSet();
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       isPending.remove(id);
-      final before = found[id], now = _writesOf(bodyOf(id)!, known);
-      if (before == null || now != null && _isAsLarge(before, now)) continue;
+      final before = found[id];
+      if (before == null) continue;
+      final now = _writesOf(bodyOf(id)!, known);
+      if (now == null) {
+        lose(id);
+        continue;
+      }
+      if (_isAsLarge(before, now)) continue;
       found[id] = now;
       pending.addAll([
         ...?callers[id]?.where((c) => found.containsKey(c) && isPending.add(c)),
@@ -108,9 +125,21 @@ extension on LeafInliner {
 
   Iterable<Declaration> _called(MirFunction body) => {
     for (final b in body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op case StaticCall(:final target, writes: null)) target,
+      if (b.names)
+        for (final (_, op) in b.definitions)
+          if (op case StaticCall(:final target, writes: null)) target,
   };
+
+  /// Notes that [body] tells nothing of what a call to it writes, unless one that
+  /// it calls can still tell more.
+  void _giveUp(MirFunction body) {
+    final asked = _called(body).every(
+      (id) =>
+          !_writes.containsKey(id) &&
+          (_settled.contains(id) || !_bodies.containsKey(id)),
+    );
+    if (asked) _settled.add(body.declaration);
+  }
 
   /// Whether [now] says no more than [before], which it includes.
   bool _isAsLarge(CallWrites before, CallWrites now) =>
