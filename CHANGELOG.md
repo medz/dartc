@@ -114,6 +114,7 @@
 
 ### 🐛 Fixes
 
+- **`File` reads all of a file of `/proc/sys`.** Linux tells that these have no bytes, and `readAsString`, `readAsBytes` and `readAsLines` stopped after the first one.
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **`String.split` keeps the empty field after a nonempty match at the end**, even if an empty match follows. For example, `'xx'.split(RegExp('x*'))` gives two empty strings.
