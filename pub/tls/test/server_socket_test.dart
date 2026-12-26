@@ -80,8 +80,7 @@ Future<String> _ask(
 final _line = '${'0123456789' * 2000}\n';
 
 void main() {
-  setUpAll(makeKeys);
-  tearDownAll(() => files.delete(recursive: true));
+  useKeys();
   group('OpenSSL speaks TLS 1.3 with', _new);
   group('OpenSSL speaks TLS 1.2 with', _old);
   group('OpenSSL shows who it is with', _clients);

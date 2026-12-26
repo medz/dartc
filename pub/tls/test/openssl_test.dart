@@ -63,8 +63,7 @@ Future<void> _talk(String key, List<String> options, {String? own}) async {
 }
 
 void main() {
-  setUpAll(makeKeys);
-  tearDownAll(() => files.delete(recursive: true));
+  useKeys();
 
   group('TLS 1.3 with', () {
     for (final suite in [

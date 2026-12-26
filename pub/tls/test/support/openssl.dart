@@ -20,7 +20,18 @@ const keys = {
 
 String fileOf(String key, String kind) => '${files.path}/$key.$kind';
 
-Future<void> makeKeys() async {
+var _isUsed = false;
+
+/// Makes the keys before the tests, and deletes them at the end. Several files
+/// of tests can be one program, which needs them once.
+void useKeys() {
+  if (_isUsed) return;
+  _isUsed = true;
+  setUpAll(_makeKeys);
+  tearDownAll(() => files.delete(recursive: true));
+}
+
+Future<void> _makeKeys() async {
   files = await Directory.systemTemp.createTemp('tls');
   for (final MapEntry(key: name, value: kind) in keys.entries) {
     final result = await Process.run('openssl', [
