@@ -1,6 +1,0 @@
-{
-  "why": "A comparison that several choices share is tested directly, and one that also asks what always holds is taken as the comparison. Building a program executes 1.2% fewer instructions, a table with numbers as keys compares each key once, and a binary search is 9% faster. The two rules are half a kilobyte of the compiler, and most of the rise is in how it lays out its tables.",
-  "bytes": {
-    "dartc": 1000
-  }
-}
