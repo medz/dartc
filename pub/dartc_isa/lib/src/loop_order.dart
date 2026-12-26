@@ -108,7 +108,8 @@ extension LeafLayout on RegisterAllocation {
       }
     }
     // What most lead to is further on, so from the end each has one step to go.
-    for (final b in function.blocks.skip(1).toList().reversed) {
+    for (var i = function.blocks.length - 1; i > 0; i--) {
+      final b = function.blocks[i];
       if (b.end case Jump(:final edge)
           when !handlers.contains(b.id) &&
               !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
