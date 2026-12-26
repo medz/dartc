@@ -15,7 +15,8 @@ import 'results.dart';
 const _label = 'sdk test';
 const _waiting = 'needs verdict';
 
-/// More new failures than this have one cause, which is likely the host.
+/// More failures than this that are new or back have one cause, which is
+/// likely the host.
 const _limit = 40;
 
 /// The issue of a test, and whether it waits for a verdict.
@@ -44,7 +45,7 @@ void main(List<String> arguments) {
   final plan = steps(results, Judgment.read(), _issues());
   final fresh = [
     for (final step in plan)
-      if (step.change == Change.create) step.name,
+      if (step.change case Change.create || Change.reopen) step.name,
   ];
   if (fresh.length > _limit) {
     throw StateError('${fresh.length} new failures, such as ${fresh.first}');
