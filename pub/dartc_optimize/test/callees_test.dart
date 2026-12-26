@@ -62,6 +62,7 @@ void main() {
   });
 
   test('a call leaves the fields that its function does not write', _writes);
+  test('a call that can throw can read all fields', _throws);
   test('a call that only reads is made once until a store', _repeats);
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
@@ -321,6 +322,43 @@ void _gives() {
     final all = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
     expect(all.whereType<ClassTag>(), hasLength(tests));
   }
+}
+
+void _throws() {
+  // What throws can come to run after what calls it was looked at.
+  final value = ValueId(0), signature = CallSignature(returnsReference: true);
+  MirFunction calling(Declaration id, List<Declaration> targets) =>
+      MirFunction(id, [
+        BasicBlock(
+          BlockId(0),
+          [value],
+          [
+            for (final (i, target) in targets.indexed)
+              (ValueId(i + 1), StaticCall(target, [value])),
+          ],
+          Return(value),
+        ),
+      ], signature: signature);
+  const thrower = Declaration(library: 'test', name: 'thrower');
+  const unknown = Declaration(library: 'test', name: 'unknown');
+  const caller = Declaration(library: 'test', name: 'caller');
+  const start = Declaration(library: 'test', name: 'start');
+  final body = calling(caller, [thrower, throwObject]);
+  final first = calling(start, [caller, caller]);
+  final inliner = LeafInliner(
+    {
+      start: first,
+      caller: body,
+      thrower: calling(thrower, [thrower, throwObject]),
+      throwObject: calling(throwObject, [unknown]),
+    },
+    roots: {start},
+  );
+  inliner.inline(first, maxValues: 100);
+  final named = inliner.inline(body, maxValues: 100);
+  final call = named.blocks.single.definitions.first.$2 as StaticCall;
+  expect(call.target, thrower);
+  expect(call.writes!.reads, isNull);
 }
 
 void _writes() {

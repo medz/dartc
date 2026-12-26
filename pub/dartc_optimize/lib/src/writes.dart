@@ -90,33 +90,31 @@ extension on LeafInliner {
     }
     CallWrites? known(Declaration id) =>
         found.containsKey(id) ? found[id] : _writes[id];
-    // Of a call to one that can write anything, no more is known.
-    void lose(Declaration id) {
-      final lost = [id];
-      while (lost.isNotEmpty) {
-        final next = lost.removeLast();
-        if (!found.containsKey(next) || found[next] == null) continue;
-        found[next] = null;
-        if (!endings.contains(next)) lost.addAll(callers[next] ?? const {});
-      }
-    }
-
     final pending = [...found.keys], isPending = pending.toSet();
+    void ask(Iterable<Declaration> ids) => pending.addAll([
+      ...ids.where((id) => found.containsKey(id) && isPending.add(id)),
+    ]);
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       isPending.remove(id);
       final before = found[id];
       if (before == null) continue;
       final now = _writesOf(bodyOf(id)!, known);
-      if (now == null) {
-        lose(id);
+      if (now != null) {
+        if (_isAsLarge(before, now)) continue;
+        found[id] = now;
+        ask(callers[id] ?? const {});
         continue;
       }
-      if (_isAsLarge(before, now)) continue;
-      found[id] = now;
-      pending.addAll([
-        ...?callers[id]?.where((c) => found.containsKey(c) && isPending.add(c)),
-      ]);
+      // No more is known of what calls one that can write anything, unless that
+      // never comes back.
+      final lost = [id];
+      while (lost.isNotEmpty) {
+        final next = lost.removeLast(), others = callers[next] ?? const {};
+        if (!found.containsKey(next) || found[next] == null) continue;
+        found[next] = null;
+        endings.contains(next) ? ask(others) : lost.addAll(others);
+      }
     }
     for (final MapEntry(:key, :value) in found.entries) {
       if (value != null) _writes[key] = value;
