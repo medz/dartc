@@ -195,16 +195,6 @@ final class Tree {
     return Place(at);
   }
 
-  /// How far the columns are filled, to go back to with [cut].
-  ({int nodes, int more, int annotated}) get mark =>
-      (nodes: _length, more: _moreLength, annotated: _annotated.length);
-
-  void cut(({int nodes, int more, int annotated}) mark) {
-    _length = mark.nodes;
-    _moreLength = mark.more;
-    _annotated.length = mark.annotated;
-  }
-
   void _growNodes() {
     _onFull?.call();
     final size = _length * 2;

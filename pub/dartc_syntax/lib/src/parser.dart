@@ -34,6 +34,9 @@ final class Parser(final Names _names) {
   final _tokens = Tokens();
   Tree _tree = Tree();
 
+  /// Holds what is only read to see how the source goes on.
+  final _trial = Tree();
+
   /// The token that is next, and its kind.
   int _at = 0;
   Token _kind = .endOfFile;

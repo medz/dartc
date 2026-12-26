@@ -7,7 +7,7 @@ void main() {
   test('a node ends where the last of its tokens does', () {
     const code =
         "var a = b.c(1, [2]) + -d.e /* f */ ;\nvar g = '\${h}i' /* j */, "
-        'k = 12 /* l */;';
+        'k = 12 /* l */, m = n is o ? [34, 56] : [p ? 7 : 8];';
     final source = utf8.encode(code), tree = Tree();
     Parser(Names()).parse(tree, source);
     final found = {
@@ -24,6 +24,9 @@ void main() {
         'negate -d.e',
         "interpolation '\${h}i'",
         'integer 12',
+        'integer 34',
+        'list [34, 56]',
+        'integer 7',
       ]),
     );
   });
