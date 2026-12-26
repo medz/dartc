@@ -271,6 +271,11 @@ external (Iterator<E>, int) startWalk<E>(Iterable<E> elements);
 /// [restOf] tells what is next.
 external (int, E?) nextIn<E>(Iterator<E> walked, int length, int index);
 
+/// The last of the first [left] elements of the list that [startWalk] gave with
+/// its [length], and [left], or zero where that is no list, has another length
+/// or [left] is zero.
+external (int, E?) priorIn<E>(Iterator<E> walked, int length, int left);
+
 /// The next element of an iterator that [startWalk] gave, and 1, or null and
 /// zero at the end. At the end of a list it only checks the [length].
 external (int, E?) restOf<E>(Iterator<E> walked, int length);
@@ -526,10 +531,8 @@ external int startSteps(int steps);
 /// record, then the address where it returns to that caller.
 external int frameRecord();
 
-/// The addresses of the program's functions: how many there are, and for each
-/// where it starts and where its name is. The first counts from [namesBase]
-/// and the second from here. The name is its length and then the bytes. One
-/// at 1 is not for the reader, and at 0 is no function of Dart.
+/// Where the program's functions start, counted from [namesBase], and their
+/// names, as dartc_driver writes them.
 external int functionNames();
 external int namesBase();
 

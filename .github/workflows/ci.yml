@@ -37,8 +37,8 @@ jobs:
   # The rest is the native suites on Linux x64 and ARM64, those on macOS or
   # Windows if the change touches what differs there, and the gate.
   # Documents, install scripts and what writes release notes run none of it, and
-  # a change to pub/tls alone, which the compiler does not depend on, runs only
-  # its native test.
+  # a change to the tests of pub/tls alone runs only its native test. Its
+  # libraries are part of the `dart:` libraries.
   #
   # A push to main whose tree a pull request passed in full runs only the gate, which keeps the
   # measure that pull requests start from. Otherwise it is held to these rules
@@ -157,7 +157,7 @@ jobs:
               windows='[]'
           fi
           if [ -n "$BASE" ] && [ -n "$changed" ] &&
-            ! grep -qvE '^(pub/tls/|test/tls)' <<< "$changed" &&
+            ! grep -qvE '^(pub/tls/([^/]*$|benchmark/|example/|test/)|test/tls)' <<< "$changed" &&
             git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml bench/gate; then
             shards='[0]' gate=false
           fi
@@ -349,6 +349,13 @@ jobs:
           path: gate-base.json
           retention-days: 7
 
+      # Pull requests do not build the library of the compiler, which has rules
+      # of its own.
+      - if: github.event_name == 'schedule'
+        run: |
+          dart tool/build.dart --checkout=. --release=linux_x64
+          cd pub/dartc && dart test
+
   # The limits of sizes fall with main. Only this writes them, once a day, so
   # pull requests do not conflict over them.
   limits:
@@ -442,7 +449,7 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       # How fast a runner is says nothing about the compiler.
-      # One shard stands for a change to pub/tls alone.
+      # One shard stands for a change to the tests of pub/tls alone.
       - if: needs.scope.outputs.shards != '[0]'
         run: >-
           dart test --tags native --timeout 4x

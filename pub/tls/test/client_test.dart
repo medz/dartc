@@ -342,6 +342,15 @@ void _end() {
     expect(client.takeOutput(), isNull);
   });
 
+  test('is another one in the middle of a message', () {
+    final (client, server) = _open();
+    final record = server.send(ContentType.applicationData, [1]);
+    client
+      ..add(.sublistView(record, 0, record.length - 1))
+      ..finish();
+    expect(client.read, throwsAlert(.decodeError));
+  });
+
   test('is answered during the handshake too', () {
     final client = TlsClient(host: 'server.test')..takeOutput();
     const end = [ContentType.alert, 3, 3, 0, 2, 1, 0];

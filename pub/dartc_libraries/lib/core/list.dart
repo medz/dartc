@@ -428,6 +428,16 @@ E _slotOf<E>(_List<E> list, int index) {
   return (0, null);
 }
 
+/// The element of a list that has [left] ones with it, and [left], or zero where
+/// it is no list, has another length or none is left.
+(int, E?) _priorIn<E>(Iterator<E> walked, int length, int left) {
+  if (left > 0 && left <= length) {
+    final list = known<_List<E>>(walked);
+    if (list._length == length) return (left, _slotOf<E>(list, left - 1));
+  }
+  return (0, null);
+}
+
 /// The next element of a loop after the first [index] ones, and how many there
 /// are with it, or zero at the end. An iterator does not count them.
 (int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
@@ -60,6 +61,22 @@ void reach(int port, Pointer<Bool> isKnown, Pointer<Bool> fails) {
     (socket) => socket.destroy(),
     onError: (Object error) => fails.value = error is IOException,
   );
+}
+
+/// Tells whether the certificate of the server at [port], which nobody signed,
+/// is not trusted, and whether that server can be read all the same.
+@Export<Void Function(Int32, Pointer<Bool>, Pointer<Bool>)>()
+void secure(int port, Pointer<Bool> isRefused, Pointer<Bool> isRead) {
+  SecureSocket.connect('localhost', port).then(
+    (socket) => socket.destroy(),
+    onError: (Object error) => isRefused.value = error is CertificateException,
+  );
+  SecureSocket.connect('localhost', port, onBadCertificate: (_) => true).then((
+    socket,
+  ) async {
+    isRead.value = await utf8.decodeStream(socket) == 'secret';
+    socket.destroy();
+  });
 }
 
 int _walk(int n, int acc) {

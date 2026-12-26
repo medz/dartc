@@ -81,8 +81,9 @@ final class _Int8List(super._bytes, super._start, super._length)
 abstract final class Uint8List implements _TypedIntList {
   factory(int length) => _Uint8List(_allocate(length, 1), 0, length);
 
-  factory fromList(List<int> elements) =>
-      Uint8List(elements.length)..setRange(0, elements.length, elements);
+  factory fromList(List<int> elements) => elements is Uint8List
+      ? elements.sublist(0)
+      : (Uint8List(elements.length)..setRange(0, elements.length, elements));
 
   factory view(ByteBuffer buffer, [int offsetInBytes = 0, int? length]) =>
       buffer.asUint8List(offsetInBytes, length);

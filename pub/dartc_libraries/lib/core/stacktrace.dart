@@ -68,9 +68,29 @@ final class _CallTrace implements StackTrace {
     return place < loadInt32(table + 4) << loadInt32(table) ? place : -1;
   }
 
-  /// The table with the function whose call returns to [address], and the
-  /// place of its name there. A function can end in a call.
-  static (int, int) _nameBefore(int address) {
+  String toString() {
+    final text = StringBuffer();
+    var count = 0;
+    for (var at = 0; at < _addresses.length; at += 8) {
+      final start = text._length;
+      text.write('#$count ');
+      final from = text._length;
+      text._length = _writeName(text, _addresses.getInt64(at), from);
+      final first = text._narrow[from];
+      if (first > 0x0a) {
+        count++;
+      } else {
+        text._length = start;
+        if (first == 1) break;
+      }
+    }
+    return text.toString();
+  }
+
+  /// Writes the name of the function whose call returns to [address] and the end
+  /// of a line from [to] on, and tells where that ends. A function can end in a
+  /// call.
+  static int _writeName(StringBuffer text, int address, int to) {
     var table = functionNames(), at = address - namesBase() - 1;
     if (_placeInFeatures(address) case final place when place >= 0) {
       at = place & (1 << loadInt32(featureTable())) - 1;
@@ -78,65 +98,44 @@ final class _CallTrace implements StackTrace {
       table = module + loadInt32(module + 8);
     }
     at -= loadInt32(table);
-    final before = table + 20, region = before + 4 * (at >> 16);
-    final starts = before + 4 * (loadInt32(table + 4) >> 16) + 8;
-    var low = loadInt32(region), high = loadInt32(region + 4);
-    while (low < high) {
-      final middle = (low + high) >> 1;
-      if (loadUint16(starts + 2 * middle) <= at & 0xffff) {
-        low = middle + 1;
-      } else {
-        high = middle;
+    var block = table + 20;
+    final pairs = block + 8 * loadInt32(table + 12);
+    while (block < pairs - 8 && loadInt32(block + 8) <= at) {
+      block += 8;
+    }
+    at -= loadInt32(block);
+    var next = loadInt32(block + 4), before = 0;
+    while (true) {
+      final word = _bitsAt(table, next), length = word & 15;
+      next += length + 3;
+      if (length == 0) break;
+      final highest = 1 << length - 1;
+      at -= word >> 4 & highest - 1 | highest;
+      if (at >= 0) before++;
+    }
+    next++;
+    final width = loadInt32(table + 8), ends = loadInt32(table + 16);
+    while (true) {
+      final code = _bitsAt(table, next) & (1 << width) - 1;
+      next += width;
+      if (before == 0) to = _put(text, code, to, pairs, width);
+      if (code == 0x0a || code >= ends) {
+        if (before-- == 0) return to;
       }
     }
-    final width = loadInt32(table + 8), bit = width * (low - 1);
-    final places = starts + 2 * loadInt32(starts - 4);
-    final word = loadInt64(places + (bit >> 3)) >> (bit & 7);
-    return (table, word & (1 << width) - 1);
   }
 
-  /// The number at [place] and where the next one is.
-  static (int, int) _number(int place) {
-    var value = 0, shift = 0;
-    while (true) {
-      final byte = loadUint8(place++);
-      value |= (byte & 127) << shift;
-      if (byte < 128) return (value, place);
-      shift += 7;
-    }
-  }
+  static int _bitsAt(int place, int bit) =>
+      loadInt64(place + (bit >> 3)) >> (bit & 7);
 
-  String toString() {
-    final text = StringBuffer();
-    var count = 0;
-    for (var at = 0; at < _addresses.length; at += 8) {
-      final (table, name) = _nameBefore(_addresses.getInt64(at));
-      if (name == 0) break;
-      if (name == 1) continue;
-      text.write('#${count++} ');
-      _writeName(text, table, name);
-      text.writeCharCode(0x0a);
+  /// Writes what [code] stands for from [at] on, and tells where that ends.
+  static int _put(StringBuffer text, int code, int at, int pairs, int width) {
+    while (code >= 128) {
+      final both = _bitsAt(pairs, 2 * width * (code - 128));
+      final mask = (1 << width) - 1;
+      at = _put(text, both & mask, at, pairs, width);
+      code = both >> width & mask;
     }
-    return text.toString();
-  }
-
-  /// Writes the name at [place] of [table]. Each part is read in words, for
-  /// which the table has room at its end.
-  static void _writeName(StringBuffer text, int table, int place) {
-    final parts = table + loadInt32(table + 16);
-    var next = table + loadInt32(table + 12) + place - 2, at = text._length;
-    while (true) {
-      final (part, rest) = _number(next);
-      final (length, from) = _number(parts + (part >> 1));
-      for (var i = 0; i < length; i += 8) {
-        final left = length - i;
-        text._putWord(loadInt64(from + i), left < 8 ? left : 8, at + i);
-      }
-      at += length;
-      if (part.isEven) break;
-      at = text._putWord(0x2e, 1, at);
-      next = rest;
-    }
-    text._length = at;
+    return text._putWord(code, 1, at);
   }
 }

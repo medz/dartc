@@ -30,32 +30,48 @@ final class const Base64Codec._(final Base64Encoder _encoder)
   /// encodes no bytes.
   String normalize(String source, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, source.length);
-    final result = StringBuffer(source.substring(0, start));
-    var padding = 0;
+    final sextets = Base64Decoder._sextets;
+    StringBuffer? result;
+    // The characters before [stop] are copied in runs, each of which ends at
+    // one that is written another way.
+    var run = 0, count = 0, padding = 0, stop = last;
     for (var at = start; at < last;) {
-      final escape = _unitAt(source, at) == 0x25;
-      final unit = escape ? _escaped(source, at, last) : _unitAt(source, at);
+      final first = _unitAt(source, at);
+      if (padding == 0 &&
+          sextets.isSextet(first) &&
+          first != 0x2d &&
+          first != 0x5f) {
+        count++;
+        at++;
+        continue;
+      }
+      final escape = first == 0x25;
+      final unit = escape ? _escaped(source, at, last) : first;
+      final next = at + (escape ? 3 : 1);
       if (unit == 0x3d) {
-        padding++;
-      } else if (padding > 0 || !_isSextet(unit)) {
+        if (padding++ == 0) stop = at;
+      } else if (padding > 0 || !sextets.isSextet(unit)) {
         throw FormatException('Not base64', source, at);
       } else {
-        result.writeCharCode(switch (unit) {
-          0x2d => 0x2b,
-          0x5f => 0x2f,
-          _ => unit,
-        });
+        (result ??= StringBuffer())
+          ..write(source.substring(run, at))
+          ..writeCharCode(switch (unit) {
+            0x2d => 0x2b,
+            0x5f => 0x2f,
+            _ => unit,
+          });
+        count++;
+        run = next;
       }
-      at += escape ? 3 : 1;
+      at = next;
     }
-    final missing = start - result.length & 3;
+    final missing = -count & 3;
     if (missing == 3 || padding != 0 && padding != missing) {
       throw FormatException('Wrong length or padding of base64', source, last);
     }
-    result
-      ..write('=' * missing)
-      ..write(source.substring(last));
-    return result.toString();
+    if (result == null && start + count + missing == last) return source;
+    return '${result ?? ''}${source.substring(run, stop)}'
+        '${'=' * missing}${source.substring(last)}';
   }
 
   /// The unit that the three characters at [at] stand for.
