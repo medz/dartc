@@ -182,6 +182,7 @@ base class RegisterAllocation(
       <ValueId, ({CallSignature signature, List<ValueId> live})>{};
   final _interruptions = <ValueId, List<CallSignature>>{};
   final _shelves = <ValueId, int>{};
+  final _inSlots = <_InSlot>[];
 
   /// How often each value comes in a register or is passed in it.
   final _passings = <(ValueId, int), int>{};

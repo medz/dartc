@@ -8,47 +8,33 @@ const codeLine = 64;
 typedef CodeSpan = (int start, int end);
 
 /// Functions in the order they must run on, each continuing into the next.
-typedef _Chain = List<Fragment>;
+final class _Chain(final List<Fragment> functions) {
+  /// Bit `o` is set when every loop stays within a line if the chain starts at
+  /// offset `o` within a line, and all bits if the loops never fit together.
+  late final _fits = () {
+    var fits = -1, offset = 0;
+    for (final f in functions) {
+      for (final (start, end) in f.loops) {
+        final first = offset + start, last = offset + end - 1;
+        for (var o = 0; o < codeLine; o++) {
+          if ((o + first) ~/ codeLine != (o + last) ~/ codeLine) {
+            fits &= ~(1 << o);
+          }
+        }
+      }
+      offset += f.code.length;
+    }
+    return fits == 0 ? -1 : fits;
+  }();
 
-/// The fewest bytes to skip from [at] to keep every loop within a line, or
-/// zero if its loops never fit together.
-int _skip(_Chain chain, int at) {
-  final loops = <CodeSpan>[];
-  for (final f in chain) {
-    for (final (start, end) in f.loops) {
-      loops.add((at + start, at + end - 1));
+  /// The fewest bytes to skip from [at] to keep every loop within a line.
+  int skipFrom(int at) {
+    var skip = 0;
+    while (_fits >> (at + skip) % codeLine & 1 == 0) {
+      skip++;
     }
-    at += f.code.length;
+    return skip;
   }
-  if (loops.isEmpty) return 0;
-  for (var skip = 0; skip < codeLine; skip++) {
-    if (loops.every(
-      (l) => (skip + l.$1) ~/ codeLine == (skip + l.$2) ~/ codeLine,
-    )) {
-      return skip;
-    }
-  }
-  return 0;
-}
-
-/// Bit `o` is set when every loop of [chain] stays within a line if the
-/// chain starts at offset `o` within a line.
-int _fitting(_Chain chain) {
-  final loops = <CodeSpan>[];
-  var offset = 0;
-  for (final f in chain) {
-    for (final (start, end) in f.loops) {
-      loops.add((offset + start, offset + end - 1));
-    }
-    offset += f.code.length;
-  }
-  var mask = 0;
-  for (var o = 0; o < codeLine; o++) {
-    if (loops.every((l) => (o + l.$1) ~/ codeLine == (o + l.$2) ~/ codeLine)) {
-      mask |= 1 << o;
-    }
-  }
-  return mask;
 }
 
 Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
@@ -56,10 +42,10 @@ Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
   for (final f in functions) {
     chain.add(f);
     if (f._continues) continue;
-    yield chain;
+    yield _Chain(chain);
     chain = [];
   }
-  if (chain.isNotEmpty) yield chain;
+  if (chain.isNotEmpty) yield _Chain(chain);
 }
 
 /// Let functions change places so that padding is needed only when no
@@ -89,7 +75,7 @@ void _placeLoops(
   for (final (skip, chain) in plan.steps) {
     // Nothing runs between functions. INT3 stops anything that would.
     if (skip != 0) text.add(Uint8List(skip)..fillRange(0, skip, 0xcc));
-    chain.forEach(place);
+    chain.functions.forEach(place);
   }
 }
 
@@ -107,7 +93,7 @@ _Plan _arrange(
   int bytes(_Chain chain) {
     final keys = <Object>{};
     var n = 0;
-    for (final f in chain) {
+    for (final f in chain.functions) {
       final key = shares(f);
       if (key == null || !seen.contains(key) && keys.add(key)) {
         n += f.code.length;
@@ -118,7 +104,7 @@ _Plan _arrange(
 
   void put(_Chain chain, [int skip = 0]) {
     final n = bytes(chain);
-    for (final f in chain) {
+    for (final f in chain.functions) {
       if (shares(f) case final key?) seen.add(key);
     }
     padding += skip;
@@ -126,42 +112,41 @@ _Plan _arrange(
     steps.add((skip, chain));
   }
 
-  final waiting = <_Chain>[], fillers = <_Chain>[], fits = <_Chain, int>{};
+  final waiting = <_Chain>[], fillers = <_Chain>[];
   var fixed = anchor != null;
   for (final chain in chains) {
     if (!fixed) {
       if (fill &&
           steps.isNotEmpty &&
-          chain.every((f) => f.loops.isEmpty && f.safepoints.isEmpty)) {
+          chain.functions.every(
+            (f) => f.loops.isEmpty && f.safepoints.isEmpty,
+          )) {
         fillers.add(chain);
         continue;
       }
-      if (_skip(chain, at) != 0) {
+      if (chain.skipFrom(at) != 0) {
         waiting.add(chain);
         continue;
       }
     }
     put(chain);
-    fixed = fixed && chain.every((f) => f.symbol != anchor);
+    fixed = fixed && chain.functions.every((f) => f.symbol != anchor);
     while (!fixed) {
-      final i = waiting.indexWhere((w) => _skip(w, at) == 0);
+      final i = waiting.indexWhere((w) => w.skipFrom(at) == 0);
       if (i < 0) break;
       put(waiting.removeAt(i));
     }
   }
   while (waiting.isNotEmpty) {
     var best = 0;
-    var skip = _skip(waiting[0], at);
+    var skip = waiting[0].skipFrom(at);
     for (var i = 1; i < waiting.length && skip != 0; i++) {
-      final next = _skip(waiting[i], at);
+      final next = waiting[i].skipFrom(at);
       if (next < skip) (best, skip) = (i, next);
     }
     if (skip != 0 && fillers.isNotEmpty) {
       // Only the line offset a filler ends at matters.
-      var ends = 0;
-      for (final w in waiting) {
-        ends |= fits[w] ??= _fitting(w);
-      }
+      final ends = waiting.fold(0, (all, w) => all | w._fits);
       final gap = fillers.indexWhere(
         (f) => ends >> ((at + bytes(f)) % codeLine) & 1 != 0,
       );
