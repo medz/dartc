@@ -53,8 +53,9 @@ final class TestFile._(
   }
 
   /// An annotation of `package:test`, with or without the prefix of an import.
+  /// The `@` of one without arguments is at the end of what is in front of it.
   static final _annotation = RegExp(
-    r'^@\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout)\b(.*)$',
+    r'^@?\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout)\b(.*?)[@\s]*$',
     dotAll: true,
   );
 

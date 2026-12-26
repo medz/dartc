@@ -58,7 +58,16 @@ void main() {
     final limited = read(
       "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
     );
-    expect(limited.timeout?.trim(), 'Timeout.factor(2)');
+    expect(limited.timeout, 'Timeout.factor(2)');
+    expect(read('@Timeout.none library;').timeout, 'Timeout.none');
+    expect(
+      read('@Timeout.factor(3) @Timeout.none library;').timeout,
+      'Timeout.none',
+    );
+    expect(
+      read('@Timeout.factor(3) @test.other library;').timeout,
+      'Timeout.factor(3)',
+    );
     // It is not in front of a directive.
     expect(read('@Skip() int a = 1;').skipped, isNull);
   });
@@ -103,7 +112,7 @@ Future<void> main(List<String> arguments) async {
 }
 ''');
   _write('test/fails_test.dart', '''
-@Timeout(Duration(milliseconds: 100))
+@Timeout(Duration(milliseconds: 100)) // Not long.
 library;
 import 'dart:async';
 import 'package:test/test.dart';

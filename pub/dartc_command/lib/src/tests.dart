@@ -111,7 +111,8 @@ String _entryOf(List<TestFile> files) {
     tests.writeln(
       timeout == null
           ? '  () => _start(t$i.main),'
-          : '  () => _limit(t$i.main, $timeout),',
+          // A comment can be at the end.
+          : '  () => _limit(t$i.main, $timeout\n),',
     );
   }
   return '''
