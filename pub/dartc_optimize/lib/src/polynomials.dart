@@ -260,16 +260,26 @@ final class _Product(
 }
 
 extension on _Recognizer {
-  void _findLoops() {
-    final loops = _body.dominators.loops;
-    for (final MapEntry(key: header, value: loop) in loops.entries) {
-      final sums = [
-        for (final id in loop)
-          for (final (_, op) in _body.blockTable[id]!.definitions)
-            if (op is IntXor) op,
-      ];
-      if (sums.length >= 3) _findIn(header, loop);
+  /// Puts products in place of the loops that compute them, one loop after the
+  /// other: the next one may read what the first one gives.
+  void _passLoops() {
+    final seen = <BlockId>{};
+    bool pass() {
+      for (final MapEntry(key: header, value: loop)
+          in _body.dominators.loops.entries) {
+        if (!seen.add(header)) continue;
+        var sums = 0;
+        for (final id in loop) {
+          for (final (_, op) in _body.blockTable[id]!.definitions) {
+            if (op is IntXor) sums++;
+          }
+        }
+        if (sums >= 3 && _pass(header, loop)) return true;
+      }
+      return false;
     }
+
+    while (pass()) {}
   }
 
   void _findProducts() {
@@ -315,9 +325,9 @@ extension on _Recognizer {
     return words.isEmpty ? null : words;
   }
 
-  /// Looks at what the [loop] with [header] gives if it always makes the same
-  /// number of trips.
-  void _findIn(BlockId header, Set<BlockId> loop) {
+  /// Puts a product in place of the [loop] with [header] if that always makes the
+  /// same number of trips and gives one.
+  bool _pass(BlockId header, Set<BlockId> loop) {
     final before = [
       for (final block in _body.incoming[header]!)
         if (!loop.contains(block.id)) block,
@@ -325,7 +335,7 @@ extension on _Recognizer {
     if (before case [BasicBlock(:final id, end: Jump(:final edge))]) {
       final bits = _BitValues(_body, _products, _data);
       final out = bits.run(header, edge, loop);
-      if (out == null) return;
+      if (out == null) return false;
       final own = {
         for (final id in loop) ...[
           ..._body.blockTable[id]!.parameters,
@@ -341,14 +351,28 @@ extension on _Recognizer {
             ...block.end.inputs,
           ],
       }.where(own.contains).toList();
-      if (outs.length != 2 && outs.length != 4) return;
+      if (outs.length != 2 && outs.length != 4) return false;
       final maker = _maker(), made = _Product(bits, outs).make(maker);
-      if (made == null) return;
+      if (made == null) return false;
       final replaced = Map.fromIterables(outs, made);
-      if (!_givesSame(bits, maker, replaced)) return;
+      if (!_givesSame(bits, maker, replaced)) return false;
       _next = maker._next;
-      _replaced.addAll(replaced);
-      _passed[id] = (maker.definitions, out);
+      ValueId use(ValueId v) => replaced[v] ?? v;
+      _body = _body.withBlocks(
+        _reachable([
+          for (final block in _body.blocks)
+            block.changed(
+              definitions: [
+                for (final (v, op) in block.definitions)
+                  (v, op.withInputs(use)),
+                if (block.id == id) ...maker.definitions,
+              ],
+              end: mapTransfer(block.id == id ? Jump(out) : block.end, use),
+            ),
+        ]).toList(),
+      );
+      return true;
     }
+    return false;
   }
 }

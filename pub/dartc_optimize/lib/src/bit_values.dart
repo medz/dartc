@@ -88,7 +88,8 @@ final class _BitValues(
         return _word(0);
       case JoinedHalves(:final left, :final right):
         return [...of(left), ...of(right)];
-      case HalfOf(:final lanes, :final index) when of(lanes).length == 128:
+      // The function has halves only of what is computed whole.
+      case HalfOf(:final lanes, :final index) when added.containsKey(v):
         return of(lanes).sublist(64 * index, 64 * index + 64);
       case LanesArithmetic():
         return _lanes(op);
@@ -377,7 +378,8 @@ final class _BitValues(
   Edge? run(BlockId header, Edge entry, Set<BlockId> loop) {
     final block = _body.blockTable[header]!;
     for (final (i, p) in block.parameters.indexed) {
-      _known[p] = of(entry.arguments[i]);
+      final v = entry.arguments[i], bits = of(v);
+      _known[p] = _number(bits) == null ? _known[v] = _input(v) : bits;
     }
     return _follow(block, (id) => !loop.contains(id))?.edge;
   }

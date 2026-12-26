@@ -126,7 +126,7 @@ final class _Maker(var int _next) {
 }
 
 final class _Recognizer(
-  final MirFunction _body,
+  var MirFunction _body,
   final ProgramData _data, {
 
   /// Whether the function has as many operations as a round of a cipher for four
@@ -143,41 +143,34 @@ final class _Recognizer(
   /// The calls that only compute bits.
   final _calls = <ValueId>{};
 
-  /// Where the edge to a loop goes that is not needed any more, with what comes
-  /// before it.
-  final _passed = <BlockId, (List<(ValueId, MirOp)>, Edge)>{};
-
   _Maker _maker() => _Maker(_next);
 
   MirFunction result() {
-    _findLoops();
+    final given = _body;
+    _passLoops();
+    // What a loop gave comes from the new operations by now. Nothing that is
+    // looked at from here on was in one that is gone.
     if (isLong) {
       _findRounds();
       _findProducts();
     }
-    if (_replaced.isEmpty && _passed.isEmpty) return _body;
+    if (identical(_body, given) && _replaced.isEmpty) return given;
     ValueId use(ValueId v) => _replaced[v] ?? v;
-    // The new operations also read what others replace.
-    List<(ValueId, MirOp)> using(List<(ValueId, MirOp)> definitions) => [
-      for (final (v, op) in definitions) (v, op.withInputs(use)),
-    ];
-    final next = _body.withBlocks([
-      for (final block in _body.blocks)
-        block.changed(
-          definitions: [
-            for (final (v, op) in block.definitions) ...[
-              (v, op.withInputs(use)),
-              if (_after[v] case final made?) ...using(made),
+    return _body.withBlocks(
+      _withoutUnused([
+        for (final block in _body.blocks)
+          block.changed(
+            definitions: [
+              for (final (v, op) in block.definitions) ...[
+                (v, op.withInputs(use)),
+                if (_after[v] case final made?)
+                  for (final (v, op) in made) (v, op.withInputs(use)),
+              ],
             ],
-            if (_passed[block.id] case (final made, _)?) ...using(made),
-          ],
-          end: switch (_passed[block.id]) {
-            (_, final edge) => mapTransfer(Jump(edge), use),
-            null => mapTransfer(block.end, use),
-          },
-        ),
-    ]);
-    return next.withBlocks(_withoutUnused(_reachable(next.blocks).toList()));
+            end: mapTransfer(block.end, use),
+          ),
+      ]),
+    );
   }
 
   /// Drops what computes bits that nothing uses, and [_calls] too.
