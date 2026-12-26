@@ -112,12 +112,12 @@ Future<String> build(String path, {CompileOptions? options}) async {
 /// All that [options] say, to tell one build from another.
 List<String> describe(CompileOptions options) => [
   options.target.label,
-  '${options.simplifies}',
-  '${options.checksAssertions}',
+  '${options.optimize}',
+  '${options.enableAsserts}',
   '${options.collectsAlways}',
-  '${options.namesFunctions}',
+  '${options.symbols}',
   '${options.threads}',
-  jsonEncode(options.environment),
+  jsonEncode(options.define),
 ];
 
 /// Builds the co19 test at [path], which finds the packages of this checkout.
