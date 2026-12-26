@@ -107,7 +107,8 @@ extension LeafLayout on RegisterAllocation {
         (arms[no.block] ??= {}).add(yes.block);
       }
     }
-    for (final b in function.blocks.skip(1)) {
+    // What most lead to is further on, so from the end each has one step to go.
+    for (final b in function.blocks.skip(1).toList().reversed) {
       if (b.end case Jump(:final edge)
           when !handlers.contains(b.id) &&
               !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
@@ -117,7 +118,7 @@ extension LeafLayout on RegisterAllocation {
               b.parameters.every(
                 (p) => uses(p) == edge.arguments.where((v) => v == p).length,
               )) {
-        onward[b.id] = edge;
+        onward[b.id] = follow(edge);
       }
     }
     if (onward.isEmpty) return function.blocks;
