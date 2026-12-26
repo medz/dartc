@@ -79,7 +79,10 @@ extension LeafLayout on RegisterAllocation {
       ]),
     );
     final laid = _movesOnce(
-      _testsLast(_fallThrough(ordered, fixed: last), fixed: last),
+      _testsLast(
+        _armsAside(_fallThrough(ordered, fixed: last), fixed: last),
+        fixed: last,
+      ),
     );
     return nearer ? _detoursNear(laid, last) : laid;
   }

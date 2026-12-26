@@ -171,7 +171,7 @@ bool _comparesAgain(MirFunction body) {
   final asked = <ValueId>{};
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
-      if (op is IntLess || op is IntQuotient) return true;
+      if (op is IntLess || op is IntQuotient || op is IntModulo) return true;
       if (op is! IntBelow) continue;
       final tag = switch (body.operations[op.left]) {
         IntSubtract(:final left) || IntAdd(:final left) => left,
