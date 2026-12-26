@@ -248,7 +248,12 @@ final class Constraints(
         }
       }
       final merged = _merged(i);
-      solution[i] = isGrounded ? _groundedSolution(merged) : _solution(merged);
+      solution[i] = _plain(
+        i,
+        isGrounded ? _groundedSolution(merged) : _solution(merged),
+        merged.upper,
+        solution,
+      );
       if (_logged case final length?) {
         _log.length = length;
         _logged = null;
@@ -259,8 +264,7 @@ final class Constraints(
 
   /// Learns from the bound of the type parameter at [index]. What it says of
   /// the others stays: `A<X extends Iterable<Y>, Y>(X x)` has its `Y` from it.
-  /// Returns the bound if it has to stand for a type that is above it, such as
-  /// `dynamic`.
+  /// Returns the bound if it has to stand for `dynamic`, which is above it.
   TypeId? _boundInstead(int index, List<TypeId> solution) {
     final (:lower, :upper) = _merged(index);
     if (lower != TypeId.unknown) {
@@ -277,11 +281,7 @@ final class Constraints(
       _log.add(_Constraint(index, upper: bound));
       return null;
     }
-    final isBelow =
-        _types.isKnown(bound) &&
-        _types.isKnown(lower) &&
-        _subtypes.isSubtype(bound, lower);
-    return isBelow ? bound : null;
+    return lower == TypeId.dynamicType && _types.isKnown(bound) ? bound : null;
   }
 
   TypeId _solution(({TypeId lower, TypeId upper}) merged) {
@@ -289,6 +289,18 @@ final class Constraints(
     if (lower != TypeId.unknown && _types.isKnown(lower)) return lower;
     if (_types.isKnown(upper)) return upper;
     return lower != TypeId.unknown ? lower : upper;
+  }
+
+  /// The [type] for the type parameter at [index], which can not be that of a
+  /// promoted type parameter: those are not type arguments. It is the type
+  /// parameter itself, or what that is known to be where only this fits.
+  TypeId _plain(int index, TypeId type, TypeId upper, List<TypeId> solution) {
+    if (_types.kind(type) != .promoted) return type;
+    final variable = _types.variable(_types.variableOf(type));
+    final bound = _types.substitute(_boundOf(index), _first, solution);
+    bool fits(TypeId above) =>
+        !_types.isKnown(above) || _subtypes.isSubtype(variable, above);
+    return fits(upper) && fits(bound) ? variable : _types.promotionOf(type);
   }
 
   TypeId _groundedSolution(({TypeId lower, TypeId upper}) merged) {

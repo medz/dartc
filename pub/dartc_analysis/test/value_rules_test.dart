@@ -17,6 +17,8 @@ void main() {
   test('operators', _testOperators);
   test('type arguments of constructors', _testConstructors);
   test('assigned to a dynamic variable', _testDynamic);
+  test('inferred type arguments', _testInferred);
+  test('lower bounds of Object', _testLowerBounds);
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
@@ -276,5 +278,52 @@ final right = (Box<int>.new, Box<int>.of(1), Box.same<int>, Box.same<int>(1));
 Box<int> made = Box.new<int>(); //! type arguments go behind the class, not its constructor
 Box<int> other = .of<int>(1); //! type arguments go behind the class, not its constructor
 final torn = Box.of<int>; //! type arguments go behind the class, not its constructor
+''');
+}
+
+/// What an extension is for has type arguments within their bounds. That a
+/// type parameter is promoted is said of a value, not in a type argument.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1390-L1392)
+void _testInferred() {
+  expectRules('''
+class Shape {}
+class Box<T> extends Shape {}
+class Full<T> extends Box<T> {}
+class Open<T> extends Box<T> {}
+extension Pair<B extends Box<Never>> on (B, B) {
+  int get size => 2;
+}
+int right((Full<Never>, Full<Never>) pair) => pair.size;
+int wrong<X extends Never>((Full<Never>, Open<X>) pair) => pair.size; //! no member 'size' on (Full<Never>, Open<X>)
+extension Own<T> on T {
+  T get own => this;
+}
+T same<T>(T value) => value;
+T number<T extends int>(T value) => value;
+void promoted<X>(X x) {
+  if (x is int) {
+    int a = x;
+    int b = number(x);
+    int c = x.own; //! expected int, found X
+    var d = same(x);
+    int e = d; //! expected int, found X
+    List<X> f = [x];
+  }
+}
+''');
+}
+
+/// `FutureOr<Object>` is less than `Object`, so it is what both take.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/upper-lower-bounds.md#L261-L263)
+void _testLowerBounds() {
+  expectRules('''
+import 'dart:async';
+Future<T> later<T>() => throw '';
+void lower(void Function(FutureOr<Object>) a, void Function(Object) b, bool c) {
+  var both = c ? a : b;
+  both = (value) {
+    int text = value = later(); //! expected int, found Future<Object>
+  };
+}
 ''');
 }
