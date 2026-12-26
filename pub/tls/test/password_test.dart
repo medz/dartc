@@ -145,7 +145,11 @@ void _testKeys(_Files files) {
       check(utf8.decode(text).replaceAll('\n', '\r\n'), () => plain);
     });
   }
+  _testOtherKeys(files);
+}
 
+/// What is not read, or only up to a limit.
+void _testOtherKeys(_Files files) {
   test('with other lengths than those of its cipher', () {
     // This has the first block of DES.
     expect(
@@ -163,7 +167,7 @@ void _testKeys(_Files files) {
   });
 
   test('in a way that is not known', () {
-    final text = openssl(
+    final text = files.openssl(
       'pkcs8 -topk8 -in key.pem -v2 aria-128-cbc -passout pass:secret',
     );
     expect(

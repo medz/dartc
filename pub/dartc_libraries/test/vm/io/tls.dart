@@ -58,10 +58,7 @@ final class Files(final String home) {
       File('$home/middle.pem').readAsStringSync(),
       mode: .append,
     );
-    run(
-      'pkcs8 -topk8 -v2 aes-256-cbc -in rsa.key -out secret.key '
-      '-passout pass:secret',
-    );
+    run('pkcs8 -topk8 -in rsa.key -out secret.key -passout pass:secret');
     run('pkcs8 -topk8 -in rsa.key -out empty.key -passout pass:');
     run(
       'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
