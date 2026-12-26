@@ -64,16 +64,22 @@ void main() {
     }, testOn: ofPosix.contains(name) ? '!windows' : null);
   }
 
-  test('objects that live on keep what they are when they move', () async {
-    const path = 'test/moves/young';
-    for (final threads in [null, 2]) {
-      await expectResult(
-        await build(
-          '$path.dart',
-          options: CompileOptions(target: target, threads: threads),
-        ),
-        (exitCode: 0, stdout: File('$path.out').readAsStringSync(), stderr: ''),
-      );
-    }
-  });
+  for (final name in ['young', 'weak']) {
+    final path = 'test/moves/$name';
+    test('$path.dart keeps what lives on when it moves', () async {
+      for (final threads in [null, 2]) {
+        await expectResult(
+          await build(
+            '$path.dart',
+            options: CompileOptions(target: target, threads: threads),
+          ),
+          (
+            exitCode: 0,
+            stdout: File('$path.out').readAsStringSync(),
+            stderr: '',
+          ),
+        );
+      }
+    });
+  }
 }
