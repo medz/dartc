@@ -27,17 +27,7 @@ void main() {
 
   test('a loop reads before it what stands behind a test', _behindTest);
 
-  test('a new object that nothing uses is dropped', () {
-    final f = MirFunction(_name, [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [(v(1), NewInstance(7, 1, storage: .heap))],
-        Return(v(0)),
-      ),
-    ]).optimize();
-    expect(f.blocks.single.definitions, isEmpty);
-  });
+  test('a new object that nothing uses is dropped', _unusedObject);
 
   test('a flag from the trip before tells what set it', _carriedFlag);
 
@@ -343,6 +333,18 @@ void _behindTest() {
   expect(inside(known: 0), 1);
   expect(inside(known: 2, also: [(v(20), WriteField(v(0), 1, v(1)))]), 1);
   expect(inside(known: 2, also: [(v(20), StaticCall(_call, const []))]), 1);
+}
+
+void _unusedObject() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), NewInstance(7, 1, storage: .heap))],
+      Return(v(0)),
+    ),
+  ]).optimize();
+  expect(f.blocks.single.definitions, isEmpty);
 }
 
 void _weakField() {

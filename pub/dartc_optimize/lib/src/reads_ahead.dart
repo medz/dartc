@@ -30,6 +30,9 @@ final class _ReadsAhead(final _Entered _loops) {
 
   void _leave(BlockId header) {
     final loop = _loops.loop(header), homes = _loops.homes;
+    // A register kept across a call costs about as much as a read.
+    final blocks = _loops.graph.blocks;
+    if (loop.any((id) => !blocks[id]!.cold && _calls(blocks[id]!))) return;
     final moved = <_Place, (ValueId, MirOp)>{};
     final outside = _loops.entering(header)!.id;
     late final asked = _askedIn(loop);
