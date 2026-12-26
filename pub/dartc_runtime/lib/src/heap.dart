@@ -246,7 +246,14 @@ final class HeapPlan(
         if (entries.contains(id) || buffers.containsKey(id)) id,
     ];
     final shared = arrays.where((id) => id != allocateUnset).length == 2;
+    // In this order the loops of small programs need the least padding.
     return [
+      _frameLookup(instructionBytes, anchor: anchor, features: modules),
+      _Allocator(pages, this).build(
+        grant?.bytes != null &&
+            entries.length == 1 &&
+            entries.contains(allocateObject),
+      ),
       for (final id in arrays)
         _array(
           pages,
@@ -257,25 +264,19 @@ final class HeapPlan(
           plan: this,
         ),
       if (shared) _cleared(indexed),
-      _Allocator(pages, this).build(
-        grant?.bytes != null &&
-            entries.length == 1 &&
-            entries.contains(allocateObject),
-      ),
-      _reportExhausted(pages),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
         _rememberPart(indexed, whole: entries.contains(rememberStore)),
-      if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill(moves: moves).build(),
         if (moves) ..._nurseryServices(pages, features),
         _gather(pages, moves: moves),
         _insert(moves: moves),
-      ] else if (!_rootless)
-        _hole(),
-      _frameLookup(instructionBytes, anchor: anchor, features: modules),
+      ],
+      if (entries.contains(releaseStorage)) _releaseArray(features),
+      _reportExhausted(pages),
       _Collector(pages, anchor, features, threads: threads).build(),
+      if (!indexed && !_rootless) _hole(),
       if (threads != null) ..._sharedTracing(this, features, threads),
       if (pages.commit case final commit?) _extend(features, commit),
       ..._lifetimeServices(features),

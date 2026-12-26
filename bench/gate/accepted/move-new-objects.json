@@ -1,10 +1,6 @@
 {
-  "why": "Programs with at least 128 KB of code put new objects into chunks and move what lives on out of them. The compiler builds itself in 22% less time and with 17% less memory, dart_style in 22% less time, and medium in 12% less time. Reading a large document with package:yaml takes 59% less time. The code for that takes 3.3 KB in dart_style, of which 1.4 KB is for what would otherwise be slower or larger than before: a cache whose entries give way at random, and many small files that are formatted in turn. What makes the code takes 45 KB in the compiler, and 12 KB more are empty places in the tables by which it finds methods, whose number depends on how the methods happen to be numbered. The compiler stays below its limit. Smaller programs keep the collector that they had, and run the same number of instructions: their few bytes are padding before loops.",
+  "why": "Programs with at least 128 KB of code put new objects into chunks and move what lives on out of them. The compiler builds itself in 22% less time and with 7% less memory, dart_style in 20% less time, and medium in 12% less time. Reading a large document with package:yaml takes 59% less time. The code for that takes 3.3 KB in dart_style, of which 1.4 KB is for what would otherwise be slower or larger than before: a cache whose entries give way at random, and many small files that are formatted in turn. The compiler gets smaller, since what makes the code of the runtime is written with shorter calls. Smaller programs keep the collector that they had.",
   "bytes": {
-    "dart_style": 3360,
-    "dartc": 56384,
-    "record_list": 16,
-    "record_map": 16,
-    "trees": 32
+    "dart_style": 3360
   }
 }
