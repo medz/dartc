@@ -108,16 +108,19 @@ extension on Inference {
     _flow.forgetCondition();
   }
 
+  /// Not all programs look at the [condition], so what is known afterwards holds
+  /// with and without that.
   void _assert(Node condition, Node message) {
     final before = _flow.now;
     _flow.now = before.split;
     _inferAs(condition, _bool);
+    final passed = _flow.ifTrue;
     if (!message.isNone) {
       _flow.now = _flow.ifFalse;
       _flow.forgetCondition();
       _use(message, TypeId.unknown);
     }
-    _flow.now = before;
+    _flow.now = _flow.join(before, passed.unsplit);
   }
 
   void _labeled(Node node, Set<NameId> labels) {

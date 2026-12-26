@@ -1,4 +1,4 @@
-/// Null has the type FutureOr<T> [only where it has the type T](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256),
+/// Null has the type FutureOr<T> [only where it has the type T](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L130-L256),
 /// also where the static type is a nullable FutureOr<T>.
 library;
 

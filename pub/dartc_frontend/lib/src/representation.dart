@@ -150,8 +150,8 @@ extension on LibraryMir {
 
   /// What a call of [routine] gives. A cast may observe the object returned even
   /// through a void result.
-  /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
-  /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
+  /// [Function execution](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12715-L12716)
+  /// [Void](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22879-L22886)
   _Kind _resultOf(_Routine routine) {
     final e = routine.element, type = routine.returnType;
     if (routine.isBody) return _Value.nothing;

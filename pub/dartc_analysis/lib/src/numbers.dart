@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 /// Reads the numbers that literals stand for.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9230-L9330)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9232-L9332)
 final class NumberReader(final Uint8List _source) {
   /// The literal at [start] without the `_` between its digits.
   String _text(int start) {

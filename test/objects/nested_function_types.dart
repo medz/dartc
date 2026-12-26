@@ -1,6 +1,6 @@
 // The type of a generic function is the same type wherever it stands, also in
 // the type of another one that only a run makes.
-// [Type objects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21377-L21381)
+// [Type objects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21379-L21383)
 typedef Inner = void Function<X extends num>(X);
 typedef Outer<T> = S Function<S>(S, T);
 

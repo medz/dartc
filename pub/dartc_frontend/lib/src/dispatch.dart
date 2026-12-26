@@ -338,7 +338,7 @@ extension on _Builder {
     _exit(_boolean(_generalCall(_equalsGeneral, [a, b])));
   }
 
-  /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
+  /// [Equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16461-L16473)
   void _equalsBody() {
     final tags = _tags;
 
@@ -414,7 +414,7 @@ extension on _Builder {
     _exit(_boundEquals(a, b, _boundWithEquals));
   }
 
-  /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8618)
+  /// [Identity](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8569-L8620)
   void _identicalBody() {
     final tags = _tags;
     final [a, b, ...] = _current.parameters;

@@ -1,7 +1,7 @@
 // A list of T? takes null and whatever has the type T. A list has the type of
 // its elements for as long as it lives, so one that is seen as a list of a
 // supertype still refuses what is not in its own.
-// https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L159-L166
+// https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L159-L166
 
 class Shape() {
   String toString() => 'shape';

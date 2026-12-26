@@ -5,7 +5,7 @@ import 'constants.dart';
 
 /// The operators of numbers, texts and booleans, which run while the program is
 /// compiled.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8780-L8900)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8782-L8902)
 final class ConstantOperators(final Constants _constants) {
   /// What the operator [kind] makes of the constant [value], or none if that is
   /// no constant.

@@ -8,7 +8,7 @@ import 'types.dart';
 
 /// Looks for the type arguments of one call. Each match of two types says
 /// between which types they have to be.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L644-L996)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L644-L996)
 final class Constraints(
   final Algebra _algebra,
 
@@ -254,13 +254,14 @@ final class Constraints(
         _logged = null;
       }
     }
+    _demote(solution);
     return solution;
   }
 
   /// Learns from the bound of the type parameter at [index]. What it says of
   /// the others stays: `A<X extends Iterable<Y>, Y>(X x)` has its `Y` from it.
-  /// Returns the bound if it has to stand for a type that is above it, such as
-  /// `dynamic`.
+  /// Returns the bound if it has to stand for a type that all others are below,
+  /// such as `dynamic`.
   TypeId? _boundInstead(int index, List<TypeId> solution) {
     final (:lower, :upper) = _merged(index);
     if (lower != TypeId.unknown) {
@@ -277,11 +278,8 @@ final class Constraints(
       _log.add(_Constraint(index, upper: bound));
       return null;
     }
-    final isBelow =
-        _types.isKnown(bound) &&
-        _types.isKnown(lower) &&
-        _subtypes.isSubtype(bound, lower);
-    return isBelow ? bound : null;
+    final isAbove = _types.isKnown(lower) && _subtypes.isTop(lower);
+    return isAbove && _types.isKnown(bound) ? bound : null;
   }
 
   TypeId _solution(({TypeId lower, TypeId upper}) merged) {
@@ -289,6 +287,43 @@ final class Constraints(
     if (lower != TypeId.unknown && _types.isKnown(lower)) return lower;
     if (_types.isKnown(upper)) return upper;
     return lower != TypeId.unknown ? lower : upper;
+  }
+
+  /// Gives other types for those of promoted type parameters in [solution],
+  /// which are not type arguments: the type parameter itself, or what that is
+  /// known to be where only this fits. One can be the bound of another, so all
+  /// are looked at again after such a choice.
+  void _demote(List<TypeId> solution) {
+    List<TypeId>? before;
+    for (var i = 0; i < _count; i++) {
+      final type = solution[i];
+      if (_types.kind(type) != .promoted) continue;
+      before ??= [...solution];
+      solution[i] = _types.variable(_types.variableOf(type));
+    }
+    if (before == null) return;
+    for (var i = 0; i < _count; i++) {
+      final own = solution[i];
+      if (own == before[i] || own == _types.promotionOf(before[i])) continue;
+      final upper = _merged(i).upper;
+      if (!_subtypes.isSubtype(own, _boundIn(solution, i)) ||
+          _types.isKnown(upper) && !_subtypes.isSubtype(own, upper)) {
+        solution[i] = _types.promotionOf(before[i]);
+        i = -1;
+      }
+    }
+  }
+
+  /// The bound at [index] with the types of [solution] in it. One without a
+  /// type yet can be as far as its own bound.
+  TypeId _boundIn(List<TypeId> solution, int index) {
+    final own = _boundOf(index);
+    final bound = _types.substitute(own, _first, solution);
+    if (_types.isKnown(bound)) return bound;
+    return _types.substitute(own, _first, [
+      for (var i = 0; i < _count; i++)
+        solution[i] == TypeId.unknown ? _boundOf(i) : solution[i],
+    ]);
   }
 
   TypeId _groundedSolution(({TypeId lower, TypeId upper}) merged) {

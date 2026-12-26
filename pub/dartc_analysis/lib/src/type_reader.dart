@@ -94,7 +94,7 @@ final class TypeReader(
 
   /// Fails if one of [types], which are bounds or type arguments, is a function
   /// with type parameters, and the library is from before that was allowed.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.14/small-features-21Q1/feature-specification.md#L64-L125)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.14/small-features-21Q1/feature-specification.md#L64-L125)
   void refuseGeneric(Node node, List<TypeId> types) {
     if (_tree.version.hasGenericArguments) return;
     for (final type in types) {
@@ -289,7 +289,7 @@ final class TypeReader(
 
   /// What callers call the named parameter [name]. One that sets a private
   /// field has its name without the underscore.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.12/private-named-parameters/feature-specification.md#L276-L320)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.12/private-named-parameters/feature-specification.md#L276-L320)
   NameId argumentName(NameId name, Modifiers modifiers) {
     final sets = modifiers.has(Modifiers.isThis | .isFinal | .isVar);
     return sets && _names.isPrivate(name)

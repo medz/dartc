@@ -3,7 +3,7 @@ part of '../inference.dart';
 extension on Inference {
   /// What [name] means [at] this place, if no local has it. A member of the
   /// instance that is not declared around has no declaration there.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15800-L15960)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15802-L15962)
   Meaning _meaningOf(Node at, NameId name, Slot slot) {
     if (_reader.innerVariable(name) case final variable?) {
       return Meaning.of(.variable, variable.index);
@@ -277,7 +277,7 @@ extension on Inference {
     _ => false,
   };
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L156-L198)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.10/dot-shorthands/feature-specification.md#L156-L198)
   DeclarationId _shorthandClass(Node node) {
     final type = _baseOf(_shorthandContext);
     if (_types.kind(type) == .nullType) return _program.headers.nullClass;

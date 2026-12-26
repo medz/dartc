@@ -61,7 +61,7 @@ extension on _Builder {
   }
 
   /// The members of Record, which use those of the fields.
-  /// [Record members](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L723-L771)
+  /// [Record members](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L723-L771)
   _Typed? _recordCall(_Typed value, _Message message, List<_Argument> args) =>
       switch ((message.access, message.name)) {
         (.getter, 'hashCode') => _recordHash(value),
@@ -122,7 +122,7 @@ extension on _Builder {
   }
 
   /// A record has the type if it has the shape and each field has its type.
-  /// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L517-L530)
+  /// [Subtyping](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L517-L530)
   ValueId _isRecord(_Typed value, _Record kind, DartType type) {
     if (kind.nullable) {
       return _choose(
@@ -148,7 +148,7 @@ extension on _Builder {
   }
 
   /// Two records are equal if they have the same shape and equal fields.
-  /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L705-L725)
+  /// [Equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L705-L725)
   /// Whether two records have the same shape and fields that are the [same].
   ValueId _sameRecords(_Typed left, _Typed right, _Sameness same) {
     final a = left.kind as _Record, b = right.kind as _Record;

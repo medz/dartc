@@ -1,5 +1,5 @@
 /// Relational patterns for a value that a case before them says is not null.
-/// [Relational patterns](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1926-L1950)
+/// [Relational patterns](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1926-L1950)
 library;
 
 extension on int {

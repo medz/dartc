@@ -49,7 +49,7 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 ///
 /// Its code depends on the [shape] of the types alone, and so do its name and
 /// what is equal to it.
-/// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
+/// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
 final class _Routine(
   final ExecutableElement element,
   List<DartType> types, {

@@ -1,7 +1,7 @@
 /// Tests that expect an error on another line than dartc tells it, with the
 /// lines on which it does. The specification says what is an error, not where
 /// a compiler tells it.
-/// [Errors and warnings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1260-L1264)
+/// [Errors and warnings](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L1262-L1266)
 const co19Places = {
   // A constant that fails inside a constructor is told there, and not only where the
   // program makes the object.

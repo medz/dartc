@@ -1,7 +1,7 @@
 // A test of an open type looks for the class of that type among the supertypes
 // of the value's class. Here some classes come up only there, in an argument of
 // another supertype, or as the future that a FutureOr stands for.
-// https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256
+// https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L130-L256
 import 'dart:async';
 
 abstract class Unsought<T> {}

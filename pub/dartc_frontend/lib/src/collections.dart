@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
 /// Collection literals, and loops over the elements of an object.
-/// [Collection literals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9893-L10640)
+/// [Collection literals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9895-L10642)
 extension on _Builder {
   /// The list of the class [cls] whose first [length] slots are [slots].
   _Typed _newList(
@@ -235,7 +235,7 @@ extension on _Builder {
     model.voidType,
   );
 
-  /// [Spreads](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10203-L10330)
+  /// [Spreads](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10205-L10332)
   void _addAll(_Typed to, InterfaceType type, Node node) {
     final value = _expression(source.left(node));
     if (value.kind == _Value.nullValue) return;
@@ -321,7 +321,7 @@ extension on _Builder {
       type.isDartCoreMap ? type : model.iterableType(type.typeArguments.single);
 }
 
-/// [For-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18470-L18560)
+/// [For-in](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18472-L18562)
 extension on _Builder {
   /// Each element is bound to a fresh variable, or goes to a variable that
   /// was there. [before] gets what the loop goes through.

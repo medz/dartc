@@ -1,5 +1,5 @@
 /// Records of many shapes, of which nothing but the object tells the kind.
-/// [Record members](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L705-L771)
+/// [Record members](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L705-L771)
 library;
 
 @pragma('vm:never-inline')

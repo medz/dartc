@@ -96,7 +96,7 @@ void main() { print(read('x')); }
     await expectRuns(program, output: '17\n');
   }, tags: 'native');
 
-  /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679).
+  /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12674-L12681).
   test('a stack exhausted at the process limit ends the program', () async {
     final main = source('''
 int visit(int n) {

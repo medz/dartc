@@ -47,6 +47,7 @@ part 'src/products.dart';
 part 'src/pruning.dart';
 part 'src/ranges.dart';
 part 'src/reads.dart';
+part 'src/reads_ahead.dart';
 part 'src/recognized.dart';
 part 'src/reductions.dart';
 part 'src/repeats.dart';
@@ -96,7 +97,7 @@ extension MirOptimization on MirFunction {
   /// only the last one has to write.
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
-    final turned = _walkTails(_accumulateSums(this, some: true));
+    final turned = _readAhead(_walkTails(_accumulateSums(this, some: true)));
     final checked = _limitLoops(_checkAtOnce(turned));
     final chosen = _separate(_testAhead(_writeBack(checked)));
     final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));

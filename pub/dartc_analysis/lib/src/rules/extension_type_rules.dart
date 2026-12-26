@@ -11,7 +11,7 @@ import '../types.dart';
 import '../variance.dart';
 
 /// Finds extension types whose value, members or types above can not be.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L748-L971)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L748-L971)
 final class ExtensionTypeRules(final Program _program) {
   Types get _types => _program.types;
   Declarations get _declarations => _program.declarations;
@@ -116,7 +116,7 @@ final class ExtensionTypeRules(final Program _program) {
 
   /// Why an extension type [self] with a [value] can not have [above] as a
   /// type above it, or null if it can.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1228-L1295)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L1228-L1295)
   String? _problemWith(TypeId self, TypeId value, TypeId above) {
     final subtypes = _program.algebra.subtypes;
     if (_isExtensionType(above)) {

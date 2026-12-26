@@ -39,7 +39,7 @@ final class ConstructorRules(final Program _program) {
 
   /// Checks that the class [id], which has no constructor, can call the one
   /// above that has no name.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4028-L4040)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4030-L4042)
   void _checkAbove(ClassId id) {
     if (_declarations.kind(id) != .classLike ||
         id == _program.headers.object ||
@@ -171,7 +171,7 @@ final class ConstructorRules(final Program _program) {
   }
 
   /// The fields that the constructor [own] sets.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4343-L4426)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4345-L4428)
   Set<DeclarationId> _initialized(ConstructorSource own, ClassId owner) {
     final tree = own.tree, fields = <DeclarationId>{};
     final isPrimary = own.modifiers.has(.primary);
@@ -213,7 +213,7 @@ final class ConstructorRules(final Program _program) {
   }
 
   /// Checks that what the parameter [node] gets is a value for the [field].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4180-L4210)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4182-L4212)
   void _checkType(ConstructorSource own, Node node, DeclarationId field) {
     final written = ParameterParts(own.tree.rightPlace(node)).type(own.tree);
     if (written.isNone) return;
@@ -241,7 +241,7 @@ final class ConstructorRules(final Program _program) {
   }
 
   /// Fails at [at] if a field of [owner] needs a value and is not in [set].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L559-L572)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L559-L572)
   void _checkSet(ClassId owner, DeclarationId at, Set<DeclarationId> set) {
     final gives = Modifiers.late | .abstract | .external;
     for (final id in _declarations.inside(owner)) {
@@ -264,7 +264,7 @@ final class ConstructorRules(final Program _program) {
   }
 
   /// Checks that a constructor calls the one in the header, if there is one.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L796-L803)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L796-L803)
   void _checkHeader(ConstructorSource own, ClassId owner) {
     if (own.modifiers.has(.primary)) return;
     if (_declarations.kind(owner) == .extensionType) return;
@@ -352,7 +352,7 @@ final class ConstructorRules(final Program _program) {
         _declarations.libraryOf(from),
       );
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4791-L4880)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4793-L4882)
   void _checkConst(ConstructorSource own, ClassId owner) {
     if (own.modifiers.has(.factory)) {
       if (own.target.isNone && !own.modifiers.has(.external)) {

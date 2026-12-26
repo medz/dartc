@@ -1,6 +1,6 @@
 /// Statements and expressions that select by constants, in every shape that
 /// the cases can have.
-/// [Switch expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2650-L2670)
+/// [Switch expression](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2650-L2670)
 library;
 
 enum Color { red, green, blue, black, white }

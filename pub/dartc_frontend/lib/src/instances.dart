@@ -127,6 +127,11 @@ extension on LibraryMir {
     null => false,
   };
 
+  /// Whether a function among [reached] has no code yet, or has code that is out
+  /// of date.
+  bool _lacks(Set<Declaration> reached) =>
+      _idle.any(_nowEntered) || _waiting.any((i) => reached.contains(i.id));
+
   /// What stands for the member [id], which the code of other members calls
   /// but no object can be the receiver of.
   BuiltFunction? _neverEntered(Declaration id) {

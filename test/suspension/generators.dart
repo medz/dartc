@@ -7,8 +7,8 @@ Iterable<int> _shown(String name) sync* {
   print('$name ends');
 }
 
-/// [A call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12779-L12799) runs none of the body, and neither does
-/// an iterator that is never advanced. Each yield [stops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19698-L19708)
+/// [A call](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12781-L12801) runs none of the body, and neither does
+/// an iterator that is never advanced. Each yield [stops](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19700-L19710)
 /// it until the next move.
 void _lazily() {
   final values = _shown('a');

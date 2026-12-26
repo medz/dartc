@@ -163,7 +163,7 @@ extension on Inference {
     return _bool;
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1403-L1442)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1403-L1442)
   TypeId _await(Node node, Node operand, TypeId context) {
     final wanted = switch (_types.kind(context)) {
       .futureOr => context,
@@ -182,7 +182,7 @@ extension on Inference {
     return _flattened(type);
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L886-L898)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L886-L898)
   bool _canWaitFor(TypeId type) => switch (_types.kind(type)) {
     .nullable => _canWaitFor(_types.partOf(type)),
     .promoted => _canWaitFor(_types.promotionOf(type)),
@@ -194,7 +194,7 @@ extension on Inference {
   };
 
   /// The type of the value of a future of [type], or [type] if it is none.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11596-L11680)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11598-L11682)
   TypeId _flattened(TypeId type) {
     switch (_types.kind(type)) {
       case .nullable:
@@ -274,7 +274,7 @@ extension on Inference {
       name == _names.add('remainder');
 
   /// The type that is wanted of the second operand of an arithmetic operator.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/number-operation-typing.md#L104-L116)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/number-operation-typing.md#L104-L116)
   TypeId _operandContext(TypeId own, TypeId context) {
     if (_isSchemaSubtype(_num, context)) return _num;
     if (_isSchemaSubtype(_int, context) && _subtypes.isSubtype(own, _int)) {
@@ -287,7 +287,7 @@ extension on Inference {
     return _num;
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/number-operation-typing.md#L74-L82)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/number-operation-typing.md#L74-L82)
   TypeId _numberOf(TypeId own, TypeId other) {
     if (_subtypes.isSubtype(own, _double)) return _double;
     if (_subtypes.isBottom(other)) return _num;

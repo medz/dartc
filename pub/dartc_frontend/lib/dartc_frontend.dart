@@ -329,7 +329,7 @@ final class LibraryMir(
       _describeForms();
       if (reached.contains(_typeTextGeneral)) _showTypes();
       // Those have objects of their own.
-      if (_renew(reached, exports) || _idle.any(_nowEntered)) continue;
+      if (_renew(reached, exports) || _lacks(reached)) continue;
       final bodies = [
         for (final id in reached) ?_bodyAt(id) ?? _neverEntered(id),
       ];
@@ -577,7 +577,7 @@ final class LibraryMir(
 
   /// The function that the process enters. Nothing uses its result, and what
   /// it scheduled runs before it returns.
-  /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
+  /// [Scripts](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20959-L20965)
   late final start = switch (entry) {
     null => null,
     final main when _commandSignature(main) => declarationOf(main),

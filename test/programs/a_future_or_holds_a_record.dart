@@ -1,4 +1,4 @@
-/// A record has the type FutureOr<T> [where it has the type T](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256),
+/// A record has the type FutureOr<T> [where it has the type T](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L130-L256),
 /// although not every record has it.
 library;
 

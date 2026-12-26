@@ -17,7 +17,7 @@ enum Of<T> { number<int>(), text<String>(), fraction<double>() }
 extension type Id(Shape shape) {}
 ''';
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
 void _testExhaustiveness() {
   test('of classes, enums and booleans', () {
     expectRules('''
@@ -91,7 +91,7 @@ int other(Object value) =>
   });
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L374-L386)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L374-L386)
 void _testFunctions() {
   test('without a type can only call themselves where none is asked for', () {
     expectRules('''
@@ -140,7 +140,7 @@ void wildcards<_, _>() {
   });
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L133-L190)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L133-L190)
 void _testExtensions() {
   test('are applied by their names', () {
     expectRules('''

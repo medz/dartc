@@ -1,6 +1,6 @@
 // The class of an object tells its type and that of a supertype, with the type
 // arguments that the object holds. So many classes have a table for that.
-// https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21377-L21381
+// https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21379-L21383
 import 'dart:async';
 
 abstract class Source<T> {

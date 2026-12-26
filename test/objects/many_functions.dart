@@ -1,5 +1,5 @@
 // A call of a function object runs that function, however many it can be.
-// [Function invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
+// [Function invocation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22490-L22494)
 
 class Adder {
   Adder(this.by);

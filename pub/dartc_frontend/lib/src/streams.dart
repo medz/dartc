@@ -69,7 +69,7 @@ extension on _Builder {
     return _readField(object.word, _fieldNamed(cls, name));
   }
 
-  /// [Asynchronous for-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18583-L18680)
+  /// [Asynchronous for-in](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18585-L18682)
   /// Runs [body] for each of the [events]. The subscription is paused while
   /// the body waits for something else.
   bool _eachEvent(

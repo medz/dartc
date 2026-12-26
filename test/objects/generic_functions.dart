@@ -1,6 +1,6 @@
 // A generic function is an object too, and type arguments make a non-generic
 // one from it. Equal instances of a method or a local function are equal.
-// [Function instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
+// [Function instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13727-L13762)
 
 class A {
   static bool isA<T>(Object? o) => o is T;
@@ -46,7 +46,7 @@ void main() {
   final same = loc;
   print('${same<int> == loc<int>} ${same<int>.hashCode == loc<int>.hashCode}');
   // Where inference leaves the element open, the literal gives any iterable.
-  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L356-L357
+  // https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L356-L357
   print(first((x) => x));
 }
 

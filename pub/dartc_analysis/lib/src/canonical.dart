@@ -12,7 +12,7 @@ final class Canonical(
   late final TypeId _object = _types.interface(_classes.object);
   late final TypeId _objectOrNull = _types.nullable(_object);
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md#L32-L129)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/normalization.md#L32-L129)
   TypeId normalize(TypeId type) {
     switch (_types.kind(type)) {
       case .futureOr:
@@ -54,7 +54,7 @@ final class Canonical(
 
   /// The one type that two are which are the same but for their top types, or
   /// [TypeId.none].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1889-L1935)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1889-L1935)
   TypeId merge(TypeId a, TypeId b) {
     if (a == b) return a;
     if (_isPlainTop(a) && _isPlainTop(b)) return _objectOrNull;

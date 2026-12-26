@@ -57,7 +57,7 @@ final class const RestKey(final int first, final int last) extends SpaceKey {
 
 /// Values of one type of which the parts are in other spaces. Where a union of
 /// spaces is wanted, it is a list of them.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L272-L375)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/exhaustiveness.md#L272-L375)
 final class const Space(
   final TypeId type, {
   final Restriction restriction = const Unrestricted(),

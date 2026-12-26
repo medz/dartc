@@ -93,7 +93,7 @@ final class const FlowState._(
 }
 
 /// What is known of the variables in one member while it is walked through.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md)
 final class Flow(final Algebra _algebra, final Locals _locals) {
   FlowState now = FlowState.start;
 
@@ -172,7 +172,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   final _modifiers = <int, Modifiers>{};
 
   /// Why [local] can not be read here, or null if it can.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L707-L719)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L707-L719)
   String? whyUnreadable(LocalId local) {
     if (isAssigned(local)) return null;
     final modifiers = _modifiers[local.index]!;
@@ -186,7 +186,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   }
 
   /// Why [local] can not be set here, or null if it can.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L694-L702)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L694-L702)
   String? whyUnwritable(LocalId local) {
     final modifiers = _modifiers[local.index]!;
     if (_locals.kind(local) == .function || modifiers.has(.isConst)) {

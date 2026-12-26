@@ -1,8 +1,8 @@
 # Lists behind Object
 
 A function gets an `Object` that is a list of integers, a list of doubles or
-null. It [tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17796) for the first and adds up its
-elements (`test`), or [casts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17872) it to a list of numbers, whose elements are
+null. It [tests](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17798) for the first and adds up its
+elements (`test`), or [casts](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17874) it to a list of numbers, whose elements are
 of either type (`cast`), and takes the length of a list that may be missing.
 
 The hundred integers 0 to 99 add up to 4,950, and so do as many doubles. Of

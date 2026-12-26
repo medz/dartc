@@ -110,7 +110,7 @@ void _checkSplit() {
   // The examples of String.split.
   final stars = RegExp('b*');
   expect(splitAtMatches('abba', stars), ['a', 'a']);
-  expect(splitAtMatches('abb', stars), ['a']);
+  expect(splitAtMatches('abb', stars), ['a', '']);
   expect(splitAtMatches('', stars), isEmpty);
   expect(splitAtMatches('', _Wrapped('a')), ['']);
   expect(splitAtMatches('abbaa', _Wrapped('a')), ['', 'bb', '', '']);

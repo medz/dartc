@@ -5,6 +5,8 @@ analyzer:
     - build/**
     # Upstream checkouts: the language specification and co19.
     - third_party/**
+    # Has packages of its own.
+    - bench/daily/**
     # The public interfaces, which are only valid as SDK libraries.
     # Programs that are only compiled.
     - test/{analysis,assets,callbacks,collection,hooks,isolates,iteration,language}/**

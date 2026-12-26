@@ -62,7 +62,7 @@ extension on _Builder {
     parts.length == 1 ? parts.single : _define(JoinStrings(parts, _tags)),
   );
 
-  /// [Constant expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8660-L8679)
+  /// [Constant expressions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8662-L8681)
   /// All parts of a constant string participate in its identity.
   _Typed _composedString(Node node) {
     final text = source.constantOr(node)?.text;
@@ -78,10 +78,10 @@ extension on _Builder {
   ]);
 
   /// The literal text and the values of a string in turn, where [adjacent
-  /// strings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9476)
+  /// strings](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9478)
   /// are one. Each value becomes a String before the next one is evaluated,
   /// except an int, whose digits no later expression can change.
-  /// [String interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9723-L9770)
+  /// [String interpolation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9725-L9772)
   List<Object> _interpolated(Node node) => _merged([
     for (final string
         in source.kind(node) == .adjacentStrings

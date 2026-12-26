@@ -17,11 +17,18 @@ MirFunction _decideRanges(MirFunction body) {
   var next = body.valueLimit;
   List<(ValueId, MirOp)>? shifted(BlockId block, ValueId id, MirOp op) {
     switch (op) {
-      case IntQuotient(:final left):
+      case IntQuotient(:final left, :final right):
         if (ranges._shifts(block, op) case final distance?) {
           final by = ValueId(next++);
           return [(by, IntLiteral(distance)), (id, IntShiftRight(left, by))];
         }
+        if (!op.natural && ranges._natural(left, _Point(block, .start))) {
+          return [(id, IntQuotient(left, right, natural: true))];
+        }
+      case IntModulo(:final left, :final right, natural: false)
+          when !ranges._isPower(right) &&
+              ranges._natural(left, _Point(block, .start)):
+        return [(id, IntModulo(left, right, natural: true))];
       case IntShiftLeft(:final right) || IntShiftRight(:final right)
           when ranges._isShort(block, right):
         final bits = ValueId(next++), by = ValueId(next++);
@@ -54,6 +61,9 @@ MirFunction _decideRanges(MirFunction body) {
 }
 
 const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
+
+/// The greatest number whose square is a word.
+const _root = 3037000499;
 
 /// No length in the address space reaches this.
 const _longest = 1 << 62;
@@ -202,6 +212,12 @@ final class _Ranges(final MirFunction _body) {
         ? n.bitLength - 1
         : null;
   }
+
+  /// Whether [v] is a number of which only the low bits count in a remainder.
+  bool _isPower(ValueId v) => switch (_literal(v)) {
+    final n? => n & (n - 1) == 0,
+    null => false,
+  };
 
   /// Whether [count] is not a number or masked, and shown to be below 64.
   bool _isShort(BlockId block, ValueId count) {
@@ -421,8 +437,15 @@ final class _Ranges(final MirFunction _body) {
             : _natural(left, at) && _through(left, 0, claim, distance);
       case IntMultiply(:final left, :final right):
         final n = _literal(right);
+        if (n == null) {
+          return base == null &&
+              _implies(above ? 0 : _root * _root, distance, above: above) &&
+              [
+                left,
+                right,
+              ].every((v) => _natural(v, at) && _atMost(v, null, _root, at));
+        }
         return base == null &&
-            n != null &&
             n > 0 &&
             _scaled(left, n, distance, at, above: above);
       case IntShiftLeft(:final left, :final right):

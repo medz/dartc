@@ -1,6 +1,6 @@
 /// Super parameters of primary constructors whose body names the constructor
 /// above.
-/// [Primary constructors](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L142-L160)
+/// [Primary constructors](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L142-L160)
 library;
 
 abstract base class Number.of(

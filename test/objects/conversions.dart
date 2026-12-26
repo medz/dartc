@@ -1,5 +1,5 @@
 // Text is made of an object only where the program asks for it, in the order
-// of the [interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9761-L9777) or
+// of the [interpolation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9763-L9779) or
 // of the writes to a [StringBuffer](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/string_buffer.dart).
 
 final log = <String>[];

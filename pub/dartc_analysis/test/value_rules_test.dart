@@ -17,9 +17,11 @@ void main() {
   test('operators', _testOperators);
   test('type arguments of constructors', _testConstructors);
   test('assigned to a dynamic variable', _testDynamic);
+  test('inferred type arguments', _testInferred);
+  test('lower bounds', _testLowerBounds);
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22858-L23024)
 void _testBounds() {
   expectRules(
     'class Own<T extends T> {} //! a type parameter cannot be its own bound',
@@ -41,7 +43,7 @@ void inferred() {
 
 /// An alias has an extreme type for a type parameter only in one direction, so
 /// what it stands for does not tell whether a type that has it is allowed.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
 void _testAliases() => expectRules('''
 typedef Give<T> = T Function();
 typedef Take<T> = void Function(T);
@@ -62,7 +64,7 @@ enum Good<T extends Give<T>> { one<Never>() }
 enum Bad<T extends Both<T>> { one<Never>() } //! type argument of 'values' does not match its bound
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L578-L580)
 void _testVoid() => expectRules('''
 void nothing() {}
 void call() => nothing();
@@ -80,7 +82,7 @@ void condition() {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19310-L19400)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19312-L19402)
 void _testReturns() => expectRules('''
 int one() {} //! missing return of int
 int two() {
@@ -97,7 +99,7 @@ Future<int> six() async {
 int seven() sync* {} //! an async or generator function cannot return int
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2055-L2084)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2057-L2086)
 void _testDefaults() => expectRules('''
 void one([int a]) {} //! type int needs a default value
 void two({int a}) {} //! type int needs a default value
@@ -107,7 +109,7 @@ abstract class Four {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L748-L971)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L748-L971)
 void _testExtensionTypes() => expectRules('''
 extension type One(One value) {} //! representation type depends on itself
 extension type Two<T>(void Function(T) value) {} //! type parameter is not allowed in this position
@@ -118,7 +120,7 @@ extension type Four(int value) implements String {} //! representation type is n
 extension type Five(int value) implements int {}
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2358-L2440)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2358-L2440)
 void _testPatterns() => expectRules('''
 void right() {
   final (int a, int b) = (1, 2);
@@ -148,7 +150,7 @@ void unlike(Object value) {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
 void _testCollections() => expectRules('''
 void right(List<int>? some) => print([...?some, ...some!]);
 void empty(List<int>? some) => print([...some]); //! may be null
@@ -169,7 +171,7 @@ extension<T> on T {
 
 /// An extension type can be a subtype of `Object?` only, so a test for it says
 /// more than one for null.
-/// [Promotion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L175-L191)
+/// [Promotion](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L180-L196)
 void _testAfterNull() => expectRules(r'''
 extension type Id(int value) {}
 int read(Id? id) => switch (id) {
@@ -196,7 +198,7 @@ void loop() {
 ''');
 
 /// A variable is only promoted to a type below the one it has.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L167-L191)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md#L172-L196)
 void _testDynamic() => expectRules('''
 void dynamics(dynamic value, Object? other) {
   if (value is Object?) {}
@@ -210,7 +212,7 @@ void dynamics(dynamic value, Object? other) {
 
 /// Only a value that is written there gives its method `call`, not a part of
 /// one that is taken apart.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1739-L1751)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1739-L1751)
 void _testCalls() => expectRules('''
 class Next {
   int call(int value) => value + 1;
@@ -242,7 +244,7 @@ void assigned((Next,) record, int Function(int) a) {
 
 /// `++` gives the operator an int, whatever that takes. An extension type can
 /// have operators of its own instead of those of a number.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17011-L17034)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17013-L17036)
 void _testOperators() {
   expectRules('''
 class Text {
@@ -264,7 +266,7 @@ Money wrong(Money a, Money b) => a + b; //! expected Money, found int
 ''');
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
 void _testConstructors() {
   expectRules('''
 class Box<T> {
@@ -276,5 +278,79 @@ final right = (Box<int>.new, Box<int>.of(1), Box.same<int>, Box.same<int>(1));
 Box<int> made = Box.new<int>(); //! type arguments go behind the class, not its constructor
 Box<int> other = .of<int>(1); //! type arguments go behind the class, not its constructor
 final torn = Box.of<int>; //! type arguments go behind the class, not its constructor
+''');
+}
+
+/// What an extension is for has type arguments within their bounds. That a
+/// type parameter is promoted is said of a value, not in a type argument.
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1390-L1392)
+void _testInferred() {
+  expectRules('''
+class Shape {}
+class Box<T> extends Shape {}
+class Full<T> extends Box<T> {}
+class Open<T> extends Box<T> {}
+extension Pair<B extends Box<Never>> on (B, B) {
+  int get size => 2;
+}
+int right((Full<Never>, Full<Never>) pair) => pair.size;
+int wrong<X extends Never>((Full<Never>, Open<X>) pair) => pair.size; //! no member 'size' on (Full<Never>, Open<X>)
+extension Own<T> on T {
+  T get own => this;
+}
+T same<T>(T value) => value;
+T number<T extends int>(T value) => value;
+void two<T extends U, U extends num>(T a, U b) {}
+U above<T extends U, U>(T a, U b) => b;
+U below<U, T extends U>(U a, T b) => a;
+T alone<U, T extends U>(T a) => a;
+void pair<U, V, T extends (U, V)>(T a, V b) {}
+void take<U extends num, T extends U>(T value) {}
+void call<U extends num, T extends U>(T a, void Function(T) b) {}
+void records<X extends (Object?, Object?)>(X x) {
+  if (x is (int, int)) pair(x, 0);
+}
+void promoted<X>(X x) {
+  if (x is int) {
+    int a = x;
+    int b = number(x);
+    int c = x.own; //! expected int, found X
+    var d = same(x);
+    int e = d; //! expected int, found X
+    List<X> f = [x];
+    two(x, 0);
+    two(x, x);
+    take(x);
+    call(x, (value) => value.isEven);
+    X g = above(x, x);
+    g = below(x, x);
+    var z = alone(x);
+    g = z;
+    int h = above(x, 0);
+  }
+}
+''');
+}
+
+/// `FutureOr<Object>` is less than `Object`, so it is what both take. Of a type
+/// without values and one with null alone, it is the first.
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/upper-lower-bounds.md#L242-L278)
+void _testLowerBounds() {
+  expectRules('''
+import 'dart:async';
+Future<T> later<T>() => throw '';
+void lower(void Function(FutureOr<Object>) a, void Function(Object) b, bool c) {
+  var both = c ? a : b;
+  both = (value) {
+    int text = value = later(); //! expected int, found Future<Object>
+  };
+}
+void nothing<X extends Never, Y extends Null>(
+  void Function(X?) a,
+  void Function(Y) b,
+  bool c,
+) {
+  int both = c ? a : b; //! expected int, found void Function(X)
+}
 ''');
 }

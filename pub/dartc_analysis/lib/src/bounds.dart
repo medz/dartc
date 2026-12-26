@@ -7,7 +7,7 @@ import 'variance.dart';
 
 /// Tells whether types keep to the bounds of the type parameters that they
 /// have arguments for.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7685-L7790)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L7687-L7792)
 final class Bounds(final Program _program) {
   Types get _types => _program.types;
   Headers get _headers => _program.headers;
@@ -60,7 +60,7 @@ final class Bounds(final Program _program) {
 
   /// [type] with the types that are below all where it is contravariant, and
   /// those above all where it is not, replaced by the opposite.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L875-L884)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L875-L884)
   TypeId _turned(TypeId type, Variance variance) {
     final expanded = _headers.expand(type);
     if (variance != .contravariant) {

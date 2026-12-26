@@ -71,7 +71,7 @@ const _failures = {
 };
 
 /// The words that are keywords in some places and names in all others.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17499-L17525)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17501-L17527)
 const _names = [
   ...['abstract', 'as', 'async', 'augment', 'await', 'base', 'covariant'],
   ...['deferred', 'dynamic', 'export', 'extension', 'external', 'factory'],

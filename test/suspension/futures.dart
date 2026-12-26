@@ -1,5 +1,5 @@
-// [Await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899) goes on with the variables and handlers that the
-// body had, and [try](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19198-L19375) sees what the future failed with.
+// [Await](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16877-L16901) goes on with the variables and handlers that the
+// body had, and [try](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19200-L19377) sees what the future failed with.
 import 'dart:async';
 
 Future<int> one() async {
@@ -65,7 +65,7 @@ Future<(int, String)> rec() async {
 Future<(int, String)> rec2() async => (1, 'r');
 
 /// An async function gives a future also if it is declared void.
-/// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12831-L12841)
+/// [Function execution](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12833-L12843)
 void unseen() async {
   await null;
   print('unseen');

@@ -1,6 +1,6 @@
 /// Arguments that do not fit a method of Object are no error where the
 /// receiver is dynamic.
-/// [Type dynamic](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22651-L22667)
+/// [Type dynamic](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22657-L22673)
 library;
 
 class Wide {

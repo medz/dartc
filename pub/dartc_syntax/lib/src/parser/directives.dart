@@ -64,7 +64,7 @@ extension on Parser {
       : _tree.add(.partOf, start, 0, _periodName().index);
 
   /// What an import names: a string, or the path of a library in a package.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L420-L437)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/unquoted-imports/feature-specification.md#L420-L437)
   Node _uri() {
     if (!_kind.isKeyword) return _string();
     final start = _place;

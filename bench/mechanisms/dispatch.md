@@ -2,7 +2,7 @@
 
 A list holds shapes of three classes in turn, and one call site asks each
 for its area. The [method depends on the class of the
-receiver](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14570-L14580).
+receiver](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14572-L14582).
 
 The answer is the number of rounds times the sum of the areas. For i below
 1,000 the area is i² if i is divisible by three, 2i if the remainder is one

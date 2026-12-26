@@ -1,6 +1,6 @@
 // A mixin applied several times has its fields, and a superclass for its
 // super calls, for each application.
-// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6198)
+// [Mixin application](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6114-L6200)
 
 class A {
   String get tag => 'A';
@@ -65,7 +65,7 @@ mixin Q<T> on P<T> {
 
 // The arguments of a mixin are covariant, whether the class that applies it
 // names them or has them from its own.
-// [Covariance](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21996-L22004)
+// [Covariance](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22002-L22010)
 abstract interface class Sized {
   int get size;
 }

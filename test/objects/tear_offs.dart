@@ -1,6 +1,6 @@
 // A constructor of a generic class is a generic function, also through an
 // alias, and Function.apply counts and names its arguments at run time.
-// [Constructor tear-offs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
+// [Constructor tear-offs](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
 
 class C<T> {
   T? x;

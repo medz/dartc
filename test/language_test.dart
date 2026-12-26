@@ -27,8 +27,8 @@ void main() {
         }
       });
 
-      // [For](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18469-L18507),
-      // [while and do](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18696-L18771):
+      // [For](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18471-L18509),
+      // [while and do](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18698-L18773):
       // a continue still runs the updates or a do loop's test, a break skips
       // them, and an empty condition is true.
       test('loops carry variables to the next test', () async {
@@ -40,8 +40,8 @@ void main() {
         ));
       });
 
-      // [Break](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19552-L19579)
-      // and [continue](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19582-L19613)
+      // [Break](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19554-L19581)
+      // and [continue](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19584-L19615)
       // go to the statement their label names, or else to the innermost
       // one. Each number below is one function of jumps.dart.
       test('jumps leave the statement they name', () async {
@@ -152,7 +152,7 @@ void main() {
         expect(failed.stderr, contains('message 3'));
       });
 
-      // [Try](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19222-L19286):
+      // [Try](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19224-L19288):
       // the first clause whose type the object has runs, then the finally
       // block, and what that leaves alone goes on.
       test('throws reach the first clause that accepts them', () async {

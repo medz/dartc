@@ -1,7 +1,7 @@
 # Writes to a list by what is known of it
 
 [A write to a list checks the value against the element type of the
-list](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13360-L13363), which may be narrower than the
+list](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13362-L13365), which may be narrower than the
 type of the variable. The list is a `List<Dog>` all along (`exact`), used as a
 `List<Animal>` (`widened`), or one of two lists with different element types
 that take turns (`varying`). [Two lists that exchange their

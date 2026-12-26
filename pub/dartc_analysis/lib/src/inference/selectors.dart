@@ -8,6 +8,7 @@ extension on Inference {
     _shorted = null;
     var type = _inShorthand(node, context, () => _selector(node, context));
     if (_shorted case final shorted?) {
+      _leaveIfNever(type);
       type = _types.nullable(type);
       _flow.now = _flow.join(_flow.now, shorted);
       _flow.forgetCondition();
@@ -86,10 +87,23 @@ extension on Inference {
   }
 
   TypeId _aware(TypeId type) {
-    final nonNull = _subtypes.nonNull(type), before = _flow.now;
-    _shorted = _shorted == null ? before : _flow.join(_shorted!, before);
-    _promote(_slot, nonNull, type);
-    return nonNull;
+    final isNull = _passNull(_slot, type), shorted = _shorted;
+    _shorted = shorted == null ? isNull : _flow.join(shorted, isNull);
+    return _subtypes.nonNull(type);
+  }
+
+  /// Goes on with the value of [type] in [slot] where that is not null. Returns
+  /// what is known where it is.
+  FlowState _passNull(int slot, TypeId type) {
+    final before = _flow.now, nonNull = _subtypes.nonNull(type);
+    _promote(slot, nonNull, type);
+    _leaveIfNever(nonNull);
+    return _canBeNull(type) ? before : before.unreachable;
+  }
+
+  /// Nothing is reached any more behind a value of [type] if it has none.
+  void _leaveIfNever(TypeId type) {
+    if (_subtypes.isBottom(type)) _flow.now = _flow.now.unreachable;
   }
 
   TypeId _property(Node node, Node left, Kind kind) {
@@ -161,7 +175,7 @@ extension on Inference {
 
   /// What a [name] alone calls that is no static declaration: a member of the
   /// extension around, or else one of `this`.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L363)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L363)
   Member _findOwn(Node node, NameId name, Slot slot) {
     if (!_hasThis) {
       _fail(node, "no name '${_names.text(name)}' here");
@@ -332,16 +346,16 @@ extension on Inference {
 
   TypeId _cascade(Node node, TypeId context) {
     final own = _use(_tree.leftNode(node), context), slot = _slot;
-    final isAware = _tree.kind(node) == .nullCascade, before = _flow.now;
+    final isAware = _tree.kind(node) == .nullCascade;
     final type = isAware ? _subtypes.nonNull(own) : own;
-    if (isAware) _promote(slot, type, own);
+    final isNull = isAware ? _passNull(slot, own) : null;
     _cascades.add(_Cascade(type, slot));
     final sections = _tree.rightPlace(node);
     for (var i = 0; i < _tree.count(sections); i++) {
       _infer(_tree.itemNode(sections, i), TypeId.unknown);
     }
     _cascades.removeLast();
-    if (isAware) _flow.now = _flow.join(_flow.now, before);
+    if (isNull != null) _flow.now = _flow.join(_flow.now, isNull);
     return own;
   }
 

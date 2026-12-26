@@ -29,7 +29,7 @@ final class Model(final Program program) {
 
   /// What starts the program: the function `main` that [root] declares or
   /// exports.
-  /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20940-L20990)
+  /// [Scripts](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20942-L20992)
   TopLevelFunctionElement? get entryPoint {
     for (final id in program.scopes.givenBy(root.file)) {
       if (text(declarations.name(id)) != 'main') continue;

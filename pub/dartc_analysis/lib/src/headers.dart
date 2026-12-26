@@ -197,7 +197,7 @@ final class Headers(
   }
 
   /// Whether each bound of [id] is a type without the type parameters of [id].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8050-L8100)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8052-L8102)
   bool hasSimpleBounds(DeclarationId id) {
     _requireBounds(id);
     final (first, count) = variablesOf(id);
@@ -453,7 +453,7 @@ final class Headers(
 
   /// The type of a [mixin] whose type arguments are left out, from the types
   /// above [id] that it is on.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/mixin-inference.md)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/archive/feature-specifications/mixin-inference.md)
   TypeId? _inferred(ClassId id, ClassId mixin) {
     if (_declarations.kind(mixin) != .mixin) return null;
     final (first, count) = variablesOf(mixin);
@@ -481,7 +481,7 @@ final class Headers(
 
   /// The number of steps on the longest way from [id] to `Object`. Each mixin
   /// that a superclass has makes one class more.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L23334-L23337)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L23340-L23343)
   int _depthBelow(ClassId id) {
     int depth(TypeId type) => _depths[_types.classOf(type).index];
     final superclass = superclassOf(id), mixins = mixinsOf(id);

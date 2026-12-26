@@ -145,7 +145,7 @@ final class _Generator<T>(
 
   /// A pause holds the body at its next value. So once a resume has let the
   /// body go on, it does, although another pause has come since.
-  /// [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19641-L19646)
+  /// [Yield](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19643-L19648)
   @override
   void run() {
     if (_hasEvent) {

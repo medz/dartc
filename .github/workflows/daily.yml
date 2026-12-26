@@ -1,0 +1,90 @@
+# Compares dartc with the Dart SDK on programs of real size once a day. What
+# takes a tenth more than on the days before has one open issue, which closes
+# once it is won back. The gate of ci.yml holds what can be counted, for small
+# programs only.
+name: Daily
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      # Each run on main keeps the days before it and its own.
+      - name: Fetch the days before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          list="repos/$GITHUB_REPOSITORY/actions/artifacts?name=daily-history"
+          id="$(gh api "$list&per_page=100" --jq '[.artifacts[] |
+            select(.workflow_run.head_branch == "main" and (.expired | not))] |
+            max_by(.created_at).id // empty')"
+          test -n "$id" || { echo 'There is no day before.'; exit 0; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > history.zip
+          unzip -p history.zip > history.json
+      - run: |
+          dart tool/daily.dart --history=history.json --report=report.md |
+            tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: daily-report
+          path: report.md
+          retention-days: 7
+      # Another branch does not add to the days of main.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: daily-history
+          path: history.json
+          retention-days: 90
+
+  # Only this may write, and it runs nothing of what was measured.
+  issue:
+    needs: measure
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: slower than before
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: daily-report
+      - run: |
+          gh label create "$LABEL" --force --color FBCA04 \
+            --description 'A program of real size takes more than on the days before'
+          open="$(gh issue list --label "$LABEL" --state open --limit 1 \
+            --json number --jq '.[0].number // empty')"
+          if [ -s report.md ]; then
+            if [ -n "$open" ]; then
+              gh issue edit "$open" --body-file report.md
+            else
+              gh issue create --label "$LABEL" --body-file report.md \
+                --title 'Programs of real size take more than on the days before'
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment 'The last daily run found nothing worse than on the days before.'
+          fi

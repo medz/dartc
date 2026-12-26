@@ -121,7 +121,7 @@ extension on Inference {
   }
 
   /// Whether the cases for a value of [type] have to be complete.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2499-L2515)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2499-L2515)
   bool _isAlwaysExhaustive(TypeId type) {
     final known = _program.lookup.interfaceOf(type);
     switch (_types.kind(known)) {

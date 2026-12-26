@@ -32,7 +32,7 @@ enum Variance() {
 
 extension VarianceIn on Types {
   /// How [type] changes with the type parameter [variable].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22970-L23060)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22976-L23066)
   Variance varianceOf(VariableId variable, TypeId type) {
     if (!isOpen(type)) return .none;
     if (kind(type) == .variable) {

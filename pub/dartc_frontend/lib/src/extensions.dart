@@ -2,8 +2,8 @@ part of '../dartc_frontend.dart';
 
 /// Whether [e] is an instance member of an extension or an extension type.
 /// Its static type alone selects it, so a call needs no lookup.
-/// [Extension members](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L341-L385)
-/// [Extension types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1425-L1475)
+/// [Extension members](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L341-L385)
+/// [Extension types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L1425-L1475)
 bool _isExtension(Element? e) =>
     e is ExecutableElement &&
     !e.isStatic &&

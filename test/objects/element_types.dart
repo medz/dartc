@@ -1,6 +1,6 @@
 // A list knows the type of its elements wherever it goes: a
-// [test](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17803-L17809) or a
-// [cast](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17884-L17895) asks the list and
+// [test](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17805-L17811) or a
+// [cast](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17886-L17897) asks the list and
 // not what the program calls it.
 
 Object choose(bool list) => list ? <int>[1, 2] : 'none';

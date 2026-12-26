@@ -166,7 +166,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     _targets = around;
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19553-L19607)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19555-L19609)
   void _checkJump(Node node, {required bool isBreak}) {
     final label = _tree.leftName(node);
     for (var target = _targets; target != null; target = target.around) {
@@ -253,7 +253,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.12/private-named-parameters/feature-specification.md#L395-L461)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.12/private-named-parameters/feature-specification.md#L395-L461)
   void _checkName(Node node, NameId name, Modifiers modifiers) {
     if (!modifiers.has(.named) || !_names.isPrivate(name)) return;
     final text = _names.text(name);

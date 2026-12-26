@@ -3,7 +3,7 @@
 Each round adds pairs of integers to a growable list, exchanges the two
 fields of each and sums their products. Records have no identity to keep:
 [`identical` may tell apart records that are
-equivalent](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L640-L644).
+equivalent](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L640-L644).
 
 The pair (i, 2i) becomes (2i, i + round). With n pairs and r rounds the
 answer is 2r(n - 1)n(2n - 1)/6 + 2(n(n - 1)/2)(r(r - 1)/2).

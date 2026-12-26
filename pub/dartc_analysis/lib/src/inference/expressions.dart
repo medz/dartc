@@ -50,7 +50,7 @@ extension _Expressions on Inference {
 
   /// The type of an expression whose value is used, so that there has to be
   /// one.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22858-L23024)
   TypeId _use(Node node, TypeId context) {
     final type = _infer(node, context);
     if (type == TypeId.voidType) _fail(node, Inference._noValue);
@@ -76,7 +76,7 @@ extension _Expressions on Inference {
 
   /// Makes a value of the type [own] one of [wanted], where the language does
   /// that on its own.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1186-L1221)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1186-L1221)
   TypeId _coerce(Node node, TypeId own, TypeId wanted) {
     if (wanted == TypeId.unknown) return own;
     if (own != TypeId.voidType && _subtypes.isSubtype(own, wanted)) return own;
@@ -178,7 +178,7 @@ extension _Expressions on Inference {
 
   /// The type arguments that were found, without the type parameters around if
   /// they are those of a constant.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L891-L909)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L891-L909)
   List<TypeId> _allowed(List<TypeId> arguments) => _isConstant
       ? [
           for (final type in arguments)
@@ -201,7 +201,7 @@ extension _Expressions on Inference {
   TypeId _literal(Node node, Kind kind, TypeId context) {
     switch (kind) {
       case .integer:
-        // [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1250-L1284)
+        // [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1250-L1284)
         final isDouble =
             _isSchemaSubtype(_double, context) &&
             !_isSchemaSubtype(_int, context);
@@ -313,7 +313,7 @@ extension _Expressions on Inference {
   // Values of more than one expression.
 
   /// The type of what is one of the [types].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1563-L1580)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1563-L1580)
   TypeId _oneOf(List<TypeId> types, TypeId context) {
     final type = types.reduce(_algebra.bounds.up);
     if (context == TypeId.unknown) return type;

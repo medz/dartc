@@ -56,7 +56,7 @@ extension on Inference {
 
   /// Whether [left] is a method of Object that a dynamic value has, and the
   /// [arguments] do not fit its [type]. Another method can take them.
-  /// [Type dynamic](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22651-L22669)
+  /// [Type dynamic](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22657-L22675)
   bool _isUnlikeObject(Node left, TypeId type, Arguments arguments) {
     if (_tree.kind(left) != .property && _tree.kind(left) != .nullProperty ||
         _types.kind(type) != .function ||
@@ -75,7 +75,7 @@ extension on Inference {
 
   /// A function whose body still is to tell what it returns can not be called
   /// for a value where nothing else says which type that has.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L374-L386)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L374-L386)
   void _requireFinished(Node target) {
     if (_tree.kind(target) != .name) return;
     if (_unfinished.contains(_locals.meaning(target))) {
@@ -182,7 +182,7 @@ extension on Inference {
     return _staticIn(type.id, name, .get) == .none ? (type, name) : null;
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
   Never _failGeneric(Node node) =>
       _fail(node, 'type arguments go behind the class, not its constructor');
 
@@ -263,7 +263,7 @@ extension on Inference {
 
   /// The type of what a function of [type] returns for the [arguments], where
   /// one of the type [context] is wanted.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.18/horizontal-inference/feature-specification.md#L200-L316)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.18/horizontal-inference/feature-specification.md#L200-L316)
   TypeId _applied(
     Node node,
     TypeId type,
@@ -437,7 +437,7 @@ extension on Inference {
 
   /// The arguments in the order in which they are looked at. A function whose
   /// parameters have the types that others tell comes behind those.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.18/horizontal-inference/feature-specification.md#L279-L397)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.18/horizontal-inference/feature-specification.md#L279-L397)
   List<List<_Argument>> _stagesOf(
     List<_Argument> all,
     VariableId first,

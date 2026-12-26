@@ -1,7 +1,7 @@
 # Functions that await
 
 A loop awaits one call after the other. [Each await suspends its
-function](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16855-L16930), also when the value is no future
+function](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16857-L16932), also when the value is no future
 (`value`). A future that a completer completes after the call (`pending`) is
 awaited in the same way. A function that throws after its first await
 (`error`) runs its `finally` and gives the error to the `catch` of the loop.

@@ -87,6 +87,22 @@ sealed class _Terms() {
   }
 
   _Bit _product(Int64List a, Int64List b);
+
+  /// The sum of the products of each bit of [a] and the one of [b] that is as
+  /// far below [place], and how many of these are not zero. Only the bits of [a]
+  /// at [places] can be ones.
+  (_Bit, int) sumAt(int place, List<_Bit> a, List<_Bit> b, List<int> places) {
+    var count = 0;
+    _Bit sum = _zero;
+    for (final i in places) {
+      if (i > place || place - i >= b.length) continue;
+      final next = product(a[i], b[place - i]);
+      if (next != null && next.isEmpty) continue;
+      count++;
+      sum = _sumOf(sum, next);
+    }
+    return (sum, count);
+  }
 }
 
 /// Each term is a function of one byte that is zero where the byte is, so a sum
@@ -180,6 +196,36 @@ final class _ProductTerms() extends _Terms {
   @override
   _Bit _product(Int64List a, Int64List b) {
     final sums = <int, int>{};
+    return _addTo(sums, a, b) ? _bitOf(sums) : null;
+  }
+
+  // Nearly all products of whole words have the same few kinds at one place.
+  @override
+  (_Bit, int) sumAt(int place, List<_Bit> a, List<_Bit> b, List<int> places) {
+    var count = 0, isKnown = true;
+    final sums = <int, int>{};
+    for (final i in places) {
+      if (i > place || place - i >= b.length) continue;
+      final x = a[i], y = b[place - i];
+      if (y != null && y.isEmpty) continue;
+      count++;
+      isKnown = isKnown && x != null && y != null && _addTo(sums, x, y);
+    }
+    return (isKnown ? _bitOf(sums) : null, count);
+  }
+
+  static _Bit _bitOf(Map<int, int> sums) {
+    final kinds = [
+      for (final MapEntry(:key, :value) in sums.entries)
+        if (value != 0) key,
+    ]..sort();
+    return .fromList([
+      for (final kind in kinds) ...[kind, sums[kind]!],
+    ]);
+  }
+
+  /// Adds the product of [a] and [b], by kind, to [sums], if there is one.
+  static bool _addTo(Map<int, int> sums, Int64List a, Int64List b) {
     void add(int kind, int term) => sums[kind] = (sums[kind] ?? 0) ^ term;
     for (var i = 0; i < a.length; i += 2) {
       for (var j = 0; j < b.length; j += 2) {
@@ -189,19 +235,13 @@ final class _ProductTerms() extends _Terms {
         } else if (y == 0) {
           add(x, a[i + 1]);
         } else if (x == y || isProduct(x) || isProduct(y)) {
-          return null;
+          return false;
         } else {
           _multiply(x, a[i + 1], y, b[j + 1], add);
         }
       }
     }
-    final kinds = [
-      for (final MapEntry(:key, :value) in sums.entries)
-        if (value != 0) key,
-    ]..sort();
-    return .fromList([
-      for (final kind in kinds) ...[kind, sums[kind]!],
-    ]);
+    return true;
   }
 
   /// Adds the products of the inputs [xs] of kind [x] and [ys] of kind [y].
@@ -212,13 +252,16 @@ final class _ProductTerms() extends _Terms {
     int ys,
     void Function(int kind, int term) add,
   ) {
-    for (var i = 0; xs >>> i != 0; i++) {
-      if (xs >>> i & 1 == 0) continue;
-      for (var j = 0; ys >>> j != 0; j++) {
-        if (ys >>> j & 1 == 0) continue;
-        final words = x < y ? x << 28 | y << 8 : y << 28 | x << 8;
+    final words = x < y ? x << 28 | y << 8 : y << 28 | x << 8;
+    for (var left = xs; left != 0; left &= left - 1) {
+      final i = _lowest(left);
+      for (var right = ys; right != 0; right &= right - 1) {
+        final j = _lowest(right);
         add(words | i + j, 1 << (x < y ? i : j));
       }
     }
   }
+
+  /// The place of the lowest one in [bits].
+  static int _lowest(int bits) => ((bits & -bits) - 1).bitLength;
 }

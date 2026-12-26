@@ -44,6 +44,14 @@ void _writeDecimal(NarrowText text, int end, int value) {
 }
 
 String _intText(int value) {
+  // Most ints that become text are small.
+  if (value >= 0 && value < 100) {
+    if (value < 10) return (NarrowText(1)..[0] = 0x30 + value).finish();
+    return (NarrowText(2)
+          ..[0] = narrowUnitAt(_digitPairs, 2 * value)
+          ..[1] = narrowUnitAt(_digitPairs, 2 * value + 1))
+        .finish();
+  }
   final negative = value < 0 ? value : -value;
   final length = _decimalLength(negative) + (value < 0 ? 1 : 0);
   final text = NarrowText(length);

@@ -1,6 +1,6 @@
 // A write through a covariant type checks the value against the type argument
 // of the object, before any effect.
-// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
+// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13332-L13371)
 
 class Animal {
   final int n;
@@ -31,7 +31,7 @@ void put(Box<Animal> b, Animal a) {
   b.value = a;
 }
 
-/// The call [checks its arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13353-L13369) before the list looks at the
+/// The call [checks its arguments](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13355-L13371) before the list looks at the
 /// index, so a refused write leaves the list as it was.
 void widened(List<num> values, num value) {
   for (final write in [

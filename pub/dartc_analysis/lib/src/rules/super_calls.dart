@@ -5,7 +5,7 @@ import '../ids.dart';
 import '../program.dart';
 
 /// Tells which members mixins call of the class that they are applied to.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6094-L6109)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6096-L6111)
 final class SuperCalls(final Program _program) {
   Declarations get _declarations => _program.declarations;
   final _known = <ClassId, Set<int>>{};

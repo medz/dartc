@@ -5,7 +5,7 @@ import 'types.dart';
 
 /// The type of a function object made from the instance [method]. A covariant
 /// parameter takes any object.
-/// [Closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15268-L15276)
+/// [Closurization](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15270-L15278)
 FunctionType closurizedType(MethodElement method) {
   final model = method.model, types = model.types, own = method.type;
   if (!method.formalParameters.any((p) => p.isChecked)) return own;
@@ -42,7 +42,7 @@ FunctionType closurizedType(MethodElement method) {
 
 /// The type of a function object made from [constructor], which has the type
 /// parameters of the class, or of the [alias] that named it.
-/// [Tear-offs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L66)
+/// [Tear-offs](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L66)
 FunctionType constructorType(
   ConstructorElement constructor, [
   TypeAliasElement? alias,
@@ -61,7 +61,7 @@ FunctionType constructorType(
 }
 
 /// Whether [alias] only gives its class another name.
-/// [Proper renames](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L202-L210)
+/// [Proper renames](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L202-L210)
 bool isProperRename(TypeAliasElement alias) {
   final type = alias.aliasedType, own = alias.typeParameters;
   if (type is! InterfaceType) return false;
@@ -98,7 +98,7 @@ List<DartType> extensionTypes(ExecutableElement member, DartType receiver) {
 }
 
 /// What the type parameters of [owner] stand for where nothing says so.
-/// [Instantiation to bound](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7882-L7888)
+/// [Instantiation to bound](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L7884-L7890)
 List<DartType> boundsOf(Element owner) {
   final model = owner.model;
   final types = switch (owner) {
@@ -125,7 +125,7 @@ List<DartType> boundsOf(Element owner) {
 
 /// Whether [parameter] is covariant because a source says so, here or in a
 /// class whose member this overrides.
-/// [Covariant parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2573-L2623)
+/// [Covariant parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2575-L2625)
 bool findCovariant(FormalParameterElement parameter) {
   final method = parameter.owner;
   if (method is! DeclaredFunction || method is ConstructorElement) return false;

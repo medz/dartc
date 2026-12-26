@@ -133,7 +133,7 @@ extension on _Builder {
     };
     // `remainder` and `clamp` on numbers declare `num`, and the type of the
     // call can be narrower, without the null of a short circuit.
-    // [Method invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14466-L14472)
+    // [Method invocations](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14468-L14474)
     if ((name == 'remainder' || name == 'clamp') && result == model.numType) {
       result = model.promoteToNonNull(source.type(call));
     }

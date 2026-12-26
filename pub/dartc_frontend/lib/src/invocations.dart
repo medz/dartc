@@ -18,7 +18,7 @@ extension on _Builder {
     objects.own('_UnmodifiableList', [element]),
   );
 
-  /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
+  /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14605-L14631)
   _Typed _missing(
     _Routine? handler,
     _Typed receiver,

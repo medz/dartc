@@ -1,6 +1,6 @@
 // The type arguments of a call are the only types that this program has as
 // objects, and it takes them for objects of any kind.
-// [Invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3610-L3632)
+// [Invocations](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3612-L3634)
 
 class N {
   dynamic noSuchMethod(Invocation i) {

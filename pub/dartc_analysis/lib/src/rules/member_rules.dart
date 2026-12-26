@@ -35,7 +35,7 @@ final class MemberRules(final Program _program) {
     if (!_declarations.isAbstractClass(id)) _checkImplementations(type, keys);
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
   void _checkExtension(DeclarationId id) {
     for (final own in _declarations.inside(id)) {
       if (!_isMember(own)) continue;
@@ -65,7 +65,7 @@ final class MemberRules(final Program _program) {
 
   // Names.
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2985-L2992)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2987-L2994)
   void _checkNames(DeclarationId id) {
     final name = _declarations.name(id);
     for (final own in _declarations.inside(id)) {
@@ -87,7 +87,7 @@ final class MemberRules(final Program _program) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5231-L5252)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5233-L5254)
   void _checkStatic(ClassId type, DeclarationId own) {
     if (!_isMember(own) || !_declarations.isStatic(own)) return;
     final constructor = _declarations.find(type, _keyOf(own, .create));
@@ -170,7 +170,7 @@ final class MemberRules(final Program _program) {
 
   /// Fails at [at] if the member [own] does not fit to [above], each seen in a
   /// type. More parameters of it can be [covariant].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5802-L5829)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5804-L5831)
   void _requireFit(
     DeclarationId at,
     (TypeId, DeclarationId) own,
@@ -228,7 +228,7 @@ final class MemberRules(final Program _program) {
 
   /// Checks that the type of each covariant parameter of [own] is a subtype or
   /// a supertype of all above it.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3187-L3194)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3189-L3196)
   void _checkCovariant(ClassId type, DeclarationId own, int key, Slot slot) {
     final parameters = _covariance.of(own, slot);
     if (parameters.isEmpty) return;
@@ -316,7 +316,7 @@ final class MemberRules(final Program _program) {
 
   /// Checks that each member of the instances of [type] is implemented by one
   /// that fits.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3024-L3060)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3026-L3062)
   void _checkImplementations(ClassId type, Set<int> keys) {
     final self = _headers.thisType(type),
         library = _declarations.libraryOf(type);

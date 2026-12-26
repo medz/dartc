@@ -49,7 +49,7 @@ extension ConstantCollections on ConstantExpressions {
 }
 
 /// Collects the elements of a collection.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L633-L700)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.3/unified-collections/feature-specification.md#L633-L700)
 final class _Items(
   final ConstantExpressions _expressions,
   final List<ConstantId> _items,

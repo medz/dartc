@@ -126,7 +126,7 @@ final class Constants() {
 
   /// The constructor [name] of [type] as a function. If it was named by an
   /// [alias] that is not only another name of the class, it is another function.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L176-L204)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.15/constructor-tearoffs/feature-specification.md#L176-L204)
   ConstantId constructor(
     NameId name,
     TypeId type, {

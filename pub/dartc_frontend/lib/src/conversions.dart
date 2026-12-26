@@ -264,6 +264,10 @@ extension on _Builder {
     _ => null,
   };
 
+  /// [value], which is no null, if its kind can tell that.
+  _Typed _neverNull(_Typed value) =>
+      value.kind == _Value.managed ? value : _present(value, model.dynamicType);
+
   /// [value] on a path where it is not null, of the static type [type].
   _Typed _present(_Typed value, DartType type) => switch (value.kind) {
     final _Instances kind => value.as(kind.nonNull),
@@ -395,7 +399,7 @@ extension on _Builder {
     return family(from) == family(to);
   }
 
-  /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
+  /// [Assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15922-L15967)
   /// The expression keeps the right operand's representation, even when
   /// a dynamic check unboxes the value for a setter or variable.
   ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {
@@ -505,3 +509,17 @@ extension on LibraryMir {
     };
   }
 }
+
+/// Whether a value of [kind] can be null.
+bool _canBeNull(_Kind kind) => switch (kind) {
+  _Instances(:final nullable) ||
+  _Memory(:final nullable) ||
+  _Record(:final nullable) ||
+  _Functions(:final nullable) => nullable,
+  _Numbers(:final none) => none,
+  _Value.nullValue ||
+  _Value.managed ||
+  _Value.optionalString ||
+  _Value.optionalBoolean => true,
+  _ => false,
+};

@@ -33,7 +33,7 @@ bool isKept(TypeParameterElement parameter, DartType type) =>
 /// What the code for the argument [type] of [parameter] depends on. A class
 /// that applies a mixin has its members, each as if it were declared there. So
 /// their code keeps what the source says of the arguments.
-/// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6130)
+/// [Mixin application](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6114-L6132)
 DartType shapeOf(TypeParameterElement parameter, DartType type) =>
     isKept(parameter, type) || parameter.owner is MixinElement && !type.isOpen
     ? type

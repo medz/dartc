@@ -52,7 +52,7 @@ extension type const LanguageVersion._(int _number) {
 
   /// The version that [source] asks for in a comment in front of [end], where
   /// its first token is, as in `// @dart = 2.19`, or null.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.8/language-versioning/feature-specification.md#L91-L133)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.8/language-versioning/feature-specification.md#L91-L133)
   static LanguageVersion? of(Uint8List source, int end) {
     final found = _comment.firstMatch(.fromCharCodes(source, 0, end));
     return found == null

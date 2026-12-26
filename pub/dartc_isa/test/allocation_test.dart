@@ -19,6 +19,7 @@ void main() {
   test('an outer test follows the inner one', _bothTests);
   test('a loop ends where only rare work leads back', _rareWayBack);
   test('a short rare way stands near only outside of loops', _nearDetour);
+  test('the way that reads falls through past those that compute', _arms);
   test('edges share the moves that they have in common', _sharedMoves);
   test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
@@ -328,6 +329,24 @@ void _nearDetour() {
   expect(order(loops: false, nearer: true), containsAllInOrder([1, 4, 2]));
   expect(order(loops: false, nearer: false).last, 4);
   expect(order(loops: true, nearer: true).last, 4);
+}
+
+/// One way reads the class of an object and another one counts, before both
+/// lead to a test.
+void _arms() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(Declaration(library: 'test', name: 'arms'), [
+    BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [
+      (v(1), LoadWord(v(0), .word)),
+    ], Jump(Edge(b(3), [v(1)]))),
+    BasicBlock(b(2), [], [
+      (v(2), AddI64(v(0), v(0))),
+    ], Jump(Edge(b(3), [v(2)]))),
+    BasicBlock(b(3), [v(3)], [], Return(v(3))),
+  ]);
+  final order = RegisterAllocation(f, bank).layout();
+  expect(order.map((block) => block.id.index), [0, 1, 3, 2]);
 }
 
 /// Two ways into a block give it the same constant and one another.

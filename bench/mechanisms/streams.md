@@ -2,7 +2,7 @@
 
 An `async*` function yields numbers and counts in its `finally` how often it
 was left. [A yield waits while the subscription is paused and ends the
-function once it is canceled](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19615-L19700).
+function once it is canceled](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19617-L19702).
 
 One loop adds up the numbers below n of a single stream (`steady`). Another
 takes the first number of each of n streams (`first`), which cancels them and

@@ -163,7 +163,7 @@ void main(List<String> args) {
     expect(differences.length, lessThanOrEqualTo(48));
   });
 
-  // The [arguments of a call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
+  // The [arguments of a call](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13360-L13365)
   // can only be wrong where an object has a narrower type argument than its
   // type says. Elsewhere a program is the one that never uses the argument.
   test('exact type arguments cost neither checks nor storage', () async {

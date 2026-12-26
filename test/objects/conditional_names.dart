@@ -1,6 +1,6 @@
 // The name of a class before ?. is no value, and a method torn off from null
 // is null.
-// [Null shorting](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1446-L1510)
+// [Null shorting](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1446-L1510)
 
 class C {
   static int? v;

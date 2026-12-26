@@ -1,7 +1,7 @@
 // A record is the same value whatever static types it had where it was made: it
 // equals each record of its shape with equal fields and has the types that its
 // fields have.
-// [Record type tests and equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L723-L771)
+// [Record type tests and equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L723-L771)
 
 final class const Mark(final int x) {
   @override

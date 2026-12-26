@@ -5,7 +5,7 @@ take what they expect from the rules below.
 
 ## What a caller observes
 
-The [language scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L488-L509) leaves most library behavior to the public
+The [language scope](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L490-L511) leaves most library behavior to the public
 interfaces. The rules below use the pinned specification plus the adopted
 Dart 2.12, 2.13, 2.15 and 3.0 features that dartc's language version has.
 Examples and rationale supply no extra requirements. On these native hosts [print](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/print.dart#L7-L18)
@@ -15,8 +15,8 @@ use decimal notation.
 
 ### Integers and the C boundary
 
-[steps.dart](../library/steps.dart) binds the [arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12705-L12728)
-and [local](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18249-L18264), then [selects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16293-L16303) `y`
+[steps.dart](../library/steps.dart) binds the [arguments](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12707-L12730)
+and [local](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18251-L18266), then [selects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16295-L16305) `y`
 when the sum is negative. [Addition](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L105-L110)
 on these [native integers](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/int.dart#L7-L10)
 wraps to signed 64 bits **before** the [comparison](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/num.dart#L212-L217).
@@ -42,29 +42,29 @@ For a longer executable input use [sum](../../bench/programs/sum.dart) and
 ### Evaluation, exceptions and identity
 
 - [records.dart](records.dart) projects the first field of a pair.
-  Dart 3.0 [evaluation and getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680) require both calls in
+  Dart 3.0 [evaluation and getters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L657-L680) require both calls in
   source order, hence the trace `12`. With no arguments the projection is
   `7`. With one argument the second call throws `1`, which
-  [stops the expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8559-L8564) and reaches the integer handler.
+  [stops the expression](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8561-L8566) and reaches the integer handler.
   Dropping that call would produce `8` and trace `1`.
-- Only the [cast](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17883-L17891) is inside the second handler's try block.
-  Under [sound null checking](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L2104-L2108), `0 as int` yields `0`
+- Only the [cast](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17885-L17893) is inside the second handler's try block.
+  Under [sound null checking](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L2104-L2108), `0 as int` yields `0`
   and casting the string `bad` to `int` throws an object implementing
-  [TypeError](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1328-L1333). Only that handler returns `-1`.
-- The record passed as `Object` [has](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L804-L805) an integer positional field
-  and an integer named `x`. The [type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L2067-L2070) return true for
-  that [shape](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L382-L389) and false with `y` [instead](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L424-L429).
-  [Object Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8598) together with [record identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
+  [TypeError](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L1330-L1335). Only that handler returns `-1`.
+- The record passed as `Object` [has](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L804-L805) an integer positional field
+  and an integer named `x`. The [type tests](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L2067-L2070) return true for
+  that [shape](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L382-L389) and false with `y` [instead](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L424-L429).
+  [Object Identity](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8569-L8600) together with [record identity](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L773-L782)
   rules out a non-record, a different shape and a different corresponding
   integer. The last check may print **either** boolean, independently in
   each run. The order in which named fields were written is immaterial.
 - [marker.dart](marker.dart) with argument `x` prints `1`, `marker(1)`, `1`.
-  The [throw operand](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L610-L611) may be any suitable non-null object.
-  [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11764-L11777) and [matching](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19272-L19286) preserve the
-  very same object. The [untyped catch](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19195-L19200) accepts it without
+  The [throw operand](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L610-L611) may be any suitable non-null object.
+  [Throw](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11766-L11779) and [matching](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19274-L19288) preserve the
+  very same object. The [untyped catch](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19197-L19202) accepts it without
   requiring an Error or Exception. A missing or substituted
   marker gives −1, an eager conversion gives −2. Only the explicit call to
-  the user's method produces the [interpolated text](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9759-L9776) and
+  the user's method produces the [interpolated text](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9761-L9778) and
   increments the counter.
 
 ### Public collection contracts
@@ -83,14 +83,14 @@ across executions, mutations or hosts.
 and [LinkedHashMap](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L7-L24)
 retain `3,1,2` after adding 1 again or changing its value, with values
 `30,11,20`. Removing 3 and reinserting it gives `1,2,3` and `11,20,31`.
-Reordering named fields preserves [record equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L717-L727).
+Reordering named fields preserves [record equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L717-L727).
 Equal records must have [equal hashes](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/record.dart#L97-L107).
 No particular hash, width or evaluation order is required.
 
 ### Uncaught errors
 
 [uncaught.dart](uncaught.dart) uses the same throw without a handler.
-The [language](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1344-L1346) suspends the isolate. Exit 1, empty
+The [language](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L1346-L1348) suspends the isolate. Exit 1, empty
 stdout and the marker text on stderr are dartc process behavior. The
 [parallel output case](../parallel_test.dart) reports the first failure,
 [StateError](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/core/iterable.dart#L688-L692) from

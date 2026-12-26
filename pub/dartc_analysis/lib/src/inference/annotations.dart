@@ -2,7 +2,7 @@ part of '../inference.dart';
 
 /// Annotations, each of which is a constant variable or a call of a constant
 /// constructor.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8361-L8400)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8363-L8402)
 extension InferenceOfAnnotations on Inference {
   /// Looks at the annotations in [lists], which are directly in a library or a
   /// class.

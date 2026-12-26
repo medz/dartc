@@ -70,7 +70,7 @@ extension on _Builder {
 
   /// A non-generic function from a generic one, which it holds unless the
   /// types alone tell it from others.
-  /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
+  /// [Instantiation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13727-L13762)
   _Typed _instantiated(_Typed function, List<DartType> types) {
     if (types.isEmpty) return function;
     final kind = function.kind;
@@ -308,7 +308,7 @@ extension on _Builder {
   /// The [type] that [member] gives, as far as is known of the [receiver]. Its
   /// type arguments can be narrower than its static type says, so a function
   /// whose parameters follow them can take less than [type] says.
-  /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13360-L13365)
   DartType _seen(
     _Typed receiver,
     DartType type,
