@@ -59,6 +59,7 @@ void main() {
   });
 
   _testProducts();
+  _testCiphers();
 
   test('neighbours add up until there are two words', () {
     for (final (width, neighbours) in [
@@ -77,6 +78,36 @@ void main() {
         ...[0x66, 0x48, 0x0f, 0x7e, 0xc0],
       ];
       expect(code.take(expected.length), expected);
+    }
+  });
+}
+
+void _testCiphers() {
+  test('instructions for ciphers have opcodes of four bytes', () {
+    for (final (operation, code) in [
+      (LaneArithmetic.takeBytes, [0x38, 0x00]),
+      (LaneArithmetic.aesRound, [0x38, 0xdc]),
+      (LaneArithmetic.aesLastRound, [0x38, 0xdd]),
+      (LaneArithmetic.polynomialLow, [0x3a, 0x44]),
+      (LaneArithmetic.polynomialHigh, [0x3a, 0x44]),
+    ]) {
+      final f = WordBuilder(Declaration(library: 'test', name: 'ciphers'));
+      final b = f.block(2);
+      final [at, other] = b.parameters;
+      final left = b.add(LoadLanes(at)), right = b.add(LoadLanes(other));
+      b
+        ..add(StoreLanes(at, b.add(BinaryLanes(operation, .word, left, right))))
+        ..end = Return(b.number(0));
+      final made = compileFunction(f.finish(), 'ciphers', (d) => d.name).code;
+      expect(made.sublist(0, 12), [
+        ...[0x0f, 0x10, 0x07, 0x0f, 0x10, 0x0e],
+        ...[0x66, 0x0f, ...code, 0xc1],
+        switch (operation) {
+          .polynomialLow => 0,
+          .polynomialHigh => 0x11,
+          _ => 0x0f, // The next instruction.
+        },
+      ]);
     }
   });
 }

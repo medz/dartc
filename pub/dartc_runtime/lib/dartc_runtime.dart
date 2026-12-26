@@ -104,6 +104,7 @@ final libraryServices = {
   claimCallbacks: 0,
   checkCallbackThread: 0,
   compareExchange: 3,
+  cipherInstructions: 0,
   trampolines: 0,
   currentIsolate: 0,
   sharedWord: 0,

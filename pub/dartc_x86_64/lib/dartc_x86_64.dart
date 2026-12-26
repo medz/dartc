@@ -15,6 +15,7 @@ import 'package:dartc_object/dartc_object.dart';
 part 'src/bits.dart';
 part 'src/words.dart';
 part 'src/calls.dart';
+part 'src/ciphers.dart';
 part 'src/branches.dart';
 part 'src/carries.dart';
 part 'src/emitter.dart';
@@ -133,10 +134,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     bool wide = true,
     bool byte = false,
   }) {
-    if (opcode > 0xffff) _byte(opcode >> 16);
+    final long = opcode > 0xffffff;
+    if (opcode > 0xffff) _byte(opcode >> (long ? 24 : 16));
     final rex =
         (wide ? 8 : 0) | ((reg >> 3) << 2) | ((index >> 3) << 1) | (rm >> 3);
     if (rex != 0 || byte) _byte(0x40 | rex);
+    if (long) _byte(opcode >> 16);
     if (opcode & 0xff00 != 0) _byte(opcode >> 8);
     _byte(opcode);
   }

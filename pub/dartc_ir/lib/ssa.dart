@@ -543,6 +543,13 @@ const trampolineDataBytes = 32;
 const trampolineIsolate = 24;
 const trampolineDistance = 1 << 16;
 
+/// Whether the processor has instructions for the ciphers and polynomials of
+/// [LaneArithmetic]. The answer is always the same.
+const cipherInstructions = Declaration(
+  library: 'dartc:processor',
+  name: 'cipherInstructions',
+);
+
 /// Replaces a naturally aligned word, whose address is the first argument, by
 /// the third if it is the second, and returns the old value. The one step
 /// both acquires and releases.

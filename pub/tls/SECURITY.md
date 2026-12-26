@@ -33,7 +33,9 @@ What that is worth depends on the compiler:
 - **dartc**: checked for each change, on Linux x64 and ARM64. A program computes
   with each of several secrets, and every instruction it executes, and every
   address it reads or writes, must be the same from its start to its end. No
-  division may take a secret. Valgrind also follows a secret through the
+  division may take a secret. AES-GCM is checked twice: with the instructions
+  that a processor has for it, and as it runs on one without them. Which way it
+  goes depends only on the processor. Valgrind also follows a secret through the
   program, and reports any branch or address that it decides. The check covers
   that program, so it is evidence, not a proof. It does not see what a processor does ahead
   of the program, one that fetches from what looks like an address in the data,
@@ -47,7 +49,8 @@ What that is worth depends on the compiler:
 
 Keys are overwritten after use. In a program that dartc compiles, that removes
 them. The Dart VM moves objects, and may leave a copy behind. Neither promises
-anything about registers, the stack or what the system writes to disk.
+anything about registers, those for vectors included, the stack or what the
+system writes to disk.
 
 ## Connections
 
