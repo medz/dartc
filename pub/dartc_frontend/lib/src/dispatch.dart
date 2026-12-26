@@ -2,6 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// Services that a value of any class can need. Each program has its own.
 const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
+const _equalsOthers = Declaration(library: 'dartc:general', name: '== others');
 const _equalsText = Declaration(library: 'dartc:general', name: '== String');
 const _identicalGeneral = Declaration(
   library: 'dartc:general',
@@ -138,6 +139,7 @@ extension on _Builder {
       _toStringGeneral => (_Value.string, (_Builder f) => f._toStringBody()),
       _equalsGeneral => (_Value.boolean, (_Builder f) => f._equalsBody()),
       _equalsText => (_Value.boolean, (_Builder f) => f._equalsTextBody()),
+      _equalsOthers => (_Value.boolean, (_Builder f) => f._equalsOthersBody()),
       _ => (_Value.boolean, (_Builder f) => f._identicalBody()),
     };
     return _defer(
@@ -242,6 +244,17 @@ extension on _Builder {
         : _staticCall(equals, [receiver, other]);
   }
 
+  /// The function values that compare the object they are bound to.
+  List<_Target> get _boundWithEquals {
+    final opened = closures.opened;
+    return sources._ask(
+      () => [
+        for (final t in opened.values)
+          if (t.comparesBound) t,
+      ],
+    );
+  }
+
   List<(int, Scalar)> get _generalNumbers => [
     if (sources._scalars.contains(Scalar.integer))
       (_tags.integer, Scalar.integer),
@@ -320,18 +333,18 @@ extension on _Builder {
     _exit(_flag(false));
     _current = both;
     final left = _define(ValueTag(a, tags));
-    final right = _define(ValueTag(b, tags));
+    ValueId right() => _define(ValueTag(b, tags));
     // Most of what is compared here are keys, and most of those are texts.
     final texts = [tags.narrow, tags.wide];
     _onTag(left, texts, () {
-      _onTag(right, texts, () => _exit(_sameText(a, b)));
+      _onTag(right(), texts, () => _exit(_sameText(a, b)));
       _exit(_flag(false));
     });
     for (final (tag, kind) in _generalNumbers) {
       _onTag(left, [tag], () {
-        final x = _define(FromGeneral(a, kind));
-        for (final (other, k) in _generalNumbers) {
-          _onTag(right, [other], () {
+        final x = _define(FromGeneral(a, kind)), other = right();
+        for (final (tag, k) in _generalNumbers) {
+          _onTag(other, [tag], () {
             final y = _define(FromGeneral(b, k));
             final MirOp equals = kind == k
                 ? kind == Scalar.integer
@@ -359,19 +372,27 @@ extension on _Builder {
         ),
       );
     });
-    _onRecords(a, b, left, isIdentity: false);
-    final opened = closures.opened;
-    final bound = sources._ask(
-      () => [
-        for (final t in opened.values)
-          if (t.comparesBound) t,
-      ],
+    final others = [
+      for (final box in sources._madeBoxes) box.tag,
+      for (final t in _boundWithEquals) t.tag,
+    ];
+    _onTag(
+      left,
+      others,
+      () => _exit(_boolean(_generalCall(_equalsOthers, [a, b]))),
     );
-    _onTag(left, [
-      for (final t in bound) t.tag,
-    ], () => _exit(_boundEquals(a, b, bound)));
     // Booleans and the remaining classes keep Object's identity.
     _exit(_boolean(_define(WordEquals(a, b))));
+  }
+
+  /// [_equalsBody] where the left operand is a record or a function that is
+  /// bound to an object. These call others before they end, so all other values
+  /// have a function of their own that needs no frame.
+  void _equalsOthersBody() {
+    final [a, b, ...] = _current.parameters;
+    final left = _define(ValueTag(a, _tags));
+    _onRecords(a, b, left, isIdentity: false);
+    _exit(_boundEquals(a, b, _boundWithEquals));
   }
 
   /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8618)

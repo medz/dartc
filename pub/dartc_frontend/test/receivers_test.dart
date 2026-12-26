@@ -1,5 +1,5 @@
 import 'package:dartc_ir/mir.dart' show ClassTag, MirFunction, StaticCall;
-import 'package:dartc_ir/ssa.dart' show Unreachable;
+import 'package:dartc_ir/ssa.dart' show Branch, Unreachable;
 import 'package:test/test.dart';
 
 import 'support/build.dart';
@@ -49,6 +49,8 @@ void main() { print(<Node>[First()].first.visit()); }
   });
 
   test('a closure knows the class of a new object that it captured', _captures);
+
+  test('a function ends with the call that is the last operand', _ends);
 
   test('the code of a class has no others among its receivers', () async {
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
@@ -108,4 +110,31 @@ void main() {
   ];
   expect(called.where((name) => name.startsWith('*')), isEmpty);
   expect(called, containsAll(['HashedSet.add', '_GrowableList.add']));
+}
+
+Future<void> _ends() async {
+  final members = await _membersOf('''
+bool ends(int n) => n == 0 || n > 1 && ends(n - 2);
+bool tests(int n) => n == 0 || !(n > 1 && tests(n - 2));
+void main() { print(ends(4) == tests(4)); }
+''');
+  for (final (name, isTested) in [('ends', false), ('tests', true)]) {
+    final f = members[name]!;
+    final calls = {
+      for (final b in f.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is StaticCall) id,
+    };
+    expect(calls, hasLength(1), reason: name);
+    expect(
+      f.blocks.any(
+        (b) => switch (b.end) {
+          Branch(:final condition) => calls.contains(condition),
+          _ => false,
+        },
+      ),
+      isTested,
+      reason: name,
+    );
+  }
 }

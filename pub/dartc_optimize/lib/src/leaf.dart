@@ -141,26 +141,28 @@ final class _Leaf(final MirFunction body) {
     if (_usual.isEmpty || caller.blocks.length == 1) return false;
     bool computes((ValueId, MirOp) d) =>
         d.$2 is! IntLiteral && d.$2 is! NullLiteral;
-    bool returns(Transfer end) => switch (end) {
+    // Joins can follow each other, and only a loop leads back.
+    bool returns(BasicBlock<MirOp> block) => switch (block.end) {
       Return() => true,
-      Jump(:final edge) => switch (caller.blockTable[edge.block]!) {
-        BasicBlock(:final definitions, end: Return()) => !definitions.any(
-          computes,
-        ),
-        _ => false,
-      },
+      Jump(:final edge) when edge.block.index > block.id.index =>
+        switch (caller.blockTable[edge.block]!) {
+          final next => !next.definitions.any(computes) && returns(next),
+        },
       _ => false,
     };
-    return caller.blocks.where((b) => !b.cold).every((b) {
-      final last = returns(b.end)
-          ? b.definitions.where(computes).lastOrNull?.$1
-          : null;
-      return b.definitions.every(
-        (d) =>
-            d.$1 == last ||
-            d.$1 != call && !d.$2.effects.calls && !d.$2.effects.collects,
-      );
-    });
+    for (final b in caller.blocks) {
+      if (b.cold) continue;
+      var isLast = true;
+      for (var i = b.definitions.length - 1; i >= 0; i--) {
+        final d = b.definitions[i];
+        if (!computes(d)) continue;
+        if (d.$1 == call || d.$2.effects.calls || d.$2.effects.collects) {
+          if (!isLast || !returns(b)) return false;
+        }
+        isLast = false;
+      }
+    }
+    return true;
   }
 
   List<(ValueId, MirOp)> get calling => _usual;

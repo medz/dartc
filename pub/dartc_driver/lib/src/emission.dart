@@ -213,7 +213,7 @@ final class _Emission(
       Platform.numberOfProcessors,
       _mostIsolates,
     ].reduce(min);
-    if (count < 2) {
+    if (!_hasOthers || count < 2) {
       var packs = false;
       // Tests are small programs, and what is packed has to stay the same.
       assert(packs = true);

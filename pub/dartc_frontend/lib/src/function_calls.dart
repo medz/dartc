@@ -397,7 +397,8 @@ extension on _Builder {
         ).typed(given.single),
         'own' => _ownAs(given.single, args.single),
         'isOwn' => _isOwn(given.single, args.single),
-        final name && ('entryOf' || 'startWalk' || 'nextIn' || 'restOf') =>
+        final name &&
+            ('entryOf' || 'startWalk' || 'nextIn' || 'priorIn' || 'restOf') =>
           _callOwn('_$name', given, args),
         'codeForThreads' => _wordFunction(
           given.single as FunctionType,

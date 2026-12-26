@@ -5,6 +5,12 @@ final _noBytes = Uint8List(0);
 /// Reads the messages that a peer sends one after another.
 /// [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112)
 abstract base class _HttpConnection(final Socket _socket) {
+  this {
+    // A message goes out in few parts. The kernel would keep a small last one
+    // until the peer has told that the others arrived, which takes it 40 ms.
+    _socket.setOption(.tcpNoDelay, true);
+  }
+
   late final StreamSubscription<Uint8List> _input = _socket.listen(
     _take,
     onError: _broken,
