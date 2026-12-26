@@ -1,0 +1,7 @@
+{
+  "why": "An isolate looks for its next message for ten microseconds before it sleeps, a round trip of 1.4 instead of 27 microseconds. A message of over 1 MB takes the copies as they are, a third less time for 16 MB. A value of a zone is looked up once, 11 instead of 26 ns. Compression hashes four bytes: up to a third less time, with a smaller result.",
+  "bytes": {
+    "dart_style": 160,
+    "dartc": 640
+  }
+}
