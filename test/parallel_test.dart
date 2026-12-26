@@ -26,7 +26,7 @@ void main() {
 
   Future<String> compileWithFlag(String source, String flag) async {
     final path = '${work.path}/$flag.exe';
-    await commandKeeping(source, [flag], path);
+    await buildTo(path, source, [flag]);
     return path;
   }
 

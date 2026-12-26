@@ -25,7 +25,7 @@ void main() {
     final output = File(path.replaceFirst(RegExp(r'dart$'), 'out'));
     test(Uri.file(path).pathSegments.last, () async {
       final expected = output.existsSync() ? output.readAsStringSync() : '';
-      for (final optimize in [true, false]) {
+      Future<void> check(bool optimize) async {
         final executable = await build(
           path,
           options: CompileOptions(
@@ -36,6 +36,8 @@ void main() {
         );
         await expectRuns(executable, output: expected);
       }
+
+      await (check(true), check(false)).wait;
     });
   }
 }

@@ -5,8 +5,6 @@ tags:
   # the hosts that CONTRIBUTING.md names for a shared capability; the others
   # run `test/programs` there as their control and these once it is merged.
   shared:
-  # What the code itself must keep to. CI runs these first.
-  rules:
   # co19: thousands of programs, run with `dart test -P conformance`.
   conformance:
     skip: Run with -P conformance.

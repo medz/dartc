@@ -19,7 +19,7 @@ void main() {
   Future<Uint8List> image(String text, [List<String> flags = const []]) async {
     final source = File('${work.path}/main.dart')..writeAsStringSync(text);
     final program = File('${work.path}/program');
-    await commandKeeping(source.path, flags, program.path);
+    await buildTo(program.path, source.path, flags);
     return program.readAsBytesSync();
   }
 
