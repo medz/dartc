@@ -526,10 +526,8 @@ external int startSteps(int steps);
 /// record, then the address where it returns to that caller.
 external int frameRecord();
 
-/// The addresses of the program's functions: how many there are, and for each
-/// where it starts and where its name is. The first counts from [namesBase]
-/// and the second from here. The name is its length and then the bytes. One
-/// at 1 is not for the reader, and at 0 is no function of Dart.
+/// Where the program's functions start, counted from [namesBase], and their
+/// names, as dartc_driver writes them.
 external int functionNames();
 external int namesBase();
 
