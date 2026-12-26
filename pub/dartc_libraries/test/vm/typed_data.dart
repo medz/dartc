@@ -301,6 +301,18 @@ void _views() {
     );
   });
 
+  test('a list from a view has bytes of its own', () {
+    final list = Uint8List.fromList([1, 2, 3, 4]);
+    final view = Uint8List.sublistView(list, 1, 3);
+    for (final source in [view, view.asUnmodifiableView()]) {
+      final copy = Uint8List.fromList(source)..[0] = 9;
+      expect(copy, [9, 3]);
+      expect(copy.buffer.lengthInBytes, 2);
+    }
+    expect(list, [1, 2, 3, 4]);
+    expect(Uint8List.fromList(Uint8List(0)), isEmpty);
+  });
+
   test('nothing writes through an unmodifiable view or its buffer', () {
     final list = Uint8List.fromList([1, 2]);
     final view = list.asUnmodifiableView();
