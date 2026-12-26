@@ -36,6 +36,24 @@ final class _Leaf(final MirFunction body) {
   /// unless it fails, and few enough for the time of the call to count.
   late final guarded = straight && _usual.isEmpty && _room <= 64;
 
+  /// A call on just one arm of a test of a library variable. Nothing in
+  /// the caller has to be passed until that arm is taken. Allow for setting
+  /// up the outer call, another such call and the test.
+  late final guardsCall =
+      body.blocks.first.end is Branch &&
+      body.blocks.first.has(.binding) &&
+      _room <= 2 * _callRoom + 1 &&
+      !loops &&
+      _usual.length == 1 &&
+      _usual.single.$2 is StaticCall &&
+      !body.blocks.first.has(.call);
+
+  /// A single caller can take over the handlers of direct calls in a loop.
+  /// A shared wrapper must also fit in the space of the call it replaces.
+  bool canCatch(bool moves) =>
+      (moves || body.blocks.length == 1 && _room <= _callRoom) &&
+      _usual.every((d) => d.$2 is StaticCall);
+
   /// The calls of a body that is like a guarded one but for them.
   late final List<(ValueId, Declaration)> onward = [
     if (straight && _usual.every((d) => d.$2 is StaticCall))

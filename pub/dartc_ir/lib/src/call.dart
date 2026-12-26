@@ -216,6 +216,7 @@ final class StaticCall(
 
 /// Where [b] calls what never returns, if it does.
 int? failureIn(BasicBlock<MirOp> b) {
+  if (!b.has(.call)) return null;
   final at = b.definitions.indexWhere(
     (d) => switch (d.$2) {
       StaticCall(:final target, :final fails) =>

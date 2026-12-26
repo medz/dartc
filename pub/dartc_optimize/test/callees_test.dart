@@ -64,6 +64,7 @@ void main() {
   test('a call leaves the fields that its function does not write', _writes);
   test('a call that can throw can read all fields', _throws);
   test('a call that only reads is made once until a store', _repeats);
+  test('a caught call supplies a value only where it returned', _caught);
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
   test('nothing follows a call to a function that never returns', _stays);
@@ -265,6 +266,32 @@ void _repeats() {
     final found = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
     expect(found.whereType<StaticCall>(), hasLength(calls + 1));
   }
+}
+
+void _caught() {
+  StaticCall read() => StaticCall(
+    _first,
+    [_v(0)],
+    writes: const (fields: {}, elements: false, repeats: true, reads: null),
+  );
+  final f = MirFunction(_caller, [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [(_v(1), read())],
+      Catch(_v(1), Edge(_b(1)), Edge(_b(2))),
+    ),
+    BasicBlock(_b(1), [], [
+      (_v(2), read()),
+    ], Catch(_v(2), Edge(_b(3)), Edge(_b(4)))),
+    BasicBlock(_b(2), [], [(_v(3), read())], Return(_v(3))),
+    BasicBlock(_b(3), [], [], Return(_v(2))),
+    BasicBlock(_b(4), [], [], Return(_v(0))),
+  ]).optimize();
+  // On success both the second call and its handler go away. The retry
+  // after a throw must still call the function.
+  expect(f.operations.values.whereType<StaticCall>(), hasLength(2));
+  expect(f.blocks.where((b) => b.end is Catch), hasLength(1));
 }
 
 void _passes() {

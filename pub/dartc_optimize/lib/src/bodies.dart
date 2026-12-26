@@ -16,6 +16,7 @@ MirFunction _moveBodies(
       blocks.add(block);
       continue;
     }
+    final caught = block.end;
     var id = block.id, parameters = block.parameters;
     var definitions = <(ValueId, MirOp)>[];
     void end(Transfer transfer) => blocks.add(
@@ -35,9 +36,7 @@ MirFunction _moveBodies(
       ValueId value(ValueId v) => inputs[v] ?? ValueId(offset + v.index);
       BlockId label(BlockId b) => BlockId(first + b.index);
       final rest = BlockId(nextBlock - 1);
-      final lanes = body.signature.returnsLanes
-          ? body.signature.resultLanes.length
-          : 0;
+      final lanes = body.signature.resultLanes.length;
       end(Jump(Edge(label(body.blocks.first.id))));
       for (final b in body.blocks) {
         final given = [
@@ -45,27 +44,30 @@ MirFunction _moveBodies(
             for (var i = 0; i < lanes; i++)
               (ValueId(nextValue++), ProjectRecord(value(v), i)),
         ];
-        blocks.add(
-          BasicBlock(
-            label(b.id),
-            b == body.blocks.first ? const [] : b.parameters.map(value),
-            [
-              for (final (v, op) in b.definitions)
-                (value(v), op.withInputs(value)),
-              ...given,
-            ],
-            switch (b.end) {
-              Return(value: final v) => Jump(
-                Edge(
-                  rest,
-                  lanes == 0 ? [value(v)] : [for (final (v, _) in given) v],
-                ),
+        final copy = BasicBlock<MirOp>(
+          label(b.id),
+          b == body.blocks.first ? const [] : b.parameters.map(value),
+          [
+            for (final (v, op) in b.definitions)
+              (value(v), op.withInputs(value)),
+            ...given,
+          ],
+          switch (b.end) {
+            Return(value: final v) => Jump(
+              Edge(
+                rest,
+                lanes == 0 ? [value(v)] : [for (final (v, _) in given) v],
               ),
-              final transfer => mapTransfer(transfer, value, label),
-            },
-            cold: b.cold || block.cold,
-          ),
+            ),
+            final transfer => mapTransfer(transfer, value, label),
+          },
+          cold: b.cold || block.cold,
         );
+        if (caught is Catch && caught.call == result) {
+          nextBlock = _protectInner(blocks, copy, caught.handler, nextBlock);
+        } else {
+          blocks.add(copy);
+        }
       }
       id = rest;
       parameters = lanes == 0
@@ -73,10 +75,59 @@ MirFunction _moveBodies(
           : [for (var i = 0; i < lanes; i++) ValueId(nextValue++)];
       definitions = [if (lanes != 0) (result, ConstructRecord(parameters))];
     }
-    end(block.end);
+    end(
+      caught is Catch && bodies.containsKey(caught.call)
+          ? Jump(caught.next)
+          : caught,
+    );
   }
   // Nothing follows a call to a body that never returns.
   return function.withBlocks(_numbered(_reachable(blocks)));
+}
+
+/// A handler of the caller covers every call not already caught in the
+/// callee. Each needs its own landing place, even for the same handler.
+int _protectInner(
+  List<BasicBlock<MirOp>> blocks,
+  BasicBlock<MirOp> body,
+  Edge handler,
+  int next,
+) {
+  var start = 0, id = body.id;
+  var parameters = body.parameters;
+  for (final (i, (v, op)) in body.definitions.indexed) {
+    if (body.catches(v) ||
+        op is! StaticCall && op is! Invoke ||
+        op is StaticCall && op.writes?.reads != null) {
+      continue;
+    }
+    final after = BlockId(next++), landing = BlockId(next++);
+    blocks.add(
+      BasicBlock(
+        id,
+        parameters,
+        body.definitions.sublist(start, i + 1),
+        Catch(v, Edge(after), Edge(landing)),
+        cold: body.cold,
+      ),
+    );
+    blocks.add(
+      BasicBlock(landing, const [], const [], Jump(handler), cold: true),
+    );
+    id = after;
+    start = i + 1;
+    parameters = const [];
+  }
+  blocks.add(
+    start == 0
+        ? body
+        : body.changed(
+            id: id,
+            parameters: parameters,
+            definitions: body.definitions.skip(start),
+          ),
+  );
+  return next;
 }
 
 /// What a call with [arguments] gives each parameter of [body].

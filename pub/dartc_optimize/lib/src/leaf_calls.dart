@@ -247,13 +247,22 @@ final class LeafInliner(
     for (final block in function.blocks) {
       if (block.cold || !block.names) continue;
       for (final (id, op) in block.definitions) {
-        if (op is! StaticCall || block.catches(id)) continue;
+        if (op is! StaticCall) continue;
+        final caught = block.catches(id);
+        if (caught && !_canSplit(function, block, repeated)) continue;
         final guarded = _guarded(op.target);
-        final callee = guarded ?? (room > 0 ? _leaf(op.target) : null);
+        final callee = guarded ?? _leaf(op.target);
         if (callee == null || values + callee.body.valueLimit > maxValues) {
           continue;
         }
-        if (guarded == null || !guarded.brief) {
+        final conditional =
+            !caught &&
+            _nulls.contains(op.target) &&
+            callee.guardsCall &&
+            !callee.needsFrameIn(function, id) &&
+            (!callee.multiplies || _multiplies(function));
+        if (!conditional && (guarded == null || !guarded.brief)) {
+          if (guarded == null && room <= 0) continue;
           if (_busy.hasGrown(op.target)) continue;
           if (guarded != null &&
               guarded.growth > 3 &&
@@ -338,6 +347,20 @@ final class LeafInliner(
       body.valueLimit <= maxValues ~/ 16 ||
       values + body.valueLimit <= maxValues * 5 ~/ 8;
 
+  /// Putting a handler on each inner call pays for itself in a loop.
+  /// In a body that suspends, the extra live values also enlarge its state.
+  static bool _canSplit(
+    MirFunction function,
+    BasicBlock<MirOp> block,
+    Set<BlockId> repeated,
+  ) => !function.has(.suspension) && repeated.contains(block.id);
+
+  static ValueId? _tailOf(BasicBlock<MirOp> block) => switch (block.end) {
+    Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
+      value,
+    _ => null,
+  };
+
   MirFunction _inline(
     MirFunction function,
     int maxValues,
@@ -352,34 +375,32 @@ final class LeafInliner(
     late final repeated = _repeated(function);
     for (final block in function.blocks) {
       if (!block.names) continue;
-      final tail = switch (block.end) {
-        Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
-          value,
-        _ => null,
-      };
+      final tail = _tailOf(block);
       // An ordinary call saves its argument bindings, call and return.
       // Expansion copies only the callee's definitions.
       var saved = 0;
       final localCells = <ValueId>{};
       for (final (id, op) in block.definitions) {
         if (op is NewCells) localCells.add(id);
-        if (op is! StaticCall || block.catches(id)) continue;
+        if (op is! StaticCall) continue;
+        final caught = block.catches(id);
+        if (caught && !_canSplit(function, block, repeated)) continue;
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
         final moves = !block.cold && moving(id, op, callee);
-        if (callee.parameter case final index?) {
+        if (callee.parameter case final index? when !caught) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
         } else if (nextValue + tailValues + callee.body.valueLimit >
             maxValues) {
           continue;
-        } else if (callee.body.blocks
-            case [BasicBlock(definitions: final inner, end: Return())]
-            when (id != tail ||
+        } else if (callee.body.blocks case [BasicBlock(end: Return())]
+            when !caught &&
+                (id != tail ||
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
-                (moves || _isNoLarger(inner, op, block, () => repeated))) {
+                (moves || _isNoLarger(callee, id, op, block, () => repeated))) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
@@ -388,8 +409,8 @@ final class LeafInliner(
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
-        } else if (moves &&
-            id != tail &&
+        } else if (id != tail &&
+            (caught ? callee.canCatch(moves) : moves) &&
             _hasRoom(nextValue + tailValues, callee.body, maxValues)) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
