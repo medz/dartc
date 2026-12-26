@@ -1,0 +1,7 @@
+{
+  "why": "A keyLog that throws stopped the handshake for good, so the connection never came or failed. Its error now goes to the zone and the handshake goes on.",
+  "fixes": "#866",
+  "bytes": {
+    "dartc": 48
+  }
+}
