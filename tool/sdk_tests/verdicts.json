@@ -1129,10 +1129,10 @@
   "standalone/io/socket_connect_stacktrace_test": {
     "digest": "41901347c2aed296",
     "failures": [
-      "Expect.contains('main ', '#0 InternetAddress.lookup\\n#1 _Waiting._take\\n#2 _tell\\n#3 runTasks\\n#4 _Poller._handle\\n#5 main\\n') fails"
+      "Expect.contains('main ', '#0 InternetAddress.lookup\\n…"
     ],
     "verdict": "detail",
-    "reason": "The content of a stack trace is not specified.",
+    "reason": "The content of a stack trace is not specified. The test looks for 'main ', and a frame of dartc is a name and a line break.",
     "basis": "https://api.dart.dev/dart-core/StackTrace-class.html"
   },
   "standalone/io/socket_ipv6_test/01": {

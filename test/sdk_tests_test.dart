@@ -41,7 +41,7 @@ d(); //# 02: continued''');
     final judgments = {
       'corelib/a_test': Judgment({
         'digest': '1',
-        'failures': ['one', 'other'],
+        'failures': ['one', 'other', 'frames: #0 a…'],
         'verdict': 'detail',
         'reason': 'It is not described.',
       }),
@@ -66,6 +66,9 @@ d(); //# 02: continued''');
     expect(open('1', 'other'), isEmpty);
     expect(open('1', null), isEmpty);
     expect(open('1', 'new'), ['corelib/a_test']);
+    expect(open('1', 'frames: #0 a, #1 main'), isEmpty);
+    expect(open('1', 'frames: #0 b'), ['corelib/a_test']);
+    expect(open('1', 'one more'), ['corelib/a_test']);
     expect(open('2', 'one'), ['corelib/a_test']);
   });
 
