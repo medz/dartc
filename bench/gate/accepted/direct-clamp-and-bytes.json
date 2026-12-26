@@ -1,7 +1,6 @@
 {
-  "why": "num.clamp compares whole numbers directly, 6.4 to 2.5 ns, and Uint8List.fromList copies a byte list in one step, 18.6 to 13.3 ns for 16 bytes. Building medium allocates 0.1 % less.",
+  "why": "num.clamp compares whole numbers directly, 6.4 to 2.5 ns, and Uint8List.fromList copies a byte list in one step, 18.6 to 13.3 ns for 16 bytes.",
   "bytes": {
-    "dart_style": 80,
-    "medium": 32
+    "dartc": 96
   }
 }
