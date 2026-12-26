@@ -1,6 +1,7 @@
 {
-  "why": "A trip through a loop takes one jump less where the way out stood in its middle, and a loop over typed data reads by index, in a tenth of the time. The jumps out of such loops are longer, which takes up to 96 bytes in four small programs. dartc itself is 22 KB smaller, as only short loops, or those that call nothing else, take in the longer reads. Looking for the ways out takes 0.5% more instructions to build the smallest program and nothing that shows for others.",
+  "why": "A trip through a loop takes one jump less where the way out stood in its middle, and a loop over typed data reads by index, in a tenth of the time. The jumps out of such loops are longer, which takes up to 96 bytes in four small programs. dartc itself is 18 KB smaller, as only short loops, or those that call nothing else, take in the longer reads. dart_style is 0.09% larger, as its loops over casts read the list in place. Looking for the ways out takes 0.5% more instructions to build the smallest program and nothing that shows for others.",
   "bytes": {
+    "dart_style": 1800,
     "class_types": 80,
     "lists": 16,
     "record_list": 112,
