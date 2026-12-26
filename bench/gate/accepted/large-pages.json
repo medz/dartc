@@ -1,4 +1,4 @@
 {
   "why": "A large heap uses large pages, and a collection fetches the marks of an object ahead. dartc builds itself in 7% and dart_style in 8% less time on Linux x64, and a program with a cache of 4 million entries takes 22% less.",
-  "bytes": {"dartc": 1376}
+  "bytes": {"dartc": 1488}
 }
