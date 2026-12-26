@@ -1,6 +1,0 @@
-{
-  "why": "A loop over the units of a text reads each without a call and without a nullable field, 2.8 to 0.5 ns, and one over the runes of a text of one byte a unit takes 1.3 ns instead of 2.8. dart_style is 640 bytes smaller.",
-  "bytes": {
-    "dartc": 64
-  }
-}

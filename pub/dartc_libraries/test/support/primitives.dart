@@ -313,6 +313,7 @@ E entryOf<E>(List<E> table, int index) => table[index];
 (Iterator<E>, int) startWalk<E>(Iterable<E> elements) =>
     (elements.iterator, -1);
 (int, E?) nextIn<E>(Iterator<E> walked, int length, int index) => (0, null);
+(int, E?) priorIn<E>(Iterator<E> walked, int length, int left) => (0, null);
 (int, E?) restOf<E>(Iterator<E> walked, int length) =>
     walked.moveNext() ? (1, walked.current) : (0, null);
 
