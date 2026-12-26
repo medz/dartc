@@ -15,7 +15,7 @@ extension ConstantNames on ConstantExpressions {
         final type = _inside(_types.variable(meaning.variable));
         if (!_types.isOpen(type)) return _typeLiteral(type);
         if (_isOpen && !_isContext) return .unknown;
-        _fail(node, 'A type parameter is no constant.');
+        _fail(node, 'a constant cannot use a type parameter');
       case .static:
         return _static(node, meaning.declaration);
       default:
@@ -80,7 +80,7 @@ extension ConstantNames on ConstantExpressions {
 
   ConstantId _static(Node node, DeclarationId id) {
     if (_isDeferred(node)) {
-      _fail(node, 'A library that is loaded later has no constants here.');
+      _fail(node, 'a constant cannot use a deferred library');
     }
     final kind = _declarations.kind(id);
     switch (kind) {
@@ -103,7 +103,7 @@ extension ConstantNames on ConstantExpressions {
   TypeId _constantType(Node node, TypeId type) {
     final own = _inside(type);
     if (_types.isOpen(own)) {
-      _fail(node, 'A type parameter is no part of a constant.');
+      _fail(node, 'a constant cannot use a type parameter');
     }
     return _program.algebra.canonical.normalize(_program.members.erased(own));
   }
@@ -229,7 +229,7 @@ extension ConstantNames on ConstantExpressions {
   ConstantId create(Node node, Place list, {DeclarationId enumValue = .none}) {
     if (!_isContext) _failFor(node);
     if (_isDeferred(node)) {
-      _fail(node, 'A library that is loaded later has no constants here.');
+      _fail(node, 'a constant cannot use a deferred library');
     }
     final type = _body.type(node);
     final id = _body.meaning(node).declaration;
@@ -260,6 +260,6 @@ extension ConstantNames on ConstantExpressions {
         : members.isConstant(id) &&
               (_declarations.ownerOf(id) == owner ||
                   !members.mixesFields(owner));
-    if (!canMake) _fail(node, 'This constructor is not constant.');
+    if (!canMake) _fail(node, 'constructor is not const');
   }
 }

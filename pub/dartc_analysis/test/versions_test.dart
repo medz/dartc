@@ -36,14 +36,14 @@ class B with Comparable<B> {
 class C extends Comparable<C> {
   int compareTo(C other) => 0;
 }
-class D with Made {} //! This class is no mixin.
-class E with Below {} //! This class is no mixin.
-class F implements int {} //! This is final in another library.
+class D with Made {} //! class is not a mixin
+class E with Below {} //! class is not a mixin
+class F implements int {} //! a final class cannot be a supertype in another library
 ''');
   expectRules('''
 $others
-class A with Plain {} //! This class is no mixin.
-class B extends Comparable<B> { //! This is an interface of another library.
+class A with Plain {} //! class is not a mixin
+class B extends Comparable<B> { //! an interface class cannot be extended in another library
   int compareTo(B other) => 0;
 }
 ''');
@@ -68,7 +68,7 @@ String number(Object value) {
       return 'pair';
     case one | 4:
       return 'five';
-    case value: //! This is no constant.
+    case value: //! not a constant expression
       return 'self';
   }
   return '';
@@ -98,7 +98,7 @@ class A {
   int b;
   A(this.b, var c, final int d, {int e: 4}) {
     c = d;
-    d = 1; //! This can not be set.
+    d = 1; //! cannot assign to this
   }
   factory() {
     return 1;
@@ -108,7 +108,7 @@ class A {
   expectRules('''
 // @dart = 3.12
 void f(final int a) {
-  a++; //! This can not be set.
+  a++; //! cannot assign to this
 }
 void g([final a = 1, var b]) => b = a;
 ''');
@@ -120,7 +120,7 @@ void _testUnderscores() {
 // @dart = 3.6
 int f(int _) => _ + 1;
 String g(int _) => '$_';
-int h(int _, int _) => 1; //! This name is already declared here.
+int h(int _, int _) => 1; //! name is already declared
 int i() {
   var _ = 1;
   return _;
@@ -130,12 +130,12 @@ int j((int, int) pair) {
   final (a, _) = pair;
   return switch (pair) {
     (_, 1) => a,
-    _ => _, //! '_' is not declared for this place.
+    _ => _, //! no name '_' here
   };
 }
 ''');
   expectRules('''
-int f(int _) => _ + 1; //! '_' is not declared for this place.
+int f(int _) => _ + 1; //! no name '_' here
 int h(int _, int _) => 1;
 ''');
 }
@@ -150,7 +150,7 @@ class A {
   expectRules('$code$rest');
   expectRules(
     '// @dart = 3.1\n$code //! '
-    "A 'int' is wanted here, and not a 'int?'.$rest",
+    "expected int, found int?$rest",
   );
 }
 
@@ -161,7 +161,7 @@ int sum(List<int> all) => all.fold(0, (a, b) => a + b);
 String text(List<int> all) => all.fold('', (a, b) => a + '\$b');
 var longest = ['a'].fold(0, (a, b) => a.isEven ? a : b.length);''';
   expectRules('// @dart = 2.18\n$code\n');
-  expectRules("// @dart = 2.17\n$code //! There is no member 'isEven'.\n");
+  expectRules("// @dart = 2.17\n$code //! no member 'isEven' on Object?\n");
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.8/language-versioning/feature-specification.md#L211)
@@ -217,7 +217,7 @@ void _testNull() => expect(
     isA<Object>().having(
       (failure) => '$failure',
       'text',
-      contains('This is in a version of the language without null safety.'),
+      contains('language versions without null safety are not supported'),
     ),
   ),
 );

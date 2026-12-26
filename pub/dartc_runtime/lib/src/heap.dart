@@ -19,6 +19,13 @@ const allocateReferences = Declaration(
   name: 'allocateReferences',
 );
 
+/// A tag, the length of an array and its aligned byte count. What
+/// [allocateBytes] and [allocateReferences] have in common.
+const _allocateCleared = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateCleared',
+);
+
 /// Returns one for a young collection and zero for a full trace or mapping.
 const _collectGarbage = Declaration(library: 'dartc:runtime', name: 'collect');
 
@@ -211,13 +218,15 @@ final class HeapPlan(
     }
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
+    final arrays = [
+      for (final id in [allocateUnset, allocateBytes, allocateReferences])
+        if (entries.contains(id)) id,
+    ];
+    final shared = arrays.where((id) => id != allocateUnset).length == 2;
     return [
-      if (entries.contains(allocateUnset))
-        _array(pages, allocateUnset, 1, alone: alone, plan: this),
-      if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone: alone, plan: this),
-      if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone: alone, plan: this),
+      for (final id in arrays)
+        _array(pages, id, alone: alone, shared: shared, plan: this),
+      if (shared) _cleared(indexed),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -225,6 +234,8 @@ final class HeapPlan(
       ),
       _reportExhausted(pages),
       if (entries.contains(rememberStore)) _remember(),
+      if (entries.contains(rememberElement))
+        _rememberPart(indexed, whole: entries.contains(rememberStore)),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill().build(),
@@ -288,6 +299,7 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .whereType<WeakFields>()
       .where((w) => w.native != null)
       .firstOrNull;
+  bool get parts => plan.indexed && entries.contains(rememberElement);
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(_nextAttachment);
 
@@ -316,93 +328,6 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
 
 const _returnsReference = CallSignature(returnsReference: true);
 
-/// An inline object is ready to scan as soon as its caller receives it.
-/// Only the tag and element count cross the call.
-LirFunction _array(
-  PageServices pages,
-  Declaration id,
-  int stride, {
-  required bool alone,
-  required HeapPlan plan,
-}) {
-  final f = WordBuilder(id);
-  final entry = f.block(2);
-  final [tag, length] = entry.parameters;
-  final (fits, bytes) = _arrayBytes(f, entry, length, stride);
-  final WordBlock b;
-  final ValueId result;
-  ValueId? heap;
-  if (alone) {
-    // Every older allocation is dead. No caller can observe a cursor,
-    // a grant number or a high water mark between these requests.
-    (b, result) = _Arena(
-      f,
-      fits,
-      pages,
-      _reserve,
-      handsOn: plan.handsOn,
-    ).base();
-    b.write(result, 0, tag);
-  } else {
-    b = fits;
-    if (plan.indexed && id != allocateUnset) {
-      heap = b.add(DataAddress(heapState));
-      b.write(heap, _added, b.number(-1 >>> 1));
-    }
-    result = b.add(
-      CallDirect(
-        allocateObject,
-        [tag, bytes],
-        collects: true,
-        signature: _returnsReference,
-      ),
-    );
-  }
-  if (id == allocateUnset) {
-    // The caller fills the payload. Equality also reads the padding at
-    // the end of the last word. For an empty String this is the count.
-    final zero = b.number(0);
-    b.write(result, heapFormat.offsetOf(0), zero);
-    b.write(b.sum(result, bytes), -8, zero);
-  } else {
-    var used = bytes;
-    if (heap != null) {
-      final added = b.add(LoadWord(heap, .word, _added));
-      used = b.larger(b.number(8), b.smaller(bytes, b.distance(result, added)));
-    }
-    _clearPayload(b, result, used);
-  }
-  b.write(result, heapFormat.count, length);
-  b.end = Return(result);
-  return f.finish(signature: _returnsReference);
-}
-
-/// The aligned size of an array of [length] elements, in the block that
-/// follows the check. Test the count before scaling it or adding the header.
-(WordBlock, ValueId) _arrayBytes(
-  WordBuilder f,
-  WordBlock entry,
-  ValueId length,
-  int stride,
-) {
-  final fits = f.block(), exhausted = f.block();
-  // The first page has the header. A row of ones is one instruction.
-  final limit = (_reserve - 4096) ~/ stride;
-  entry.end = Branch(
-    entry.less(entry.number(limit), length),
-    exhausted.edge(),
-    fits.edge(),
-  );
-  _abort(exhausted);
-  // A whole-word array already ends on a word boundary.
-  return (
-    fits,
-    stride == 1
-        ? fits.alignedBytes(length, header: heapFormat.payload)
-        : fits.offset(fits.scaled(length, stride), heapFormat.payload),
-  );
-}
-
 /// All paths borrow space from the same run. Only a refill may collect.
 (ValueId, ValueId, ValueId) _claim(
   WordBlock attempt,
@@ -417,18 +342,6 @@ LirFunction _array(
   attempt.end = Branch(attempt.less(limit, after), short.edge(), fits.edge());
   fits.write(heap, _cursor, after);
   return (cursor, after, limit);
-}
-
-/// Include the type, elements and final padding even on a recycled grant.
-void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
-  final start = heapFormat.offsetOf(0);
-  b.add(
-    CallDirect(Declaration(library: 'libc', name: 'memset'), [
-      b.offset(result, start),
-      b.number(0),
-      b.offset(bytes, -start),
-    ]),
-  );
 }
 
 /// A refill can consume a free run, trigger collection or extend the

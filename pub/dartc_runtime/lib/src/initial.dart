@@ -43,7 +43,8 @@ final class InitialGrant(final Declaration entry, final String symbol) {
               when collects ||
                   target == entry ||
                   target == allocateObject ||
-                  target == rememberStore:
+                  target == rememberStore ||
+                  target == rememberElement:
           case CallAddress():
           case DataAddress(symbol: final key)
               when key == symbol || key == heapState:

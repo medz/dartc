@@ -78,17 +78,14 @@ extension on Inference {
     final wanted = _program.members.typeOf(_owner);
     final own = _specialized(target, constructor, wanted);
     if (!_subtypes.isSubtype(own, wanted)) {
-      _fail(
-        target,
-        "This is a '${_text(own)}', and has to be a '${_text(wanted)}'.",
-      );
+      _fail(target, 'expected ${_text(wanted)}, found ${_text(own)}');
     }
     body.setType(target, own);
     _requireInstances(target, type.id);
     final id = ClassId(_classOf(type.id).index);
     if (_declarations.modifiers(_owner).has(.isConst) &&
         !_program.members.isConst(id, name, _library)) {
-      _fail(target, 'This constructor is not constant.');
+      _fail(target, 'constructor is not const');
     }
   }
 
@@ -102,13 +99,13 @@ extension on Inference {
       return;
     }
     if (_declarations.isAbstractClass(ClassId(owner.index))) {
-      _fail(node, 'There are no instances of this abstract class.');
+      _fail(node, 'an abstract class cannot be instantiated');
     }
     if (_declarations.kind(owner) == .enumeration) {
-      _fail(node, 'An enum has no other values.');
+      _fail(node, 'an enum cannot be instantiated');
     }
     if (_program.headers.isInMemoryOfC(ClassId(owner.index))) {
-      _fail(node, 'Only the memory of C has instances of this class.');
+      _fail(node, 'a struct or union cannot be instantiated');
     }
   }
 
@@ -138,7 +135,7 @@ extension on Inference {
         case .fieldInitializer:
           final key = _declarations.keyOf(_tree.leftName(node), _library, .get);
           final field = _declarations.find(owner, key);
-          if (field == .none) _fail(node, 'There is no such field.');
+          if (field == .none) _fail(node, 'no such field');
           _inferAs(_tree.rightNode(node), _program.members.typeOf(field));
         case .superInitializer || .thisInitializer:
           _inferForward(owner, node);
@@ -209,33 +206,40 @@ extension on Inference {
       final bool isOptional;
       if (isNamed) {
         final other = shape.indexOf(name);
-        if (other < 0) _fail(parameter, 'There is no such parameter above.');
+        if (other < 0) {
+          _fail(parameter, 'superclass constructor has no such parameter');
+        }
         named.add(name);
         type = own.named(own.indexOf(name)).type;
         above = shape.named(other).type;
         isOptional = !shape.named(other).isRequired;
       } else {
         if (positional >= shape.positionalCount) {
-          _fail(parameter, 'There is no such parameter above.');
+          _fail(parameter, 'superclass constructor has no such parameter');
         }
         type = own.positional(index);
         isOptional = positional >= shape.required;
         above = shape.positional(positional++);
       }
       if (!_subtypes.isSubtype(type, above)) {
-        _fail(parameter, "This has to be a '${_text(above)}'.");
+        _fail(parameter, 'expected ${_text(above)}');
       }
       if (needsValue && !_subtypes.isSubtype(TypeId.nullType, type)) {
         final isKnown =
             isOptional &&
             (!_subtypes.isSubtype(TypeId.nullType, above) ||
                 _hasValue(superior, isNamed ? name : .none, positional - 1));
-        if (!isKnown) _fail(parameter, "A '${_text(type)}' needs a value.");
+        if (!isKnown) {
+          _fail(parameter, 'type ${_text(type)} needs an initial value');
+        }
       }
     }
     for (final argument in arguments) {
       if (positional > 0 && _tree.kind(argument) != .named) {
-        _fail(argument, 'The parameters with super. stand for this.');
+        _fail(
+          argument,
+          'positional arguments cannot be combined with positional super parameters',
+        );
       }
     }
     return _Forwarded(positional, named);
@@ -265,7 +269,7 @@ extension on Inference {
   /// Requires that the constructor [id] above makes no instance by itself.
   void _requireMade(Node node, DeclarationId id) {
     if (_declarations.modifiers(id).has(.factory)) {
-      _fail(node, 'The constructor above is a factory.');
+      _fail(node, 'superclass constructor is a factory');
     }
   }
 
@@ -295,7 +299,7 @@ extension on Inference {
       _library,
     );
     if (constructor == TypeId.none) {
-      _fail(node, 'There is no constructor without a name above this.');
+      _fail(node, 'superclass has no unnamed constructor');
     }
     final above = _types.classOf(type);
     final id = _program.members.constructorOf(above, .unnamed, _library);

@@ -24,56 +24,56 @@ class Circle extends Shape {
   void scale(Object by, [int? times]) {}
   void set(int value) {}
 }
-class Square extends Shape { //! 'scale' is not implemented here.
+class Square extends Shape { //! 'scale' is not implemented
   int area = 1;
 }
 abstract class Narrow extends Shape {
-  void scale(int by); //! 'scale' is a 'void Function(int)', and has to be a 'void Function(num)' as above.
+  void scale(int by); //! 'scale' has type void Function(int), but the supertype needs void Function(num)
 }
 abstract class Other extends Shape {
-  void set(String value) {} //! 'set' has another type for a parameter than above.
+  void set(String value) {} //! 'set' has another type for a covariant parameter than the supertype
 }
 class Proxy implements Shape {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 class Both {
   void run() {}
-  set run(int value) {} //! 'run' is a method and a setter.
+  set run(int value) {} //! 'run' is a method and a setter
 }
 class Named {
-  Named.of(); //! 'of' is a static member, too.
+  Named.of(); //! 'of' is also a static member
   static void of() {}
 }
-class Own<T> { //! 'T' is the name of a type parameter, too.
+class Own<T> { //! 'T' is also the name of a type parameter
   int? T;
 }
 class Self {
   void Self2() {}
   int get hash => 1;
-  static int hashCode = 1; //! 'hashCode' is static and a member of the instances.
+  static int hashCode = 1; //! 'hashCode' is static and an instance member
 }
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
 void _testSupertypes() => expectRules('''
 base class Base {}
-class Open extends Base {} //! This has to be base, final or sealed, as 'Base' above is.
+class Open extends Base {} //! must be base, final or sealed, because 'Base' is
 final class Closed extends Base {}
-class Number implements int {} //! This is final in another library.
-class Texts extends Iterable<String> //! 'iterator' is not implemented here.
+class Number implements int {} //! a final class cannot be a supertype in another library
+class Texts extends Iterable<String> //! 'iterator' is not implemented
     {}
-class Twice implements Comparable<int>, Comparable<int> { //! This is already above the class.
+class Twice implements Comparable<int>, Comparable<int> { //! already a supertype of this class
   int compareTo(int other) => 0;
 }
-class Taking<T> implements Comparable<void Function(T)> { //! 'T' is behind a parameter here.
+class Taking<T> implements Comparable<void Function(T)> { //! type parameter 'T' is not allowed in this position of a supertype
   int compareTo(void Function(T) other) => 0;
 }
 mixin Walking {}
-class Dog extends Walking {} //! A mixin can not be extended.
+class Dog extends Walking {} //! a mixin cannot be extended
 class Plain {}
-class Mixed with Plain {} //! This class is no mixin.
+class Mixed with Plain {} //! class is not a mixin
 extension type Id(int value) {}
-class Ids implements Id {} //! An extension type can not be above a class.
+class Ids implements Id {} //! an extension type cannot be a supertype of a class
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
@@ -81,20 +81,20 @@ void _testMixins() => expectRules('''
 class Animal { void eat() {} }
 mixin Hunting on Animal {}
 class Cat extends Animal with Hunting {}
-class Trap with Hunting {} //! This mixin is on 'Animal', which is not here.
+class Trap with Hunting {} //! mixin needs a superclass that implements Animal
 mixin Counting { int count = 0; }
 mixin class Small { const Small(); }
 mixin class Large {
-  Large(int size); //! A constructor of a mixin class does nothing.
+  Large(int size); //! a mixin class can only have trivial constructors
 }
 enum Color { red, green }
-enum Level with Counting { low } //! A mixin of an enum has no fields.
+enum Level with Counting { low } //! an enum cannot mix in fields
 enum Place {
   first;
-  int get index => 1; //! The 'index' of an enum can not be another one.
+  int get index => 1; //! an enum cannot override 'index'
 }
-class Made implements Enum {} //! Only an enum or an abstract class is an Enum.
-class Tint extends Color {} //! An enum can not be above another class.
+class Made implements Enum {} //! only an enum or an abstract class can implement Enum
+class Tint extends Color {} //! an enum cannot be a supertype
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4172-L4880)
@@ -102,56 +102,56 @@ void _testConstructors() => expectRules('''
 class Point {
   final int x, y;
   Point(this.x, this.y);
-  Point.right(this.x); //! 'y' has no value here.
+  Point.right(this.x); //! final field 'y' is not initialized
   Point.same(int by) : x = by, y = by;
-  Point.twice(this.x) : x = 1, y = 2; //! This is set already.
+  Point.twice(this.x) : x = 1, y = 2; //! field is already initialized
   Point.zero() : this(0, 0);
-  Point.loop() : this.pool(); //! This calls itself.
-  Point.pool() : this.loop(); //! This calls itself.
-  Point.done() : this(0, 0) {} //! Another constructor does all.
+  Point.loop() : this.pool(); //! constructor redirects to itself
+  Point.pool() : this.loop(); //! constructor redirects to itself
+  Point.done() : this(0, 0) {} //! a redirecting constructor cannot have other initializers
   factory Point.made() = Fixed;
-  factory Point.wrong() = Object; //! This is a 'Object Function()', and has to be a 'Point Function()'.
-  factory Point.missing(); //! This has to return something.
+  factory Point.wrong() = Object; //! expected Point Function(), found Object Function()
+  factory Point.missing(); //! a factory must return a value
 }
 class Fixed implements Point {
   final int x = 1, y = 1;
   Fixed();
-  const Fixed.constant() {} //! A constant one has no body.
+  const Fixed.constant() {} //! a const constructor cannot have a body
 }
 class Counter {
   int count = 0;
-  const Counter(); //! A constant has no fields that can be set later.
+  const Counter(); //! a class with a const constructor can only have final fields
 }
 class const Header(final int x) {
   new other() : this(1);
-  new none(); //! This has to call the constructor in the header with this().
+  new none(); //! must redirect to the primary constructor
 }
 abstract class Parent {
   Parent.named(int size);
-  factory Parent() = Parent.named2; //! There is no constructor 'named2'.
+  factory Parent() = Parent.named2; //! no constructor 'named2'
 }
 class Child extends Parent {
   Child() : super.named(1);
-  Child.implicit(); //! The constructor above is a factory.
+  Child.implicit(); //! superclass constructor is a factory
 }
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L552-L572)
 void _testFields() => expectRules('''
-int top; //! This variable needs a value.
+int top; //! variable needs an initial value
 late int later;
 int? none;
 class Fields {
-  int size; //! 'size' has no value here.
+  int size; //! final field 'size' is not initialized
 }
 class Hidden {
   int own = 1;
   late int twice = this.own * 2;
-  int copy = this.own; //! There is no 'this' here.
-  const int size = 1; //! A constant is static in a class.
+  int copy = this.own; //! no 'this' here
+  const int size = 1; //! a const field must be static
 }
 extension type Id(int value) {
-  int other = 1; //! There is no place for a field here.
+  int other = 1; //! instance fields are not allowed here
 }
 ''');
 
@@ -160,26 +160,26 @@ void _testFunctions() => expectRules('''
 class Vector {
   Vector operator +(Vector other) => other;
   Vector operator -() => this;
-  Vector operator *(int a, int b) => this; //! Parameters that this operator has: 1.
+  Vector operator *(int a, int b) => this; //! operator needs 1 parameter
   Vector operator ~() => this;
-  int operator []=(int at, int to) => 1; //! This returns nothing, so its type is 'void'.
-  int set size(int value) => 1; //! This returns nothing, so its type is 'void'.
-  static Vector get one => this; //! There is no 'this' here.
-  void sameName(int a, int a) {} //! This name is already declared here.
-  void fromCaller({int? _size}) {} //! Callers can not give a private name.
+  int operator []=(int at, int to) => 1; //! return type must be void
+  int set size(int value) => 1; //! return type must be void
+  static Vector get one => this; //! no 'this' here
+  void sameName(int a, int a) {} //! name is already declared
+  void fromCaller({int? _size}) {} //! a named parameter cannot be private
 }
-void declared(covariant int a) {} //! This is not called for an instance.
-void body(); //! This function has no body.
+void declared(covariant int a) {} //! 'covariant' is only allowed on instance members
+void body(); //! missing function body
 void given(int a, {required int b, int? c}) {}
 void calls() {
   given(1, b: 2);
 }
-void missing() => given(1); //! The argument 'b' is missing here.
-void surplus() => given(1, b: 1, d: 1); //! There is no parameter with this name.
-int wrong() => 'text'; //! A 'int' is wanted here, and not a 'String'.
+void missing() => given(1); //! missing argument 'b'
+void surplus() => given(1, b: 1, d: 1); //! no parameter with this name
+int wrong() => 'text'; //! expected int, found String
 int early() {
   int value;
-  return value; //! This has no value here.
+  return value; //! not assigned yet
 }
 ''');
 
@@ -203,26 +203,26 @@ void loops(List<int> values) {
   }
 }
 void outside() {
-  break; //! There is nothing around this to go on with.
+  break; //! no loop or label to jump to
 }
 void unknown() {
   while (true) {
-    continue here; //! There is no 'here' around this.
+    continue here; //! no label 'here' around this
   }
 }
 void across(List<int> values) {
   for (final _ in values) {
     values.forEach((value) {
-      break; //! There is nothing around this to go on with.
+      break; //! no loop or label to jump to
     });
   }
 }
 Iterable<int> all() sync* {
   yield 1;
-  return 2; //! Nothing can be returned here.
+  return 2; //! cannot return a value here
 }
 void again() {
   try {} catch (_) { rethrow; }
-  rethrow; //! Nothing is caught here.
+  rethrow; //! 'rethrow' is only allowed in a catch clause
 }
 ''');

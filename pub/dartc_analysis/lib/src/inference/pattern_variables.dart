@@ -49,14 +49,14 @@ extension on Inference {
     for (final MapEntry(key: name, value: node) in own.entries) {
       final other = others.remove(name);
       if (other == null) {
-        _fail(right, "This does not declare '${_names.text(name)}', too.");
+        _fail(right, "'${_names.text(name)}' is not declared on both sides");
       }
       if (!_isSame(node, other)) {
-        _fail(other, 'The variables with this name are not the same.');
+        _fail(other, "variables differ in type or 'final'");
       }
     }
     for (final MapEntry(key: name, value: node) in others.entries) {
-      _fail(node, "Only this side declares '${_names.text(name)}'.");
+      _fail(node, "'${_names.text(name)}' is not declared on both sides");
     }
   }
 

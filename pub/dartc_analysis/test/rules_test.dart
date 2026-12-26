@@ -24,20 +24,20 @@ void _testExhaustiveness() {
 $_sealed
 int all(Shape shape) => switch (shape) { Circle() => 1, Square() => 2 };
 int one(Shape shape) =>
-    switch (shape) { Circle() => 1 }; //! No case matches some of the values.
+    switch (shape) { Circle() => 1 }; //! cases do not cover all values
 int guarded(Shape shape) =>
-    switch (shape) { //! No case matches some of the values.
+    switch (shape) { //! cases do not cover all values
       Circle() => 1,
       Square() when shape.hashCode > 1 => 2,
     };
 int part(Shape shape) =>
-    switch (shape) { //! No case matches some of the values.
+    switch (shape) { //! cases do not cover all values
       Circle(radius: 1) => 1,
       Square() => 2,
     };
 int erased(Id id) => switch (id) { Circle() => 1, Square() => 2 };
 void statement(Color color) {
-  switch (color) { //! No case matches some of the values.
+  switch (color) { //! cases do not cover all values
     case .red:
   }
 }
@@ -48,7 +48,7 @@ int pairs((bool, Color) pair) => switch (pair) {
   (_, .green) => 3,
 };
 int pair((bool, Color) pair) =>
-    switch (pair) { //! No case matches some of the values.
+    switch (pair) { //! cases do not cover all values
       (true, _) => 1,
       (false, .red) => 2,
     };
@@ -64,7 +64,7 @@ int lengths(List<int> list) => switch (list) {
   [_, ..., _] => 2,
 };
 int length(List<int> list) =>
-    switch (list) { //! No case matches some of the values.
+    switch (list) { //! cases do not cover all values
       [] => 0,
       [_, _, ...] => 2,
     };
@@ -74,13 +74,13 @@ int nullable(Shape? shape) => switch (shape) {
   Null _ => 3,
 };
 int present(Shape? shape) =>
-    switch (shape) { //! No case matches some of the values.
+    switch (shape) { //! cases do not cover all values
       Circle() => 1,
       Square() => 2,
     };
 int cast(Object? value) => switch (value) { _ as int => 1 };
 int other(Object value) =>
-    switch (value) { //! No case matches some of the values.
+    switch (value) { //! cases do not cover all values
       1 as int => 1,
     };
 ''');
@@ -113,7 +113,7 @@ void wanted(int n) {
 void used(int n) {
   down(int n) {
     if (n == 0) return 0;
-    final rest = down(n - 1); //! The type of what this returns depends on itself.
+    final rest = down(n - 1); //! return type depends on itself
     return rest;
   }
   down(n);
@@ -124,11 +124,11 @@ void used(int n) {
   test('are not used before they are declared', () {
     expectRules('''
 void variable() {
-  print(later); //! This is used before it is declared.
+  print(later); //! used before its declaration
   var later = 1;
 }
 void function() {
-  int early() => later(); //! This is used before it is declared.
+  int early() => later(); //! used before its declaration
   int later() => 1;
 }
 void wildcards<_, _>() {
@@ -158,10 +158,10 @@ void allowed(String text, String? other) {
   final before = On(text)[0]++;
 }
 void missing(String text) {
-  On(text) * 2; //! The extension has no member '*'.
+  On(text) * 2; //! extension has no member '*'
 }
 void value(String text) {
-  print(On(text)); //! An extension that is applied is no value.
+  print(On(text)); //! an applied extension is not a value
 }
 ''');
   });

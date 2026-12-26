@@ -129,7 +129,7 @@ extension on Parser {
     if (_kind == .greater) {
       final length = _greaterLength(_at);
       final isEqual = _kindAt(_at + length - 1) == .assign;
-      if (isEqual && length > 2) _fail('No such operator can be declared.');
+      if (isEqual && length > 2) _fail('operator cannot be declared');
       _goTo(_at + length);
       return _names.add(isEqual ? '>=' : '>' * length);
     }
@@ -145,7 +145,7 @@ extension on Parser {
       case .divide:
         return _names.add(_tokens.kind(start).text);
       default:
-        _fail('No such operator can be declared.', _tokens.start(start));
+        _fail('operator cannot be declared', _tokens.start(start));
     }
   }
 

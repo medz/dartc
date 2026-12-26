@@ -166,7 +166,7 @@ String? _probe(
     final message = result.stderr as String;
     final refusal = message
         .split('\n')
-        .where((s) => s.contains('Not supported yet:'))
+        .where((s) => s.contains('not supported yet:'))
         .firstOrNull;
     if (refusal == null) throw StateError(message);
     // The compiler names the file that a link leads to.

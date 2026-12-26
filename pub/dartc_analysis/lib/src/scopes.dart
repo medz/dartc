@@ -42,7 +42,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         final text = _names.text(name);
         library.files.first.failAt(
           export!.node,
-          "Two different '$text' are exported here.",
+          "'$text' is exported from two libraries",
         );
       }
       _given.set(library.index, key, id.index);
@@ -125,7 +125,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         if (isSystem == _declarations.libraryOf(found).isSystem) {
           final text = _names.text(name);
           final (file, node) = at ?? (library.files.first, Node.none);
-          file.failAt(node, "Two different '$text' are imported.");
+          file.failAt(node, "'$text' is imported from two libraries");
         }
         if (isSystem) continue;
       }

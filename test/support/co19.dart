@@ -167,6 +167,13 @@ const _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L43-L45
   'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t04.dart': _setterType,
   'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t16.dart': _setterType,
+  // A switch that does not match all values is an error, whatever is wrong in
+  // the statements before it.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2523-L2525
+  'LanguageFeatures/Patterns/Exhaustiveness/exhaustiveness_sealed_A02_t04.dart':
+      _secondSwitch,
+  'LanguageFeatures/Patterns/Exhaustiveness/exhaustiveness_sealed_A02_t05.dart':
+      _secondSwitch,
   // Type.toString in dart:core's type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
@@ -207,6 +214,7 @@ const _linkedDirectory =
     'expects a directory not to be found or deleted through a link to it';
 const _leadingZeros = 'expects an address to keep the zeros it was given with';
 const _terminal = 'reads a mode of a terminal, which the input is not';
+const _secondSwitch = 'expects an error behind another one not to be told';
 const _setterType = 'expects a setter to have to fit the getter of its name';
 const _loopAssigns =
     'expects a variable that a loop assigns to be definitely unassigned';

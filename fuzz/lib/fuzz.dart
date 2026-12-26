@@ -67,7 +67,7 @@ final class Judge(final Directory work) {
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {
       final unsupported = failure.problems.every(
-        (problem) => problem.message.startsWith('Not supported yet: '),
+        (problem) => problem.message.startsWith('not supported yet: '),
       );
       final first = failure.problems.first.message;
       return unsupported

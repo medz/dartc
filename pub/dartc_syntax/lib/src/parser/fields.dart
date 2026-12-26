@@ -28,10 +28,10 @@ extension on Parser {
           [for (var i = 1; i <= positional; i++) '\$$i'].contains(text) &&
           (isNamed || text != '\$$position');
       if (_ofObjects.contains(text) || _names.isPrivate(name) || isTaken) {
-        _fail("No field can have the name '$text' here.", _tree.start(node));
+        _fail("a record field cannot be named '$text'", _tree.start(node));
       }
       if (!names.add(name)) {
-        _fail('This name is already here.', _tree.start(node));
+        _fail('duplicate name', _tree.start(node));
       }
     }
   }

@@ -14,7 +14,7 @@ extension on Parser {
     };
     while (true) {
       if (_kind == .question && !type.isNone) {
-        if (_tree.kind(type) == .voidType) _fail('void has no nullable type.');
+        if (_tree.kind(type) == .voidType) _fail("'void' cannot be nullable");
         if (_tree.kind(type) == .nullableType) break;
         if (isTest && _isConditional) break;
         _advance();
@@ -31,7 +31,7 @@ extension on Parser {
 
   Node _typeNotVoid({bool isTest = false}) {
     final type = _type(isTest: isTest);
-    if (_tree.kind(type) == .voidType) _fail('This can not be void.');
+    if (_tree.kind(type) == .voidType) _fail("'void' is not allowed here");
     return type;
   }
 
@@ -42,7 +42,7 @@ extension on Parser {
 
   /// The name of a type with its type arguments, if any.
   Node _typeName() {
-    if (!_namesType(_kind)) _fail('A type has to be here.');
+    if (!_namesType(_kind)) _fail('expected a type');
     final start = _place, first = _name();
     if (_kind == .period && _ahead().isName) {
       _advance();
@@ -81,7 +81,7 @@ extension on Parser {
       if (_kind == .closeParen) return _endRecordType(start, from);
     }
     if (_items.length == from + 1 && _kind == .closeParen) {
-      _fail('A record type with one field needs a comma.');
+      _fail("a record type with one field needs a ','");
     }
     if (_take(.openBrace)) {
       do {

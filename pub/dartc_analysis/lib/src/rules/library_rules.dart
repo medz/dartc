@@ -18,14 +18,11 @@ final class LibraryRules(final Program _program) {
       for (final slot in const [Slot.get, Slot.set]) {
         final key = _declarations.keyOf(prefix, library, slot);
         if (_declarations.find(library.id, key) == .none) continue;
-        file.failAt(import.node, 'This prefix is the name of a declaration.');
+        file.failAt(import.node, 'prefix is already the name of a declaration');
       }
       final other = behind[prefix] ??= import;
       if (other != import && (other.isDeferred || import.isDeferred)) {
-        file.failAt(
-          import.node,
-          'What is loaded later has a prefix of its own.',
-        );
+        file.failAt(import.node, 'a deferred import needs its own prefix');
       }
       if (import.isDeferred) _checkDeferred(library, import);
     }
@@ -38,7 +35,7 @@ final class LibraryRules(final Program _program) {
           import.gives(_declarations.name(id))) {
         library.files.first.failAt(
           import.node,
-          'An extension can not be loaded later.',
+          'a deferred library cannot give extensions',
         );
       }
     }
