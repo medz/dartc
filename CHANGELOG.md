@@ -49,7 +49,6 @@
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
-
 - **Making an object stays a call where the code in its place would take more room.** dartc is 2.3% smaller, dart_style 0.8%.
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
