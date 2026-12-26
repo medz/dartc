@@ -28,6 +28,7 @@ enum Trait({final bool names = false}) {
   reference(names: true),
   frame,
   object,
+  chain,
   bytes,
   classTag,
   binding,

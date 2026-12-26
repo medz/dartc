@@ -20,6 +20,7 @@ typedef _Emitted = ({
 typedef _Emitting = ({
   Target target,
   bool simplifies,
+
   HeapCalls? heapCalls,
   LoweringPlan? inputs,
   CallbackThread thread,
@@ -71,12 +72,16 @@ final class _Emission(
     return name;
   }
 
+  /// Whether the loops of [body] are yet to be settled.
+  bool _settlesLate(MirFunction body) =>
+      _program.simplifies && _program.heapCalls != null && !body.has(.chain);
+
   static String _textName(int number) => 'dartc.string.$number';
 
   _Emitted _finish(int place, MirFunction body) {
     final texts = <StringData, String>{}, known = imports.length;
     final (lir, parts) = _lower(
-      body,
+      _settlesLate(body) ? body.settleLoops() : body,
       (text) => texts.putIfAbsent(text, () => _textName(texts.length)),
     );
     return (

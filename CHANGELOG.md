@@ -73,6 +73,7 @@
 
 ### 🐛 Fixes
 
+- **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
 - **A type without its type arguments is an error where no type arguments fit**, also if an alias hides that. With `typedef Both<T> = T Function(T)`, the class `A<T extends Both<A<T>>>` needs them written. Such an enum is an error, as is, before version 2.14 of the language, a function type with type parameters as a type argument or a bound.
