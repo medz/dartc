@@ -73,8 +73,8 @@ final class TlsIdentity({
   final bool needsTls13 = false,
   final bool allowsRenegotiation = false,
 }) {
-  /// What the libraries of the system made of this for the first connection.
-  Object? _native;
+  /// What each library made of this for its first connection.
+  final _native = <TlsLibrary, Object>{};
 }
 
 /// What is special about one connection.
@@ -152,8 +152,11 @@ abstract final class TlsLibrary() {
   (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password);
 
   /// Begins a connection, for which it has the abilities.
-  TlsSession open(TlsIdentity identity, TlsRequest request) =>
-      _connect(identity, identity._native ??= _prepare(identity), request);
+  TlsSession open(TlsIdentity identity, TlsRequest request) => _connect(
+    identity,
+    identity._native[this] ??= _prepare(identity),
+    request,
+  );
 
   Object _prepare(TlsIdentity identity);
   TlsSession _connect(TlsIdentity identity, Object native, TlsRequest request);
@@ -183,6 +186,10 @@ abstract base class TlsSession() {
 
   /// The other side sends no more.
   void receiveEnd();
+
+  /// Whether the other side ended without saying so, as far as the library
+  /// tells. Then somebody else may have cut the connection.
+  bool get wasCut => false;
 
   /// What to send to the other side, or null.
   Uint8List? takeOutput();

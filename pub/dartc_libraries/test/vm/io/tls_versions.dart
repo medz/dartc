@@ -202,7 +202,12 @@ Future<(String, int)> ask(SecureSocket socket) async {
   socket.write('GET / HTTP/1.0\r\n\r\n');
   final page = await utf8.decodeStream(socket);
   stderr.writeln('${socket.remotePort} answered');
-  await socket.close();
+  // In TLS 1.2 the server ended both sides, which only the socket may tell.
+  await failure(() async {
+    socket.write('more');
+    await socket.flush();
+  }());
+  await failure(socket.close());
   assert(page.contains('server accepts'), page);
   return (
     RegExp(r'(?:New|Reused), (\S+), Cipher').firstMatch(page)![1]!,

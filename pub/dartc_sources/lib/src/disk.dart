@@ -62,12 +62,11 @@ final class Disk(
           '${Uri.parse(inside).resolveUri(asked)}',
         );
       }
-      if (asked.isScheme('package')) {
+      if (asked.isScheme('package') && !isSystem(asked)) {
         final [package, ...rest] = asked.path.split('/');
-        final own = StandardLibraries.pathInPackage(package, rest.join('/'));
-        if (_standard.files.containsKey(own)) {
-          return StandardLibraries.nameOf(own);
-        }
+        return StandardLibraries.nameOf(
+          StandardLibraries.pathInPackage(package, rest.join('/')),
+        );
       }
     }
     if (StandardLibraries.pathOf(asked) case final path?) {

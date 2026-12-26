@@ -134,13 +134,19 @@ final class _OwnSession(
     } on own.TlsFailure catch (failure) {
       // Servers that use `dart:io` of the official dart never say that they
       // end, and others do not either.
-      if (failure.alert == .closeNotify) return null;
-      rethrow;
+      if (failure.alert != .closeNotify) rethrow;
+      wasCut = true;
+      return null;
     }
   });
 
   @override
+  var wasCut = false;
+
+  @override
   void write(Uint8List data) => run(() {
+    // The end of the server closes both sides in TLS 1.2.
+    if (_client.isClosed) throw const TlsFailure('The connection has ended');
     for (var at = 0; at < data.length;) {
       at += _client.write(Uint8List.sublistView(data, at));
     }
