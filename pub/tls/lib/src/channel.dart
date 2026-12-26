@@ -32,6 +32,9 @@ final class Channel() {
   /// Takes what the network brought.
   void add(Uint8List bytes) => _arrived.add(bytes);
 
+  /// Whether all that arrived is whole, so that nothing is known to follow.
+  bool get isWhole => _arrived.length == 0 && _messages.length == 0;
+
   /// What to send, or null if there is nothing.
   Uint8List? takeOutput() {
     if (_output.isEmpty) return null;

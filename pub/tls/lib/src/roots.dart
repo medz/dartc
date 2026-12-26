@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'certificate.dart';
 import 'pem.dart';
@@ -13,4 +14,10 @@ final class TlsRoots(final List<Certificate> certificates) {
   ///
   /// Throws a `TlsFailure` if one of them is damaged.
   factory pem(String text) => TlsRoots(certificatesIn(utf8.encode(text)));
+
+  /// The certificates in [all], each as its bytes.
+  ///
+  /// Throws a `TlsFailure` if one of them is damaged.
+  factory der(Iterable<Uint8List> all) =>
+      TlsRoots([...all.map(Certificate.new)]);
 }

@@ -55,6 +55,13 @@ const _ofPosix = {
   'io/signals',
 };
 
+/// Those with secure connections. Their clients can use `package:tls`
+/// everywhere.
+const _secure = {
+  'io/http', 'io/tls', 'io/tls_connections', 'io/tls_versions', //
+  'io/web_sockets',
+};
+
 void main() {
   // Below the package, whose configuration names what the programs import. The
   // path is in what is built, so it is the same in every run.
@@ -62,9 +69,12 @@ void main() {
     ..createSync(recursive: true);
   tearDownAll(() => work.deleteSync(recursive: true));
 
-  Future<String> buildSource(String source) {
+  Future<String> buildSource(String source, [List<String> flags = const []]) {
     final file = File('${work.path}/main.dart')..writeAsStringSync(source);
-    return buildByCommand(file.path, flags: ['--enable-asserts', '--symbols']);
+    return buildByCommand(
+      file.path,
+      flags: ['--enable-asserts', '--symbols', ...flags],
+    );
   }
 
   Future<void> expectServices(String executable, Set<String> expected) async {
@@ -94,24 +104,40 @@ void main() {
     expect(await names('DateTime.now()'), isNot(contains('RegExp')));
   });
 
+  Future<void> expectPasses(
+    String name,
+    Set<String> services, [
+    List<String> flags = const [],
+  ]) async {
+    final executable = await buildSource(
+      File('pub/dartc_libraries/test/vm/$name.dart')
+          .readAsStringSync()
+          .replaceAll('package:dartc_libraries/io/io.dart', 'dart:io')
+          .replaceAll('package:dartc_libraries/math/math.dart', 'dart:math')
+          .replaceAll(
+            'package:test/test.dart',
+            File('test/support/checks.dart').absolute.uri.toString(),
+          ),
+      flags,
+    );
+    final result = await runTestProgram(executable);
+    if (result != null) {
+      expect(result.exitCode, 0, reason: result.stderr);
+    }
+    await expectServices(executable, services);
+  }
+
   for (final MapEntry(key: name, value: services) in _programs.entries) {
-    test(name, () async {
-      final executable = await buildSource(
-        File('pub/dartc_libraries/test/vm/$name.dart')
-            .readAsStringSync()
-            .replaceAll('package:dartc_libraries/io/io.dart', 'dart:io')
-            .replaceAll('package:dartc_libraries/math/math.dart', 'dart:math')
-            .replaceAll(
-              'package:test/test.dart',
-              File('test/support/checks.dart').absolute.uri.toString(),
-            ),
-      );
-      final result = await runTestProgram(executable);
-      if (result != null) {
-        expect(result.exitCode, 0, reason: result.stderr);
-      }
-      await expectServices(executable, services);
-    }, testOn: _ofPosix.contains(name) ? '!windows' : null);
+    test(
+      name,
+      () => expectPasses(name, services),
+      testOn: _ofPosix.contains(name) ? '!windows' : null,
+    );
+    if (!_secure.contains(name)) continue;
+    test(
+      '$name with the TLS of Android',
+      () => expectPasses(name, services, ['-Ddartc.tls.own=true']),
+    );
   }
 
   test('the standard input is read synchronously up to its end', () async {

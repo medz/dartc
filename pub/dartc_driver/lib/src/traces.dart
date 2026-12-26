@@ -32,111 +32,170 @@ final class _FunctionLabels(
   /// first one's name, and neighbours with one name are told once.
   ///
   /// Words tell where the first function starts, how many bytes follow from
-  /// there, how many bits the place of a name takes, and where the names and
-  /// their parts are. One more for every 64 KiB of text counts the functions
-  /// that start before it. Then come the low half of each start, from the
-  /// first, and the places of the names, one right after the other. A place is
-  /// zero if the function is not Dart's and one if a trace leaves it out. A
-  /// name has a number for each of its parts, twice the place of that and one
-  /// more if another part follows. These numbers and the lengths before the
-  /// parts have seven bits to a byte. The last part can be read in whole words.
+  /// there, how many bits a code takes, how many blocks there are, and from which
+  /// code on a pair ends a name. Two for each block tell where its first function
+  /// starts, from the first of all, and at which bit the block does.
+  ///
+  /// The rest is bits, from the lowest of each byte on, and has seven more bytes
+  /// than it needs to be read in whole words. First come the two codes for each
+  /// pair, and then the blocks. A block has up to 32 functions. For each but the
+  /// first one it has how far that starts from the one before: the length of this
+  /// number in four bits, and then it without its highest one. Four bits of zero
+  /// end them. Then come the codes of the names, where a code from 128 on is a
+  /// pair, and any other a unit of text. Each name ends in 10. It is empty if a
+  /// trace leaves the function out, and 1 if that is not Dart's.
   Uint8List _encode(Map<String, int> symbols, int length) {
     final byPlace = <int, String?>{};
     for (final MapEntry(key: symbol, value: at) in symbols.entries) {
       byPlace.putIfAbsent(at, () => names[symbol]);
     }
-    final functions = <(int, String?)>[];
+    final starts = <int>[], text = <int>[];
+    String? last;
     for (final at in byPlace.keys.toList()..sort()) {
-      final name = byPlace[at];
-      if (functions.lastOrNull case (_, final last) when last == name) continue;
-      functions.add((at, name));
-    }
-    final (parts, partPlaces) = _partsOf(functions);
-    final told = BytesBuilder(copy: false), places = <String?, int>{null: 0};
-    places[''] = 1;
-    for (final (_, name) in functions) {
-      places.putIfAbsent(name, () {
-        final place = 2 + told.length, own = name!.split('.');
-        for (final (i, part) in own.indexed) {
-          _number(told, 2 * partPlaces[part]! + (i + 1 < own.length ? 1 : 0));
-        }
-        return place;
-      });
-    }
-    final first = functions.first.$1, count = functions.length;
-    final width = (2 + told.length).bitLength;
-    final regions = (length - first >> 16) + 1;
-    final starts = Uint16List(count), before = Int32List(regions + 1);
-    final own = Uint8List(width * count + 7 >> 3);
-    for (final (i, (start, name)) in functions.indexed) {
-      starts[i] = start - first;
-      before[(start - first >> 16) + 1] = i + 1;
-      final at = width * i, place = places[name]! << (at & 7);
-      for (var byte = 0; place >> 8 * byte != 0; byte++) {
-        own[(at >> 3) + byte] |= place >> 8 * byte;
+      final name = byPlace[at] ?? '\x01';
+      if (name == last) continue;
+      // Fifteen bits have to do for the way from one start to the next.
+      while (starts.isNotEmpty && at - starts.last > 0x7fff) {
+        _add(starts, text, starts.last + 0x7fff, last!);
       }
+      _add(starts, text, at, last = name);
     }
-    for (var i = 1; i <= regions; i++) {
-      if (before[i] == 0) before[i] = before[i - 1];
-    }
-    final header = Int32List(5);
-    final namesAt =
-        header.lengthInBytes +
-        before.lengthInBytes +
-        starts.lengthInBytes +
-        own.length;
+    final (codes, pairs, ends) = _paired(text);
+    final width = (127 + pairs.length).bitLength, first = starts.first;
+    final blocks = (starts.length + 31) >> 5;
+    final header = Int32List(5 + 2 * blocks);
     header.setAll(0, [
       first - (base == null ? 0 : symbols[base]!),
       length - first,
       width,
-      namesAt,
-      namesAt + told.length,
+      blocks,
+      ends,
     ]);
+    final bits = _Bits();
+    for (final pair in pairs) {
+      bits
+        ..add(pair >> 16, width)
+        ..add(pair & 0xffff, width);
+    }
+    var next = 0;
+    for (var i = 0; i < blocks; i++) {
+      final at = 32 * i;
+      header[5 + 2 * i] = starts[at] - first;
+      header[6 + 2 * i] = 8 * header.lengthInBytes + bits.length;
+      for (var j = at + 1; j < at + 32 && j < starts.length; j++) {
+        final far = starts[j] - starts[j - 1], length = far.bitLength;
+        bits
+          ..add(length, 4)
+          ..add(far - (1 << length - 1), length - 1);
+      }
+      bits.add(0, 4);
+      while (codes[next] != 0) {
+        bits.add(codes[next++], width);
+      }
+      next++;
+    }
     return (BytesBuilder(copy: false)
           ..add(header.buffer.asUint8List())
-          ..add(before.buffer.asUint8List())
-          ..add(starts.buffer.asUint8List())
-          ..add(own)
-          ..add(told.takeBytes())
-          ..add(parts)
+          ..add(bits.bytes)
           ..add(Uint8List(7)))
         .takeBytes();
   }
 
-  /// The parts of the names of [functions], those most used first, and where
-  /// each is among them.
-  static (Uint8List, Map<String, int>) _partsOf(
-    List<(int, String?)> functions,
-  ) {
-    final uses = <String, int>{};
-    for (final (_, name) in functions) {
-      if (name == null || name.isEmpty) continue;
-      for (final part in name.split('.')) {
-        uses.update(part, (n) => n + 1, ifAbsent: () => 1);
-      }
-    }
-    final text = BytesBuilder(copy: false), places = <String, int>{};
-    final parts = uses.keys.toList()
-      ..sort(
-        (a, b) => switch (uses[b]! - uses[a]!) {
-          0 => a.compareTo(b),
-          final more => more,
-        },
-      );
-    for (final part in parts) {
-      places[part] = text.length;
-      final bytes = utf8.encode(part);
-      _number(text, bytes.length);
-      text.add(bytes);
-    }
-    return (text.takeBytes(), places);
+  /// Adds a function to [starts], and its name to [text], where a zero ends each
+  /// block.
+  static void _add(List<int> starts, List<int> text, int at, String name) {
+    if (starts.isNotEmpty && starts.length & 31 == 0) text.add(0);
+    starts.add(at);
+    assert(name.codeUnits.every((unit) => unit < 128));
+    text
+      ..addAll(name.codeUnits)
+      ..add(10);
   }
 
-  static void _number(BytesBuilder output, int value) {
-    while (value >= 128) {
-      output.addByte(128 | value & 127);
-      value >>= 7;
+  /// [text] with codes for the pairs that are in it more than twice, the two
+  /// codes of each such pair, and from which code on they end a name. None goes
+  /// on after that, so that names can be counted without a look at the pairs. A
+  /// pair may have others in it. Those that come most often are replaced first,
+  /// many at once.
+  static (List<int>, List<int>, int) _paired(List<int> text) {
+    var codes = [...text, 0];
+    final pairs = <int>[], ends = {0, 10};
+    while (pairs.length < 4096 - 128) {
+      final counts = <int, int>{};
+      for (var i = 1; i < codes.length; i++) {
+        final a = codes[i - 1], b = codes[i];
+        if (b == 0 || ends.contains(a)) continue;
+        counts.update(a << 16 | b, (n) => n + 1, ifAbsent: () => 1);
+      }
+      final most = counts.values.fold(0, max);
+      if (most < 3) break;
+      final least = max(3, most * 3 >> 2);
+      final often = [
+        for (final MapEntry(key: pair, value: count) in counts.entries)
+          if (count >= least) count << 32 | pair,
+      ]..sort();
+      // No place may be in two of them.
+      final left = <int>{}, right = <int>{}, chosen = <int, int>{};
+      for (final counted in often.reversed) {
+        if (pairs.length == 4096 - 128) break;
+        final pair = counted & 0xffffffff, a = pair >> 16, b = pair & 0xffff;
+        if (right.contains(a) || left.contains(b)) continue;
+        left.add(a);
+        right.add(b);
+        final code = chosen[pair] = 128 + pairs.length;
+        if (ends.contains(b)) ends.add(code);
+        pairs.add(pair);
+      }
+      final next = <int>[];
+      for (var i = 0; i < codes.length; i++) {
+        final code = i + 1 < codes.length
+            ? chosen[codes[i] << 16 | codes[i + 1]]
+            : null;
+        next.add(code ?? codes[i]);
+        if (code != null) i++;
+      }
+      codes = next;
     }
-    output.addByte(value);
+    final order = [
+      for (var i = 0; i < 128; i++) i,
+      for (var i = 128; i < 128 + pairs.length; i++)
+        if (!ends.contains(i)) i,
+    ];
+    final first = order.length;
+    order.addAll(ends.skip(2));
+    final places = List.filled(order.length, 0);
+    for (final (i, code) in order.indexed) {
+      places[code] = i;
+    }
+    return (
+      [for (final code in codes) places[code]],
+      [
+        for (final code in order.skip(128))
+          if (pairs[code - 128] case final pair)
+            places[pair >> 16] << 16 | places[pair & 0xffff],
+      ],
+      first,
+    );
   }
+}
+
+/// Bits in bytes, from the lowest of each on.
+final class _Bits() {
+  final _bytes = BytesBuilder(copy: false);
+  var _rest = 0, _count = 0;
+
+  int get length => 8 * _bytes.length + _count;
+
+  /// Adds the lowest [count] bits of [value], which has no others.
+  void add(int value, int count) {
+    _rest |= value << _count;
+    _count += count;
+    for (; _count >= 8; _count -= 8) {
+      _bytes.addByte(_rest & 0xff);
+      _rest >>= 8;
+    }
+  }
+
+  /// All of them. No more can be added.
+  Uint8List get bytes => (_bytes..addByte(_rest)).takeBytes();
 }

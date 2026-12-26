@@ -7,7 +7,10 @@ import 'dart:typed_data';
 
 import 'apple_trust.dart';
 import 'certificate.dart';
+import 'client.dart';
 import 'failure.dart';
+import 'roots.dart';
+import 'system_roots.dart';
 import 'trust.dart';
 import 'windows_trust.dart';
 
@@ -15,6 +18,23 @@ import 'windows_trust.dart';
 /// itself, by what its users and its maker say about each certificate.
 bool get systemJudges =>
     Platform.isMacOS || Platform.isIOS || Platform.isWindows;
+
+/// Why the system does not trust the server that [client] judges, or null if it
+/// does. That takes a future if the system has to ask others first.
+///
+/// Those in [others] may vouch for the server too.
+FutureOr<TlsFailure?> judgeAsSystem(
+  TlsClient client, {
+  required DateTime now,
+  TlsRoots? others,
+}) {
+  if (!systemJudges) {
+    final more = others?.certificates ?? const [];
+    return client.judge(TlsRoots([...more, ...rootsInFiles()]), now: now);
+  }
+  if (others != null && client.judge(others, now: now) == null) return null;
+  return judgeBySystem(client.certificates, host: client.host, now: now);
+}
 
 /// Why the system does not trust the server [host] with [certificates], its own
 /// first, at the time [now], or null if it does.
