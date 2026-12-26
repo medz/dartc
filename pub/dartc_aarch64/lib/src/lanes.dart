@@ -149,16 +149,56 @@ extension on FunctionEmitter {
         return _words.add(opcode | m << 16 | n << 5 | d);
       }
     }
-    final first = wanted.first;
-    final made = wanted.any((at) => at != first) && (d == n || d == m) ? 29 : d;
-    _words.add(0x4e040400 | first << 19 | n << 5 | made); // DUP
-    for (final (i, at) in wanted.indexed) {
-      if (at == first) continue;
-      final from = at < 4 ? n : m;
-      final lanes = (at & 3) << 13 | (i << 3 | 4) << 16;
-      _words.add(0x6e000400 | lanes | from << 5 | made); // INS
+    if (n == m) {
+      // Another value can be in any register but V30 and V31.
+      final from = n == d && n != 30 ? 30 : n;
+      if (from != n) _words.add(0x4ea01c00 | n << 16 | n << 5 | from); // MOV
+      final first = wanted.first;
+      _words.add(0x4e040400 | first << 19 | from << 5 | d); // DUP
+      for (var i = 1; i < 4; i++) {
+        if (wanted[i] != first) _putLane(d, i, from, wanted[i]);
+      }
+      return;
     }
-    if (made != d) _words.add(0x4ea01c00 | made << 16 | made << 5 | d);
+    final [a, b, x, y] = [for (final at in wanted) at & 3];
+    if (d == n) {
+      _pairLanes(d, 0, a, b);
+      _putLane(d, 2, m, x);
+      _putLane(d, 3, m, y);
+    } else if (d == m) {
+      _pairLanes(d, 2, x, y);
+      _putLane(d, 0, n, a);
+      _putLane(d, 1, n, b);
+    } else {
+      _words.add(0x4e040400 | a << 19 | n << 5 | d); // DUP
+      if (b != a) _putLane(d, 1, n, b);
+      _putLane(d, 2, m, x);
+      _putLane(d, 3, m, y);
+    }
+  }
+
+  /// Makes the lanes [at] and after it of [d] what the lanes [first] and
+  /// [second] were. The other two lose what they have.
+  void _pairLanes(int d, int at, int first, int second) {
+    if (second != at) {
+      _putLane(d, at, d, first);
+      _putLane(d, at + 1, d, second);
+    } else if (first != at + 1) {
+      _putLane(d, at + 1, d, second);
+      _putLane(d, at, d, first);
+    } else {
+      final free = at ^ 2;
+      _putLane(d, free, d, at);
+      _putLane(d, at, d, first);
+      _putLane(d, at + 1, d, free);
+    }
+  }
+
+  /// Sets the lane [to] of [d] to the lane [at] of [from].
+  void _putLane(int d, int to, int from, int at) {
+    if (d == from && to == at) return;
+    final lanes = (to << 3 | 4) << 16 | at << 13;
+    _words.add(0x6e000400 | lanes | from << 5 | d); // INS
   }
 
   void _makeLanes(ValueId id, WordOp op) {
