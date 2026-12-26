@@ -162,17 +162,21 @@ extension on FunctionEmitter {
   }
 
   /// AESE adds a key before it substitutes the bytes. That of [op] comes last,
-  /// so the one before is zero.
+  /// so the one before is zero. The key is read last too: what holds the zero
+  /// is free for it by then, so that two registers are enough.
   void _cipherRound(BinaryLanes op, int d) {
     final n = _readLanes(op.left, _doubleScratch);
-    final m = _readLanes(op.right, d0 + 30);
-    final made = d == n || d == m ? 29 : d;
+    final key = _allocation.locations[op.right]!;
+    final keyed = key.isRegister && key.register - d0 == d;
+    final made = keyed ? _doubleScratch - d0 : d;
+    final zero = made == n ? 30 : made, other = made == n ? zero : n;
     _words
-      ..add(0x6f00e400 | made) // MOVI
-      ..add(0x4e284800 | n << 5 | made); // AESE
+      ..add(0x6f00e400 | zero) // MOVI
+      ..add(0x4e284800 | other << 5 | made); // AESE
     if (op.operation == .aesRound) {
       _words.add(0x4e286800 | made << 5 | made); // AESMC
     }
+    final m = _readLanes(op.right, d0 + 30);
     _words.add(0x6e201c00 | m << 16 | made << 5 | d); // EOR
   }
 
