@@ -151,6 +151,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     _mask = other._mask;
     _shift = other._shift;
     _used = other._used;
+    _isShared = false;
     _changes++;
     return true;
   }

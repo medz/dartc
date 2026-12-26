@@ -391,7 +391,14 @@ extension on _Builder {
       final args = [for (final a in _arguments(node)) a.value];
       return switch (target.name) {
         'known' => _knownAs(given.single, args.single),
-        'entryOf' => _callOwn('_entryOf', given, args),
+        'held' => _as(
+          args.single,
+          _declared(given.single)!,
+        ).typed(given.single),
+        'own' => _ownAs(given.single, args.single),
+        'isOwn' => _isOwn(given.single, args.single),
+        final name && ('entryOf' || 'startWalk' || 'nextIn' || 'restOf') =>
+          _callOwn('_$name', given, args),
         'codeForThreads' => _wordFunction(
           given.single as FunctionType,
           args.single,
