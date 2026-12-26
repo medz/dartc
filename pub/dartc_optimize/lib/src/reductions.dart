@@ -222,7 +222,7 @@ ValueId? _independentTerm(
 
 /// Follow the nonrecursive arm, including the join of a conditional.
 /// Only zero and the unmodified accumulator can reach the return.
-bool _returnsSum(BlockTable<BasicBlock<MirOp>> blocks, Edge edge) {
+bool _returnsSum(NumberedBlocks<MirOp> blocks, Edge edge) {
   final values = {edge.arguments.single: 1};
   while (true) {
     final block = blocks[edge.block]!;

@@ -193,12 +193,12 @@ final class FunctionBody<O extends Operation>(
   /// Whether an operation here is a [trait].
   bool has(Trait trait) => blocks.any((b) => b.has(trait));
 
-  Dominators<O> get dominators => _dominators ??= Dominators(blocks);
+  Dominators<O> get dominators => _dominators ??= Dominators.of(blockTable);
   Dominators<O>? _dominators;
 
   /// The blocks, what defines each value and the blocks with an edge to each
   /// one, once for each edge.
-  late final BlockTable<BasicBlock<O>> blockTable = tableOf(blocks);
+  late final NumberedBlocks<O> blockTable = NumberedBlocks(blocks);
   late final ValueTable<O> operations = _operations();
   late final Incoming<O> incoming = Incoming(this);
 
@@ -253,15 +253,7 @@ final class FunctionBody<O extends Operation>(
   }
 
   /// First block number available to a transformation.
-  late final int blockLimit = _blockLimit();
-
-  int _blockLimit() {
-    var limit = 0;
-    for (final b in blocks) {
-      if (b.id.index >= limit) limit = b.id.index + 1;
-    }
-    return limit;
-  }
+  int get blockLimit => blockTable.limit;
 
   /// One more than the largest value number. Avoid a list of all IDs.
   late final int valueLimit = _valueLimit();

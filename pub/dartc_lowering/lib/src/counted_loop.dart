@@ -200,7 +200,7 @@ final class _Loop._(
 
 /// One way through a loop of the blocks [_inside].
 final class _Trip(
-  final BlockTable<BasicBlock<WordOp>> _blocks,
+  final NumberedBlocks<WordOp> _blocks,
   final Incoming<WordOp> _incoming,
   final Set<BlockId> _inside,
 ) {

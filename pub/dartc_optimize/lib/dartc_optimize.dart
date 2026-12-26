@@ -227,7 +227,7 @@ ValueTable<int> _useCounts(MirFunction body) {
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {
-  BlockTable<BasicBlock<MirOp>> get blocks => body.blockTable;
+  NumberedBlocks<MirOp> get blocks => body.blockTable;
   ValueTable<MirOp> get ops => body.operations;
   Incoming<MirOp> get incoming => body.incoming;
   ValueTable<List<ValueId>> get arguments => body.arguments;
@@ -420,7 +420,7 @@ BasicBlock<MirOp> _continued(
 }
 
 List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
-  final byId = tableOf(blocks), live = Uint8List(byId.limit);
+  final byId = NumberedBlocks(blocks), live = Uint8List(byId.limit);
   final pending = [blocks.first.id];
   var count = 0;
   while (pending.isNotEmpty) {

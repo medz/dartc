@@ -100,7 +100,7 @@ Map<ValueId, int> _useCounts(MirFunction f) {
 
 /// The blocks [from] reaches without passing [header].
 Set<BlockId> _reachedBefore(
-  BlockTable<BasicBlock<MirOp>> blocks,
+  NumberedBlocks<MirOp> blocks,
   BlockId from,
   BlockId header,
 ) {

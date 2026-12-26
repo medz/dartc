@@ -9,9 +9,6 @@ extension type BlockTable<T extends Object>._(List<T?> _items) {
       id.index < _items.length ? _items[id.index] : null;
 
   void operator []=(BlockId id, T item) => _put(_items, id.index, item);
-
-  /// The numbers of all that it has are below this.
-  int get limit => _items.length;
 }
 
 /// What belongs to some of the values of a function, by their numbers. It
@@ -70,23 +67,31 @@ void _put<T extends Object>(List<T?> items, int at, T item) {
   items[at] = item;
 }
 
-/// [blocks] by their numbers, which nothing may change. It is the list itself
-/// if each has the number of its place.
-BlockTable<BasicBlock<O>> tableOf<O extends Operation>(
-  List<BasicBlock<O>> blocks,
+/// The blocks of a function by their numbers.
+final class NumberedBlocks<O extends Operation>(
+  final List<BasicBlock<O>> _blocks,
 ) {
-  var limit = 0, inPlace = true;
-  for (var i = 0; i < blocks.length; i++) {
-    final index = blocks[i].id.index;
-    if (index != i) inPlace = false;
-    if (index >= limit) limit = index + 1;
+  /// The place in [_blocks] of the block with each number, counted from one.
+  late final Int32List _places;
+
+  this {
+    var limit = 0;
+    for (final b in _blocks) {
+      if (b.id.index >= limit) limit = b.id.index + 1;
+    }
+    _places = Int32List(limit);
+    for (var i = 0; i < _blocks.length; i++) {
+      _places[_blocks[i].id.index] = i + 1;
+    }
   }
-  if (inPlace) return ._(blocks);
-  final table = BlockTable<BasicBlock<O>>(limit);
-  for (final b in blocks) {
-    table[b.id] = b;
+
+  /// All numbers are below this.
+  int get limit => _places.length;
+
+  BasicBlock<O>? operator [](BlockId id) {
+    final place = id.index < _places.length ? _places[id.index] : 0;
+    return place == 0 ? null : _blocks[place - 1];
   }
-  return table;
 }
 
 /// The blocks with an edge to each block of a function, once for each edge.
