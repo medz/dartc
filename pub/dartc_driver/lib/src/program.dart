@@ -75,8 +75,7 @@ enum _Arguments() {
   vector,
 }
 
-/// Whether [main] reads what the process gives it, or hands it to a block that
-/// may.
+/// Whether [main] reads, or a block of it is handed, what the process gives.
 _Arguments _argumentsOf(MirFunction main) {
   final [...given] = main.parameters;
   final reads =
