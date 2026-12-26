@@ -24,7 +24,7 @@
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
-- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35.
+- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, and a function of 8,000 statements 1.9 seconds instead of 6.6.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 23% less time and with 13% less memory, and `dart_style` in 21% less time. Reading a large document with `package:yaml` takes 63% less time, `dartdoc` 28% less and `protoc_plugin` 27% less, with 21% less memory.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
@@ -43,6 +43,7 @@
 - **Words compare without signs in one instruction**, where a package turns both with the lowest number, as Dart has no operator for that. The carry of a sum is then added at once, and a condition that only chooses 1 or 0 needs no branch.
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
 - **Functions that many others call run the small functions that they need without a call.** Programs with many hash tables run up to 13% fewer instructions, `package:yaml` 10% fewer, `package:markdown` 3% fewer, and dartc 1.9% fewer to build a small program.
+- **A comparison is made once.** In a program that has several ways to compare keys, tables with numbers as keys used all of them on each key, and a binary search asked twice which of its ends to move. dartc runs 0.7% fewer instructions to build a program.
 - **Loops take the length of an array once.** A run of `package:markdown` executes 5% fewer instructions.
 - **`contains`, `indexOf`, `indexWhere` and `every` of a usual list read it themselves.** dartc runs 1% fewer instructions to build a small program.
 - **Whether an object is a usual list takes one comparison**, where it took up to five. Each for-in loop over a `List` and many methods ask it. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.

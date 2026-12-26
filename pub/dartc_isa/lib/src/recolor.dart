@@ -10,7 +10,7 @@ final class _Exchange(final RegisterAllocation _plan) {
   /// go away when a value is in a certain one.
   late final _pairs = ValueTable<List<(ValueId, int)>>(_limit);
   late final _fixed = ValueTable<List<(int, int)>>(_limit);
-  final _holders = <int, List<ValueId>>{};
+  final _holders = <int, _Holders>{};
 
   /// The values with such moves, in the order in which they were found.
   final _paired = <ValueId>[], _placed = <ValueId>[];
@@ -25,7 +25,7 @@ final class _Exchange(final RegisterAllocation _plan) {
     for (var i = 0; i < _plan._first.length; i++) {
       final value = ValueId(i);
       if (_plan._first[i] < 0) continue;
-      if (_registerOf(value) case final r?) (_holders[r] ??= []).add(value);
+      if (_registerOf(value) case final r?) _holdersOf(r).add(value);
     }
     _collect();
     // Values can be added while the walk goes on, but wait just once.
@@ -49,9 +49,11 @@ final class _Exchange(final RegisterAllocation _plan) {
     }
     return {
       for (final MapEntry(:key, :value) in _holders.entries)
-        if (value.isNotEmpty) key,
+        if (value.count > 0) key,
     };
   }
+
+  _Holders _holdersOf(int register) => _holders[register] ??= _Holders(_plan);
 
   /// The address of the isolate stays where it is, as nothing writes it to
   /// another register.
@@ -142,8 +144,8 @@ final class _Exchange(final RegisterAllocation _plan) {
     }
     for (final v in best) {
       final old = _registerOf(v)!, next = old == from ? to : from;
-      _holders[old]!.remove(v);
-      (_holders[next] ??= []).add(v);
+      _holdersOf(old).remove(v);
+      _holdersOf(next).add(v);
       _locations[v] = .inRegister(next);
       if (_plan._losses(v, next) == 0) _plan._shelves.remove(v);
     }
@@ -158,16 +160,12 @@ final class _Exchange(final RegisterAllocation _plan) {
       final v = pending.removeLast();
       final next = _registerOf(v) == from ? to : from;
       if (!_fits(v, next)) return null;
-      final start = _plan._first[v.index], end = _plan._last[v.index];
-      for (final other in _holders[next] ?? const <ValueId>[]) {
-        if (_plan._first[other.index] <= end &&
-            start <= _plan._last[other.index] &&
-            !group.contains(other) &&
-            _plan._meet(v, other)) {
+      _holdersOf(next).meeting(v, (other) {
+        if (!group.contains(other) && _plan._meet(v, other)) {
           group.add(other);
           pending.add(other);
         }
-      }
+      });
     }
     return group;
   }
@@ -201,5 +199,50 @@ final class _Exchange(final RegisterAllocation _plan) {
       }
     }
     return saved;
+  }
+}
+
+/// The values in one register, by the stretches of the function that lie
+/// between their first and last places.
+final class _Holders(final RegisterAllocation _plan) {
+  final _stretches = <List<ValueId>>[];
+  var count = 0;
+
+  static int _stretch(int position) => position >> 7;
+
+  void add(ValueId v) {
+    count++;
+    final last = _stretch(_plan._last[v.index]);
+    while (_stretches.length <= last) {
+      _stretches.add([]);
+    }
+    for (var i = _stretch(_plan._first[v.index]); i <= last; i++) {
+      _stretches[i].add(v);
+    }
+  }
+
+  void remove(ValueId v) {
+    count--;
+    final last = _stretch(_plan._last[v.index]);
+    for (var i = _stretch(_plan._first[v.index]); i <= last; i++) {
+      _stretches[i].remove(v);
+    }
+  }
+
+  /// Calls [found] for those whose places overlap with those of [v]. One that
+  /// is in several stretches counts in the first of them.
+  void meeting(ValueId v, void Function(ValueId) found) {
+    final start = _plan._first[v.index], end = _plan._last[v.index];
+    final from = _stretch(start), to = _stretch(end);
+    for (var i = from; i <= to && i < _stretches.length; i++) {
+      for (final other in _stretches[i]) {
+        final first = _plan._first[other.index];
+        if (first <= end &&
+            start <= _plan._last[other.index] &&
+            (i == from || _stretch(first) == i)) {
+          found(other);
+        }
+      }
+    }
   }
 }
