@@ -18,7 +18,7 @@ bool _isAsciiBetween(String text, int start, int end) {
 String _withCase(String text, List<int> ranges, int first) =>
     _isAsciiBetween(text, 0, text.length)
     ? _asciiWithCase(text, first)
-    : _mappedText(text, ranges);
+    : _mappedText(text, ranges, first);
 
 String _asciiWithCase(String text, int first) {
   final length = text.length, result = NarrowText(length);
@@ -41,20 +41,63 @@ String _asciiWithCase(String text, int first) {
   return changed == 0 ? text : result.finish();
 }
 
-String _mappedText(String text, List<int> ranges) {
-  final result = StringBuffer._(text.length), runes = RuneIterator(text);
-  var hasChanged = false;
-  while (runes.moveNext()) {
-    final code = runes.current, mapped = _mappedCode(code, ranges);
-    hasChanged |= mapped != code;
-    result.writeCharCode(mapped);
+/// As [_withCase], unit by unit. Both characters of a pair take as many units.
+String _mappedText(String text, List<int> ranges, int first) {
+  final length = text.length, result = WideText(length);
+  // The range of the last letter, and what lies from its start to the next one.
+  var range = 0, start = 0, end = 0;
+  var all = 0, hasChanged = false;
+  for (var i = 0; i < length; i++) {
+    final unit = _unitAt(text, i);
+    var mapped = unit;
+    if (unit < 0x80) {
+      if (unit >= first && unit < first + 26) mapped = unit ^ 0x20;
+    } else {
+      final code = _isHighSurrogate(unit) ? _codeAt(text, i) : unit;
+      if (code < start || code >= end) {
+        final next = _rangesUpTo(code, ranges);
+        range = next == 0 ? 0 : ranges[next - 1];
+        start = range >> 40;
+        end = next == ranges.length ? 0x110000 : ranges[next] >> 40;
+      }
+      mapped = _moved(code, range);
+      if (code > 0xffff) {
+        hasChanged |= mapped != code;
+        result[i++] = _highSurrogate(mapped);
+        result[i] = _lowSurrogate(mapped);
+        all = 0xffff;
+        continue;
+      }
+    }
+    hasChanged |= mapped != unit;
+    all |= mapped;
+    result[i] = mapped;
   }
-  return hasChanged ? result.toString() : text;
+  if (!hasChanged) return text;
+  if (all > 0xff) return result.finish();
+  final narrow = NarrowText(length);
+  for (var i = 0; i < length; i++) {
+    narrow[i] = result[i];
+  }
+  return narrow.finish();
+}
+
+/// The character of [text] at [index], whose unit there starts a pair.
+int _codeAt(String text, int index) {
+  final high = _unitAt(text, index);
+  if (index + 1 == text.length) return high;
+  final low = _unitAt(text, index + 1);
+  return _isLowSurrogate(low) ? _codeOfPair(high, low) : high;
 }
 
 /// The character that [code] maps to in [ranges], or [code] itself.
 int _mappedCode(int code, List<int> ranges) {
-  // Find the last range that does not start after the character.
+  final next = _rangesUpTo(code, ranges);
+  return next == 0 ? code : _moved(code, ranges[next - 1]);
+}
+
+/// How many of [ranges] do not start after [code].
+int _rangesUpTo(int code, List<int> ranges) {
   var low = 0, high = ranges.length;
   while (low < high) {
     final middle = low + high >> 1;
@@ -64,9 +107,12 @@ int _mappedCode(int code, List<int> ranges) {
       high = middle;
     }
   }
-  if (low == 0) return code;
-  final range = ranges[low - 1], step = range >> 22 & 1;
-  final distance = code - (range >> 40);
+  return low;
+}
+
+/// What [range], the last one that does not start after [code], makes of it.
+int _moved(int code, int range) {
+  final distance = code - (range >> 40), step = range >> 22 & 1;
   return distance & step == 0 && distance >> step < (range >> 23 & 0xffff)
       ? code + range.toSigned(22)
       : code;

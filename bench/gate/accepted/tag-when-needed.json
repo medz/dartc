@@ -1,0 +1,7 @@
+{
+  "why": "identical of two values of unknown classes reads the kind of the second one only if the first is a number or a record. It takes 1.3 ns instead of 3.4. The function itself is 9 bytes longer; the rest is how tables and alignment fall.",
+  "bytes": {
+    "dart_style": 80,
+    "dartc": 136
+  }
+}
