@@ -1,4 +1,4 @@
 {
   "why": "Copying from an aligned source and clearing whole cache lines takes a quarter to a third less time on ARM64. The compiler holds that code for its Linux ARM64 programs.",
-  "bytes": {"dartc": 544}
+  "bytes": {"dartc": 640}
 }
