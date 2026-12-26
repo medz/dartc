@@ -1,0 +1,6 @@
+{
+  "why": "lastOrNull of where, whereType, skipWhile and expand walks once, so their tests run once for each element: up to twice as fast, and a test with an effect has it once.",
+  "bytes": {
+    "dartc": 56
+  }
+}

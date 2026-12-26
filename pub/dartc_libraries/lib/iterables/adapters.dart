@@ -65,7 +65,7 @@ final class _MappedIterator<S, T>(
 final class WhereIterable<E>(
   final Iterable<E> _source,
   final bool Function(E element) _test,
-) extends Iterable<E> {
+) extends Iterable<E> implements Searched {
   @override
   Iterator<E> get iterator => _WhereIterator(_source, _test);
 }
@@ -87,7 +87,8 @@ final class _WhereIterator<E>(
 }
 
 final class WhereTypeIterable<T>(final Iterable<Object?> _source)
-    extends Iterable<T> {
+    extends Iterable<T>
+    implements Searched {
   @override
   Iterator<T> get iterator => _WhereTypeIterator(_source);
 }
@@ -110,7 +111,7 @@ final class _WhereTypeIterator<T>(super.source)
 final class ExpandIterable<S, T>(
   final Iterable<S> _source,
   final Iterable<T> Function(S element) _expand,
-) extends Iterable<T> {
+) extends Iterable<T> implements Searched {
   @override
   Iterator<T> get iterator => _ExpandIterator(_source, _expand);
 }
@@ -251,7 +252,7 @@ final class _SkipIterator<E>(super.source, var int _left)
 final class SkipWhileIterable<E>(
   final Iterable<E> _source,
   final bool Function(E element) _test,
-) extends Iterable<E> {
+) extends Iterable<E> implements Searched {
   @override
   Iterator<E> get iterator => _SkipWhileIterator(_source, _test);
 }
