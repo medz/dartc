@@ -32,16 +32,25 @@ BasicBlock<WordOp> _swapped(
   }
   final unused = <ValueId>{};
 
-  /// The comparison that the only use of [condition] tests for being zero.
+  /// How many choices and branches of the block test [condition].
+  int tests(ValueId condition) => [
+    for (final (_, op) in block.definitions)
+      if (op is SelectI64) op.condition,
+    if (block.end case final Branch end) end.condition,
+  ].where((v) => v == condition).length;
+
+  /// The comparison that [condition] tests for being zero, if nothing else
+  /// than tests here reads that.
   ValueId? negated(ValueId condition) {
-    if (uses[condition.index] != 1) return null;
     if (ops[condition] case EqualI64(:final left, :final right)) {
       final (tested, zero) = switch ((ops[left], ops[right])) {
         (_, ConstI64(bits: 0)) => (left, right),
         (ConstI64(bits: 0), _) => (right, left),
         _ => (null, null),
       };
-      if (tested != null && ops[tested] is Comparison) {
+      if (tested != null &&
+          ops[tested] is Comparison &&
+          uses[condition.index] == tests(condition)) {
         unused.add(condition);
         if (uses[zero!.index] == 1) unused.add(zero);
         return tested;
