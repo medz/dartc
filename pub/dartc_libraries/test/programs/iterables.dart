@@ -172,6 +172,14 @@ void _extensions() {
   assert(_isList(numbers.indexed, [(0, 1), (1, 2)]));
   assert(numbers.firstOrNull == 1 && _Numbers(0).firstOrNull == null);
   assert(numbers.lastOrNull == 2 && numbers.singleOrNull == null);
+  // One walk finds the last, so a test runs once for each element.
+  var tested = 0;
+  final odd = _Numbers(4).where((x) => ++tested > 0 && x.isOdd);
+  assert(odd.lastOrNull == 3 && tested == 4);
+  assert(_Numbers(4).where((x) => x > 4).lastOrNull == null);
+  assert([1, 2].lastOrNull == 2 && <int>[].lastOrNull == null);
+  assert({1: 2}.values.lastOrNull == 2 && <int>{}.lastOrNull == null);
+  assert([1, 2].map((x) => -x).lastOrNull == -2);
   assert(numbers.elementAtOrNull(1) == 2 && numbers.elementAtOrNull(2) == null);
   assert(_isList(<int?>[1, null, 2].nonNulls, [1, 2]));
 }
