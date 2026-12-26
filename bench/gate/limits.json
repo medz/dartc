@@ -2,15 +2,15 @@
   "bytes": {
     "class_types": {
       "start": 31400,
-      "lowest": 31352
+      "lowest": 30712
     },
     "dart_style": {
       "start": 2007428,
-      "lowest": 1997172
+      "lowest": 1980800
     },
     "dartc": {
       "start": 6049652,
-      "lowest": 5606032
+      "lowest": 5088492
     },
     "hello": {
       "start": 1344,
@@ -18,7 +18,7 @@
     },
     "kept": {
       "start": 4488,
-      "lowest": 4488
+      "lowest": 4440
     },
     "lists": {
       "start": 1888,
@@ -26,23 +26,23 @@
     },
     "medium": {
       "start": 59336,
-      "lowest": 59064
+      "lowest": 57848
     },
     "record_list": {
       "start": 21792,
-      "lowest": 21696
+      "lowest": 20592
     },
     "record_map": {
       "start": 10168,
-      "lowest": 10168
+      "lowest": 9976
     },
     "record_set": {
       "start": 22080,
-      "lowest": 22064
+      "lowest": 20896
     },
     "record_sum": {
       "start": 24400,
-      "lowest": 24400
+      "lowest": 23776
     },
     "sieve": {
       "start": 2448,
@@ -50,12 +50,16 @@
     },
     "sum": {
       "start": 24400,
-      "lowest": 24400
+      "lowest": 23776
     },
     "trees": {
       "start": 4680,
-      "lowest": 4680
+      "lowest": 4632
     }
   },
-  "counted": []
+  "counted": [
+    "digest-next-nonce.json",
+    "names-of-late-objects.json",
+    "shared-ipv6-servers.json"
+  ]
 }
