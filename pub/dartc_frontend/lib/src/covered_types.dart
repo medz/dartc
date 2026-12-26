@@ -25,10 +25,8 @@ extension on _Builder {
     return switch (value.kind) {
       _Value.managed || _Instances(nullable: false) => _isOfType(value, wanted),
       _Functions(nullable: false) => _hasOwnType(value, wanted).word,
-      final kind when _onlyType(kind) != null => _hasOwnType(
-        value,
-        wanted,
-      ).word,
+      final kind when sources._onlyType(kind, false, settled: false) != null =>
+        _hasOwnType(value, wanted).word,
       _ => _isOfType(_toGeneral(value), wanted),
     };
   }
@@ -64,8 +62,12 @@ extension on _Builder {
           exitIf(f._isCovered(value, wanted, isSecond: true));
         }
         if (isAny) {
-          f._exitForFutureOr(value, wanted);
-          f._exitForRecord(value, wanted);
+          exitIf(f._isFutureOrValue(value, wanted));
+          final tag = f._tagWord(value).word;
+          final boxes = f.sources._madeBoxes;
+          f._onTag(tag, [for (final box in boxes) box.tag], () {
+            f._exit(f._recordHasType(value, wanted, boxes));
+          });
           f._exitForObject(value, wanted);
         }
         return f._hasOwnType(value, wanted);
@@ -73,21 +75,18 @@ extension on _Builder {
     );
   }
 
-  /// Leaves with whether [value] has the type [wanted] if that is a FutureOr.
-  /// The own type of a record with an object does not tell.
-  void _exitForFutureOr(_Typed value, _Typed wanted) => _onTrue(
+  /// The value argument of FutureOr can match a record by its fields.
+  /// Otherwise the usual test still has to consider a Future.
+  ValueId _isFutureOrValue(_Typed value, _Typed wanted) => _choose(
     _typeCall('_isFutureOr', [wanted]),
-    () => _exit(
-      _choose(
-        _isOfType(value, _argumentOf(wanted, 0)),
-        () => _flag(true),
-        () => _hasOwnType(value, wanted),
-      ),
-    ),
-  );
+    () => _boolean(_isOfType(value, _argumentOf(wanted, 0))),
+    () => _flag(false),
+  ).word;
 
-  _Typed _argumentOf(_Typed type, int i) =>
-      _callOwn('_argumentAt', const [], [type, _integer(_literal(i))]);
+  _Typed _argumentOf(_Typed type, int i) {
+    final arguments = _readOwn(type.as(sources._typeClass.kind), '_arguments');
+    return _readSlot(arguments.kind as _Storage, arguments.word, _literal(i));
+  }
 
   /// The tag of [value], an object or a general word.
   _Typed _tagWord(_Typed value) => _integer(
@@ -114,10 +113,17 @@ extension on _Builder {
     return _define(IntBelow(at, count));
   }
 
-  /// Whether the type that [value] has is a subtype of [wanted].
-  _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(
-    _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
-  );
+  /// Records have already been tested by shape and fields.
+  _Typed _hasOwnType(_Typed value, _Typed wanted) {
+    final _Typed type;
+    if (value.kind == _Value.managed) {
+      sources._typesShown.add(false);
+      type = _anyRuntimeType(value, _flag(false));
+    } else {
+      type = _runtimeType(value, isShown: false);
+    }
+    return _boolean(_typeCall('_isSubtype', [type, wanted]));
+  }
 
   /// Leaves with whether [value] has the type [wanted] if it is an object and a
   /// table has the types of all. If both have the same class, this compares the
@@ -139,44 +145,33 @@ extension on _Builder {
     });
   }
 
-  /// Leaves with whether [value] has the type [wanted] if it is a record. Each
-  /// field has to have its own type if that is one of records with this shape.
-  void _exitForRecord(_Typed value, _Typed wanted) {
-    final boxes = sources._madeBoxes;
-    final tag = _define(ValueTag(value.word, _tags));
-    _onTag(tag, [for (final box in boxes) box.tag], () {
-      if (_sharesRecords) {
-        final form = _as(
-          _anyForm(value),
-          objects.own('_TypeForm', const []).kind,
-        );
-        return _exit(
-          _choose(
-            _typeCall('_hasForm', [wanted, form]),
-            () => _callOwn('_fieldsHave', const [], [value, wanted]),
-            () => _hasOwnType(value, wanted),
-          ),
-        );
-      }
-      _exit(
-        _perBox(
-          value.word,
-          boxes,
-          (record, box) => _choose(
-            _typeCall('_hasForm', [
-              wanted,
-              _formObject(sources._formOf(box.kind)),
-            ]),
-            () => _hasFields(record, wanted, 0),
-            () => _hasOwnType(value, wanted),
-          ),
-        ),
+  /// Whether the boxed record [value] has the type [wanted]. A field
+  /// needs a test only when the type asks for this shape.
+  _Typed _recordHasType(_Typed value, _Typed wanted, List<_RecordBox> boxes) {
+    final type = wanted.as(sources._typeClass.kind);
+    final form = _readOwn(type, '_form').word;
+    _Typed other() => sources._needsRecordTypes
+        ? _hasOwnType(value, wanted)
+        : _callOwn('_otherRecordType', const [], [wanted]);
+    if (boxes._sharesRecords) {
+      return _choose(
+        _define(WordEquals(form, _anyForm(value).word)),
+        () => _callOwn('_fieldsHave', const [], [value, wanted]),
+        other,
       );
-    });
+    }
+    return _perBox(
+      value.word,
+      boxes,
+      (record, box) => _choose(
+        _define(WordEquals(form, _formObject(sources._formOf(box.kind)).word)),
+        () => _hasFields(record, wanted, 0),
+        other,
+      ),
+    );
   }
 
-  /// Whether the fields of [record] from [first] on have the arguments of
-  /// [type].
+  /// The matching shape says there is one type for every field of [record].
   _Typed _hasFields(_Typed record, _Typed type, int first) {
     if (first == (record.kind as _Record).fields.length) return _flag(true);
     final own = _argumentOf(type, first);

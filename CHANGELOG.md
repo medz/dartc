@@ -68,6 +68,7 @@
 - **One check for several indices.** A loop that takes eight elements on each trip checks the last index only. SHA-256 runs 6% fewer instructions.
 - **Loops check their indices before they start.** A loop such as `for (var i = 0; i < n; i++)` runs as far as its lists reach, and only a trip beyond that checks and throws. SHA-256 of `package:crypto` runs 8% fewer instructions, and a JPEG encoder and decoder 3% fewer.
 - **The optimizer passes over what it cannot improve.** dartc runs 1% fewer instructions to build a program, and is 1% smaller.
+- **Records reuse a constant `runtimeType` when dartc knows the types of their fields.** This also works for [nested records with reference fields](bench/mechanisms/record_types.md). Records stored in the same layout share code for comparison and hashing. ([#244](https://github.com/medz/dartc/issues/244))
 
 ### 📦 Size
 

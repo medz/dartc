@@ -276,6 +276,10 @@ final class LibraryMir(
   /// The objects that hold records, by the kinds of their fields.
   final _boxes = <String, _RecordBox>{};
 
+  /// Which records each shared parameter takes, and the callers that pass them.
+  late final _recordArguments =
+      <FormalParameterElement, ({Set<_Record> kinds, Set<_Unit> users})>{};
+
   /// The answers of [_limitsOf].
   final _limits = <_Routine, List<_Kind?>>{};
 
@@ -287,6 +291,9 @@ final class LibraryMir(
 
   /// Whether the types that code asks for of any value are shown.
   final _typesShown = <bool>{};
+
+  /// Whether any query of a general value can ask for a record type.
+  bool _asksRecords = false;
 
   /// The constant objects whose shape does not tell their type.
   final _constantInstances =

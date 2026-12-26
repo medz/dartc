@@ -395,8 +395,9 @@ extension on _Builder {
         _isOfType(args.first, _as(args.last, sources._typeKind)),
       ),
       'typeText' => _describedText(args.single),
-      'hasGenericFunctions' => _hasGenericFunctions(),
-      'hasFutureOr' => _hasFutureOr(),
+      'hasGenericFunctions' ||
+      'hasFutureOr' ||
+      'makesTypes' => _typeFeature(name),
       'isNarrow' => _boolean(_isNarrow(args.single.word)),
       'textBytes' => _integer(_define(ReadField(args.single.word, 1))),
       'narrowUnitAt' => _integer(

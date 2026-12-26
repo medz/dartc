@@ -163,6 +163,7 @@ dart run bench/compare.dart --references HEAD^ bench/mechanisms
 | [links](mechanisms/links.md) | a search tree built, walked and dropped |
 | [nullable](mechanisms/nullable.md) | `int?` and `double?` stored, passed and returned |
 | [pairs](mechanisms/pairs.md) | a growable list of pairs of integers |
+| [record types](mechanisms/record_types.md) | the type of three points with reference fields |
 | [exceptions](mechanisms/exceptions.md) | objects thrown through eight calls and caught by class |
 | [maps](mechanisms/maps.md) | counting by integer and by string |
 | [text](mechanisms/text.md) | lines of text with numbers in a `StringBuffer` |
