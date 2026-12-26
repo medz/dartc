@@ -15,7 +15,7 @@ extension _Optimizing on _Codegen {
   /// Optimizes each function after those that it calls. All of a level take in
   /// others before any of it changes, and are finished in their order, so where
   /// and when one is optimized does not matter.
-  Future<void> _optimizeAll(
+  Future<List<List<Declaration>>> _optimizeAll(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies,
     LeafInliner inliner,
@@ -78,6 +78,7 @@ extension _Optimizing on _Codegen {
         for (final id in small)
           if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
       ], inliner.update);
+      return levels;
     } finally {
       isolates?.stop();
     }

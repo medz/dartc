@@ -41,6 +41,7 @@ part 'src/local_objects.dart';
 part 'src/motion.dart';
 part 'src/names.dart';
 part 'src/parallel.dart';
+part 'src/parameters.dart';
 part 'src/passed_objects.dart';
 part 'src/polynomials.dart';
 part 'src/products.dart';

@@ -130,8 +130,10 @@ without static errors, or all of its errors.
 packed, and the facts that no single function tells.
 
 - A function is built once for each [representation](pub/dartc_frontend/lib/src/representation.dart)
-  of its arguments and type arguments. All references share one, so a program has
-  finitely many functions.
+  of its arguments and type arguments. References share a representation. An
+  [inherited method](pub/dartc_frontend/lib/src/instances.dart) that only forwards
+  a call can also keep the known class of its receiver. There is at most one such
+  variant per class for each representation.
 - What a body knows of its arguments, such as a few possible classes, holds for all
   callers. A caller that passes something else widens that, and the body is built
   again. Facts only widen, so this ends.
@@ -160,6 +162,10 @@ every test, and whenever asserts are on.
 **In:** the functions of a program. **Out:** functions with the same observable
 results, effects and exceptions, and fewer of them.
 
+Before inlining, the driver [plans library variables](pub/dartc_driver/lib/src/bindings.dart).
+A final object that starts with zeroes and is used only to read and write scalar
+fields can keep those fields directly in the isolate.
+
 The driver goes through the call graph [by levels](pub/dartc_driver/lib/src/optimizing.dart),
 each after those that it calls. All functions of a level see the same bodies.
 
@@ -173,6 +179,9 @@ each after those that it calls. All functions of a level see the same bodies.
    are optimized again.
 4. **After the last level**, functions that only one call still names move to it,
    those that nothing names go, and loops get the form that lowering expects.
+   For functions reached only by direct calls, all callers can agree to
+   [drop unused or constant arguments](pub/dartc_optimize/lib/src/parameters.dart).
+   Entries that workers may need keep their arguments.
 
 A pass finds computations by what the values are, never by how or in which package
 they are written. Some have [an instruction of their own](#arithmetic-with-an-instruction-of-its-own).
