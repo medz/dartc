@@ -87,7 +87,7 @@ extension on Inference {
         _element(element, elements);
       }
       _requireSpread(elements, written);
-      body.setArguments(node, written);
+      _setArguments(node, written);
       return _types.interface(type, written);
     }
     final (first, count) = _program.headers.variablesOf(type);
@@ -119,7 +119,7 @@ extension on Inference {
     }
     final solution = _allowed(constraints.solve(partial));
     _requireSpread(elements, solution);
-    body.setArguments(node, solution);
+    _setArguments(node, solution);
     return _types.interface(type, solution);
   }
 
@@ -133,7 +133,7 @@ extension on Inference {
             if (found.length == count) found[i],
         ].fold(TypeId.never, _algebra.bounds.up),
     ];
-    body.setArguments(node, arguments);
+    _setArguments(node, arguments);
     return _types.interface(type, arguments);
   }
 

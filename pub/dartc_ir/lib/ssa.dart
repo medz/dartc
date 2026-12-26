@@ -313,23 +313,18 @@ final class BasicBlock<O extends Operation>._(
     Iterable<(ValueId, O)> definitions,
     Transfer end, {
     bool cold = false,
-  }) : this._(
-         id,
-         .unmodifiable(parameters),
-         .unmodifiable(definitions),
-         end,
-         cold,
-       );
+  }) : this._(id, lasting(parameters), .unmodifiable(definitions), end, cold);
 
   /// This block with what is given in place of its own.
   BasicBlock<O> changed({
+    BlockId? id,
     Iterable<ValueId>? parameters,
     Iterable<(ValueId, O)>? definitions,
     Transfer? end,
     bool? cold,
   }) => ._(
-    id,
-    parameters == null ? this.parameters : .unmodifiable(parameters),
+    id ?? this.id,
+    parameters == null ? this.parameters : lasting(parameters),
     definitions == null ? this.definitions : .unmodifiable(definitions),
     end ?? this.end,
     cold ?? this.cold,
@@ -378,6 +373,11 @@ final class BasicBlock<O extends Operation>._(
     _ => false,
   };
 }
+
+/// [values] in a list that never changes. Most lists of a program are empty,
+/// and those take no room.
+List<ValueId> lasting(Iterable<ValueId> values) =>
+    values.isEmpty ? const <ValueId>[] : .unmodifiable(values);
 
 /// Whether two lists of one length hold the same values.
 bool sameValues<T>(List<T> a, List<T> b) {

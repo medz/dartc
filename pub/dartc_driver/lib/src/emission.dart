@@ -150,14 +150,10 @@ final class _Emission(
     Map<Declaration, MirFunction> bodies,
     String Function(StringData) literal,
   ) async {
-    final all = List<_Emitted?>.filled(bodies.length, null);
     final waiting = bodies.values.toList();
     bodies.clear();
-    await for (final function in _inIsolates(waiting)) {
-      all[function.place] = function;
-    }
     final code = <Fragment>[], parts = <Fragment>[];
-    for (final function in all.nonNulls) {
+    for (final function in await _finished(waiting)) {
       final names = {
         for (final (i, text) in function.texts.indexed)
           _textName(i): literal(text),
@@ -182,9 +178,9 @@ final class _Emission(
   @override
   InitialGrant? get result => _grant;
 
-  /// Finishes [bodies] in any order. A program that is too small for two
-  /// isolates stays in this one.
-  Stream<_Emitted> _inIsolates(List<MirFunction> bodies) async* {
+  /// The code of each of [bodies] in their order, which several isolates make
+  /// if the program is large enough for two. Takes them all out of the list.
+  Future<List<_Emitted>> _finished(List<MirFunction> bodies) async {
     final count = [
       _sizeOf(bodies) ~/ _isolateSize,
       Platform.numberOfProcessors,
@@ -194,28 +190,35 @@ final class _Emission(
       var packs = false;
       // Tests are small programs, and what is packed has to stay the same.
       assert(packs = true);
-      for (final (place, body) in bodies.indexed) {
-        yield _finish(place, packs ? _Batch.of([body], 0).opened.single : body);
-      }
-      return;
+      return [
+        for (final (i, body) in bodies.indexed)
+          _finish(i, packs ? _Batch.of([body], 0).opened.single : body),
+      ];
     }
+    final all = List<_Emitted?>.filled(bodies.length, null);
     final isolates = await _Isolates.start<_Share, List<_Emitted>>(
       count,
       _Emission(_program, {}, _grant),
     );
-    var sent = 0;
-    for (var first = 0; first < bodies.length; sent++) {
-      final batch = _Batch.of(bodies, first);
-      isolates.send(_Share(batch, batch.named(_symbols)));
-      first = batch.end;
-    }
-    bodies.clear();
-    for (; sent > 0; sent--) {
-      yield* Stream.fromIterable(await isolates.next());
+    var first = 0, sent = 0;
+    while (first < bodies.length || sent > 0) {
+      if (first < bodies.length && !isolates.areBusy) {
+        final batch = _Batch.of(bodies, first);
+        isolates.send(_Share(batch, batch.named(_symbols)));
+        first = batch.end;
+        sent++;
+        if (first == bodies.length) bodies.clear();
+      } else {
+        for (final function in await isolates.next()) {
+          all[function.place] = function;
+        }
+        sent--;
+      }
     }
     for (final grant in (await isolates.stop()).whereType<InitialGrant>()) {
       _grant!.join(grant);
     }
+    return all.nonNulls.toList();
   }
 }
 

@@ -1,0 +1,6 @@
+{
+  "why": "Types whose arguments fit no bound were accepted where an alias hid it, against the specification. Aliases now stay in types until their bounds are checked.",
+  "bytes": {
+    "dartc": 7056
+  }
+}

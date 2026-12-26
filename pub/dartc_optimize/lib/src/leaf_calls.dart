@@ -100,8 +100,9 @@ final class LeafInliner(
     _called(body).forEach(_settle);
     final only = <ValueId, Declaration>{
       for (final b in body.blocks)
-        for (final (id, op) in b.definitions)
-          if (op is SelectedFunction) id: ?_only(op.table),
+        if (b.has(.selection))
+          for (final (id, op) in b.definitions)
+            if (op is SelectedFunction) id: ?_only(op.table),
     };
     MirOp named(MirOp op) => switch (op) {
       StaticCall(
@@ -134,7 +135,8 @@ final class LeafInliner(
       return body;
     }
     return body.withBlocks([
-      for (final b in body.blocks) b.replacing((_, op) => named(op)),
+      for (final b in body.blocks)
+        b.names || only.isNotEmpty ? b.replacing((_, op) => named(op)) : b,
     ]);
   }
 
@@ -151,7 +153,11 @@ final class LeafInliner(
   /// them call an equal function, or the one that it passes its call on to.
   void _unite(MirFunction body) {
     final id = body.declaration, uses = _uses;
-    if (_writesOf(body) case final writes?) _writes[id] = writes;
+    if (_writesOf(body) case final writes?) {
+      _writes[id] = writes;
+    } else {
+      _giveUp(body);
+    }
     if (_classOf(body) case final tag?) _classes[id] = tag;
     if (_wordResult(body.signature) &&
         body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
@@ -201,7 +207,7 @@ final class LeafInliner(
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = bodyOf(target);
-    return body == null || body.callees.contains(target) || _readsFrame(body)
+    return body == null || _calls(body).contains(target) || _readsFrame(body)
         ? null
         : _Leaf(body);
   });
@@ -299,10 +305,11 @@ final class LeafInliner(
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
     var values = function.valueLimit, room = _busy.roomIn(function);
+    final self = _Leaf(function);
     // Callers take this one in as it is.
-    if (room > 0 && (_wraps(function) || _Leaf(function).brief)) room = 0;
+    if (room > 0 && (_wraps(function) || self.brief)) room = 0;
     for (final block in function.blocks) {
-      if (block.cold) continue;
+      if (block.cold || !block.names) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.catches(id)) continue;
         final guarded = _guarded(op.target);
@@ -316,6 +323,7 @@ final class LeafInliner(
             final more = max(1, callee.growth);
             if (!callee.light || more > room) continue;
             if (callee.needsFrameIn(function, id)) continue;
+            if (callee.multiplies && !_multiplies(function)) continue;
             room -= more;
             _busy.grow(function);
           }
@@ -324,8 +332,7 @@ final class LeafInliner(
         values += callee.body.valueLimit;
       }
     }
-    if (_Leaf(function).callBeside(calls)
-        case (final id, StaticCall(:final target))
+    if (self.callBeside(calls) case (final id, StaticCall(:final target))
         when !function.blocks.any((b) => b.catches(id))) {
       if (_leaf(target) case final callee?
           when callee.replacesFrame(function, id) &&
@@ -334,7 +341,8 @@ final class LeafInliner(
       }
     }
     final whole = calls.isEmpty ? function : _moveBodies(function, calls);
-    return _withoutFrame(whole, maxValues) ?? whole;
+    return _withoutFrame(calls.isEmpty ? self : _Leaf(whole), maxValues) ??
+        whole;
   }
 
   /// The body of [target] if it is guarded or only chooses a function, with
@@ -350,17 +358,14 @@ final class LeafInliner(
     return whole._room * copies <= _mostCopied ? whole : null;
   }
 
-  /// Bodies with those of the functions that they call.
-  final _wholes = <_Leaf, _Leaf?>{};
-
   /// What all copies of a body that calls several functions can take. One that
   /// the whole program calls would make it larger for little.
   static const _mostCopied = 512;
 
   _Leaf? _withCallees(_Leaf leaf) {
-    if (_wholes.containsKey(leaf)) return _wholes[leaf];
+    if (leaf.isWhole) return leaf.whole;
     // Functions that call each other find nothing here.
-    _wholes[leaf] = null;
+    leaf.isWhole = true;
     final bodies = <ValueId, MirFunction>{};
     for (final (call, next) in leaf.onward) {
       final inner = _guarded(next);
@@ -368,7 +373,7 @@ final class LeafInliner(
       bodies[call] = inner.body;
     }
     if (bodies.isEmpty) return null;
-    return _wholes[leaf] = _Leaf(_moveBodies(leaf.body, bodies));
+    return leaf.whole = _Leaf(_moveBodies(leaf.body, bodies));
   }
 
   /// Whether callers take [function] in place of a call, so that it has to
@@ -403,6 +408,7 @@ final class LeafInliner(
     var nextValue = function.valueLimit, tailValues = 0;
     final moving = _moves(function, isLast: isLast);
     for (final block in function.blocks) {
+      if (!block.names) continue;
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
           value,
@@ -473,6 +479,7 @@ final class LeafInliner(
   /// The blocks that run on every trip of a loop or on some of them, unless
   /// they lead to a failure.
   static Set<BlockId> _repeated(MirFunction function) {
+    if (!_hasLoop(function)) return const {};
     final cold = {
       for (final b in function.blocks)
         if (b.cold) b.id,

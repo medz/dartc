@@ -11,8 +11,9 @@ const _optimizerSize = 1 << 13;
 const _mostRepeated = 1 << 10;
 
 extension _Optimizing on _Codegen {
-  /// Optimizes each function after those that it calls. All of a level see the
-  /// same bodies of others, so where and when one is optimized does not matter.
+  /// Optimizes each function after those that it calls. All of a level take in
+  /// others before any of it changes, and are finished in their order, so where
+  /// and when one is optimized does not matter.
   Future<void> _optimizeAll(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies,
@@ -54,12 +55,11 @@ extension _Optimizing on _Codegen {
     try {
       final levels = _levels(bodies, roots);
       for (final level in levels) {
-        final next = await _optimizedIn(
+        await _optimizeIn(
           isolates,
           level.map((id) => inlined(inliner.bodyOf(id)!, inliner.inline)),
-          finished,
+          (body) => inliner.update(finished(body)),
         );
-        next.forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
       final live = _references(inliner.bodyOf, roots), small = <Declaration>[];
@@ -73,23 +73,22 @@ extension _Optimizing on _Codegen {
         if (numbered.valueLimit <= _mostRepeated) small.add(id);
       }
       // What moves is finished too, so there is little left to simplify.
-      final again = await _optimizedIn(isolates, [
+      await _optimizeIn(isolates, [
         for (final id in small)
           if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
-      ], (body) => body);
-      again.forEach(inliner.update);
+      ], inliner.update);
     } finally {
       isolates?.stop();
     }
   }
 
-  /// What [finish] makes of each of [bodies] once it is optimized. None of them
-  /// depends on another. Isolates start with the first while this one still
-  /// makes the rest, and it finishes them in their order as they come back.
-  Future<List<MirFunction>> _optimizedIn(
+  /// Gives each of [bodies] to [take] once it is optimized. None of them depends
+  /// on another. Isolates start with the first while this one still makes the
+  /// rest, and [take] gets them in their order as they come back.
+  Future<void> _optimizeIn(
     _Isolates<_Batch, _Batch>? isolates,
     Iterable<MirFunction> bodies,
-    MirFunction Function(MirFunction) finish,
+    void Function(MirFunction) take,
   ) async {
     final own = <MirFunction>[], read = <MirFunction>[];
     final sent = <int, _Batch>{};
@@ -107,15 +106,13 @@ extension _Optimizing on _Codegen {
     }
     final next = read.toList();
     _simplifyHere(next, first);
-    final finished = <MirFunction>[];
     for (final (i, body) in own.indexed) {
       while (sent.containsKey(i)) {
         final made = await isolates!.next();
         sent.remove(made.first)!.open(made, next);
       }
-      finished.add(finish(_settled(body, read[i], next[i])));
+      take(_settled(body, read[i], next[i]));
     }
-    return finished;
   }
 
   MirFunction _optimized(MirFunction body) {

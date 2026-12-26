@@ -148,6 +148,25 @@ const _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L753-L755
   'TypeSystem/upper-lower-bounds/up_A10_t02.dart':
       'expects a comparison with null to promote a variable of the type Never?',
+  // conservativeJoin and attachFinally: a variable that the block behind try
+  // assigns is not definitely unassigned after the statement.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L491-L510
+  'TypeSystem/flow-analysis/reachability_try_finally_A03_t02.dart':
+      'expects a variable that a try block assigns to be definitely unassigned',
+  // A value of the type dynamic is assignable to all types.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L927-L928
+  'Language/Functions/syntax_t47.dart':
+      'expects a value of the type dynamic not to be allowed as a Future',
+  // Only a declaration in a library of version 3.0 or later has to be base,
+  // final or sealed where one above it is.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L783-L786
+  'LanguageFeatures/Class-modifiers/versioning_A02_t04.dart':
+      'expects an older library to have to use modifiers that it has not',
+  // The types of a getter and a setter with one name have nothing to do with
+  // each other.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L43-L45
+  'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t04.dart': _setterType,
+  'LanguageFeatures/Enhanced-Enum/implementing_enum_A04_t16.dart': _setterType,
   // Type.toString in dart:core's type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
@@ -188,6 +207,7 @@ const _linkedDirectory =
     'expects a directory not to be found or deleted through a link to it';
 const _leadingZeros = 'expects an address to keep the zeros it was given with';
 const _terminal = 'reads a mode of a terminal, which the input is not';
+const _setterType = 'expects a setter to have to fit the getter of its name';
 const _loopAssigns =
     'expects a variable that a loop assigns to be definitely unassigned';
 

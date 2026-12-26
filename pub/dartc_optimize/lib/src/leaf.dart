@@ -2,6 +2,11 @@ part of '../dartc_optimize.dart';
 
 /// A body that calls can become, and what decides where it does.
 final class _Leaf(final MirFunction body) {
+  /// The body with those of the functions that it calls, if it can take them
+  /// in, and whether that was looked for.
+  _Leaf? whole;
+  bool isWhole = false;
+
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
@@ -9,9 +14,7 @@ final class _Leaf(final MirFunction body) {
     ValueId? destination,
   }) {
     final block = body.blocks.single;
-    final inputs = {
-      for (final (i, p) in block.parameters.indexed) p: arguments[i],
-    };
+    final inputs = _given(body, arguments);
     if (destination != null) inputs[(block.end as Return).value] = destination;
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
@@ -29,9 +32,7 @@ final class _Leaf(final MirFunction body) {
     _ => null,
   };
 
-  late final loops = body.blocks.any(
-    (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
-  );
+  late final loops = _hasLoop(body);
 
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails, and few enough for the time of the call to count.
@@ -280,6 +281,18 @@ final class _Leaf(final MirFunction body) {
     _ => false,
   };
 
+  /// Whether what the body returns can be a new object once the calls in it are
+  /// their bodies.
+  late final mayMake = body.blocks.any(
+    (b) => switch (b.end) {
+      Return(:final value) => switch (body.operations[value]) {
+        NewInstance() || StaticCall() || null => true,
+        _ => false,
+      },
+      _ => false,
+    },
+  );
+
   /// Whether the body can stand where an object is made: it has no loop and
   /// calls only what rarely runs.
   late final _short =
@@ -392,6 +405,11 @@ final class _Leaf(final MirFunction body) {
         passed: [for (final b in body.blocks) ...b.end.inputs],
       );
 }
+
+/// Whether a way can lead back in [body]: each loop has an edge to a number that
+/// is no higher.
+bool _hasLoop(MirFunction body) =>
+    body.blocks.any((b) => b.end.edges.any((e) => e.block.index <= b.id.index));
 
 /// The call that resumes an activation, and the field of a parameter that has
 /// the activation.

@@ -185,7 +185,7 @@ final class Headers(
       final bound = tree.rightNode(tree.itemNode(typeParameters, i));
       _types.setBound(
         VariableId(first.index + i),
-        bound.isNone ? objectOrNull : reader.readBound(bound),
+        bound.isNone ? objectOrNull : expand(reader.readBound(bound)),
       );
     }
     for (var i = 0; i < tree.count(typeParameters); i++) {
@@ -229,18 +229,27 @@ final class Headers(
   late final TypeId objectOrNull = _types.nullable(objectType);
 
   /// The type arguments that the declaration [id] has where they are left out.
-  List<TypeId> defaultsOf(DeclarationId id) {
+  List<TypeId> defaultsOf(DeclarationId id) => [
+    for (final type in writtenDefaultsOf(id)) expand(type),
+  ];
+
+  /// The same with the aliases that are in the bounds. They have to stay as
+  /// what they stand for may have a type parameter in places that make no type
+  /// that keeps to the bounds.
+  List<TypeId> writtenDefaultsOf(DeclarationId id) {
     final (first, count) = variablesOf(id);
     if (count == 0) return const [];
     if (_defaulted[id.index] == 0) {
       _requireBounds(id);
       final tree = _declarations.fileOf(id).tree, list = _typeParameters(id);
+      final reader = readerOf(id);
+      final bounds = [
+        for (var i = 0; i < count; i++) tree.rightNode(tree.itemNode(list, i)),
+      ];
       final values = defaultArguments(_types, first, [
-        for (var i = 0; i < count; i++)
-          tree.right(tree.itemNode(list, i)) == 0
-              ? TypeId.dynamicType
-              : _types.boundOf(VariableId(first.index + i)),
-      ], _variancesOf(id));
+        for (final bound in bounds)
+          bound.isNone ? TypeId.dynamicType : reader.readBound(bound),
+      ], variancesOf(id));
       _defaults[id.index] = _lists.add(values as List<int>);
       _defaulted[id.index] = 1;
     }
@@ -249,7 +258,7 @@ final class Headers(
 
   /// How the type that [id] declares changes with its type parameters. One
   /// that is not in it counts as if the type was a class.
-  List<Variance> _variancesOf(DeclarationId id) {
+  List<Variance> variancesOf(DeclarationId id) {
     final (first, count) = variablesOf(id);
     final type = _declarations.kind(id) == .alias ? thisType(id) : TypeId.none;
     return [
@@ -277,6 +286,33 @@ final class Headers(
     if (id == nullClass) return TypeId.nullType;
     if (id == futureOr) return _types.futureOr(arguments.single);
     return _types.interface(ClassId(id.index), arguments);
+  }
+
+  /// The same, but an alias that has type arguments stays.
+  TypeId writtenTypeOf(DeclarationId id, List<TypeId> arguments) =>
+      arguments.isNotEmpty && _declarations.kind(id) == .alias
+      ? _types.alias(id, arguments, variancesOf(id))
+      : typeOf(id, arguments);
+
+  /// [type] with what the aliases stand for in their places.
+  TypeId expand(TypeId type) {
+    if (!_types.hasAlias(type)) return type;
+    if (_types.kind(type) != .alias) return _types.mapParts(type, expand);
+    return typeOf(_types.aliasOf(type), [
+      for (final argument in _types.aliasArguments(type)) expand(argument),
+    ]);
+  }
+
+  /// What the alias [id] stands for with the [arguments], with the aliases that
+  /// are in that.
+  TypeId writtenBodyOf(DeclarationId id, List<TypeId> arguments) {
+    final tree = _declarations.fileOf(id).tree;
+    final type = tree.nodeAt(tree.rightPlace(_declarations.nodeOf(id)), 1);
+    return _types.substitute(
+      readerOf(id).readAsWritten(type),
+      variablesOf(id).$1,
+      arguments,
+    );
   }
 
   /// The type of `this` in a class.
