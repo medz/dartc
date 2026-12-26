@@ -21,11 +21,12 @@ jobs:
           dart pub get > /dev/null
           mkdir -p build && cp measure/*.dart build/
           dart tool/build.dart --checkout="$PWD" build/dartc.ours
-          entry=$(ls -t .dart_tool/dartc/*/main.dart | head -1)
-          dart compile exe "$entry" -o build/dartc.official > /dev/null
+          git apply measure/bases.patch
+          dart tool/build.dart --checkout="$PWD" build/dartc.bases
           for f in measure/*.dart; do
             n=$(basename "$f" .dart)
             build/dartc.ours build "build/$n.dart" -o "build/$n.ours" || true
+            build/dartc.bases build "build/$n.dart" -o "build/$n.bases" || true
             dart compile exe "build/$n.dart" -o "build/$n.official" > /dev/null || true
           done
           ls -la build | head -80
