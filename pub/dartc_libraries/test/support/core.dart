@@ -15,6 +15,7 @@ import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
 import 'package:dartc_libraries/utf8.dart';
 
 part 'bigint.dart';
+part 'bigint_inverse.dart';
 part 'bigint_text.dart';
 part 'digits.dart';
 part 'double_format.dart';

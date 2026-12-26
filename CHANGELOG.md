@@ -3,10 +3,12 @@
 ### ⚠️ Breaking changes
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- **`Future.value(value)` of a dynamic value is a `Future<Object>`**, as the language infers it, and not a `Future<dynamic>`. So it throws a `TypeError` for null, and members of its result need a cast. Write `Future<dynamic>.value(value)` for the old type. The same goes for each function with an argument of the type `FutureOr<T>?`.
 - **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
 
 ### 🌍 Platforms
 
+- **`https` and other secure connections of clients work on Android**, with no OpenSSL. They use TLS written in Dart, which has had no outside audit. `HttpClient` takes a response that tells no length as cut there, unless the server says that it ends.
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 
 ### ✨ New
@@ -27,9 +29,12 @@
 - **dartc keeps less of what it finds out about types.** Building a large program such as `dartdoc` takes 8% less memory.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
 - **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
+- **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 22% less time and with 7% less memory, and `dart_style` in 20% less time. Reading a large document with `package:yaml` takes 59% less time, `dartdoc` 30% less and `protoc_plugin` 29% less, with 21% less memory.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
+- **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
+- **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
 - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
 - **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
@@ -68,6 +73,7 @@
 - **Programs copy bytes with one routine**, not a second one for ranges that overlap. Most programs with lists and strings are 260 to 510 bytes smaller on Linux and Windows.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
+- **The names in stack traces take about half the room.** dart_style is 2.2% smaller, and dartc itself 1%.
 - **Making an object stays a call where the code in its place would take more room.** dartc is 2.3% smaller, dart_style 0.8%.
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
@@ -85,6 +91,8 @@
 
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
+- **A pattern takes the method `call` of an object where it needs a function**, as in `var (int Function(int) f) = Adder();`, and a generic function as a constant in a pattern gets its type arguments. Both ended with a `TypeError` or did not match.
+- **More programs build that dartc refused or stopped at.** A constant can name itself in a branch that is not taken, `const a = Name('a') + 'b'` works in a function for an extension type `Name`, a `dynamic` variable stays one after it was assigned, and so do members called with arguments on a `FutureOr`.
 - **A constant can be a constructor of an extension type**, as in `const id = UserId.new`. dartc ended with an exception.
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
@@ -99,6 +107,7 @@
 - **Zones run the callbacks that they are given.** Those of `scheduleMicrotask`, `createTimer` and `createPeriodicTimer` go through `run` or `runUnary`, once, and their errors to the handler of the zone. ([#623](https://github.com/medz/dartc/issues/623))
 - **`Future.onError` takes each result of the static type**, such as a double for a `Future<num>` that is a `Future<int>`. ([#638](https://github.com/medz/dartc/issues/638))
 - **An error whose `toString` throws ends only its isolate**, not the process. `SendPort.send` takes an `Isolate`. ([#618](https://github.com/medz/dartc/issues/618), [#619](https://github.com/medz/dartc/issues/619))
+- **`Isolate.ping` and `addOnExitListener` refuse a response that is no simple value**, as they document, such as an object of a class of the program. They sent it.
 - **`List.copyRange` asks of each element whether the target can hold it**, not of the list. ([#629](https://github.com/medz/dartc/issues/629))
 - **Views follow what they show.** `elementAt` and `last` of a cast set or queue cast one element, the keys of `asMap()` follow the list, and an iterator over the values or entries of a `SplayTreeMap` keeps its `current`. ([#630](https://github.com/medz/dartc/issues/630), [#631](https://github.com/medz/dartc/issues/631), [#632](https://github.com/medz/dartc/issues/632))
 - **`RegExp` has two more groups of ECMAScript:** `(?i:a)` changes flags for a part of a pattern, and groups in different alternatives can share a name. A Unicode pattern that starts between the two units of a character starts with that character. ([#633](https://github.com/medz/dartc/issues/633), [#634](https://github.com/medz/dartc/issues/634))

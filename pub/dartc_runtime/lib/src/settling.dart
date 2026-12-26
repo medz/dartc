@@ -1,5 +1,11 @@
 part of '../dartc_runtime.dart';
 
+/// Ends a collection, after which nothing waits for a visit. The parameters are
+/// the bytes that had marks before, whether the collection was a young one, and
+/// whether the chunks were full. Gives two if another collection has to follow
+/// at once, and otherwise what [_collectGarbage] does.
+const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
+
 /// What follows once all that is live has its marks: how much the program may
 /// use until the next collection, and where it finds that.
 abstract base class _Settling(
@@ -9,10 +15,65 @@ abstract base class _Settling(
 ) extends _Tracer {
   late final ValueId end;
 
+  /// Whether the chunks were full.
+  late final ValueId full;
+
   /// Begins another collection.
   late final WordBlock again;
 
   bool get everyAllocation => features.plan.everyAllocation;
+
+  /// If the program only used up its chunks, it goes on in those that are empty
+  /// again, and this returns at once. Otherwise it starts anew without any. The
+  /// block that this gives follows a collection that began so.
+  WordBlock _finishMoving(WordBlock drained) {
+    final moved = f.block(), quick = f.block(), slow = f.block();
+    final rest = f.block();
+    final chunks = drained.read(heap, _chunks);
+    drained.branch(chunks, moved, rest);
+    // Where the arena grew for them, objects from the chunks lie now.
+    moved.write(heap, _added, moved.number(-1 >>> 1));
+    final read = moved.read(heap, _scanned);
+    moved.write(heap, _reread, read);
+    final zero = moved.number(0);
+    final spent = moved.offset(moved.read(heap, _spent), _inChunks);
+    moved.write(heap, _spent, spent);
+    moved.write(heap, _fixed, moved.distance(chunks, moved.read(heap, _fixed)));
+    // What was made elsewhere may have died too, so look for it rather than let
+    // the arena grow by more than a budget.
+    final room = moved.either(
+      moved.read(heap, _top),
+      moved.less(spent, moved.read(heap, _budget)),
+    );
+    final threshold = moved.read(heap, _threshold);
+    final due = moved.less(_live(moved), moved.choose(room, threshold, zero));
+    // Where it read too much again, other chunks or none are better.
+    final enough = moved.choose(
+      moved.vain(read, moved.scaled(chunks, _nook)),
+      zero,
+      due,
+    );
+    final again = moved.choose(full, enough, zero);
+    moved.branch(again, quick, slow);
+    quick.call(_exchange, [quick.number(0)]);
+    final kept = quick.call(_keepNooks, [quick.number(_mostPins)]);
+    final ready = f.block();
+    quick.branch(
+      quick.less(quick.read(heap, _armedChunks), quick.scaled(kept, 2)),
+      ready,
+      slow,
+    );
+    ready.end = Return(ready.number(1));
+    slow.call(_keepNooks, [slow.number(0)]);
+    slow.jump(this.again);
+    return rest;
+  }
+
+  /// The bytes of the marked objects and of what they hold elsewhere.
+  ValueId _live(WordBlock b) {
+    final marked = b.read(heap, _old);
+    return features.native ? b.sum(marked, b.read(heap, _external)) : marked;
+  }
 
   /// What the program may allocate until the next collection. It pays for
   /// what every collection reads again: the stack, the remembered objects
@@ -22,12 +83,10 @@ abstract base class _Settling(
   /// The sum is least where the room grows with the root of what is traced.
   /// The numbers and text in an array are not.
   ValueId _allowance(WordBlock b, ValueId marked) {
-    final read = b.add(LoadWord(heap, .word, _scanned));
-    final marks = b.add(UnsignedDivideI64(marked, b.number(_granule)));
+    final read = b.read(heap, _scanned);
+    final marks = b.divided(marked, b.number(_granule));
     final repeated = b.offset(b.sum(read, marks), _minimumWindow);
-    final traced = reuse
-        ? b.add(SubI64(marked, b.add(LoadWord(heap, .word, _untraced))))
-        : marked;
+    final traced = reuse ? b.minus(marked, b.read(heap, _untraced)) : marked;
     final root = b.add(
       F64ToSignedI64(
         .towardZero,
@@ -40,42 +99,41 @@ abstract base class _Settling(
   void _resize(WordBlock drained, ValueId before, ValueId? youngOnly) {
     final due = f.block();
     var sized = f.block();
-    final marked = drained.add(LoadWord(heap, .word, _old));
+    final marked = drained.read(heap, _old);
     final live = features.native
-        ? drained.sum(marked, drained.add(LoadWord(heap, .word, _external)))
+        ? drained.sum(marked, drained.read(heap, _external))
         : marked;
     final budget = _allowance(drained, marked);
     final wanted = drained.chunks(drained.sum(marked, budget), most: _reserve);
     final current = drained.distance(start, end);
     if (youngOnly == null) {
-      drained.end = Jump(due.edge());
+      drained.jump(due);
     } else {
       // Garbage never makes the arena grow. What young collections kept may
       // have died since, so trace all of it before asking for more.
       final kept = f.block(), trace = f.block();
-      drained.end = Branch(youngOnly, kept.edge(), due.edge());
-      final threshold = kept.add(LoadWord(heap, .word, _threshold));
-      kept.end = Branch(
-        kept.add(
-          SelectI64(
-            kept.less(live, threshold),
-            kept.number(0),
-            kept.less(current, wanted),
-          ),
+      drained.branch(youngOnly, kept, due);
+      final threshold = kept.read(heap, _threshold);
+      kept.branch(
+        kept.choose(
+          kept.less(live, threshold),
+          kept.number(0),
+          kept.less(current, wanted),
         ),
-        trace.edge(),
-        sized.edge(),
+        trace,
+        sized,
       );
       trace.write(heap, _threshold, trace.number(0));
-      trace.end = Jump(again.edge());
+      trace.jump(again);
     }
     final room = _spare(due, live, before, marked, budget);
     due.write(heap, _threshold, due.sum(live, room));
-    due.end = Jump(sized.edge());
+    if (moves) _judge(due, before, marked);
+    due.jump(sized);
 
     sized.write(heap, _budget, budget);
     if (features.native) {
-      final external = sized.add(LoadWord(heap, .word, _external));
+      final external = sized.read(heap, _external);
       final more = sized.larger(sized.shiftedRight(external, 1), budget);
       final limit = sized.sum(external, more);
       sized.write(heap, _externalLimit, limit);
@@ -103,13 +161,33 @@ abstract base class _Settling(
       finish.write(heap, _spent, finish.number(0));
       finish.write(heap, _scan, start);
       finish.call(_gatherSpans, [given!]);
+      if (moves) finish.call(_arm, []);
     } else {
-      final cursor = finish.add(CallDirect(_nextHole, [start]));
+      final cursor = finish.call(_nextHole, [start]);
       if (everyAllocation) {
         finish.write(heap, _limit, cursor);
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// Decides whether new objects go into chunks until the next full collection.
+  /// Where most of them live on, but half of what was kept has died since, as in
+  /// a cache, a copy of each is in vain, and they are better off in the gaps that
+  /// the others leave.
+  void _judge(WordBlock b, ValueId before, ValueId marked) {
+    final kept = b.distance(b.read(heap, _lived), before);
+    final all = b.read(heap, _granted);
+    final given = b.distance(b.read(heap, _grantedThen), all);
+    // A copy counts as granted too.
+    final many = b.less(given, b.advance(kept, kept, 2));
+    final died = b.less(kept, b.scaled(b.distance(marked, before), 2));
+    b.write(heap, _rests, b.both(many, died));
+    b.write(heap, _sparse, died);
+    // What made the chunks a bad bargain may be over, so try them again.
+    b.write(heap, _reread, b.shiftedRight(b.read(heap, _reread), 1));
+    b.write(heap, _lived, marked);
+    b.write(heap, _grantedThen, all);
   }
 
   /// How much young collections may add before the next full one. Where all
@@ -123,35 +201,50 @@ abstract base class _Settling(
     ValueId marked,
     ValueId budget,
   ) {
-    final died = b.add(SubI64(before, marked));
-    final most = b.smaller(live, b.add(SubI64(live, died)));
+    final died = b.minus(before, marked);
+    final most = b.smaller(live, b.minus(live, died));
     return b.larger(b.larger(b.shiftedRight(live, 1), most), budget);
   }
 
   /// Zeroes [bytes] from [from] on, ending [at], then goes to [next].
   void _clear(WordBlock at, ValueId from, ValueId bytes, WordBlock next) {
     if (reuse) {
-      at.add(
-        CallDirect(Declaration(library: 'libc', name: 'memset'), [
-          from,
-          at.number(0),
-          bytes,
-        ]),
-      );
-      at.end = Jump(next.edge());
+      at.call(Declaration(library: 'libc', name: 'memset'), [
+        from,
+        at.number(0),
+        bytes,
+      ]);
+      at.jump(next);
       return;
     }
-    final to = at.add(AddI64(from, bytes));
+    final to = at.sum(from, bytes);
     // The region consists of a positive whole number of words.
     final word = f.block(1);
-    at.end = Jump(word.edge([from]));
+    at.jump(word, [from]);
     final address = word.parameters.single;
-    word.add(StoreWord(address, word.number(0), .word));
+    word.write(address, 0, word.number(0));
     final after = word.offset(address, 8);
-    word.end = Branch(
-      word.add(SignedLessI64(after, to)),
-      word.edge([after]),
-      next.edge(),
-    );
+    word.fork(word.less(after, to), word.edge([after]), next.edge());
+  }
+}
+
+/// The end of a collection as a service of its own, where its values have the
+/// registers to themselves.
+final class _Settler(PageServices pages, _Features features) extends _Settling {
+  this : super(pages, features, _settleHeap);
+
+  LirFunction build() {
+    final entry = f.block(3), begin = f.block();
+    final [before, youngOnly, chunksFull] = entry.parameters;
+    full = chunksFull;
+    heap = tally = entry.data(heapState);
+    start = entry.read(heap, _start);
+    end = entry.read(heap, _end);
+    bottom = entry.offset(start, _work);
+    entry.jump(begin);
+    again = f.block();
+    again.end = Return(again.number(2));
+    _resize(_finishMoving(begin), before, youngOnly);
+    return f.finish();
   }
 }

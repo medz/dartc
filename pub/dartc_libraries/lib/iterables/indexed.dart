@@ -98,25 +98,46 @@ final class ReversedView<E>(final Iterable<E> _source) extends IndexedView<E> {
 
 /// Goes through a list or an [IndexedView] from its end and fails if its length
 /// changes.
-final class _ReversedIterator<E>(final Iterable<E> _source)
+final class _ReversedIterator<E>(super.source)
+    extends Walker<E>
     implements Iterator<E> {
-  final int _length = _source.length;
-  int _read = 0;
-  E? _current;
+  this {
+    _left = _count;
+  }
+
+  final Iterable<E> _source = source;
+  final int _count = source.length;
+  int _left = 0;
 
   @override
   bool moveNext() {
-    checkUnchanged(_source, _length);
-    if (_read == _length) {
-      _current = null;
+    final (left, value) = priorIn<E>(
+      known<Iterator<E>>(_walked),
+      _length,
+      _left,
+    );
+    if (left == 0) {
+      rare();
+      return _moveOther();
+    }
+    _value = value;
+    _left = left - 1;
+    return true;
+  }
+
+  /// The same for a source that is no list, and at the end of a list.
+  bool _moveOther() {
+    checkUnchanged(_source, _count);
+    if (_left == 0) {
+      _value = null;
       return false;
     }
-    _current = _source.elementAt(_length - ++_read);
+    _value = _source.elementAt(--_left);
     return true;
   }
 
   @override
-  E get current => _current as E;
+  E get current => value;
 }
 
 /// The elements of a list or an [IndexedView] from [_start] to [_end], or to

@@ -47,45 +47,35 @@ extension on _Settling {
     final largest = b.larger(b.read(heap, _largest), current);
     b.write(heap, _largest, largest);
     final twice = b.scaled(wanted, 2);
-    final more = b.add(
-      SelectI64(
-        b.less(used, wanted),
-        b.larger(wanted, b.smaller(largest, twice)),
-        used,
-      ),
+    final more = b.choose(
+      b.less(used, wanted),
+      b.larger(wanted, b.smaller(largest, twice)),
+      used,
     );
-    b.end = Branch(
-      b.less(used, twice),
-      needs.edge([more, b.number(0)]),
-      full.edge(),
-    );
-    stay.end = Jump(next.edge([used, stay.number(0)]));
-    full.end = Branch(youngOnly, stay.edge(), calm.edge());
+    b.fork(b.less(used, twice), needs.edge([more, b.number(0)]), full.edge());
+    stay.jump(next, [used, stay.number(0)]);
+    full.branch(youngOnly, stay, calm);
     final last = calm.read(heap, _needed);
     final least = calm.smaller(last, calm.scaled(largest, 16));
-    final need = calm.add(UnsignedDivideI64(calm.scaled(twice, 16), used));
-    final patience = calm.add(MulI64(least, calm.offset(need, 1)));
-    calm.end = Branch(
+    final need = calm.divided(calm.scaled(twice, 16), used);
+    final patience = calm.times(least, calm.offset(need, 1));
+    calm.branch(
       calm.less(calm.distance(last, granted), patience),
-      stay.edge(),
-      settled.edge(),
+      stay,
+      settled,
     );
     // To read the marks takes the longer the larger the arena is.
     final few = settled.larger(
       twice,
       settled.start(settled.shiftedRight(current, 3)),
     );
-    settled.end = Branch(
-      settled.less(used, settled.scaled(few, 2)),
-      stay.edge(),
-      fewer.edge(),
-    );
+    settled.branch(settled.less(used, settled.scaled(few, 2)), stay, fewer);
     // The peak may have left many remembered objects on the work stack. It is
     // empty now, and had room for a word for the smallest object.
     _discard(fewer, pages, bottom, fewer.shiftedRight(current, 1));
-    fewer.end = Jump(needs.edge([few, fewer.number(1)]));
+    fewer.jump(needs, [few, fewer.number(1)]);
     needs.write(heap, _needed, granted);
-    needs.end = Jump(next.edge(needs.parameters));
+    needs.jump(next, needs.parameters);
     final [share, given] = next.parameters;
     final bytes = next.larger(current, share);
     next.write(heap, _idle, next.distance(share, bytes));
@@ -110,9 +100,29 @@ void _giveSpan(
   final from = b.start(b.offset(p, _chunk + 23));
   final bytes = b.distance(from, b.start(q));
   final some = b.less(b.number(0), bytes);
-  b.end = Branch(b.add(SelectI64(some, gives, b.number(0))), give.edge(), next);
+  b.fork(b.choose(some, gives, b.number(0)), give.edge(), next);
   _discard(give, pages, from, bytes);
   give.end = Jump(next);
+}
+
+/// Indexes the wide spans after a collection. What follows the last mark
+/// becomes the grant, however little it is, where growth can extend it in
+/// place. No other span reaches into it.
+LirFunction _gather(PageServices pages, {required bool moves}) {
+  final f = WordBuilder(_gatherSpans), b = f.block(1), done = f.block(1);
+  final gives = b.parameters.single, tail = done.parameters.single;
+  final heap = b.data(heapState);
+  final start = b.read(heap, _start), end = b.read(heap, _end);
+  if (moves) {
+    b.jump(done, [
+      b.call(_walkSpans, [start, end, gives]),
+    ]);
+  } else {
+    _walkFree(f, b, pages, start: start, end: end, gives: gives, done: done);
+  }
+  done.write(heap, moves ? _lastMark : _tail, tail);
+  _endSooner(f, done, pages, heap, start, end, tail);
+  return f.finish();
 }
 
 /// Makes what follows [tail] the grant and returns. The arena ends sooner if
@@ -134,13 +144,12 @@ void _endSooner(
   );
   final least = b.sum(start, used);
   b.renew(heap, tail, least);
-  b.write(heap, _tail, tail);
   final less = b.distance(used, size);
-  b.end = Branch(less, shorter.edge(), ended.edge());
+  b.branch(less, shorter, ended);
   shorter.write(heap, _idle, shorter.distance(less, idle));
   shorter.write(heap, _end, least);
   _discard(shorter, pages, least, less);
-  shorter.end = Jump(ended.edge());
+  shorter.jump(ended);
   ended.end = Return(ended.number(0));
 }
 

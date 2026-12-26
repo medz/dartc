@@ -1,5 +1,6 @@
 /// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. They work
+/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. Clients on
+/// Android use `package:tls`, since that system has none for programs. All work
 /// on memory, so that others move the bytes.
 library;
 
@@ -11,12 +12,14 @@ import 'dart:typed_data';
 import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/mailbox.dart';
-import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/primitives.dart' hide own;
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart'
     show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
+import 'package:tls/system.dart' as own;
+import 'package:tls/tls.dart' as own;
 
 part 'abilities.dart';
 part 'certificate.dart';
@@ -30,6 +33,7 @@ part 'network_framework.dart';
 part 'network_functions.dart';
 part 'openssl.dart';
 part 'openssl_functions.dart';
+part 'own.dart';
 part 'schannel.dart';
 part 'schannel_identity.dart';
 part 'secure_transport.dart';
@@ -69,8 +73,8 @@ final class TlsIdentity({
   final bool needsTls13 = false,
   final bool allowsRenegotiation = false,
 }) {
-  /// What the libraries of the system made of this for the first connection.
-  Object? _native;
+  /// What each library made of this for its first connection.
+  final _native = <TlsLibrary, Object>{};
 }
 
 /// What is special about one connection.
@@ -106,25 +110,34 @@ final class TlsRequest({
   }
 }
 
-/// A library of the system.
+/// A library of the system, or [_Own].
 abstract final class TlsLibrary() {
   /// Those that this system has.
-  static final List<TlsLibrary> all = isDarwin
+  static final List<TlsLibrary> all = _prefersOwn || !isDarwin && isMobile
+      ? [_Own(), ..._ofSystem()]
+      : _ofSystem();
+
+  static List<TlsLibrary> _ofSystem() => isDarwin
       ? [?_NetworkFramework.load(), _SecureTransport()]
       : isWindows
       ? [_Schannel()]
       : [?OpenSsl.load()];
 
+  /// Whether clients use `package:tls` where the system has a library too.
+  static const _prefersOwn = bool.fromEnvironment('dartc.tls.own');
+
   /// Reads keys and certificates.
   static TlsLibrary get instance =>
-      all.firstOrNull ?? (throw const TlsFailure('The system has no TLS'));
+      all.where((library) => library is! _Own).firstOrNull ??
+      (throw const TlsFailure('The system has no TLS'));
 
   /// The library that has what a connection needs, which keeps it whatever
   /// happens.
   static TlsLibrary choose(TlsIdentity identity, TlsRequest request) {
     final libraries = {
       for (final library in all)
-        ?library.abilities(isServer: request.isServer): library,
+        if (library is! _Own || identity.key == null)
+          ?library.abilities(isServer: request.isServer): library,
     };
     return libraries[TlsAbilities.best(libraries.keys, identity, request)]!;
   }
@@ -139,8 +152,11 @@ abstract final class TlsLibrary() {
   (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password);
 
   /// Begins a connection, for which it has the abilities.
-  TlsSession open(TlsIdentity identity, TlsRequest request) =>
-      _connect(identity, identity._native ??= _prepare(identity), request);
+  TlsSession open(TlsIdentity identity, TlsRequest request) => _connect(
+    identity,
+    identity._native[this] ??= _prepare(identity),
+    request,
+  );
 
   Object _prepare(TlsIdentity identity);
   TlsSession _connect(TlsIdentity identity, Object native, TlsRequest request);
@@ -170,6 +186,10 @@ abstract base class TlsSession() {
 
   /// The other side sends no more.
   void receiveEnd();
+
+  /// Whether the other side ended without saying so, as far as the library
+  /// tells. Then somebody else may have cut the connection.
+  bool get wasCut => false;
 
   /// What to send to the other side, or null.
   Uint8List? takeOutput();

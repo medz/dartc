@@ -370,7 +370,13 @@ final class ConstructorRules(final Program _program) {
     for (final field in _declarations.inside(owner)) {
       if (!_program.members.isField(field)) continue;
       final modifiers = _modifiersOf(field);
-      if (!modifiers.has(.isFinal) || modifiers.has(.late)) {
+      if (modifiers.has(.isFinal) && modifiers.has(.late)) {
+        _declarations.fail(
+          field,
+          'a class with a const constructor cannot have a late final field',
+        );
+      }
+      if (!modifiers.has(.isFinal)) {
         _declarations.fail(
           own.id,
           'a class with a const constructor can only have final fields',

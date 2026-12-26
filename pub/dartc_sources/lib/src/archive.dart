@@ -10,25 +10,46 @@ import 'standard.dart';
 
 /// The libraries of [checkout] as the text of one string constant, for the
 /// compiler that is built from it and has them inside: the digest of
-/// [checkerOf], then each character a byte of the compressed files. The digest
-/// is outside them, so that the text is as long whatever it says.
+/// [checkerOf], then each character a byte. Those are how long the first of two
+/// compressed parts is, and the parts. The digest is outside them, so that the
+/// text is as long whatever it says.
+///
+/// The first part has a list with the lengths of the files of each part, by
+/// their paths, and then its files. The second has what only programs need that
+/// use `dart:io`, so that the others need not wait until it is decompressed.
 String packLibraries(Uri checkout) {
   final files = {
     for (final MapEntry(:key, :value) in StandardLibraries.read(
       checkout,
     ).files.entries)
-      key: _withoutLineComments(value),
+      key: _withoutLineComments(value()),
   };
+  final parts = [
+    for (final isLater in [false, true])
+      {
+        for (final MapEntry(:key, :value) in files.entries)
+          if (_later.contains(key.split('/').first) == isLater) key: value,
+      },
+  ];
   final lengths = utf8.encode(
-    jsonEncode(files.map((path, text) => MapEntry(path, text.length))),
+    jsonEncode([
+      for (final part in parts)
+        part.map((path, text) => MapEntry(path, text.length)),
+    ]),
   );
-  final packed = BytesBuilder(copy: false)
-    ..add((ByteData(4)..setUint32(0, lengths.length)).buffer.asUint8List())
-    ..add(lengths);
-  files.values.forEach(packed.add);
+  final first = _packed([_word(lengths.length), lengths, ...parts[0].values]);
   return '${checkerOf(files, checkout)}'
-      '${latin1.decode(_codec.encode(packed.takeBytes()))}';
+      '${latin1.decode(_word(first.length))}$first${_packed(parts[1].values)}';
 }
+
+String _packed(Iterable<List<int>> pieces) =>
+    latin1.decode(_codec.encode([for (final piece in pieces) ...piece]));
+
+/// The directories of the second part.
+const _later = {'compression', 'io', 'packages', 'tls'};
+
+Uint8List _word(int value) =>
+    (ByteData(4)..setUint32(0, value)).buffer.asUint8List();
 
 /// The digest of all that decides which errors a compiler with the libraries
 /// [files] finds: those, and the sources of every package that the compiler of
@@ -87,17 +108,30 @@ StandardLibraries unpackLibraries(
 }) {
   // A digest in hexadecimal digits.
   const digits = 64;
-  final packed = latin1.encode(text.substring(digits));
-  final bytes = Uint8List.fromList(_codec.decode(packed));
-  var at = 4 + ByteData.sublistView(bytes).getUint32(0);
+  Uint8List part(int from, [int? to]) => Uint8List.fromList(
+    _codec.decode(latin1.encode(text.substring(from, to))),
+  );
+  const start = digits + 4;
+  final word = latin1.encode(text.substring(digits, start));
+  final end = start + ByteData.sublistView(word).getUint32(0);
+  final first = part(start, end);
+  late final second = part(end);
+  final names = 4 + ByteData.sublistView(first).getUint32(0);
   final lengths = jsonDecode(
-    utf8.decode(Uint8List.sublistView(bytes, 4, at)),
-  ) as Map<String, Object?>;
+    utf8.decode(Uint8List.sublistView(first, 4, names)),
+  ) as List<Object?>;
+  final files = <String, Uint8List Function()>{};
+  for (final (index, part) in lengths.indexed) {
+    var at = index == 0 ? names : 0;
+    for (final MapEntry(key: path, value: length)
+        in (part! as Map<String, Object?>).entries) {
+      final from = at, to = at += length! as int;
+      files[path] = () =>
+          Uint8List.sublistView(index == 0 ? first : second, from, to);
+    }
+  }
   return StandardLibraries(
-    {
-      for (final MapEntry(key: path, value: length) in lengths.entries)
-        path: Uint8List.sublistView(bytes, at, at += length! as int),
-    },
+    files,
     cache: Cache.of(environment ?? Platform.environment),
     checker: text.substring(0, digits),
   );

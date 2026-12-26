@@ -7,10 +7,14 @@ const disposeHeap = Declaration(library: 'dartc:runtime', name: 'dispose');
 const dropHeap = Declaration(library: 'dartc:runtime', name: 'dropHeap');
 const unmapPages = Declaration(library: 'libc', name: 'munmap');
 
-/// A non-moving address gives stable identity without writing the header,
-/// including for constants in a read-only mapping.
+/// The call takes the registers for the object and its former address.
+const hashing = CallSignature(changes: 3);
+
+/// The address that an object first had tells it from others. Its header says if
+/// that is not where it is.
 WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
-  final product = add(MulI64(object, add(ConstI64(0x9e3779b97f4a7c15))));
+  final first = add(CallDirect(hashAddress, [object], signature: hashing));
+  final product = add(MulI64(first, add(ConstI64(0x9e3779b97f4a7c15))));
   return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
 }
 
@@ -25,14 +29,43 @@ LirFunction _reinterpret(Declaration id, CallSignature signature) {
 LirFunction _countCollections() {
   final f = WordBuilder(countCollections);
   final b = f.block();
-  final heap = b.add(DataAddress(heapState));
-  b.end = Return(b.add(LoadWord(heap, .word, _collections)));
+  final heap = b.data(heapState);
+  b.end = Return(b.read(heap, _collections));
   return f.finish();
 }
 
 extension WordMemory on WordBlock {
   ValueId sum(ValueId a, ValueId b) => add(AddI64(a, b));
   ValueId less(ValueId a, ValueId b) => add(SignedLessI64(a, b));
+  ValueId minus(ValueId a, ValueId b) => add(SubI64(a, b));
+  ValueId minusProduct(ValueId a, ValueId b, ValueId c) =>
+      add(SubProductI64(a, b, c));
+  ValueId times(ValueId a, ValueId b) => add(MulI64(a, b));
+  ValueId divided(ValueId a, ValueId b) => add(UnsignedDivideI64(a, b));
+  ValueId both(ValueId a, ValueId b) => add(AndI64(a, b));
+  ValueId either(ValueId a, ValueId b) => add(OrI64(a, b));
+  ValueId differs(ValueId a, ValueId b) => add(XorI64(a, b));
+  ValueId equal(ValueId a, ValueId b) => add(EqualI64(a, b));
+  ValueId below(ValueId a, ValueId b) => add(UnsignedLessI64(a, b));
+  ValueId shiftedLeft(ValueId value, ValueId bits) =>
+      add(ShiftLeftI64(value, bits));
+
+  /// The first of two values if [test] is not zero, and otherwise the second.
+  ValueId choose(ValueId test, ValueId a, ValueId b) =>
+      add(SelectI64(test, a, b));
+  ValueId data(String symbol) => add(DataAddress(symbol));
+  ValueId load(ValueId base, AccessWidth width, [int at = 0]) =>
+      add(LoadWord(base, width, at));
+  void store(ValueId base, ValueId value, AccessWidth width, [int at = 0]) =>
+      add(StoreWord(base, value, width, at));
+
+  void branch(ValueId test, WordBlock then, WordBlock otherwise) =>
+      end = Branch(test, then.edge(), otherwise.edge());
+  void fork(ValueId test, Edge then, Edge otherwise) =>
+      end = Branch(test, then, otherwise);
+  void jump(WordBlock next, [List<ValueId> args = const []]) =>
+      end = Jump(next.edge(args));
+
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));
   ValueId shiftedRight(ValueId value, int bits) =>
@@ -94,9 +127,9 @@ extension WordMemory on WordBlock {
 LirFunction _contains(HeapPlan plan) {
   final f = WordBuilder(inArena);
   final b = f.block(1);
-  final h = b.add(DataAddress(heapState));
-  final base = b.add(LoadWord(h, .word, _start));
-  final end = b.add(LoadWord(h, .word, plan._rootless ? _limit : _end));
+  final h = b.data(heapState);
+  final base = b.read(h, _start);
+  final end = b.read(h, plan._rootless ? _limit : _end);
   b.end = Return(b.contains(base, end, b.parameters.single));
   return f.finish();
 }
@@ -104,9 +137,9 @@ LirFunction _contains(HeapPlan plan) {
 LirFunction _sizeOf(_Features features) {
   final f = WordBuilder(sizeOfInstance), b = f.block(1);
   final object = b.parameters.single, layout = b.plan(object);
-  final count = b.add(LoadWord(layout, .word32, 4));
+  final count = b.load(layout, .word32, 4);
   final stride = features.inline
-      ? b.add(LoadWord(b.details(layout, count), .word32))
+      ? b.load(b.details(layout, count), .word32)
       : b.number(0);
   b.end = Return(b.extent(layout, object, stride));
   return f.finish();
@@ -114,18 +147,18 @@ LirFunction _sizeOf(_Features features) {
 
 LirFunction _tableOfLayouts() {
   final f = WordBuilder(layoutTable), b = f.block();
-  b.end = Return(b.add(DataAddress(heapLayouts)));
+  b.end = Return(b.data(heapLayouts));
   return f.finish();
 }
 
 LirFunction _dispose(Declaration id, int bytes) {
   final f = WordBuilder(id);
   final b = f.block(), release = f.block(), done = f.block();
-  final heap = b.add(DataAddress(heapState));
+  final heap = b.data(heapState);
   final start = b.read(heap, id == dropHeap ? _held : _start);
-  b.end = Branch(start, release.edge(), done.edge());
-  release.add(CallDirect(unmapPages, [start, release.number(bytes)]));
-  release.end = Jump(done.edge());
+  b.branch(start, release, done);
+  release.call(unmapPages, [start, release.number(bytes)]);
+  release.jump(done);
   done.end = Return(done.number(0));
   return f.finish();
 }

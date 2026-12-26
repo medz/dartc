@@ -18,15 +18,15 @@ const _capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 ) {
   final sample = f.block(), choose = f.block(1);
   final now = _now(own, host);
-  own.end = Branch(
-    own.add(SignedLessI64(now, own.read(pool, _nextSample))),
+  own.fork(
+    own.less(now, own.read(pool, _nextSample)),
     choose.edge([own.read(pool, _available)]),
     sample.edge(),
   );
   final slots = sample.call(_capacity, []);
   sample.write(pool, _available, slots);
   sample.write(pool, _nextSample, sample.offset(now, 1000000000));
-  sample.end = Jump(choose.edge([slots]));
+  sample.jump(choose, [slots]);
   return (choose, choose.parameters.single);
 }
 
@@ -48,13 +48,9 @@ LirFunction _capacityOf(Host host) {
   }
   final all = online();
   final query = f.block();
-  begin.end = Branch(
-    begin.add(SignedLessI64(zero, all)),
-    query.edge(),
-    serial.edge(),
-  );
+  begin.branch(begin.less(zero, all), query, serial);
   final load = f.block(1);
-  query.end = Jump(load.edge([all]));
+  query.jump(load, [all]);
   return _scaleCapacity(f, load, all, zero, false);
 }
 
@@ -67,21 +63,17 @@ WordBlock _permittedCpus(WordBuilder f, WordBlock start, WordBlock serial) {
   final advance = f.block(), load = f.block(1);
   final mask = start.add(StackSpace(bytes)), zero = start.number(0);
   final size = start.call(_affinity, [zero, start.number(bytes), mask]);
-  final end = start.add(AddI64(mask, size));
-  start.end = Branch(
-    start.add(SignedLessI64(zero, size)),
-    next.edge([mask, zero]),
-    serial.edge(),
-  );
+  final end = start.sum(mask, size);
+  start.fork(start.less(zero, size), next.edge([mask, zero]), serial.edge());
   final [at, total] = next.parameters;
-  next.end = Jump(bits.edge([next.read(at, 0), total]));
+  next.jump(bits, [next.read(at, 0), total]);
   final [word, count] = bits.parameters;
-  bits.end = Branch(word, clear.edge(), advance.edge());
-  final rest = clear.add(AndI64(word, clear.offset(word, -1)));
-  clear.end = Jump(bits.edge([rest, clear.offset(count, 1)]));
+  bits.branch(word, clear, advance);
+  final rest = clear.both(word, clear.offset(word, -1));
+  clear.jump(bits, [rest, clear.offset(count, 1)]);
   final after = advance.offset(at, 8);
-  advance.end = Branch(
-    advance.add(SignedLessI64(after, end)),
+  advance.fork(
+    advance.less(after, end),
     next.edge([after, count]),
     load.edge([count]),
   );
@@ -101,51 +93,30 @@ LirFunction _scaleCapacity(
   final ValueId status;
   if (linux) {
     // struct sysinfo.loads[0], in units of 1 / (1 << SI_LOAD_SHIFT).
-    status = load.add(CallDirect(_sysinfo, [sample]));
+    status = load.call(_sysinfo, [sample]);
   } else {
     // Darwin CTL_VM, VM_LOADAVG. The scale follows three fixed-point words.
     final name = load.add(StackSpace(8)), size = load.add(StackSpace(8));
     final two = load.number(2);
-    load.add(StoreWord(name, two, .word32));
-    load.add(StoreWord(name, two, .word32, 4));
-    load.add(StoreWord(size, load.number(24), .word));
-    status = load.add(
-      CallDirect(_sysctl, [name, two, sample, size, zero, zero]),
-    );
+    load.store(name, two, .word32);
+    load.store(name, two, .word32, 4);
+    load.write(size, 0, load.number(24));
+    status = load.call(_sysctl, [name, two, sample, size, zero, zero]);
   }
-  load.end = Branch(
-    load.add(ZeroExtendI32(status)),
-    skip.edge(),
-    adjust.edge(),
-  );
+  load.branch(load.add(ZeroExtendI32(status)), skip, adjust);
   skip.end = Return(allowed);
-  final average = linux
-      ? adjust.add(LoadWord(sample, .word, 8))
-      : adjust.add(LoadWord(sample, .word32));
-  final scale = linux
-      ? adjust.number(1 << 16)
-      : adjust.add(LoadWord(sample, .word, 16));
-  final demand = adjust.offset(
-    adjust.add(UnsignedDivideI64(average, scale)),
-    1,
-  );
+  final average = linux ? adjust.read(sample, 8) : adjust.load(sample, .word32);
+  final scale = linux ? adjust.number(1 << 16) : adjust.read(sample, 16);
+  final demand = adjust.offset(adjust.divided(average, scale), 1);
   // A <= P. When demand <= A, the result is A without a sysfs query.
   final scaleByHost = online == null ? f.block() : adjust;
   if (online == null) {
-    adjust.end = Branch(
-      adjust.add(SignedLessI64(allowed, demand)),
-      scaleByHost.edge(),
-      skip.edge(),
-    );
+    adjust.branch(adjust.less(allowed, demand), scaleByHost, skip);
     online = scaleByHost.call(_online, [allowed]);
   }
-  final share = scaleByHost.add(
-    UnsignedDivideI64(scaleByHost.add(MulI64(allowed, online)), demand),
-  );
+  final share = scaleByHost.divided(scaleByHost.times(allowed, online), demand);
   scaleByHost.end = Return(
-    scaleByHost.add(
-      SelectI64(scaleByHost.add(SignedLessI64(online, demand)), share, allowed),
-    ),
+    scaleByHost.choose(scaleByHost.less(online, demand), share, allowed),
   );
   return f.finish();
 }
@@ -173,30 +144,30 @@ LirFunction _onlineCpus() {
   final buffer = start.add(StackSpace(bytes));
   final fd = start.call(_openAt, [
     start.number(-100),
-    start.add(DataAddress(linuxOnlineFile)),
+    start.data(linuxOnlineFile),
     start.number(closeOnExec | nonblock),
     zero,
   ]);
   final none = start.number(-1);
-  start.end = Branch(
-    start.add(SignedLessI64(fd, zero)),
+  start.fork(
+    start.less(fd, zero),
     done.edge([allowed]),
     read.edge([zero, none, none]),
   );
   final n = read.call(_readFile, [fd, buffer, read.number(bytes)]);
-  read.end = Branch(
-    read.add(SignedLessI64(zero, n)),
-    scan.edge([buffer, read.add(AddI64(buffer, n)), ...read.parameters]),
+  read.fork(
+    read.less(zero, n),
+    scan.edge([buffer, read.sum(buffer, n), ...read.parameters]),
     error.edge(),
   );
-  error.end = Branch(
+  error.fork(
     error.offset(n, 4),
     close.edge([allowed]),
     read.edge(read.parameters),
   );
   _cpuList(f, scan, read, close, allowed);
   close.call(_closeFile, [fd]);
-  close.end = Jump(done.edge([_max(close, allowed, close.parameters.single)]));
+  close.jump(done, [_max(close, allowed, close.parameters.single)]);
   done.end = Return(done.parameters.single);
   return f.finish();
 }
@@ -217,58 +188,36 @@ void _cpuList(
       count = f.block();
   final delimiter = f.block(), comma = f.block(), next = f.block(3);
   final [at, end, total, first, number] = scan.parameters;
-  final byte = scan.add(LoadWord(at, .byte));
+  final byte = scan.load(at, .byte);
   final zero = scan.number(0),
       none = scan.number(-1),
       value = scan.offset(byte, -48);
   final invalid = close.edge([allowed]);
-  final other = scan.add(
-    OrI64(
-      scan.add(SignedLessI64(value, zero)),
-      scan.add(SignedLessI64(scan.number(9), value)),
-    ),
+  final other = scan.either(
+    scan.less(value, zero),
+    scan.less(scan.number(9), value),
   );
-  scan.end = Branch(other, separator.edge(), digit.edge());
-  final timesTen = digit.add(
-    MulI64(_max(digit, number, zero), digit.number(10)),
-  );
-  final parsed = digit.add(AddI64(timesTen, value));
-  digit.end = Branch(
-    digit.add(SignedLessI64(parsed, digit.number(8192))),
+  scan.branch(other, separator, digit);
+  final timesTen = digit.times(_max(digit, number, zero), digit.number(10));
+  final parsed = digit.sum(timesTen, value);
+  digit.fork(
+    digit.less(parsed, digit.number(8192)),
     next.edge([total, first, parsed]),
     invalid,
   );
-  separator.end = Branch(
-    separator.offset(byte, -45),
-    count.edge(),
-    range.edge(),
-  );
-  final bad = range.add(
-    OrI64(range.add(SignedLessI64(number, zero)), range.offset(first, 1)),
-  );
-  range.end = Branch(bad, invalid, next.edge([total, number, none]));
-  final from = count.add(SelectI64(count.offset(first, 1), first, number));
-  final last = count.add(SubI64(number, from));
-  final size = count.offset(count.add(AddI64(total, last)), 1);
-  final negative = count.add(OrI64(number, last));
-  count.end = Branch(
-    count.add(SignedLessI64(negative, zero)),
-    invalid,
-    delimiter.edge(),
-  );
-  delimiter.end = Branch(
-    delimiter.offset(byte, -10),
-    comma.edge(),
-    close.edge([size]),
-  );
-  comma.end = Branch(
-    comma.offset(byte, -44),
-    invalid,
-    next.edge([size, none, none]),
-  );
+  separator.branch(separator.offset(byte, -45), count, range);
+  final bad = range.either(range.less(number, zero), range.offset(first, 1));
+  range.fork(bad, invalid, next.edge([total, number, none]));
+  final from = count.choose(count.offset(first, 1), first, number);
+  final last = count.minus(number, from);
+  final size = count.offset(count.sum(total, last), 1);
+  final negative = count.either(number, last);
+  count.fork(count.less(negative, zero), invalid, delimiter.edge());
+  delimiter.fork(delimiter.offset(byte, -10), comma.edge(), close.edge([size]));
+  comma.fork(comma.offset(byte, -44), invalid, next.edge([size, none, none]));
   final after = next.offset(at, 1);
-  next.end = Branch(
-    next.add(SubI64(end, after)),
+  next.fork(
+    next.minus(end, after),
     scan.edge([after, end, ...next.parameters]),
     read.edge(next.parameters),
   );
@@ -291,12 +240,10 @@ ValueId _now(WordBlock block, Host host) =>
 
 ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);
-  block.add(StoreWord(sample, zero, .word));
-  block.add(StoreWord(sample, zero, .word, 8));
-  block.add(CallDirect(clockTime, [block.number(clock), sample]));
-  final seconds = block.add(LoadWord(sample, .word));
-  final nanos = block.add(LoadWord(sample, .word, 8));
-  return block.add(
-    AddI64(block.add(MulI64(seconds, block.number(ticksPerSecond))), nanos),
-  );
+  block.write(sample, 0, zero);
+  block.write(sample, 8, zero);
+  block.call(clockTime, [block.number(clock), sample]);
+  final seconds = block.read(sample, 0);
+  final nanos = block.read(sample, 8);
+  return block.sum(block.times(seconds, block.number(ticksPerSecond)), nanos);
 }

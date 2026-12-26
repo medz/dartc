@@ -313,6 +313,7 @@ E entryOf<E>(List<E> table, int index) => table[index];
 (Iterator<E>, int) startWalk<E>(Iterable<E> elements) =>
     (elements.iterator, -1);
 (int, E?) nextIn<E>(Iterator<E> walked, int length, int index) => (0, null);
+(int, E?) priorIn<E>(Iterator<E> walked, int length, int left) => (0, null);
 (int, E?) restOf<E>(Iterator<E> walked, int length) =>
     walked.moveNext() ? (1, walked.current) : (0, null);
 
@@ -338,6 +339,7 @@ int wordOf(Object? value) => value == null ? 0 : _words[value] ??= ++_known;
 // No test sends a message on the VM.
 Object? valueOf(int word) => throw UnsupportedError('valueOf');
 bool isAllocated(int word) => throw UnsupportedError('isAllocated');
+int holdObjects(int count) => throw UnsupportedError('holdObjects');
 int objectSize(int address) => throw UnsupportedError('objectSize');
 int objectLayouts() => throw UnsupportedError('objectLayouts');
 int messageShape(int tag) => throw UnsupportedError('messageShape');

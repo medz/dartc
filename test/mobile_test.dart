@@ -14,7 +14,11 @@ import 'support/compile.dart';
 void main() {
   late final Directory work;
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-mobile-'));
-  tearDownAll(() => work.deleteSync(recursive: true));
+  SecureServerSocket? listening;
+  tearDownAll(() async {
+    await listening?.close();
+    work.deleteSync(recursive: true);
+  });
 
   Future<String> tool(
     String name,
@@ -25,6 +29,28 @@ void main() {
     expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     return run.stdout as String;
   }
+
+  /// A server for the apps, whose certificate nobody signed.
+  late final server = () async {
+    await tool('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '9'],
+      ...['-subj', '/CN=localhost', '-keyout', '${work.path}/key.pem'],
+      ...['-out', '${work.path}/certificate.pem'],
+    ]);
+    final server = listening = await SecureServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      SecurityContext()
+        ..useCertificateChain('${work.path}/certificate.pem')
+        ..usePrivateKey('${work.path}/key.pem'),
+    );
+    // Whoever refuses the certificate ends the connection.
+    server.listen(
+      (socket) => (socket..write('secret')).close().ignore(),
+      onError: (Object _) {},
+    );
+    return server.port;
+  }();
 
   Future<String> library(
     Target to,
@@ -90,7 +116,7 @@ void main() {
               expect(
                 await tool(
                   name,
-                  [...arguments, app],
+                  [...arguments, app, '${await server}'],
                   {
                     'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
                     'SIMCTL_CHILD_TEST_CPUS': '2',
@@ -160,10 +186,12 @@ void main() {
           const place = '/data/local/tmp';
           await adb(['push', watcher, app, code, place]);
           String name(String path) => path.split('/').last;
+          final port = await server;
+          await adb(['reverse', 'tcp:$port', 'tcp:$port']);
           final told = await adb([
             'shell',
             'cd $place && TEST_CPUS=4 LD_LIBRARY_PATH=. '
-                './watcher ./${name(app)} 2>&1',
+                './watcher ./${name(app)} $port 2>&1',
           ]);
           final joined = RegExp(r'^joined .*\n', multiLine: true);
           expect(joined.allMatches(told), hasLength(1));
@@ -257,4 +285,4 @@ void main() {
 /// The calls that depend on each other start no thread, and the others do. The
 /// app has [counted] whether it saw one.
 String _output(String system, {int counted = 1}) =>
-    '$system false false\n903\n1000\n1 1\n3 0 13 $counted\n';
+    '$system false false\n903\n1000\n1 1\n1 1\n3 0 13 $counted\n';

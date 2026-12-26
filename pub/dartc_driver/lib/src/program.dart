@@ -75,8 +75,7 @@ enum _Arguments() {
   vector,
 }
 
-/// Whether [main] reads what the process gives it, or hands it to a block that
-/// may.
+/// Whether [main] reads, or a block of it is handed, what the process gives.
 _Arguments _argumentsOf(MirFunction main) {
   final [...given] = main.parameters;
   final reads =
@@ -270,7 +269,8 @@ Fragment _compileService(
       bytes = stringConstant(text, tag);
     } else {
       final object = ByteData(heapFormat.offsetOf(fields.length))
-        ..setUint32(0, tag, .little);
+        ..setUint32(0, tag, .little)
+        ..setUint8(hashedPlace, 1);
       for (final (i, word) in fields.indexed) {
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {

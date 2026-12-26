@@ -9,21 +9,29 @@ import '../bench/programs.dart';
 import 'count.dart';
 import 'gate_rules.dart';
 
-/// The functions of the runtime that collect and refill the heap. When they run
-/// follows from the sizes of what was allocated before, so a small change of a
-/// program or of its input moves their count by several percent. The count of
-/// a build leaves them out and shows theirs apart. What the build allocates,
-/// which they follow from, is held instead.
+/// The functions of the runtime that collect and refill the heap, or move what
+/// lives. When they run follows from the sizes of what was allocated before, so
+/// a small change of a program or of its input moves their count by several
+/// percent. The count of a build leaves them out and shows theirs apart. What
+/// the build allocates, which they follow from, is held instead.
 const _ofHeap = {
+  'arm',
   'collect',
   'countCollections',
+  'exchangeGrants',
   'gatherSpans',
+  'keepGaps',
+  'keepNooks',
   'keepSpan',
   'lockTrace',
+  'move',
   'refill',
   'remember',
+  'renew',
+  'settle',
   'shareTrace',
   'traceShare',
+  'walkSpans',
 };
 
 /// The function of the runtime that finds the frame of a return address. It

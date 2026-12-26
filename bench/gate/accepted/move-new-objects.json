@@ -1,0 +1,6 @@
+{
+  "why": "Programs with at least 128 KB of code put new objects into chunks and move what lives on out of them. The compiler builds itself in 22% less time and with 7% less memory, and dart_style in 20% less time. Reading a large document with package:yaml takes 59% less time. The code for that takes 3.5 KB in dart_style, of which 1.4 KB is for what would otherwise be slower or larger than before: a cache whose entries give way at random, and many small files that are formatted in turn. The compiler gets smaller, since what makes the code of the runtime is written with shorter calls. Smaller programs keep the collector that they had.",
+  "bytes": {
+    "dart_style": 3632
+  }
+}

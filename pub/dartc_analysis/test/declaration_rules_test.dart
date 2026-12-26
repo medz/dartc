@@ -122,6 +122,10 @@ class Counter {
   int count = 0;
   const Counter(); //! a class with a const constructor can only have final fields
 }
+class Lazy {
+  late final int size; //! a class with a const constructor cannot have a late final field
+  const Lazy();
+}
 class const Header(final int x) {
   new other() : this(1);
   new none(); //! must redirect to the primary constructor
@@ -133,6 +137,8 @@ abstract class Parent {
 class Child extends Parent {
   Child() : super.named(1);
   Child.implicit(); //! superclass constructor is a factory
+  Child.absent(super.size)
+    : super.absent(); //! superclass has no constructor 'absent'
 }
 ''');
 
