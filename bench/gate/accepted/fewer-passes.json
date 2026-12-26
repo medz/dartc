@@ -1,6 +1,6 @@
 {
-  "why": "tables by number and checks for loops, which let a build run up to 2.7% fewer instructions",
+  "why": "tables by number and checks for loops, which let a build run up to 2.7% fewer instructions; 140 bytes over the commit it began from, 620 after main moved on, because the tables of the compiler are numbered anew",
   "bytes": {
-    "dartc": 192
+    "dartc": 1024
   }
 }
