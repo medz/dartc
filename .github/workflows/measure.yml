@@ -20,14 +20,13 @@ jobs:
       - run: |
           dart pub get > /dev/null
           mkdir -p build && cp measure/*.dart build/
-          dart tool/build.dart --checkout="$PWD" build/dartc.ours
-          git apply measure/bases.patch
-          dart tool/build.dart --checkout="$PWD" build/dartc.mem
-          for f in measure/*.dart; do
-            n=$(basename "$f" .dart)
-            build/dartc.ours build "build/$n.dart" -o "build/$n.ours" || true
-            build/dartc.mem build "build/$n.dart" -o "build/$n.mem" || true
-            dart compile exe "build/$n.dart" -o "build/$n.official" > /dev/null || true
+          build() { dart tool/build.dart --checkout="$PWD" build/dartc.$1 > /dev/null; }
+          build main
+          git apply measure/1-new.patch && build new
+          git apply measure/2-own.patch && build own
+          for n in copy data lists walk text; do
+            for w in main new own; do build/dartc.$w build build/$n.dart -o build/$n.$w; done
+            dart compile exe build/$n.dart -o build/$n.official > /dev/null
           done
           ls -la build | head -80
           uname -a

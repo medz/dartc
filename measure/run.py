@@ -1,25 +1,16 @@
-"""Times programs of dartc and the official compiler in turns and keeps the least."""
-import json, os, subprocess, sys, time
-MICRO = ['copy', 'data']
-WHOLE = [('sha', '16'), ('nbody', '2000000'), ('md', 'CHANGELOG.md', '20'), ('yaml', 'pubspec.lock', '100'),
-         ('json', 'in.json', '60'), ('strings', 'CHANGELOG.md', '40'), ('re', '20000', 'use'), ('sieve',), ('trees',), ('kept',),
-         ('record_list',), ('record_map',), ('record_set',), ('class_types',), ('hash-tables',)]
+"""Times programs of three compilers and the official one in turns and keeps the least."""
+import subprocess
+SIDES = ('main', 'new', 'own', 'official')
 best = {}
-def keep(name, side, value):
-    best.setdefault(name, {}); best[name][side] = min(best[name].get(side, 1e18), value)
-json.dump([{'id': i, 'name': 'item %d' % i, 'tags': ['a', 'b\n', i * 1.5], 'on': i % 3 == 0} for i in range(6000)], open('in.json', 'w'))
-for round in range(4):
-    for side in ('ours', 'official', 'mem'):
-        for name in MICRO:
+for round in range(3):
+    for name in ('copy', 'data', 'lists', 'walk', 'text'):
+        for side in SIDES:
             out = subprocess.run(['build/%s.%s' % (name, side)], capture_output=True, text=True).stdout
             for line in out.splitlines():
                 key, _, value = line.rpartition(' ')
-                try: keep(name + ' ' + key, side, float(value))
-                except ValueError: pass
-        for name, *args in WHOLE:
-            for _ in range(2):
-                start = time.perf_counter()
-                subprocess.run(['build/%s.%s' % (name, side), *args], stdout=subprocess.DEVNULL, env={**os.environ, 'DARTC_CACHE': ''})
-                keep('whole ' + name, side, (time.perf_counter() - start) * 1000)
+                try: value = float(value)
+                except ValueError: continue
+                row = best.setdefault(name + ' ' + key, {})
+                row[side] = min(row.get(side, 1e18), value)
 for name, v in best.items():
-    if len(v) == 3: print('ROW %.3f %.3f %.3f %.3f %.3f %s' % (v['mem'] / max(v['ours'], .001), v['ours'] / max(v['official'], .001), v['ours'], v['mem'], v['official'], name))
+    if len(v) == 4: print('ROW', *('%.3f' % v[s] for s in SIDES), name)

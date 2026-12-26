@@ -3,7 +3,7 @@ import 'dart:typed_data';
 // Nanoseconds for a copy or a fill of so many bytes, the least of many.
 void main() {
   var sink = 0;
-  for (final n in [64, 128, 256, 512, 1024, 4096, 16384, 65536, 1 << 20]) {
+  for (final n in [8, 16, 24, 32, 48, 64, 128, 256, 512, 1024, 4096, 16384, 65536, 1 << 20]) {
     final from = Uint8List(n + 64), to = Uint8List(n + 64);
     void time(String name, void Function() run) {
       final rounds = (1 << 22) ~/ (n + 256) + 1, watch = Stopwatch();

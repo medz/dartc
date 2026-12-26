@@ -1,0 +1,280 @@
+diff --git a/pub/dartc_frontend/lib/src/dispatch.dart b/pub/dartc_frontend/lib/src/dispatch.dart
+index e01150f6..4640648a 100644
+--- a/pub/dartc_frontend/lib/src/dispatch.dart
++++ b/pub/dartc_frontend/lib/src/dispatch.dart
+@@ -434,6 +434,7 @@ extension on _Builder {
+     final boxes = sources._madeBoxes;
+     final tags = [for (final box in boxes) box.tag];
+     _onTag(left, tags, () {
++      if (isIdentity) _rare();
+       final right = _define(ValueTag(b, _tags));
+       if (isIdentity && _sharesRecords) {
+         _onTag(
+diff --git a/pub/dartc_libraries/lib/collection/list.dart b/pub/dartc_libraries/lib/collection/list.dart
+index 5d6e58a9..23802c9a 100644
+--- a/pub/dartc_libraries/lib/collection/list.dart
++++ b/pub/dartc_libraries/lib/collection/list.dart
+@@ -44,7 +44,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     final length = this.length;
+     for (var i = 0; i < length; i++) {
+       if (visit(this[i])) return true;
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+     }
+     return false;
+   }
+@@ -54,7 +54,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     final length = this.length;
+     for (var i = 0; i < length; i++) {
+       action(this[i]);
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+     }
+   }
+ 
+@@ -72,7 +72,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     for (var i = 0; i < length; i++) {
+       final element = this[i];
+       if (test(element)) return element;
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+     }
+     return orElse == null ? throw noElement() : orElse();
+   }
+@@ -92,7 +92,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     var value = this[0];
+     for (var i = 1; i < length; i++) {
+       value = combine(value, this[i]);
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+     }
+     return value;
+   }
+@@ -103,7 +103,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     var value = initialValue;
+     for (var i = 0; i < length; i++) {
+       value = combine(value, this[i]);
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+     }
+     return value;
+   }
+@@ -114,7 +114,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     if (length == 0) return '';
+     final out = StringBuffer(this[0].toString());
+     for (var i = 1; i < length; i++) {
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+       out
+         ..write(separator)
+         ..write(this[i]);
+@@ -207,7 +207,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     var length = this.length;
+     for (final element in iterable) {
+       add(element);
+-      checkUnchanged(this, ++length);
++      if (this.length != ++length) throwChanged(this);
+     }
+   }
+ 
+@@ -260,7 +260,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
+     for (var i = 0; i < length; i++) {
+       final element = this[i];
+       final isKept = test(element);
+-      checkUnchanged(this, length);
++      if (this.length != length) throwChanged(this);
+       if (!isKept) continue;
+       if (kept < i) this[kept] = element;
+       kept++;
+diff --git a/pub/dartc_libraries/lib/collection/queue.dart b/pub/dartc_libraries/lib/collection/queue.dart
+index aacf92a0..b3599535 100644
+--- a/pub/dartc_libraries/lib/collection/queue.dart
++++ b/pub/dartc_libraries/lib/collection/queue.dart
+@@ -185,7 +185,7 @@ final class ListQueue<E>([int? initialCapacity])
+       while (next < length) {
+         final element = _slots[_slotOf(next)];
+         final isKept = test(element);
+-        checkUnchanged(this, length);
++        if (this.length != length) throwChanged(this);
+         if (isKept) _slots[_slotOf(kept++)] = element;
+         next++;
+       }
+diff --git a/pub/dartc_libraries/lib/collection/set.dart b/pub/dartc_libraries/lib/collection/set.dart
+index 5667bb41..32907fe3 100644
+--- a/pub/dartc_libraries/lib/collection/set.dart
++++ b/pub/dartc_libraries/lib/collection/set.dart
+@@ -98,14 +98,20 @@ abstract mixin class const SetBase<E>() implements Set<E> {
+   Iterable<E> skipWhile(bool Function(E value) test) =>
+       SkipWhileIterable<E>(this, test);
+   @override
+-  void forEach(void Function(E element) f) => _elements.forEach(f);
++  void forEach(void Function(E element) f) {
++    any((element) {
++      f(element);
++      return false;
++    });
++  }
++
+   @override
+   E reduce(E Function(E value, E element) combine) => _elements.reduce(combine);
+   @override
+   T fold<T>(T initialValue, T Function(T previousValue, E element) combine) =>
+       _elements.fold<T>(initialValue, combine);
+   @override
+-  bool every(bool Function(E element) f) => _elements.every(f);
++  bool every(bool Function(E element) f) => !any((element) => !f(element));
+   @override
+   bool any(bool Function(E element) test) => _elements.any(test);
+   @override
+diff --git a/pub/dartc_libraries/lib/iterables/hashed.dart b/pub/dartc_libraries/lib/iterables/hashed.dart
+index a8175f84..43ddf34e 100644
+--- a/pub/dartc_libraries/lib/iterables/hashed.dart
++++ b/pub/dartc_libraries/lib/iterables/hashed.dart
+@@ -254,6 +254,17 @@ base class HashedSet<E>(super.keying)
+   void retainWhere(bool Function(E element) test) =>
+       removeIndices((index) => !test(keySlots[index]));
+ 
++  @override
++  bool any(bool Function(E element) test) {
++    final changes = this.changes, removed = _removed;
++    for (var i = 0; i < used; i++) {
++      if (removed != null && _isRemoved(removed, i)) continue;
++      if (test(keySlots[i])) return true;
++      checkChanges(changes);
++    }
++    return false;
++  }
++
+   /// A set that compares its elements in the same way.
+   @override
+   Set<E> toSet() => HashedSet<E>(keying)..addAll(this);
+diff --git a/pub/dartc_libraries/lib/iterables/indexed.dart b/pub/dartc_libraries/lib/iterables/indexed.dart
+index ceb4081e..09861ac7 100644
+--- a/pub/dartc_libraries/lib/iterables/indexed.dart
++++ b/pub/dartc_libraries/lib/iterables/indexed.dart
+@@ -43,16 +43,11 @@ E lastWhereOf<E>(
+   for (var i = length - 1; i >= 0; i--) {
+     final element = source.elementAt(i);
+     if (test(element)) return element;
+-    checkUnchanged(source, length);
++    if (source.length != length) throwChanged(source);
+   }
+   return orElse == null ? throw noElement() : orElse();
+ }
+ 
+-/// Throws if the length of [source] is no longer [length].
+-void checkUnchanged(Iterable<Object?> source, int length) {
+-  if (source.length != length) throwChanged(source);
+-}
+-
+ /// Fails because [source] changed while something went through it.
+ Never throwChanged(Object source) => throw ConcurrentModificationError(source);
+ 
+@@ -65,7 +60,7 @@ final class IndexedIterator<E>(final Iterable<E> _source)
+ 
+   @override
+   bool moveNext() {
+-    checkUnchanged(_source, _length);
++    if (_source.length != _length) throwChanged(_source);
+     if (_next == _length) {
+       _current = null;
+       return false;
+@@ -127,7 +122,7 @@ final class _ReversedIterator<E>(super.source)
+ 
+   /// The same for a source that is no list, and at the end of a list.
+   bool _moveOther() {
+-    checkUnchanged(_source, _count);
++    if (_source.length != _count) throwChanged(_source);
+     if (_left == 0) {
+       _value = null;
+       return false;
+@@ -260,7 +255,7 @@ final class ListAsMap<E>(final List<E> _list)
+     final length = this.length;
+     for (var i = 0; i < length; i++) {
+       action(i, _list[i]);
+-      checkUnchanged(_list, length);
++      if (_list.length != length) throwChanged(_list);
+     }
+   }
+ }
+diff --git a/pub/dartc_libraries/lib/iterables/text.dart b/pub/dartc_libraries/lib/iterables/text.dart
+index 1794c10d..f42275a6 100644
+--- a/pub/dartc_libraries/lib/iterables/text.dart
++++ b/pub/dartc_libraries/lib/iterables/text.dart
+@@ -55,7 +55,7 @@ String _allText(Iterator<Object?> elements, String left, String right) {
+ String listText(List<Object?> list) => collectionText(list, '[...]', () {
+   final out = StringBuffer('['), length = list.length;
+   for (var i = 0; i < length; i++) {
+-    checkUnchanged(list, length);
++    if (list.length != length) throwChanged(list);
+     if (i > 0) out.write(', ');
+     out.write(list[i]);
+   }
+diff --git a/pub/dartc_libraries/lib/typed_data/elements.dart b/pub/dartc_libraries/lib/typed_data/elements.dart
+index b5351245..7426295c 100644
+--- a/pub/dartc_libraries/lib/typed_data/elements.dart
++++ b/pub/dartc_libraries/lib/typed_data/elements.dart
+@@ -91,17 +91,18 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
+     if (_readOnly) _unmodifiable();
+     final count = RangeError.checkValidRange(start, end, length) - start;
+     RangeError.checkNotNegative(skipCount, 'skipCount');
+-    if (iterable is! List<E>) {
+-      _setIterated(start, count, iterable.skip(skipCount).iterator);
+-      return;
+-    }
+-    if (count > iterable.length - skipCount) _tooFew();
+     if (_sameBytes(iterable)) {
+       final source = iterable as _View;
++      if (count > source._length - skipCount) _tooFew();
+       final size = elementSizeInBytes;
+       _bytes.copy(start * size, source._bytes, skipCount * size, count * size);
+       return;
+     }
++    if (iterable is! List<E>) {
++      _setIterated(start, count, iterable.skip(skipCount).iterator);
++      return;
++    }
++    if (count > iterable.length - skipCount) _tooFew();
+     for (var i = 0; i < count; i++) {
+       _put(start + i, iterable[skipCount + i]);
+     }
+diff --git a/pub/dartc_lowering/lib/src/general.dart b/pub/dartc_lowering/lib/src/general.dart
+index 23997299..15dfd9b8 100644
+--- a/pub/dartc_lowering/lib/src/general.dart
++++ b/pub/dartc_lowering/lib/src/general.dart
+@@ -89,23 +89,27 @@ extension on _Lowering {
+     _split(Jump(Edge(join, [word])), join, [id]);
+   }
+ 
+-  /// Null, then the tag of an object, then an int or a bool by its low bit.
++  /// The tag of an object, then that of null, then an int or a bool by its low
++  /// bit. The way of an object, the most common one, has only one jump.
+   Null _valueTag(ValueId id, ValueTag op) {
+     final ValueTag(:value, :tags, present: known) = op;
+     assert(tags.integer == tags.boolean + 1);
+-    final object = _label(), scalar = _label(), join = _label();
++    final absent = _label(), object = _label(), scalar = _label();
++    final join = _label();
+     if (!known) {
+       final present = _label();
+-      _split(
+-        Branch(value, Edge(present), Edge(join, [_number(tags.none)])),
+-        present,
+-        const [],
+-      );
++      _split(Branch(value, Edge(present), Edge(absent)), present, const []);
+     }
+     final low = _add(AndI64(value, _number(7)));
+     _split(Branch(low, Edge(scalar), Edge(object)), object, const []);
+     final tag = _add(LoadWord(value, heapFormat.tagWidth));
+-    _split(Jump(Edge(join, [tag])), scalar, const []);
++    final end = Jump(Edge(join, [tag]));
++    if (known) {
++      _split(end, scalar, const []);
++    } else {
++      _split(end, absent, const []);
++      _split(Jump(Edge(join, [_number(tags.none)])), scalar, const []);
++    }
+     final kind = _add(
+       AddI64(_add(AndI64(value, _number(1))), _number(tags.boolean)),
+     );
