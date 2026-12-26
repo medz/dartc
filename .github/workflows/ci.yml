@@ -202,6 +202,10 @@ jobs:
       - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
         working-directory: pub/tls
         run: dart test -P bogo
+      - uses: ./.github/actions/passed
+        with:
+          job: portable
+          tree: ${{ needs.scope.outputs.tree }}
 
   # The contract of each package, with no Dart SDK: the latest release builds
   # the compiler, which then runs the tests of the packages as one program.
@@ -243,6 +247,10 @@ jobs:
           tests=$(ls -d pub/*/test | grep -v pub/tls/)
           test "$TLS" != true || tests+=" $(ls pub/tls/test/*_test.dart)"
           "$DARTC" test $tests
+      - uses: ./.github/actions/passed
+        with:
+          job: bootstrap
+          tree: ${{ needs.scope.outputs.tree }}
 
   # What the compiler builds may not grow, and what it and its programs execute
   # may not rise, without a recorded reason. See bench/README.md.
