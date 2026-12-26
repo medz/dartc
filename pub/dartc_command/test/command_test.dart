@@ -100,6 +100,28 @@ void _arguments() {
 }
 
 void _commands() {
+  // Tests that call the compiler here must find what those that start it do.
+  test('what one process builds at once is what it builds alone', () async {
+    Future<List<int>> built(int program, String output) async {
+      final source = File('${_work.path}/$program.dart')
+        ..writeAsStringSync('''
+final class Item(final int number);
+void main() => print([for (var i = 0; i < 9; i++) Item(i * $program)]
+    .map((item) => '\${item.number}').join(' ' * $program));
+''');
+      final to = '${_work.path}/$output';
+      final result = await _command([source.path, '-o', to]);
+      expect(result, (code: 0, output: '', errors: ''));
+      return File(to).readAsBytesSync();
+    }
+
+    final together = await [for (var i = 1; i <= 3; i++) built(i, 'together$i')]
+        .wait;
+    for (final (i, bytes) in together.indexed) {
+      expect(await built(i + 1, 'alone${i + 1}'), bytes);
+    }
+  }, tags: 'native');
+
   test('a program is run with its arguments and its exit code', () async {
     final source = _source(r'''
 import 'dart:io';

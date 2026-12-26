@@ -34,11 +34,11 @@ jobs:
   # - The native suites on macOS and Windows for what differs there.
   #
   # A job does not run for what it has passed. For a pull request that is the
-  # same change, whatever main has got since, so a merge of main, a conflict in
-  # the changelog or a reason for the gate repeats no other host. The jobs on
-  # Linux x64 do run for each merge, which finds changes that are right alone
-  # but not together. On main it is the same tree. The gate always runs there,
-  # since pull requests start from its measure.
+  # same files as it makes them, so a merge of main that touches none of them, a
+  # conflict in the changelog or a reason for the gate repeats no other host.
+  # The jobs on Linux x64 do run for each merge, which finds changes that are
+  # right alone but not together. On main it is the same tree. The gate always
+  # runs there, since pull requests start from its measure.
   #
   # A pull request is held to these rules for all it changes, a push to main for
   # what changed since the last commit that passed, and a release branch, run by
@@ -127,16 +127,19 @@ jobs:
 
           tree="$(git rev-parse 'HEAD^{tree}')" change='' gated=''
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # What it changes but for documents and the paths $@, with the lines
-            # around it and without where in a file that is.
+            # A digest of what the files are that it changes, but for documents
+            # and the paths $@.
             digest() {
-              git diff --binary HEAD^1 HEAD -- . ':!*.md' "$@" |
-                sed '/^@@ /d; /^index /d' | sha256sum | cut -c1-40
+              local files
+              files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
+                . ':!*.md' "$@")" || return
+              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' <<< "$files" |
+                sha256sum | cut -c1-40
             }
             change="$(digest ':!bench/gate')"
             # The limits fall on main, and the gate holds each change to them.
-            gated="$( (digest; git rev-parse HEAD:bench/gate/limits.json) |
-              sha256sum | cut -c1-40)"
+            gated="$(digest)"
+            gated+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
           fi
           # Whether the job $1 passed for $2, as .github/actions/passed records
           # for a pull request of this repository.
@@ -156,7 +159,7 @@ jobs:
               push/gate | workflow_dispatch/* | schedule/*) key='' ;;
               *) key="$tree" ;;
             esac
-            if [ -n "$key" ] && passed "$job" "$key"; then
+            if [ -n "$base" ] && [ -n "$key" ] && passed "$job" "$key"; then
               echo "$job has passed for $key."
             else
               left+=("$job")
@@ -220,7 +223,9 @@ jobs:
           "$release" tool/packages.dart --no-hooks -o build/packages
           build/packages
           "$release" tool/build.dart --no-hooks -o build/builder
-          build/builder --checkout=. --with="$release" "$DARTC"
+          # The release writes the code of the first with what it knows.
+          build/builder --checkout=. --with="$release" build/first
+          build/builder --checkout=. --with=build/first "$DARTC"
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -397,6 +402,10 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       - run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      # On the Dart VM and as a program, the compiler writes the same bytes.
+      - run: |
+          dart tool/build.dart --checkout=. --for-tests --with=build/dartc build/again
+          cmp build/dartc build/again
       # How fast a runner is says nothing about the compiler. `bootstrap` runs
       # the tests of the command on x64.
       - run: >-
