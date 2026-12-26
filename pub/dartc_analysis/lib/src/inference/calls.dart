@@ -242,12 +242,7 @@ extension on Inference {
     if (meaning.kind != .prefix) {
       return ((id: _classIn(type, meaning), arguments: arguments), second);
     }
-    final id = _program.scopes.findIn(
-      _library,
-      first,
-      second,
-      at: (_file, type),
-    );
+    final id = _program.scopes.findIn(_file, first, second, at: (_file, type));
     final found = Meaning.of(id == .none ? .none : .static, id.index);
     return ((id: _classIn(type, found), arguments: arguments), name);
   }

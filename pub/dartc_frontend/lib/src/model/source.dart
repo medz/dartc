@@ -159,7 +159,7 @@ final class Source(
       body.type(node),
       .call,
       .get,
-      library.file,
+      file,
     );
     return _meant(Meaning.member(member), .get);
   }

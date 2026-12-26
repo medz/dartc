@@ -7,7 +7,6 @@ extension on Parser {
     while (_startsDirective) {
       final start = _place, node = _directive(), kind = _tree.kind(node);
       final canFollow = switch (kind) {
-        _ when last == .partOf => false,
         .library || .partOf => last == null,
         .part => true,
         _ => last != .part,

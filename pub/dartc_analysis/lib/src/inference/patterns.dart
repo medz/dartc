@@ -524,7 +524,7 @@ extension on Inference {
     if (_tree.kind(type) != .prefixedType) return .none;
     final names = _tree.leftPlace(type);
     return _program.scopes.findIn(
-      _library,
+      _file,
       NameId(_tree.field(names, 0)),
       NameId(_tree.field(names, 1)),
       at: (_file, type),

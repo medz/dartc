@@ -40,7 +40,8 @@ final class Headers(
     });
   }
 
-  DeclarationId _ofCore(String name) => _scopes.find(_core, _names.add(name));
+  DeclarationId _ofCore(String name) =>
+      _scopes.find(_core.files.first, _names.add(name));
   ClassId _coreClass(String name) => ClassId(_ofCore(name).index);
 
   @override

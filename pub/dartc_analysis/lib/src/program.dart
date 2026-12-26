@@ -63,12 +63,12 @@ final class Program(
 
   /// The class [name] of the core library.
   ClassId coreClass(String name) => _coreClasses[name] ??= ClassId(
-    scopes.find(libraries.core, names.add(name)).index,
+    scopes.find(libraries.core.files.first, names.add(name)).index,
   );
 
   /// The class [name] of the library that has futures.
   ClassId asyncClass(String name) => _coreClasses[name] ??= ClassId(
-    scopes.find(declarations.libraryOf(headers.future), names.add(name)).index,
+    scopes.find(declarations.fileOf(headers.future), names.add(name)).index,
   );
 
   final _renewed = <DeclarationId, (VariableId, List<TypeId>)>{};

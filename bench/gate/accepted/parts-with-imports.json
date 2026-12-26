@@ -1,0 +1,5 @@
+{
+  "why": "A part can have imports, exports and parts of its own, so names are looked up from the file that they are in.",
+  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md",
+  "bytes": {"dartc": 768}
+}

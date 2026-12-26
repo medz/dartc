@@ -185,7 +185,7 @@ extension on Inference {
   }
 
   Member _find(Node node, TypeId target, NameId name, Slot slot) {
-    final member = _program.lookup.find(target, name, slot, _library);
+    final member = _program.lookup.find(target, name, slot, _file);
     if (!member.kind.isFound) {
       final text = _names.text(name), isAlone = _tree.kind(node) == .name;
       _fail(

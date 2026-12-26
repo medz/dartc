@@ -119,7 +119,7 @@ extension on Inference {
   TypeId _equality(Node node, Node left, Node right, {required bool isEqual}) {
     final own = _use(left, TypeId.unknown), slot = _slot;
     final name = _program.operators[Kind.equal]!;
-    final member = _program.lookup.find(own, name, .get, _library);
+    final member = _program.lookup.find(own, name, .get, _file);
     body.setMeaning(node, Meaning.member(member));
     final wanted = member.kind == .instance
         ? _types.nullable(_types.shapeOf(member.type).positional(0))

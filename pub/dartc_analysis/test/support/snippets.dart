@@ -8,8 +8,8 @@ import 'package:test/test.dart';
 
 import 'disk.dart';
 
-/// The sources of the disk, and one in memory.
-final class _Snippet(final Sources _others, final Uri _uri, final String _code)
+/// The sources of the disk, and some in memory.
+final class _Snippet(final Sources _others, final Map<Uri, String> _codes)
     implements Sources {
   @override
   Uri get core => _others.core;
@@ -18,8 +18,10 @@ final class _Snippet(final Sources _others, final Uri _uri, final String _code)
   Uri resolve(Uri from, String uri) => _others.resolve(from, uri);
 
   @override
-  Uint8List? read(Uri source) =>
-      source == _uri ? utf8.encode(_code) : _others.read(source);
+  Uint8List? read(Uri source) => switch (_codes[source]) {
+    final code? => utf8.encode(code),
+    null => _others.read(source),
+  };
 
   @override
   LanguageVersion versionOf(Uri source) => _others.versionOf(source);
@@ -35,10 +37,13 @@ final _checkout = Directory.current.uri.resolve('../../');
 final _sources = DiskSources(_checkout);
 
 /// Expects that all of [code] is allowed but the lines with `//!`. In one
-/// statement, only the first of those can be found.
-void expectRules(String code) {
+/// statement, only the first of those can be found. It is a part of the library
+/// [around] if there is one, which names it 'snippet.dart'.
+void expectRules(String code, {String? around}) {
   final lines = code.split('\n'), uri = _checkout.resolve('snippet.dart');
-  final program = Program(_Snippet(_sources, uri, code), uri);
+  final root = around == null ? uri : _checkout.resolve('around.dart');
+  final codes = {uri: code, root: ?around};
+  final program = Program(_Snippet(_sources, codes), root);
   expect(
     {
       for (final failure in Checks(program).failuresIn(program.libraries.root))

@@ -72,12 +72,7 @@ extension InferenceOfAnnotations on Inference {
     if (_meaningOf(type, first, .get).kind != .prefix) {
       return last == .none ? inside(named(first), second) : .none;
     }
-    final id = _program.scopes.findIn(
-      _library,
-      first,
-      second,
-      at: (_file, type),
-    );
+    final id = _program.scopes.findIn(_file, first, second, at: (_file, type));
     return last == .none ? id : inside(id, last);
   }
 }

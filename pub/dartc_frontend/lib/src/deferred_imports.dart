@@ -27,9 +27,8 @@ extension on _Builder {
       default:
         return null;
     }
-    return source.library.file.defers(name)
-        ? (source.library, source.text(name))
-        : null;
+    final file = source.model.program.scopes.prefixIn(source.file, name);
+    return file != null && file.defers(name) ? (file, name) : null;
   }
 
   /// The object that [prefix] has for the whole run.
@@ -43,7 +42,7 @@ extension on _Builder {
     return _kept(id, cls.kind, (f) {
       final create = cls.element.getConstructor('new')!;
       return f._instantiate(_Routine(create, const []), [
-        f._text(prefix.$2),
+        f._text(source.text(prefix.$2)),
         if (feature != null) f._integer(f._literal(feature)),
       ]);
     });
@@ -58,5 +57,5 @@ extension on _Builder {
       sources._features == null ? '_DeferredImport' : '_FeatureImport';
 }
 
-/// The prefix of a deferred import in a library.
-typedef _Prefix = (LibraryElement, String);
+/// The prefix of a deferred import, and the source that has the import.
+typedef _Prefix = (SourceFile, NameId);

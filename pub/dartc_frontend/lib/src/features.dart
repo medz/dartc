@@ -33,10 +33,8 @@ final class _DeferredParts(LibraryElement main) {
 
   /// The feature that the deferred [prefix] stands for.
   int of(_Prefix prefix) {
-    final (library, name) = prefix;
-    final import = library.file.imports.firstWhere(
-      (i) => library.model.text(i.prefix) == name,
-    );
+    final (file, name) = prefix;
+    final import = file.imports.firstWhere((i) => i.prefix == name);
     return _numbers[import.library.uri]!;
   }
 

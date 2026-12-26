@@ -28,7 +28,37 @@ abstract interface class Sources() {
   String? environment(String name);
 }
 
-final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
+final class SourceFile(
+  final Uri uri,
+  final Tree tree,
+  final Node unit, {
+  required final Library library,
+
+  /// The source that this is a part of, if it is one.
+  final SourceFile? parent,
+}) {
+  final imports = <Import>[];
+
+  /// The source whose imports are the nearest ones here.
+  late final SourceFile scope = imports.isEmpty ? parent?.scope ?? this : this;
+
+  /// The place of this among those that are the [scope] of some source.
+  int index = -1;
+
+  /// Whether an import of this source has the [prefix].
+  bool hasPrefix(NameId prefix) => _prefixes.contains(prefix);
+  late final _prefixes = {
+    for (final import in imports)
+      if (import.prefix != .none && import.prefix != .wildcard) import.prefix,
+  };
+
+  /// Whether an import of this source loads what is behind [prefix] later.
+  bool defers(NameId prefix) => _deferred.contains(prefix);
+  late final _deferred = {
+    for (final import in imports)
+      if (import.isDeferred) import.prefix,
+  };
+
   Never fail(int offset, String message) =>
       throw ProgramFailure(uri, offset, message);
 
@@ -51,8 +81,9 @@ final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
 final class Import(
   final Library library, {
 
-  /// The directive in the first source of the library that has it.
+  /// The directive, and the source that has it.
   required final Node node,
+  required final SourceFile file,
   final NameId prefix = .none,
   final bool isDeferred = false,
 
@@ -74,25 +105,14 @@ final class Library(final Uri uri, {required final bool isSystem}) {
   /// The directive that was the first one to name this library.
   (SourceFile, Node)? askedFrom;
 
-  /// The source that has the imports, and then the parts.
+  /// The source that names the library, and then the parts in order, each in
+  /// front of its own ones.
   final files = <SourceFile>[];
 
   /// The version of the language that all of them are in.
   LanguageVersion get version => files.first.tree.version;
-  final imports = <Import>[];
+  late final imports = [for (final file in files) ...file.imports];
   final exports = <Import>[];
-
-  late final prefixes = {
-    for (final import in imports)
-      if (import.prefix != .none && import.prefix != .wildcard) import.prefix,
-  };
-
-  /// Whether the libraries behind [prefix] are loaded later.
-  bool defers(NameId prefix) => _deferred.contains(prefix);
-  late final _deferred = {
-    for (final import in imports)
-      if (import.isDeferred) import.prefix,
-  };
 }
 
 /// The libraries of a program, in the order of their names.
@@ -112,7 +132,13 @@ Libraries readLibraries(
   final libraries = reader.libraries.values.toList()
     ..sort((a, b) => '${a.uri}'.compareTo('${b.uri}'));
   for (final (index, library) in libraries.indexed) {
-    library.index = index;
+    library.index = library.files.first.index = index;
+  }
+  var count = libraries.length;
+  for (final library in libraries) {
+    for (final part in library.files.skip(1)) {
+      if (part.scope == part) part.index = count++;
+    }
   }
   return (all: libraries, core: core, root: first);
 }
@@ -139,22 +165,26 @@ final class _LibraryReader(
     // The list grows while it is read.
     for (var i = 0; i < _toRead.length; i++) {
       final library = _toRead[i];
-      final file = _file(library.uri, library.askedFrom);
+      final file = _file(library, library.uri, library.askedFrom);
       if (_startsAsPart(file)) {
         if (library.askedFrom case (final other, final node)) {
           other.failAt(node, 'expected a library, found a part');
         }
         file.fail(0, 'expected a library, found a part');
       }
-      library.files.add(file);
-      _readDirectives(library, file);
-      if (library != core && library.imports.every((i) => i.library != core)) {
-        library.imports.add(Import(core, node: file.unit));
+      _readDirectives(file);
+      if (library != core && file.imports.every((i) => i.library != core)) {
+        file.imports.add(Import(core, node: file.unit, file: file));
       }
     }
   }
 
-  SourceFile _file(Uri uri, (SourceFile, Node)? from) {
+  SourceFile _file(
+    Library library,
+    Uri uri,
+    (SourceFile, Node)? from, {
+    SourceFile? parent,
+  }) {
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
@@ -169,38 +199,48 @@ final class _LibraryReader(
         version: _sources.versionOf(uri),
         skipsBodies: _skipsBodies(uri),
       );
-      return SourceFile(uri, Tree.of(_tree), unit);
+      return SourceFile(
+        uri,
+        Tree.of(_tree),
+        unit,
+        library: library,
+        parent: parent,
+      );
     } on SyntaxFailure catch (failure) {
       throw ProgramFailure(uri, failure.offset, failure.message);
     }
   }
 
-  void _readDirectives(Library library, SourceFile file) {
+  void _readDirectives(SourceFile file) {
+    final library = file.library..files.add(file);
     final tree = file.tree, directives = tree.leftPlace(file.unit);
     for (var i = 0; i < tree.count(directives); i++) {
       final node = tree.itemNode(directives, i);
       switch (tree.kind(node)) {
         case .import:
-          library.imports.add(_import(library, file, node));
+          file.imports.add(_import(file, node));
         case .export:
-          library.exports.add(_import(library, file, node));
+          library.exports.add(_import(file, node));
         case .part:
           final name = tree.leftNode(node);
-          final uri = _resolve(library, file, name);
-          final part = _file(uri, (file, name));
-          if (!_isPart(part)) {
+          final uri = _resolve(file, name);
+          final part = _file(library, uri, (file, name), parent: file);
+          if (!_startsAsPart(part)) {
             file.failAt(name, "'$uri' has no 'part of'");
           }
-          if (!_belongs(part, library, file)) {
+          if (!_belongs(part, file)) {
             file.failAt(name, 'part belongs to another library');
           }
           if (part.tree.version != library.version) {
-            part.fail(0, 'part has another language version than its library');
+            file.failAt(
+              name,
+              'part has another language version than its library',
+            );
           }
           if (library.files.any((file) => file.uri == uri)) {
             file.failAt(name, 'part is already in the library');
           }
-          library.files.add(part);
+          _readDirectives(part);
         default:
           break;
       }
@@ -213,18 +253,16 @@ final class _LibraryReader(
         tree.kind(tree.itemNode(directives, 0)) == .partOf;
   }
 
-  static bool _isPart(SourceFile file) =>
-      _startsAsPart(file) &&
-      file.tree.count(file.tree.leftPlace(file.unit)) == 1;
-
-  /// Whether what [part] says it is a part of is the [library], whose first
-  /// source is [file].
-  bool _belongs(SourceFile part, Library library, SourceFile file) {
+  /// Whether [file] is what [part] says it is a part of. Only a library has a
+  /// name.
+  bool _belongs(SourceFile part, SourceFile file) {
     final tree = part.tree, first = tree.leftPlace(part.unit);
     final node = tree.itemNode(first, 0), source = tree.leftNode(node);
-    if (source.isNone) return tree.rightName(node) == _nameOf(file);
+    if (source.isNone) {
+      return file.parent == null && tree.rightName(node) == _nameOf(file);
+    }
     final uri = stringOf(tree, source);
-    return uri != null && _sources.resolve(part.uri, uri) == library.uri;
+    return uri != null && _sources.resolve(part.uri, uri) == file.uri;
   }
 
   static NameId _nameOf(SourceFile file) {
@@ -234,14 +272,15 @@ final class _LibraryReader(
     return tree.kind(first) == .library ? tree.leftName(first) : .none;
   }
 
-  Import _import(Library from, SourceFile file, Node node) {
+  Import _import(SourceFile file, Node node) {
     final tree = file.tree, parts = ImportParts(tree.rightPlace(node));
     final name = _chosen(file, node, parts);
-    final uri = _resolve(from, file, name);
+    final uri = _resolve(file, name);
     final combinators = parts.combinators(tree);
     return Import(
       library(uri)..askedFrom ??= (file, name),
       node: node,
+      file: file,
       prefix: parts.prefix(tree),
       isDeferred: parts.modifiers(tree).has(.deferred),
       combinators: [
@@ -275,11 +314,11 @@ final class _LibraryReader(
     return tree.leftNode(node);
   }
 
-  Uri _resolve(Library library, SourceFile file, Node text) {
+  Uri _resolve(SourceFile file, Node text) {
     final uri = stringOf(file.tree, text);
     if (uri == null) {
       file.failAt(text, 'expected a string without interpolation');
     }
-    return _sources.resolve(library.uri, uri);
+    return _sources.resolve(file.uri, uri);
   }
 }

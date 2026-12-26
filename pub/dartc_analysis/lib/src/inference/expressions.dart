@@ -123,7 +123,7 @@ extension _Expressions on Inference {
             _types.classOf(base) == _program.headers.function;
     final known = _program.lookup.interfaceOf(own);
     if (!isFunction || _types.kind(known) != .interface) return TypeId.none;
-    final member = _program.lookup.find(own, .call, .get, _library);
+    final member = _program.lookup.find(own, .call, .get, _file);
     return member.kind == .instance && _types.kind(member.type) == .function
         ? member.type
         : TypeId.none;
