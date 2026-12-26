@@ -101,6 +101,24 @@ void _testNewTypes() {
     );
   });
 
+  test('types within types are compared once', () {
+    final object = _program.headers.objectOrNull;
+    for (final around in <TypeId Function(TypeId)>[
+      (type) => _types.record([type, type]),
+      (type) => _types.function(type, positional: [type]),
+      (type) => _types.function(type, bounds: [object], positional: [type]),
+      _types.futureOr,
+    ]) {
+      var (a, b) = (TypeId.nullType, TypeId.never);
+      for (var i = 0; i < 60; i++) {
+        a = around(a);
+        b = around(b);
+      }
+      _subtypes.isSubtype(a, b);
+      _subtypes.isSubtype(b, a);
+    }
+  });
+
   test('type arguments take the place of type parameters', () {
     final id = _find('Bounded');
     final (first, _) = _headers.variablesOf(id);

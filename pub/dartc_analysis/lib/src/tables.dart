@@ -49,6 +49,46 @@ final class PairTable() {
   }
 }
 
+/// Answers to a question about two numbers, of which it forgets some, since
+/// asking again costs little and there can be millions of pairs.
+final class PairAnswers() {
+  /// The keys of pairs with the answer below them, or 0 where none is.
+  Int64List _all = Int64List(1 << 10);
+  int _count = 0;
+
+  static const _most = 1 << 17;
+
+  /// The answer about [first] and [second], or null if it is not known.
+  bool? of(int first, int second) {
+    final key = _key(first, second), known = _all[_placeOf(key)];
+    return known >>> 1 == key ? known & 1 != 0 : null;
+  }
+
+  bool set(int first, int second, bool answer) {
+    final key = _key(first, second);
+    if (_all[_placeOf(key)] == 0 &&
+        ++_count * 2 > _all.length &&
+        _all.length < _most) {
+      _spread();
+    }
+    _all[_placeOf(key)] = key << 1 | (answer ? 1 : 0);
+    return answer;
+  }
+
+  /// The pair in one number, which is never 0.
+  static int _key(int first, int second) => first << 32 | second << 1 | 1;
+
+  int _placeOf(int key) => key * 0x9e3779b97f4a7c15 >>> 32 & _all.length - 1;
+
+  void _spread() {
+    final old = _all;
+    _all = Int64List(old.length * 2);
+    for (var i = 0; i < old.length; i++) {
+      if (old[i] != 0) _all[_placeOf(old[i] >>> 1)] = old[i];
+    }
+  }
+}
+
 /// Lists of numbers, one behind the other. The place of an empty one is 0.
 final class Lists([int length = 1 << 12]) {
   Uint32List _numbers = Uint32List(length);
@@ -66,9 +106,8 @@ final class Lists([int length = 1 << 12]) {
     return place;
   }
 
-  /// Gives back the room that is not used.
-  void pack() =>
-      _numbers = Uint32List.sublistView(_numbers, 0, _length).sublist(0);
+  /// All of them, with the counts.
+  List<int> get numbers => Uint32List.sublistView(_numbers, 0, _length);
 
   int count(int place) => _numbers[place];
   int item(int place, int index) => _numbers[place + 1 + index];
@@ -94,65 +133,28 @@ final class Column() {
 
 /// Numbers by nodes that are close to each other.
 final class NodeColumn() {
-  Uint32List _numbers = Uint32List(1 << 8);
+  Uint32List _numbers = Uint32List(0);
 
-  /// The first node that has a number, in steps.
+  /// The first node that has a place, or -1 before there is one.
   int _from = -1;
 
-  /// The nodes with a number, in steps from the first one, once only those are
-  /// kept.
-  Uint32List? _nodes;
-
   int operator [](Node node) {
-    final at = node.index - _from, nodes = _nodes;
-    if (_from < 0 || at < 0) return 0;
-    if (nodes == null) return at < _numbers.length ? _numbers[at] : 0;
-    var low = 0, high = nodes.length;
-    while (low < high) {
-      final middle = (low + high) >> 1;
-      nodes[middle] < at ? low = middle + 1 : high = middle;
-    }
-    return low < nodes.length && nodes[low] == at ? _numbers[low] : 0;
+    final at = node.index - _from;
+    return at < 0 || at >= _numbers.length ? 0 : _numbers[at];
   }
 
-  /// Calls [see] with each node that has a number.
+  /// Calls [see] with each node that has a number, in order.
   void each(void Function(Node node, int value) see) {
-    if (_from < 0) return;
     for (var i = 0; i < _numbers.length; i++) {
-      if (_numbers[i] != 0) see(Node(_from + (_nodes?[i] ?? i)), _numbers[i]);
+      if (_numbers[i] != 0) see(Node(_from + i), _numbers[i]);
     }
-  }
-
-  /// Gives back the room that is not used. No numbers can be set after that.
-  void pack() {
-    var first = 0, last = _numbers.length, count = 0;
-    while (first < last && _numbers[first] == 0) {
-      first++;
-    }
-    while (last > first && _numbers[last - 1] == 0) {
-      last--;
-    }
-    for (var i = first; i < last; i++) {
-      if (_numbers[i] != 0) count++;
-    }
-    final own = _numbers;
-    _from = count == 0 ? -1 : _from + first;
-    if (count * 2 >= last - first) {
-      _numbers = own.sublist(first, last);
-      return;
-    }
-    final nodes = _nodes = Uint32List(count), numbers = Uint32List(count);
-    var next = 0;
-    for (var i = first; i < last; i++) {
-      if (own[i] == 0) continue;
-      nodes[next] = i - first;
-      numbers[next++] = own[i];
-    }
-    _numbers = numbers;
   }
 
   void operator []=(Node node, int value) {
-    if (_from < 0) _from = node.index;
+    if (_from < 0) {
+      _from = node.index;
+      _numbers = Uint32List(1 << 8);
+    }
     final at = node.index - _from;
     if (at < 0 || at >= _numbers.length) _spread(node.index);
     _numbers[node.index - _from] = value;
