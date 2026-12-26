@@ -1,0 +1,6 @@
+{
+  "why": "An order of the functions that needs no less padding than the best so far is given up at once, the bytes to skip are found in one step, and a function no longer gets a set of its own. How many orders are tried depends on chance: all 32 of them cost a build of medium 2.0% more instructions, and now 0.8%.",
+  "bytes": {
+    "dartc": 420
+  }
+}

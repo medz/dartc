@@ -22,12 +22,11 @@ final class _Chain(final int _place) {
     var fits = -1, offset = 0;
     for (final f in functions) {
       for (final (start, end) in f.loops) {
-        final first = offset + start, last = offset + end - 1;
-        for (var o = 0; o < codeLine; o++) {
-          if ((o + first) ~/ codeLine != (o + last) ~/ codeLine) {
-            fits &= ~(1 << o);
-          }
-        }
+        final bytes = end - start;
+        if (bytes > codeLine) return -1;
+        // It crosses into the next line from each of the last offsets.
+        final crosses = (1 << bytes - 1) - 1 << codeLine + 1 - bytes;
+        fits &= ~_turned(crosses, offset + start);
       }
       offset += f.code.length;
     }
@@ -36,11 +35,14 @@ final class _Chain(final int _place) {
 
   /// The fewest bytes to skip from [at] to keep every loop within a line.
   int skipFrom(int at) {
-    var skip = 0;
-    while (_fits >> (at + skip) % codeLine & 1 == 0) {
-      skip++;
-    }
-    return skip;
+    final fits = _turned(_fits, at);
+    return (~fits & fits - 1).bitLength;
+  }
+
+  /// The line offsets that [by] bytes more bring to those in [offsets].
+  static int _turned(int offsets, int by) {
+    final least = by % codeLine;
+    return offsets >>> least | offsets << codeLine - least;
   }
 }
 
@@ -75,10 +77,11 @@ void _placeLoops(
   final chains = _chains(functions);
   _Plan? plan;
   for (var order = 0; order < 32; order++) {
-    final next = _Plan(shares, text.length, order >> 1)
+    final most = plan?.padding ?? 1 << 62;
+    final next = _Plan(shares, text.length, order >> 1, most)
       ..arrange(chains, anchor, fill: order & 1 != 0);
-    if (plan == null || next.padding < plan.padding) plan = next;
-    if (plan.padding == 0) break;
+    if (!next._fails) plan = next;
+    if (plan!.padding == 0) break;
   }
   for (final (i, chain) in plan!.chains.indexed) {
     // Nothing runs between functions. INT3 stops anything that would.
@@ -93,6 +96,9 @@ final class _Plan(
   final Object? Function(Fragment) _shares,
   var int _at,
   final int _variant,
+
+  /// The padding that this one has to stay below.
+  final int _most,
 ) {
   final chains = <_Chain>[], skips = <int>[];
   final _seen = <Object>{};
@@ -106,12 +112,18 @@ final class _Plan(
   final _ending = List<_Chain?>.filled(codeLine, null);
   var padding = 0;
 
-  int _bytes(_Chain chain) {
-    final keys = <Object>{};
+  /// Whether this is no better, and then it is not worked out to the end.
+  bool get _fails => padding >= _most;
+
+  /// The bytes that [chain] adds, which are [_seen] from now on, or only in the
+  /// set [added] if it is given.
+  int _bytes(_Chain chain, [Set<Object>? added]) {
     var n = 0;
     for (final f in chain.functions) {
       final key = _shares(f);
-      if (key == null || !_seen.contains(key) && keys.add(key)) {
+      if (key == null ||
+          !(added != null && _seen.contains(key)) &&
+              (added ?? _seen).add(key)) {
         n += f.code.length;
       }
     }
@@ -121,9 +133,6 @@ final class _Plan(
   void _put(_Chain chain, int skip) {
     padding += skip;
     _at += skip + _bytes(chain);
-    for (final f in chain.functions) {
-      if (_shares(f) case final key?) _seen.add(key);
-    }
     chains.add(chain);
     skips.add(skip);
   }
@@ -131,6 +140,7 @@ final class _Plan(
   void arrange(List<_Chain> all, String? anchor, {required bool fill}) {
     var fixed = anchor != null;
     for (final chain in all) {
+      if (_fails) return;
       if (!fixed) {
         if (fill &&
             chains.isNotEmpty &&
@@ -138,7 +148,7 @@ final class _Plan(
               (f) => f.loops.isEmpty && f.safepoints.isEmpty,
             )) {
           _fillers.add(chain);
-          final size = _bytes(chain) % codeLine;
+          final size = _bytes(chain, {}) % codeLine;
           _ending[size] = _behind(_ending[size], chain);
           continue;
         }
@@ -179,7 +189,7 @@ final class _Plan(
 
   /// Places the waiting functions that fit, or [all] of them.
   void _drain({required bool all}) {
-    while (_waiting.isNotEmpty) {
+    while (_waiting.isNotEmpty && !_fails) {
       var chain = _waiting[0];
       for (final other in _waiting) {
         if (_rank(other) < _rank(chain)) chain = other;
@@ -222,7 +232,7 @@ final class _Plan(
       if (ends >> (_at + size) % codeLine & 1 == 0) continue;
       var first = _ending[size];
       // One whose bytes are there by now fills nothing.
-      while (first != null && _bytes(first) == 0) {
+      while (first != null && _bytes(first, {}) == 0) {
         first = _after(first);
       }
       _ending[size] = first;
