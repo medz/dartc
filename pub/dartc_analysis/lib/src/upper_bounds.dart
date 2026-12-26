@@ -189,11 +189,17 @@ final class UpperBounds(
       (a, b) => _isMoreBottom(a, b) ? a : b,
     );
     if (special != null) return special;
-    if (_subtypes.isNull(a) || _subtypes.isNull(b)) {
-      final other = _subtypes.isNull(a) ? b : a;
+    if (_subtypes.isNull(a) && _subtypes.isNull(b)) {
+      return _isMoreBottom(a, b) ? a : b;
+    }
+    if (a == TypeId.nullType || b == TypeId.nullType) {
+      final other = a == TypeId.nullType ? b : a;
       return _subtypes.isNullable(other) ? TypeId.nullType : TypeId.never;
     }
-    if (_subtypes.isObjectType(a)) return _downOfObject(b);
+    if (_subtypes.isObjectType(a)) {
+      final isLess = _subtypes.isObjectType(b) && _isMoreTop(b, a);
+      return isLess ? a : _downOfObject(b);
+    }
     if (_subtypes.isObjectType(b)) return _downOfObject(a);
     final kindA = _types.kind(a), kindB = _types.kind(b);
     if (kindA == .nullable || kindB == .nullable) {

@@ -2,6 +2,7 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
+import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 
 /// The lanes of one element lie next to each other.
@@ -64,6 +65,52 @@ void main() {
 
   test('the compiler counts the bytes of a known length', _bytes);
   test('numbers in tables behind each other share one scaled address', _tables);
+  test('a short array and the objects next to it take one test', _together);
+}
+
+void _together() {
+  const v = ValueId.new;
+  const other = Declaration(library: 'test', name: 'other');
+  for (final (between, tests) in [(false, 1), (true, 2)]) {
+    final body = MirFunction(
+      Declaration(library: 'test', name: 'list'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), IntLiteral(2)),
+            (v(2), NewInstance(5, 1, storage: .heap)),
+            (v(3), WriteField(v(2), 0, v(1), reference: false)),
+            (v(4), NewArray(7, v(1), reference: true, cleared: false)),
+            (v(5), IntLiteral(0)),
+            (v(6), WriteElement(v(4), v(5), v(0), reference: true)),
+            (v(7), IntLiteral(1)),
+            (v(8), WriteElement(v(4), v(7), v(2), reference: true)),
+            if (between) (v(9), StaticCall(other, const [])),
+            (v(10), NewInstance(6, 2, storage: .heap)),
+            (v(11), WriteField(v(10), 0, v(4), reference: true)),
+            (v(12), WriteField(v(10), 1, v(1), reference: false)),
+          ],
+          Return(v(10)),
+        ),
+      ],
+      signature: const CallSignature(references: {0}, returnsReference: true),
+    ).lower();
+    final ops = [
+      for (final b in body.blocks) ...b.definitions.map((d) => d.$2),
+    ];
+    expect(
+      ops.whereType<LoadWord>().where((o) => o.offset == youngLimit),
+      hasLength(tests),
+    );
+    // The collector knows nothing yet of what was made after it last ran.
+    expect(ops.whereType<CallDirect>().map((c) => c.target).toSet(), {
+      allocateObject,
+      if (between) other,
+    });
+    expect(ops.whereType<ObjectAddress>(), hasLength(3 - tests));
+  }
 }
 
 void _bytes() {

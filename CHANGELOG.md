@@ -39,11 +39,13 @@
 - **A large heap uses large pages on Linux**, once it has 16 MB, and a collection waits less for memory. dartc builds itself in 7% less time, and a program with a cache of 4 million entries takes a fifth less.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
+- **`print` takes 65% less time for a line of ASCII**, and about a tenth less for one in Chinese. Programs that print are up to 0.8 KB smaller.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
 - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
 - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
 - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
+- **New lists of a few elements take about half the time**, also those that a literal fills and typed ones. Building a program with dartc runs 2% to 3% fewer instructions.
 - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
 - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
 - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
@@ -111,6 +113,12 @@
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
+- **A symbol of several names, such as `#_a.b`, is the same one in every library**, and identical to `const Symbol('_a.b')`. It stands for the name of a library, which is never private.
+- **`?.` and `?..` skip nothing behind a test that showed that the target is not null**, so a variable that is set there has its value afterwards.
+- **An error in a constant constructor is told once**, there, and not at each constant that it makes too.
+- **A `late` variable that an assertion gives its value can be read behind it**, and one that an assertion sets to null is null there.
+- **An extension applies only where the type arguments fit its bounds.** `extension on (T, T)` with a bound on `T` no longer counts for a value whose `T` would be outside of it.
+- **The type arguments that dartc infers from a type parameter after a test are the type parameter itself.** After `if (x is int)`, `[x]` is a `List<X>`, and not a list of a type that no program can write.
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
 - **A pattern takes the method `call` of an object where it needs a function**, as in `var (int Function(int) f) = Adder();`, and a generic function as a constant in a pattern gets its type arguments. Both ended with a `TypeError` or did not match.
 - **More programs build that dartc refused or stopped at.** A constant can name itself in a branch that is not taken, `const a = Name('a') + 'b'` works in a function for an extension type `Name`, a `dynamic` variable stays one after it was assigned, and so do members called with arguments on a `FutureOr`.

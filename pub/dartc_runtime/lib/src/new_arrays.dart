@@ -30,7 +30,7 @@ LirFunction _array(
       );
       fits.end = Return(fits.add(result));
     } else {
-      _returnCleared(fits, tag, length, bytes, plan.indexed);
+      _returnCleared(f, fits, tag, length, bytes, plan);
     }
     return f.finish(signature: _returnsReference);
   }
@@ -48,21 +48,70 @@ LirFunction _array(
     ).base();
     b.write(result, 0, tag);
   } else {
-    b = fits;
+    if (plan._bumps) {
+      b = f.block();
+      _makeAtOnce(f, fits, b, tag, length, bytes, cleared: false);
+    } else {
+      b = fits;
+    }
     result = b.add(_allocation(tag, bytes));
   }
   if (like == allocateUnset) {
-    // The caller fills the payload. Equality also reads the padding at
-    // the end of the last word. For an empty String this is the count.
-    final zero = b.number(0);
-    b.write(result, heapFormat.offsetOf(0), zero);
-    b.write(b.sum(result, bytes), -8, zero);
+    _endUnset(b, result, length, bytes);
   } else {
     _clearPayload(b, result, bytes);
+    b.write(result, heapFormat.count, length);
+    b.end = Return(result);
   }
+  return f.finish(signature: _returnsReference);
+}
+
+/// Returns an array that the grant in use has room for, or the one put aside,
+/// without a frame. Goes on with [rest] otherwise, or if more is to be cleared
+/// than takes a call.
+void _makeAtOnce(
+  WordBuilder f,
+  WordBlock b,
+  WordBlock rest,
+  ValueId tag,
+  ValueId length,
+  ValueId bytes, {
+  required bool cleared,
+  bool aside = false,
+}) {
+  if (cleared) {
+    final small = f.block();
+    b.branch(b.less(b.number(_few), bytes), rest, small);
+    b = small;
+  }
+  final usual = f.block();
+  final heap = b.data(heapState);
+  final grant = aside ? b.offset(heap, _aside - _cursor) : heap;
+  final object = _claim(b, usual, rest, grant, bytes).$1;
+  usual.write(object, 0, tag);
+  if (!cleared) return _endUnset(usual, object, length, bytes);
+  final last = usual.offset(usual.sum(object, bytes), -8);
+  final zero = usual.number(0);
+  usual.write(last, 0, zero);
+  // Two at a time, of which the second one can be the last again.
+  final words = f.block(1), done = f.block();
+  usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
+  final at = words.parameters.single, next = words.offset(at, 16);
+  words.write(at, 0, zero);
+  words.write(at, 8, zero);
+  words.fork(words.less(next, last), words.edge([next]), done.edge());
+  done.write(object, heapFormat.count, length);
+  done.end = Return(object);
+}
+
+/// Returns an array whose caller fills the payload. Equality also reads the
+/// padding at the end of the last word. For an empty String this is the count.
+void _endUnset(WordBlock b, ValueId result, ValueId length, ValueId bytes) {
+  final zero = b.number(0);
+  b.write(result, heapFormat.offsetOf(0), zero);
+  b.write(b.sum(result, bytes), -8, zero);
   b.write(result, heapFormat.count, length);
   b.end = Return(result);
-  return f.finish(signature: _returnsReference);
 }
 
 CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
@@ -72,24 +121,31 @@ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
   signature: _returnsReference,
 );
 
-LirFunction _cleared(bool indexed) {
+LirFunction _cleared(HeapPlan plan) {
   final f = WordBuilder(_allocateCleared);
   final entry = f.block(3);
   final [bytes, tag, length] = entry.parameters;
-  _returnCleared(entry, tag, length, bytes, indexed);
+  _returnCleared(f, entry, tag, length, bytes, plan);
   return f.finish(signature: _returnsReference);
 }
 
 /// Returns a new array whose elements are zero. Only what an earlier object may
 /// have used needs to be cleared.
 void _returnCleared(
+  WordBuilder f,
   WordBlock b,
   ValueId tag,
   ValueId length,
   ValueId bytes,
-  bool indexed,
+  HeapPlan plan,
 ) {
-  final heap = indexed ? b.data(heapState) : null;
+  // In a small program the room for this counts for more than its time.
+  if (plan._bumps && plan.large) {
+    final rest = f.block();
+    _makeAtOnce(f, b, rest, tag, length, bytes, cleared: true);
+    b = rest;
+  }
+  final heap = plan.indexed ? b.data(heapState) : null;
   if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
   final result = b.add(_allocation(tag, bytes));
   var used = bytes;
@@ -102,6 +158,9 @@ void _returnCleared(
   b.end = Return(result);
 }
 
+/// A call takes longer than to clear so many bytes in place.
+const _few = 256;
+
 /// The aligned size of an array of [length] elements, in the block that
 /// follows the check. Test the count before scaling it or adding the header.
 (WordBlock, ValueId) _arrayBytes(
@@ -111,9 +170,10 @@ void _returnCleared(
   int stride,
 ) {
   final fits = f.block(), exhausted = f.block();
-  // The first page has the header. A row of ones is one instruction.
-  final limit = (_reserve - 4096) ~/ stride;
-  entry.branch(entry.less(entry.number(limit), length), exhausted, fits);
+  // More than the heap can ever have, or a negative number.
+  final most = _reserve ~/ stride;
+  final beyond = entry.shiftedRight(length, most.bitLength - 1);
+  entry.branch(beyond, exhausted, fits);
   _abort(exhausted);
   // A whole-word array already ends on a word boundary.
   return (

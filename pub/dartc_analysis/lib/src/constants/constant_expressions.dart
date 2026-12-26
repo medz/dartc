@@ -147,7 +147,10 @@ final class ConstantExpressions(
         return _interpolation(node);
       case .symbol:
         final name = _tree.leftName(node);
-        final isPrivate = _program.names.isPrivate(name);
+        // Several names are that of a library, which is never private.
+        final isPrivate =
+            _program.names.isPrivate(name) &&
+            !_program.names.text(name).contains('.');
         return _constants.symbol(name, isPrivate ? _library.index + 1 : 0);
       case .parenthesized:
         return valueOf(left);

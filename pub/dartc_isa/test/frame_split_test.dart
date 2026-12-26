@@ -57,6 +57,19 @@ void _lastCalls() {
     }
   });
 
+  test('do not include one whose value is returned after more work', () {
+    final parts = _partsOf([
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [], Return(v(0))),
+      BasicBlock(b(2), [], [
+        (v(1), CallDirect(_other, [v(0)])),
+        (v(2), StoreWord(v(1), v(0), .word)),
+      ], Return(v(1))),
+    ]);
+    expect(parts.keys, ['f', 'f.rest']);
+    expect(_returns(parts['f.rest']!), 1);
+  });
+
   test('do not include one that gives only the first of the results', () {
     final pair = _partsOf([
       BasicBlock(

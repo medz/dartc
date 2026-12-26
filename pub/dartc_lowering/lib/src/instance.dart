@@ -38,8 +38,9 @@ extension on _Lowering {
     final NewInstance(classTag: tag, :fields, :storage) = op;
     if (storage == .heap) {
       _unwritten[id] = {for (var i = 0; i < fields; i++) i};
-      if (_frames == null) return _allocate(id, tag!, fields);
-      _definitions.add((id, _space(heapFormat.allocationSize(fields))));
+      final bytes = heapFormat.allocationSize(fields);
+      if (_frames == null) return _allocate(id, tag!, bytes);
+      _definitions.add((id, _space(bytes)));
     } else {
       final traced = op.traced;
       _definitions.add((
@@ -60,10 +61,10 @@ extension on _Lowering {
     return null;
   }
 
-  Null _allocate(ValueId id, int tag, int fields) {
+  Null _allocate(ValueId id, int tag, int bytes) {
     final share = _shares[id];
     if (share == null) {
-      _reserve(id, tag, _number(heapFormat.allocationSize(fields)));
+      _reserve(id, tag, _number(bytes));
     } else if (share.offset == 0) {
       _reserve(id, tag, _number(share.bytes));
       _allocation = null;

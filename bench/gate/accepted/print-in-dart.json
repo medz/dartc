@@ -1,0 +1,5 @@
+{
+  "why": "The UTF-8 of a printed line is made by a function in Dart, which each program that prints now compiles, not by instructions that come ready. A line of ASCII prints in 65% less time, such programs are 160 to 208 bytes smaller and dartc is 5 KB smaller.",
+  "instructions": {"build medium": 6500000, "build medium again": 6500000},
+  "allocated": {"build medium": 1600000}
+}

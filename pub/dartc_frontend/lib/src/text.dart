@@ -222,8 +222,7 @@ extension on _Builder {
         IntegerText(parts.whereType<String>(), values.map((v) => v.word)),
       );
     }
-    _define(WriteString(_joined(parts).word));
-    return _null;
+    return _writeLine(_joined(parts));
   }
 
   _Typed _printLine(TextOp text) {
@@ -241,7 +240,7 @@ extension on _Builder {
         final text = _boolText(value.word);
         _define(StaticCall(consoleLine, [text]));
       default:
-        _define(WriteString(_stringOf(value).word));
+        return _writeLine(_stringOf(value));
     }
     return _null;
   }

@@ -3,10 +3,6 @@ part of '../dartc_driver.dart';
 extension on _Codegen {
   /// Only classes with surviving heap allocations need a trace description.
   Map<int, HeapLayout> _heapLayouts(Iterable<MirFunction> functions) => {
-    // A String stores its byte count.
-    if (general case final general?
-        when functions.any((f) => f.callees.contains(stringUtf8)))
-      general.narrow: HeapLayout(0, [], stride: 1),
     for (final body in functions)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
@@ -56,7 +52,6 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
     }
   }
   final pending = [
-    if (callers.containsKey(stringUtf8)) stringUtf8,
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (_hasOp(body, (op) => op is! StaticCall && op.effects.collects)) id,
   ];

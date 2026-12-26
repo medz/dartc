@@ -58,8 +58,11 @@ _Parts? _split(
 }
 
 bool _needsFrame(BasicBlock<WordOp> block) {
+  // What follows a call needs the frame, also where that returns its value.
+  final last = block.definitions.where((d) => d.$2 is! ResultLane).lastOrNull;
   final tail = switch (block.end) {
-    Return(value: final call) || Stop(:final call, frame: != .kept) => call,
+    Return(value: final call) ||
+    Stop(:final call, frame: != .kept) when call == last?.$1 => call,
     _ => null,
   };
   return block.definitions.any(

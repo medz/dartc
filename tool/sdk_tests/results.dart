@@ -39,6 +39,9 @@ final class Results({
   required final String commit,
   required final String dartc,
   required final Map<String, TestResult> tests,
+
+  /// When the run that wrote them began, if it says.
+  final DateTime? began,
 }) {
   /// What [file] holds, or null if there is none.
   static Results? read(File file) {
@@ -48,6 +51,10 @@ final class Results({
       release: json['release']! as String,
       commit: json['commit']! as String,
       dartc: json['dartc']! as String,
+      began: switch (json['began']) {
+        final String began => DateTime.parse(began),
+        _ => null,
+      },
       tests: {
         for (final MapEntry(:key, :value)
             in (json['tests']! as Map<String, Object?>).entries)
@@ -73,6 +80,7 @@ final class Results({
       'release': release,
       'commit': commit,
       'dartc': dartc,
+      'began': ?began?.toUtc().toIso8601String(),
       'tests': {
         for (final MapEntry(:key, :value) in tests.entries)
           key: [value.digest, value.outcome.name, value.failure],

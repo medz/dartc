@@ -174,6 +174,21 @@ extension on _Builder {
     return .of(kind, _newStorage(kind, length));
   }
 
+  /// A storage of the [values] alone. Nothing can run between the time when it
+  /// is made and when all are in it, so it does not have to be cleared.
+  _Typed _storageOf(_Storage kind, List<_Typed> values) {
+    if (values.isEmpty) return _createStorage(kind, 'empty', const []);
+    final words = [
+      for (final value in values)
+        ..._as(_as(value, kind.item), kind.held).lanes,
+    ];
+    final storage = _newStorage(kind, _literal(values.length), copied: true);
+    for (final (i, word) in words.indexed) {
+      _writeWord(kind.elements, storage, _literal(i), word);
+    }
+    return .of(kind, storage);
+  }
+
   ValueId _slotCount(_Storage kind, ValueId storage) {
     final word = kind.elements == .words ? 8 : 1;
     final width = kind.held.lanes.length;

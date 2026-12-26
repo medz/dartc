@@ -222,11 +222,17 @@ LirFunction _renewGrant() {
 /// Allocates by [base] outside of the chunks.
 LirFunction _allocateFixed(Declaration id, Declaration base) {
   final f = WordBuilder(id), entry = f.block(2);
+  final [length, tag] = entry.parameters;
+  final (fits, bytes) = _arrayBytes(f, entry, length, 1);
+  final young = f.block(), old = f.block();
   final turn = f.block(), make = f.block(), back = f.block();
   final done = f.block();
-  final heap = entry.data(heapState);
-  entry.write(heap, _fixed, entry.number(1));
-  entry.branch(entry.read(heap, _mode), turn, make);
+  fits.branch(fits.read(fits.data(heapState), _mode), young, old);
+  final cleared = base != allocateUnset;
+  _makeAtOnce(f, young, old, tag, length, bytes, cleared: cleared, aside: true);
+  final heap = old.data(heapState);
+  old.write(heap, _fixed, old.number(1));
+  old.branch(old.read(heap, _mode), turn, make);
   turn.exchange();
   turn.jump(make);
   final result = make.add(

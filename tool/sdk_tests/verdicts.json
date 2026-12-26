@@ -578,7 +578,8 @@
     "digest": "54c63a928f5b4b96",
     "failures": [
       "CertificateException: The certificate is not trusted (OS Error: self-signed certificate in certificate chain, errno = 19)",
-      "CertificateException: The certificate is not trusted (OS Error: unable to get local issuer certificate, errno = 20)"
+      "CertificateException: The certificate is not trusted (OS Error: unable to get local issuer certificate, errno = 20)",
+      "CertificateException: The certificate is not trusted: No trusted root signed the certificate."
     ],
     "verdict": "detail",
     "reason": "CertificateException is documented for a certificate that cannot be verified.",
@@ -763,6 +764,15 @@
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
+  },
+  "standalone/io/http_key_log_test": {
+    "digest": "dae43357a42d51d7",
+    "failures": [
+      "FileSystemException: Something bad happened"
+    ],
+    "verdict": "detail",
+    "reason": "What becomes of an error that keyLog throws is not described. dartc gives it to the zone as an uncaught error, as for any callback with nobody to answer to, and the connection goes on.",
+    "basis": "https://api.dart.dev/dart-io/SecureSocket/connect.html"
   },
   "standalone/io/http_open_method_validate_test": {
     "digest": "ccf6d3ac0b727aa8",
@@ -1019,11 +1029,21 @@
     "digest": "1ffd97bae5f32def",
     "failures": [
       "CertificateException: The certificate is not trusted (OS Error: self-signed certificate in certificate chain, errno = 19)",
-      "CertificateException: The certificate is not trusted (OS Error: unable to get local issuer certificate, errno = 20)"
+      "CertificateException: The certificate is not trusted (OS Error: unable to get local issuer certificate, errno = 20)",
+      "CertificateException: The certificate is not trusted: No trusted root signed the certificate."
     ],
     "verdict": "detail",
     "reason": "CertificateException is documented for a certificate that cannot be verified.",
     "basis": "https://api.dart.dev/dart-io/CertificateException-class.html"
+  },
+  "standalone/io/secure_key_log_test": {
+    "digest": "b926528d7258521e",
+    "failures": [
+      "FileSystemException: Something bad happened"
+    ],
+    "verdict": "detail",
+    "reason": "What becomes of an error that keyLog throws is not described. dartc gives it to the zone as an uncaught error, as for any callback with nobody to answer to, and the connection goes on.",
+    "basis": "https://api.dart.dev/dart-io/SecureSocket/connect.html"
   },
   "standalone/io/secure_server_client_certificate_test": {
     "digest": "615b77b73f26389b",

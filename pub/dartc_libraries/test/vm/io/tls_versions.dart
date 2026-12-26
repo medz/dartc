@@ -216,6 +216,15 @@ Future<void> keyLogs(String home) async {
     final connecting = peer.connect(trusting(home), keyLog: lines.add);
     await ask(await connecting);
     assert(lines.any((line) => line.startsWith(label)));
+    // A log that fails leaves the connection alone and tells the zone.
+    final failures = <Object>[];
+    final asked = Completer<void>();
+    runZonedGuarded(() async {
+      await ask(await peer.connect(trusting(home), keyLog: (_) => throw 'log'));
+      asked.complete();
+    }, (error, _) => failures.add(error));
+    await asked.future;
+    assert(failures.isNotEmpty && failures.every((error) => error == 'log'));
     await peer.stop();
   }
 }
