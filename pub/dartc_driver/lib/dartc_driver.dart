@@ -70,6 +70,7 @@ part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/isolates.dart';
 part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/traces.dart';

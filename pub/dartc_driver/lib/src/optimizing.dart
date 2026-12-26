@@ -1,8 +1,8 @@
 part of '../dartc_driver.dart';
 
-/// How many operations go to an isolate at once. A level with fewer than twice
-/// as many is done sooner than any message comes back.
-const _batchSize = 1 << 10;
+/// How many operations go to an isolate at once. Fewer are done here as soon as
+/// a message comes back.
+const _batchSize = 1 << 9;
 
 /// A program with fewer operations is optimized before isolates start.
 const _optimizerSize = 1 << 15;
@@ -50,15 +50,16 @@ extension _Optimizing on _Codegen {
       return changed && rest.dominators.isReducible ? _optimized(rest) : rest;
     }
 
-    final optimizers = await _Optimizers.start(bodies.values);
+    final isolates = await _Optimizer.start(bodies.values);
     try {
       final levels = _levels(bodies, roots);
       for (final level in levels) {
         final next = await _optimizedIn(
-          optimizers,
+          isolates,
           level.map((id) => inlined(inliner.bodyOf(id)!, inliner.inline)),
+          finished,
         );
-        next.map(finished).toList().forEach(inliner.update);
+        next.forEach(inliner.update);
       }
       // A call can have become the only one since its function was finished.
       final live = _references(inliner.bodyOf, roots), small = <Declaration>[];
@@ -72,32 +73,49 @@ extension _Optimizing on _Codegen {
         if (numbered.valueLimit <= _mostRepeated) small.add(id);
       }
       // What moves is finished too, so there is little left to simplify.
-      final again = await _optimizedIn(optimizers, [
+      final again = await _optimizedIn(isolates, [
         for (final id in small)
           if (!inliner.isUnused(id)) inliner.bodyOf(id)!,
-      ]);
+      ], (body) => body);
       again.forEach(inliner.update);
     } finally {
-      optimizers?.stop();
+      isolates?.stop();
     }
   }
 
-  /// Optimizes [bodies], of which none depends on another.
+  /// What [finish] makes of each of [bodies] once it is optimized. None of them
+  /// depends on another. Isolates start with the first while this one still
+  /// makes the rest, and it finishes them in their order as they come back.
   Future<List<MirFunction>> _optimizedIn(
-    _Optimizers? optimizers,
+    _Isolates<_Batch, _Batch>? isolates,
     Iterable<MirFunction> bodies,
+    MirFunction Function(MirFunction) finish,
   ) async {
     final own = <MirFunction>[], read = <MirFunction>[];
+    final sent = <int, _Batch>{};
+    var first = 0, size = 0;
     for (final body in bodies) {
+      final known = readConstantFields(body, _constantField);
       own.add(body);
-      read.add(readConstantFields(body, _constantField));
+      read.add(known);
+      size += _sizeOf([known]);
+      if (isolates != null && size >= _batchSize) {
+        isolates.send(sent[first] = _Batch.of(read, first));
+        first = read.length;
+        size = 0;
+      }
     }
-    final next = optimizers == null
-        ? _simplifiedHere(read)
-        : await optimizers.all(read);
-    return [
-      for (final (i, body) in own.indexed) _settled(body, read[i], next[i]),
-    ];
+    final next = read.toList();
+    _simplifyHere(next, first);
+    final finished = <MirFunction>[];
+    for (final (i, body) in own.indexed) {
+      while (sent.containsKey(i)) {
+        final made = await isolates!.next();
+        sent.remove(made.first)!.open(made, next);
+      }
+      finished.add(finish(_settled(body, read[i], next[i])));
+    }
+    return finished;
   }
 
   MirFunction _optimized(MirFunction body) {
@@ -132,18 +150,21 @@ int _sizeOf(Iterable<MirFunction> bodies) => bodies.fold(
   (sum, body) => body.blocks.fold(sum, (sum, b) => sum + b.definitions.length),
 );
 
-List<MirFunction> _simplifiedHere(List<MirFunction> bodies) {
+/// Optimizes those of [bodies] from [first] on.
+void _simplifyHere(List<MirFunction> bodies, int first) {
   var packs = false;
   // Tests are small programs, and an isolate has to make the same of them.
   assert(packs = true);
-  if (!packs) return bodies.map(_simplified).toList();
-  final next = bodies.toList();
-  for (var first = 0; first < next.length;) {
-    final batch = _Batch.of(next, first);
-    batch.open(batch.simplified, next);
-    first = batch.end;
+  while (first < bodies.length) {
+    if (packs) {
+      final batch = _Batch.of(bodies, first);
+      batch.open(batch.simplified, bodies);
+      first = batch.end;
+    } else {
+      bodies[first] = _simplified(bodies[first]);
+      first++;
+    }
   }
-  return next;
 }
 
 /// Functions for an isolate, or what it made of those that it changed. These
@@ -167,6 +188,18 @@ final class _Batch._(
   /// The place of the first function after these.
   int get end => first + _functions.length;
 
+  /// These functions, none of which stays as it was.
+  Iterable<MirFunction> get opened =>
+      _functions.map((f) => f!.open(_operations));
+
+  /// What [symbols] has for these functions and for all that they refer to.
+  Map<Declaration, String> named(Map<Declaration, String> symbols) => {
+    for (final function in _functions)
+      function!.declaration: ?symbols[function.declaration],
+    for (final op in _operations)
+      for (final id in op.callees) id: ?symbols[id],
+  };
+
   /// What this isolate makes of these functions.
   _Batch get simplified {
     final forms = PackedForms(_operations);
@@ -189,73 +222,22 @@ final class _Batch._(
   }
 }
 
-/// Isolates that optimize functions. They know nothing of the program, so each
-/// takes little memory.
-final class _Optimizers._(final int _count) {
-  final _port = ReceivePort(), _isolates = <SendPort>[];
-  late final _replies = StreamIterator<Object?>(_port);
-  late final Future<void> _served;
+/// Optimizes functions. It knows nothing of the program, so it takes little
+/// memory.
+final class const _Optimizer() implements _Server<_Batch, _Batch> {
+  @override
+  _Batch answer(_Batch request) => request.simplified;
 
-  /// The isolates for a program of [bodies], if it is large enough for them.
-  static Future<_Optimizers?> start(Iterable<MirFunction> bodies) async {
+  @override
+  Null get result => null;
+
+  /// Isolates for a program of [bodies], if it is large enough for them.
+  static Future<_Isolates<_Batch, _Batch>?> start(
+    Iterable<MirFunction> bodies,
+  ) async {
     final count = min(Platform.numberOfProcessors - 1, _mostIsolates);
     if (count < 1 || _sizeOf(bodies) < _optimizerSize) return null;
-    final optimizers = _Optimizers._(count);
-    await optimizers._start();
-    return optimizers;
-  }
-
-  Future<void> _start() async {
-    _served = Future.wait([
-      for (var i = 0; i < _count; i++) _serve(_port.sendPort),
-    ]);
-    // No more come from an isolate that failed.
-    unawaited(_served.then((_) {}, onError: (_) => _port.close()));
-    while (_isolates.length < _count) {
-      _isolates.add(await _next() as SendPort);
-    }
-  }
-
-  void stop() {
-    for (final isolate in _isolates) {
-      isolate.send(null);
-    }
-    _port.close();
-  }
-
-  Future<Object?> _next() async {
-    // Without another one, this tells why.
-    if (!await _replies.moveNext()) await _served;
-    return _replies.current;
-  }
-
-  /// This has nothing around it that would go to the isolate too.
-  static Future<void> _serve(SendPort replies) => Isolate.run(() async {
-    final work = ReceivePort();
-    replies.send(work.sendPort);
-    await for (final batch in work.cast<_Batch?>()) {
-      if (batch == null) break;
-      replies.send(batch.simplified);
-    }
-  });
-
-  /// Optimizes [bodies], here if they are few.
-  Future<List<MirFunction>> all(List<MirFunction> bodies) async {
-    if (_sizeOf(bodies) < 2 * _batchSize) {
-      return _simplifiedHere(bodies);
-    }
-    final sent = <int, _Batch>{}, next = bodies.toList();
-    for (var first = 0; first < bodies.length;) {
-      final batch = _Batch.of(bodies, first);
-      _isolates[sent.length % _count].send(batch);
-      sent[first] = batch;
-      first = batch.end;
-    }
-    while (sent.isNotEmpty) {
-      final reply = await _next() as _Batch;
-      sent.remove(reply.first)!.open(reply, next);
-    }
-    return next;
+    return _Isolates.start(count, const _Optimizer());
   }
 }
 
