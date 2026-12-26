@@ -22,6 +22,7 @@ extension on _Lowering {
           : _storage(allocateBytes, tag, _wordBytes(length));
     }
     if (_knownSize(op) case final size?) {
+      assert(!reference || _isFilledAtOnce(id, _bounds.literal(length)!));
       if (_shares.containsKey(id)) {
         _allocate(id, classTag, size);
       } else {
@@ -48,6 +49,23 @@ extension on _Lowering {
     final n? when !op.cleared && n < 1 << 12 => heapFormat.payload + 8 * n,
     _ => null,
   };
+
+  /// Whether each of the [count] elements of the new [array] is written before
+  /// the collector can run, as far as its block tells.
+  bool _isFilledAtOnce(ValueId array, int count) {
+    final block = function.blockTable[_sourceBlock]!;
+    final written = <int>{};
+    for (final (id, op) in block.definitions.skipWhile((d) => d.$1 != array)) {
+      if (op is WriteElement && op.array == array) {
+        if (_bounds.literal(op.index) case final i?) written.add(i);
+      } else if (op is MoveElements && op.to == array) {
+        return true;
+      } else if (id != array && heapCalls.mayCollect(op)) {
+        return written.length == count;
+      }
+    }
+    return true;
+  }
 
   WordOp _grow(GrowArray op) {
     final GrowArray(:array, :length, :used, :bytes) = op;
