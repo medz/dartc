@@ -1,4 +1,4 @@
 {
   "why": "The last message of an isolate hands over large lists of bytes without a copy on Linux. A list of 16 MB from Isolate.run arrives in 1.5 ms instead of 14.",
-  "bytes": {"dartc": 2400}
+  "bytes": {"dartc": 3368}
 }
