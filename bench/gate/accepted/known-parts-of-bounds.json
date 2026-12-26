@@ -1,0 +1,5 @@
+{
+  "why": "A type parameter that is solved keeps its type in the bound of another one while a third has none yet.",
+  "fixes": "https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L725-L758",
+  "bytes": {"dartc": 512}
+}

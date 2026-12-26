@@ -304,8 +304,12 @@ void two<T extends U, U extends num>(T a, U b) {}
 U above<T extends U, U>(T a, U b) => b;
 U below<U, T extends U>(U a, T b) => a;
 T alone<U, T extends U>(T a) => a;
+void pair<U, V, T extends (U, V)>(T a, V b) {}
 void take<U extends num, T extends U>(T value) {}
 void call<U extends num, T extends U>(T a, void Function(T) b) {}
+void records<X extends (Object?, Object?)>(X x) {
+  if (x is (int, int)) pair(x, 0);
+}
 void promoted<X>(X x) {
   if (x is int) {
     int a = x;
