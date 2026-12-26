@@ -308,12 +308,15 @@ bool _staysWith(int callers, {required int more}) {
 
 /// Whether `sole`, which has only one call and calls others itself, moves
 /// there. The call [rarely] runs, `sole` [multiplies] doubles, or the call
-/// [ends] a caller that needs no frame, or one that needs it for [more].
+/// [ends] a caller that needs no frame, or one that needs it for [more]. With
+/// [callers] this is asked before the last round, where more than one join can
+/// follow the call.
 bool _moves({
   bool rarely = false,
   bool multiplies = false,
   bool ends = false,
   bool more = false,
+  int? callers,
 }) {
   final sole = _body(
     'sole',
@@ -345,18 +348,30 @@ bool _moves({
         (_v(3), StaticCall(sole.declaration, [_v(0)])),
         if (!ends) (_v(4), IntAdd(_v(3), _v(0))),
       ],
-      Return(_v(ends ? 3 : 4)),
+      Jump(Edge(_b(3), [_v(ends ? 3 : 4)])),
       cold: rarely,
     ),
     BasicBlock(_b(2), const [], const [], Return(_v(0))),
+    BasicBlock(_b(3), [_v(5)], const [], Jump(Edge(_b(4), [_v(5)]))),
+    BasicBlock(_b(4), [_v(6)], const [], Return(_v(6))),
   ]);
+  final others = [
+    for (var i = 0; i < (callers ?? 0); i++)
+      _body(
+        'other $i',
+        [_v(0)],
+        [
+          (_v(1), StaticCall(caller.declaration, [_v(0)])),
+        ],
+      ),
+  ];
   final inliner = LeafInliner({
-    for (final f in [sole, caller]) f.declaration: f,
+    for (final f in [sole, caller, ...others]) f.declaration: f,
   });
-  return !inliner
-      .inlineSole(caller, maxValues: 100)
-      .callees
-      .contains(sole.declaration);
+  final after = callers == null
+      ? inliner.inlineSole(caller, maxValues: 100)
+      : inliner.inline(caller, maxValues: 100);
+  return !after.callees.contains(sole.declaration);
 }
 
 void _grown() {
@@ -424,6 +439,10 @@ void _grown() {
     // The other way would get a frame, unless it has one.
     expect(_moves(ends: true), isFalse);
     expect(_moves(ends: true, more: true), isTrue);
+    // Before the last round this matters only if several call the function.
+    expect(_moves(ends: true, callers: 3), isTrue);
+    expect(_moves(ends: true, callers: 4), isFalse);
+    expect(_moves(callers: 4), isTrue);
   });
 }
 
