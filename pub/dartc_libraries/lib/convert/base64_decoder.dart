@@ -67,7 +67,9 @@ final class const Base64Decoder() extends Converter<String, List<int>> {
     var group = 0;
     for (var i = 0; i < count; i++) {
       final unit = _unitAt(input, at + i);
-      if (!_isSextet(unit)) throw FormatException('Not base64', input, at + i);
+      if (!_sextets.isSextet(unit)) {
+        throw FormatException('Not base64', input, at + i);
+      }
       group |= _sextets.getUint8(unit) << 18 - 6 * i;
     }
     return group;
@@ -78,9 +80,11 @@ final class const Base64Decoder() extends Converter<String, List<int>> {
       _Base64DecoderSink(sink);
 }
 
-bool _isSextet(int unit) =>
-    unit < 0x100 &&
-    Base64Decoder._sextets.getUint8(unit) != Base64Decoder._none;
+extension on Bytes {
+  /// Whether [unit] stands for six bits in this table of the decoder.
+  bool isSextet(int unit) =>
+      unit < 0x100 && getUint8(unit) != Base64Decoder._none;
+}
 
 /// Keeps the characters at the end of a piece that make no four for the next
 /// one.

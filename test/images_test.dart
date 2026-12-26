@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
+import 'support/maps.dart';
 
 /// A program holds only what it needs of a facility that it shares with others.
 void main() {
@@ -61,7 +62,8 @@ void main(List<String> args) {
 
   test('a program that handles only the value has no names', () async {
     for (final (clause, reads) in [('error', false), ('error, trace', true)]) {
-      final bytes = await image('''
+      final source = File('${work.path}/names.dart')
+        ..writeAsStringSync('''
 int burrow(int n) => n == 0 ? throw 'bottom' : 1 + burrow(n - 1);
 void main(List<String> args) {
   try {
@@ -71,8 +73,46 @@ void main(List<String> args) {
   }
 }
 ''');
-      expect(latin1.decode(bytes).contains('burrow'), reads);
+      final program = '${work.path}/names';
+      await writeMap([source.path, '-o', program]);
+      final map = File('$program.map').readAsStringSync();
+      expect(map.contains('dartc.functionNames'), reads);
     }
+  });
+
+  test('a trace has the names of many functions, near and far', () async {
+    // Functions with the same code would share a name.
+    final names = [for (var i = 0; i < 100; i++) 'named${i * i}'];
+    final executable = await build(
+      (File('${work.path}/many.dart')..writeAsStringSync('''
+@pragma('vm:never-inline')
+String line(StackTrace trace) => '\$trace'.split('\\n')[0];
+${[for (final name in names) '''
+String $name() => '\${line(StackTrace.current)} $name';
+'''].join()}
+@pragma('vm:never-inline')
+String long(int n) {
+  ${[for (var i = 0; i < 4000; i++) 'n = n * $i ^ n >> ${i % 7};'].join('\n  ')}
+  return '\${line(StackTrace.current)} \${n.bitLength < 64}';
+}
+void main(List<String> args) {
+  print(long(args.length));
+  // What has just one call may become a part of its caller.
+  ${[
+            for (final name in [...names, ...names]) 'print($name());',
+          ].join('\n  ')}
+}
+'''))
+          .path,
+    );
+    await expectRuns(
+      executable,
+      output: [
+        '#0 long true',
+        for (final name in [...names, ...names]) '#0 $name $name',
+        '',
+      ].join('\n'),
+    );
   });
 
   test('a client of TCP alone knows no library of TLS', () async {

@@ -1,0 +1,6 @@
+{
+  "why": "Isolate.ping and Isolate.addOnExitListener refuse a response that is no simple value, as their documentation asks for. dartc runs the same code as before. The bytes are the source of the check in the libraries that it comes with.",
+  "bytes": {
+    "dartc": 240
+  }
+}
