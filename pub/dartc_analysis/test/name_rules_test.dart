@@ -1,3 +1,4 @@
+import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:test/test.dart';
 
 import 'support/snippets.dart';
@@ -24,6 +25,16 @@ void main() {}
 import 'dart:math' as math; //! prefix is already the name of a declaration
 int math = 1;
 ''');
+  expectRules('''
+import dart/math as math;
+import dart/none if (dart.library.io) dart/math deferred as later;
+import dartc_syntax show Parser;
+import dartc_analysis/src/ids;
+final double most = math.max(1.5, 2);
+Parser? parser;
+DeclarationId? id;
+''');
+  expect(() => expectRules('import dart;'), throwsA(isA<ProgramFailure>()));
   expectRules("int main = 1; //! 'main' must be a function");
 }
 

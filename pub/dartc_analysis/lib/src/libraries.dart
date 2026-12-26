@@ -315,10 +315,25 @@ final class _LibraryReader(
   }
 
   Uri _resolve(SourceFile file, Node text) {
-    final uri = stringOf(file.tree, text);
+    final tree = file.tree;
+    final uri = tree.kind(text) == .packagePath
+        ? _uriOf(file, text)
+        : stringOf(tree, text);
     if (uri == null) {
       file.failAt(text, 'expected a string without interpolation');
     }
     return _sources.resolve(file.uri, uri);
+  }
+
+  /// What the path at [node], which has no quotes, stands for.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L464-L511)
+  static String _uriOf(SourceFile file, Node node) {
+    final start = file.tree.start(node), end = file.tree.left(node);
+    final path = String.fromCharCodes(file.tree.source, start, end);
+    if (path == 'dart') file.failAt(node, "no library is only 'dart'");
+    if (path.startsWith('dart/')) return path.replaceFirst('/', ':');
+    return path.contains('/')
+        ? 'package:$path.dart'
+        : 'package:$path/${path.split('.').last}.dart';
   }
 }

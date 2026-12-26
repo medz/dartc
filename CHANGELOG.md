@@ -21,6 +21,7 @@
 - **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
 - **dartc tells every problem at once and shows where it is**, not only the first one of each function. The line of the source is below each message, with a mark under the part that is wrong. Messages say what is expected and what was found, and paths are relative to the working directory. `SourceProblem` has the line and the length of that part as `text` and `length`.
 - **A part can have imports, exports and parts of its own**, as the language has accepted it. The names of its own imports and of the files above it are in scope. The official tools do not read such parts yet.
+- **An import or an export can name a library without quotes**, as the language has accepted it: `import dart/async;`, `import path;` for `package:path/path.dart`, and `import path/src/style;`. The official tools do not read that yet.
 
 ### ⚡ Speed
 
