@@ -15,7 +15,7 @@ final class const _Rest(final List<Space> first, final _Rest? next);
 /// Tells whether cases match all values of a type, as the code of a library
 /// sees them.
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/exhaustiveness.md#L772-L1212)
-final class Exhaustiveness(final Program _program, final Library _library) {
+final class Exhaustiveness(final Program _program, final SourceFile _file) {
   Types get _types => _program.types;
   Subtypes get _subtypes => _program.algebra.subtypes;
   Closures get _closures => _program.algebra.closures;
@@ -104,7 +104,7 @@ final class Exhaustiveness(final Program _program, final Library _library) {
     final own = switch (key) {
       MemberKey(:final name, :final of) =>
         _program.lookup
-            .find(of == TypeId.none ? type : of, name, .get, _library)
+            .find(of == TypeId.none ? type : of, name, .get, _file)
             .type,
       ElementKey() => _elementOf(type),
       RestKey() => type,

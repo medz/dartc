@@ -305,7 +305,7 @@ final class _JsonUtf8Writer(
       _used += length;
       return;
     }
-    final all = Bytes(length);
+    final all = Bytes.unset(length);
     writeUtf8(all, 0, length, source, start, end);
     for (var at = 0; at < length;) {
       final count = math.min(length - at, _size - _used);

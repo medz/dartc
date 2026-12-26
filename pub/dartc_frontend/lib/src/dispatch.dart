@@ -4,6 +4,10 @@ part of '../dartc_frontend.dart';
 const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
 const _equalsOthers = Declaration(library: 'dartc:general', name: '== others');
 const _equalsText = Declaration(library: 'dartc:general', name: '== String');
+const _comparesGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'compares',
+);
 const _identicalGeneral = Declaration(
   library: 'dartc:general',
   name: 'identical',
@@ -300,6 +304,30 @@ extension on _Builder {
     .of(_Value.string, a),
     .of(_Value.string, b),
   ]);
+
+  /// Whether [a] and [b] are one word as objects.
+  _Typed _isSameWord(_Typed a, _Typed b) =>
+      _boolean(_define(WordEquals(_toGeneral(a).word, _toGeneral(b).word)));
+
+  /// Whether the class with the tag [of] has the equality of Object, or false
+  /// if it takes many comparisons to tell.
+  _Typed _comparesByIdentity(_Typed of) =>
+      _defer(_comparesGeneral, [of], _Value.boolean, (f, words) {
+        final tags = f._tags;
+        final others = [
+          tags.narrow,
+          tags.wide,
+          for (final (tag, _) in f._generalNumbers) tag,
+          for (final c in f._comparing) c.tag,
+          for (final box in sources._madeBoxes) box.tag,
+          for (final t in f._boundWithEquals) t.tag,
+        ];
+        final ranges = sources._ask(() => sources._tags.ranges(others));
+        if (ranges.length > _few) return f._flag(false);
+        return f._boolean(
+          f._define(f._isZero(f._isWithin(words.single.word, ranges))),
+        );
+      });
 
   /// [_equalsBody] where the right operand is known to be a String.
   void _equalsTextBody() {

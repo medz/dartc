@@ -30,6 +30,10 @@ bool isSized(Iterable<Object?> elements) =>
     elements is Sized ||
     elements is MappedIterable && isSized(elements._source);
 
+/// An iterable that runs a function of the program to find its first element,
+/// and again from the start to find its last.
+abstract interface class Searched();
+
 StateError noElement() => StateError('No element');
 StateError tooMany() => StateError('Too many elements');
 

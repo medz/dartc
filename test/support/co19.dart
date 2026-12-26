@@ -30,7 +30,9 @@ void co19() {
     test(name, () async {
       final lines = _errors(path, co19Places[name]);
       _report({'kind': lines == null ? 'runtime' : 'static'});
-      final build = buildCo19(path);
+      final build = name.startsWith(_ownPackages)
+          ? buildCo19(path, packages: _packagesOf('$co19Root/$_ownPackages'))
+          : buildCo19(path);
       if (lines != null) return _refused(build, lines);
       final executable = await unlessUnsupported(
         build,
@@ -50,6 +52,40 @@ void co19() {
     }, skip: skip);
   }
 }
+
+const _unquotedPart = 'names a part without quotes';
+
+/// A package with tests that import others inside of it.
+const _ownPackages = 'LanguageFeatures/Unquoted-imports/';
+
+/// A file that tells where the packages in [directory] are, and it itself.
+String _packagesOf(String directory) {
+  final own = Directory.systemTemp.createTempSync('dartc-test-');
+  addTearDown(() => own.deleteSync(recursive: true));
+  final file = File('${own.path}/package_config.json');
+  file.writeAsStringSync(
+    jsonEncode({
+      'configVersion': 2,
+      'packages': [
+        for (final found in [
+          Directory(directory),
+          ...Directory(directory).listSync().whereType<Directory>(),
+        ])
+          if (File('${found.path}/pubspec.yaml') case final pubspec
+              when pubspec.existsSync())
+            {
+              'name': _packageName.firstMatch(pubspec.readAsStringSync())![1],
+              'rootUri': '${found.absolute.uri}',
+              'packageUri': 'lib/',
+              'languageVersion': '3.6',
+            },
+      ],
+    }),
+  );
+  return file.path;
+}
+
+final _packageName = RegExp(r'^name: (\S+)', multiLine: true);
 
 /// These entries need a launcher to load a missing script, handle --version,
 /// or remove the script URI before passing the arguments to main. Otherwise
@@ -119,7 +155,21 @@ void _placeResources(String path, String executable) {
 
 /// Tests that expect what a clause of the pinned specification or the comment
 /// on a declaration denies or leaves open.
-const _contrary = {
+final _contrary = {
+  // What says the name of a library in its `part of` is refused from the
+  // version on that has the feature, which none has yet.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L528-L532
+  'LanguageFeatures/Parts-with-imports/grammar_A03_t01.dart':
+      'refuses a part of a named library, which every version allows',
+  // The names of a part and of what it is a part of keep their quotes.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L398-L401
+  '${_ownPackages}lib/part_A01_t01.dart': _unquotedPart,
+  '${_ownPackages}lib/part_A01_t02.dart': _unquotedPart,
+  '${_ownPackages}of.parts.test/lib/part_A02_t01.dart': _unquotedPart,
+  '${_ownPackages}static_semantics_A03_t03.dart':
+      'imports from a package test_package2.dart, which is not there',
+  '${_ownPackages}static_semantics_A04_t02.dart':
+      'imports what its description says it exports',
   // conservativeJoin: a variable that a loop assigns is not definitely
   // unassigned before its condition or body, nor so after the loop.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
@@ -163,6 +213,21 @@ const _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L783-L786
   'LanguageFeatures/Class-modifiers/versioning_A02_t04.dart':
       'expects an older library to have to use modifiers that it has not',
+  // Const type variable elimination: the inferred type arguments have none of
+  // the type parameters around, as their least closure takes the place.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L894-L902
+  'LanguageFeatures/Static-access-shorthand/constant_expression_A07_t01.dart':
+      'expects an inferred type argument to keep a type parameter',
+  // `?.` is a single token, also in front of a name.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L122-L126
+  'LanguageFeatures/Static-access-shorthand/non_ambiguity_A02_t02.dart':
+      'expects ?. to be read as two tokens',
+  // A shorthand stands behind a fresh name of the declaration, whatever names
+  // the library has.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.10/dot-shorthands/feature-specification.md#L152-L155
+  for (var i = 1; i <= 8; i++)
+    'LanguageFeatures/Static-access-shorthand/type_inference_A09_t0$i.dart':
+        'expects a shorthand to need a name for the class that it is of',
   // The types of a getter and a setter with one name have nothing to do with
   // each other.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L43-L45
@@ -254,13 +319,23 @@ const _libraries = {
   'typed_data',
 };
 
+/// What tests ask for that no version of the language has: static extensions and
+/// variance are drafts, the others wait for a version to come. A test that asks
+/// for anything else runs, whatever a tool calls an experiment.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
+const _drafts = {'augmentations', 'static-extensions', 'variance'};
+
 /// Why the test is not for dartc, if it is not.
 String? _outOfScope(String source) {
-  if (RegExp(
-    r'^// SharedOptions=.*--enable-experiment',
+  for (final option in RegExp(
+    r'^// SharedOptions=.*--enable-experiment=(\S+)',
     multiLine: true,
-  ).hasMatch(source)) {
-    return 'needs an experiment, which is no part of the language';
+  ).allMatches(source)) {
+    for (final feature in option[1]!.split(',')) {
+      if (_drafts.contains(feature)) {
+        return 'needs $feature, which no version of the language has';
+      }
+    }
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
@@ -311,6 +386,13 @@ Map<String, Set<int>>? _errors(String path, Set<int>? places) {
       if (!reference[1]!.contains(':')) {
         pending.add(file.parent.uri.resolve(reference[1]!).toFilePath());
       }
+    }
+  }
+  // A part that says it is a library, too, is wrong. One compiler tells it
+  // there, and the other one where the part is named.
+  if (path.contains('/Parts-with-imports/grammar_A05')) {
+    for (final file in seen.where((file) => file.endsWith('_lib.dart'))) {
+      marked[file] = {};
     }
   }
   if (marked.isEmpty) return null;

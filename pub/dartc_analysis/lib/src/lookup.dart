@@ -50,14 +50,14 @@ final class Lookup(final Program _program) {
   Types get _types => _program.types;
   Declarations get _declarations => _program.declarations;
 
-  /// The extensions that can be used in each library, by the name of a member
+  /// The extensions that can be used in each [SourceFile.scope], by the name of a member
   /// and then in the order of the source.
-  final _extensions = <Library, Map<NameId, List<DeclarationId>>>{};
+  final _extensions = <SourceFile, Map<NameId, List<DeclarationId>>>{};
 
-  Map<NameId, List<DeclarationId>> _extensionsIn(Library library) =>
-      _extensions[library] ??= () {
+  Map<NameId, List<DeclarationId>> _extensionsIn(SourceFile file) =>
+      _extensions[file.scope] ??= () {
         final all = <NameId, List<DeclarationId>>{};
-        for (final id in _program.scopes.extensionsIn(library)) {
+        for (final id in _program.scopes.extensionsIn(file.scope)) {
           final names = <NameId>{};
           var member = DeclarationId(id.index + 1);
           while (member.index < _declarations.endOf(id)) {
@@ -88,13 +88,14 @@ final class Lookup(final Program _program) {
     }
   }
 
-  /// The member [name] of a value of [target], in the code of [library].
-  Member find(TypeId target, NameId name, Slot slot, Library library) {
+  /// The member [name] of a value of [target], in the code of [file].
+  Member find(TypeId target, NameId name, Slot slot, SourceFile file) {
+    final library = file.library;
     final known = interfaceOf(target);
     final own = _own(known, name, slot, library);
     if (own.kind.isFound) return own;
     if (_hasOther(known, name, slot, library)) return .none;
-    return _extension(target, name, slot, library);
+    return _extension(target, name, slot, file);
   }
 
   /// Whether the other one of a getter and a setter is there, which hides
@@ -181,9 +182,10 @@ final class Lookup(final Program _program) {
 
   /// The member of the extension for [target] that is the most specific one.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L252-L274)
-  Member _extension(TypeId target, NameId name, Slot slot, Library library) {
+  Member _extension(TypeId target, NameId name, Slot slot, SourceFile file) {
+    final library = file.library;
     final found = <({DeclarationId id, List<TypeId> arguments, TypeId on})>[];
-    for (final id in _extensionsIn(library)[name] ?? const <DeclarationId>[]) {
+    for (final id in _extensionsIn(file)[name] ?? const <DeclarationId>[]) {
       if (_names.isPrivate(name) && _declarations.libraryOf(id) != library) {
         continue;
       }

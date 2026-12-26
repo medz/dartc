@@ -11,3 +11,7 @@ Bytes bytesOf(Object list) => views.bytesOf(list as views.Uint8List);
 /// A Uint8List of the first [length] of [bytes].
 Object listOf(Bytes bytes, int length) =>
     views.bufferOf(bytes).asUint8List(0, length);
+
+/// A new Uint8List whose bytes are anything until each is written. Nobody may see
+/// one before.
+Object unsetBytes(int length) => views.unsetBytes(length);

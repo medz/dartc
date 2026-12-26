@@ -45,7 +45,7 @@ extension on LibraryMir {
   _Class get _shapeClass => _objects.own('_Shape', const []);
 
   _Class get _sortClass =>
-      _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
+      _objects.plainAt(_typeForm.element.library.getEnum('_TypeSort')!);
 
   /// The fields of a type that tell of classes whose instances have it: the
   /// first tag of a range, and how many it has in the lower half. Above that is
@@ -69,42 +69,38 @@ extension on LibraryMir {
     return field.value.kind as _Storage;
   }
 
-  _Kind get _typeKind => _declared(_anyType)!;
+  _Instances get _typeKind => _typeClass.kind;
 
   /// The constant for [type]. Types that are subtypes of each other in their
   /// normal form are equal.
   /// [Type objects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21377-L21381)
   _Word _typeObject(
-    DartType type,
-    LibraryElement library, [
+    DartType type, [
     List<TypeParameterElement> bound = const [],
-  ]) => _knownObject(type, library, bound).word;
+  ]) => _knownObject(type, bound).word;
 
   ({_Word word, int hash, DartType type}) _knownObject(
     DartType type,
-    LibraryElement library,
     List<TypeParameterElement> bound,
   ) {
     final normal = type.normal;
     final key = normal.keyWithin(bound);
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
-    final arguments = [
-      for (final t in shaped.arguments) _knownObject(t, library, shaped.bound),
-    ];
+    final arguments = <_Word>[];
     var hash = _formHashes[shaped.form.reference]!;
-    for (final a in arguments) {
+    for (final t in shaped.arguments) {
+      final a = _knownObject(t, shaped.bound);
+      arguments.add(a.word);
       hash = (hash ^ a.hash) * _hashFactor;
       hash ^= hash >>> 29;
     }
     hash = hash & ~1 | (shaped.isNullable ? 1 : 0);
     final c = _typeClass;
-    _objects
-      ..create(c)
-      ..create(_sortClass);
+    _objects.create(c);
     final symbol = _constants.add(c.tag, [
       shaped.form,
-      _constantTypes([for (final a in arguments) a.word]),
+      _constantTypes(arguments),
       _bits(hash),
       // No range of tags. `_typeWithin` takes this for a type to fill.
       _bits(normal.isOpenBeyond(bound) ? -1 : 0),
@@ -278,8 +274,13 @@ extension on LibraryMir {
         0,
         (hash, unit) => (hash ^ unit) * _hashFactor,
       );
+      // A boxed record can need its form without ever making a Type.
+      if (_forms.isEmpty) {
+        _objects
+          ..create(_typeForm)
+          ..create(_sortClass);
+      }
       _forms.add((symbol: symbol, sort: sort, key: key, type: type));
-      _objects.create(_typeForm);
     }
     return _address(symbol);
   }
@@ -288,62 +289,56 @@ extension on LibraryMir {
   /// for the class that it asks for among the supertypes of a form, so only
   /// those of classes that have a form for another reason are there.
   void _describeForms() {
-    final library = _objects.ownClass('_TypeForm').library;
+    if (_forms.isEmpty) return;
     final known = <InterfaceElement>{};
     final waiting = <InterfaceElement, List<InterfaceType>>{};
     // The type arguments of supertypes can add forms.
     for (var i = 0; i < _forms.length; i++) {
       final (symbol: _, :sort, key: _, :type) = _forms[i];
-      final own = _formSupertypes(sort, type);
       if (type is InterfaceType) known.add(type.element);
-      for (final t in own.followedBy(
-        type is InterfaceType
-            ? waiting.remove(type.element) ?? const <InterfaceType>[]
-            : const <InterfaceType>[],
-      )) {
+      for (final t in _formSupertypes(sort, type)) {
         if (sort != .declared || known.contains(t.element)) {
-          _typeObject(t, library);
+          _typeObject(t);
         } else {
           (waiting[t.element] ??= []).add(t);
         }
       }
+      if (type is InterfaceType) {
+        final pending = waiting.remove(type.element);
+        if (pending == null) continue;
+        for (final t in pending) {
+          _typeObject(t);
+        }
+      }
     }
+    // Only functions and records have a shape of their own.
+    _Word? empty;
+    final tag = _typeForm.tag, sortTag = _sortClass.tag;
     for (var i = 0; i < _forms.length; i++) {
       final (:symbol, :sort, :key, :type) = _forms[i];
+      final name = switch (type) {
+        InterfaceType(:final element) => element.name,
+        _ when sort == .top || sort == .bottom => key,
+        _ => '',
+      };
       _constants.data[symbol] = (
-        tag: _typeForm.tag,
+        tag: tag,
         text: null,
-        fields: _formData(sort, key, type, known),
+        fields: [
+          _address(_constants.add(sortTag, [_bits(sort.index)])),
+          _bits(sort == .parameter ? int.parse(key) : _formHashes[symbol]!),
+          _address(_string(name).symbol),
+          if (sort == .functionShape || sort == .recordShape)
+            _shapeOf(type)
+          else
+            empty ??= _shapeOf(type),
+          _constantTypes([
+            for (final t in _formSupertypes(sort, type))
+              if (known.contains(t.element)) _typeObject(t),
+          ]),
+        ],
       );
     }
-  }
-
-  List<_Word> _formData(
-    _Sort sort,
-    String key,
-    DartType type,
-    Set<InterfaceElement> known,
-  ) {
-    final library = _objects.ownClass('_TypeForm').library;
-    final name = switch (type) {
-      InterfaceType(:final element) => element.name,
-      _ when sort == .top || sort == .bottom => key,
-      _ => '',
-    };
-    return [
-      _address(_constants.add(_sortClass.tag, [_bits(sort.index)])),
-      _bits(
-        sort == .parameter
-            ? int.parse(key)
-            : _formHashes[_constants.reserve('${sort.name} $key')]!,
-      ),
-      _address(_string(name).symbol),
-      _shapeOf(type),
-      _constantTypes([
-        for (final t in _formSupertypes(sort, type))
-          if (known.contains(t.element)) _typeObject(t, library),
-      ]),
-    ];
   }
 
   /// The constant for what [type] takes or holds, which is nothing unless it is

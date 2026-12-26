@@ -104,7 +104,7 @@ final class _Emitter(
   final _steps = <FrameStep>[];
 
   /// The block that the instructions are for, and those in innermost loops.
-  late BlockId _here;
+  late BasicBlock _here = blocks.first;
   late final _inLoops = _innermost(function.dominators.loops);
 
   /// The handlers that have code of their own.
@@ -115,7 +115,7 @@ final class _Emitter(
     _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
-      _here = block.id;
+      _here = block;
       if (alloc.caught.contains(block.id)) _regainStack();
       _zero = null;
       final ops = block.definitions;
@@ -220,7 +220,9 @@ final class _Emitter(
       : a.loadWidth(narrow ? .word32 : .word, r, _slot(at));
 
   void _constant(int d, int bits) {
-    if (d < _xmm) {
+    if (d < _xmm && _here.cold && bits > 0 && bits < 128) {
+      a.shortConstant(d, bits);
+    } else if (d < _xmm) {
       a.constant(d, bits);
     } else if (bits == 0) {
       a.sse(.pxor, d - _xmm, d - _xmm);

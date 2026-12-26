@@ -165,6 +165,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
   // What ListBase would read with two calls for each element.
   @override
   bool contains(Object? element) {
+    if (holdsObjects<E>()) return _placeOf(element, 0, mayChange: false) >= 0;
     final length = _length;
     for (var i = 0; i < length; i++) {
       if (_slots[i] == element) return true;
@@ -185,8 +186,45 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
 
   @override
   int indexOf(Object? element, [int start = 0]) {
-    for (var i = start < 0 ? 0 : start; i < _length; i++) {
+    var i = start < 0 ? 0 : start;
+    if (holdsObjects<E>()) return _placeOf(element, i, mayChange: true);
+    for (; i < _length; i++) {
       if (_slots[i] == element) return i;
+    }
+    return -1;
+  }
+
+  /// The first place from [i] on where [element] is among objects, or -1. An
+  /// equality that changes the length is an error unless the list [mayChange].
+  int _placeOf(Object? element, int i, {required bool mayChange}) {
+    final length = _length;
+    if (element is String) {
+      final bytes = textBytes(element);
+      for (; i < _length; i++) {
+        final own = _slots[i];
+        if (own is String
+            ? textBytes(own) == bytes && own == element
+            : own == element) {
+          return i;
+        }
+        if (!mayChange && _length != length) throwChanged(this);
+      }
+      return -1;
+    }
+    for (; i < _length; i++) {
+      var own = _slots[i];
+      // Most objects have the equality of Object, and the next one is mostly of
+      // the same class. Nothing has to be called to compare those.
+      final kind = classOf(own);
+      if (comparesByIdentity(kind)) {
+        do {
+          if (areSame(own, element)) return i;
+          if (++i >= _length) return -1;
+          own = _slots[i];
+        } while (classOf(own) == kind);
+      }
+      if (own == element) return i;
+      if (!mayChange && _length != length) throwChanged(this);
     }
     return -1;
   }
@@ -446,6 +484,15 @@ E _slotOf<E>(_List<E> list, int index) {
   }
   return _restOf<E>(walked, length);
 }
+
+/// As [_nextOf], but an iterator counts its elements too.
+(int, E?) _nextCounted<E>(Iterator<E> walked, int length, int index) {
+  final (more, value) = _nextOf<E>(walked, length, index);
+  return (_countAfter(index, more), value);
+}
+
+/// One more than [index], or zero if [more] is.
+int _countAfter(int index, int more) => more == 0 ? 0 : index + 1;
 
 /// What [_nextOf] gives for an iterator, or past the end of a list whose length
 /// was [length].

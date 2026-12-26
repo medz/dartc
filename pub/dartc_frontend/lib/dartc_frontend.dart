@@ -61,6 +61,7 @@ part 'src/classes.dart';
 part 'src/object_classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
+part 'src/walks.dart';
 part 'src/weak.dart';
 part 'src/callbacks.dart';
 part 'src/callees.dart';
@@ -201,7 +202,7 @@ final class LibraryMir(
   final _constants = _Constants();
 
   /// The variable of each deferred import, by its prefix.
-  final _imports = <(LibraryElement, String), Declaration>{};
+  final _imports = <_Prefix, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
 
@@ -512,7 +513,7 @@ final class LibraryMir(
 
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
-  final _formHashes = <String, int>{};
+  late final _formHashes = <String, int>{};
 
   /// Type parameters by their numbers.
   final _numbered = <TypeParameterElement>[];

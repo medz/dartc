@@ -7,7 +7,6 @@ extension on Parser {
     while (_startsDirective) {
       final start = _place, node = _directive(), kind = _tree.kind(node);
       final canFollow = switch (kind) {
-        _ when last == .partOf => false,
         .library || .partOf => last == null,
         .part => true,
         _ => last != .part,
@@ -31,7 +30,7 @@ extension on Parser {
   bool get _startsDirective {
     final at = _skipAnnotations(_at), next = _kindAt(at + 1);
     return switch (_kindAt(at)) {
-      .importWord || .exportWord => _isText(next),
+      .importWord || .exportWord => _isText(next) || next.isKeyword,
       .partWord => _isText(next) || next == .ofWord,
       .libraryWord => next.isName || next == .semicolon,
       _ => false,
@@ -64,8 +63,27 @@ extension on Parser {
       ? _add(.partOf, start, _string())
       : _tree.add(.partOf, start, 0, _periodName().index);
 
+  /// What an import names: a string, or the path of a library in a package.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L420-L437)
+  Node _uri() {
+    if (!_kind.isKeyword) return _string();
+    final start = _place;
+    var end = _tokens.end(_at);
+    _advance();
+    while (_kind == .period || _kind == .slash) {
+      if (_place != end || _tokens.start(_at + 1) != end + 1) {
+        _fail('nothing can be between the names of a path');
+      }
+      _advance();
+      if (!_kind.isKeyword) _fail('expected a name');
+      end = _tokens.end(_at);
+      _advance();
+    }
+    return _tree.add(.packagePath, start, end);
+  }
+
   Node _import(Kind kind, int start) {
-    final source = _string(), from = _items.length;
+    final source = _uri(), from = _items.length;
     while (_kind == .ifWord) {
       _push(_configuration());
     }
@@ -94,7 +112,7 @@ extension on Parser {
     final name = _periodName();
     final value = _take(.equal) ? _string() : Node.none;
     _expect(.closeParen);
-    final parts = _tree.addRecord(value.index, _string().index);
+    final parts = _tree.addRecord(value.index, _uri().index);
     return _tree.add(.configuration, start, name.index, parts.index);
   }
 

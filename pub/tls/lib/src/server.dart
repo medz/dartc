@@ -72,7 +72,7 @@ final class TlsServer._(
     if (message[0] != MessageType.clientHello) throw unexpected;
     final offer = _offer = .of(message, allowsTls12: _allowsTls12);
     final key = _identity!.key;
-    final suite = offer.suitesFor(.of(key.curve)).firstOrNull;
+    final suite = offer.suiteFor(.of(key.curve));
     final kind = kindFor(key, offer.signatures, isOld: offer.isOld);
     final group = offer.groups.firstOrNull;
     if (suite == null ||
@@ -122,12 +122,11 @@ final class TlsServer._(
       );
     }
     final protocol = _chooseProtocol();
-    final share = KeyShare(group!, _random);
-    final secret = share.secret(offer.shares[group.code]!);
-    share.clear();
-    if (secret == null) throw Handshake.wrong;
+    final share = KeyShare.answer(group!, offer.shares[group.code]!, _random);
+    if (share == null) throw Handshake.wrong;
+    final (public, secret) = share;
     _said.choose(suite.hash, asksAgain: false);
-    _answer(offer.accept(suite, randomBytes(_random, 32), share));
+    _answer(offer.accept(suite, randomBytes(_random, 32), group, public));
     if (asked == null) {
       _channel.sendChange();
       if (offer.hasEarlyText) _channel.skipEarlyText();

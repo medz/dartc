@@ -16,7 +16,14 @@ extension IterableExtensions<T> on Iterable<T> {
     return rest.moveNext() ? rest.current : null;
   }
 
-  T? get lastOrNull => isEmpty ? null : last;
+  T? get lastOrNull {
+    if (this is! Searched) return isEmpty ? null : last;
+    T? found;
+    for (final element in this) {
+      found = element;
+    }
+    return found;
+  }
 
   T? get singleOrNull {
     final rest = iterator;

@@ -31,10 +31,14 @@ Future<String> build(String path, {CompileOptions? options}) async {
   return _written(bytes!);
 }
 
-/// Builds the co19 test at [path], which finds the packages of this checkout.
-Future<String> buildCo19(String path) async {
+/// Builds the co19 test at [path], which finds the [packages] of this checkout
+/// or its own.
+Future<String> buildCo19(
+  String path, {
+  String packages = '.dart_tool/package_config.json',
+}) async {
   final (_, bytes) = await _answer('program', path, null, {
-    'packages': '.dart_tool/package_config.json',
+    'packages': packages,
   });
   return _written(bytes!);
 }

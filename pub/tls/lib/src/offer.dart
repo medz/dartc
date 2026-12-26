@@ -95,12 +95,21 @@ final class ClientOffer._(
     final bytes => _whole(bytes, (fields) => _numbers(fields.part(2))),
   };
 
-  /// The suites that both sides know, the best first. In TLS 1.2 the server
-  /// signs as [signer].
-  Iterable<CipherSuite> suitesFor(Signer signer) => CipherSuite.values.where(
-    (suite) =>
-        suite.signer == (isOld ? signer : null) && _suites.contains(suite.code),
-  );
+  /// The best suite that both sides know, or null. In TLS 1.2 the server signs
+  /// as [signer].
+  CipherSuite? suiteFor(Signer signer) {
+    final known = {
+      for (final suite in CipherSuite.liked)
+        if (suite.signer == (isOld ? signer : null)) suite.code: suite,
+    };
+    // A client that likes ChaCha20 most has no instructions for AES, and is
+    // mostly the slower side.
+    final wish = _suites.map((code) => known[code]).nonNulls.firstOrNull;
+    if (wish?.cipher == .chaCha20) return wish;
+    return known.values
+        .where((suite) => _suites.contains(suite.code))
+        .firstOrNull;
+  }
 
   /// Whether the client knows the curve of a [key], or that is of RSA. In
   /// TLS 1.3 the kinds of [signatures] tell that.
@@ -119,7 +128,7 @@ final class ClientOffer._(
       return const [Group.p256];
     }
     return [
-      for (final group in Group.values)
+      for (final group in isOld ? Group.old : Group.values)
         if (known.contains(group.code)) group,
     ];
   }();
@@ -174,12 +183,13 @@ final class ClientOffer._(
   Uint8List askFor(CipherSuite suite, Group group) =>
       _answer(suite, askAgain, field(2, group.code));
 
-  /// The answer that chooses TLS 1.3 with [suite] and the key of [share].
-  Uint8List accept(CipherSuite suite, Uint8List random, KeyShare share) =>
-      _answer(suite, random, [
-        ...field(2, share.group.code),
-        ...sized(2, share.public),
-      ]);
+  /// The answer that chooses TLS 1.3 with [suite] and the [share] of [group].
+  Uint8List accept(
+    CipherSuite suite,
+    Uint8List random,
+    Group group,
+    Uint8List share,
+  ) => _answer(suite, random, [...field(2, group.code), ...sized(2, share)]);
 
   Uint8List _answer(CipherSuite suite, List<int> random, List<int> share) =>
       message(MessageType.serverHello, [

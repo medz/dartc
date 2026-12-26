@@ -106,8 +106,9 @@ final class _SignalWatcher._(super.file, final ProcessSignal _signal)
 
   @override
   void onReadable() {
-    readSignal(file);
-    _arrivals.add(_signal);
+    for (var left = readSignal(file); left > 0; left--) {
+      _arrivals.add(_signal);
+    }
   }
 
   @override

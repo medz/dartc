@@ -11,29 +11,34 @@ final class LibraryRules(final Program _program) {
 
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20160-L20420)
   void check(Library library) {
-    final file = library.files.first, behind = <NameId, Import>{};
-    for (final import in library.imports) {
-      final prefix = import.prefix;
-      if (prefix == .none) continue;
-      for (final slot in const [Slot.get, Slot.set]) {
-        final key = _declarations.keyOf(prefix, library, slot);
-        if (_declarations.find(library.id, key) == .none) continue;
-        file.failAt(import.node, 'prefix is already the name of a declaration');
+    for (final file in library.files) {
+      final behind = <NameId, Import>{};
+      for (final import in file.imports) {
+        final prefix = import.prefix;
+        if (prefix == .none) continue;
+        for (final slot in const [Slot.get, Slot.set]) {
+          final key = _declarations.keyOf(prefix, library, slot);
+          if (_declarations.find(library.id, key) == .none) continue;
+          file.failAt(
+            import.node,
+            'prefix is already the name of a declaration',
+          );
+        }
+        final other = behind[prefix] ??= import;
+        if (other != import && (other.isDeferred || import.isDeferred)) {
+          file.failAt(import.node, 'a deferred import needs its own prefix');
+        }
+        if (import.isDeferred) _checkDeferred(import);
       }
-      final other = behind[prefix] ??= import;
-      if (other != import && (other.isDeferred || import.isDeferred)) {
-        file.failAt(import.node, 'a deferred import needs its own prefix');
-      }
-      if (import.isDeferred) _checkDeferred(library, import);
     }
   }
 
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L233)
-  void _checkDeferred(Library library, Import import) {
+  void _checkDeferred(Import import) {
     for (final id in _program.scopes.givenBy(import.library)) {
       if (_declarations.kind(id) == .extension &&
           import.gives(_declarations.name(id))) {
-        library.files.first.failAt(
+        import.file.failAt(
           import.node,
           'a deferred library cannot give extensions',
         );

@@ -37,6 +37,20 @@ abstract base class Walker<S>._(
     return true;
   }
 
+  /// Passes [count] elements, or those that are left, without reading them.
+  void pass(int count) {
+    final length = _length;
+    if (length < 0) {
+      final source = known<Iterator<S>>(_walked);
+      while (count > 0 && source.moveNext()) {
+        count--;
+      }
+    } else {
+      final left = length - _read;
+      _read += count < left ? count : left;
+    }
+  }
+
   /// The same for an iterator, and at the end of a list.
   bool _advance() {
     final (index, value) = restOf<S>(known<Iterator<S>>(_walked), _length);

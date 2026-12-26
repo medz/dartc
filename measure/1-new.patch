@@ -1,630 +1,621 @@
-diff --git a/pub/dartc_driver/lib/src/emission.dart b/pub/dartc_driver/lib/src/emission.dart
-index 15080a34..7e989be1 100644
---- a/pub/dartc_driver/lib/src/emission.dart
-+++ b/pub/dartc_driver/lib/src/emission.dart
-@@ -65,6 +65,11 @@ final class _Emission(
-   bool get transfers => _program.transfers;
- 
-   String symbol(Declaration id) {
-+    final _Emitting(:target, hostLinked: linked) = _program;
-+    if (_few(target, id, linked: linked) case final few?) {
-+      imports.add(_serviceSymbol(id));
-+      return few;
-+    }
-     if (transfers && id == moveBytes) {
-       return _serviceSymbol(moveMemory);
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 55ef0abb..86113799 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -42,6 +42,7 @@
+ - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
+ - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
+ - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
++- **New lists of a few elements take about half the time**, also those that a literal fills and typed ones. Building a program with dartc runs 2% to 3% fewer instructions.
+ - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
+ - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
+ - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
+diff --git a/bench/gate/accepted/small-lists-at-once.json b/bench/gate/accepted/small-lists-at-once.json
+new file mode 100644
+index 00000000..a4697a61
+--- /dev/null
++++ b/bench/gate/accepted/small-lists-at-once.json
+@@ -0,0 +1,13 @@
++{
++  "why": "The runtime makes a list of a few elements without a frame or a further call, so such a list takes about half the time. Small programs keep both this way and the one that collects. The runs are the lookups of more frames.",
++  "bytes": {
++    "record_list": 40,
++    "record_map": 32,
++    "record_set": 40,
++    "record_sum": 56,
++    "sum": 56
++  },
++  "instructions": {
++    "run record_list": 400
++  }
++}
+diff --git a/pub/dartc_frontend/lib/src/collections.dart b/pub/dartc_frontend/lib/src/collections.dart
+index 29c5163b..c0ff044e 100644
+--- a/pub/dartc_frontend/lib/src/collections.dart
++++ b/pub/dartc_frontend/lib/src/collections.dart
+@@ -54,7 +54,7 @@ extension on _Builder {
+         '_GrowableList',
+         element,
+         values,
+-        room: sure == 0 ? null : _number(sure),
++        room: sure == values.length ? null : _number(sure),
+       );
+       _addElements(list, type, rest);
+       return list;
+@@ -93,9 +93,8 @@ extension on _Builder {
+   /// A storage with [values], which has [room] for more.
+   _Typed _filledSlots(DartType element, List<_Typed> values, {_Typed? room}) {
+     final kind = _slotsOf(element);
+-    final slots = values.isEmpty && room == null
+-        ? _createStorage(kind, 'empty', const [])
+-        : _createStorage(kind, null, [room ?? _number(values.length)]);
++    if (room == null) return _storageOf(kind, values);
++    final slots = _createStorage(kind, null, [room]);
+     for (final (i, value) in values.indexed) {
+       _writeSlot(kind, slots.word, _literal(i), value);
      }
-diff --git a/pub/dartc_driver/lib/src/managed.dart b/pub/dartc_driver/lib/src/managed.dart
-index 5f1b2911..9082e484 100644
---- a/pub/dartc_driver/lib/src/managed.dart
-+++ b/pub/dartc_driver/lib/src/managed.dart
-@@ -136,6 +136,28 @@ String _mover(List<Fragment> fragments) {
-   return divides ? shared : _serviceSymbol(moveBytes);
- }
- 
-+/// What moves or fills few bytes in place of [service], if a program for
-+/// [target] has that from a library of the system.
-+String? _few(Target target, Declaration service, {required bool linked}) =>
-+    linked ||
-+        target.kernel == .linux ||
-+        target.architecture != .arm64 ||
-+        service != moveBytes && service != fillBytes
-+    ? null
-+    : 'few.${service.name}';
-+
-+/// What [_few] names in [fragments]. More bytes go to [mover].
-+List<Fragment> _fewServices(Iterable<Fragment> fragments, String mover) => [
-+  for (final service in [moveBytes, fillBytes])
-+    if ('few.${service.name}' case final name
-+        when fragments.any((f) => f.relocations.any((r) => r.symbol == name)))
-+      fewBytesFor(
-+        name,
-+        service == moveBytes ? mover : _serviceSymbol(service),
-+        fill: service == fillBytes,
-+      ),
-+];
-+
- /// What exchanges a word, if only the threads of a collection do that.
- List<Fragment> _exchange(Isa isa, List<Fragment> fragments) {
-   final symbol = _serviceSymbol(compareExchange);
-@@ -169,7 +191,9 @@ _ProgramImage _assembleProgram(
-     target,
-     service,
-     code.imports,
--    (id) => id == moveBytes ? mover : _serviceSymbol(id),
-+    (id) =>
-+        _few(target, id, linked: hostLinked) ??
-+        (id == moveBytes ? mover : _serviceSymbol(id)),
-     isolated: isolated,
-     hostLinked: hostLinked,
-   );
-@@ -199,6 +223,7 @@ _ProgramImage _assembleProgram(
-   fragments.addAll(_throwEntries(target, all, anchor, isolated));
-   fragments.addAll(_ownServices(isa, used));
-   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
-+  fragments.addAll(_fewServices([...all], mover));
-   final wrapper = _startup(target, entry, fragments);
-   late final frames = FrameTable(isa.instructionBytes, uses: uses);
-   final text = TextSection.assemble(
-diff --git a/pub/dartc_driver/lib/src/output.dart b/pub/dartc_driver/lib/src/output.dart
-index 53c31385..d85326f1 100644
---- a/pub/dartc_driver/lib/src/output.dart
-+++ b/pub/dartc_driver/lib/src/output.dart
-@@ -134,6 +134,10 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
-   null => null,
- };
- 
-+/// Moves or [fill]s up to 64 bytes, and leaves more to [longer].
-+Fragment fewBytesFor(String symbol, String longer, {required bool fill}) =>
-+    fewBytes(symbol, longer, fill: fill);
-+
- Map<String, int> transferStorage(Iterable<Relocation> code) =>
-     linuxStorage(code);
- 
-diff --git a/pub/dartc_frontend/lib/src/dispatch.dart b/pub/dartc_frontend/lib/src/dispatch.dart
-index 8541302b..c460d99c 100644
---- a/pub/dartc_frontend/lib/src/dispatch.dart
-+++ b/pub/dartc_frontend/lib/src/dispatch.dart
-@@ -425,6 +425,7 @@ extension on _Builder {
-     final boxes = sources._madeBoxes;
-     final tags = [for (final box in boxes) box.tag];
-     _onTag(left, tags, () {
-+      if (isIdentity) _rare();
-       final right = _define(ValueTag(b, _tags));
-       final layouts = boxes._layoutsByTag;
-       final shared = boxes._sharesRecords && layouts._hasSeveralLayouts;
 diff --git a/pub/dartc_frontend/lib/src/storages.dart b/pub/dartc_frontend/lib/src/storages.dart
-index 6f106c07..87f5d3bb 100644
+index 87f5d3bb..7955e538 100644
 --- a/pub/dartc_frontend/lib/src/storages.dart
 +++ b/pub/dartc_frontend/lib/src/storages.dart
-@@ -84,10 +84,16 @@ extension on _Builder {
-   }
- 
-   /// Storage of [slots] slots, each null if [kind] can be.
--  ValueId _newStorage(_Storage kind, ValueId slots) {
--    final length = _wordsOf(kind, slots), cleared = kind.cleared;
-+  /// If [copied], all slots are written before anything reads one.
-+  ValueId _newStorage(_Storage kind, ValueId slots, {bool copied = false}) {
-+    final length = _wordsOf(kind, slots), cleared = kind.cleared && !copied;
-     return _define(switch (kind.elements) {
--      .references => NewArray(sources._references, length, reference: true),
-+      .references => NewArray(
-+        sources._references,
-+        length,
-+        reference: true,
-+        cleared: cleared,
-+      ),
-       .words => NewArray(
-         sources._words,
-         length,
-@@ -155,6 +161,15 @@ extension on _Builder {
-     if (name == 'empty') {
-       return .of(kind, _define(ConstantReference(sources._emptyStorage)));
-     }
-+    if (name == 'of') {
-+      final from = _as(args.first, kind).word;
-+      final [start, count] = [
-+        for (final a in args.skip(1)) _as(a, _Value.integer).word,
-+      ];
-+      final slots = _newStorage(kind, count, copied: true);
-+      _copySlots(kind, slots, _literal(0), from, start, count);
-+      return .of(kind, slots);
-+    }
-     final length = _as(args.single, _Value.integer).word;
+@@ -174,6 +174,21 @@ extension on _Builder {
      return .of(kind, _newStorage(kind, length));
    }
-diff --git a/pub/dartc_ir/lib/src/storage.dart b/pub/dartc_ir/lib/src/storage.dart
-index bf0dc47e..c20b3bdd 100644
---- a/pub/dartc_ir/lib/src/storage.dart
-+++ b/pub/dartc_ir/lib/src/storage.dart
-@@ -135,8 +135,8 @@ sealed class ArrayOp() extends MirOp {
- }
  
- /// A nonnegative number of words, which are zero if [cleared]. The collector
--/// traces every word of an array of [reference]s, so that one is. It never
--/// reads a word of raw scalars.
-+/// traces every word of an array of [reference]s, so all those of one that is
-+/// not have to be written before it runs. It never reads a word of raw scalars.
- final class NewArray(
-   final int classTag,
-   final ValueId length, {
-diff --git a/pub/dartc_libraries/lib/collection/list.dart b/pub/dartc_libraries/lib/collection/list.dart
-index 5d6e58a9..23802c9a 100644
---- a/pub/dartc_libraries/lib/collection/list.dart
-+++ b/pub/dartc_libraries/lib/collection/list.dart
-@@ -44,7 +44,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     final length = this.length;
-     for (var i = 0; i < length; i++) {
-       if (visit(this[i])) return true;
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-     }
-     return false;
-   }
-@@ -54,7 +54,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     final length = this.length;
-     for (var i = 0; i < length; i++) {
-       action(this[i]);
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-     }
-   }
- 
-@@ -72,7 +72,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     for (var i = 0; i < length; i++) {
-       final element = this[i];
-       if (test(element)) return element;
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-     }
-     return orElse == null ? throw noElement() : orElse();
-   }
-@@ -92,7 +92,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     var value = this[0];
-     for (var i = 1; i < length; i++) {
-       value = combine(value, this[i]);
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-     }
-     return value;
-   }
-@@ -103,7 +103,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     var value = initialValue;
-     for (var i = 0; i < length; i++) {
-       value = combine(value, this[i]);
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-     }
-     return value;
-   }
-@@ -114,7 +114,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     if (length == 0) return '';
-     final out = StringBuffer(this[0].toString());
-     for (var i = 1; i < length; i++) {
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-       out
-         ..write(separator)
-         ..write(this[i]);
-@@ -207,7 +207,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     var length = this.length;
-     for (final element in iterable) {
-       add(element);
--      checkUnchanged(this, ++length);
-+      if (this.length != ++length) throwChanged(this);
-     }
-   }
- 
-@@ -260,7 +260,7 @@ abstract mixin class const ListBase<E>() implements List<E> {
-     for (var i = 0; i < length; i++) {
-       final element = this[i];
-       final isKept = test(element);
--      checkUnchanged(this, length);
-+      if (this.length != length) throwChanged(this);
-       if (!isKept) continue;
-       if (kept < i) this[kept] = element;
-       kept++;
-diff --git a/pub/dartc_libraries/lib/collection/queue.dart b/pub/dartc_libraries/lib/collection/queue.dart
-index aacf92a0..b3599535 100644
---- a/pub/dartc_libraries/lib/collection/queue.dart
-+++ b/pub/dartc_libraries/lib/collection/queue.dart
-@@ -185,7 +185,7 @@ final class ListQueue<E>([int? initialCapacity])
-       while (next < length) {
-         final element = _slots[_slotOf(next)];
-         final isKept = test(element);
--        checkUnchanged(this, length);
-+        if (this.length != length) throwChanged(this);
-         if (isKept) _slots[_slotOf(kept++)] = element;
-         next++;
-       }
-diff --git a/pub/dartc_libraries/lib/collection/set.dart b/pub/dartc_libraries/lib/collection/set.dart
-index 5667bb41..32907fe3 100644
---- a/pub/dartc_libraries/lib/collection/set.dart
-+++ b/pub/dartc_libraries/lib/collection/set.dart
-@@ -98,14 +98,20 @@ abstract mixin class const SetBase<E>() implements Set<E> {
-   Iterable<E> skipWhile(bool Function(E value) test) =>
-       SkipWhileIterable<E>(this, test);
-   @override
--  void forEach(void Function(E element) f) => _elements.forEach(f);
-+  void forEach(void Function(E element) f) {
-+    any((element) {
-+      f(element);
-+      return false;
-+    });
-+  }
-+
-   @override
-   E reduce(E Function(E value, E element) combine) => _elements.reduce(combine);
-   @override
-   T fold<T>(T initialValue, T Function(T previousValue, E element) combine) =>
-       _elements.fold<T>(initialValue, combine);
-   @override
--  bool every(bool Function(E element) f) => _elements.every(f);
-+  bool every(bool Function(E element) f) => !any((element) => !f(element));
-   @override
-   bool any(bool Function(E element) test) => _elements.any(test);
-   @override
-diff --git a/pub/dartc_libraries/lib/core/list.dart b/pub/dartc_libraries/lib/core/list.dart
-index ec153eea..bfb4dd83 100644
---- a/pub/dartc_libraries/lib/core/list.dart
-+++ b/pub/dartc_libraries/lib/core/list.dart
-@@ -22,7 +22,7 @@ abstract interface class List<E> implements Iterable<E> {
-   factory List.of(Iterable<E> elements, {bool growable = true}) {
-     if (elements is _List<E>) {
-       final length = elements._length;
--      final slots = Storage<E>(length)..copy(0, elements._slots, 0, length);
-+      final slots = Storage<E>.of(elements._slots, 0, length);
-       return _List<E>._sized(slots, length, growable);
-     }
-     final list = _GrowableList<E>(Storage<E>.empty(), 0)..addAll(elements);
-@@ -240,8 +240,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
- 
-   List<E> sublist(int start, [int? end]) {
-     final count = RangeError.checkValidRange(start, end, _length) - start;
--    final slots = Storage<E>(count)..copy(0, _slots, start, count);
--    return _GrowableList<E>(slots, count);
-+    return _GrowableList<E>(Storage<E>.of(_slots, start, count), count);
-   }
- 
-   List<E> operator +(List<E> other) =>
-diff --git a/pub/dartc_libraries/lib/iterables/hashed.dart b/pub/dartc_libraries/lib/iterables/hashed.dart
-index a8175f84..43ddf34e 100644
---- a/pub/dartc_libraries/lib/iterables/hashed.dart
-+++ b/pub/dartc_libraries/lib/iterables/hashed.dart
-@@ -254,6 +254,17 @@ base class HashedSet<E>(super.keying)
-   void retainWhere(bool Function(E element) test) =>
-       removeIndices((index) => !test(keySlots[index]));
- 
-+  @override
-+  bool any(bool Function(E element) test) {
-+    final changes = this.changes, removed = _removed;
-+    for (var i = 0; i < used; i++) {
-+      if (removed != null && _isRemoved(removed, i)) continue;
-+      if (test(keySlots[i])) return true;
-+      checkChanges(changes);
++  /// A storage of the [values] alone. Nothing can run between the time when it
++  /// is made and when all are in it, so it does not have to be cleared.
++  _Typed _storageOf(_Storage kind, List<_Typed> values) {
++    if (values.isEmpty) return _createStorage(kind, 'empty', const []);
++    final words = [
++      for (final value in values)
++        ..._as(_as(value, kind.item), kind.held).lanes,
++    ];
++    final storage = _newStorage(kind, _literal(values.length), copied: true);
++    for (final (i, word) in words.indexed) {
++      _writeWord(kind.elements, storage, _literal(i), word);
 +    }
-+    return false;
++    return .of(kind, storage);
 +  }
 +
-   /// A set that compares its elements in the same way.
-   @override
-   Set<E> toSet() => HashedSet<E>(keying)..addAll(this);
-diff --git a/pub/dartc_libraries/lib/iterables/indexed.dart b/pub/dartc_libraries/lib/iterables/indexed.dart
-index ceb4081e..09861ac7 100644
---- a/pub/dartc_libraries/lib/iterables/indexed.dart
-+++ b/pub/dartc_libraries/lib/iterables/indexed.dart
-@@ -43,16 +43,11 @@ E lastWhereOf<E>(
-   for (var i = length - 1; i >= 0; i--) {
-     final element = source.elementAt(i);
-     if (test(element)) return element;
--    checkUnchanged(source, length);
-+    if (source.length != length) throwChanged(source);
-   }
-   return orElse == null ? throw noElement() : orElse();
+   ValueId _slotCount(_Storage kind, ValueId storage) {
+     final word = kind.elements == .words ? 8 : 1;
+     final width = kind.held.lanes.length;
+diff --git a/pub/dartc_isa/lib/src/frame_split.dart b/pub/dartc_isa/lib/src/frame_split.dart
+index b4962847..0756d528 100644
+--- a/pub/dartc_isa/lib/src/frame_split.dart
++++ b/pub/dartc_isa/lib/src/frame_split.dart
+@@ -58,8 +58,11 @@ _Parts? _split(
  }
  
--/// Throws if the length of [source] is no longer [length].
--void checkUnchanged(Iterable<Object?> source, int length) {
--  if (source.length != length) throwChanged(source);
--}
--
- /// Fails because [source] changed while something went through it.
- Never throwChanged(Object source) => throw ConcurrentModificationError(source);
- 
-@@ -65,7 +60,7 @@ final class IndexedIterator<E>(final Iterable<E> _source)
- 
-   @override
-   bool moveNext() {
--    checkUnchanged(_source, _length);
-+    if (_source.length != _length) throwChanged(_source);
-     if (_next == _length) {
-       _current = null;
-       return false;
-@@ -127,7 +122,7 @@ final class _ReversedIterator<E>(super.source)
- 
-   /// The same for a source that is no list, and at the end of a list.
-   bool _moveOther() {
--    checkUnchanged(_source, _count);
-+    if (_source.length != _count) throwChanged(_source);
-     if (_left == 0) {
-       _value = null;
-       return false;
-@@ -260,7 +255,7 @@ final class ListAsMap<E>(final List<E> _list)
-     final length = this.length;
-     for (var i = 0; i < length; i++) {
-       action(i, _list[i]);
--      checkUnchanged(_list, length);
-+      if (_list.length != length) throwChanged(_list);
+ bool _needsFrame(BasicBlock<WordOp> block) {
++  // What follows a call needs the frame, also where that returns its value.
++  final last = block.definitions.where((d) => d.$2 is! ResultLane).lastOrNull;
+   final tail = switch (block.end) {
+-    Return(value: final call) || Stop(:final call, frame: != .kept) => call,
++    Return(value: final call) ||
++    Stop(:final call, frame: != .kept) when call == last?.$1 => call,
+     _ => null,
+   };
+   return block.definitions.any(
+diff --git a/pub/dartc_isa/test/frame_split_test.dart b/pub/dartc_isa/test/frame_split_test.dart
+index 8bae377b..df201133 100644
+--- a/pub/dartc_isa/test/frame_split_test.dart
++++ b/pub/dartc_isa/test/frame_split_test.dart
+@@ -57,6 +57,19 @@ void _lastCalls() {
      }
-   }
- }
-diff --git a/pub/dartc_libraries/lib/iterables/text.dart b/pub/dartc_libraries/lib/iterables/text.dart
-index 1794c10d..f42275a6 100644
---- a/pub/dartc_libraries/lib/iterables/text.dart
-+++ b/pub/dartc_libraries/lib/iterables/text.dart
-@@ -55,7 +55,7 @@ String _allText(Iterator<Object?> elements, String left, String right) {
- String listText(List<Object?> list) => collectionText(list, '[...]', () {
-   final out = StringBuffer('['), length = list.length;
-   for (var i = 0; i < length; i++) {
--    checkUnchanged(list, length);
-+    if (list.length != length) throwChanged(list);
-     if (i > 0) out.write(', ');
-     out.write(list[i]);
-   }
-diff --git a/pub/dartc_libraries/lib/primitives.dart b/pub/dartc_libraries/lib/primitives.dart
-index 90c04e52..cdabcb81 100644
---- a/pub/dartc_libraries/lib/primitives.dart
-+++ b/pub/dartc_libraries/lib/primitives.dart
-@@ -16,6 +16,9 @@ final class Storage<E> {
-   /// The storage of no values, which takes no memory.
-   external factory empty();
+   });
  
-+  /// The [count] values from [start] of [source], as [copy] gives them.
-+  external factory of(Storage<E> source, int start, int count);
++  test('do not include one whose value is returned after more work', () {
++    final parts = _partsOf([
++      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
++      BasicBlock(b(1), [], [], Return(v(0))),
++      BasicBlock(b(2), [], [
++        (v(1), CallDirect(_other, [v(0)])),
++        (v(2), StoreWord(v(1), v(0), .word)),
++      ], Return(v(1))),
++    ]);
++    expect(parts.keys, ['f', 'f.rest']);
++    expect(_returns(parts['f.rest']!), 1);
++  });
 +
-   external int get length;
-   external E operator [](int index);
-   external void operator []=(int index, E value);
-diff --git a/pub/dartc_libraries/lib/typed_data/elements.dart b/pub/dartc_libraries/lib/typed_data/elements.dart
-index b5351245..7426295c 100644
---- a/pub/dartc_libraries/lib/typed_data/elements.dart
-+++ b/pub/dartc_libraries/lib/typed_data/elements.dart
-@@ -91,17 +91,18 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
-     if (_readOnly) _unmodifiable();
-     final count = RangeError.checkValidRange(start, end, length) - start;
-     RangeError.checkNotNegative(skipCount, 'skipCount');
--    if (iterable is! List<E>) {
--      _setIterated(start, count, iterable.skip(skipCount).iterator);
--      return;
--    }
--    if (count > iterable.length - skipCount) _tooFew();
-     if (_sameBytes(iterable)) {
-       final source = iterable as _View;
-+      if (count > source._length - skipCount) _tooFew();
-       final size = elementSizeInBytes;
-       _bytes.copy(start * size, source._bytes, skipCount * size, count * size);
-       return;
-     }
-+    if (iterable is! List<E>) {
-+      _setIterated(start, count, iterable.skip(skipCount).iterator);
-+      return;
-+    }
-+    if (count > iterable.length - skipCount) _tooFew();
-     for (var i = 0; i < count; i++) {
-       _put(start + i, iterable[skipCount + i]);
-     }
-diff --git a/pub/dartc_libraries/test/programs/lists.dart b/pub/dartc_libraries/test/programs/lists.dart
-index c9740373..7f903e0b 100644
---- a/pub/dartc_libraries/test/programs/lists.dart
-+++ b/pub/dartc_libraries/test/programs/lists.dart
-@@ -27,6 +27,15 @@ void _creation() {
-   final copy = List.of(source);
-   source[0] = 9;
-   assert(copy[0] == 1);
-+  // Each copy holds what the source had, whatever the memory held before.
-+  for (var i = 0; i < 20000; i++) {
-+    final texts = ['$i', null, 'x'];
-+    final all = texts.toList(growable: false), some = texts.sublist(1);
-+    final none = texts.sublist(3)..add('y');
-+    assert(all[0] == '$i' && all[1] == null && all.length == 3);
-+    assert(some[0] == null && some[1] == 'x' && some.length == 2);
-+    assert(none.single == 'y');
-+  }
- }
- 
- /// The members of a list that read its length themselves.
-diff --git a/pub/dartc_libraries/test/programs/maps.dart b/pub/dartc_libraries/test/programs/maps.dart
-index ee247cbb..f576360a 100644
---- a/pub/dartc_libraries/test/programs/maps.dart
-+++ b/pub/dartc_libraries/test/programs/maps.dart
-@@ -255,6 +255,26 @@ void _concurrent() {
-       assert(_throws<ConcurrentModificationError>(walk));
-     }
-   }
-+  // A set may not change as long as another element is to come or to be asked.
-+  for (final make in <Set<int> Function()>[
-+    () => {1, 2, 3},
-+    () => SplayTreeSet.of([1, 2, 3]),
-+  ]) {
-+    final set = make();
-+    void grow(int x) => set.add(x + 10);
-+    for (final walk in <void Function()>[
-+      () => set.forEach(grow),
-+      () => set.any((x) => !set.remove(x)),
-+      () => set.every((x) => set.add(x + 20)),
-+    ]) {
-+      assert(_throws<ConcurrentModificationError>(walk));
-+    }
-+    final met = <int>[];
-+    assert(make().any((x) => (met..add(x)).length == 2) && met.last == 2);
-+    assert(!make().every((x) => x < 2) && make().every((x) => x > 0));
-+    (make()..remove(2)).forEach(met.add);
-+    assert(_isList(met, [1, 2, 1, 3]));
-+  }
-   // A comparison that removes what it compares leaves nothing to find.
-   final keys = <_Clearing, int>{};
-   keys[_Clearing(keys)] = 1;
-diff --git a/pub/dartc_libraries/test/support/primitives.dart b/pub/dartc_libraries/test/support/primitives.dart
-index ae51ac20..15b0ca0e 100644
---- a/pub/dartc_libraries/test/support/primitives.dart
-+++ b/pub/dartc_libraries/test/support/primitives.dart
-@@ -9,6 +9,8 @@ import 'dart:typed_data';
- final class Storage<E>._(final List<Object?> _slots) {
-   factory(int length) => Storage._(List.filled(length, null));
-   factory empty() => Storage(0);
-+  factory of(Storage<E> source, int start, int count) =>
-+      Storage(count)..copy(0, source, start, count);
- 
-   int get length => _slots.length;
-   E operator [](int index) => _slots[index] as E;
-diff --git a/pub/dartc_libraries/test/vm/typed_data.dart b/pub/dartc_libraries/test/vm/typed_data.dart
-index ae4efd5b..fce4c91b 100644
---- a/pub/dartc_libraries/test/vm/typed_data.dart
-+++ b/pub/dartc_libraries/test/vm/typed_data.dart
-@@ -259,6 +259,9 @@ void _lists() {
-     expect(() => list[3] = 0, throwsRangeError);
-     expect(() => list.setRange(1, 4, [1, 2, 3]), throwsRangeError);
-     expect(() => list.setRange(0, 3, [1, 2]), throwsStateError);
-+    expect(() => list.setRange(0, 3, Uint8List(2)), throwsStateError);
-+    expect(() => list.setRange(0, 2, Int8List(3), 2), throwsStateError);
-+    expect(() => list.setRange(0, 1, Uint8List(1), 2), throwsStateError);
-     expect(() => list.setRange(0, 1, [1, 2], -1), throwsRangeError);
-     expect(() => list.sublist(2, 1), throwsRangeError);
-     expect(() => Uint8List(-1), throwsRangeError);
-diff --git a/pub/dartc_linux/lib/src/memory.dart b/pub/dartc_linux/lib/src/memory.dart
-index 634c0666..cca92fe3 100644
---- a/pub/dartc_linux/lib/src/memory.dart
-+++ b/pub/dartc_linux/lib/src/memory.dart
-@@ -28,6 +28,11 @@ Map<String, int> linuxStorage(Iterable<Relocation> code) => {
- Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
-     Fragment.assembled(symbol, _bytes(machine, fill: false));
- 
-+/// Copies or fills up to 64 bytes on ARM64, and goes to [longer] for more. A
-+/// program that has that from another image takes longer to get there.
-+Fragment fewBytes(String symbol, String longer, {required bool fill}) =>
-+    Fragment.assembled(symbol, _armBytes(fill, longer: longer));
-+
- /// Copies or fills any number of bytes and returns the destination.
- ///
- /// Up to 96 bytes are read completely before anything is written, by reads
-@@ -42,10 +47,10 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
- TextSection _bytes(ElfMachine machine, {required bool fill}) =>
-     machine == .arm64 ? _armBytes(fill) : _x64Bytes(fill);
- 
--TextSection _armBytes(bool fill) {
-+TextSection _armBytes(bool fill, {String? longer}) {
-   final a = Arm64Assembler();
--  final small = CodeLabel(), more = CodeLabel(), descend = CodeLabel();
--  final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
-+  final small = CodeLabel(), more = CodeLabel();
-+  final both = CodeLabel(), long = CodeLabel();
-   void finish() => a
-     ..vector(0, 0, 0, load: false)
-     ..vector(fill ? 0 : 1, 5, -16, load: false)
-@@ -79,6 +84,20 @@ TextSection _armBytes(bool fill) {
-     ..vector(fill ? 0 : 3, 5, -32, load: false);
-   finish();
-   a.bind(long);
-+  if (longer != null) {
-+    a.tailCall(longer);
-+  } else {
-+    _armLong(a, both, fill: fill);
-+  }
-+  a.bind(small);
-+  if (fill) a.floatToBits(3, 0);
-+  _armSmall(a, fill);
-+  return a.finish().text;
-+}
-+
-+/// The rest of [_armBytes] for more than 64 bytes, up to what [both] writes.
-+void _armLong(Arm64Assembler a, CodeLabel both, {required bool fill}) {
-+  final descend = CodeLabel(), rest = CodeLabel();
-   if (!fill) a.vectorPair(6, 7, 4, -64, load: true);
-   a
-     ..cmpImmediate(2, 96)
-@@ -104,10 +123,6 @@ TextSection _armBytes(bool fill) {
-       ..vectorPair(6, 7, 0, 32, load: false)
-       ..jump(both);
-   }
--  a.bind(small);
--  if (fill) a.floatToBits(3, 0);
--  _armSmall(a, fill);
--  return a.finish().text;
- }
- 
- /// Clears lines of the cache without a store for each part, then goes to
+   test('do not include one that gives only the first of the results', () {
+     final pair = _partsOf([
+       BasicBlock(
 diff --git a/pub/dartc_lowering/lib/src/arrays.dart b/pub/dartc_lowering/lib/src/arrays.dart
-index de413335..7ce08691 100644
+index 7ce08691..07248073 100644
 --- a/pub/dartc_lowering/lib/src/arrays.dart
 +++ b/pub/dartc_lowering/lib/src/arrays.dart
-@@ -2,11 +2,7 @@ part of '../dartc_lowering.dart';
+@@ -2,12 +2,7 @@ part of '../dartc_lowering.dart';
  
  extension on _Lowering {
    WordOp? _arrayOperation(ValueId id, ArrayOp op) => switch (op) {
--    NewArray(:final classTag, :final length, reference: true) => _storage(
--      allocateReferences,
+-    NewArray(reference: true) => _references(id, op),
+-    NewArray(:final classTag, :final length, :final cleared) => _storage(
+-      cleared ? allocateBytes : allocateUnset,
 -      _number(classTag),
--      length,
+-      _wordBytes(length),
 -    ),
-+    NewArray(reference: true) => _references(id, op),
-     NewArray(:final classTag, :final length, :final cleared) => _storage(
-       cleared ? allocateBytes : allocateUnset,
-       _number(classTag),
-@@ -20,6 +16,17 @@ extension on _Lowering {
-     ClearElements() => _clear(op),
-   };
++    NewArray() => _newArray(id, op),
+     GrowArray() => _grow(op),
+     ReadElement() => _readElement(op),
+     WriteElement() => _writeElement(id, op),
+@@ -18,15 +13,60 @@ extension on _Lowering {
  
-+  /// An array of references counts them, but one that is not cleared is made as
-+  /// its bytes are.
-+  WordOp? _references(ValueId id, NewArray op) {
-+    final NewArray(:length, :cleared) = op;
-+    final tag = _number(op.classTag);
-+    if (cleared) return _storage(allocateReferences, tag, length);
-+    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
-+    _add(StoreWord(id, length, .word, heapFormat.count));
-+    return null;
+   /// An array of references counts them, but one that is not cleared is made as
+   /// its bytes are.
+-  WordOp? _references(ValueId id, NewArray op) {
+-    final NewArray(:length, :cleared) = op;
+-    final tag = _number(op.classTag);
+-    if (cleared) return _storage(allocateReferences, tag, length);
+-    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
+-    _add(StoreWord(id, length, .word, heapFormat.count));
++  WordOp? _newArray(ValueId id, NewArray op) {
++    final NewArray(:classTag, :length, :reference, :cleared) = op;
++    final tag = _number(classTag);
++    if (cleared) {
++      return reference
++          ? _storage(allocateReferences, tag, length)
++          : _storage(allocateBytes, tag, _wordBytes(length));
++    }
++    if (_knownSize(op) case final size?) {
++      assert(!reference || _isFilledAtOnce(id, _bounds.literal(length)!));
++      if (_shares.containsKey(id)) {
++        _allocate(id, classTag, size);
++      } else {
++        _definitions.add((id, _storage(allocateObject, tag, _number(size))));
++      }
++    } else {
++      final made = _storage(allocateUnset, tag, _wordBytes(length));
++      if (!reference) return made;
++      _definitions.add((id, made));
++    }
++    _add(
++      StoreWord(
++        id,
++        reference ? length : _wordBytes(length),
++        .word,
++        heapFormat.count,
++      ),
++    );
+     return null;
+   }
+ 
++  /// The size of a short array of a known length that is not cleared.
++  int? _knownSize(NewArray op) => switch (_bounds.literal(op.length)) {
++    final n? when !op.cleared && n < 1 << 12 => heapFormat.payload + 8 * n,
++    _ => null,
++  };
++
++  /// Whether each of the [count] elements of the new [array] is written before
++  /// the collector can run, as far as its block tells.
++  bool _isFilledAtOnce(ValueId array, int count) {
++    final block = function.blockTable[_sourceBlock]!;
++    final written = <int>{};
++    for (final (id, op) in block.definitions.skipWhile((d) => d.$1 != array)) {
++      if (op is WriteElement && op.array == array) {
++        if (_bounds.literal(op.index) case final i?) written.add(i);
++      } else if (op is MoveElements && op.to == array) {
++        return true;
++      } else if (id != array && heapCalls.mayCollect(op)) {
++        return written.length == count;
++      }
++    }
++    return true;
 +  }
 +
    WordOp _grow(GrowArray op) {
      final GrowArray(:array, :length, :used, :bytes) = op;
      // An array counts references or bytes.
-diff --git a/pub/dartc_lowering/lib/src/general.dart b/pub/dartc_lowering/lib/src/general.dart
-index 23997299..15dfd9b8 100644
---- a/pub/dartc_lowering/lib/src/general.dart
-+++ b/pub/dartc_lowering/lib/src/general.dart
-@@ -89,23 +89,27 @@ extension on _Lowering {
-     _split(Jump(Edge(join, [word])), join, [id]);
+diff --git a/pub/dartc_lowering/lib/src/chains.dart b/pub/dartc_lowering/lib/src/chains.dart
+index a9cb0dce..b692ef20 100644
+--- a/pub/dartc_lowering/lib/src/chains.dart
++++ b/pub/dartc_lowering/lib/src/chains.dart
+@@ -245,45 +245,49 @@ extension on _Lowering {
+   }
+ }
+ 
+-/// Place adjacent instances in one grant. Field loads and stores cannot
+-/// collect. A store to an earlier receiver still uses the ordinary barrier.
++/// The place of an object in the memory for several, which one test finds room
++/// for.
+ final class _Share(final ValueId first, final int offset, final int bytes);
+ 
+-Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
+-  final groups = <ValueId, _Share>{};
+-  final offsets = <ValueId, int>{};
+-  var bytes = 0;
+-  void finish() {
+-    if (offsets.length > 1) {
+-      final first = offsets.keys.first;
+-      offsets.forEach((id, offset) {
+-        groups[id] = _Share(first, offset, bytes);
+-      });
++extension on _Lowering {
++  /// The objects of [block] that are made one after another, with nothing in
++  /// between that can run the collector.
++  Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
++    bool makes((ValueId, MirOp) d) => d.$2 is NewInstance || d.$2 is NewArray;
++    if (!block.definitions.any(makes)) return const {};
++    final groups = <ValueId, _Share>{};
++    final offsets = <ValueId, int>{};
++    var bytes = 0;
++    void finish() {
++      if (offsets.length > 1) {
++        final first = offsets.keys.first;
++        offsets.forEach((id, offset) {
++          groups[id] = _Share(first, offset, bytes);
++        });
++      }
++      offsets.clear();
++      bytes = 0;
+     }
+-    offsets.clear();
+-    bytes = 0;
+-  }
+ 
+-  for (final (id, op) in block.definitions) {
+-    switch (op) {
+-      case NewInstance(storage: .heap, :final fields):
+-        final size = heapFormat.allocationSize(fields);
++    for (final (id, op) in block.definitions) {
++      final size = switch (op) {
++        NewInstance(storage: .heap, :final fields) => heapFormat.allocationSize(
++          fields,
++        ),
++        NewArray() => _knownSize(op),
++        _ => null,
++      };
++      if (size != null) {
+         if (bytes + size > heapFormat.batchBytes) finish();
+         offsets[id] = bytes;
+         bytes += size;
+-      case IntLiteral() ||
+-          NullLiteral() ||
+-          IntSubtract() ||
+-          IntAdd() ||
+-          ReadField() ||
+-          WriteField():
+-        break;
+-      default:
++      } else if (bytes > 0 && (op.effects.calls || heapCalls.mayCollect(op))) {
+         finish();
++      }
+     }
++    finish();
++    return groups;
+   }
+-  finish();
+-  return groups;
+ }
+ 
+ /// The reference a block only tests for null, with the edge it takes when
+diff --git a/pub/dartc_lowering/lib/src/instance.dart b/pub/dartc_lowering/lib/src/instance.dart
+index 35e7d423..bbcbf9fe 100644
+--- a/pub/dartc_lowering/lib/src/instance.dart
++++ b/pub/dartc_lowering/lib/src/instance.dart
+@@ -38,8 +38,9 @@ extension on _Lowering {
+     final NewInstance(classTag: tag, :fields, :storage) = op;
+     if (storage == .heap) {
+       _unwritten[id] = {for (var i = 0; i < fields; i++) i};
+-      if (_frames == null) return _allocate(id, tag!, fields);
+-      _definitions.add((id, _space(heapFormat.allocationSize(fields))));
++      final bytes = heapFormat.allocationSize(fields);
++      if (_frames == null) return _allocate(id, tag!, bytes);
++      _definitions.add((id, _space(bytes)));
+     } else {
+       final traced = op.traced;
+       _definitions.add((
+@@ -60,10 +61,10 @@ extension on _Lowering {
+     return null;
    }
  
--  /// Null, then the tag of an object, then an int or a bool by its low bit.
-+  /// The tag of an object, then that of null, then an int or a bool by its low
-+  /// bit. The way of an object, the most common one, has only one jump.
-   Null _valueTag(ValueId id, ValueTag op) {
-     final ValueTag(:value, :tags, present: known) = op;
-     assert(tags.integer == tags.boolean + 1);
--    final object = _label(), scalar = _label(), join = _label();
-+    final absent = _label(), object = _label(), scalar = _label();
-+    final join = _label();
-     if (!known) {
-       final present = _label();
--      _split(
--        Branch(value, Edge(present), Edge(join, [_number(tags.none)])),
--        present,
--        const [],
--      );
-+      _split(Branch(value, Edge(present), Edge(absent)), present, const []);
+-  Null _allocate(ValueId id, int tag, int fields) {
++  Null _allocate(ValueId id, int tag, int bytes) {
+     final share = _shares[id];
+     if (share == null) {
+-      _reserve(id, tag, _number(heapFormat.allocationSize(fields)));
++      _reserve(id, tag, _number(bytes));
+     } else if (share.offset == 0) {
+       _reserve(id, tag, _number(share.bytes));
+       _allocation = null;
+diff --git a/pub/dartc_lowering/lib/src/young.dart b/pub/dartc_lowering/lib/src/young.dart
+index 81f0ac07..d0e6ec24 100644
+--- a/pub/dartc_lowering/lib/src/young.dart
++++ b/pub/dartc_lowering/lib/src/young.dart
+@@ -52,7 +52,7 @@ extension on _Lowering {
+   }
+ 
+   Set<ValueId> _youngAfter(ValueId id, MirOp op) => {
+-    if (op is InstanceOp) id,
++    if (op is InstanceOp || op is NewArray) id,
+     ...?_ahead.renewed[id],
+   };
+ 
+diff --git a/pub/dartc_lowering/test/arrays_test.dart b/pub/dartc_lowering/test/arrays_test.dart
+index ea1c8696..477f25d5 100644
+--- a/pub/dartc_lowering/test/arrays_test.dart
++++ b/pub/dartc_lowering/test/arrays_test.dart
+@@ -2,6 +2,7 @@ import 'package:dartc_ir/lir.dart';
+ import 'package:dartc_ir/mir.dart';
+ import 'package:dartc_ir/ssa.dart';
+ import 'package:dartc_lowering/dartc_lowering.dart';
++import 'package:dartc_runtime/dartc_runtime.dart';
+ import 'package:test/test.dart';
+ 
+ /// The lanes of one element lie next to each other.
+@@ -64,6 +65,52 @@ void main() {
+ 
+   test('the compiler counts the bytes of a known length', _bytes);
+   test('numbers in tables behind each other share one scaled address', _tables);
++  test('a short array and the objects next to it take one test', _together);
++}
++
++void _together() {
++  const v = ValueId.new;
++  const other = Declaration(library: 'test', name: 'other');
++  for (final (between, tests) in [(false, 1), (true, 2)]) {
++    final body = MirFunction(
++      Declaration(library: 'test', name: 'list'),
++      [
++        BasicBlock(
++          const BlockId(0),
++          [v(0)],
++          [
++            (v(1), IntLiteral(2)),
++            (v(2), NewInstance(5, 1, storage: .heap)),
++            (v(3), WriteField(v(2), 0, v(1), reference: false)),
++            (v(4), NewArray(7, v(1), reference: true, cleared: false)),
++            (v(5), IntLiteral(0)),
++            (v(6), WriteElement(v(4), v(5), v(0), reference: true)),
++            (v(7), IntLiteral(1)),
++            (v(8), WriteElement(v(4), v(7), v(2), reference: true)),
++            if (between) (v(9), StaticCall(other, const [])),
++            (v(10), NewInstance(6, 2, storage: .heap)),
++            (v(11), WriteField(v(10), 0, v(4), reference: true)),
++            (v(12), WriteField(v(10), 1, v(1), reference: false)),
++          ],
++          Return(v(10)),
++        ),
++      ],
++      signature: const CallSignature(references: {0}, returnsReference: true),
++    ).lower();
++    final ops = [
++      for (final b in body.blocks) ...b.definitions.map((d) => d.$2),
++    ];
++    expect(
++      ops.whereType<LoadWord>().where((o) => o.offset == youngLimit),
++      hasLength(tests),
++    );
++    // The collector knows nothing yet of what was made after it last ran.
++    expect(ops.whereType<CallDirect>().map((c) => c.target).toSet(), {
++      allocateObject,
++      if (between) other,
++    });
++    expect(ops.whereType<ObjectAddress>(), hasLength(3 - tests));
++  }
+ }
+ 
+ void _bytes() {
+diff --git a/pub/dartc_runtime/lib/src/heap.dart b/pub/dartc_runtime/lib/src/heap.dart
+index 7b1f8148..02c8f2f0 100644
+--- a/pub/dartc_runtime/lib/src/heap.dart
++++ b/pub/dartc_runtime/lib/src/heap.dart
+@@ -206,6 +206,9 @@ final class HeapPlan(
+   late final bool indexed =
+       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
+ 
++  /// Whether an object is mostly what comes next in the grant in use.
++  bool get _bumps => !_rootless && !everyAllocation;
++
+   /// Whether new objects go into chunks, from which those that live on move away.
+   late final bool moves = large && indexed;
+ 
+@@ -265,7 +268,7 @@ final class HeapPlan(
+           shared: shared,
+           plan: this,
+         ),
+-      if (shared) _cleared(indexed),
++      if (shared) _cleared(this),
+       _Collector(pages, anchor, features, threads: threads).build(),
+       if (entries.contains(rememberStore)) _remember(),
+       if (entries.contains(rememberElement))
+@@ -507,19 +510,16 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
+ 
+   void _growArena() {
+     final base = grow.read(heap, _cursor);
+-    final after = grow.sum(base, bytes);
++    final wanted = grow.distance(start, grow.sum(base, bytes));
+     final failed = f.block(), grown = f.block(), stop = f.block();
+-    final back = grow.offset(start, _reserve);
+-    grow.branch(grow.less(back, after), failed, grown);
++    final beyond = grow.shiftedRight(wanted, _reserve.bitLength - 1);
++    grow.branch(beyond, failed, grown);
+     // Retry a partial trace once with the remembered generation included.
+     failed.write(heap, _threshold, failed.number(0));
+     failed.branch(failed.equal(collected, failed.number(1)), stop, again);
+     _abort(stop);
+ 
+-    final rounded = grown.sum(
+-      start,
+-      grown.chunks(grown.distance(start, after)),
+-    );
++    final rounded = grown.sum(start, grown.chunks(wanted));
+     if (plan.indexed) {
+       grown.grant(heap, base);
+       grown.charge(heap, end, rounded);
+diff --git a/pub/dartc_runtime/lib/src/new_arrays.dart b/pub/dartc_runtime/lib/src/new_arrays.dart
+index 664cb41f..775c5680 100644
+--- a/pub/dartc_runtime/lib/src/new_arrays.dart
++++ b/pub/dartc_runtime/lib/src/new_arrays.dart
+@@ -30,7 +30,7 @@ LirFunction _array(
+       );
+       fits.end = Return(fits.add(result));
+     } else {
+-      _returnCleared(fits, tag, length, bytes, plan.indexed);
++      _returnCleared(f, fits, tag, length, bytes, plan);
      }
-     final low = _add(AndI64(value, _number(7)));
-     _split(Branch(low, Edge(scalar), Edge(object)), object, const []);
-     final tag = _add(LoadWord(value, heapFormat.tagWidth));
--    _split(Jump(Edge(join, [tag])), scalar, const []);
-+    final end = Jump(Edge(join, [tag]));
-+    if (known) {
-+      _split(end, scalar, const []);
+     return f.finish(signature: _returnsReference);
+   }
+@@ -48,21 +48,70 @@ LirFunction _array(
+     ).base();
+     b.write(result, 0, tag);
+   } else {
+-    b = fits;
++    if (plan._bumps) {
++      b = f.block();
++      _makeAtOnce(f, fits, b, tag, length, bytes, cleared: false);
 +    } else {
-+      _split(end, absent, const []);
-+      _split(Jump(Edge(join, [_number(tags.none)])), scalar, const []);
++      b = fits;
 +    }
-     final kind = _add(
-       AddI64(_add(AndI64(value, _number(1))), _number(tags.boolean)),
-     );
+     result = b.add(_allocation(tag, bytes));
+   }
+   if (like == allocateUnset) {
+-    // The caller fills the payload. Equality also reads the padding at
+-    // the end of the last word. For an empty String this is the count.
+-    final zero = b.number(0);
+-    b.write(result, heapFormat.offsetOf(0), zero);
+-    b.write(b.sum(result, bytes), -8, zero);
++    _endUnset(b, result, length, bytes);
+   } else {
+     _clearPayload(b, result, bytes);
++    b.write(result, heapFormat.count, length);
++    b.end = Return(result);
+   }
++  return f.finish(signature: _returnsReference);
++}
++
++/// Returns an array that the grant in use has room for, or the one put aside,
++/// without a frame. Goes on with [rest] otherwise, or if more is to be cleared
++/// than takes a call.
++void _makeAtOnce(
++  WordBuilder f,
++  WordBlock b,
++  WordBlock rest,
++  ValueId tag,
++  ValueId length,
++  ValueId bytes, {
++  required bool cleared,
++  bool aside = false,
++}) {
++  if (cleared) {
++    final small = f.block();
++    b.branch(b.less(b.number(_few), bytes), rest, small);
++    b = small;
++  }
++  final usual = f.block();
++  final heap = b.data(heapState);
++  final grant = aside ? b.offset(heap, _aside - _cursor) : heap;
++  final object = _claim(b, usual, rest, grant, bytes).$1;
++  usual.write(object, 0, tag);
++  if (!cleared) return _endUnset(usual, object, length, bytes);
++  final last = usual.offset(usual.sum(object, bytes), -8);
++  final zero = usual.number(0);
++  usual.write(last, 0, zero);
++  // Two at a time, of which the second one can be the last again.
++  final words = f.block(1), done = f.block();
++  usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
++  final at = words.parameters.single, next = words.offset(at, 16);
++  words.write(at, 0, zero);
++  words.write(at, 8, zero);
++  words.fork(words.less(next, last), words.edge([next]), done.edge());
++  done.write(object, heapFormat.count, length);
++  done.end = Return(object);
++}
++
++/// Returns an array whose caller fills the payload. Equality also reads the
++/// padding at the end of the last word. For an empty String this is the count.
++void _endUnset(WordBlock b, ValueId result, ValueId length, ValueId bytes) {
++  final zero = b.number(0);
++  b.write(result, heapFormat.offsetOf(0), zero);
++  b.write(b.sum(result, bytes), -8, zero);
+   b.write(result, heapFormat.count, length);
+   b.end = Return(result);
+-  return f.finish(signature: _returnsReference);
+ }
+ 
+ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
+@@ -72,24 +121,31 @@ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
+   signature: _returnsReference,
+ );
+ 
+-LirFunction _cleared(bool indexed) {
++LirFunction _cleared(HeapPlan plan) {
+   final f = WordBuilder(_allocateCleared);
+   final entry = f.block(3);
+   final [bytes, tag, length] = entry.parameters;
+-  _returnCleared(entry, tag, length, bytes, indexed);
++  _returnCleared(f, entry, tag, length, bytes, plan);
+   return f.finish(signature: _returnsReference);
+ }
+ 
+ /// Returns a new array whose elements are zero. Only what an earlier object may
+ /// have used needs to be cleared.
+ void _returnCleared(
++  WordBuilder f,
+   WordBlock b,
+   ValueId tag,
+   ValueId length,
+   ValueId bytes,
+-  bool indexed,
++  HeapPlan plan,
+ ) {
+-  final heap = indexed ? b.data(heapState) : null;
++  // In a small program the room for this counts for more than its time.
++  if (plan._bumps && plan.large) {
++    final rest = f.block();
++    _makeAtOnce(f, b, rest, tag, length, bytes, cleared: true);
++    b = rest;
++  }
++  final heap = plan.indexed ? b.data(heapState) : null;
+   if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
+   final result = b.add(_allocation(tag, bytes));
+   var used = bytes;
+@@ -102,6 +158,9 @@ void _returnCleared(
+   b.end = Return(result);
+ }
+ 
++/// A call takes longer than to clear so many bytes in place.
++const _few = 256;
++
+ /// The aligned size of an array of [length] elements, in the block that
+ /// follows the check. Test the count before scaling it or adding the header.
+ (WordBlock, ValueId) _arrayBytes(
+@@ -111,9 +170,10 @@ void _returnCleared(
+   int stride,
+ ) {
+   final fits = f.block(), exhausted = f.block();
+-  // The first page has the header. A row of ones is one instruction.
+-  final limit = (_reserve - 4096) ~/ stride;
+-  entry.branch(entry.less(entry.number(limit), length), exhausted, fits);
++  // More than the heap can ever have, or a negative number.
++  final most = _reserve ~/ stride;
++  final beyond = entry.shiftedRight(length, most.bitLength - 1);
++  entry.branch(beyond, exhausted, fits);
+   _abort(exhausted);
+   // A whole-word array already ends on a word boundary.
+   return (
+diff --git a/pub/dartc_runtime/lib/src/nursery.dart b/pub/dartc_runtime/lib/src/nursery.dart
+index 8552166a..5db58d3a 100644
+--- a/pub/dartc_runtime/lib/src/nursery.dart
++++ b/pub/dartc_runtime/lib/src/nursery.dart
+@@ -222,11 +222,17 @@ LirFunction _renewGrant() {
+ /// Allocates by [base] outside of the chunks.
+ LirFunction _allocateFixed(Declaration id, Declaration base) {
+   final f = WordBuilder(id), entry = f.block(2);
++  final [length, tag] = entry.parameters;
++  final (fits, bytes) = _arrayBytes(f, entry, length, 1);
++  final young = f.block(), old = f.block();
+   final turn = f.block(), make = f.block(), back = f.block();
+   final done = f.block();
+-  final heap = entry.data(heapState);
+-  entry.write(heap, _fixed, entry.number(1));
+-  entry.branch(entry.read(heap, _mode), turn, make);
++  fits.branch(fits.read(fits.data(heapState), _mode), young, old);
++  final cleared = base != allocateUnset;
++  _makeAtOnce(f, young, old, tag, length, bytes, cleared: cleared, aside: true);
++  final heap = old.data(heapState);
++  old.write(heap, _fixed, old.number(1));
++  old.branch(old.read(heap, _mode), turn, make);
+   turn.exchange();
+   turn.jump(make);
+   final result = make.add(

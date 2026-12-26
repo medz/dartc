@@ -1,9 +1,11 @@
+import 'package:dartc_analysis/dartc_analysis.dart';
 import 'package:test/test.dart';
 
 import 'support/snippets.dart';
 
 void main() {
   test('libraries', _testLibraries);
+  test('imports of parts', _testParts);
   test('members of instances', _testInstances);
   test('members above', _testAbove);
   test('constructors', _testConstructors);
@@ -23,8 +25,42 @@ void main() {}
 import 'dart:math' as math; //! prefix is already the name of a declaration
 int math = 1;
 ''');
+  expectRules('''
+import dart/math as math;
+import dart/none if (dart.library.io) dart/math deferred as later;
+import dartc_syntax show Parser;
+import dartc_analysis/src/ids;
+final double most = math.max(1.5, 2);
+Parser? parser;
+DeclarationId? id;
+''');
+  expect(() => expectRules('import dart;'), throwsA(isA<ProgramFailure>()));
   expectRules("int main = 1; //! 'main' must be a function");
 }
+
+/// A prefix hides what is imported by the files above, and two files share one
+/// only if none of its imports is deferred.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L244-L306)
+void _testParts() => expectRules(
+  '''
+part of 'around.dart';
+import 'dart:async' as Random;
+import 'dart:async' as later;
+import 'dart:async' as math;
+Random? random; //! no type 'Random' here
+final Random.Timer? timer = null;
+final most = math.max(1, 2);
+final least = later.min(1, 2); //! prefix has no such name
+final Point<int>? point = null;
+''',
+  around: '''
+import 'dart:math';
+import 'dart:math' as math;
+import 'dart:math' deferred as later;
+part 'snippet.dart';
+void main() {}
+''',
+);
 
 void _testInstances() => expectRules('''
 class Box<T> {

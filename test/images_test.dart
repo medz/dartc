@@ -115,7 +115,7 @@ void main(List<String> args) {
     );
   });
 
-  test('a client of TCP alone knows no library of TLS', () async {
+  test('a client of TCP alone knows nothing of TLS', () async {
     for (final (type, uses) in [('Socket', false), ('SecureSocket', true)]) {
       final bytes = latin1.decode(
         await image('''
@@ -126,12 +126,10 @@ Future<void> main(List<String> args) async {
 }
 '''),
       );
-      for (final name in switch (target.system) {
-        .macos => ['Network.framework/', 'Security.framework/'],
-        .windows => ['SECUR32.dll', 'CRYPT32.dll'],
-        _ => ['libssl', 'libcrypto'],
-      }) {
-        expect(bytes.contains(name), uses, reason: name);
+      expect(bytes.contains('The other side does not speak TLS.'), uses);
+      if (target.system == .linux) {
+        // No system has to bring a library, not even that of C.
+        expect(bytes, isNot(contains('.so.')), reason: type);
       }
     }
   });

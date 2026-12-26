@@ -1,0 +1,7 @@
+{
+  "why": "A loop over indexed elements reads its list with an index of its own instead of through an iterator, and lists search for an object without a call for each element. Building the medium program takes 0.5% fewer instructions and allocates 3% less. The numbers have a little room for how main moves on.",
+  "bytes": {
+    "dartc": 8448,
+    "dart_style": 768
+  }
+}

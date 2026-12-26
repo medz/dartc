@@ -93,7 +93,8 @@ const _mode = 136, _inChunks = 1 << 40;
 // was granted at once.
 const _tail = _mode, _collections = 144;
 // The largest arena so far, all that was granted before this collection, and
-// how much of that came before the program last needed all that it may use.
+// how much of that came before the program last needed all that it may use, or
+// less than zero in a frugal program.
 const _largest = 152, _granted = 160, _needed = 168;
 // What a collection marks before other threads help.
 const _alone = 176;
@@ -164,6 +165,10 @@ typedef PageServices = ({
   /// Tells the system that it can take the memory of pages. They hold zeros or
   /// what they held before. Null where only mapping them anew does so at once.
   Declaration? discard,
+
+  /// The advice of [discardPages] that asks for large pages, if there is one. The
+  /// next number refuses them. A kernel that has none fails, which does no harm.
+  int? large,
   String? release,
 });
 

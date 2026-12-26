@@ -162,17 +162,20 @@ extension ConstantNames on ConstantExpressions {
       a.length == b.length &&
       [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
 
+  bool _defers(NameId prefix) =>
+      _program.scopes.prefixIn(_file, prefix)?.defers(prefix) ?? false;
+
   /// Whether a prefix of a library that is loaded later is in front of [node].
   bool _isDeferred(Node node) {
     final left = _tree.leftNode(node);
     switch (_tree.kind(node)) {
       case .property when _tree.kind(left) == .name:
         return _body.meaning(left) == Meaning.none &&
-            _library.defers(_tree.leftName(left));
+            _defers(_tree.leftName(left));
       case .property || .instantiate || .create || .call:
         return _isDeferred(left);
       case .constructorName when _tree.kind(left) == .prefixedType:
-        return _library.defers(NameId(_tree.field(_tree.leftPlace(left), 0)));
+        return _defers(NameId(_tree.field(_tree.leftPlace(left), 0)));
       default:
         return false;
     }

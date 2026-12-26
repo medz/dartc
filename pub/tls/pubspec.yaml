@@ -1,8 +1,8 @@
 name: tls
 description: >-
-  A development preview of TLS 1.3 and 1.2, written in Dart alone.
-  It has had no outside audit.
-version: 0.0.0-dev.3
+  Clients and servers of TLS 1.3 and 1.2, written in Dart alone, that work the
+  same on every system. It has had no outside audit.
+version: 0.1.0
 repository: https://github.com/medz/dartc/tree/main/pub/tls
 issue_tracker: https://github.com/medz/dartc/issues
 resolution: workspace

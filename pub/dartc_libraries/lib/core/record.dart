@@ -56,7 +56,7 @@ String _recordText(Object record) {
 _RuntimeType _recordType(Object record, bool isShown) {
   final form = _formOf(record), shape = form._shape;
   final count = shape._positional + shape._names.length;
-  final types = Storage<_RuntimeType>(count);
+  final types = _Types(count);
   var kinds = recordKinds(record);
   for (var i = 0; i < count; i++) {
     types[i] = known(typeOf(_fieldAt(record, i, kinds), isShown));

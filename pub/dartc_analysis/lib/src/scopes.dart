@@ -19,7 +19,8 @@ final class Scopes(final Names _names, final Declarations _declarations) {
     for (final _ in _declarations.libraries) [],
   ];
 
-  /// The meanings that were looked up, with 1 added, by library and key.
+  /// The meanings that were looked up, with 1 added, by [SourceFile.scope] and
+  /// key.
   final _known = PairTable();
 
   void _export() {
@@ -40,8 +41,8 @@ final class Scopes(final Names _names, final Declarations _declarations) {
       if (own != .none && own != id) return;
       if (other != 0) {
         final text = _names.text(name);
-        library.files.first.failAt(
-          export!.node,
+        export!.file.failAt(
+          export.node,
           "'$text' is exported from two libraries",
         );
       }
@@ -85,38 +86,78 @@ final class Scopes(final Names _names, final Declarations _declarations) {
     }
   }
 
-  /// What [name] means in [library] outside of its classes.
+  /// What [name] means in [file] outside of classes.
   /// If that is not clear, the place [at] is the one that fails.
   DeclarationId find(
-    Library library,
+    SourceFile file,
     NameId name, {
     Slot slot = .get,
     (SourceFile, Node)? at,
   }) {
+    final library = file.library, scope = file.scope.index;
     final key = _declarations.keyOf(name, library, slot);
-    final known = _known.of(library.index, key);
+    final known = _known.of(scope, key);
     if (known != 0) return DeclarationId(known - 1);
     var found = _declarations.find(library.id, key);
-    if (found == .none) {
-      found = findIn(library, .none, name, slot: slot, at: at);
-    }
-    _known.set(library.index, key, found.index + 1);
+    if (found == .none) found = findIn(file, .none, name, slot: slot, at: at);
+    _known.set(scope, key, found.index + 1);
     return found;
   }
 
-  /// What [name] means in [library] behind the [prefix] of some imports. Of
-  /// two meanings, one that does not come with the language wins.
+  /// What [name] means in [file] behind the [prefix] of some imports. What a
+  /// part imports hides what the source around it does.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L207-L306)
   DeclarationId findIn(
-    Library library,
+    SourceFile file,
     NameId prefix,
     NameId name, {
     Slot slot = .get,
     (SourceFile, Node)? at,
   }) {
     if (_names.isPrivate(name)) return .none;
-    final key = _declarations.keyOf(name, library, slot);
+    SourceFile? above(SourceFile? file) => file == null || prefix == .none
+        ? file?.scope
+        : prefixIn(file, prefix, at: at);
+    final nearest = above(file);
+    for (var from = nearest; from != null; from = above(from.parent)) {
+      // A prefix hides what else has its name, and one of a deferred import
+      // has nothing in common with the same one of another file.
+      if (prefix == .none && from.hasPrefix(name)) break;
+      final isDeferred = from.defers(prefix);
+      if (isDeferred && from != nearest) break;
+      final found = _importedIn(from, prefix, name, slot, at);
+      if (found != .none || from.parent == null || isDeferred) return found;
+      final other = slot == .get ? Slot.set : Slot.get;
+      if (_importedIn(from, prefix, name, other, at) != .none) break;
+    }
+    return .none;
+  }
+
+  /// The source with the imports that [name] is the prefix of in [file], if it
+  /// is one.
+  SourceFile? prefixIn(SourceFile file, NameId name, {(SourceFile, Node)? at}) {
+    for (SourceFile? from = file.scope; from != null;) {
+      if (from.hasPrefix(name)) return from;
+      final parent = from.parent;
+      if (parent == null) break;
+      if (_importedIn(from, .none, name, .get, at) != .none) break;
+      if (_importedIn(from, .none, name, .set, at) != .none) break;
+      from = parent.scope;
+    }
+    return null;
+  }
+
+  /// Of two meanings, one that does not come with the language wins.
+  DeclarationId _importedIn(
+    SourceFile from,
+    NameId prefix,
+    NameId name,
+    Slot slot,
+    (SourceFile, Node)? at,
+  ) {
+    final key = _declarations.keyOf(name, from.library, slot);
     var found = DeclarationId.none;
-    for (final import in library.imports) {
+    for (final import in from.imports) {
       if (import.prefix != prefix || !import.gives(name)) continue;
       final next = DeclarationId(_given.of(import.library.index, key));
       if (next == .none || next == found) continue;
@@ -124,7 +165,7 @@ final class Scopes(final Names _names, final Declarations _declarations) {
         final isSystem = _declarations.libraryOf(next).isSystem;
         if (isSystem == _declarations.libraryOf(found).isSystem) {
           final text = _names.text(name);
-          final (file, node) = at ?? (library.files.first, Node.none);
+          final (file, node) = at ?? (from, Node.none);
           file.failAt(node, "'$text' is imported from two libraries");
         }
         if (isSystem) continue;
@@ -134,19 +175,19 @@ final class Scopes(final Names _names, final Declarations _declarations) {
     return found;
   }
 
-  /// The extensions that can be used in [library] without their names, once
-  /// each.
-  Set<DeclarationId> extensionsIn(Library library) => {
+  /// The extensions that can be used in [file] without their names, once each.
+  Set<DeclarationId> extensionsIn(SourceFile file) => {
     for (
-      var id = DeclarationId(library.id.index + 1);
-      id.index < _declarations.endOf(library.id);
+      var id = DeclarationId(file.library.id.index + 1);
+      id.index < _declarations.endOf(file.library.id);
       id = DeclarationId(_declarations.endOf(id))
     )
       if (_declarations.kind(id) == .extension) id,
-    for (final import in library.imports)
-      for (final id in _givenInOrder[import.library.index])
-        if (_declarations.kind(id) == .extension &&
-            import.gives(_declarations.name(id)))
-          id,
+    for (SourceFile? from = file; from != null; from = from.parent)
+      for (final import in from.imports)
+        for (final id in _givenInOrder[import.library.index])
+          if (_declarations.kind(id) == .extension &&
+              import.gives(_declarations.name(id)))
+            id,
   };
 }

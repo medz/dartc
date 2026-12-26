@@ -15,8 +15,10 @@ final _types = _program.types;
 final _headers = _program.headers;
 final _subtypes = _headers.algebra.subtypes;
 
-DeclarationId _find(String name) =>
-    _program.scopes.find(_program.libraries.root, _program.names.add(name));
+DeclarationId _find(String name) => _program.scopes.find(
+  _program.libraries.root.files.first,
+  _program.names.add(name),
+);
 
 /// The types of the fields of the record that a variable has.
 List<TypeId> _typesOf(String name) {

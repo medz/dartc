@@ -1,4 +1,4 @@
-name: Try Windows on ARM64
+name: Measure ARM64
 on:
   push:
     branches: [ci/measure-arm64]
@@ -6,11 +6,12 @@ permissions:
   contents: read
 jobs:
   measure:
-    runs-on: windows-11-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,12 +20,13 @@ jobs:
       - run: |
           dart pub get > /dev/null
           mkdir -p build && cp measure/*.dart build/
-          dart tool/build.dart --checkout="$PWD" build/dartc.exe
-          for p in lists maps iterables loops queues strings numbers time; do
-            build/dartc.exe build --enable-asserts pub/dartc_libraries/test/programs/$p.dart -o build/p.$p.exe
-            build/p.$p.exe && echo "passed $p"
+          build() { dart tool/build.dart --checkout="$PWD" build/dartc.$1 > /dev/null; }
+          build main
+          git apply measure/1-new.patch && build new
+          for n in copy data lists walk text; do
+            for w in main new; do build/dartc.$w build build/$n.dart -o build/$n.$w; done
+            dart compile exe build/$n.dart -o build/$n.official > /dev/null
           done
-          for n in copy data; do
-            build/dartc.exe build build/$n.dart -o build/$n.exe
-            build/$n.exe | head -400
-          done
+          ls -la build | head -80
+          uname -a
+          python3 measure/run.py

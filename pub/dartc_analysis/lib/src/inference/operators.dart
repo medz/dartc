@@ -119,7 +119,7 @@ extension on Inference {
   TypeId _equality(Node node, Node left, Node right, {required bool isEqual}) {
     final own = _use(left, TypeId.unknown), slot = _slot;
     final name = _program.operators[Kind.equal]!;
-    final member = _program.lookup.find(own, name, .get, _library);
+    final member = _program.lookup.find(own, name, .get, _file);
     body.setMeaning(node, Meaning.member(member));
     final wanted = member.kind == .instance
         ? _types.nullable(_types.shapeOf(member.type).positional(0))
@@ -247,7 +247,7 @@ extension on Inference {
       return member.type;
     }
     final shape = _types.shapeOf(member.type), wanted = shape.positional(0);
-    final isNumber = _isArithmetic(name) && _isNumber(own);
+    final isNumber = _isArithmetic(name) && _isNumbers(own, member.id);
     final other = _coerce(
       right,
       _infer(right, isNumber ? _operandContext(own, context) : wanted),
@@ -258,6 +258,13 @@ extension on Inference {
 
   bool _isNumber(TypeId type) =>
       !_subtypes.isBottom(type) && _subtypes.isSubtype(type, _num);
+
+  /// Whether the member [id] of a number of [type] is that of a number, and not
+  /// one that an extension type has instead.
+  bool _isNumbers(TypeId type, DeclarationId id) =>
+      _isNumber(type) &&
+      (id == .none ||
+          _declarations.kind(_declarations.ownerOf(id)) != .extensionType);
 
   bool _isArithmetic(NameId name) =>
       name == _program.operators[Kind.add] ||

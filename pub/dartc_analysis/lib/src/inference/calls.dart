@@ -154,23 +154,37 @@ extension on Inference {
     Arguments arguments,
     TypeId context,
   ) {
-    final kind = _tree.kind(left);
+    final named = _constructorOf(left);
+    if (named == null) return null;
+    if (arguments.types(_tree) != .none) _failGeneric(node);
+    return _callConstructor(node, named.$1, named.$2, arguments, context);
+  }
+
+  /// The class and the name of the constructor that [node] is, or null if it is
+  /// something else.
+  (({DeclarationId id, List<TypeId>? arguments}), NameId)? _constructorOf(
+    Node node,
+  ) {
+    final kind = _tree.kind(node);
     final ({DeclarationId id, List<TypeId>? arguments}) type;
     final NameId name;
     if (kind == .shorthand) {
-      type = (id: _shorthandClass(left), arguments: null);
-      name = _tree.leftName(left);
+      type = (id: _shorthandClass(node), arguments: null);
+      name = _tree.leftName(node);
     } else if (kind == .property) {
-      final named = _namedType(_tree.leftNode(left));
+      final named = _namedType(_tree.leftNode(node));
       if (named == null || !_hasStatics(named.id)) return null;
       type = named;
-      name = _tree.rightName(left);
+      name = _tree.rightName(node);
     } else {
       return null;
     }
-    if (_staticIn(type.id, name, .get) != .none) return null;
-    return _callConstructor(node, type, name, arguments, context);
+    return _staticIn(type.id, name, .get) == .none ? (type, name) : null;
   }
+
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L324)
+  Never _failGeneric(Node node) =>
+      _fail(node, 'type arguments go behind the class, not its constructor');
 
   TypeId _callConstructor(
     Node node,
@@ -228,12 +242,7 @@ extension on Inference {
     if (meaning.kind != .prefix) {
       return ((id: _classIn(type, meaning), arguments: arguments), second);
     }
-    final id = _program.scopes.findIn(
-      _library,
-      first,
-      second,
-      at: (_file, type),
-    );
+    final id = _program.scopes.findIn(_file, first, second, at: (_file, type));
     final found = Meaning.of(id == .none ? .none : .static, id.index);
     return ((id: _classIn(type, found), arguments: arguments), name);
   }
@@ -515,7 +524,10 @@ extension on Inference {
       member.kind == .instance &&
       (_names.text(_tree.rightName(node)) == 'remainder' ||
           _names.text(_tree.rightName(node)) == 'clamp') &&
-      _isNumber(_subtypes.nonNull(body.type(_tree.leftNode(node))));
+      _isNumbers(
+        _subtypes.nonNull(body.type(_tree.leftNode(node))),
+        member.declaration,
+      );
 
   /// The type of a call of `remainder` or `clamp`.
   TypeId _callNumber(

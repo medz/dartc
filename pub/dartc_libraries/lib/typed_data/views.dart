@@ -24,3 +24,6 @@ Bytes bytesOf(TypedData data) => (data as _View)._bytes;
 
 /// Lets typed data share [bytes].
 ByteBuffer bufferOf(Bytes bytes) => ByteBuffer._(bytes, false);
+
+/// New bytes that are anything until each is written. Nobody may see one before.
+Uint8List unsetBytes(int length) => _Uint8List(Bytes.unset(length), 0, length);

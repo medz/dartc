@@ -97,7 +97,7 @@ final class Inference(
   final _locals = Locals();
   late final _binder = LocalBinder(_tree, _locals, source: _file.uri);
   late final _flow = Flow(_algebra, _locals);
-  late final _exhaustiveness = Exhaustiveness(_program, _library);
+  late final _exhaustiveness = Exhaustiveness(_program, _file);
 
   /// The slot of the last expression, if its value is one that has a slot.
   int _slot = Flow.noSlot;

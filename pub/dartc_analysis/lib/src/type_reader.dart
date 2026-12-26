@@ -25,7 +25,6 @@ final class TypeReader(
   final void Function(Node node, DeclarationId id, List<TypeId> arguments)?
   _see,
 }) {
-  late final Library _library = _declarations.libraryOf(_owner);
   late final SourceFile _file = _source ?? _declarations.fileOf(_owner);
   Tree get _tree => _file.tree;
 
@@ -64,7 +63,7 @@ final class TypeReader(
         final names = _tree.leftPlace(node);
         final prefix = NameId(_tree.field(names, 0));
         final name = NameId(_tree.field(names, 1));
-        if (_library.defers(prefix)) {
+        if ((_scopes.prefixIn(_file, prefix)?.defers(prefix) ?? false)) {
           _file.failAt(
             node,
             'a type of a deferred library is not allowed here',
@@ -72,7 +71,7 @@ final class TypeReader(
         }
         return _declared(
           node,
-          _scopes.findIn(_library, prefix, name, at: (_file, node)),
+          _scopes.findIn(_file, prefix, name, at: (_file, node)),
           name,
         );
       default:
@@ -112,7 +111,7 @@ final class TypeReader(
     if (variable == null) {
       return _declared(
         node,
-        _scopes.find(_library, name, at: (_file, node)),
+        _scopes.find(_file, name, at: (_file, node)),
         name,
       );
     }

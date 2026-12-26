@@ -6,6 +6,7 @@ void main() {
   _growth();
   _ranges();
   _searching();
+  _searchingAll();
   _ends();
   _refusals();
   _sorting();
@@ -203,6 +204,84 @@ void _searching() {
   assert(_throws<StateError>(() => <int>[].last = 1));
   assert(_throws<IndexError>(() => list[5]));
   assert(_throws<IndexError>(() => list[-1] = 0));
+}
+
+final class _Point(final int x) {
+  @override
+  bool operator ==(Object other) => other is _Point && other.x == x;
+  @override
+  int get hashCode => x;
+}
+
+class _Plain();
+class _Plainer() extends _Plain;
+
+/// Every list finds of every value what a loop with `==` does.
+void _searchingAll() {
+  final plain = [_Plain(), _Plainer(), _Plain(), _Plain(), _Plainer()];
+  final held = [1, 2];
+  final points = [_Point(2), _Point(1), _Point(1)];
+  final values = <Object?>[
+    ...[null, 1, 2, 1.0, 2.5, double.nan, 1 << 62, true, false],
+    ...['a', 'bb', '\u4e00', '', 'a longer text', 'a longer test'],
+    ...points,
+    ...plain,
+    ...[(1, 'a'), (2, 'b'), int, held, held.add, _searchingAll],
+  ];
+  for (final list in <List<Object?>>[
+    values,
+    values.reversed.toList(),
+    plain,
+    points,
+    <int>[3, 1, 2, 1],
+    <int?>[3, null, 1],
+    <double>[2.5, 1, double.nan],
+    <double?>[null, 2.5],
+    <num>[1, 2.5],
+    <bool?>[null, false],
+    <String>['bb', 'a', '', '\u4e00', 'a'],
+    <(int, String)>[(2, 'b'), (1, 'a')],
+    <Function>[_searchingAll, held.add],
+    <Object>[plain[0], 1, plain[2], _Point(1), 'a', plain[1], plain[4]],
+    List.filled(3, plain[2]),
+  ]) {
+    for (final value in values) {
+      var first = -1, last = -1;
+      for (var i = list.length - 1; i >= 0; i--) {
+        if (list[i] != value) continue;
+        first = i;
+        if (last < 0) last = i;
+      }
+      assert(list.indexOf(value) == first && list.lastIndexOf(value) == last);
+      assert(list.contains(value) == first >= 0);
+      assert(
+        first < 0 ||
+            list.indexOf(value, first + 1) ==
+                (first == last
+                    ? -1
+                    : list.sublist(first + 1).indexOf(value) + first + 1),
+      );
+    }
+  }
+  // An equality that adds the element is an error before that one is found.
+  for (final Object sought in [_Plain(), 'text']) {
+    final list = <Object>[];
+    list.add(_Adding(list, sought));
+    assert(_throws<ConcurrentModificationError>(() => list.contains(sought)));
+    assert(list.length == 2 && list.indexOf(sought) == 1);
+  }
+}
+
+/// Equal to nothing, and adds [_element] to [_list] when it is asked.
+class _Adding(final List<Object> _list, final Object _element) {
+  @override
+  int get hashCode => 0;
+
+  @override
+  bool operator ==(Object other) {
+    _list.add(_element);
+    return false;
+  }
 }
 
 void _refusals() {

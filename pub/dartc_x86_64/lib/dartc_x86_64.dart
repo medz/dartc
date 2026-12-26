@@ -519,6 +519,13 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void push(int n) => _opcode(0x50 | n & 7, 0, n, wide: false);
   void pop(int n) => _opcode(0x58 | n & 7, 0, n, wide: false);
+
+  /// Loads a [value] from 0 to 127 over the stack: two bytes less than a move,
+  /// and slower.
+  void shortConstant(int d, int value) => this
+    .._byte(0x6a)
+    .._byte(value)
+    ..pop(d);
   void leave() => _byte(0xc9);
   void ret() => _byte(0xc3);
 

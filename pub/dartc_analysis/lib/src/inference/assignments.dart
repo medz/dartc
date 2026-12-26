@@ -54,11 +54,17 @@ extension on Inference {
           : _program.operators[Kind.subtract]!;
       final member = _find(node, target.before, name, .get);
       body.setMeaning(node, Meaning.member(member));
-      final type = _isNumber(target.before)
-          ? _numberOf(target.before, _int)
-          : _types.kind(member.type) == .function
-          ? _types.shapeOf(member.type).result
-          : member.type;
+      final TypeId type;
+      if (_isNumbers(target.before, member.id)) {
+        type = _numberOf(target.before, _int);
+      } else if (_types.kind(member.type) == .function) {
+        // [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17020-L17021)
+        final shape = _types.shapeOf(member.type);
+        _coerced(node, _int, shape.positional(0));
+        type = shape.result;
+      } else {
+        type = member.type;
+      }
       _write(target, _coerced(node, type, target.type));
       final isAfter = kind == .incrementAfter || kind == .decrementAfter;
       return isAfter ? target.before : type;

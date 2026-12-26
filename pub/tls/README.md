@@ -1,8 +1,9 @@
 # tls
 
-> [!WARNING]
-> This is a development preview. **Nobody outside the project has audited this
-> code.** Do not protect anything with it.
+> [!IMPORTANT]
+> **Nobody outside the project has audited this code.** The checks that it goes
+> through are [below](#tests), and [SECURITY.md](SECURITY.md) says what it
+> promises. Where you need an audited TLS, use the `SecureSocket` of the Dart SDK.
 
 Clients and servers of TLS 1.3 and 1.2 for Dart programs, in Dart alone, so that
 a program speaks TLS the same way everywhere. Only on macOS, iOS and Windows
@@ -62,6 +63,10 @@ arrive and give those to send.
 
 There is no resumption of sessions and no early data.
 
+Keys are exchanged with X25519 and ML-KEM-768 together where both sides know that,
+so that a quantum computer of a later time cannot read what somebody records
+today. Certificates do not have such signatures yet.
+
 ## Inside
 
 These are the algorithms that TLS needs:
@@ -73,6 +78,7 @@ These are the algorithms that TLS needs:
 | ChaCha20-Poly1305 | `src/chacha20_poly1305.dart` |
 | AES-128-GCM, AES-256-GCM | `src/aes_gcm.dart` |
 | X25519 | `src/x25519.dart` |
+| ML-KEM-768 | `src/ml_kem.dart` |
 | P-256 and P-384 for keys and signatures | `src/curve.dart` |
 | RSA signatures of PKCS #1 v1.5 and PSS | `src/rsa.dart` |
 

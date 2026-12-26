@@ -16,7 +16,8 @@ abstract final class const _SubsetEncoder(final int _last)
         );
       }
     }
-    final result = Uint8List(last - start), block = bytesOf(result);
+    final result = unsetBytes(last - start) as Uint8List,
+        block = bytesOf(result);
     if (isNarrow(string)) {
       block.copyText(0, string, start, last - start);
     } else {
