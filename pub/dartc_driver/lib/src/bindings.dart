@@ -38,6 +38,17 @@ extension _BindingPlan on ObjectPlan {
     final selected = placeInstances(candidates, _front.layouts);
     final lazy = _front.lazy;
     if (lazy.isEmpty) return selected;
+    if (_code.simplifies) {
+      final fields = <Declaration>{
+        for (final MapEntry(key: id, value: init) in lazy.entries)
+          if (init.isFinal && init.single == init.given && init.given.traced)
+            if (selected[id] case final body?
+                when body.has(.object) &&
+                    _onlyFields(_bindOnce(body, init), init.given))
+              id,
+      };
+      if (fields.isNotEmpty) _code._spreadFields(selected, fields, roots);
+    }
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
     final built = lazy.keys.where(bodies.containsKey).toSet();
@@ -166,5 +177,101 @@ final class _Bindings(
       spacing: spacing,
       writable: writable,
     );
+  }
+}
+
+/// The only thing that computing the initializer can do is make one
+/// object with zero words. In particular it cannot call the getter, even
+/// when reporting a late initialization error would be recursive.
+bool _onlyFields(MirFunction body, BindingWord word) {
+  ValueId? object;
+  var stored = false;
+  for (final b in body.blocks) {
+    if (b != body.blocks.first && b.end is! Jump && b.end is! Return) {
+      return false;
+    }
+    for (final (v, op) in b.definitions) {
+      switch (op) {
+        case ReadBinding() when op.word == word:
+        case IntLiteral(value: 0):
+          break;
+        case NewInstance() when object == null:
+          object = v;
+        case WriteField(reference: false) when op.receiver == object:
+          if (body.operations[op.value] case IntLiteral(value: 0)) continue;
+          return false;
+        case WriteBinding() when op.word == word && op.value == object:
+          stored = true;
+        default:
+          return false;
+      }
+    }
+  }
+  return stored;
+}
+
+extension on _Codegen {
+  /// A final variable whose object is only ever used as a receiver of field
+  /// accesses can hold those words itself. They are zero at isolate start.
+  void _spreadFields(
+    Map<Declaration, MirFunction> bodies,
+    Set<Declaration> candidates,
+    Iterable<Declaration> roots,
+  ) {
+    final exposed = {...roots};
+    final callers = <MirFunction>[];
+    for (final body in bodies.values) {
+      if (!body.callees.any(candidates.contains)) continue;
+      callers.add(body);
+      void escapes(ValueId id) {
+        if (body.operations[id] case StaticCall(:final target)) {
+          exposed.add(target);
+        }
+      }
+
+      for (final b in body.blocks) {
+        for (final (id, op) in b.definitions) {
+          if (op is FunctionOp) exposed.addAll(op.named);
+          if (op is FieldAccess && !op.reference) {
+            if (op is WriteField) escapes(op.value);
+          } else {
+            for (final v in op.inputs) {
+              escapes(v);
+            }
+          }
+          if (b.catches(id)) escapes(id);
+        }
+        for (final v in b.end.inputs) {
+          escapes(v);
+        }
+      }
+    }
+    final fields = candidates.difference(exposed);
+    if (fields.isEmpty) return;
+    for (final body in callers) {
+      if (!body.callees.any(fields.contains)) continue;
+      MirOp field(ValueId id, MirOp op) {
+        if (op is StaticCall && fields.contains(op.target)) {
+          return NullLiteral();
+        }
+        if (op is FieldAccess) {
+          if (body.operations[op.receiver] case StaticCall(:final target)
+              when fields.contains(target)) {
+            final word = BindingWord(target, op.field, traced: false);
+            return op is WriteField
+                ? WriteBinding(word, op.value)
+                : ReadBinding(word);
+          }
+        }
+        return op;
+      }
+
+      final next = body.withBlocks(
+        pruneScalars([for (final b in body.blocks) b.replacing(field)]),
+      );
+      _verifyMir(next, .bindingAnalysis, structured: true);
+      bodies[body.declaration] = next;
+    }
+    bodies.removeWhere((id, _) => fields.contains(id));
   }
 }
