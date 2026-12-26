@@ -1,0 +1,33 @@
+name: Measure ARM64
+on:
+  push:
+    branches: [ci/measure-arm64]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: |
+          dart pub get > /dev/null
+          mkdir -p build && cp measure/*.dart build/
+          dart tool/build.dart --checkout="$PWD" build/dartc.ours
+          entry=$(ls -t .dart_tool/dartc/*/main.dart | head -1)
+          dart compile exe "$entry" -o build/dartc.official > /dev/null
+          for f in measure/*.dart; do
+            n=$(basename "$f" .dart)
+            build/dartc.ours build "build/$n.dart" -o "build/$n.ours" || true
+            dart compile exe "build/$n.dart" -o "build/$n.official" > /dev/null || true
+          done
+          ls -la build | head -80
+          uname -a
+          python3 measure/run.py
