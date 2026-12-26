@@ -72,10 +72,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'records of TLS 1.2',
       'secrets of TLS 1.3',
     ]) {
-      test(use, () async {
-        expect(await observer.leakOf(use), isNull);
-        expect(await observer.choiceOf(use), isNull);
-      });
+      test(use, () => observer.expectNothingOf(use));
     }
 
     // A processor may have no instructions for the cipher.
@@ -85,9 +82,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'opening of AES-256-GCM',
     ]) {
       test('$use without instructions for it', () async {
-        final plain = await observer.plain;
-        expect(await plain.leakOf(use), isNull);
-        expect(await plain.choiceOf(use), isNull);
+        await (await observer.plain).expectNothingOf(use);
       });
     }
 
@@ -103,8 +98,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
     }
 
     test('nothing but where a program shows it', () async {
-      expect(await observer.leakOf('nothing'), isNull);
-      expect(await observer.choiceOf('nothing'), isNull);
+      await observer.expectNothingOf('nothing');
       for (final choice in ['a branch', 'a rare branch', 'an index']) {
         expect(await observer.choiceOf(choice), isNotNull, reason: choice);
       }
@@ -214,21 +208,35 @@ final class _Observer._(
   }();
 
   /// The divisions of the program that does nothing with its secret.
-  late final _harmless = _divisionsOf('nothing', '$_work/nothing');
+  late final _harmless = () async {
+    return _divisionsIn(await _trace('nothing', _secrets.first));
+  }();
+
+  /// Expects that neither [leakOf] nor [choiceOf] finds a secret in [use].
+  Future<void> expectNothingOf(String use) async =>
+      expect(await (leakOf(use), choiceOf(use)).wait, (null, null));
 
   /// The first sign of a secret in what the program does for [use], or null.
   Future<String?> leakOf(String use) async {
-    final [first, other] = ['$_work/first', '$_work/other'];
-    final divisions = await _divisionsOf(use, first);
-    for (final division in divisions.difference(await _harmless)) {
-      return 'the division at 0x${division.toRadixString(16)}';
+    // One run takes one processor for seconds.
+    final logs = await [for (final secret in _secrets) _trace(use, secret)]
+        .wait;
+    final [first, ...others] = logs;
+    try {
+      final divisions = await _divisionsIn(first);
+      for (final division in divisions.difference(await _harmless)) {
+        return 'the division at 0x${division.toRadixString(16)}';
+      }
+      for (final other in others) {
+        final compared = await Process.run('cmp', [first, other]);
+        if (compared.exitCode != 0) return '${compared.stdout}';
+      }
+      return null;
+    } finally {
+      for (final log in logs) {
+        File(log).parent.deleteSync(recursive: true);
+      }
     }
-    for (final secret in _secrets.skip(1)) {
-      await _trace(use, secret, other);
-      final compared = await Process.run('cmp', [first, other]);
-      if (compared.exitCode != 0) return '${compared.stdout}';
-    }
-    return null;
   }
 
   /// The first branch or address of the program that follows from a secret when
@@ -247,11 +255,13 @@ final class _Observer._(
     return null;
   }
 
-  /// Lets the program use [secret] and writes its instructions, reads and
-  /// writes to [log], a line for each.
-  Future<void> _trace(String use, List<int> secret, String log) async {
-    final given = File('$_work/secret')..writeAsBytesSync(secret);
-    // Each run has the program and its memory at the same addresses.
+  /// Lets the program use [secret]. What this returns names a file of its
+  /// instructions, reads and writes, a line for each.
+  Future<String> _trace(String use, List<int> secret) async {
+    // The runs are in directories of their own. So all have the same arguments,
+    // and with them the program and its memory at the same addresses.
+    final place = Directory(_work).createTempSync('run');
+    File('${place.path}/secret').writeAsBytesSync(secret);
     await _read('setarch', [
       '--addr-no-randomize',
       'valgrind',
@@ -259,18 +269,17 @@ final class _Observer._(
       '--tool=lackey',
       '--basic-counts=no',
       '--trace-mem=yes',
-      '--log-file=$log',
+      '--log-file=trace',
       '$_work/program',
       use,
-      given.path,
-      '$_work/result',
-    ]);
+      'secret',
+      'result',
+    ], from: place.path);
+    return '${place.path}/trace';
   }
 
-  /// The divisions that the program executes for [use]. It leaves its trace in
-  /// [log].
-  Future<Set<int>> _divisionsOf(String use, String log) async {
-    await _trace(use, _secrets.first, log);
+  /// The divisions that the program executed by its trace in [log].
+  Future<Set<int>> _divisionsIn(String log) async {
     final found = <int>{};
     int? base;
     await for (final line in File(
@@ -297,8 +306,12 @@ final _secrets = [
 ];
 
 /// What [executable] prints, which must exit normally.
-Future<String> _read(String executable, List<String> arguments) async {
-  final run = await Process.run(executable, arguments);
+Future<String> _read(
+  String executable,
+  List<String> arguments, {
+  String? from,
+}) async {
+  final run = await Process.run(executable, arguments, workingDirectory: from);
   expect(run.exitCode, 0, reason: '$executable: ${run.stderr}');
   return run.stdout as String;
 }
