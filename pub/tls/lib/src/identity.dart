@@ -6,9 +6,11 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'certificate.dart';
+import 'der.dart';
 import 'failure.dart';
 import 'hash.dart';
 import 'pem.dart';
+import 'pkcs12.dart';
 import 'public_key.dart';
 
 /// A certificate, those that lead from it to somebody whom the other side
@@ -18,35 +20,54 @@ final class TlsIdentity._(
   final List<Uint8List> certificates,
   final PrivateKey key,
 ) {
-  /// The [certificates], the own one first, and its private [key], each as its
-  /// bytes. The key may be in the format of PKCS #8, PKCS #1 or SEC 1.
+  /// The [certificates] in any order, and the private [key] of the own one, each
+  /// as its bytes. The key may be in the format of PKCS #8, PKCS #1 or SEC 1.
   ///
   /// Throws a [TlsFailure] if one of them is damaged, or if the key is not that
-  /// of the certificate or of a kind that is not known.
+  /// of a certificate or of a kind that is not known.
   factory der(Iterable<Uint8List> certificates, Uint8List key) {
-    final chain = [...certificates], private = PrivateKey.of(key);
-    if (chain.isEmpty) {
-      throw const TlsFailure(.internalError, 'There is no certificate.');
-    }
-    final public = Certificate(chain.first).key, text = Uint8List(1);
+    final left = [for (final bytes in certificates) Certificate(bytes)];
+    final private = PrivateKey.of(key), text = Uint8List(1);
     final algorithm = SignatureAlgorithm(
       private.curve == null ? .pss : .ecdsa,
       Sha256.new,
     );
     final signature = private.sign(algorithm, text, Random.secure());
-    if (public == null || !public.verify(algorithm, text, signature)) {
+    var next = left.indexWhere(
+      (one) => one.key?.verify(algorithm, text, signature) ?? false,
+    );
+    if (next < 0) {
       throw const TlsFailure(
         .internalError,
-        'The private key is not that of the certificate.',
+        'The private key is not that of a certificate.',
       );
+    }
+    final chain = <Uint8List>[];
+    while (next >= 0) {
+      final last = left.removeAt(next);
+      chain.add(last.bytes);
+      next = last.isSelfIssued
+          ? -1
+          : left.indexWhere((one) => isSame(one.subject, last.issuer));
     }
     return TlsIdentity._(chain, private);
   }
 
   /// As [TlsIdentity.der], for text in the format that begins with
-  /// `-----BEGIN CERTIFICATE-----` and `-----BEGIN PRIVATE KEY-----`.
-  factory pem(String certificates, String key) => .der(
+  /// `-----BEGIN CERTIFICATE-----` and `-----BEGIN PRIVATE KEY-----`. The
+  /// [password] is that of the key, if it has one.
+  factory pem(String certificates, String key, {String? password}) => .der(
     certificatesIn(utf8.encode(certificates)).map((one) => one.bytes),
-    keyIn(utf8.encode(key)),
+    keyIn(utf8.encode(key), password),
   );
+
+  /// What a [file] of PKCS #12 holds, which often has a name that ends with
+  /// `.p12` or `.pfx`. Its certificates may be in any order.
+  factory pkcs12(Uint8List file, {String password = ''}) {
+    final bundle = Pkcs12.read(file, password), key = bundle.key;
+    if (key == null) {
+      throw const TlsFailure(.internalError, 'There is no private key.');
+    }
+    return TlsIdentity.der(bundle.certificates, key);
+  }
 }

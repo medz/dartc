@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'certificate.dart';
 import 'der.dart';
 import 'failure.dart';
+import 'password.dart';
 
 /// The certificates in [file], which may have other text around them.
 ///
@@ -32,10 +33,14 @@ List<Certificate> certificatesIn(Uint8List file, {bool skipsDamaged = false}) {
   return certificates;
 }
 
-/// The bytes of the first private key in [file].
-Uint8List keyIn(Uint8List file) {
+/// The bytes of the first private key in [file], which [password] may protect.
+Uint8List keyIn(Uint8List file, [String? password]) {
   final text = latin1.decode(file);
-  final begin = RegExp(r'-----BEGIN ((?:RSA |EC )?PRIVATE KEY)-----');
+  final begin = RegExp(
+    '-----BEGIN ((?:RSA |EC |ENCRYPTED )?PRIVATE KEY)-----'
+    // What old files of OpenSSL say about the password.
+    r'(?:\s*Proc-Type: *4,ENCRYPTED\s+DEK-Info:(.*))?',
+  );
   final found = begin.firstMatch(text);
   final end = found == null
       ? -1
@@ -43,7 +48,13 @@ Uint8List keyIn(Uint8List file) {
   if (end < 0) {
     throw const TlsFailure(.internalError, 'There is no private key.');
   }
-  return _decode(file, found!.end, end);
+  final data = _decode(file, found!.end, end), old = found[2];
+  if (old == null && found[1] != 'ENCRYPTED PRIVATE KEY') return data;
+  if (password == null) {
+    throw const TlsFailure(.internalError, 'The key needs a password.');
+  }
+  final opener = Password(password);
+  return old == null ? opener.openKey(data) : opener.openOld(old, data);
 }
 
 /// The bytes that [file] writes in base 64 from [start] to [end].
