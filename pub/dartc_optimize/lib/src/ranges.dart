@@ -150,6 +150,11 @@ final class _Ranges(final MirFunction _body) {
   final _resting = <_Claim>[], _tried = <_Claim, int>{};
   var _joins = 0;
 
+  /// How many claims the proof at hand may still look at. What real programs
+  /// need is far below this, and a chain of values that each follow from the
+  /// one before is as long as the function.
+  var _left = 0;
+
   /// The depth of the outermost claim that the proof at hand rests on.
   var _rests = _nothing;
   static const _nothing = 1 << 62;
@@ -360,6 +365,12 @@ final class _Ranges(final MirFunction _body) {
 
   bool _prove(_Claim claim, int distance) {
     final outside = _rests, depth = _active.length, first = _resting.length;
+    if (depth == 0) _left = 128;
+    if (_left == 0) {
+      _rests = 0;
+      return false;
+    }
+    _left--;
     _rests = _nothing;
     _active[claim] = _Proof(distance, _joins, depth);
     final holds =

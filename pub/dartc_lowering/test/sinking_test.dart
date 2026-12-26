@@ -62,7 +62,41 @@ void main() {
     expect(loops.any((loop) => loop.contains(home.id)), isFalse);
   });
 
+  test('words that move stand before what reads them first', _together);
+
   test('a counter grows after its last read, and stores stand together', _late);
+}
+
+/// One word is only read by another that moves with it.
+void _together() {
+  const v = ValueId.new, b = BlockId.new;
+  const other = Declaration(library: 'test', name: 'other');
+  final body = MirFunction(Declaration(library: 'test', name: 'several'), [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), IntLiteral(5)),
+        (v(2), IntMultiply(v(0), v(1))),
+        (v(3), IntSubtract(v(2), v(0))),
+        (v(4), IntXor(v(0), v(1))),
+      ],
+      Branch(v(0), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), const [], [
+      (v(5), StaticCall(other, [v(4)])),
+      (v(6), StaticCall(other, [v(3)])),
+    ], Jump(Edge(b(2)))),
+    BasicBlock(b(2), const [], const [], Return(v(0))),
+  ]).lower();
+  final target = body.blocks.firstWhere((block) => block.id == b(1));
+  expect(
+    [
+      for (final (_, op) in target.definitions)
+        if (op is! ConstI64) op.runtimeType,
+    ],
+    [XorI64, CallDirect, MulI64, SubI64, CallDirect],
+  );
 }
 
 void _late() {
