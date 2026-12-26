@@ -35,7 +35,7 @@ Run the last command again whenever dependencies change.
 | `dart analyze --fatal-infos` | Analyzes the workspace. |
 | `dart test` | Runs the tests of the product. Each package in `pub/`, and `fuzz/`, has its own. |
 | `build/dartc test pub/dartc*/test` | Runs the tests of the packages with the dartc of the checkout, as CI does without a Dart SDK. The latest release builds that dartc, so the sources can only use what it compiles. `DARTC="$PWD/build/dartc"` lets the tests start it. |
-| `dart test --tags native` | Runs what every supported host must pass. |
+| `dart test --tags native` | Runs what every supported host must pass. It takes less than half the time with a compiler that is built once: `dart tool/build.dart --checkout=. --for-tests build/dartc`, and `DARTC="$PWD/build/dartc"` for the tests. |
 | `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. The host needs IPv6 and DNS. The Conformance workflow runs it every week, and by hand on any branch. |
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
 | `dart run tool/sdk_tests.dart [<test>...]` | Runs the [tests of the Dart SDK](#tests-of-the-dart-sdk) for the standard libraries, on Linux. |
@@ -131,9 +131,7 @@ only one system has needs the hosts of that system, on both architectures.
 CI runs the quick checks of every pull request, and all of them with the label
 `ci:full`. What passed does not run again until the pull request changes
 something other than documents, so merge `main` when it is needed.
-[The workflow](.github/workflows/ci.yml) lists what runs where. macOS and
-Windows run what Linux [compiled for them](test/support/compile.dart), and compile
-only what tests the compiler itself there.
+[The workflow](.github/workflows/ci.yml) lists what runs where.
 
 `test/code_rules_test.dart` checks the rules that a machine can check:
 dependencies between packages, citations of the pinned specification, and

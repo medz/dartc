@@ -54,7 +54,7 @@ void main() {
       final exe = await callsBack();
       // A callback finds its isolate also in code that nothing simplified.
       if (name == 'isolates') await callsBack(optimize: false);
-      if (name == 'local' && !preparing) {
+      if (name == 'local') {
         for (final block in [false, if (Platform.isLinux) true]) {
           final wrong = await runTestProgram(
             exe,
@@ -94,7 +94,6 @@ void main() {
     }
 
     await expectRuns(await made('false'), output: '42\n');
-    if (preparing) return;
     await expectLater(
       made('twice(1) == 2'),
       throwsA(

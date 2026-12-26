@@ -74,7 +74,7 @@ void main() {
   }
   test('a later invocation cannot overwrite a retained native value', () async {
     final output = '$work/retained.exe';
-    await commandKeeping('$_suite/retained.dart', const [], output);
+    await buildTo(output, '$_suite/retained.dart', const []);
     await _fixture(work);
     await expectResult(output, (
       exitCode: 0,
@@ -88,7 +88,7 @@ void main() {
     () async {
       await _fixture(work);
       final exe = '$work/missing.exe';
-      await commandKeeping('$_suite/missing.dart', const [], exe);
+      await buildTo(exe, '$_suite/missing.dart', const []);
       await expectResult(exe, (
         exitCode: 0,
         stdout: '1\n2\n3\n4\n5\n',
@@ -103,9 +103,9 @@ void main() {
       () async {
         await _fixture(work);
         final exe = '$work/imports.exe';
-        await commandKeeping('$_suite/imports.dart', [
+        await buildTo(exe, '$_suite/imports.dart', [
           if (!simple) '--no-optimize',
-        ], exe);
+        ]);
         await expectResult(exe, (
           exitCode: 0,
           stdout: '41\n44\n-89\n-769\n-769\n14\n',

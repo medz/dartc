@@ -11,7 +11,7 @@ import 'build.dart';
 import 'command.dart';
 
 /// What a request gives: facts as JSON, and the file that it built, if any.
-typedef _Answer = (Map<String, Object?> facts, Uint8List? file);
+typedef Answer = (Map<String, Object?> facts, Uint8List? file);
 
 /// The bytes of the answers that no caller has taken yet, by their numbers.
 final _answers = <int, List<Uint8List>>{};
@@ -29,7 +29,9 @@ void invokeCompiler(
 ) {
   final text = utf8.decode(request.asTypedList(length));
   unawaited(
-    _answer(jsonDecode(text) as Map<String, Object?>, libraries).then((given) {
+    answerRequest(jsonDecode(text) as Map<String, Object?>, libraries).then((
+      given,
+    ) {
       final (facts, file) = given;
       final parts = [utf8.encode(jsonEncode(facts)), file ?? Uint8List(0)];
       _answers[++_count] = parts;
@@ -52,7 +54,8 @@ void takeAnswer(int number, Pointer<Uint8> to) {
   }
 }
 
-Future<_Answer> _answer(
+/// Builds or runs what [request] asks for.
+Future<Answer> answerRequest(
   Map<String, Object?> request,
   StandardLibraries libraries,
 ) async {
@@ -96,7 +99,7 @@ Future<_Answer> _answer(
   }
 }
 
-Future<_Answer> _runCommand(
+Future<Answer> _runCommand(
   Map<String, Object?> request,
   StandardLibraries libraries,
 ) async {
@@ -113,7 +116,7 @@ Future<_Answer> _runCommand(
   );
 }
 
-Future<_Answer> _build(
+Future<Answer> _build(
   Map<String, Object?> request,
   StandardLibraries libraries,
 ) async {
@@ -128,7 +131,12 @@ Future<_Answer> _build(
     threads: request['threads'] as int?,
   );
   if (request['command'] == 'program') {
-    final image = await buildExecutable(path, libraries, options);
+    final image = await buildExecutable(
+      path,
+      libraries,
+      options,
+      packages: request['packages'] as String?,
+    );
     return ({'ok': true}, image.bytes);
   }
   final (:bytes, :header, :linkedNames) = await buildLibrary(
@@ -137,6 +145,7 @@ Future<_Answer> _build(
     libraries,
     options,
     name: request['name'] as String,
+    installName: request['installName'] as String?,
   );
   return (
     {
