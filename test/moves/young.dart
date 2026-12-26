@@ -170,6 +170,49 @@ void queue(int links, int garbage) {
   print('queue: $count ${last.key.number}');
 }
 
+final class Holder {
+  Object? held;
+}
+
+/// A dead old holder keeps new objects for one more collection, which moves
+/// them. The array that asked for the collection may get the place of what moved,
+/// and holds nothing.
+void holders(int seed) {
+  var state = seed * 0x9e3779b97f4a7c15 | 1;
+  int below(int limit) {
+    state ^= state << 13;
+    state ^= state >>> 7;
+    state ^= state << 17;
+    return (state >>> 1) % limit;
+  }
+
+  final keep = <Object>[];
+  final all = List.generate(10 + below(200), (_) => Holder());
+  final links = 5 + below(12000), steps = 1 + below(3);
+  final wide = 1100 + below(60000), live = below(6);
+  for (var round = 0; round < 60; round++) {
+    for (var i = 0; i < steps; i++) {
+      final at = below(all.length);
+      Node? last;
+      for (var j = 0; j < links; j++) {
+        last = Node(j, last);
+      }
+      all[at].held = last;
+      if (i == 0) all[at] = Holder();
+    }
+    for (var i = 0; i < live; i++) {
+      keep.add(List.filled(900, i));
+    }
+    final length = 1100 + below(wide);
+    final list = List<Object?>.filled(length, null);
+    final bytes = Uint8List(length * 8);
+    if (list.any((e) => e != null) || bytes.any((e) => e != 0)) {
+      throw StateError('array of $length');
+    }
+  }
+  print('holders: ${keep.length}');
+}
+
 void main() {
   storesInOld();
   hashes();
@@ -180,4 +223,6 @@ void main() {
   cache(20000, 0);
   cache(20000, 8);
   cache(200000, 4);
+  holders(49);
+  holders(112);
 }

@@ -16,6 +16,7 @@ part 'src/arena.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
+part 'src/chunks.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
 part 'src/features.dart';

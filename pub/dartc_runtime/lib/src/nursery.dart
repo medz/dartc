@@ -122,6 +122,10 @@ LirFunction _holdStill({required bool moves}) {
 extension on WordBlock {
   void exchange() => call(_exchange, [number(-1)]);
 
+  /// Counts only the grant in use as spent.
+  void spendGrant(ValueId heap) =>
+      write(heap, _spent, distance(read(heap, _cursor), read(heap, _limit)));
+
   /// Whether a collection of [chunks] bytes reads so much [again] that fewer
   /// and larger ones are better.
   ValueId vain(ValueId again, ValueId chunks) =>
@@ -390,95 +394,6 @@ LirFunction _keepNarrowGaps() {
   done.write(heap, _limit, limit);
   done.write(heap, _spent, spent);
   done.end = Return(done.number(0));
-  return f.finish();
-}
-
-/// How large the chunks are together, and whether it is better to have none.
-(ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap) {
-  final budget = b.read(heap, _budget), again = b.read(heap, _reread);
-  final near = b.smaller(
-    b.shiftedRight(budget, 1),
-    b.number(_nearNooks * _nook),
-  );
-  final far = b.larger(near, b.scaled(again, 4));
-  final most = b.smaller(budget, b.number(_mostNooks * _nook));
-  final all = b.add(AndI64(b.smaller(far, most), b.number(-_nook)));
-  return (all, b.vain(again, all));
-}
-
-/// Takes chunks out of the free spans that were just gathered, and lets the
-/// arena grow for those that find none. New objects go there from now on.
-LirFunction _armNooks() {
-  final f = WordBuilder(_arm), b = f.block();
-  final begin = f.block(), leave = f.block();
-  leave.end = Return(leave.number(0));
-  final heap = b.add(DataAddress(heapState));
-  final start = b.read(heap, _start);
-  // No chunk lies in the upper half of the reservation.
-  final late = b.shiftedRight(b.distance(start, b.read(heap, _end)), 32);
-  final (wanted, vain) = _chunkBytes(b, heap);
-  final never = b.add(OrI64(b.read(heap, _still), late));
-  final rests = b.add(OrI64(b.read(heap, _rests), vain));
-  b.end = Branch(b.add(OrI64(never, rests)), leave.edge(), begin.edge());
-
-  // What moves goes only into wide spans. Marks come and go meanwhile.
-  begin.call(_keepGaps, []);
-  begin.write(heap, _scan, begin.number(-1 >>> 1));
-  final find = f.block(3), none = f.block(), last = f.block();
-  final got = f.block(2), fill = f.block(2), next = f.block();
-  final done = f.block();
-  begin.end = Jump(find.edge([wanted, wanted, begin.number(0)]));
-  final [left, size, count] = find.parameters;
-  final room = find.call(_reuse, [find.offset(size, _nook)]);
-  find.end = Branch(room, got.edge([room, size]), none.edge());
-  final half = none.add(
-    AndI64(none.shiftedRight(size, 1), none.number(-_nook)),
-  );
-  none.end = Branch(half, find.edge([left, half, count]), last.edge());
-  // This cannot collect, as nothing counts as spent.
-  last.write(heap, _spent, last.number(-_inChunks));
-  final more = last.add(
-    CallDirect(allocateObject, [last.number(0), last.offset(left, _nook)]),
-  );
-  last.end = Jump(got.edge([more, left]));
-
-  final [at, bytes] = got.parameters;
-  final from = got.sum(
-    start,
-    got.add(
-      AndI64(
-        got.offset(got.distance(start, at), _nook - 1),
-        got.number(-_nook),
-      ),
-    ),
-  );
-  final to = got.sum(from, bytes);
-  got.call(_keepSpan, [at, from]);
-  got.call(_keepSpan, [to, got.offset(got.sum(at, bytes), _nook)]);
-  got.end = Jump(fill.edge([from, count]));
-  final [nook, i] = fill.parameters;
-  fill.write(fill.advance(heap, i, 8), _nookList, nook);
-  final after = fill.offset(nook, _nook), number = fill.offset(i, 1);
-  fill.end = Branch(
-    fill.less(after, to),
-    fill.edge([after, number]),
-    next.edge(),
-  );
-  final missing = next.distance(bytes, left);
-  next.end = Branch(
-    missing,
-    find.edge([missing, next.smaller(size, missing), number]),
-    done.edge(),
-  );
-
-  done.write(heap, _chunks, number);
-  done.write(heap, _armedChunks, number);
-  final cursor = done.read(heap, _cursor);
-  done.write(heap, _spent, done.distance(cursor, done.read(heap, _limit)));
-  done.write(heap, _added, done.number(-1 >>> 1));
-  done.call(_exchange, [done.number(0)]);
-  done.call(_keepNooks, [done.number(1)]);
-  done.end = Jump(leave.edge());
   return f.finish();
 }
 

@@ -258,11 +258,12 @@ class can come.
   data. A loop can keep the address of an element, and C can use the memory that
   it was lent.
 - **New objects move once, in large programs.** They go into
-  [chunks](pub/dartc_runtime/lib/src/nursery.dart) of 32 KB. A collection moves
+  [chunks](pub/dartc_runtime/lib/src/chunks.dart) of 32 KB. A collection moves
   what lives there to the old objects, so most chunks are empty again at once.
   Where most new objects live for a while and then die, as in a cache, or where
   each collection reads more old objects again than there are new ones, copies are
-  in vain. New objects then go between those that stay, until that has changed. The
+  in vain. New objects then go between those that stay, until that has changed, and
+  also where those lie so far apart that the heap would have to grow for chunks. The
   code for chunks takes about 4 KB, so programs with less than 128 KB of code
   always do that.
 - **Marking is precise for what the maps name.** At each call that can collect,
