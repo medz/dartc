@@ -1,4 +1,17 @@
-## Unreleased
+## [0.9.0](https://github.com/medz/dartc/compare/v0.8.6...v0.9.0) — 2026-12-26
+
+dartc reads programs with a front end of its own, so it builds them several times as fast, with far less memory, and is less than a third of its size. Programs bring their own TLS on every system.
+
+| Linux x64, 4 processors | 0.8.6 | 0.9.0 |
+| --- | ---: | ---: |
+| Size of dartc | 19.8 MB | 5.8 MB |
+| Building hello world | 0.37 s, 93 MB | 0.02 s, 15 MB |
+| Building an HTTP server | 4.1 s, 209 MB | 0.62 s, 50 MB |
+| That server | 383 KB | 227 KB |
+| Building a program that formats code with `dart_style` | 22.1 s, 913 MB | 3.2 s, 138 MB |
+| That program | 1.76 MB | 1.33 MB |
+
+Times and peak memory are medians of five builds.
 
 ### ⚠️ Breaking changes
 
