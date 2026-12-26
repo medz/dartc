@@ -40,7 +40,7 @@ extension on Parser {
       .lessEqual => Kind.lessEqualPattern,
       .greater => Kind.greaterPattern,
       .greaterEqual => Kind.greaterEqualPattern,
-      _ => _fail('A pattern has to be here.', start),
+      _ => _fail('expected a pattern', start),
     };
     return _add(kind, start, _binary(_Level.or.index));
   }
@@ -69,7 +69,7 @@ extension on Parser {
         final number = switch (_kind) {
           .integer || .hexadecimal => _literal(.integer),
           .floating => _literal(.floating),
-          _ => _fail('A number has to be here.'),
+          _ => _fail('expected a number'),
         };
         final value = _add(.negate, start, number);
         return _add(.constantPattern, start, value);
@@ -95,7 +95,7 @@ extension on Parser {
     .falseWord ||
     .hash => _primary(),
     .constWord => _constant(isPattern: true),
-    _ => _fail('A pattern has to be here.'),
+    _ => _fail('expected a pattern'),
   };
 
   /// Whether a type with the name of a variable is next, which cannot be `when`
@@ -119,12 +119,14 @@ extension on Parser {
   Node _variablePattern() {
     final modifiers = _variableModifiers();
     if (_isDeclaring && modifiers != .none) {
-      _fail('The word in front of the pattern is for all variables.');
+      _fail(
+        "'var' or 'final' before the pattern already declares its variables",
+      );
     }
     final type = _startsVariablePattern ? _type() : Node.none;
     final start = _place;
     if (_kind == .whenWord || _kind == .asWord) {
-      _fail('A variable in a pattern cannot have this name.');
+      _fail('not allowed as the name of a pattern variable');
     }
     final name = _patternName();
     final parts = _tree.addRecord(modifiers.bits, type.index);
@@ -151,7 +153,9 @@ extension on Parser {
     for (var i = 0; i < 2 && _take(.period); i++) {
       value = _named(.property, value);
     }
-    if (_kind == .less && end >= 0) _fail('A pattern has no type arguments.');
+    if (_kind == .less && end >= 0) {
+      _fail('a pattern cannot have type arguments');
+    }
     return _add(.constantPattern, start, value);
   }
 
@@ -187,7 +191,7 @@ extension on Parser {
     if (_take(.colon)) {
       final pattern = _pattern(), name = _nameOf(pattern);
       if (name == .none || name == .wildcard) {
-        _fail('A field without a name needs a variable that has one.', start);
+        _fail('field needs a name or a variable', start);
       }
       return _tree.add(.fieldPattern, start, name.index, pattern.index);
     }
@@ -223,7 +227,7 @@ extension on Parser {
       _push(_add(.entryPattern, place, key, _pattern()));
       if (!_take(.comma)) break;
     }
-    if (_items.length == from) _fail('A map in a pattern has an entry.');
+    if (_items.length == from) _fail('a map pattern needs an entry');
     _expect(.closeBrace);
     return _tree.add(.mapPattern, start, types.index, _list(from).index);
   }

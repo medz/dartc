@@ -54,8 +54,8 @@ final class NumberReader(final Uint8List _source) {
 
   double floating(int start) => double.parse(_text(start));
 
-  static const tooLarge = 'This number needs more than 64 bits.';
-  static const tooPrecise = "No 'double' has exactly this value.";
+  static const tooLarge = 'number needs more than 64 bits';
+  static const tooPrecise = 'no double has exactly this value';
 
   static final _hexadecimal = RegExp('0[xX]');
 

@@ -1,6 +1,10 @@
 part of '../dartc_runtime.dart';
 
 extension on WordBlock {
+  /// The word with each bit of [word] turned over. A shift takes its lowest
+  /// bits for 63 less those of [word].
+  ValueId turned(ValueId word) => add(XorI64(word, number(-1)));
+
   /// The address whose mark is the one numbered [bit] in the [word] of marks.
   ValueId granule(ValueId start, ValueId lines, ValueId word, ValueId bit) =>
       advance(start, advance(bit, distance(word, lines), 8), _granule);
@@ -14,8 +18,7 @@ extension on WordBlock {
   /// The clear marks of [word] from which on as many are clear as the sum of
   /// [shifts] and one more. The word after it has the marks [next].
   ValueId room(ValueId word, ValueId next, List<ValueId> shifts) {
-    final all = number(-1);
-    var room = add(SubI64(all, word)), following = add(SubI64(all, next));
+    var room = turned(word), following = turned(next);
     for (final shift in shifts) {
       final carried = add(
         ShiftRightByI64(following, distance(shift, number(0)), signed: false),
@@ -27,10 +30,20 @@ extension on WordBlock {
     return room;
   }
 
-  /// Makes the span from [lo] to [hi] the grant.
-  void renew(ValueId heap, ValueId lo, ValueId hi) {
-    grant(heap, lo);
-    charge(heap, lo, hi);
+  /// Makes the span from [lo] to [hi] the grant, of which what is before
+  /// [cursor] is taken. [rest] has the ends of what the last one still had.
+  void renew(
+    ValueId heap,
+    ValueId lo,
+    ValueId hi, {
+    ValueId? cursor,
+    (ValueId, ValueId)? rest,
+  }) {
+    grant(heap, cursor ?? lo);
+    charge(heap, switch (rest) {
+      (final left, final limit) => sum(lo, distance(left, limit)),
+      null => lo,
+    }, hi);
     add(StoreWord(heap, hi, .word, _limit));
   }
 
@@ -52,8 +65,7 @@ extension on WordBlock {
   ValueId rowOf(ValueId bin) => add(UnsignedDivideI64(bin, number(64)));
   ValueId head(ValueId index, ValueId bin) =>
       advance(offset(index, _rows * 8), bin, 8);
-  ValueId bit(ValueId ordinal) =>
-      add(ShiftLeftI64(number(1), add(SubI64(number(63), ordinal))));
+  ValueId bit(ValueId ordinal) => add(ShiftLeftI64(number(1), turned(ordinal)));
 }
 
 /// The largest span heads each bin. At most the first bin can be too short.
@@ -241,7 +253,11 @@ LirFunction _gather(PageServices pages) {
 /// is left of a narrow span stays unused until the next collection.
 final class _Refill() {
   final f = WordBuilder(_reuse);
-  late final ValueId heap, n, start, tail;
+  late final ValueId heap, n, start, tail, cursor, limit;
+
+  /// Gives the rest of the grant back and makes a span the next one. The
+  /// parameters are its ends, where the object ends in it, and what to return.
+  late final WordBlock grant;
 
   LirFunction build() {
     final entry = f.block(1);
@@ -250,25 +266,24 @@ final class _Refill() {
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
     tail = entry.add(LoadWord(heap, .word, _tail));
-    final cursor = entry.add(LoadWord(heap, .word, _cursor));
-    final limit = entry.add(LoadWord(heap, .word, _limit));
+    cursor = entry.add(LoadWord(heap, .word, _cursor));
+    limit = entry.add(LoadWord(heap, .word, _limit));
     final at = entry.add(LoadWord(heap, .word, _scan));
     entry.end = Branch(
       entry.less(n, entry.number(_wide)),
       narrow.edge([at]),
       wide.edge(),
     );
-    _narrow(narrow, wide, cursor, limit);
-    _wideSpan(wide, cursor, limit);
+    grant = f.block(4);
+    _narrow(narrow, wide);
+    _wideSpan(wide);
+    final [lo, hi, after, result] = grant.parameters;
+    grant.renew(heap, lo, hi, cursor: after, rest: (cursor, limit));
+    grant.end = Return(result);
     return f.finish();
   }
 
-  void _narrow(
-    WordBlock narrow,
-    WordBlock wide,
-    ValueId cursor,
-    ValueId limit,
-  ) {
+  void _narrow(WordBlock narrow, WordBlock wide) {
     final find = f.block(), skip = f.block(), tight = f.block();
     final fits = f.block(), other = f.block(), over = f.block();
     final at = narrow.parameters.single;
@@ -298,8 +313,7 @@ final class _Refill() {
       skip.edge(),
     );
     fits.write(heap, _scan, q);
-    fits.charge(heap, limit, cursor);
-    _grantRest(fits, p, q);
+    fits.end = Jump(grant.edge([p, q, fits.sum(p, n), p]));
   }
 
   /// The first span from [at] on in which an object of [n] bytes, or of a line
@@ -375,7 +389,7 @@ final class _Refill() {
     return (done, p, done.parameters.single);
   }
 
-  void _wideSpan(WordBlock entry, ValueId cursor, ValueId limit) {
+  void _wideSpan(WordBlock entry) {
     final miss = f.block(), found = f.block(2);
     final keep = f.block(), replace = f.block();
     final leave = f.block(), none = f.block(), wide = f.block();
@@ -413,14 +427,13 @@ final class _Refill() {
     keep.charge(heap, lo, after);
     keep.call(_keepSpan, [after, hi]);
     keep.end = Return(lo);
-    replace.charge(heap, limit, cursor);
     final most = replace.larger(
       n,
       replace.add(AndI64(left, replace.number(-8))),
     );
     final cut = replace.smaller(hi, replace.sum(lo, most));
     replace.call(_keepSpan, [cut, hi]);
-    _grantRest(replace, lo, cut);
+    replace.end = Jump(grant.edge([lo, cut, after, lo]));
 
     // Growth extends the grant, so that has to end where the arena does.
     miss.end = Branch(
@@ -428,18 +441,9 @@ final class _Refill() {
       none.edge(),
       leave.edge(),
     );
-    leave.charge(heap, limit, cursor);
     leave.call(_keepSpan, [cursor, limit]);
-    leave.renew(heap, end, end);
-    leave.end = Jump(none.edge());
+    leave.end = Jump(grant.edge([end, end, end, leave.number(0)]));
     none.end = Return(none.number(0));
-  }
-
-  /// Puts the object at [lo] and makes the rest up to [hi] the grant.
-  void _grantRest(WordBlock b, ValueId lo, ValueId hi) {
-    b.renew(heap, lo, hi);
-    b.write(heap, _cursor, b.sum(lo, n));
-    b.end = Return(lo);
   }
 }
 
@@ -498,7 +502,7 @@ LirFunction _hole() {
   // the next bitmap word, which the end scan checks.
   final following = scan.add(ShiftLeftI64(word, scan.number(1)));
   final busy = scan.add(OrI64(word, following));
-  final starts = scan.add(SubI64(scan.number(-1), busy));
+  final starts = scan.turned(busy);
   final bits = scan.add(ShiftLeftI64(starts, scan.parameters.last));
   scan.end = Branch(bits, test.edge(), next.edge());
   final inside = test.offset(word, -_wideMark);

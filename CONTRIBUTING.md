@@ -81,7 +81,7 @@ why on a line that starts with `// official:`.
 - **Pay only for what the program needs.** Generated code carries only what
   the language requires of the program being compiled.
 - **Refuse what is not supported.** Report it with its position as
-  `Not supported yet: …`. Never emit code that may be wrong.
+  `not supported yet: …`. Never emit code that may be wrong.
 - **Correctness is independent of optimization.** It never rests on a pass
   having run or on facts about the whole program's heap.
 - **Stages are one-way.** Every stage ends for a stated reason, never by a

@@ -341,6 +341,7 @@ final class LeafInliner(
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     final moving = _moves(function, isLast: isLast);
+    late final repeated = _repeated(function);
     for (final block in function.blocks) {
       if (!block.names) continue;
       final tail = switch (block.end) {
@@ -370,9 +371,7 @@ final class LeafInliner(
             when (id != tail ||
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
-                (moves ||
-                    _size(inner) <=
-                        (block.cold ? 1 : 2 + op.arguments.length))) {
+                (moves || _isNoLarger(inner, op, block, () => repeated))) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;

@@ -36,7 +36,7 @@ final class ConstantValues(final Program program) {
     if (_known[id] case final known?) return known;
     if (_failures[id] case final failure?) throw failure;
     if (!_inWork.add(id)) {
-      _declarations.fail(id, 'The value of this depends on itself.');
+      _declarations.fail(id, 'value depends on itself');
     }
     try {
       return _known[id] = switch (_declarations.kind(id)) {
@@ -55,7 +55,7 @@ final class ConstantValues(final Program program) {
   ConstantId _variable(DeclarationId id, TypedBody body) {
     final tree = _declarations.fileOf(id).tree;
     final value = tree.rightNode(_declarations.nodeOf(id));
-    if (value.isNone) _declarations.fail(id, 'A constant needs a value.');
+    if (value.isNone) _declarations.fail(id, 'a constant needs a value');
     return ConstantExpressions(this, id, body, isContext: true).valueOf(value);
   }
 
@@ -183,7 +183,7 @@ final class ConstantValues(final Program program) {
     }
     if (++_depth > 500) {
       _depth = 0;
-      _declarations.fail(owner, 'The value of this depends on itself.');
+      _declarations.fail(owner, 'value depends on itself');
     }
     final fields = <DeclarationId, ConstantId>{};
     run(type, id, given, fields);
@@ -288,7 +288,9 @@ final class ConstantValues(final Program program) {
       final name = constants.textOf(given.positional.single);
       return constants.symbol(program.names.add(name));
     }
-    if (target.isNone) _declarations.fail(id, 'This runs a body.');
+    if (target.isNone) {
+      _declarations.fail(id, 'a constant cannot run a function body');
+    }
     final body = bodyOf(id);
     final made = _types.substitute(
       _types.shapeOf(body.type(target)).result,
@@ -304,7 +306,7 @@ final class ConstantValues(final Program program) {
     final name = program.names.text(_declarations.name(id));
     if (given.positional.isEmpty ||
         constants.kind(given.positional.first) != .text) {
-      _declarations.fail(id, 'This needs the name of what it asks for.');
+      _declarations.fail(id, 'expected the name of the environment value');
     }
     final found = program.sources.environment(
       constants.textOf(given.positional.first),

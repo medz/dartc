@@ -163,7 +163,7 @@ extension on Parser {
   /// Requires a type or a word that tells that variables are declared.
   void _requireDeclaring(Modifiers modifiers, Node type, int start) {
     if (type.isNone && modifiers.isOnly(.late)) {
-      _fail("A type or 'var' has to be here.", start);
+      _fail("expected a type or 'var'", start);
     }
   }
 
@@ -186,22 +186,22 @@ extension on Parser {
 
   Node _variables(int start, Modifiers modifiers, Node type) {
     if (modifiers.has(.isVar) && !type.isNone) {
-      _fail("A variable has a type or 'var'.", start);
+      _fail("expected a type or 'var'", start);
     }
     final from = _items.length;
     do {
       final place = _place, name = _name();
       final value = _take(.assign) ? _expression() : Node.none;
       if (value.isNone && modifiers.has(.isConst)) {
-        _fail('A constant needs a value.', place);
+        _fail('a constant needs a value', place);
       }
       if (!value.isNone && modifiers.has(Modifiers.abstract | .external)) {
-        _fail('This has no value here.', place);
+        _fail('an abstract or external variable cannot have a value', place);
       }
       if (modifiers.has(.covariant) &&
           modifiers.has(.isFinal) &&
           !(modifiers.has(.late) && value.isNone)) {
-        _fail('This is never set.', place);
+        _fail("'covariant' needs a field that can be set", place);
       }
       _push(_tree.add(.variable, place, name.index, value.index));
     } while (_take(.comma));
@@ -240,7 +240,7 @@ extension on Parser {
     }
     final clauses = _list(from);
     if (clauses == .none && _kind != .finallyWord) {
-      _fail('A catch clause or a finally block has to be here.');
+      _fail("expected 'on', 'catch' or 'finally'");
     }
     final last = _take(.finallyWord) ? _block() : Node.none;
     final parts = _tree.addRecord(last.index, clauses.index);

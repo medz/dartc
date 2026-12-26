@@ -171,7 +171,7 @@ final class Declarations(final Names names, final List<Library> libraries) {
           isStatic(other) && !isStatic(id) && kind(other) != .enumValues;
       final second = isFirst ? other : id;
       final text = names.text(declared);
-      fail(second, "The name '$text' is already declared here.");
+      fail(second, "'$text' is already declared");
     }
     _found.set(owner.index, key, id.index);
   }

@@ -23,7 +23,7 @@ extension on Parser {
 
   void _checkAssignable(Node node, int place) {
     if (!_tree.kind(node).isAssignable) {
-      _fail('Nothing can be assigned to this.', place);
+      _fail('cannot assign to this', place);
     }
   }
 
@@ -54,7 +54,7 @@ extension on Parser {
       final isTyped = _kind == .asWord || _kind == .isWord;
       final canFollow = isTyped != wasTyped && level.index == limit;
       if (level.index >= limit && !canFollow) {
-        _fail('This operator needs parentheses around what is in front of it.');
+        _fail('operator needs parentheses around its left operand');
       }
       final start = _place, kind = _operator();
       if (kind == .isType) {
@@ -162,7 +162,7 @@ extension on Parser {
     final from = _items.length;
     while (_kind == .cascade || _kind == .nullCascade) {
       if (_kind == .nullCascade && _items.length > from) {
-        _fail('Only the first section of a cascade can ask for null.');
+        _fail("only the first section of a cascade can use '?..'");
       }
       final place = _place;
       _advance();

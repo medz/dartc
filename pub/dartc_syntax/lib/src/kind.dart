@@ -381,6 +381,12 @@ enum Kind() {
   bool get isAssignment =>
       index >= assign.index && index <= assignTruncatingDivide.index;
 
+  /// Whether what a tree has as the start of this is only a part in its middle:
+  /// the operator between two sides, or the name of what is declared.
+  bool get isNamedInside =>
+      index >= ifNull.index && index <= nullCascade.index ||
+      index >= typeParameter.index && index <= alias.index;
+
   /// Whether this sets its target to one more or one less.
   bool get isIncrement =>
       index >= increment.index && index <= decrementAfter.index;

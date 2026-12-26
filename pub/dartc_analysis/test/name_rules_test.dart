@@ -16,30 +16,30 @@ void _testLibraries() {
   expectRules('''
 import 'dart:math' as math;
 import 'dart:math' deferred as later;
-import 'dart:async' as later; //! What is loaded later has a prefix of its own.
+import 'dart:async' as later; //! a deferred import needs its own prefix
 void main() {}
 ''');
   expectRules('''
-import 'dart:math' as math; //! This prefix is the name of a declaration.
+import 'dart:math' as math; //! prefix is already the name of a declaration
 int math = 1;
 ''');
-  expectRules("int main = 1; //! 'main' is a function.");
+  expectRules("int main = 1; //! 'main' must be a function");
 }
 
 void _testInstances() => expectRules('''
 class Box<T> {
   int size = 1;
-  int twice = size * 2; //! 'size' is not declared for this place.
+  int twice = size * 2; //! no name 'size' here
   late int more = size * 2;
-  static int first() => size; //! 'size' is not declared for this place.
-  static T? value; //! There is no instance here that says which one.
-  static Type type() => T; //! There is no instance here that says which one.
+  static int first() => size; //! no name 'size' here
+  static T? value; //! type parameter is not available in a static context
+  static Type type() => T; //! type parameter is not available in a static context
   Box();
-  Box.of() : twice = size; //! 'size' is not declared for this place.
-  factory Box.made() => Box<T>().._set(size); //! 'size' is not declared for this place.
+  Box.of() : twice = size; //! no name 'size' here
+  factory Box.made() => Box<T>().._set(size); //! no name 'size' here
   void _set(int value) {}
 }
-int outside() => size; //! 'size' is not declared for this place.
+int outside() => size; //! no name 'size' here
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15470-L15500)
@@ -49,9 +49,9 @@ abstract class Shape {
   void draw() {}
 }
 class Circle extends Shape {
-  num get area => super.area; //! 'area' has no body above.
+  num get area => super.area; //! 'area' is abstract in the superclass
   void draw() => super.draw();
-  num get other => super.other; //! There is no member 'other' above.
+  num get other => super.other; //! superclass has no member 'other'
 }
 ''');
 
@@ -60,19 +60,19 @@ void _testConstructors() => expectRules('''
 class Named {
   Named.of();
 }
-class Below extends Named {} //! This needs a constructor, for the one above.
+class Below extends Named {} //! superclass has no constructor without arguments, so this class needs a constructor
 class Many {
   int? some;
   int one = 1;
   Many(int this.some);
-  Many.of(int? this.one); //! The type of the field does not have all of these.
+  Many.of(int? this.one); //! parameter type does not match the field
 }
 abstract class Shape {
   Shape();
   factory Shape.of() => throw '';
 }
 final made = Shape.of;
-final tornOff = Shape.new; //! There are no instances of this abstract class.
+final tornOff = Shape.new; //! an abstract class cannot be instantiated
 ''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
@@ -80,29 +80,29 @@ void _testExtensions() => expectRules('''
 extension Numbers on int {
   int get twice => this * 2;
   static int one() => 1;
-  String toString() => ''; //! 'toString' is a member of every object.
+  String toString() => ''; //! 'toString' is a member of every object
 }
 int twice() => Numbers(1).twice;
-int text() => Numbers('').twice; //! A 'int' is wanted here, and not a 'String'.
-int wrong() => Numbers(1).one(); //! The extension has no member 'one'.
+int text() => Numbers('').twice; //! expected int, found String
+int wrong() => Numbers(1).one(); //! extension has no member 'one'
 class Called {
   int Function() get call => () => 1;
 }
-int called() => Called()(); //! This 'call' is no method.
+int called() => Called()(); //! 'call' is not a method
 ''');
 
 void _testFinal() => expectRules('''
 void loop() {
   final int i;
-  for (i in [1, 2]) {} //! This can only be set once.
+  for (i in [1, 2]) {} //! a final variable can only be assigned once
 }
 void caught() {
   try {
   } catch (error) {
-    error = ''; //! This can only be set once.
+    error = ''; //! a final variable can only be assigned once
   }
 }
-void compared(_Own own) => own == ''; //! A '_Own?' is wanted here, and not a 'String'.
+void compared(_Own own) => own == ''; //! expected _Own?, found String
 class _Own {
   bool operator ==(covariant _Own other) => true;
 }

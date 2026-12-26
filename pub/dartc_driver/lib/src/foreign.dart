@@ -75,8 +75,8 @@ final class _ForeignTypes(
         at.offset,
       );
       throw AssetFailure(
-        '$path:$line:$column: Not supported yet: a native name containing '
-        '$reason (${jsonEncode(name)}).',
+        '$path:$line:$column: error: not supported yet: a native name containing '
+        '$reason (${jsonEncode(name)})',
       );
     }
   }

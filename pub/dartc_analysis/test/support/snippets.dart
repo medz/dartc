@@ -35,7 +35,7 @@ final _checkout = Directory.current.uri.resolve('../../');
 final _sources = DiskSources(_checkout);
 
 /// Expects that all of [code] is allowed but the lines with `//!`. In one
-/// member, only the first of those can be found.
+/// statement, only the first of those can be found.
 void expectRules(String code) {
   final lines = code.split('\n'), uri = _checkout.resolve('snippet.dart');
   final program = Program(_Snippet(_sources, uri, code), uri);

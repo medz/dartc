@@ -64,9 +64,15 @@ Future<_Answer> _answer(
     return (
       {
         'problems': [
-          for (final SourceProblem(:path, :line, :column, :message)
-              in failure.problems)
-            {'path': path, 'line': line, 'column': column, 'message': message},
+          for (final problem in failure.problems)
+            {
+              'path': problem.path,
+              'line': problem.line,
+              'column': problem.column,
+              'message': problem.message,
+              'text': problem.text,
+              'length': problem.length,
+            },
         ],
       },
       null,

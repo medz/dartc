@@ -1,0 +1,6 @@
+{
+  "why": "dartc run waits for its program on Ctrl-C, gives its exit code and deletes what it built. Listening for a signal alone takes three quarters of the bytes.",
+  "bytes": {
+    "dartc": 12700
+  }
+}

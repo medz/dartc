@@ -131,6 +131,9 @@ dartc run hello.dart Ada Grace
 dartc check hello.dart
 ```
 
+Ctrl-C reaches the program that runs. dartc waits until it has ended, and deletes
+what it built.
+
 For a Dart project, resolve its dependencies before compiling the entry point:
 
 ```sh
@@ -390,7 +393,7 @@ command line has one.
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
-| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column` and `message`. An error without a place has only `message`. |
+| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column`, `message`, the `text` of the line and the `length` of the part that is wrong. An error without a place has only `message`. |
 | `--timings` | Print how long each part of the build took. |
 
 ### Packages at run time

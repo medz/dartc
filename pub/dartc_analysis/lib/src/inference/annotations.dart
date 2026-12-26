@@ -43,7 +43,9 @@ extension InferenceOfAnnotations on Inference {
       .variable => _declarations.modifiers(id).has(.isConst),
       _ => false,
     };
-    if (!isVariable) _fail(node, 'A constant variable has to be here.');
+    if (!isVariable) {
+      _fail(node, 'expected a constant variable or a constructor call');
+    }
     body.setMeaning(node, Meaning.of(.static, id.index));
   }
 

@@ -31,6 +31,16 @@ final class Tree {
       _more = Uint32List(1 << 10),
       _annotated = [];
 
+  /// Calls [_onFull] once it is to hold [node], too.
+  new until(Node node, this._onFull)
+    : _source = Uint8List(0),
+      _kinds = Uint8List(node.index),
+      _starts = Uint32List(node.index),
+      _lefts = Uint32List(node.index),
+      _rights = Uint32List(node.index),
+      _more = Uint32List(1 << 10),
+      _annotated = [];
+
   /// A copy of [other] that takes no more memory than it needs.
   new of(Tree other)
     : _source = other._source,
@@ -56,6 +66,8 @@ final class Tree {
 
   /// Nodes and the places of their annotations, in order.
   final List<int> _annotated;
+
+  void Function()? _onFull;
 
   /// The version of the language that the source is in.
   LanguageVersion version = .latest;
@@ -183,17 +195,8 @@ final class Tree {
     return Place(at);
   }
 
-  /// How far the columns are filled, to go back to with [cut].
-  ({int nodes, int more, int annotated}) get mark =>
-      (nodes: _length, more: _moreLength, annotated: _annotated.length);
-
-  void cut(({int nodes, int more, int annotated}) mark) {
-    _length = mark.nodes;
-    _moreLength = mark.more;
-    _annotated.length = mark.annotated;
-  }
-
   void _growNodes() {
+    _onFull?.call();
     final size = _length * 2;
     _kinds = Uint8List(size)..setRange(0, _length, _kinds);
     _starts = Uint32List(size)..setRange(0, _length, _starts);

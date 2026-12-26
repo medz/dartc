@@ -38,67 +38,67 @@ final class Tight extends Struct {
   external Array<Uint8> rest;
 }
 
-final class Empty extends Struct {} //! has at least one field.
+final class Empty extends Struct {} //! needs a field
 
-@Packed(3) //! packed to 1, 2, 4, 8 or 16 bytes.
+@Packed(3) //! must be 1, 2, 4, 8 or 16
 final class Loose extends Struct {
   @Int8()
   external int a;
 }
 
 final class Own extends Struct {
-  int? a; //! is external.
+  int? a; //! must be external
 }
 
 final class Unmarked extends Struct {
-  external int a; //! has to give an integer.
+  external int a; //! expected an annotation for an integer
 }
 
 final class Mismatched extends Struct {
-  @Double() //! has to be an integer here.
+  @Double() //! C type must be an integer
   external int a;
 }
 
 final class Twice extends Struct {
   @Int8()
-  @Int16() //! has to be an integer here.
+  @Int16() //! C type must be an integer
   external int a;
 }
 
 final class Marked extends Struct {
-  @Int8() //! No type of C belongs
+  @Int8() //! cannot have a C type annotation
   external Pointer<Void> a;
 }
 
 final class Text extends Struct {
-  external String a; //! does not have the type 'String'.
+  external String a; //! cannot have type String
 }
 
 final class Absent extends Struct {
-  external Right? a; //! does not have the type 'Right?'.
+  external Right? a; //! cannot have type Right?
 }
 
 final class Endless extends Struct {
-  external Array<Int8> a; //! says once how long it is.
+  external Array<Int8> a; //! needs exactly 1 '@Array'
 }
 
 final class Flat extends Struct {
-  @Array(2) //! has 2 dimensions.
+  @Array(2) //! has 2 dimensions
   external Array<Array<Int8>> a;
 }
 
 final class Negative extends Struct {
-  @Array(-1) //! has at least one element.
+  @Array(-1) //! needs at least 1 element
   external Array<Int8> a;
 }
 
 final class Shapeless extends Struct {
   @Array(1)
-  external Array<Struct> a; //! 'Struct' has no size in C.
+  external Array<Struct> a; //! Struct has no size in C
 }
 
 void main() {
-  Right(); //! Only the memory of C has instances
+  Right(); //! cannot be instantiated
 }
 ''';
 

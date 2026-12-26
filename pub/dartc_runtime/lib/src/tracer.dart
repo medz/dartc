@@ -30,9 +30,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
       head: b.add(
         ShiftRightByI64(ones, b.shiftedRight(first, 3), signed: false),
       ),
-      foot: b.add(
-        ShiftLeftI64(ones, b.add(SubI64(ones, b.shiftedRight(last, 3)))),
-      ),
+      foot: b.add(ShiftLeftI64(ones, b.turned(b.shiftedRight(last, 3)))),
       from: b.shiftedRight(first, 9),
       to: b.shiftedRight(last, 9),
     );
@@ -74,6 +72,25 @@ abstract base class _Tracer(final _Features features, Declaration id) {
     }
     array.end = Jump(sized.edge([array.add(AddI64(fixed, inline))]));
     return (sized, sized.parameters.single);
+  }
+
+  /// Where the elements end that wait on the work stack at [top], in the block
+  /// that follows. The first time that a part is looked through which the
+  /// program wrote to, it is no longer remembered.
+  (WordBlock, ValueId) _endOfElements(WordBlock b, ValueId top) {
+    final end = b.read(top, 0);
+    if (!features.parts) return (b, end);
+    final part = f.block()..cold = true, next = f.block(1);
+    b.end = Branch(
+      b.add(AndI64(end, b.number(_ends))),
+      part.edge(),
+      next.edge([end]),
+    );
+    final own = part.read(end, -_ends);
+    part.write(end, -_ends, part.number(0));
+    part.write(top, 0, own);
+    part.end = Jump(next.edge([own]));
+    return (next, next.parameters.single);
   }
 
   /// Leaves the elements of an array on the work stack: where they end, and
