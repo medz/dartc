@@ -44,6 +44,7 @@ extension on _Codegen {
 bool _suspends(MirFunction body) =>
     _hasOp(body, (op) => op is ForeignCall && op.record != null);
 
+/// Whether [body] has an operation that passes [test].
 bool _hasOp(MirFunction body, bool Function(MirOp) test) =>
     body.blocks.any((b) => b.definitions.any((d) => test(d.$2)));
 

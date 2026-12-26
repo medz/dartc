@@ -1,15 +1,13 @@
 part of '../dartc_driver.dart';
 
-bool _observesStorage(MirFunction body) => body.blocks.any(
-  (b) => b.definitions.any((d) {
-    final Effects(:reads, :writes) = d.$2.effects;
-    return d.$2 is! StaticCall &&
-        [
-          ...reads,
-          ...writes,
-        ].any(const [MemoryKind.variables, MemoryKind.native].contains);
-  }),
-);
+bool _observesStorage(MirFunction body) => _hasOp(body, (op) {
+  final Effects(:reads, :writes) = op.effects;
+  return op is! StaticCall &&
+      [
+        ...reads,
+        ...writes,
+      ].any(const [MemoryKind.variables, MemoryKind.native].contains);
+});
 
 /// Propagates termination and storage effects from each returning callee to
 /// its callers.

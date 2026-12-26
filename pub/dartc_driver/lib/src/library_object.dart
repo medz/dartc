@@ -112,9 +112,7 @@ final class _ExportPlan(
 
   this {
     final roots = abis.keys;
-    reentrant = bodies.values.any(
-      (f) => f.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignCall)),
-    );
+    reentrant = bodies.values.any((f) => _hasOp(f, (op) => op is ForeignCall));
     serialized = bindings || !allReturn || heap;
     final shared = heap ? _collecting(bodies) : const <Declaration>{};
     final rewinds = {
