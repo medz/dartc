@@ -139,7 +139,15 @@ final class _Collector(
     }
     mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
-    mapped.write(heap, _limit, everyAllocation ? block : last);
+    mapped.write(
+      heap,
+      _limit,
+      everyAllocation
+          ? block
+          : stressesCollector
+          ? mapped.offset(block, 256)
+          : last,
+    );
     mapped.write(heap, _end, last);
     mapped.write(heap, _epoch, mapped.number(1));
     if (reuse) {

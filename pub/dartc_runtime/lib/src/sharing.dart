@@ -26,7 +26,7 @@ final class const MarkingThreads(
 const _mostTracers = 4;
 
 /// What a collection marks alone. Starting threads takes about as long.
-const _aloneBytes = 1 << 17;
+const _aloneBytes = stressesCollector ? 1 << 10 : 1 << 17;
 
 /// How many of these bytes each root stands for before it is read.
 const _rootBytes = 64;
@@ -35,7 +35,7 @@ const _rootBytes = 64;
 /// larger one than half of all could need more places on the work stack than
 /// there are, as objects wait there once for each reference to them. On Windows
 /// it is a quarter, so that those places stay apart from the other tables.
-const _sharedHeapBytes = 1 << 23;
+const _sharedHeapBytes = stressesCollector ? 1 << 20 : 1 << 23;
 
 /// What the threads of one trace share, on the stack of the first of them. The
 /// lock guards all, and the work stack of the heap, from which the threads take

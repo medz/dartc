@@ -137,7 +137,7 @@ const _minimumWindow = 8 * _chunk;
 
 /// Up to 16 MiB of traced objects have at least as much room as they take, and
 /// more than that have less.
-const _rootScale = 1 << 12;
+const _rootScale = stressesCollector ? 1 << 6 : 1 << 12;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.

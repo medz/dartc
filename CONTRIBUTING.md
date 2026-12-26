@@ -41,6 +41,7 @@ Run the last command again whenever dependencies change.
 | `dart run tool/sdk_tests.dart [<test>...]` | Runs the [tests of the Dart SDK](#tests-of-the-dart-sdk) for the standard libraries, on Linux. |
 | `cd fuzz && dart run dartc_fuzz --seconds 600` | Looks for programs where dartc and the official `dart` differ. |
 | `dart tool/build.dart --checkout="$PWD"` | Builds `build/dartc`. See [building dartc](README.md#build-dartc-from-a-checkout). |
+| `dart tool/build.dart --checkout=. --for-tests --stress=8 build/dartc` | Builds a dartc whose programs collect garbage all the time, to run the tests with after a change to the collector. The Stress workflow does it every day. |
 | `dart run bench/compare.dart --with=<dartc> <before> [after]` | Compares bytes and time of two commits. See [benchmarks](bench/README.md). |
 | `dart --enable-asserts tool/map.dart <source.dart> -o <output>` | Takes the arguments of dartc and also writes `<output>.map`, which tells what every byte of it holds. It prints the bytes of each package. |
 | `dart tool/gate.dart` | Measures the bytes and instructions that CI guards, on Linux x64. See [the gate](bench/README.md#the-gate). |

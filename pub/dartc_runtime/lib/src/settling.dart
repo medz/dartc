@@ -50,14 +50,28 @@ abstract base class _Settling(
     );
     final threshold = moved.read(heap, _threshold);
     final due = moved.less(_live(moved), moved.choose(room, threshold, zero));
-    // Where it read too much again, other chunks or none are better.
-    final enough = moved.choose(
-      moved.vain(read, moved.scaled(chunks, _nook)),
-      zero,
-      due,
-    );
-    final again = moved.choose(full, enough, zero);
-    moved.branch(again, quick, slow);
+    if (stressesCollector) {
+      final tally = moved.sum(spent, moved.read(heap, _granted));
+      final often = moved.choose(
+        moved.seldom(tally, _stressFull),
+        zero,
+        moved.less(_live(moved), threshold),
+      );
+      final again = moved.choose(full, often, zero);
+      final now = f.block();
+      moved.branch(again, quick, now);
+      now.write(heap, _threshold, zero);
+      now.jump(slow);
+    } else {
+      // Where it read too much again, other chunks or none are better.
+      final enough = moved.choose(
+        moved.vain(read, moved.scaled(chunks, _nook)),
+        zero,
+        due,
+      );
+      final again = moved.choose(full, enough, zero);
+      moved.branch(again, quick, slow);
+    }
     quick.call(_exchange, [quick.number(0)]);
     final kept = quick.call(_keepNooks, [quick.number(_mostPins)]);
     final ready = f.block();
@@ -68,7 +82,7 @@ abstract base class _Settling(
     );
     ready.end = Return(ready.number(1));
     slow.call(_keepNooks, [slow.number(0)]);
-    slow.jump(this.again);
+    slow.jump(again);
     return rest;
   }
 
@@ -88,7 +102,10 @@ abstract base class _Settling(
   ValueId _allowance(WordBlock b, ValueId marked) {
     final read = b.read(heap, _scanned);
     final marks = b.divided(marked, b.number(_granule));
-    final repeated = b.offset(b.sum(read, marks), _minimumWindow);
+    final repeated = b.offset(
+      b.sum(read, marks),
+      stressesCollector ? 3 * _chunk : _minimumWindow,
+    );
     final traced = reuse ? b.minus(marked, b.read(heap, _untraced)) : marked;
     final root = b.add(
       F64ToSignedI64(
@@ -120,7 +137,12 @@ abstract base class _Settling(
       kept.branch(
         kept.choose(
           kept.less(live, threshold),
-          kept.number(0),
+          stressesCollector
+              ? kept.seldom(
+                  kept.sum(kept.read(heap, _granted), kept.read(heap, _spent)),
+                  2,
+                )
+              : kept.number(0),
           kept.less(current, wanted),
         ),
         trace,
@@ -211,8 +233,16 @@ abstract base class _Settling(
     // A copy counts as granted too.
     final many = b.less(given, b.advance(kept, kept, 2));
     final died = b.less(kept, b.scaled(b.distance(marked, before), 2));
-    b.write(heap, _rests, b.both(many, died));
-    b.write(heap, _sparse, died);
+    b.write(
+      heap,
+      _rests,
+      stressesCollector ? b.seldom(all, 4) : b.both(many, died),
+    );
+    b.write(
+      heap,
+      _sparse,
+      stressesCollector ? b.seldom(all, 1, by: 0x1e3779b97f4a7c15) : died,
+    );
     // What made the chunks a bad bargain may be over, so try them again.
     b.write(heap, _reread, b.shiftedRight(b.read(heap, _reread), 1));
     b.write(heap, _lived, marked);

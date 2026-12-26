@@ -121,7 +121,7 @@ typedef _ProgramImage = ({
 
 /// How much code a program has whose collections move new objects and share
 /// their work unasked. What does that would add too much to a smaller one.
-const _largeBytes = 1 << 17;
+const _largeBytes = stressesCollector ? 0 : 1 << 17;
 
 /// Whether the program with all the [fragments] is a large one, or gets what
 /// those have because it was given a number of threads.
