@@ -254,18 +254,18 @@ List<String> _splitAtText(String text, String separator) {
   return parts..add(_textBetween(text, start, text.length));
 }
 
-/// Splits [text] at each match. An empty match divides nothing at an end of
-/// the text or right after another match.
+/// Ignores empty matches at either end or just after another match.
 List<String> _splitAtMatches(String text, Pattern pattern) {
   final parts = <String>[];
-  var start = 0, hasRest = true;
+  var start = 0;
   for (final match in pattern.allMatches(text)) {
-    final isEmpty = match.start == match.end;
-    hasRest = !isEmpty || match.end != text.length;
-    if (isEmpty && match.start == start) continue;
-    parts.add(_textBetween(text, start, match.start));
-    start = match.end;
+    final at = match.start, end = match.end;
+    if (end != start) parts.add(text.substring(start, at));
+    start = end;
+    if (end == text.length) {
+      if (at != end) parts.add('');
+      return parts;
+    }
   }
-  if (hasRest) parts.add(_textBetween(text, start, text.length));
-  return parts;
+  return parts..add(text.substring(start));
 }

@@ -116,6 +116,7 @@
 
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
+- **`String.split` keeps the empty field after a nonempty match at the end**, even if an empty match follows. For example, `'xx'.split(RegExp('x*'))` gives two empty strings.
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **A symbol of several names, such as `#_a.b`, is the same one in every library**, and identical to `const Symbol('_a.b')`. It stands for the name of a library, which is never private.
 - **`?.` and `?..` skip nothing behind a test that showed that the target is not null**, so a variable that is set there has its value afterwards.
