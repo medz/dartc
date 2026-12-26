@@ -45,7 +45,7 @@ extension on LibraryMir {
   _Class get _shapeClass => _objects.own('_Shape', const []);
 
   _Class get _sortClass =>
-      _objects.plainAt(_typeClass.element.library.getEnum('_TypeSort')!);
+      _objects.plainAt(_typeForm.element.library.getEnum('_TypeSort')!);
 
   /// The fields of a type that tell of classes whose instances have it: the
   /// first tag of a range, and how many it has in the lower half. Above that is
@@ -75,14 +75,12 @@ extension on LibraryMir {
   /// normal form are equal.
   /// [Type objects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21377-L21381)
   _Word _typeObject(
-    DartType type,
-    LibraryElement library, [
+    DartType type, [
     List<TypeParameterElement> bound = const [],
-  ]) => _knownObject(type, library, bound).word;
+  ]) => _knownObject(type, bound).word;
 
   ({_Word word, int hash, DartType type}) _knownObject(
     DartType type,
-    LibraryElement library,
     List<TypeParameterElement> bound,
   ) {
     final normal = type.normal;
@@ -90,7 +88,7 @@ extension on LibraryMir {
     if (_runtimeTypes[key] case final known?) return known;
     final shaped = _shapedType(normal, bound);
     final arguments = [
-      for (final t in shaped.arguments) _knownObject(t, library, shaped.bound),
+      for (final t in shaped.arguments) _knownObject(t, shaped.bound),
     ];
     var hash = _formHashes[shaped.form.reference]!;
     for (final a in arguments) {
@@ -276,11 +274,13 @@ extension on LibraryMir {
         0,
         (hash, unit) => (hash ^ unit) * _hashFactor,
       );
-      _forms.add((symbol: symbol, sort: sort, key: key, type: type));
       // A boxed record can need its form without ever making a Type.
-      _objects
-        ..create(_typeForm)
-        ..create(_sortClass);
+      if (_forms.isEmpty) {
+        _objects
+          ..create(_typeForm)
+          ..create(_sortClass);
+      }
+      _forms.add((symbol: symbol, sort: sort, key: key, type: type));
     }
     return _address(symbol);
   }
@@ -289,7 +289,6 @@ extension on LibraryMir {
   /// for the class that it asks for among the supertypes of a form, so only
   /// those of classes that have a form for another reason are there.
   void _describeForms() {
-    final library = _objects.ownClass('_TypeForm').library;
     final known = <InterfaceElement>{};
     final waiting = <InterfaceElement, List<InterfaceType>>{};
     // The type arguments of supertypes can add forms.
@@ -303,7 +302,7 @@ extension on LibraryMir {
             : const <InterfaceType>[],
       )) {
         if (sort != .declared || known.contains(t.element)) {
-          _typeObject(t, library);
+          _typeObject(t);
         } else {
           (waiting[t.element] ??= []).add(t);
         }
@@ -325,7 +324,6 @@ extension on LibraryMir {
     DartType type,
     Set<InterfaceElement> known,
   ) {
-    final library = _objects.ownClass('_TypeForm').library;
     final name = switch (type) {
       InterfaceType(:final element) => element.name,
       _ when sort == .top || sort == .bottom => key,
@@ -342,7 +340,7 @@ extension on LibraryMir {
       _shapeOf(type),
       _constantTypes([
         for (final t in _formSupertypes(sort, type))
-          if (known.contains(t.element)) _typeObject(t, library),
+          if (known.contains(t.element)) _typeObject(t),
       ]),
     ];
   }
