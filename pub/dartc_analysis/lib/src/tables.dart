@@ -109,9 +109,8 @@ final class Lists([int length = 1 << 12]) {
     return place;
   }
 
-  /// Gives back the room that is not used.
-  void pack() =>
-      _numbers = Uint32List.sublistView(_numbers, 0, _length).sublist(0);
+  /// All of them, with the counts.
+  List<int> get numbers => Uint32List.sublistView(_numbers, 0, _length);
 
   int count(int place) => _numbers[place];
   int item(int place, int index) => _numbers[place + 1 + index];
@@ -137,65 +136,28 @@ final class Column() {
 
 /// Numbers by nodes that are close to each other.
 final class NodeColumn() {
-  Uint32List _numbers = Uint32List(1 << 8);
+  Uint32List _numbers = Uint32List(0);
 
-  /// The first node that has a number, in steps.
+  /// The first node that has a place, or -1 before there is one.
   int _from = -1;
 
-  /// The nodes with a number, in steps from the first one, once only those are
-  /// kept.
-  Uint32List? _nodes;
-
   int operator [](Node node) {
-    final at = node.index - _from, nodes = _nodes;
-    if (_from < 0 || at < 0) return 0;
-    if (nodes == null) return at < _numbers.length ? _numbers[at] : 0;
-    var low = 0, high = nodes.length;
-    while (low < high) {
-      final middle = (low + high) >> 1;
-      nodes[middle] < at ? low = middle + 1 : high = middle;
-    }
-    return low < nodes.length && nodes[low] == at ? _numbers[low] : 0;
+    final at = node.index - _from;
+    return at < 0 || at >= _numbers.length ? 0 : _numbers[at];
   }
 
-  /// Calls [see] with each node that has a number.
+  /// Calls [see] with each node that has a number, in order.
   void each(void Function(Node node, int value) see) {
-    if (_from < 0) return;
     for (var i = 0; i < _numbers.length; i++) {
-      if (_numbers[i] != 0) see(Node(_from + (_nodes?[i] ?? i)), _numbers[i]);
+      if (_numbers[i] != 0) see(Node(_from + i), _numbers[i]);
     }
-  }
-
-  /// Gives back the room that is not used. No numbers can be set after that.
-  void pack() {
-    var first = 0, last = _numbers.length, count = 0;
-    while (first < last && _numbers[first] == 0) {
-      first++;
-    }
-    while (last > first && _numbers[last - 1] == 0) {
-      last--;
-    }
-    for (var i = first; i < last; i++) {
-      if (_numbers[i] != 0) count++;
-    }
-    final own = _numbers;
-    _from = count == 0 ? -1 : _from + first;
-    if (count * 2 >= last - first) {
-      _numbers = own.sublist(first, last);
-      return;
-    }
-    final nodes = _nodes = Uint32List(count), numbers = Uint32List(count);
-    var next = 0;
-    for (var i = first; i < last; i++) {
-      if (own[i] == 0) continue;
-      nodes[next] = i - first;
-      numbers[next++] = own[i];
-    }
-    _numbers = numbers;
   }
 
   void operator []=(Node node, int value) {
-    if (_from < 0) _from = node.index;
+    if (_from < 0) {
+      _from = node.index;
+      _numbers = Uint32List(1 << 8);
+    }
     final at = node.index - _from;
     if (at < 0 || at >= _numbers.length) _spread(node.index);
     _numbers[node.index - _from] = value;
