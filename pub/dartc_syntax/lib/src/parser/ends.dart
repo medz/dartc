@@ -20,29 +20,29 @@ extension Ends on Parser {
         );
       }
     } on _Added {
-      final end = _endOf(source, _at - 1);
+      final end = _endOf(_at - 1);
       if (end > start) return end;
     } on SyntaxFailure {
       // The token is there all the same.
     }
     try {
       _start(Tree()..clear(source), start, source.length);
-      return _endOf(source, 0);
     } on SyntaxFailure {
-      return start + 1;
+      // What is behind the token can close what is open before it.
     }
+    return _tokens.length > 0 ? _endOf(0) : start + 1;
   }
 
   /// Where the token [at] ends.
-  int _endOf(Uint8List source, int at) {
-    final kind = _tokens.kind(at), start = _tokens.start(at);
-    if (kind == .identifier) return _tokens.end(at);
-    if (kind.text != '') return start + kind.text.length;
-    var end = at + 1 < _tokens.length ? _tokens.start(at + 1) : start;
-    while (end > start && source[end - 1] <= 0x20) {
-      end--;
-    }
-    return end;
+  int _endOf(int at) {
+    final kind = _tokens.kind(at), close = _tokens.closing(at);
+    return switch (kind) {
+      .stringHead when close == 0 => _tokens.start(at) + 1,
+      .stringHead => _tokens.end(close),
+      _ when kind.text != '' && !kind.isKeyword =>
+        _tokens.start(at) + kind.text.length,
+      _ => _tokens.end(at),
+    };
   }
 }
 

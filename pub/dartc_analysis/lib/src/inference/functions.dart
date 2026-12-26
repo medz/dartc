@@ -20,6 +20,9 @@ final class _Function({
   /// Where it returns without a value.
   Node empty = .none;
 
+  /// Whether statements were left out, which could have returned something.
+  bool isPartial = false;
+
   bool get isAsync => modifiers.has(.isAsync);
   bool get isGenerator => modifiers.has(.generator);
 }
@@ -232,7 +235,9 @@ extension on Inference {
       isEnding =
           _tree.kind(node) == .block &&
           !function.isGenerator &&
+          !function.isPartial &&
           _flow.isReachable;
+      if (function.isPartial) function.returned = TypeId.dynamicType;
       if (isEnding) {
         function.returned = _algebra.bounds.up(
           TypeId.nullType,

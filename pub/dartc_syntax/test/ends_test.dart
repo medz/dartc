@@ -5,7 +5,9 @@ import 'package:test/test.dart';
 
 void main() {
   test('a node ends where the last of its tokens does', () {
-    const code = "var a = b.c(1, [2]) + -d.e /* f */ ;\nvar g = '\${h}i' ;";
+    const code =
+        "var a = b.c(1, [2]) + -d.e /* f */ ;\nvar g = '\${h}i' /* j */, "
+        'k = 12 /* l */;';
     final source = utf8.encode(code), tree = Tree();
     Parser(Names()).parse(tree, source);
     final found = {
@@ -21,6 +23,7 @@ void main() {
         'property e',
         'negate -d.e',
         "interpolation '\${h}i'",
+        'integer 12',
       ]),
     );
   });
@@ -36,6 +39,10 @@ void main() {
     expect(token('var name = 100 ;', 11), '100');
     expect(token('a ??= b', 2), '??=');
     expect(token("a = 'b", 4), "'");
+    expect(token("a = '\$b", 4), "'");
+    expect(token("a = '\$b c' /* d */;", 4), "'\$b c'");
+    expect(token("a = 'b' /* c */;", 4), "'b'");
+    expect(token('void f(int name, int other) {}', 11), 'name');
     expect(token('a = é', 4), isNotEmpty);
   });
 }

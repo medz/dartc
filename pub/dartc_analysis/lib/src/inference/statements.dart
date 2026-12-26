@@ -40,6 +40,7 @@ extension on Inference {
   /// Goes on behind [node], of which only is known what it declares. Nothing
   /// that is wrong because of that is to be found: its variables can be all.
   void _skip(Node node) {
+    _function.isPartial = true;
     final start = _tree.start(node);
     _locals.each((part, local) {
       if (part.index > node.index || _tree.start(part) < start) return;

@@ -24,7 +24,8 @@ final class Tokens() {
   /// [Token.stringHead].
   int closing(int at) => _pairs[at];
 
-  /// The place in the source where the word [at] ends, in bytes.
+  /// The place in the source where the token [at] ends, in bytes, which is a
+  /// word, a number or the end of a string.
   int end(int at) => _pairs[at];
 
   /// Reads the tokens of [source], which is UTF-8, from [start] to [end].
@@ -146,7 +147,7 @@ final class _Scanner(
     }
     if (_isNameStart(unit)) {
       _skipName();
-      _word(_wordAt(_source, start, _at), start);
+      _whole(_wordAt(_source, start, _at), start);
     } else if (_isDigit(unit) || unit == 0x2e && _isDigit(_peek(1))) {
       _number();
     } else if (unit == 0x27 || unit == 0x22) {
@@ -157,10 +158,12 @@ final class _Scanner(
     }
   }
 
-  /// Adds the word from [start] to this place.
-  void _word(Token kind, int start) {
+  /// Adds the word, the number or the end of a string from [start] to this
+  /// place.
+  int _whole(Token kind, int start) {
     final at = _tokens._add(kind, start);
     _tokens._pairs[at] = _at;
+    return at;
   }
 
   void _skipName() {
@@ -197,7 +200,7 @@ final class _Scanner(
       if (_at == first || _source[_at - 1] == 0x5f) {
         _fail('expected a hexadecimal digit');
       }
-      _tokens._add(.hexadecimal, start);
+      _whole(.hexadecimal, start);
       return;
     }
     _digits();
@@ -217,7 +220,7 @@ final class _Scanner(
       }
     }
     if (_isNameStart(_peek())) _fail('expected a space after the number');
-    _tokens._add(kind, start);
+    _whole(kind, start);
   }
 
   /// Steps over the start of a string.
@@ -255,7 +258,7 @@ final class _Scanner(
       _checkLine(quote, start);
       _at++;
     }
-    _tokens._add(.string, start);
+    _whole(.string, start);
   }
 
   /// Steps over what a backslash in a string starts.
@@ -303,6 +306,8 @@ final class _Scanner(
           head < 0 ? .stringHead : .stringMiddle,
           start,
         );
+        // Nothing closes it so far.
+        _tokens._pairs[token] = 0;
         if (head < 0) head = token;
         kind = .stringTail;
         _at++;
@@ -320,13 +325,13 @@ final class _Scanner(
         if (_at == name ||
             _isDigit(_source[name]) ||
             !word.isName && word != .thisWord) {
-          _fail(r'A name or { has to follow $.', name);
+          _fail(r'expected a name or { after $', name);
         }
-        _word(word, name);
+        _whole(word, name);
         start = _at;
       }
     }
-    final token = _tokens._add(kind, start);
+    final token = _whole(kind, start);
     if (head >= 0) _tokens._pairs[head] = token;
   }
 

@@ -51,6 +51,16 @@ int returns(bool some) {
     return 1;
   }
 }
+void inner(bool some) {
+  int declared() {
+    if (half('')) return 1; //! expected int, found String
+  }
+  int ends() {} //! missing return of int
+  final closure = () {
+    if (half('')) return 1; //! expected int, found String
+  };
+  declared() + ends() + closure();
+}
 ''');
   });
 }
