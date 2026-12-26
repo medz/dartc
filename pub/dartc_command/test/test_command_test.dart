@@ -1,0 +1,137 @@
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:dartc_command/src/options.dart';
+import 'package:dartc_command/src/test_files.dart';
+import 'package:test/test.dart';
+
+late Directory _work;
+
+void _write(String path, String text) => File('${_work.path}/$path')
+  ..createSync(recursive: true)
+  ..writeAsStringSync(text);
+
+void main() {
+  setUp(() {
+    _work = Directory.systemTemp.createTempSync('dartc-test-test-');
+    addTearDown(() => _work.deleteSync(recursive: true));
+  });
+
+  test('a selector holds as its operators say', () {
+    const names = {'vm', 'linux', 'posix'};
+    for (final (text, holds) in [
+      ('vm', true),
+      ('browser', false),
+      ('!windows', true),
+      ('vm && !linux', false),
+      ('browser || vm && posix', true),
+      ('(browser || vm) && mac-os', false),
+      ('windows ? browser : vm', true),
+      ('linux ? browser : vm', false),
+      ('!(vm&&windows)', true),
+    ]) {
+      expect(Selector(text).matches(names), holds, reason: text);
+    }
+  });
+
+  test('a file says at its top how its tests run', () {
+    TestFile read(String top) {
+      _write('some_test.dart', '$top\nvoid main() {}');
+      return TestFile('${_work.path}/some_test.dart');
+    }
+
+    expect(read('').skipped, isNull);
+    expect(read("import 'a.dart';").skipped, isNull);
+    expect(read("@Skip('too slow') library;").skipped, 'too slow');
+    expect(read('@Skip()\nlibrary;').skipped, 'skipped');
+    expect(
+      read("@TestOn('browser') import 'a.dart';").skipped,
+      'only for browser',
+    );
+    expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
+    final limited = read(
+      "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
+    );
+    expect(limited.timeout?.trim(), 'Timeout.factor(2)');
+    // It is not in front of a directive.
+    expect(read('@Skip() int a = 1;').skipped, isNull);
+  });
+
+  test('the files below a directory are those that end in _test.dart', () {
+    _write('test/b_test.dart', '');
+    _write('test/a/c_test.dart', '');
+    _write('test/help.dart', '');
+    final test = '${_work.path}/test';
+    expect(
+      [
+        for (final file in TestFile.below([test, '$test/help.dart'])) file.path,
+      ],
+      ['$test/a/c_test.dart', '$test/b_test.dart', '$test/help.dart'],
+    );
+    expect(() => TestFile.below(['$test/none']), throwsA(isA<UsageError>()));
+  }, testOn: '!windows');
+
+  test(
+    'each file runs in a process of its own',
+    _runs,
+    timeout: const Timeout(Duration(minutes: 4)),
+    tags: 'native',
+  );
+}
+
+/// Tests a package with files that pass, fail, end and are not for here.
+Future<void> _runs() async {
+  final packages = await Isolate.packageConfig;
+  final tool = Directory('${_work.path}/.dart_tool')..createSync();
+  for (final name in ['package_config.json', 'package_graph.json']) {
+    File.fromUri(packages!.resolve(name)).copySync('${tool.path}/$name');
+  }
+  _write('test/passes_test.dart', '''
+import 'dart:io';
+import 'package:test/test.dart';
+Future<void> main(List<String> arguments) async {
+  await null;
+  test('asserts', () => expect(() { assert(1 > 2); }, throwsA(isA<Error>())));
+  // It does not keep the process.
+  test('leaves a server', () => ServerSocket.bind('localhost', 0));
+}
+''');
+  _write('test/fails_test.dart', '''
+@Timeout(Duration(milliseconds: 100))
+library;
+import 'dart:async';
+import 'package:test/test.dart';
+void main() => test('waits', () => Completer<void>().future);
+''');
+  _write('test/ends_test.dart', '''
+import 'dart:io';
+import 'package:test/test.dart';
+void main() => test('ends', () => exit(3));
+''');
+  _write('test/web_test.dart', '''
+@TestOn('browser')
+import 'package:nowhere/nowhere.dart';
+''');
+  final run = await Process.run(Platform.resolvedExecutable, [
+    Directory('bin').existsSync()
+        ? File('bin/dartc.dart').absolute.path
+        : File('pub/dartc_command/bin/dartc.dart').absolute.path,
+    'test',
+  ], workingDirectory: _work.path);
+  expect(run.stderr, isEmpty);
+  final lines = '${run.stdout}'.split('\n').map((line) => line.trimRight());
+  final path = Platform.isWindows ? r'test\' : 'test/';
+  expect(
+    lines,
+    containsAll([
+      '${path}passes_test.dart: +2: All tests passed!',
+      '${path}ends_test.dart: The process ended with exit code 3.',
+      '${path}web_test.dart: skipped, only for browser',
+      '2 of 3 files failed:',
+      '  ${path}ends_test.dart',
+      '  ${path}fails_test.dart',
+    ]),
+  );
+  expect('${run.stdout}', contains('Test timed out after 0.1 seconds.'));
+  expect(run.exitCode, 1);
+}

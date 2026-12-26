@@ -22,6 +22,8 @@ const _imports = <String, Set<String>>{
     'dartc/compiler_api.dart',
     'dartc_driver/dartc_driver.dart',
     'dartc_sources/dartc_sources.dart',
+    // What a test file says at its top of how its tests run.
+    'dartc_syntax/dartc_syntax.dart',
   },
   'dartc_digest': {},
   'dartc_driver': {

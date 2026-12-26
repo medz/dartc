@@ -16,8 +16,12 @@ final class CommandOptions._({
   /// Where the result goes. Only [Command.build] has one.
   required final String output,
 
-  /// What the program is given that [Command.run] runs.
+  /// What the program is given that [Command.run] runs, or where the tests are
+  /// that [Command.test] runs.
   required final List<String> arguments,
+
+  /// The most files whose tests run at once, if that is given.
+  required final int? concurrency,
 
   /// The kind of library, or null for an executable.
   required final LibraryKind? kind,
@@ -34,18 +38,25 @@ final class CommandOptions._({
 }) {
   /// Throws [UsageError] if [given] does not make a command.
   factory(Arguments given) {
-    final command = given.command, sources = given.sources;
-    final source = sources.firstOrNull, output = given.last(.output);
+    final command = given.command, output = given.last(.output);
+    final sources = [
+      if (command == .test) '',
+      ...given.sources,
+      if (command == .test && given.sources.isEmpty) 'test',
+    ];
+    final source = sources.firstOrNull;
     if (source == null) {
       throw given.error('Name a source file, such as app.dart.');
     }
-    if (!source.endsWith('.dart') && !File(source).existsSync()) {
+    if (command != .test &&
+        !source.endsWith('.dart') &&
+        !File(source).existsSync()) {
       throw UsageError(
         'There is no command or file "$source".\n'
         'Run "dartc --help" for the commands.',
       );
     }
-    if (sources.length > 1 && command != .run) {
+    if (sources.length > 1 && command != .run && command != .test) {
       throw given.error('Only one source file can be given: ${sources[1]}');
     }
     if (output == null && command == .build) {
@@ -59,6 +70,7 @@ final class CommandOptions._({
       source: source,
       output: output ?? '',
       arguments: sources.sublist(1),
+      concurrency: _numberOf(given, .concurrency),
       kind: kind,
       header: given.last(.header),
       installName: given.last(.installName),
@@ -72,9 +84,9 @@ final class CommandOptions._({
         environment: {
           for (final text in given.all(.define)) ..._definition(text),
         },
-        checksAssertions: given.has(.enableAsserts),
+        checksAssertions: command == .test || given.has(.enableAsserts),
         namesFunctions: given.has(.symbols),
-        threads: _threadsOf(given.last(.threads)),
+        threads: _numberOf(given, .threads),
         simplifies: !given.has(.noOptimize),
       ),
     );
@@ -133,13 +145,14 @@ final class CommandOptions._({
     throw UsageError('Unknown target: $name');
   }
 
-  static int? _threadsOf(String? number) {
-    if (number == null) return null;
-    final threads = int.tryParse(number, radix: 10);
-    if (threads == null || threads < 1) {
-      throw UsageError('Expected --threads <number> of 1 or more: $number');
+  static int? _numberOf(Arguments given, Option option) {
+    final text = given.last(option);
+    if (text == null) return null;
+    final number = int.tryParse(text, radix: 10);
+    if (number == null || number < 1) {
+      throw UsageError('Expected ${option.name} <number> of 1 or more: $text');
     }
-    return threads;
+    return number;
   }
 
   static Map<String, CodeSupply> _suppliesOf(List<String> assets) {
