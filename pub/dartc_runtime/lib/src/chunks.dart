@@ -2,7 +2,10 @@ part of '../dartc_runtime.dart';
 
 /// How large the chunks are together, and whether it is better to have none.
 (ValueId, ValueId) _chunkBytes(WordBlock b, ValueId heap) {
-  if (stressesCollector) return (b.number(_stressChunks * _nook), b.number(0));
+  if (stressesCollector) {
+    final count = min(_stressChunks, _mostNooks);
+    return (b.number(count * _nook), b.number(0));
+  }
   final budget = b.read(heap, _budget), again = b.read(heap, _reread);
   final near = b.smaller(
     b.shiftedRight(budget, 1),
