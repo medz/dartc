@@ -5,7 +5,7 @@ extension LocalObjects on LeafInliner {
   /// it from making an object.
   _Leaf? _making(Declaration target, int maxValues) {
     final leaf = _leaf(target);
-    if (leaf == null || leaf.makes) return leaf;
+    if (leaf == null || leaf.makes || !leaf.mayMake) return leaf;
     final opened = _opened(target, maxValues);
     return opened != null && opened.makes ? opened : leaf;
   }
@@ -93,32 +93,37 @@ final class _LocalObjects(
   /// The bodies for the calls of each such object.
   final found = <ValueId, Map<ValueId, _Leaf>>{};
 
-  /// What each field of each new object gets, or null if a call or a
-  /// second write can change it.
-  final _written = <_Slot, ValueId?>{};
-
   this {
+    // Most new objects are the operand of what takes them as a value. Nothing
+    // has to be asked of the calls and paths for those.
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         switch (op) {
           case NewInstance():
             found[id] = {};
+          case ReadField() || IsNull():
+            break;
+          case WriteField(:final value):
+            found.remove(value);
           case StaticCall() when !block.catches(id):
             final callee = _leaf(op);
             if (callee != null && callee.makes) found[id] = {id: callee};
           default:
+            op.inputs.forEach(found.remove);
         }
       }
+      if (block.end.edges.isEmpty) block.end.inputs.forEach(found.remove);
     }
     if (found.isEmpty) return;
-    _findWrites();
     final joined = _alwaysOf(function, found);
     for (final p in joined) {
       found[p] = {};
     }
     for (final block in function.blocks) {
       void leave(ValueId v) {
-        if (!_ends.follows(v, block.id)) found.remove(v);
+        if (found.containsKey(v) && !_ends.follows(v, block.id)) {
+          found.remove(v);
+        }
       }
 
       for (final (id, op) in block.definitions) {
@@ -149,22 +154,28 @@ final class _LocalObjects(
     _unite(joined);
   }
 
-  void _findWrites() {
+  /// What [field] of the new [object] gets, or null if a call or a second write
+  /// can change it.
+  ValueId? _written(ValueId object, int field) {
+    ValueId? written;
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         switch (op) {
           case StaticCall(:final arguments) when !block.catches(id):
             final callee = _leaf(op);
             if (callee == null) continue;
-            for (final (parameter, field) in callee.writes) {
-              _write((arguments[parameter], field), null);
+            for (final (index, changed) in callee.writes) {
+              if (changed == field && arguments[index] == object) return null;
             }
-          case WriteField(:final receiver, :final field, :final value):
-            _write((receiver, field), value);
+          case WriteField(:final receiver, field: final changed, :final value)
+              when receiver == object && changed == field:
+            if (written != null) return null;
+            written = value;
           default:
         }
       }
     }
+    return written;
   }
 
   /// Takes the objects that a block can get for one parameter together, or none
@@ -189,9 +200,6 @@ final class _LocalObjects(
     }
   }
 
-  void _write(_Slot slot, ValueId? value) =>
-      _written.update(slot, (_) => null, ifAbsent: () => value);
-
   _Leaf? _leaf(StaticCall call) => inlined.contains(call.target)
       ? null
       : inliner._making(call.target, maxValues);
@@ -205,9 +213,9 @@ final class _LocalObjects(
     final resumed = callee.resumed(index);
     if (resumed == null) return null;
     // Only the object holds the activation, and both stay as they are made.
-    final activation = _written[(call.arguments[index], resumed.field)];
-    if (_ops[activation] is! NewInstance) return null;
-    final target = _ops[_written[(activation!, 0)]];
+    final activation = _written(call.arguments[index], resumed.field);
+    if (activation == null || _ops[activation] is! NewInstance) return null;
+    final target = _ops[_written(activation, 0)];
     if (target is! FunctionReference) return null;
     final body = inliner._leaf(target.target);
     if (body == null || !body.uses(0) || body.calls) return null;
