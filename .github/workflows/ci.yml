@@ -187,7 +187,10 @@ jobs:
             "ubuntu-24.04-arm", "ubuntu-24.04" | {runner: ., shard: $shard}]')"
           again=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            key="$(change ':!bench/gate')" gate_key="$(change)"
+            key="$(change ':!bench/gate')"
+            # The limits fall on main, and the gate holds each change to them.
+            gate_key="$( (change; git rev-parse HEAD:bench/gate/limits.json) |
+              sha256sum | cut -c1-40)"
             # What is left of the list $1 of jobs, which $2 names in jq.
             left() {
               local job list='[]'
