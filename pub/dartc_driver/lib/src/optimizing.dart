@@ -5,7 +5,7 @@ part of '../dartc_driver.dart';
 const _batchSize = 1 << 9;
 
 /// A program with fewer operations is optimized before isolates start.
-const _optimizerSize = 1 << 15;
+const _optimizerSize = 1 << 13;
 
 /// A function with more values is not optimized again for what moved into it.
 const _mostRepeated = 1 << 10;
