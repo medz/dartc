@@ -1,15 +1,21 @@
 part of '../dartc_frontend.dart';
 
 /// A test that leads to one of two blocks. Nothing needs the block for the
-/// other [answer] if that is known.
+/// other [answer] if that is known. With a join, what a call gives as the last
+/// operand goes there as it is, and the others may still hold or fail.
 final class const _Decision(
-  final void Function(OpenBlock yes, OpenBlock no) call, [
+  final void Function(OpenBlock yes, OpenBlock no, [OpenBlock? join]) call, {
   final bool? answer,
-]) {
-  _Decision get not => _Decision((yes, no) => call(no, yes), switch (answer) {
-    final known? => !known,
-    null => null,
-  });
+  final bool mayHold = true,
+  final bool mayFail = true,
+}) {
+  _Decision get not => _Decision(
+    (yes, no, [_]) => call(no, yes),
+    answer: switch (answer) {
+      final known? => !known,
+      null => null,
+    },
+  );
 }
 
 /// An abrupt path already has an exceptional exit. Only the normal paths

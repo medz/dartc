@@ -226,6 +226,17 @@ void _order() {
   assert(10.5.clamp(5, 10.0) == 10.0 && 0.75.clamp(5, 10.0) is int);
   assert((-0.0).clamp(-5, 5.0).isNegative && double.nan.clamp(0, 1) == 1);
   assert(_throws<ArgumentError>(() => 1.clamp(2, 1)));
+  const least = -0x8000000000000000;
+  for (final (value, low, high, nearest) in [
+    (3, 1, 5, 3),
+    (0, 1, 5, 1),
+    (9, 1, 5, 5),
+    (7, 4, 4, 4),
+    (least, -1, ~least, -1),
+    (~least, least, 1, 1),
+  ]) {
+    assert(value.clamp(low, high) == nearest);
+  }
   assert((-0.0).sign.isNegative && double.nan.sign.isNaN);
   assert(!double.nan.isNegative && (-0.0).isNegative);
 }
