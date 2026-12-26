@@ -23,17 +23,21 @@ extension on _Builder {
 
   /// Declares the variables of [node].
   void _declare(Node node) {
-    final tree = source.tree, around = _isConstant;
-    _isConstant = tree.modifiersAt(tree.leftPlace(node), 0).has(.isConst);
+    final tree = source.tree;
+    final isConstant = tree.modifiersAt(tree.leftPlace(node), 0).has(.isConst);
     for (final variable in source.all(tree.rightPlace(node))) {
       final v = source.variableAt(variable), init = source.right(variable);
       if (init.isNone || v.isLate) {
         _declareEmpty(v);
         continue;
       }
-      _initialize(v, _evaluated(init, v.type));
+      _initialize(
+        v,
+        isConstant
+            ? _constant(source.constant(init)).typed(scope.resolve(v.type))
+            : _evaluated(init, v.type),
+      );
     }
-    _isConstant = around;
   }
 
   /// Without an initializer a variable is null, or the program assigns it

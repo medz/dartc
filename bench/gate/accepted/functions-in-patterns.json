@@ -1,0 +1,8 @@
+{
+  "why": "A pattern that needs a function takes the method call of the value that is written for it, and no longer that of a part of a value. The compiler also tells several errors where they are, finds a part that a library has twice, and builds legal programs that it refused or stopped at.",
+  "fixes": "https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1695-L1751",
+  "bytes": {
+    "dart_style": 64,
+    "dartc": 1088
+  }
+}

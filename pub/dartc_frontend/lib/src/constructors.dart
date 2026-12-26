@@ -122,11 +122,10 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope, declaring, _source, _tested, _isConstant);
+    final outer = (routine, scope, declaring, _source, _tested);
     scope = inner;
     _source = null;
     _tested = null;
-    _isConstant = false;
     if (inner is _Routine) {
       routine = inner;
       declaring = inner.element;
@@ -139,7 +138,6 @@ extension on _Builder {
       declaring = outer.$3;
       _source = outer.$4;
       _tested = outer.$5;
-      _isConstant = outer.$6;
     }
   }
 

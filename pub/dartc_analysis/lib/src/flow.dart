@@ -458,7 +458,7 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
     final ofInterest = {
       if (subtypes.nonNull(declared) != declared) subtypes.nonNull(declared),
       for (final type in fact.tested) ...[type, subtypes.nonNull(type)],
-    }..remove(current);
+    }..removeWhere((type) => _isSubtype(current, type));
     if (ofInterest.contains(written)) return [...chain, written];
     final possible = [
       for (final type in ofInterest)

@@ -182,10 +182,14 @@ extension on Parser {
     // It is always read, as few classes have one.
     final skipsBodies = _skipsBodies;
     _skipsBodies = false;
+    final place = _place;
     final (:body, :modifiers) = _body(.member);
     _skipsBodies = skipsBodies;
-    if (modifiers != .none || _tree.kind(body) == .expressionBody) {
-      _fail('a constructor cannot be async or a generator');
+    if (modifiers != .none) {
+      _fail('a constructor cannot be async or a generator', place);
+    }
+    if (_tree.kind(body) == .expressionBody) {
+      _fail("a constructor cannot have a body with '=>'", place);
     }
     return _tree.add(.primaryBody, start, initializers.index, body.index);
   }

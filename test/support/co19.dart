@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'co19_files.dart';
+import 'co19_places.dart';
 import 'compile.dart';
 
 /// Runs co19, each test in a program of its own.
@@ -27,7 +28,7 @@ void co19() {
     final path = '$co19Root/$name';
     final skip = _contrary[name] ?? _outOfScope(File(path).readAsStringSync());
     test(name, () async {
-      final lines = _errors(path);
+      final lines = _errors(path, co19Places[name]);
       _report({'kind': lines == null ? 'runtime' : 'static'});
       final build = buildCo19(path);
       if (lines != null) return _refused(build, lines);
@@ -177,6 +178,21 @@ const _contrary = {
   // Type.toString in dart:core's type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
+  // A dynamic value for a FutureOr<T>? makes T Object, which has no null.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L896-L903
+  'LibTest/async/Future/Future.value_A01_t01.dart': _dynamicFuture,
+  'LibTest/async/Stream/Stream.fromFutures_all_t01.dart': _dynamicFuture,
+  'LibTest/async/Stream/Stream.fromIterable_all_t01.dart': _dynamicFuture,
+  'LibTest/async/Stream/Stream.multi_all_t01.dart': _dynamicFuture,
+  'LibTest/async/Stream/Stream.periodic_all_t01.dart': _dynamicFuture,
+  'LibTest/async/StreamController/'
+          'StreamController.broadcast_Stream_all_A01_t01.dart':
+      _dynamicFuture,
+  'LibTest/async/StreamController/'
+          'StreamController.broadcast_Stream_all_A02_t01.dart':
+      _dynamicFuture,
+  'LibTest/async/StreamController/stream_all_A01_t01.dart': _dynamicFuture,
+  'LibTest/async/StreamController/stream_all_A02_t01.dart': _dynamicFuture,
   // String.compareTo in dart:core's string.dart.
   'LibTest/core/String/compareTo_A01_t01.dart':
       'expects -1 and 1, where only the sign is guaranteed',
@@ -190,6 +206,9 @@ const _contrary = {
   // holds what the data repeats after 256 bytes.
   'LibTest/io/GZipCodec/windowBits_A01_t01.dart':
       'expects a history of 256 bytes not to reach 256 bytes back',
+  // HttpResponse.bufferOutput: nothing tells how long the output is kept.
+  'LibTest/io/HttpClient/idleTimeout_A02_t01.dart':
+      'expects two writes, two seconds apart, to come as one event',
   // InternetAddress.address: the hexadecimal representation.
   'LibTest/io/InternetAddress/InternetAddress_A01_t02.dart': _leadingZeros,
   'LibTest/io/InternetAddress/address_A02_t01.dart': _leadingZeros,
@@ -212,6 +231,8 @@ const _contrary = {
 
 const _linkedDirectory =
     'expects a directory not to be found or deleted through a link to it';
+const _dynamicFuture =
+    'expects a Future that is made of a dynamic value to be one of dynamic';
 const _leadingZeros = 'expects an address to keep the zeros it was given with';
 const _terminal = 'reads a mode of a terminal, which the input is not';
 const _secondSwitch = 'expects an error behind another one not to be told';
@@ -277,7 +298,7 @@ String? _outOfScope(String source) {
 /// The files of the test at [path] that mark errors, by absolute path, or
 /// null for a run-time test. A test can mark errors in the libraries and
 /// parts it refers to.
-Map<String, Set<int>>? _errors(String path) {
+Map<String, Set<int>>? _errors(String path, Set<int>? places) {
   final marked = <String, Set<int>>{};
   final pending = [File(path).absolute.path], seen = <String>{};
   while (pending.isNotEmpty) {
@@ -292,7 +313,16 @@ Map<String, Set<int>>? _errors(String path) {
       }
     }
   }
-  return marked.isEmpty ? null : marked;
+  if (marked.isEmpty) return null;
+  marked[File(path).absolute.path]?.addAll(places ?? const {});
+  // A library whose `part of` names a reserved word is wrong itself, and not
+  // only the test that imports it.
+  if (path.contains('/Reserved_Words/')) {
+    for (final file in seen.where((file) => file.endsWith('_lib.dart'))) {
+      marked[file] ??= {10};
+    }
+  }
+  return marked;
 }
 
 final _reference = RegExp(

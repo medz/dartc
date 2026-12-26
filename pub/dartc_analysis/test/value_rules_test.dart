@@ -10,9 +10,11 @@ void main() {
   test('default values', _testDefaults);
   test('extension types', _testExtensionTypes);
   test('patterns', _testPatterns);
+  test('functions in patterns', _testCalls);
   test('collections', _testCollections);
   test('type parameters after a test', _testParameters);
   test('late', _testLate);
+  test('assigned to a dynamic variable', _testDynamic);
 }
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22852-L23018)
@@ -188,5 +190,41 @@ void variable() async {
 }
 void loop() {
   for (late int i = 0; i < 1; i++) {} //! a loop variable cannot be late
+}
+''');
+
+/// A variable is only promoted to a type below the one it has.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md#L167-L191)
+void _testDynamic() => expectRules('''
+void dynamics(dynamic value, Object? other) {
+  if (value is Object?) {}
+  value = other;
+  value.length;
+  if (value is int) {}
+  value = 1;
+  value.length; //! no member 'length' on int
+}
+''');
+
+/// Only a value that is written there gives its method `call`, not a part of
+/// one that is taken apart.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1739-L1751)
+void _testCalls() => expectRules('''
+class Next {
+  int call(int value) => value + 1;
+}
+void written(Next next) {
+  var (int Function(int) a) = next;
+  (a) = next;
+  var (int Function(int) b, [Function c]) = (next, [next]);
+  for (var (int Function(int) d) in [next]) {}
+}
+void taken((Next,) record, List<Next> list) {
+  var (int Function(int) a,) = record; //! expected int Function(int), found Next
+  var [Function b] = list; //! expected Function, found Next
+  for (var (int Function(int) c) in list) {} //! expected int Function(int), found Next
+}
+void assigned((Next,) record, int Function(int) a) {
+  (a,) = record; //! expected int Function(int), found Next
 }
 ''');
