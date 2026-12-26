@@ -10,8 +10,12 @@ import 'socket.dart';
 
 /// The connections of TLS that clients make to a port. Each is a [TlsSocket].
 ///
-/// `HttpServer.listenOn` takes this. A client with which there is no connection
-/// is not in the stream, since the server has to go on with the others.
+/// A client with which there is no connection is not in the stream, since the
+/// server has to go on with the others.
+///
+/// `HttpServer.listenOn` takes this. It only knows a `SecureSocket` as secure,
+/// so `HttpRequest.requestedUri` begins with `http:` there, and
+/// `HttpRequest.certificate` is null.
 final class TlsServerSocket._(
   final ServerSocket _listener,
   final Future<TlsSocket> Function(Socket socket) _serve,

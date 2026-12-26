@@ -53,6 +53,9 @@ final server = HttpServer.listenOn(
 - `onFailure` learns of clients with which there is no connection.
 - `TlsSocket.serve` goes on with TLS over a connection that a client made.
 - A server has one identity, whatever name a client asks for.
+- An `HttpServer` does not know that the connection is secure, so the
+  `requestedUri` of its requests begins with `http:` and their `certificate` is
+  null.
 
 `package:tls/tls.dart` has both sides without `dart:io`. They take the bytes that
 arrive and give those to send.
