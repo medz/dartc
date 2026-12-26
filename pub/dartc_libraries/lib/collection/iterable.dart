@@ -17,7 +17,7 @@ extension IterableExtensions<T> on Iterable<T> {
   }
 
   T? get lastOrNull {
-    if (isSized(this)) return isEmpty ? null : last;
+    if (this is! Searched) return isEmpty ? null : last;
     T? found;
     for (final element in this) {
       found = element;

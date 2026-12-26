@@ -227,6 +227,13 @@ void _extensions() {
   assert([1, 2].lastOrNull == 2 && <int>[].lastOrNull == null);
   assert({1: 2}.values.lastOrNull == 2 && <int>{}.lastOrNull == null);
   assert([1, 2].map((x) => -x).lastOrNull == -2);
+  // A view that reads only the last element of its source still does.
+  var converted = 0;
+  final negated = _Numbers(4).where((x) => x > 1).map((x) => ++converted - x);
+  assert(negated.lastOrNull == -3 && converted == 1);
+  tested = 0;
+  final late = _Numbers(4).skipWhile((x) => ++tested > 0 && x < 3);
+  assert(late.lastOrNull == 4 && tested == 3);
   assert(numbers.elementAtOrNull(1) == 2 && numbers.elementAtOrNull(2) == null);
   assert(_isList(<int?>[1, null, 2].nonNulls, [1, 2]));
 }
