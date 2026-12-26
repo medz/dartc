@@ -21,21 +21,21 @@ final class _CodeUnits extends ListBase<int> implements List<int> {
 /// Goes through the units of a string, which cannot change meanwhile.
 final class _UnitIterator implements Iterator<int> {
   final String _text;
+  final int _length;
   int _next = 0;
-  int? _current;
+  int current = 0;
 
-  _UnitIterator(this._text);
+  _UnitIterator(this._text) : _length = _text.length;
 
   bool moveNext() {
-    if (_next >= _text.length) {
-      _current = null;
-      return false;
-    }
-    _current = _unitAt(_text, _next++);
+    final text = _text, next = _next;
+    if (next >= _length) return false;
+    current = isNarrow(text)
+        ? narrowUnitAt(text, next)
+        : wideUnitAt(text, next);
+    _next = next + 1;
     return true;
   }
-
-  int get current => _current as int;
 }
 
 /// The Unicode code points of [string]. A surrogate without its other half
@@ -104,7 +104,12 @@ final class RuneIterator implements Iterator<int> {
       _current = -1;
       return false;
     }
-    final unit = _current = _unitAt(string, start);
+    if (isNarrow(string)) {
+      _current = narrowUnitAt(string, start);
+      _end = start + 1;
+      return true;
+    }
+    final unit = _current = wideUnitAt(string, start);
     _end = start + 1;
     if (_isHighSurrogate(unit) && _end < string.length) {
       final next = _unitAt(string, _end);
