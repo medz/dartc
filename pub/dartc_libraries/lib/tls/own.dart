@@ -1,7 +1,7 @@
 part of 'tls.dart';
 
 /// `package:tls`, which asks nothing of the system but whom it trusts.
-final class _Own() extends TlsLibrary {
+final class DartTls() extends TlsLibrary {
   @override
   TlsAbilities abilities({required bool isServer}) =>
       const TlsAbilities('dartc', newest: .tls13, logged: {.tls12, .tls13});

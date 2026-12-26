@@ -135,8 +135,9 @@ void main() {
     );
     if (!_secure.contains(name)) continue;
     test(
-      '$name with the TLS of Android',
+      '$name with the TLS of Linux',
       () => expectPasses(name, services, ['-Ddartc.tls.own=true']),
+      testOn: '!linux',
     );
   }
 

@@ -7,7 +7,7 @@ import 'package:dartc_libraries/digests.dart' show sha1;
 import 'package:dartc_libraries/tls/tls.dart';
 
 /// Whether both sides use `package:tls`, as on Android.
-const _isOwn = bool.fromEnvironment('dartc.tls.own');
+final _isOwn = const bool.fromEnvironment('dartc.tls.own') || Platform.isLinux;
 
 /// What the documentation comments of dart:io say about secure connections,
 /// against the program `openssl` too.
@@ -476,15 +476,7 @@ Future<void> large(Files files) async {
 
 /// The library of Linux talks to those of this system, without a network.
 Future<void> otherLibrary(Files files) async {
-  const places = ['/opt/homebrew/lib', '/usr/local/lib'];
-  final found = places.where((path) => File('$path/libssl.dylib').existsSync());
-  if (found.isEmpty) return;
-  final place = found.first;
-  final other = OpenSsl.load(
-    ssl: '$place/libssl.dylib',
-    crypto: '$place/libcrypto.dylib',
-  )!;
-  assert(other.abilities(isServer: true)!.newest == .tls13);
+  final other = DartTls();
   Uint8List read(String name) =>
       PemPart.parse(File('${files.home}/$name').readAsStringSync()).first.data;
   final (chain, key) = readBundle(
@@ -496,7 +488,7 @@ Future<void> otherLibrary(Files files) async {
   assert('${keyIn(secret, 'secret').der}' == '${key!.der}');
   final pairs = [
     (other, other),
-    for (final library in TlsLibrary.all) ...[
+    for (final library in TlsLibrary.all.where((one) => one is! DartTls)) ...[
       if (library.abilities(isServer: true) != null) (other, library),
       (library, other),
     ],
@@ -521,7 +513,7 @@ Future<void> otherLibrary(Files files) async {
       try {
         await talk(left, right);
         assert(host != 'example.com');
-        final chosen = _isOwn || identical(server, other) ? 'b' : null;
+        final chosen = Platform.isMacOS && server != other ? null : 'b';
         assert(left.protocol == chosen && right.protocol == chosen);
         assert('${left.certificate}' == '${chain.first}');
         if (identical(client, other)) assert(keys.isNotEmpty);
