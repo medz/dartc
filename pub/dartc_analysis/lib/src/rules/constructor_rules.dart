@@ -33,7 +33,7 @@ final class ConstructorRules(final Program _program) {
     final parts = ClassParts(tree.rightPlace(_declarations.nodeOf(id)));
     final bodies = parts.primaryBodies(tree);
     if (bodies.length > 1 || bodies.isNotEmpty && parts.primary(tree).isNone) {
-      file.failAt(bodies.last, 'There is no constructor that this is for.');
+      file.failAt(bodies.last, 'no primary constructor for this body');
     }
   }
 
@@ -56,7 +56,10 @@ final class ConstructorRules(final Program _program) {
             _modifiersOf(above).has(.factory)) &&
         _needsNothing(_types.shapeOf(shape));
     if (!canCall) {
-      _declarations.fail(id, 'This needs a constructor, for the one above.');
+      _declarations.fail(
+        id,
+        'superclass has no constructor without arguments, so this class needs a constructor',
+      );
     }
   }
 
@@ -70,17 +73,17 @@ final class ConstructorRules(final Program _program) {
   void check(DeclarationId id) {
     final owner = ClassId(_declarations.ownerOf(id).index);
     if (_declarations.kind(owner) == .mixin) {
-      _declarations.fail(id, 'A mixin has no constructors.');
+      _declarations.fail(id, 'a mixin cannot have constructors');
     }
     if (_declarations.kind(owner) == .extension) {
-      _declarations.fail(id, 'An extension has no constructors.');
+      _declarations.fail(id, 'an extension cannot have constructors');
     }
     final own = ConstructorSource(_program, id);
     if (_declarations.kind(owner) == .enumeration &&
         own.isGenerative &&
         !own.modifiers.has(.isConst) &&
         !own.file.tree.version.hasPrimaryConstructors) {
-      _declarations.fail(id, 'A constructor of an enum is constant.');
+      _declarations.fail(id, 'an enum constructor must be const');
     }
     _checkBody(own);
     _checkParameters(own);
@@ -108,29 +111,38 @@ final class ConstructorRules(final Program _program) {
     for (final body in own.bodies) {
       final kind = tree.kind(body);
       if (modifiers.has(Modifiers.isAsync | .generator)) {
-        own.file.failAt(body, 'A constructor can not wait or yield.');
+        own.file.failAt(body, 'a constructor cannot be async or a generator');
       }
       if (own.isGenerative && kind == .expressionBody) {
-        own.file.failAt(body, 'A constructor returns nothing.');
+        own.file.failAt(body, 'a constructor cannot return a value');
       }
     }
     if (modifiers.has(.external)) {
       if (own.bodies.isNotEmpty ||
           own.initializers.isNotEmpty ||
           !own.target.isNone) {
-        _declarations.fail(own.id, 'An external constructor has no body.');
+        _declarations.fail(
+          own.id,
+          'an external constructor cannot have a body',
+        );
       }
     } else if (modifiers.has(.factory) &&
         own.target.isNone &&
         own.bodies.isEmpty) {
-      _declarations.fail(own.id, 'This has to return something.');
+      _declarations.fail(own.id, 'a factory must return a value');
     }
     if (own.bodies.isEmpty) return;
     if (modifiers.has(.isConst)) {
-      own.file.failAt(own.bodies.first, 'A constant one has no body.');
+      own.file.failAt(
+        own.bodies.first,
+        'a const constructor cannot have a body',
+      );
     }
     if (!own.forwarded.isNone) {
-      own.file.failAt(own.bodies.first, 'Another constructor does all.');
+      own.file.failAt(
+        own.bodies.first,
+        'a redirecting constructor cannot have other initializers',
+      );
     }
   }
 
@@ -144,10 +156,16 @@ final class ConstructorRules(final Program _program) {
       final parts = ParameterParts(tree.rightPlace(node));
       final modifiers = parts.modifiers(tree);
       if (!sets && modifiers.has(Modifiers.isThis | .isSuper)) {
-        own.file.failAt(node, 'Only a constructor that sets fields has this.');
+        own.file.failAt(
+          node,
+          "a redirecting constructor or a factory cannot have 'this' or 'super' parameters",
+        );
       }
       if (!own.target.isNone && !parts.byDefault(tree).isNone) {
-        own.file.failAt(node, 'The other constructor has the default value.');
+        own.file.failAt(
+          node,
+          'a redirecting factory cannot have default values',
+        );
       }
     }
   }
@@ -160,17 +178,19 @@ final class ConstructorRules(final Program _program) {
     void add(Node node) {
       final field = _fieldOf(owner, tree.leftName(node), own.id);
       if (field == .none) {
-        own.file.failAt(node, 'There is no such field in this class.');
+        own.file.failAt(node, 'class has no such field');
       }
       final modifiers = _modifiersOf(field);
       if (modifiers.has(Modifiers.abstract | .external | .isConst)) {
-        own.file.failAt(node, 'This field can not be set here.');
+        own.file.failAt(node, 'field cannot be initialized here');
       }
       final hasValue = _hasValue(field);
       if (hasValue && (isPrimary || modifiers.has(.isFinal))) {
-        own.file.failAt(node, 'This field has a value already.');
+        own.file.failAt(node, 'field is already initialized');
       }
-      if (!fields.add(field)) own.file.failAt(node, 'This is set already.');
+      if (!fields.add(field)) {
+        own.file.failAt(node, 'field is already initialized');
+      }
     }
 
     for (final node in own.parameters) {
@@ -200,7 +220,7 @@ final class ConstructorRules(final Program _program) {
     final type = _program.headers.readerOf(own.id).read(written);
     final wanted = _program.members.typeOf(field);
     if (_program.algebra.subtypes.isSubtype(type, wanted)) return;
-    own.file.failAt(node, 'The type of the field does not have all of these.');
+    own.file.failAt(node, 'parameter type does not match the field');
   }
 
   DeclarationId _fieldOf(ClassId owner, NameId name, DeclarationId from) {
@@ -236,7 +256,10 @@ final class ConstructorRules(final Program _program) {
         continue;
       }
       final name = _program.names.text(_declarations.name(id));
-      _declarations.fail(at == owner ? id : at, "'$name' has no value here.");
+      _declarations.fail(
+        at == owner ? id : at,
+        "final field '$name' is not initialized",
+      );
     }
   }
 
@@ -249,10 +272,7 @@ final class ConstructorRules(final Program _program) {
         .inside(owner)
         .any((id) => _modifiersOf(id).has(.primary));
     if (!hasOne) return;
-    _declarations.fail(
-      own.id,
-      'This has to call the constructor in the header with this().',
-    );
+    _declarations.fail(own.id, 'must redirect to the primary constructor');
   }
 
   void _checkSuper(ConstructorSource own, ClassId owner) {
@@ -260,17 +280,17 @@ final class ConstructorRules(final Program _program) {
     for (final (index, node) in own.initializers.indexed) {
       if (tree.kind(node) != .superInitializer) continue;
       if (kind != .classLike || owner == _program.headers.object) {
-        own.file.failAt(node, 'There is no constructor above this.');
+        own.file.failAt(node, 'no superclass constructor to call');
       }
       if (index < own.initializers.length - 1) {
-        own.file.failAt(node, 'This has to be the last one.');
+        own.file.failAt(node, 'super call must come last');
       }
     }
     if (kind == .classLike) return;
     for (final node in own.parameters) {
       final modifiers = ParameterParts(tree.rightPlace(node)).modifiers(tree);
       if (modifiers.has(.isSuper)) {
-        own.file.failAt(node, 'There is no constructor above this.');
+        own.file.failAt(node, 'no superclass constructor to call');
       }
     }
   }
@@ -281,7 +301,7 @@ final class ConstructorRules(final Program _program) {
     if (own.initializers.length > 1) {
       own.file.failAt(
         own.initializers.firstWhere((node) => node != own.forwarded),
-        'Another constructor does all.',
+        'a redirecting constructor cannot have other initializers',
       );
     }
     final seen = {own.id};
@@ -291,9 +311,11 @@ final class ConstructorRules(final Program _program) {
       final id = _constructorOf(owner, name, own.id);
       if (id == .none) return;
       if (_modifiersOf(id).has(.factory)) {
-        next.file.failAt(next.forwarded, 'This is a factory.');
+        next.file.failAt(next.forwarded, 'cannot redirect to a factory');
       }
-      if (id == own.id) _declarations.fail(id, 'This calls itself.');
+      if (id == own.id) {
+        _declarations.fail(id, 'constructor redirects to itself');
+      }
       if (!seen.add(id)) return;
       next = ConstructorSource(_program, id);
     }
@@ -316,7 +338,7 @@ final class ConstructorRules(final Program _program) {
       if (own.target.isNone) return;
       if (next != id) around = Inference(_program, next).infer();
       next = DeclarationId(around.meaning(own.target).index);
-      if (next == id) _declarations.fail(id, 'This stands for itself.');
+      if (next == id) _declarations.fail(id, 'constructor redirects to itself');
       if (!seen.add(next)) return;
     }
   }
@@ -334,14 +356,14 @@ final class ConstructorRules(final Program _program) {
   void _checkConst(ConstructorSource own, ClassId owner) {
     if (own.modifiers.has(.factory)) {
       if (own.target.isNone && !own.modifiers.has(.external)) {
-        _declarations.fail(own.id, 'A factory with a body is not constant.');
+        _declarations.fail(own.id, 'a factory with a body cannot be const');
       }
       return;
     }
     if (!own.forwarded.isNone) {
       final name = own.tree.leftName(own.forwarded);
       if (!_isConstOf(owner, name, own.id)) {
-        own.file.failAt(own.forwarded, 'This one is not constant.');
+        own.file.failAt(own.forwarded, 'target constructor is not const');
       }
       return;
     }
@@ -351,13 +373,16 @@ final class ConstructorRules(final Program _program) {
       if (!modifiers.has(.isFinal) || modifiers.has(.late)) {
         _declarations.fail(
           own.id,
-          'A constant has no fields that can be set later.',
+          'a class with a const constructor can only have final fields',
         );
       }
     }
     if (_declarations.kind(owner) != .classLike) return;
     if (_program.members.mixesFields(owner)) {
-      _declarations.fail(own.id, 'A mixin of a constant has no fields.');
+      _declarations.fail(
+        own.id,
+        'a class with a const constructor cannot mix in fields',
+      );
     }
     final above = own.initializers
         .where((node) => own.tree.kind(node) == .superInitializer)
@@ -365,7 +390,7 @@ final class ConstructorRules(final Program _program) {
     final name = above == null ? NameId.unnamed : own.tree.leftName(above);
     final superclass = _types.classOf(_program.headers.superclassOf(owner));
     if (!_isConstOf(superclass, name, own.id)) {
-      _declarations.fail(own.id, 'The constructor above is not constant.');
+      _declarations.fail(own.id, 'superclass constructor is not const');
     }
   }
 }

@@ -64,7 +64,7 @@ final class ConstantExpressions(
 
   Never _fail(Node node, String message) => _file.failAt(node, message);
 
-  Never _failFor(Node node) => _fail(node, 'This is no constant.');
+  Never _failFor(Node node) => _fail(node, 'not a constant expression');
 
   /// What [value] is, which an operator made that has no answer for others.
   ConstantId _made(Node node, ConstantId value) {
@@ -103,7 +103,7 @@ final class ConstantExpressions(
     if (isInstance) return value;
     if (_isPotential) return .unknown;
     final text = _program.texts.of(_inside(wanted));
-    _fail(node, "This is no '$text'.");
+    _fail(node, 'constant is not of type $text');
   }
 
   /// Whether [value] has the [type], or null if that is not known.
@@ -260,7 +260,7 @@ final class ConstantExpressions(
     if (!canCompare) {
       return _isPotential
           ? .unknown
-          : _fail(node, "This runs an operator '==' of the program.");
+          : _fail(node, "a constant cannot call an '==' of the program");
     }
     return .ofBool(_values.operators.areEqual(left, right));
   }
@@ -311,6 +311,6 @@ final class ConstantExpressions(
         message = _tree.rightNode(node);
     if (!message.isNone) _potentially(message);
     if (value == .trueValue || value == .unknown) return;
-    _fail(node, 'This assertion does not hold.');
+    _fail(node, 'assertion failed');
   }
 }

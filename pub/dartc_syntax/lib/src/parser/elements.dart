@@ -5,7 +5,7 @@ extension on Parser {
   Node _collection() {
     final start = _place, types = _typeArguments();
     final isList = _kind == .openBracket;
-    if (!isList && _kind != .openBrace) _fail('Elements have to be here.');
+    if (!isList && _kind != .openBrace) _fail('expected elements');
     final close = isList ? Token.closeBracket : Token.closeBrace;
     _advance();
     final from = _items.length;

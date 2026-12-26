@@ -176,7 +176,7 @@ extension on Inference {
     if (node == _unused) _unused = operand;
     final type = _use(operand, wanted);
     if (!_canWaitFor(type)) {
-      _fail(node, 'Nothing can wait for an extension type.');
+      _fail(node, 'cannot await an extension type that is not a Future');
     }
     _suspend();
     return _flattened(type);

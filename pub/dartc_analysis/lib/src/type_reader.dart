@@ -65,7 +65,10 @@ final class TypeReader(
         final prefix = NameId(_tree.field(names, 0));
         final name = NameId(_tree.field(names, 1));
         if (_library.defers(prefix)) {
-          _file.failAt(node, 'This library is not there from the start.');
+          _file.failAt(
+            node,
+            'a type of a deferred library is not allowed here',
+          );
         }
         return _declared(
           node,
@@ -73,7 +76,7 @@ final class TypeReader(
           name,
         );
       default:
-        _file.failAt(node, 'A type has to be here.');
+        _file.failAt(node, 'expected a type');
     }
   }
 
@@ -99,7 +102,7 @@ final class TypeReader(
       final own = _headers.expand(type);
       if (_types.kind(own) == .function &&
           _types.shapeOf(own).variableCount > 0) {
-        _file.failAt(node, 'This needs version 2.14 of the language.');
+        _file.failAt(node, 'needs language version 2.14');
       }
     }
   }
@@ -115,7 +118,7 @@ final class TypeReader(
     }
     if (isOutside(variable)) _file.failAt(node, noInstance);
     if (_tree.right(node) != 0) {
-      _file.failAt(node, 'A type parameter has no type arguments.');
+      _file.failAt(node, 'a type parameter cannot have type arguments');
     }
     return _types.variable(variable);
   }
@@ -135,7 +138,8 @@ final class TypeReader(
     return null;
   }
 
-  static const noInstance = 'There is no instance here that says which one.';
+  static const noInstance =
+      'type parameter is not available in a static context';
 
   /// Whether [variable] is one of the class around the declaration, which is
   /// static.
@@ -193,17 +197,17 @@ final class TypeReader(
       final text = _names.text(name);
       _file.failAt(
         node,
-        id == .none ? "There is no '$text'." : "'$text' is no type.",
+        id == .none ? "no type '$text' here" : "'$text' is not a type",
       );
     }
     final list = _tree.rightPlace(node);
     final (_, count) = _headers.variablesOf(id);
     if (list != .none && _tree.count(list) != count) {
-      _file.failAt(node, 'This type has $count type arguments.');
+      _file.failAt(node, 'expected $count type arguments');
     }
     if (list == .none && count > 0 && _isInBound) {
       if (!_headers.hasSimpleBounds(id)) {
-        _file.failAt(node, 'The type arguments have to be written here.');
+        _file.failAt(node, 'type arguments are required here');
       }
     }
     final arguments = list == .none

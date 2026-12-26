@@ -54,7 +54,11 @@ Future<int> runCommand(
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
-    errors.writeln(writesJson ? _dataOf(failure) : failure);
+    errors.writeln(switch (failure) {
+      _ when writesJson => _dataOf(failure),
+      CompileFailure() => failure.describe(Directory.current.path),
+      _ => failure,
+    });
     return 1;
   }
 }
@@ -94,8 +98,9 @@ String _dataOf(Exception failure) {
     if (lines.isNotEmpty) lines.writeln();
     lines.write(
       '{"path":${jsonEncode(problem.path)},"line":${problem.line},'
-      '"column":${problem.column},'
-      '"message":${jsonEncode(problem.message)}}',
+      '"column":${problem.column},"length":${problem.length},'
+      '"message":${jsonEncode(problem.message)},'
+      '"text":${jsonEncode(problem.text)}}',
     );
   }
   return '$lines';

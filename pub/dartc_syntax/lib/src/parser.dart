@@ -14,6 +14,7 @@ part 'parser/bodies.dart';
 part 'parser/classes.dart';
 part 'parser/directives.dart';
 part 'parser/elements.dart';
+part 'parser/ends.dart';
 part 'parser/expressions.dart';
 part 'parser/fields.dart';
 part 'parser/lookahead.dart';
@@ -32,6 +33,9 @@ part 'parser/types.dart';
 final class Parser(final Names _names) {
   final _tokens = Tokens();
   Tree _tree = Tree();
+
+  /// Holds what is only read to see how the source goes on.
+  final _trial = Tree();
 
   /// The token that is next, and its kind.
   int _at = 0;
@@ -74,7 +78,7 @@ final class Parser(final Names _names) {
     _start(tree, 0, source.length);
     _version = tree.version = .of(source, _place) ?? version;
     if (!_version.hasNullSafety) {
-      _fail('This is in a version of the language without null safety.');
+      _fail('language versions without null safety are not supported');
     }
     return _unit();
   }
@@ -133,10 +137,10 @@ final class Parser(final Names _names) {
       final last = _tokens.start(_at - 1);
       for (var i = last; i < _place; i++) {
         if (_tree.source[i] != 0x0a) continue;
-        _fail("'${kind.text}' has to follow this.", last);
+        _fail("expected '${kind.text}' after this", last);
       }
     }
-    _fail("'${kind.text}' has to be here.");
+    _fail("expected '${kind.text}'");
   }
 
   Never _fail(String message, [int? place]) =>
@@ -146,7 +150,7 @@ final class Parser(final Names _names) {
   /// that brought what starts at [place].
   void _since(int major, int minor, int place) {
     if (_version < LanguageVersion(major, minor)) {
-      _fail('This needs version $major.$minor of the language.', place);
+      _fail('needs language version $major.$minor', place);
     }
   }
 
@@ -157,10 +161,12 @@ final class Parser(final Names _names) {
   }
 
   NameId _name() {
-    if (!_kind.isName) _fail('A name has to be here.');
+    if (!_kind.isName) _fail('expected a name');
     if (_isAsync || _isGenerator) {
       if (_kind == .awaitWord || _kind == .yieldWord) {
-        _fail("'${_kind.text}' is no name in a function that waits or yields.");
+        _fail(
+          "'${_kind.text}' cannot be a name in an async or generator function",
+        );
       }
     }
     final name = _nameAt(_at);
@@ -171,7 +177,7 @@ final class Parser(final Names _names) {
   /// The name of a type or of an import.
   NameId _typeIdentifier() {
     if (_kind.isName && !_kind.isTypeName) {
-      _fail("'${_kind.text}' can not be the name of a type.");
+      _fail("'${_kind.text}' cannot name a type");
     }
     return _name();
   }

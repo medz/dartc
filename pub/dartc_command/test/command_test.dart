@@ -130,7 +130,9 @@ void main(List<String> arguments) {
       'path': File(source).resolveSymbolicLinksSync(),
       'line': 2,
       'column': 9,
+      'length': 1,
       'message': isNotEmpty,
+      'text': 'int b = c;',
     });
     // A library needs no main.
     _source('int a = 1;');
@@ -220,7 +222,7 @@ int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
         "import 'dart:ffi'; void main() => f(1); "
             '@Native<Void Function(VarArgs<(Handle,)>)>() '
             'external void f(Object o);',
-        'main.dart:1:35: Not supported yet: calling an external function',
+        'main.dart:1:35: error: not supported yet: calling an external function',
       ),
     ]) {
       final result = await _command([_source(text), '-o', program.path]);
@@ -316,6 +318,8 @@ void _requests() {
       'line': 1,
       'column': 9,
       'message': isNotEmpty,
+      'text': "int x = 'a';",
+      'length': 3,
     });
     final (ran, _) = await _ask({
       'command': 'cli',

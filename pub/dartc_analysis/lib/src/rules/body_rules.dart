@@ -64,9 +64,9 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     final kind = _tree.kind(node);
     switch (kind) {
       case .thisExpression when !_around.hasThis:
-        _file.failAt(node, "There is no 'this' here.");
+        _file.failAt(node, "no 'this' here");
       case .superExpression when !_around.hasSuper:
-        _file.failAt(node, "There is no 'super' here.");
+        _file.failAt(node, "no 'super' here");
       case .function:
         return _seeFunction(node);
       case .functionType:
@@ -78,7 +78,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
           _checkLoop(_tree.nodeAt(_tree.leftPlace(node), 0));
         }
         if (kind == .awaitForIn && !_around.modifiers.has(.isAsync)) {
-          _file.failAt(node, 'This function does not wait.');
+          _file.failAt(node, "'await' needs an async function");
         }
         return _within(_Target(_targets, isLoop: true), node);
       case .labeled:
@@ -91,14 +91,17 @@ final class BodyRules(final Names _names, final SourceFile _file) {
         _isLate = isLate;
         return;
       case .awaiting when _isLate:
-        _file.failAt(node, 'A late variable does not wait for its value.');
+        _file.failAt(
+          node,
+          "'await' is not allowed in the initializer of a late variable",
+        );
       case .switchStatement:
         final cases = <NameId>{};
         for (final member in _all(_tree.rightPlace(node))) {
           for (final head in _all(_tree.leftPlace(member))) {
             if (_tree.kind(head) == .label &&
                 !cases.add(_tree.leftName(head))) {
-              _file.failAt(head, 'Another case has this label.');
+              _file.failAt(head, 'duplicate label');
             }
           }
         }
@@ -106,7 +109,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       case .breaking || .continuing:
         _checkJump(node, isBreak: kind == .breaking);
       case .rethrowing when !_isInCatch:
-        _file.failAt(node, 'Nothing is caught here.');
+        _file.failAt(node, "'rethrow' is only allowed in a catch clause");
       case .catchClause:
         final isInCatch = _isInCatch;
         _isInCatch = true;
@@ -115,10 +118,10 @@ final class BodyRules(final Names _names, final SourceFile _file) {
         return;
       case .returning when !_tree.leftNode(node).isNone:
         if (_around.modifiers.has(.generator) || _around.isConstructor) {
-          _file.failAt(node, 'Nothing can be returned here.');
+          _file.failAt(node, 'cannot return a value here');
         }
       case .yielding || .yieldingAll when !_around.modifiers.has(.generator):
-        _file.failAt(node, 'This function is no generator.');
+        _file.failAt(node, "'yield' needs a generator function");
       default:
     }
     _parts(node);
@@ -132,7 +135,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       _ => false,
     };
     if (isVariable && _tree.modifiersAt(_tree.leftPlace(first), 0).has(.late)) {
-      _file.failAt(first, 'The variable of a loop can not be late.');
+      _file.failAt(first, 'a loop variable cannot be late');
     }
   }
 
@@ -175,8 +178,8 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     _file.failAt(
       node,
       label == .none
-          ? 'There is nothing around this to go on with.'
-          : "There is no '${_names.text(label)}' around this.",
+          ? 'no loop or label to jump to'
+          : "no label '${_names.text(label)}' around this",
     );
   }
 
@@ -195,7 +198,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     _isLate = false;
     final body = parts.body(_tree);
     if (body.isNone || _tree.kind(body) == .noBody) {
-      _file.failAt(node, 'This function has no body.');
+      _file.failAt(node, 'missing function body');
     }
     checkTypeParameters(parts.typeParameters(_tree));
     checkParameters(parts.parameters(_tree), _around);
@@ -213,7 +216,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     for (final node in _all(list)) {
       final name = _tree.leftName(node);
       if (name != .wildcard && !names.add(name)) {
-        _file.failAt(node, 'This name is already declared here.');
+        _file.failAt(node, 'name is already declared');
       }
     }
   }
@@ -225,18 +228,18 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       final parts = ParameterParts(_tree.rightPlace(node));
       final modifiers = parts.modifiers(_tree), name = _tree.leftName(node);
       if (modifiers.has(Modifiers.isFinal | .isVar) && !around.declaresFields) {
-        _file.failAt(node, 'Only a constructor in a header declares fields.');
+        _file.failAt(node, 'only a primary constructor can declare fields');
       }
       if (modifiers.has(Modifiers.isThis | .isSuper) && !around.setsFields) {
-        _file.failAt(node, 'Only a constructor sets fields.');
+        _file.failAt(node, "only a constructor can have 'this' parameters");
       }
       final isCovariant =
           around.isInstance || around.declaresFields && modifiers.has(.isVar);
       if (modifiers.has(.covariant) && !isCovariant) {
-        _file.failAt(node, 'This is not called for an instance.');
+        _file.failAt(node, "'covariant' is only allowed on instance members");
       }
       if (modifiers.has(.isRequired) && !parts.byDefault(_tree).isNone) {
-        _file.failAt(node, 'A parameter that is required has no default.');
+        _file.failAt(node, 'a required parameter cannot have a default value');
       }
       _checkName(node, name, modifiers);
       if (name == .wildcard) continue;
@@ -245,7 +248,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       final isPrivate = modifiers.has(.named) && _names.isPrivate(name);
       if (isKnown ||
           isPrivate && !names.add(_names.add(_names.text(name).substring(1)))) {
-        _file.failAt(node, 'This name is already declared here.');
+        _file.failAt(node, 'name is already declared');
       }
     }
   }
@@ -256,7 +259,7 @@ final class BodyRules(final Names _names, final SourceFile _file) {
     final text = _names.text(name);
     final isPublic = text.length > 1 && RegExp('^_[A-Za-z]').hasMatch(text);
     if (!modifiers.has(Modifiers.isThis | .isFinal | .isVar) || !isPublic) {
-      _file.failAt(node, 'Callers can not give a private name.');
+      _file.failAt(node, 'a named parameter cannot be private');
     }
   }
 
@@ -267,14 +270,14 @@ final class BodyRules(final Names _names, final SourceFile _file) {
       final parts = ParameterParts(_tree.rightPlace(node));
       final modifiers = parts.modifiers(_tree), name = _tree.leftName(node);
       if (!parts.byDefault(_tree).isNone) {
-        _file.failAt(node, 'There is no default value in a type.');
+        _file.failAt(node, 'a function type cannot have default values');
       }
       final isNamed = modifiers.has(.named);
       if (isNamed && _names.isPrivate(name)) {
-        _file.failAt(node, 'Callers can not give a private name.');
+        _file.failAt(node, 'a named parameter cannot be private');
       }
       if (name != .none && name != .wildcard && !names.add(name)) {
-        _file.failAt(node, 'This name is already declared here.');
+        _file.failAt(node, 'name is already declared');
       }
     }
   }

@@ -4,6 +4,7 @@ import 'algebra.dart';
 import 'constraints.dart';
 import 'declarations.dart';
 import 'exhaustiveness.dart';
+import 'failure.dart';
 import 'flow.dart';
 import 'ids.dart';
 import 'libraries.dart';
@@ -50,6 +51,10 @@ final class Inference(
   /// is looked at, or what annotations are directly in.
   final DeclarationId _owner, {
   final SourceFile? _source,
+
+  /// The statements that a failure was found in before, to find those behind
+  /// them.
+  final Set<Node> _skipped = const {},
 }) {
   late final SourceFile _file = _source ?? _declarations.fileOf(_owner);
   late final Library _library = _declarations.libraryOf(_owner);
@@ -62,8 +67,8 @@ final class Inference(
       }
     },
   );
-  static const _noValue = 'This has no value to be used.';
-  static const _outOfBounds = 'A type argument is not below its bound.';
+  static const _noValue = 'a void value cannot be used';
+  static const _outOfBounds = 'type argument does not match its bound';
   late final Tree _tree = _file.tree;
 
   Declarations get _declarations => _program.declarations;
@@ -85,6 +90,10 @@ final class Inference(
   );
 
   final body = TypedBody();
+
+  /// The innermost statement in which this failed.
+  Node failed = .none;
+
   final _locals = Locals();
   late final _binder = LocalBinder(_tree, _locals, source: _file.uri);
   late final _flow = Flow(_algebra, _locals);

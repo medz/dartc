@@ -21,7 +21,7 @@ extension on Inference {
     final arguments = Arguments(_tree.rightPlace(node));
     if (_namedType(left) case final type?) {
       if (_declarations.kind(type.id) == .extension) {
-        _fail(node, 'An extension that is applied is no value.');
+        _fail(node, 'an applied extension is not a value');
       }
       return _callConstructor(node, type, .unnamed, arguments, context);
     }
@@ -79,7 +79,7 @@ extension on Inference {
   void _requireFinished(Node target) {
     if (_tree.kind(target) != .name) return;
     if (_unfinished.contains(_locals.meaning(target))) {
-      _fail(target, 'The type of what this returns depends on itself.');
+      _fail(target, 'return type depends on itself');
     }
   }
 
@@ -114,7 +114,7 @@ extension on Inference {
       body.setMeaning(node, Meaning.member(member));
       if (member.kind == .field ||
           member.id != .none && !_declarations.isMethod(member.id)) {
-        _fail(node, "This 'call' is no method.");
+        _fail(node, "'call' is not a method");
       }
       type = _program.lookup.interfaceOf(member.type);
     }
@@ -213,7 +213,7 @@ extension on Inference {
     Node node,
   ) {
     final type = _tree.leftNode(node), written = _tree.rightPlace(type);
-    if (_locals.meaning(type) != .none) _fail(type, 'A class has to be here.');
+    if (_locals.meaning(type) != .none) _fail(type, 'expected a class');
     final arguments = written == .none ? null : _reader.readAll(written);
     var name = _tree.rightName(node);
     if (name == .none) name = .unnamed;
@@ -245,7 +245,7 @@ extension on Inference {
         : DeclarationId.none;
     final owner = id == .none ? id : _classOf(id);
     if (owner == .none || !_declarations.kind(owner).isClass) {
-      _fail(node, 'A class has to be here.');
+      _fail(node, 'expected a class');
     }
     return id;
   }
@@ -269,7 +269,7 @@ extension on Inference {
     if (types != .none) {
       final written = _reader.readAll(types);
       if (written.length != count) {
-        _fail(node, 'This function has $count type arguments.');
+        _fail(node, 'expected $count type arguments');
       }
       _requireBounds(node, type, written);
       _setArguments(node, written);
@@ -297,7 +297,10 @@ extension on Inference {
       final bound = _types.open(shape.bound(index), arguments);
       if (!_subtypes.isSubtype(argument, bound)) {
         final text = _text(argument);
-        _fail(node, "The type argument '$text' is no '${_text(bound)}'.");
+        _fail(
+          node,
+          'type argument $text does not match its bound ${_text(bound)}',
+        );
       }
     }
   }
@@ -323,12 +326,12 @@ extension on Inference {
               ? _namedParameter(argument, shape)
               : position < shape.positionalCount
               ? shape.positional(position++)
-              : _fail(argument, 'There is no parameter for this.'),
+              : _fail(argument, 'too many positional arguments'),
         ),
     ];
     if (position < shape.required) {
-      final count = shape.required - position;
-      _fail(node, 'Positional arguments are missing here: $count.');
+      final type = _text(shape.positional(position));
+      _fail(node, 'missing argument of type $type');
     }
     _requireNamed(node, arguments, shape, {...?forwarded?.named});
     return values;
@@ -345,21 +348,21 @@ extension on Inference {
     for (final argument in arguments) {
       if (_tree.kind(argument) == .named &&
           !names.add(_tree.leftName(argument))) {
-        _fail(argument, 'This argument is already here.');
+        _fail(argument, 'duplicate argument');
       }
     }
     for (var i = 0; i < shape.namedCount; i++) {
       final parameter = shape.named(i);
       if (parameter.isRequired && !names.contains(parameter.name)) {
         final text = _names.text(parameter.name);
-        _fail(node, "The argument '$text' is missing here.");
+        _fail(node, "missing argument '$text'");
       }
     }
   }
 
   TypeId _namedParameter(Node argument, FunctionShape shape) {
     final index = shape.indexOf(_tree.leftName(argument));
-    if (index < 0) _fail(argument, 'There is no parameter with this name.');
+    if (index < 0) _fail(argument, 'no parameter with this name');
     return shape.named(index).type;
   }
 

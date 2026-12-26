@@ -49,7 +49,7 @@ extension on Parser {
         .mixin => Modifiers.abstract | .base,
         _ => .abstract,
       };
-      if (!modifiers.isOnly(before)) _fail('This word can not be here.');
+      if (!modifiers.isOnly(before)) _fail('modifier is not allowed here');
       if (next != .abstract) _since(3, 0, _place);
       modifiers |= next;
       _advance();
@@ -57,7 +57,7 @@ extension on Parser {
     _advance();
     final header = _header(modifiers);
     if (_kind == .assign && !header.primary.isNone) {
-      _fail('What applies mixins has no constructor of its own.');
+      _fail('a mixin application cannot have a constructor');
     }
     if (_take(.assign)) {
       final parts = _classParts(
@@ -80,7 +80,7 @@ extension on Parser {
     return _ofHeader(.classLike, header, parts);
   }
 
-  Never _expectMixins() => _fail("'with' has to be here.");
+  Never _expectMixins() => _fail("expected 'with'");
 
   /// The name of a class with its type parameters and, if it has one in its
   /// header, its constructor.
@@ -170,14 +170,14 @@ extension on Parser {
       return _ofHeader(.extensionType, header, parts);
     }
     if (_kind == .identifier && _nameAt(_at) == .type) {
-      _fail('An extension can not have this name.');
+      _fail('not allowed as the name of an extension');
     }
     final hasName = _kind != .less && (_kind != .onWord || _ahead() == .onWord);
     final place = hasName ? _place : start;
     final name = hasName ? _typeIdentifier() : NameId.none;
     final types = _typeParameters();
     final header = (start: place, name: name, types: types, primary: Node.none);
-    if (_kind != .onWord) _fail("'on' has to be here.");
+    if (_kind != .onWord) _fail("expected 'on'");
     final parts = _classParts(
       header,
       on: _types(.onWord),
@@ -216,7 +216,7 @@ extension on Parser {
         members = _list(from);
       }
     }
-    if (constants == .none) _fail('An enum has a value.');
+    if (constants == .none) _fail('an enum needs a value');
     _expect(.closeBrace);
     final parts = _classParts(
       header,

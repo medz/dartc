@@ -12,7 +12,12 @@ extension on Parser {
         .part => true,
         _ => last != .part,
       };
-      if (!canFollow) _fail('This has to be in front of the others.', start);
+      if (!canFollow) {
+        _fail(
+          "directives must come first, 'library', imports and exports before parts",
+          start,
+        );
+      }
       last = kind;
       _push(node);
     }
@@ -68,7 +73,7 @@ extension on Parser {
     var modifiers = Modifiers.none, prefix = NameId.none;
     if (kind == .import && _take(.deferredWord)) {
       modifiers = .deferred;
-      if (_kind != .asWord) _fail("'as' has to be here.");
+      if (_kind != .asWord) _fail("expected 'as'");
     }
     if (kind == .import && _take(.asWord)) prefix = _typeIdentifier();
     while (_kind == .showWord || _kind == .hideWord) {

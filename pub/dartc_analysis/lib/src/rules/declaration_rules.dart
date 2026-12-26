@@ -59,7 +59,7 @@ final class DeclarationRules(final Program _program) {
     final modifiers = _declarations.modifiers(id);
     if (_declarations.kind(id).hasBody &&
         modifiers.has(Modifiers.static | .abstract | .covariant)) {
-      _declarations.fail(id, 'Only a member of a class can be this.');
+      _declarations.fail(id, 'modifier is only allowed in a class');
     }
     final library = _declarations.libraryOf(id);
     final name = _program.names.text(_declarations.name(id));
@@ -67,10 +67,10 @@ final class DeclarationRules(final Program _program) {
         library != _program.libraries.core &&
         (_declarations.kind(id).hasMembers ||
             _declarations.kind(id) == .alias)) {
-      _declarations.fail(id, "'Function' can not be the name of a type.");
+      _declarations.fail(id, "'Function' cannot name a type");
     }
     if (_isMain(id) && _declarations.kind(id) != .function) {
-      _declarations.fail(id, "'main' is a function.");
+      _declarations.fail(id, "'main' must be a function");
     }
   }
 
@@ -94,14 +94,14 @@ final class DeclarationRules(final Program _program) {
     final around = _inside(id, modifiers);
     final hasBody = tree.kind(body) != .noBody;
     if (hasBody && modifiers.has(.external)) {
-      _declarations.fail(id, 'An external function has no body.');
+      _declarations.fail(id, 'an external function cannot have a body');
     }
     final canBeAbstract =
         _isOfInstances(id) &&
         _around(id) != .extension &&
         _around(id) != .extensionType;
     if (!hasBody && !modifiers.has(.external) && !canBeAbstract) {
-      _declarations.fail(id, 'This function has no body.');
+      _declarations.fail(id, 'missing function body');
     }
     rules
       ..checkTypeParameters(parts.typeParameters(tree))
@@ -109,7 +109,7 @@ final class DeclarationRules(final Program _program) {
       ..checkParts(_declarations.nodeOf(id), around);
     if (modifiers.has(.setter)) {
       if (modifiers.has(Modifiers.isAsync | .generator)) {
-        file.failAt(body, 'A setter can not wait or yield.');
+        file.failAt(body, 'a setter cannot be async or a generator');
       }
       _requireVoid(id, parts);
     }
@@ -121,7 +121,7 @@ final class DeclarationRules(final Program _program) {
     final tree = _declarations.fileOf(id).tree, result = parts.result(tree);
     if (result.isNone) return;
     if (_headers.readerOf(id).read(result) == TypeId.voidType) return;
-    _declarations.fail(id, "This returns nothing, so its type is 'void'.");
+    _declarations.fail(id, 'return type must be void');
   }
 
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3279-L3338)
@@ -134,13 +134,16 @@ final class DeclarationRules(final Program _program) {
       _ => _program.names.text(name) == '~' ? 0 : 1,
     };
     if (count != wanted) {
-      _declarations.fail(id, 'Parameters that this operator has: $wanted.');
+      _declarations.fail(
+        id,
+        'operator needs $wanted ${wanted == 1 ? 'parameter' : 'parameters'}',
+      );
     }
     for (var i = 0; i < count; i++) {
       final node = tree.itemNode(list, i);
       final modifiers = ParameterParts(tree.rightPlace(node)).modifiers(tree);
       if (modifiers.has(Modifiers.optional | .named)) {
-        _declarations.fail(id, 'An operator needs all of its parameters.');
+        _declarations.fail(id, 'operator parameters must be required');
       }
     }
     if (name == .indexSet) _requireVoid(id, parts);
@@ -154,15 +157,15 @@ final class DeclarationRules(final Program _program) {
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20950-L21050)
   void _checkMain(DeclarationId id, FunctionParts parts) {
     if (!_declarations.isMethod(id)) {
-      _declarations.fail(id, "'main' is a function.");
+      _declarations.fail(id, "'main' must be a function");
     }
     final shape = _program.types.shapeOf(_program.members.typeOf(id));
     if (shape.required > 2) {
-      _declarations.fail(id, "'main' gets no more than two arguments.");
+      _declarations.fail(id, "'main' cannot require more than 2 parameters");
     }
     for (var i = 0; i < shape.namedCount; i++) {
       if (shape.named(i).isRequired) {
-        _declarations.fail(id, "'main' gets no arguments with names.");
+        _declarations.fail(id, "'main' cannot require named parameters");
       }
     }
     if (shape.positionalCount == 0) return;
@@ -170,7 +173,10 @@ final class DeclarationRules(final Program _program) {
       _program.types.interface(_program.coreClass('String')),
     ]);
     if (!_program.algebra.subtypes.isSubtype(given, shape.positional(0))) {
-      _declarations.fail(id, "'main' gets a list of strings.");
+      _declarations.fail(
+        id,
+        "first parameter of 'main' must accept List<String>",
+      );
     }
   }
 
@@ -206,12 +212,12 @@ final class DeclarationRules(final Program _program) {
     rules.check(value, _inside(id, .none, hasThis: hasThis));
     if (isOfInstances) {
       if (modifiers.has(.isConst)) {
-        _declarations.fail(id, 'A constant is static in a class.');
+        _declarations.fail(id, 'a const field must be static');
       }
       final isInExtension =
           _around(id) == .extension || _around(id) == .extensionType;
       if (isInExtension && !modifiers.has(.external)) {
-        _declarations.fail(id, 'There is no place for a field here.');
+        _declarations.fail(id, 'instance fields are not allowed here');
       }
       return;
     }
@@ -219,7 +225,7 @@ final class DeclarationRules(final Program _program) {
     final type = _program.members.typeOf(id);
     if (modifiers.has(.isFinal) ||
         !_program.algebra.subtypes.isNullable(type)) {
-      _declarations.fail(id, 'This variable needs a value.');
+      _declarations.fail(id, 'variable needs an initial value');
     }
   }
 }

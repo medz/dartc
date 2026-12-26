@@ -181,8 +181,8 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
         (modifiers.has(.late) ||
             _algebra.subtypes.isNullable(_declared[local.index]!));
     if (isFree && !modifiers.has(.late)) return null;
-    if (isUnassigned(local)) return 'This has no value here.';
-    return modifiers.has(.late) ? null : 'This can have no value here.';
+    if (isUnassigned(local)) return 'not assigned yet';
+    return modifiers.has(.late) ? null : 'may not be assigned yet';
   }
 
   /// Why [local] can not be set here, or null if it can.
@@ -190,13 +190,13 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   String? whyUnwritable(LocalId local) {
     final modifiers = _modifiers[local.index]!;
     if (_locals.kind(local) == .function || modifiers.has(.isConst)) {
-      return 'This can not be set.';
+      return 'cannot assign to this';
     }
     if (!modifiers.has(.isFinal)) return null;
     final isFree = modifiers.has(.late)
-        ? !isAssigned(local)
+        ? !isAssigned(local) || isUnassigned(local)
         : isUnassigned(local);
-    return isFree ? null : 'This can only be set once.';
+    return isFree ? null : 'a final variable can only be assigned once';
   }
 
   /// Whether nothing can set [local] a second time.
@@ -433,13 +433,13 @@ final class Flow(final Algebra _algebra, final Locals _locals) {
   }
 
   /// Tells that [local] has a new value of the type [written].
-  void assign(LocalId local, TypeId written) {
+  void assign(LocalId local, TypeId written, {bool isUnassigned = false}) {
     final slot = local.index, fact = now._of(slot) ?? const _Fact();
     final facts = [...now._with(slot, fact)._facts];
     facts[slot] = fact.copy(
       chain: fact.isCaptured ? fact.chain : _chainOf(local, fact, written),
       isAssigned: true,
-      isUnassigned: false,
+      isUnassigned: isUnassigned,
       version: ++_versions,
     );
     _forget(facts, slot);

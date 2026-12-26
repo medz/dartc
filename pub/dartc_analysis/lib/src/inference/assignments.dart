@@ -149,7 +149,7 @@ extension on Inference {
   }
 
   _Destination _static(Node node, TypeId before, Meaning meaning) {
-    if (meaning.index == 0) _fail(node, 'This can not be set.');
+    if (meaning.index == 0) _fail(node, 'cannot assign to this');
     body.setWritten(node, meaning);
     final type = _program.members.typeOf(meaning.declaration);
     return _Destination(before: before, type: type);
@@ -184,7 +184,7 @@ extension on Inference {
         _library,
       );
       if (!member.kind.isFound) {
-        _fail(node, 'The extension has nothing that sets this.');
+        _fail(node, 'extension has no such setter');
       }
       return member;
     }

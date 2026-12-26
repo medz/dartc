@@ -86,7 +86,7 @@ extension on Inference {
     final isAsync = modifiers.has(.isAsync);
     final isGenerator = modifiers.has(.generator);
     if (wanted == TypeId.voidType) {
-      if (isGenerator) _fail(node, 'A generator returns something.');
+      if (isGenerator) _fail(node, 'a generator cannot return void');
       return;
     }
     if (!isAsync && !isGenerator) return;
@@ -96,7 +96,10 @@ extension on Inference {
         ? _program.asyncClass('Stream')
         : _program.coreClass('Iterable');
     if (!_subtypes.isSubtype(_types.interface(type, [TypeId.never]), wanted)) {
-      _fail(node, "This does not return a '${_text(wanted)}'.");
+      _fail(
+        node,
+        'an async or generator function cannot return ${_text(wanted)}',
+      );
     }
   }
 
@@ -112,10 +115,10 @@ extension on Inference {
     if (function.isGenerator) return;
     final value = function.isAsync ? _futureValue(type) : type;
     if (isEnding && !_subtypes.isSubtype(TypeId.nullType, value)) {
-      _fail(node, "The end returns no '${_text(value)}'.");
+      _fail(node, 'missing return of ${_text(value)}');
     }
     if (!function.empty.isNone && !_isEmpty(value)) {
-      _fail(function.empty, "A '${_text(value)}' has to be returned.");
+      _fail(function.empty, 'expected a value of type ${_text(value)}');
     }
   }
 
@@ -138,7 +141,7 @@ extension on Inference {
       _coerceReturned(value, type, function);
       final own = _resultOf(type, function);
       if (function.isDeclared && _isVoid(function) && !_isEmpty(own)) {
-        _fail(value, 'Nothing is to be returned here.');
+        _fail(value, 'cannot return a value here');
       }
       function.returned = _algebra.bounds.up(function.returned, own);
     }

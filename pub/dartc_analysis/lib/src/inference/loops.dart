@@ -97,7 +97,7 @@ extension on Inference {
     if (_subtypes.isBottom(type)) return TypeId.never;
     if (_types.kind(type) == .dynamicType) return TypeId.dynamicType;
     final name = _names.text(_declarations.name(sequence));
-    _fail(value, "A '$name' is wanted here, and not a '${_text(type)}'.");
+    _fail(value, 'expected $name, found ${_text(type)}');
   }
 
   void _forIn(Node node, Node inside, _Jumps jumps, void Function(Node) see) {
@@ -127,7 +127,7 @@ extension on Inference {
     _flow.forgetCondition();
     final before = _enterLoop(node, jumps);
     if (target != null && _flow.isSetOnce(target.local)) {
-      _fail(variable, 'This can only be set once.');
+      _fail(variable, 'a final variable can only be assigned once');
     }
     if (isPattern) {
       _bindPattern(

@@ -36,7 +36,7 @@ void main() {
   const Check((number > 3 ? 'more' : 'less') == 'more');
   const Check((null ?? number) == 7 && number is int && number is! String);
   const Check((number as num) == 7 && -1 >>> 60 == 15);
-  const Check(number == 8); //! This assertion does not hold.
+  const Check(number == 8); //! assertion failed
 }
 ''');
 
@@ -101,19 +101,19 @@ class Range {
   Range.later(this.from) : to = from;
 }
 const a = Range(1, 2);
-const b = Range(2, 1); //! This assertion does not hold.
-const c = Range.short(2, 1); //! This assertion does not hold.
-const d = Range.later(1); //! This constructor is not constant.
-const e = Plain(); //! This constructor is not constant.
-const f = new Range(1, 2); //! This is no constant.
+const b = Range(2, 1); //! assertion failed
+const c = Range.short(2, 1); //! assertion failed
+const d = Range.later(1); //! constructor is not const
+const e = Plain(); //! constructor is not const
+const f = new Range(1, 2); //! not a constant expression
 class Self {
   final Object other;
-  const Self() : other = const Self(); //! The value of this depends on itself.
+  const Self() : other = const Self(); //! value depends on itself
 }
-const g = h; //! The type of this depends on itself.
-const h = g; //! The type of this depends on itself.
+const g = h; //! type depends on itself
+const h = g; //! type depends on itself
 void inside<T>() {
-  const [T]; //! A type parameter is no constant.
+  const [T]; //! a constant cannot use a type parameter
 }
 ''');
 
@@ -125,16 +125,16 @@ class Box {
   final int size = 1;
   const Box();
 }
-const a = call(); //! This is no constant.
-const b = read; //! This is no constant.
-const c = once; //! This is no constant.
-const d = Box().size; //! This is no constant.
-const e = () => 1; //! This is no constant.
-const f = (1 as int?)!; //! This is no constant.
-const g = [for (var i = 0; i < 2; i++) i]; //! This is no constant.
-const h = 1 as String; //! This is no 'String'.
+const a = call(); //! not a constant expression
+const b = read; //! not a constant expression
+const c = once; //! not a constant expression
+const d = Box().size; //! not a constant expression
+const e = () => 1; //! not a constant expression
+const f = (1 as int?)!; //! not a constant expression
+const g = [for (var i = 0; i < 2; i++) i]; //! not a constant expression
+const h = 1 as String; //! constant is not of type String
 void main(List<String> arguments) {
-  const i = arguments; //! This is no constant.
+  const i = arguments; //! not a constant expression
 }
 extension on int {
   int operator [](int index) => index;
@@ -142,7 +142,7 @@ extension on int {
 extension type const Own(int value) implements int {
   int operator +(int other) => value;
 }
-const j = Own(1) + 1; //! This is no constant.
+const j = Own(1) + 1; //! not a constant expression
 const k = Own(1) - 1;
 ''');
 
@@ -153,15 +153,15 @@ class const Own(final int value) {
   @override
   int get hashCode => 1;
 }
-const a = 1 ~/ 0; //! This is no constant.
-const b = 1 << -1; //! This is no constant.
-const c = Own(1) == Own(1); //! This runs an operator '==' of the program.
+const a = 1 ~/ 0; //! not a constant expression
+const b = 1 << -1; //! not a constant expression
+const c = Own(1) == Own(1); //! a constant cannot call an '==' of the program
 const d = Own(1) == null;
 const e = true || 1 ~/ 0 == 1;
 const f = false && Own(1) == Own(2);
-const g = 9223372036854775808; //! This number needs more than 64 bits.
+const g = 9223372036854775808; //! number needs more than 64 bits
 const h = -9223372036854775808;
-const double i = 9007199254740993; //! No 'double' has exactly this value.
+const double i = 9007199254740993; //! no double has exactly this value
 const double j = 9007199254740992;
 ''');
 
@@ -173,11 +173,11 @@ class const Own(final int value) {
   @override
   int get hashCode => 1;
 }
-const a = {1, 1}; //! This is here already.
-const b = {'a': 1, 'a': 2}; //! This is here already.
-const c = {1, ...[1]}; //! This is here already.
-const d = {Own(1)}; //! This runs a method of the program to be found.
-const e = {0.5: 1}; //! This runs a method of the program to be found.
+const a = {1, 1}; //! duplicate element in a constant collection
+const b = {'a': 1, 'a': 2}; //! duplicate element in a constant collection
+const c = {1, ...[1]}; //! duplicate element in a constant collection
+const d = {Own(1)}; //! a constant key or element cannot have its own '==' or 'hashCode'
+const e = {0.5: 1}; //! a constant key or element cannot have its own '==' or 'hashCode'
 const f = [Own(1), Own(1)];
 const g = {if (false) 1, 1};
 const h = [?null, ?1, ...?null];
@@ -190,32 +190,32 @@ int call() => 1;
 class Sums {
   final int sum;
   const Sums(int a, int b) : sum = a + b;
-  const Sums.other(int a) : sum = a + call(); //! This is no constant.
-  const Sums.list(List<int> a) : sum = a.first; //! This is no constant.
+  const Sums.other(int a) : sum = a + call(); //! not a constant expression
+  const Sums.list(List<int> a) : sum = a.first; //! not a constant expression
 }
 class Fields {
-  final int own = call(); //! This is no constant.
+  final int own = call(); //! not a constant expression
   const Fields();
 }
 class Lists {
   final List<int> all;
-  const Lists(int a) : all = [a]; //! This is no constant.
+  const Lists(int a) : all = [a]; //! not a constant expression
 }
 const sum = Sums(1, 2);
 ''');
 
 void _testPlaces() => expectRules('''
 int call() => 1;
-void one([int a = call()]) {} //! This is no constant.
+void one([int a = call()]) {} //! not a constant expression
 void two(Object value) {
   switch (value) {
     case const (1 + 2):
-    case > 3: //! There is no member '>'.
+    case > 3: //! no member '>' on Object
   }
 }
 void three(int value) {
   final own = 1;
-  if (value case == own) {} //! This is no constant.
+  if (value case == own) {} //! not a constant expression
 }
 void four(int value) {
   const own = 1;
@@ -223,7 +223,7 @@ void four(int value) {
   if (value case own) {}
 }
 enum Five {
-  a(call()); //! This is no constant.
+  a(call()); //! not a constant expression
   const Five(int value);
 }
 ''');
@@ -251,11 +251,11 @@ void one() {
   void two(@own int b) {}
 }
 void three() {
-  @Mark(call()) //! This is no constant.
+  @Mark(call()) //! not a constant expression
   var a = 1;
 }
 void four(int c) {
-  @c //! This is no constant.
+  @c //! not a constant expression
   var a = 1;
 }
 ''');

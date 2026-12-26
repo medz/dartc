@@ -95,7 +95,7 @@ extension _Expressions on Inference {
     final type = _made(node, own, wanted);
     if (!_subtypes.isSubtype(type, wanted)) {
       final text = _text(wanted);
-      _fail(node, "A '$text' is wanted here, and not a '${_text(own)}'.");
+      _fail(node, 'expected $text, found ${_text(own)}');
     }
     return type;
   }
@@ -240,7 +240,7 @@ extension _Expressions on Inference {
       case .record:
         return _record(node, context);
       default:
-        _fail(node, 'This is no expression.');
+        _fail(node, 'expected an expression');
     }
   }
 

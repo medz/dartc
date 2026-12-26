@@ -206,10 +206,11 @@ extension on Parser {
   /// of a conditional expression if one can be read.
   bool get _isConditional {
     if (!_startsExpression(_ahead())) return false;
-    final at = _at, items = _items.length, mark = _tree.mark;
+    final at = _at, items = _items.length, tree = _tree;
     final allowsFunctions = _allowsFunctions, colons = _colons;
     final isAsync = _isAsync, isGenerator = _isGenerator;
     var isConditional = true;
+    if (tree != _trial) _tree = _trial..clear(tree.source);
     try {
       _advance();
       _colons++;
@@ -227,7 +228,7 @@ extension on Parser {
     _isAsync = isAsync;
     _isGenerator = isGenerator;
     _items.length = items;
-    _tree.cut(mark);
+    _tree = tree;
     _goTo(at);
     return isConditional;
   }

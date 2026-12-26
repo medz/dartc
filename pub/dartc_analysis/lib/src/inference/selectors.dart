@@ -111,7 +111,7 @@ extension on Inference {
   TypeId? _staticProperty(Node node, Node left, NameId name) {
     if (_namedType(left) case final type? when _hasStatics(type.id)) {
       if (type.arguments != null && _staticIn(type.id, name, .get) != .none) {
-        _fail(node, 'A static member has no type arguments in front of it.');
+        _fail(node, 'type arguments are not allowed before a static member');
       }
       if (_declarations.kind(type.id) == .alias) {
         body.setMeaning(left, Meaning.of(.static, type.id.index));
@@ -164,7 +164,7 @@ extension on Inference {
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L363)
   Member _findOwn(Node node, NameId name, Slot slot) {
     if (!_hasThis) {
-      _fail(node, "'${_names.text(name)}' is not declared for this place.");
+      _fail(node, "no name '${_names.text(name)}' here");
     }
     final owner = _declarations.ownerOf(_owner);
     if (_declarations.kind(owner) == .extension) {
@@ -187,7 +187,13 @@ extension on Inference {
   Member _find(Node node, TypeId target, NameId name, Slot slot) {
     final member = _program.lookup.find(target, name, slot, _library);
     if (!member.kind.isFound) {
-      _fail(node, "There is no member '${_names.text(name)}'.");
+      final text = _names.text(name), isAlone = _tree.kind(node) == .name;
+      _fail(
+        node,
+        isAlone
+            ? "no name '$text' here"
+            : "no member '$text' on ${_text(target)}",
+      );
     }
     return member;
   }
@@ -206,12 +212,12 @@ extension on Inference {
     final key = _declarations.keyOf(name, _library, slot);
     final (id, type) = _program.members.findSuper(owner, key);
     if (id == .none) {
-      _fail(node, "There is no member '${_names.text(name)}' above.");
+      _fail(node, "superclass has no member '${_names.text(name)}'");
     }
     if (_declarations.kind(owner) != .mixin &&
         _declarations.isAbstract(id) &&
         !_isForwarded(owner)) {
-      _fail(node, "'${_names.text(name)}' has no body above.");
+      _fail(node, "'${_names.text(name)}' is abstract in the superclass");
     }
     return Member(.instance, type, id: id);
   }
@@ -254,7 +260,7 @@ extension on Inference {
         ? _types.shapeOf(type).variableCount
         : 0;
     if (arguments.length != count) {
-      _fail(node, 'This function has $count type arguments.');
+      _fail(node, 'expected $count type arguments');
     }
     _requireBounds(node, type, arguments);
     _setArguments(node, arguments);
@@ -314,7 +320,7 @@ extension on Inference {
       _library,
     );
     if (!member.kind.isFound) {
-      _fail(node, "The extension has no member '${_names.text(name)}'.");
+      _fail(node, "extension has no member '${_names.text(name)}'");
     }
     body.setMeaning(node, Meaning.member(member));
     _slot = Flow.noSlot;
