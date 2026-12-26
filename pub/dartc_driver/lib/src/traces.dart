@@ -118,25 +118,20 @@ final class _FunctionLabels(
   /// pair may have others in it. Those that come most often are replaced first,
   /// many at once.
   static (List<int>, List<int>, int) _paired(List<int> text) {
-    var codes = [...text, 0];
+    var codes = Uint16List.fromList([...text, 0]);
+    final counts = _PairCounts();
     final pairs = <int>[], endCodes = <int>[];
     final ends = Uint8List(4096)..[0] = 1;
     ends[10] = 1;
     while (pairs.length < 4096 - 128) {
-      final counts = <int, int>{};
+      counts.clear();
       for (var i = 1; i < codes.length; i++) {
         final a = codes[i - 1], b = codes[i];
         if (b == 0 || ends[a] != 0) continue;
-        final pair = a << 16 | b;
-        counts[pair] = (counts[pair] ?? 0) + 1;
+        counts.add(a << 16 | b);
       }
-      final most = counts.values.fold(0, max);
-      if (most < 3) break;
-      final least = max(3, most * 3 >> 2);
-      final often = [
-        for (final MapEntry(key: pair, value: count) in counts.entries)
-          if (count >= least) count << 32 | pair,
-      ]..sort();
+      final often = counts.most;
+      if (often.isEmpty) break;
       // No place may be in two of them.
       final left = Uint8List(4096), right = Uint8List(4096);
       final chosen = <int, int>{};
@@ -153,15 +148,14 @@ final class _FunctionLabels(
         }
         pairs.add(pair);
       }
-      final next = <int>[];
+      var length = 0;
       for (var i = 0; i < codes.length; i++) {
-        final code = i + 1 < codes.length && left[codes[i]] != 0
-            ? chosen[codes[i] << 16 | codes[i + 1]]
-            : null;
-        next.add(code ?? codes[i]);
+        final a = codes[i], b = i + 1 < codes.length ? codes[i + 1] : 0;
+        final code = left[a] != 0 && right[b] != 0 ? chosen[a << 16 | b] : null;
+        codes[length++] = code ?? a;
         if (code != null) i++;
       }
-      codes = next;
+      codes = .sublistView(codes, 0, length);
     }
     final order = [
       for (var i = 0; i < 128; i++) i,
@@ -183,6 +177,57 @@ final class _FunctionLabels(
       ],
       first,
     );
+  }
+}
+
+/// How often each pair of codes comes. A long text has few pairs, and is looked
+/// through many times.
+final class _PairCounts() {
+  /// The pair at each place, or zero, which is none, and its count.
+  var _pairs = Int32List(1 << 9), _counts = Int32List(1 << 9);
+
+  /// How many pairs there are, and the highest count.
+  var _length = 0, _most = 0;
+
+  void clear() {
+    _pairs.fillRange(0, _pairs.length, 0);
+    _counts.fillRange(0, _counts.length, 0);
+    _length = _most = 0;
+  }
+
+  void add(int pair, [int count = 1]) {
+    final last = _pairs.length - 1;
+    var at = pair * 0x9e3779b1 >> 16 & last;
+    while (_pairs[at] != pair) {
+      if (_pairs[at] == 0) {
+        _pairs[at] = pair;
+        _length++;
+        break;
+      }
+      at = at + 1 & last;
+    }
+    _most = max(_most, _counts[at] += count);
+    if (2 * _length > last) _grow();
+  }
+
+  void _grow() {
+    final pairs = _pairs, counts = _counts;
+    _pairs = Int32List(2 * pairs.length);
+    _counts = Int32List(2 * pairs.length);
+    _length = 0;
+    for (final (i, pair) in pairs.indexed) {
+      if (pair != 0) add(pair, counts[i]);
+    }
+  }
+
+  /// The pairs that come three times or more and at least three quarters as often
+  /// as any, each below its count, from the rarest on.
+  List<int> get most {
+    final least = max(3, _most * 3 >> 2);
+    return [
+      for (final (i, count) in _counts.indexed)
+        if (count >= least) count << 32 | _pairs[i],
+    ]..sort();
   }
 }
 
