@@ -71,9 +71,12 @@ void secure(int port, Pointer<Bool> isRefused, Pointer<Bool> isRead) {
     (socket) => socket.destroy(),
     onError: (Object error) => isRefused.value = error is CertificateException,
   );
-  SecureSocket.connect('localhost', port, onBadCertificate: (_) => true)
-      .then((socket) async => await utf8.decodeStream(socket) == 'secret')
-      .then((isRight) => isRead.value = isRight);
+  SecureSocket.connect('localhost', port, onBadCertificate: (_) => true).then((
+    socket,
+  ) async {
+    isRead.value = await utf8.decodeStream(socket) == 'secret';
+    socket.destroy();
+  });
 }
 
 int _walk(int n, int acc) {

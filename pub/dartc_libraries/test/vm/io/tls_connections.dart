@@ -272,8 +272,9 @@ Future<void> bothSides(Files files) async {
   assert(await refused);
   final server = await SecureServerSocket.bind('localhost', 0, files.server());
   final accepted = server.first;
-  await (connect(server.port).then((socket) => socket.close()), accepted).wait;
-  (await accepted).destroy();
+  final (socket, other) = await (connect(server.port), accepted).wait;
+  socket.destroy();
+  other.destroy();
 }
 
 /// RFC 9112, 9.8: only the word of the server tells that a response is whole
@@ -300,7 +301,8 @@ Future<void> cutResponses(Files files) async {
     return utf8.decodeStream(await request.close());
   }
 
-  assert(await get(server.port) == 'half');
+  // Secure Transport says it only to a client that ended itself.
+  if (!Platform.isMacOS) assert(await get(server.port) == 'half');
   assert(await fails<HttpException>(() => get(relay.port)));
   client.close();
   await relay.close();
