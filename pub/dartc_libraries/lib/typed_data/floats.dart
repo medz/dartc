@@ -13,7 +13,7 @@ base mixin _Floats<L extends TypedDataList<double>> on _Elements<double, L>
     if (other is! _TypedFloatList) return [...this, ...other];
     final count = length + other.length;
     final List<double> sum = other.runtimeType == runtimeType
-        ? _over(Bytes(count * elementSizeInBytes), 0, count)
+        ? _over(Bytes.unset(count * elementSizeInBytes), 0, count)
         : Float64List(count);
     return sum
       ..setRange(0, length, this)

@@ -15,7 +15,7 @@ base mixin _Integers<L extends TypedDataList<int>> on _Elements<int, L>
     if (other is! _TypedIntList) return [...this, ...other];
     final count = length + other.length;
     final List<int> sum = other.runtimeType == runtimeType
-        ? _over(Bytes(count * elementSizeInBytes), 0, count)
+        ? _over(Bytes.unset(count * elementSizeInBytes), 0, count)
         : Int64List(count);
     return sum
       ..setRange(0, length, this)

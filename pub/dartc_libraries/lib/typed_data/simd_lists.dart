@@ -6,7 +6,7 @@ base mixin _Lanes<E, L extends TypedDataList<E>> on _Elements<E, L> {
   List<E> operator +(List<E> other) {
     if (other is! L) return [...this, ...other];
     final count = length + other.length;
-    final List<E> sum = _over(Bytes(count * 16), 0, count);
+    final List<E> sum = _over(Bytes.unset(count * 16), 0, count);
     return sum
       ..setRange(0, length, this)
       ..setRange(length, count, other);

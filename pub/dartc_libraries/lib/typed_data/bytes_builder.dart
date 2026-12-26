@@ -97,7 +97,7 @@ final class _KeepingBuilder() implements BytesBuilder {
 
   @override
   Uint8List toBytes() {
-    final bytes = Uint8List(_length);
+    final bytes = unsetBytes(_length);
     var at = 0;
     for (final part in _parts) {
       bytes.setRange(at, at += part.length, part);

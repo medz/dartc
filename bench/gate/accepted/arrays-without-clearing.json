@@ -1,0 +1,6 @@
+{
+  "why": "Lists that are written as a whole right after they are made are no longer cleared first. sublist takes 7% to 33% less time, and encoding ASCII, Latin-1 or UTF-8 10% to 21% less.",
+  "bytes": {
+    "dartc": 300
+  }
+}

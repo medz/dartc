@@ -40,7 +40,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
   L sublist(int start, [int? end]) {
     final count = RangeError.checkValidRange(start, end, length) - start;
     final size = elementSizeInBytes;
-    final copied = Bytes(count * size);
+    final copied = Bytes.unset(count * size);
     copied.copy(0, _bytes, start * size, count * size);
     return _over(copied, 0, count);
   }

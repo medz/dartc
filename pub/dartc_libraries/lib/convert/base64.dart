@@ -109,7 +109,7 @@ final class const Base64Encoder._(final bool _urlSafe)
   }
 
   static Bytes _checkedBytes(List<int> input, int start, int end) {
-    final bytes = Bytes(end - start);
+    final bytes = Bytes.unset(end - start);
     for (var i = start; i < end; i++) {
       final value = input[i];
       if (value & ~0xff != 0) {

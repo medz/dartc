@@ -33,7 +33,7 @@ final class const Utf8Decoder({final bool _allowMalformed = false})
 /// never a part of UTF-8.
 (Bytes, int) _blockOf(List<int> list, int start, int end) {
   if (list is Uint8List) return (bytesOf(list), 0);
-  final bytes = Bytes(end - start);
+  final bytes = Bytes.unset(end - start);
   for (var i = start; i < end; i++) {
     final value = list[i];
     bytes.set8(i - start, value & ~0xff == 0 ? value : 0xff);
