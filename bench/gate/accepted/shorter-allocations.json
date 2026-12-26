@@ -1,0 +1,7 @@
+{
+  "why": "The way to a new chunk writes the tag of the object where both ways meet, a few instructions more each time a chunk is full. Every other allocation is shorter: the compiler is 85 KB smaller, dart_style 0.6%.",
+  "instructions": {
+    "run medium": 3,
+    "run record_set": 120
+  }
+}

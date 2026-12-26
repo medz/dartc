@@ -1,7 +1,8 @@
 part of '../dartc_runtime.dart';
 
-/// A tag and an aligned byte count. The caller fills the payload before
-/// any read, publication or subsequent collection.
+/// An aligned byte count and a tag, which a caller that writes it leaves out.
+/// The caller fills the payload before any read, publication or subsequent
+/// collection.
 const allocateObject = Declaration(library: 'dartc:runtime', name: 'allocate');
 
 /// As [allocateBytes], but every byte of the new object must be written before
@@ -19,7 +20,7 @@ const allocateReferences = Declaration(
   name: 'allocateReferences',
 );
 
-/// A tag, the length of an array and its aligned byte count. What
+/// The aligned byte count of an array, its tag and its length. What
 /// [allocateBytes] and [allocateReferences] have in common.
 const _allocateCleared = Declaration(
   library: 'dartc:runtime',
@@ -395,7 +396,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
   LirFunction build(bool initial) {
     final reuse = plan.indexed;
     final entry = f.block(2);
-    final [tag, request] = entry.parameters;
+    final [request, tag] = entry.parameters;
     bytes = request;
     if (plan._rootless && initial) {
       final opened = f.block(1);

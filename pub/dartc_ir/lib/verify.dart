@@ -141,8 +141,9 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   _checkVectors(body, verifier);
   verifier.verify(false, arity, (block, value, operation) {
     switch (operation) {
-      case CallDirect(:final target, :final arguments):
-        verifier.call(block, value, target, arguments.length, signatures, true);
+      case CallDirect(:final target, :final arguments, :final signature):
+        final count = arguments.length + signature.unset;
+        verifier.call(block, value, target, count, signatures, true);
       case CallAddress(:final arguments, abi: null):
         verifier.callback(block, value, arguments.length);
       case CallAddress(:final arguments, abi: final abi?):
