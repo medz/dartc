@@ -137,68 +137,45 @@ extension on FunctionEmitter {
 
   /// One instruction for the orders that have one, or else lane by lane.
   void _shuffleLanes(ShuffleLanes op, int d) {
-    final n = _readLanes(op.left, _doubleScratch);
-    final m = op.left == op.right ? n : _readLanes(op.right, d0 + 30);
+    final isOne = op.left == op.right;
     final wanted = [
       for (var i = 0; i < 4; i++)
-        (op.order >> 2 * i & 3) + (i < 2 || n == m ? 0 : 4),
+        (op.order >> 2 * i & 3) + (i < 2 || isOne ? 0 : 4),
     ];
-    final numbers = n == m ? 3 : 7;
+    final numbers = isOne ? 3 : 7;
     for (final MapEntry(key: opcode, value: order) in _orders.entries) {
       if (sameValues([for (final at in order) at & numbers], wanted)) {
+        final n = _readLanes(op.left, _doubleScratch);
+        final m = isOne ? n : _readLanes(op.right, d0 + 30);
         return _words.add(opcode | m << 16 | n << 5 | d);
       }
     }
-    if (n == m) {
-      // Another value can be in any register but V30 and V31.
-      final from = n == d && n != 30 ? 30 : n;
-      if (from != n) _words.add(0x4ea01c00 | n << 16 | n << 5 | from); // MOV
-      final first = wanted.first;
-      _words.add(0x4e040400 | first << 19 | from << 5 | d); // DUP
-      for (var i = 1; i < 4; i++) {
-        if (wanted[i] != first) _putLane(d, i, from, wanted[i]);
-      }
-      return;
+    // Another value can be in any register but V30 and V31, and the last of
+    // these is that of a result on the stack. So V30 takes one operand after the
+    // other, if they are there too.
+    void keep(int spare) =>
+        _words.add(0x4ea01c00 | d << 16 | d << 5 | spare); // MOV
+    void put(int i, int n) {
+      final at = (wanted[i] & 3) << 13;
+      // DUP sets all lanes, and INS the others.
+      if (i == 0) _words.add(0x4e040400 | at << 6 | n << 5 | d);
+      if (wanted[i] == wanted[0]) return;
+      _words.add(0x6e040400 | i << 19 | at | n << 5 | d);
     }
-    final [a, b, x, y] = [for (final at in wanted) at & 3];
-    if (d == n) {
-      _pairLanes(d, 0, a, b);
-      _putLane(d, 2, m, x);
-      _putLane(d, 3, m, y);
-    } else if (d == m) {
-      _pairLanes(d, 2, x, y);
-      _putLane(d, 0, n, a);
-      _putLane(d, 1, n, b);
-    } else {
-      _words.add(0x4e040400 | a << 19 | n << 5 | d); // DUP
-      if (b != a) _putLane(d, 1, n, b);
-      _putLane(d, 2, m, x);
-      _putLane(d, 3, m, y);
-    }
-  }
 
-  /// Makes the lanes [at] and after it of [d] what the lanes [first] and
-  /// [second] were. The other two lose what they have.
-  void _pairLanes(int d, int at, int first, int second) {
-    if (second != at) {
-      _putLane(d, at, d, first);
-      _putLane(d, at + 1, d, second);
-    } else if (first != at + 1) {
-      _putLane(d, at + 1, d, second);
-      _putLane(d, at, d, first);
-    } else {
-      final free = at ^ 2;
-      _putLane(d, free, d, at);
-      _putLane(d, at, d, first);
-      _putLane(d, at + 1, d, free);
+    var n = _readLanes(op.left, d0 + 30);
+    final right = _allocation.locations[op.right]!;
+    final isOver = right.isRegister && right.register == d0 + d;
+    if (n == d) {
+      keep(n = 30);
+    } else if (isOver) {
+      keep(31);
     }
-  }
-
-  /// Sets the lane [to] of [d] to the lane [at] of [from].
-  void _putLane(int d, int to, int from, int at) {
-    if (d == from && to == at) return;
-    final lanes = (to << 3 | 4) << 16 | at << 13;
-    _words.add(0x6e000400 | lanes | from << 5 | d); // INS
+    put(0, n);
+    put(1, n);
+    if (!isOne) n = isOver ? 31 : _readLanes(op.right, d0 + 30);
+    put(2, n);
+    put(3, n);
   }
 
   void _makeLanes(ValueId id, WordOp op) {
