@@ -178,9 +178,7 @@ extension on LibraryMir {
 
   _Word _constantObject(_Class c, Constant value, {bool general = false}) {
     if (general) _makeGeneral(c.kind);
-    if (value.about case final type?) {
-      return _typeObject(type, (value.type as InterfaceType).element.library);
-    }
+    if (value.about case final type?) return _typeObject(type);
     if (value.symbol case final name?) {
       return _symbolObject(name, value.privacy);
     }
