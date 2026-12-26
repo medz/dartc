@@ -7,8 +7,14 @@
 /// Or that of a nightly build of a commit, published under a tag:
 ///
 ///     dart tool/release_notes.dart <tag> <directory> --nightly=<commit>
+///
+/// Before a release, this moves the files of changes/ into a new section of
+/// CHANGELOG.md:
+///
+///     dart tool/release_notes.dart --collect <version> <date>
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 const _repository = 'https://github.com/medz/dartc';
@@ -16,7 +22,8 @@ const _repository = 'https://github.com/medz/dartc';
 /// Where the install scripts are served from.
 const _scripts = 'https://raw.githubusercontent.com/medz/dartc/main';
 
-/// The headings of a section of CHANGELOG.md, in their order.
+/// The headings of a section of CHANGELOG.md, in their order. A file of changes/
+/// has some of them.
 const groups = [
   '⚠️ Breaking changes',
   '🌍 Platforms',
@@ -55,6 +62,56 @@ typedef Archive = ({int bytes, String sha256});
   final compared = RegExp(r'/compare/v([^/)]+)\.\.\.').firstMatch(lines[start]);
   return (body: body, previous: compared?[1]);
 }
+
+/// The files that tell what changed since the last release. Each pull request
+/// adds its own, so that no two change the same lines.
+List<File> get changes {
+  final directory = Directory('changes');
+  // A release leaves none, and Git keeps no empty directory.
+  if (!directory.existsSync()) return [];
+  return directory.listSync().whereType<File>().toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+}
+
+/// What [texts] of changes say, one group after the other.
+String gather(Iterable<String> texts) {
+  final items = {for (final group in groups) group: <String>[]};
+  for (final text in texts) {
+    List<String>? group;
+    // A checkout on Windows may end lines with CR LF.
+    final lines = const LineSplitter().convert(text);
+    for (final line in lines.where((line) => line.isNotEmpty)) {
+      if (line.startsWith('### ')) {
+        group = items[line.substring(4)];
+        if (group == null) throw StateError('No group is named: $line');
+      } else if (group == null) {
+        throw StateError('No group is above: $line');
+      } else {
+        group.add(line);
+      }
+    }
+  }
+  return [
+    for (final MapEntry(:key, :value) in items.entries)
+      if (value.isNotEmpty) '### $key\n\n${value.join('\n')}',
+  ].join('\n\n');
+}
+
+/// [changelog] with a section of [version], released on [date], that says
+/// [body].
+String withSection(
+  String changelog, {
+  required String version,
+  required String date,
+  required String body,
+}) {
+  final compare = '$_repository/compare/v${_released(changelog)}...v$version';
+  return '## [$version]($compare) — $date\n\n$body\n\n$changelog';
+}
+
+/// The version of the newest section of [changelog].
+String _released(String changelog) =>
+    RegExp(r'^## \[([^\]]+)\]', multiLine: true).firstMatch(changelog)![1]!;
 
 /// The numbers of the issues and pull requests that [text] links.
 List<int> references(String text) => {
@@ -138,26 +195,15 @@ String _downloads(String tag, Map<String, Archive> archives) {
   );
 }
 
-/// The page of the nightly build named [tag] of [commit]. [changelog] is that
-/// of the commit.
+/// The page of the nightly build named [tag] of [commit]. [unreleased] is what
+/// changed since the version [released].
 String nightlyNotes({
   required String tag,
   required String commit,
-  required String changelog,
+  required String released,
+  required String unreleased,
   required Map<String, Archive> archives,
 }) {
-  final released = RegExp(
-    r'^## \[([^\]]+)\]',
-    multiLine: true,
-  ).firstMatch(changelog)![1]!;
-  final unreleased =
-      changelog.contains(RegExp('^## Unreleased', multiLine: true))
-      ? changelog
-            .split(RegExp('^## ', multiLine: true))
-            .firstWhere((part) => part.startsWith('Unreleased'))
-            .substring('Unreleased'.length)
-            .trim()
-      : '';
   return [
     '> 🌙 What `main` built at [${commit.substring(0, 7)}]'
         '($_repository/commit/$commit). It passed the checks of a release and '
@@ -220,15 +266,27 @@ Map<String, Archive> _archives(String directory) {
 }
 
 Future<void> main(List<String> arguments) async {
+  final file = File('CHANGELOG.md');
+  final changelog = file.readAsStringSync();
+  final unreleased = gather(changes.map((file) => file.readAsStringSync()));
+  if (arguments case ['--collect', final version, final date]) {
+    file.writeAsStringSync(
+      withSection(changelog, version: version, date: date, body: unreleased),
+    );
+    for (final file in changes) {
+      file.deleteSync();
+    }
+    return;
+  }
   final [name, directory, ...options] = arguments;
-  final changelog = File('CHANGELOG.md').readAsStringSync();
   final archives = _archives(directory);
   if (options case [final option] when option.startsWith('--nightly=')) {
     stdout.writeln(
       nightlyNotes(
         tag: name,
         commit: option.substring('--nightly='.length),
-        changelog: changelog,
+        released: _released(changelog),
+        unreleased: unreleased,
         archives: archives,
       ),
     );

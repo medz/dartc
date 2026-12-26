@@ -238,15 +238,17 @@ Reviews of generated code have most often found these:
   what it replaces and how you checked it.
 - `dart analyze --fatal-infos` and `dart test` pass before review. CI runs
   the tests on every supported host.
-- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md). The section of a
-  version is also its release page.
+- Tell of a change that users see in a file of its own,
+  `changes/<name of the change>.md`. A release gathers these files into a
+  section of [CHANGELOG.md](CHANGELOG.md), which is also its release page.
   - One item is one line: what changed for the user, in bold, then at most two
     sentences and the link to the issue or pull request.
   - Group items under `### ⚠️ Breaking changes`, `### 🌍 Platforms`,
     `### ✨ New`, `### ⚡ Speed`, `### 📦 Size`, `### 🧠 Memory`, `### 🐛 Fixes`
     and `### 🚧 Known issues`, in this order, without empty groups.
-  - A section may start with one sentence that sums up the release. A minor or
-    major release follows it with a table of measured sizes and times, before
-    and now.
+  - `dart tool/release_notes.dart --collect <version> <date>` writes the section
+    and removes the files. It may then start with one sentence that sums up the
+    release. A minor or major release follows it with a table of measured sizes
+    and times, before and now.
 
 Contributions are under the [MIT license](LICENSE).
