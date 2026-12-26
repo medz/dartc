@@ -125,7 +125,7 @@ abstract final class String implements Comparable<String>, Pattern {
   );
 
   List<String> split(Pattern pattern) => switch (pattern) {
-    '' => List.generate(length, (index) => this[index]),
+    '' => [for (var i = 0; i < length; i++) _textOfUnit(_unitAt(this, i))],
     String() => _splitAtText(this, pattern),
     _ => _splitAtMatches(this, pattern),
   };
