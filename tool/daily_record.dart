@@ -82,18 +82,23 @@ typedef Worse = ({String what, String measure, double before, double now});
 /// The best is what dartc held for three days: the lowest median of three days
 /// in a row. So one lucky day is no measure for the next, and a loss is told
 /// until it is won back or two weeks old, also one that came in small steps.
-/// Only days with the same Dart SDK count.
+/// Only days with the same Dart SDK count, and for time only those on the same
+/// processor: one may favor dartc by a quarter more than another does.
 List<Worse> worseThan(List<DailyRecord> before, DailyRecord today) {
   final same = [
     for (final day in before)
       if (day.sdk == today.sdk) day,
   ];
   final days = same.skip(same.length > _days ? same.length - _days : 0);
+  final alike = days.where((day) => day.cpu == today.cpu);
   return [
     for (final MapEntry(key: what, value: measures) in today.values.entries)
       for (final measure in measures.keys)
         if (today.level(what, measure) case final now?)
-          if (_best([for (final day in days) ?day.level(what, measure)])
+          if (_best([
+                for (final day in _isTime(measure) ? alike : days)
+                  ?day.level(what, measure),
+              ])
               case final best? when now > best * _line)
             (what: what, measure: measure, before: best, now: now),
   ];
@@ -170,7 +175,7 @@ String dailyReport(List<Worse> worse, List<String> wrong, DailyRecord today) {
       'These take at least a tenth more than on the days before. Of time a '
       'number is what dartc takes for each 1 that the Dart SDK takes on the '
       'same machine. `Before` is the lowest median of three days in a row in '
-      'the last two weeks.\n\n'
+      'the last two weeks, for time of those on the same processor.\n\n'
       '| What | Measure | Before | Now |\n| --- | --- | ---: | ---: |\n',
     );
     for (final (:what, :measure, :before, :now) in worse) {
