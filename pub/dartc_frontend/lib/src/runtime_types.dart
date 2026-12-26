@@ -78,10 +78,7 @@ extension on _Builder {
       }),
       _Instances(:final classes, types: [], nullable: false) => _typeOfOne(
         value.word,
-        {
-          for (final c in classes)
-            c: isShown ? _shownOf(c) : sources._typeOf(c),
-        },
+        {for (final c in classes) c: isShown ? _shownOf(c) : _testedOf(c)},
       ),
       final _Record record => _recordType(
         value,
@@ -316,6 +313,19 @@ extension on _Builder {
   InterfaceType _shownOf(_Class c) {
     final type = sources._typeOf(c);
     return _publicType(type) ?? type;
+  }
+
+  /// The type of [c] as far as a test of an object needs it. The tags alone
+  /// tell which types a plain class has, so it keeps no type for that.
+  DartType _testedOf(_Class c) =>
+      _isTold(c) ? model.objectType : sources._typeOf(c);
+
+  /// Whether no type argument tells instances of [c] apart, nor those of a
+  /// supertype.
+  bool _isTold(_Class c) {
+    final type = sources._typeOf(c);
+    return type.typeArguments.isEmpty &&
+        type.allSupertypes.every((t) => t.typeArguments.isEmpty);
   }
 
   /// The type of the objects of [t], as far as it is known.
