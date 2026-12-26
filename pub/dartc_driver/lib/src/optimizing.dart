@@ -1,8 +1,9 @@
 part of '../dartc_driver.dart';
 
 /// How many operations go to an isolate at once. Fewer are done here as soon as
-/// a message comes back.
-const _batchSize = 1 << 9;
+/// a message comes back. A large message needs so much room in one piece that
+/// the heap grows for it, however much is free.
+const _batchSize = 1 << 6;
 
 /// A program with fewer operations is optimized before isolates start.
 const _optimizerSize = 1 << 13;

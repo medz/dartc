@@ -8,20 +8,38 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
   final operations = <MirOp>[];
   final _places = <Object, int>{};
 
+  /// The places of the calls to each function. A program has so many that they
+  /// are found without an object for what each one does.
+  final _calls = <Declaration, List<int>>{};
+
   this {
     known.forEach(_placeOf);
   }
 
   /// The place of an operation that does all that [op] does.
-  int _placeOf(MirOp op) =>
-      _places.putIfAbsent((op.inputs.length, _whole(op)), () {
-        operations.add(op);
-        return operations.length - 1;
-      });
+  int _placeOf(MirOp op) {
+    if (op is! StaticCall) return _places[_whole(op)] ??= _add(op);
+    final places = _calls[op.target] ??= [];
+    for (final place in places) {
+      final known = operations[place] as StaticCall;
+      if (known.writes == op.writes &&
+          known.classTag == op.classTag &&
+          known.fails == op.fails &&
+          known.signature == op.signature) {
+        return place;
+      }
+    }
+    places.add(operations.length);
+    return _add(op);
+  }
+
+  int _add(MirOp op) {
+    operations.add(op);
+    return operations.length - 1;
+  }
 
   /// Has [change] for each operation in its place. No function is packed later.
   void replace(MirOp Function(MirOp op) change) {
-    _places.clear();
     for (var i = 0; i < operations.length; i++) {
       operations[i] = change(operations[i]);
     }
@@ -29,15 +47,11 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
 
   /// [MirOp.form] with what only some phases look at.
   static Object _whole(MirOp op) => switch (op) {
-    StaticCall(:final form, :final writes, :final classTag, :final fails) => (
-      form,
-      writes,
-      classTag,
-      fails,
-    ),
+    // Its form does not tell how many operands it takes.
+    Invoke(:final form, :final arguments) => (form, arguments.length),
     ConstantReference(:final form, :final text) => (form, text),
     ClassTag(:final usual) => (ClassTag, usual),
-    IntLiteral() when op.runtimeType != IntLiteral => op,
+    IntLiteral(:final value) => op.runtimeType == IntLiteral ? value : op,
     _ => op.form,
   };
 

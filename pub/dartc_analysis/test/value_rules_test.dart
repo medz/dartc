@@ -156,6 +156,7 @@ void number() => print([...1]); //! cannot spread this
 void otherwise(Map<String, int>? some) {
   Map<String, int> all = {'a': 1, ...some ?? {}}.kept;
   List<int> list = [1, ...?some?.values, ...some?.values ?? []].kept;
+  Set<dynamic> set = {1, ...{}}.kept;
 }
 extension<T> on T {
   T get kept => this;

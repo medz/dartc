@@ -1,0 +1,26 @@
+Instance of 'Box<String>'
+Instance of 'Late'
+Instance of 'StateError'
+Instance of 'ArgumentError'
+Instance of 'UnsupportedError'
+Instance of 'A'
+Instance of 'B'
+Instance of 'C'
+Instance of 'D'
+Instance of 'E'
+Instance of 'F'
+Instance of 'Box<String>'
+Instance of 'Box<Object>'
+Bad state: a
+Invalid argument(s): b
+Unsupported operation: c
+[1]
+[true]
+[a]
+[1]
+Instance of 'A'
+Instance of 'B'
+Instance of 'C'
+Instance of 'D'
+Instance of 'E'
+Instance of 'F'
