@@ -28,11 +28,20 @@ const _isAddress = 1;
 /// The reference there is to the constant with this number.
 const _isConstant = 2;
 
+/// The address there is an offset in the array of the [_Block] that the
+/// reference two words on leads to.
+const _isInBlock = 3;
+
+// The objects that these tell of need more than their copy.
+
 /// A table there has entries for the hash codes of the other isolate.
-const _isTable = 3;
+const _isTable = 4;
 
 /// The object there has the bytes of a [_Transferable].
-const _isTransferable = 4;
+const _isTransferable = 5;
+
+/// A [_Block] is there.
+const _isBlock = 6;
 
 /// Instead of a note: the object is an [Alarm].
 const _isAlarm = -1;
@@ -64,9 +73,9 @@ Bytes? _leftCopies, _leftPlaces;
 const _mostLeft = 1 << 20;
 
 /// Copies the objects that [_root] leads to, one after the other, for a heap
-/// that does not have them. No object moves meanwhile, so an address tells them
-/// apart.
-final class _Copier(final Object? _root) {
+/// that does not have them. After the [_isLast] this isolate ends. No object
+/// moves meanwhile, so an address tells them apart.
+final class _Copier(final Object? _root, final bool _isLast) {
   final _classes = _knownClasses;
   final _layouts = objectLayouts();
   var _copies = _leftCopies ?? Bytes.unset(0);
@@ -91,6 +100,9 @@ final class _Copier(final Object? _root) {
   /// The objects that lose their bytes to the copies.
   final _givers = <_Transferable>[];
 
+  /// The places of the blocks.
+  final _blocks = <int>[];
+
   this {
     _leftCopies = _leftPlaces = null;
     _takePlaces(512);
@@ -112,6 +124,9 @@ final class _Copier(final Object? _root) {
     try {
       return _run();
     } catch (_) {
+      for (final block in _blocks) {
+        freeMemory(_copies.getInt64(block + _Block._memory));
+      }
       freeMemory(_memory);
       rethrow;
     } finally {
@@ -138,6 +153,10 @@ final class _Copier(final Object? _root) {
     }
     for (final giver in _givers) {
       giver.give();
+    }
+    // Nothing throws any more, after which this isolate could go on.
+    for (final block in _blocks) {
+      _Block.fill(addressOf(_copies) + block);
     }
     // The objects had to live until here.
     wordOf(object);
@@ -220,10 +239,7 @@ final class _Copier(final Object? _root) {
 
   /// Copies the object at [address], for which [at] is the free entry.
   int _enter(int at, int address) {
-    if (++_count * 32 > _size) {
-      _makeRoom(0);
-      at = _entryOf(address);
-    }
+    at = _entryFor(at, address);
     final type = _classOf(address);
     final isMade = _classes.getInt64(type + _shapeStart).isOdd;
     final number = isMade ? constantNumber(valueOf(address)!) : -1;
@@ -301,6 +317,13 @@ final class _Copier(final Object? _root) {
     if (length == 0 && !isOwned) return;
     final int place;
     if (isOwned && address >= owner && address <= owner + objectSize(owner)) {
+      if (_isLast && objectSize(owner) >= _Block._least) {
+        final block = _blockOf(owner);
+        _copies
+          ..set64(at, address - owner)
+          ..set64(at + 2 * _wordBytes, block + _isCopy);
+        return _notes.add(at - _objectsStart + _isInBlock);
+      }
       place = _placeOf(owner) + address - owner;
     } else {
       final bytes = _addBytes(address - before, length);
@@ -309,6 +332,29 @@ final class _Copier(final Object? _root) {
     }
     _copies.set64(at, place);
     _notes.add(at - _objectsStart + _isAddress);
+  }
+
+  /// The place of what tells of the block for the array at [address].
+  int _blockOf(int address) {
+    var at = _entryOf(address);
+    final known = _places.getInt64(at + 8);
+    if (known != 0) return known - 1;
+    at = _entryFor(at, address);
+    final place = _addBytes(address, _Block._bytes);
+    _places
+      ..set64(at, address)
+      ..set64(at + 8, place + 1);
+    _Block.make(addressOf(_copies) + _objectsStart + place, address);
+    _blocks.add(place + _objectsStart);
+    _notes.add(place + _isBlock);
+    return place;
+  }
+
+  /// The free entry at [at] for [address], or another if there have to be more.
+  int _entryFor(int at, int address) {
+    if (++_count * 32 <= _size) return at;
+    _makeRoom(0);
+    return _entryOf(address);
   }
 
   int _addBytes(int address, int length) {
@@ -410,6 +456,12 @@ Object? _restore(int address, int length, int root) {
         store64(place, start + loadInt64(place));
       case _isConstant:
         store64(place, wordOf(constantAt(loadInt64(place))));
+      case _isBlock:
+        _Block.open(place, wordOf(others[count++]));
+      case _isInBlock:
+        final array = _Block.arrayOf(loadInt64(place + 2 * _wordBytes));
+        store64(place, array + loadInt64(place));
+        store64(place + 2 * _wordBytes, array);
       default:
         others[count++] = valueOf(place);
     }
@@ -422,17 +474,27 @@ Object? _restore(int address, int length, int root) {
   return result;
 }
 
-/// Makes the constants that the notes from [note] to [end] tell of, and room for
-/// those of the [objects] that need more than their copy.
-Storage<Object?> _prepare(int objects, int note, int end) {
+/// Makes the constants that the notes from [first] to [end] tell of, and gives
+/// room for those of [objects] that need more than their copy, with the arrays
+/// of the blocks.
+Storage<Object?> _prepare(int objects, int first, int end) {
   var count = 0;
-  for (; note < end; note += _wordBytes) {
+  for (var note = first; note < end; note += _wordBytes) {
     final word = loadInt64(note), kind = word & _kindMask;
     if (kind == _isConstant) {
       constantAt(loadInt64(objects + word - kind));
-    } else if (kind != _isAddress) {
+    } else if (kind > _isInBlock) {
       count++;
     }
   }
-  return Storage(count);
+  final others = Storage<Object?>(count);
+  count = 0;
+  for (var note = first; note < end; note += _wordBytes) {
+    final word = loadInt64(note), kind = word & _kindMask;
+    if (kind == _isBlock) {
+      others[count] = _Block.arrayFor(objects + word - kind);
+    }
+    if (kind > _isInBlock) count++;
+  }
+  return others;
 }

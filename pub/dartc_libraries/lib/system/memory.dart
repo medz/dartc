@@ -77,6 +77,39 @@ int _map(int address, int bytes, int protection, int flags, int file) {
   return result;
 }
 
+/// What pages [takeMemory] can move. A system can have larger ones.
+const pageBytes = 1 << 12;
+
+/// Copies [length] bytes, at least two pages, from memory that nobody reads
+/// again before it is written. On Linux the pages themselves move. For that both
+/// addresses must be as far from the start of a page.
+void takeMemory(int to, int from, int length) {
+  final target = Bytes.at(to, length), source = Bytes.at(from, length);
+  if (isDarwin || isWindows) return target.copy(0, source, 0, length);
+  const canMove = 1, isFixed = 2, leavesZeros = 4, isInvalid = -22;
+  final start = -from & (pageBytes - 1);
+  final size = length - start & -pageBytes, end = start + size;
+  target
+    ..copy(0, source, 0, start)
+    ..copy(end, source, end, length - end);
+  final result = systemCall(
+    _Call.remap,
+    from + start,
+    size,
+    size,
+    canMove | isFixed | leavesZeros,
+    to + start,
+  );
+  if (result > 0) return;
+  // The kernel is older or has larger pages, and else it is short of memory.
+  // Then nothing can be left at the target.
+  if (result != isInvalid) {
+    const rights = _readable | _writable;
+    _map(to + start, size, rights, _private | _anonymous | _fixed, -1);
+  }
+  target.copy(start, source, start, size);
+}
+
 int _tryMap(int address, int bytes, int protection, int flags, int file) =>
     isDarwin
     ? _mmap(address, bytes, protection, flags, file, 0)

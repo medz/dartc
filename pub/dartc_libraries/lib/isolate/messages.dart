@@ -11,8 +11,8 @@ const _copiesStart = 40;
 const _mostInside = 1 << 14;
 
 /// A copy of a value that is ready to be sent.
-final class _Parcel(Object? value) {
-  final _Copier _copier = _Copier(value);
+final class _Parcel(Object? value, {bool isLast = false}) {
+  final _Copier _copier = _Copier(value, isLast);
   var _word = 0;
 
   this {
