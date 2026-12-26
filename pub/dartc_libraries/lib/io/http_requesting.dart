@@ -301,7 +301,7 @@ final class _HttpClient(final SecurityContext? _context) implements HttpClient {
     Uri url,
     String realm,
     HttpClientCredentials credentials,
-  ) => _logins.add(_Login(url, realm, credentials as _Credentials));
+  ) => _Login(url, realm, credentials as _Credentials)._join(_logins);
   @override
   set authenticateProxy(
     Future<bool> Function(String, int, String, String?)? f,
@@ -312,9 +312,11 @@ final class _HttpClient(final SecurityContext? _context) implements HttpClient {
     int port,
     String realm,
     HttpClientCredentials credentials,
-  ) => _proxyLogins.add(
-    _Login(_placeOf(host, port), realm, credentials as _Credentials),
-  );
+  ) => _Login(
+    _placeOf(host, port),
+    realm,
+    credentials as _Credentials,
+  )._join(_proxyLogins);
   @override
   set connectionFactory(
     Future<ConnectionTask<Socket>> Function(Uri, String?, int?)? f,

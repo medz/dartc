@@ -14,7 +14,7 @@
 - **dartc reads and checks programs with a front end of its own**, not with `package:analyzer`. It builds itself in about half the time and with less than half the memory, `dart_style` in 16% less time and with 47% less memory, and is 3.3 MB smaller. ([#716](https://github.com/medz/dartc/pull/716))
 - **dartc packs each function as soon as it is translated**, which takes a tenth of the room. Building `dart_style` takes 16% less memory and dartc itself 7% less.
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
-- **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time and dartc itself 22% less.
+- **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
@@ -96,6 +96,9 @@
 - **Servers with `shared: true` take every connection to an IPv6 address on Linux.** Without `v6Only`, about half of them waited for ever while one of the servers had no listener. ([#720](https://github.com/medz/dartc/issues/720))
 - **`NetworkInterface.list` gives IPv6 addresses that equal the same address written out** on Linux, such as `InternetAddress.loopbackIPv6`. Only link-local ones belong to one interface.
 - **`Socket.connect` with a `sourcePort` reaches IPv6 addresses.** It took a source of IPv4 for each. ([#701](https://github.com/medz/dartc/issues/701))
+- **`HttpClient` no longer repeats a request without end** if a server asks for a digest that it cannot make, such as SHA-256, and there are credentials for the place. It sent tens of thousands of requests in a second. It now takes another challenge of the server, or gives the answer with status 401.
+- **`HttpClient` uses the `nextnonce` of a server**, which saves one request for each nonce, and counts on when the same credentials are added again.
+- **`HttpHeaders.noFolding` also holds for a header that is added later.**
 - **`HttpClient` counts the requests of digest authentication for each nonce** if several start together. Two of them had the same count, which a strict server takes for a replay. ([#706](https://github.com/medz/dartc/issues/706))
 - **`InternetAddress.lookup` fails for a name that ends in a number**, such as `127.1` or `0177.0.0.1`. It asked a name server, which can answer with another address than other programs take it for. ([#702](https://github.com/medz/dartc/issues/702))
 - **`Process` finds a program in the `PATH` of its `environment` argument** on Linux. It looked at that of the calling program. ([#661](https://github.com/medz/dartc/issues/661))

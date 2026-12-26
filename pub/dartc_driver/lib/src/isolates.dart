@@ -35,7 +35,7 @@ final class _Isolates<Q, R>._(int count) {
   Future<void> _start(_Server<Q, R> server) async {
     _results = Future.wait([
       for (var i = 0; i < _owed.length; i++) _serve(server, i, _port.sendPort),
-    ]);
+    ], eagerError: true);
     // No more come from an isolate that failed.
     unawaited(_results.then((_) {}, onError: (_) => _port.close()));
     for (final _ in _owed) {

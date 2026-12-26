@@ -3,9 +3,6 @@ part of 'io.dart';
 /// The values of one name.
 final class _Field(var String name) {
   final values = <String>[];
-
-  /// Whether each value needs a line of its own.
-  var isUnfolded = false;
 }
 
 /// The fields of a message for a peer that speaks HTTP/1.[_minor].
@@ -13,6 +10,9 @@ final class _Headers(final int _minor, final int _defaultPort)
     implements HttpHeaders {
   /// The fields by their names in lower case.
   final _fields = <String, _Field>{};
+
+  /// The names, in lower case, of which each value gets a line of its own.
+  var _unfolded = const {HttpHeaders.setCookieHeader};
 
   /// Whether the message was sent or received.
   var _isFixed = false;
@@ -72,8 +72,7 @@ final class _Headers(final int _minor, final int _defaultPort)
     final texts = value is Iterable<Object?>
         ? [for (final part in value) _text(part!)]
         : [_text(value)];
-    final field = _fields[key] ??= _Field(key)
-      ..isUnfolded = key == HttpHeaders.setCookieHeader;
+    final field = _fields[key] ??= _Field(key);
     field.name = preserveHeaderCase ? name : key;
     for (final text in texts) {
       if (_single.contains(key)) field.values.clear();
@@ -85,10 +84,8 @@ final class _Headers(final int _minor, final int _defaultPort)
   @override
   void set(String name, Object value, {bool preserveHeaderCase = false}) {
     _checkMutable();
-    final key = _key(name);
-    final old = _fields.remove(key);
+    _fields.remove(_key(name));
     add(name, value, preserveHeaderCase: preserveHeaderCase);
-    if (old != null && old.isUnfolded) _fields[key]?.isUnfolded = true;
   }
 
   @override
@@ -119,7 +116,7 @@ final class _Headers(final int _minor, final int _defaultPort)
   @override
   void noFolding(String name) {
     _checkMutable();
-    _fields[name.toLowerCase()]?.isUnfolded = true;
+    _unfolded = {..._unfolded, name.toLowerCase()};
   }
 
   @override
@@ -246,11 +243,13 @@ final class _Headers(final int _minor, final int _defaultPort)
   }
 
   void _write(StringBuffer text) {
-    for (final _Field(:name, :values, :isUnfolded) in _fields.values) {
-      for (final value in isUnfolded ? values : [values.join(', ')]) {
+    _fields.forEach((key, field) {
+      final _Field(:name, :values) = field;
+      final lines = _unfolded.contains(key) ? values : [values.join(', ')];
+      for (final value in lines) {
         text.write('$name: $value\r\n');
       }
-    }
+    });
   }
 
   @override
