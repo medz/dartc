@@ -85,6 +85,47 @@ extension on _Builder {
     (value, own) => body(_checked(element, value, own: own), element),
   );
 
+  bool _isTypedData(DartType type) =>
+      type is InterfaceType &&
+      type.asInstanceOf(objects.ownClass('TypedDataList')) != null;
+
+  /// Runs [body] for each [element] of [source], a list whose length cannot
+  /// change and whose class alone tells how to read one.
+  bool _walkFixed(
+    Node node,
+    _Typed source,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final intType = model.intType;
+    final length = _send(
+      source,
+      _message(.getter, 'length'),
+      const [],
+      intType,
+    );
+    final index = model.freshVariable('index');
+    _locals[index] = _integer(_literal(0));
+    final returns = _loop(
+      node,
+      () {
+        final at = _locals[index]!;
+        final value = _send(source, _message(.method, '[]'), [
+          (name: null, value: at),
+        ], element);
+        _locals[index] = _integer(_define(IntAdd(at.word, _literal(1))));
+        return body(value, element);
+      },
+      () {
+        final at = _locals[index]!;
+        return _decision(_define(IntLess(at.word, length.word)));
+      },
+      hidden: [index],
+    );
+    _locals.remove(index);
+    return returns;
+  }
+
   /// What `_nextOf`, or `_nextCounted`, gives for the arguments [place], if every list holds an
   /// [element] the same way. Then the list need not tell how to read one, and
   /// all elements that are held the same way share this function.

@@ -394,6 +394,9 @@ extension on _Builder {
         return _walkCast(node, source, cls, element, body);
       }
     }
+    if (element != null && _isTypedData(own)) {
+      return _walkFixed(node, source, element, body);
+    }
     if (_mayBeList(own, source.kind)) {
       return _walk(node, source, element ?? model.dynamicType, body);
     }

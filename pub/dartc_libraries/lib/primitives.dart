@@ -49,6 +49,9 @@ final class Bytes {
   /// Bytes that are anything until each is written. Nobody may see one before.
   external factory unset(int length);
 
+  /// As [Storage.grow], for bytes that start where they were created.
+  external Bytes grow(int length, int used, bool releases);
+
   /// The [length] bytes at [address], which nobody else moves or frees as long
   /// as [owner] is alive.
   external factory at(int address, int length, [Object? owner]);
