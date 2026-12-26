@@ -26,7 +26,6 @@ sealed class Transfer() {
       ...yes.arguments,
       ...no.arguments,
     ],
-    Catch(:final next, handler: Edge(arguments: [])) => next.arguments,
     Catch(:final next, :final handler) => [
       ...next.arguments,
       ...handler.arguments,
