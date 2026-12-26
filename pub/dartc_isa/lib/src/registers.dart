@@ -81,8 +81,13 @@ extension on RegisterAllocation {
 
   /// The registers of a division that [value] outlives.
   List<int> _divided(ValueId value) {
-    final start = _first[value.index], end = _last[value.index];
-    return _divides.any((at) => start <= at && at <= end)
+    final start = _first[value.index];
+    var low = 0, high = _divides.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      _divides[middle] < start ? low = middle + 1 : high = middle;
+    }
+    return low < _divides.length && _divides[low] <= _last[value.index]
         ? [registers.division!.quotient, registers.division!.remainder]
         : const [];
   }
@@ -315,21 +320,24 @@ final class RegisterFile({
   final bool overwrites = false,
 }) {
   /// The registers left to a function that may change [count] of them.
-  RegisterFile first(int count) => RegisterFile(
-    words: words.sublist(0, count),
-    doubles: const [],
-    preserved: const [],
-    preservedDoubles: const [],
-    bank: const [],
-    wordArguments: wordArguments,
-    floatingArguments: const [],
-    resultArea: resultArea,
-    context: context,
-    wordResults: wordResults,
-    floatingResults: const [],
-    memoryArithmetic: memoryArithmetic,
-    homeWords: homeWords,
-  );
+  RegisterFile first(int count) {
+    assert(!words.take(count).any(preserves), 'Its callers rely on these.');
+    return RegisterFile(
+      words: words.sublist(0, count),
+      doubles: const [],
+      preserved: const [],
+      preservedDoubles: const [],
+      bank: const [],
+      wordArguments: wordArguments,
+      floatingArguments: const [],
+      resultArea: resultArea,
+      context: context,
+      wordResults: wordResults,
+      floatingResults: const [],
+      memoryArithmetic: memoryArithmetic,
+      homeWords: homeWords,
+    );
+  }
 
   bool preserves(int register) =>
       preserved.contains(register) || preservedDoubles.contains(register);

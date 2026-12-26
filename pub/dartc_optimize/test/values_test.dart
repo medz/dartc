@@ -187,6 +187,28 @@ void _distance() {
   );
 }
 
+/// Two ways to compare, where one also asks what always holds.
+void _bits() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [],
+      Branch(v(2), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(3), WordEquals(v(0), v(1))),
+    ], Jump(Edge(b(3), [v(3)]))),
+    BasicBlock(b(2), [], [
+      (v(4), WordEquals(v(0), v(1))),
+      (v(5), IntLiteral(1)),
+      (v(6), IntAnd(v(4), v(5))),
+    ], Jump(Edge(b(3), [v(6)]))),
+    BasicBlock(b(3), [v(7)], [], Return(v(7))),
+  ]).optimize();
+  expect(f.blocks.single.definitions.single.$2, isA<WordEquals>());
+}
+
 void _null() {
   final f = MirFunction(_name, [
     BasicBlock(
@@ -296,6 +318,7 @@ void _facts() {
   test('the class of a value is read once and decides later tests', _tags);
   test('the class of a new object decides a range of tags', _made);
   test('the distance of two words from a third is known', _distance);
+  test('a comparison and one is the comparison', _bits);
 }
 
 void _joined() {

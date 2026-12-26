@@ -9,7 +9,7 @@ extension InferenceOfAnnotations on Inference {
   TypedBody inferAnnotations(List<Place> lists) {
     _function = _Function(modifiers: .none, wanted: TypeId.unknown);
     lists.forEach(_annotations);
-    return body..pack();
+    return body..finish();
   }
 
   /// Looks at the annotations of a [node] in a body.
@@ -43,7 +43,9 @@ extension InferenceOfAnnotations on Inference {
       .variable => _declarations.modifiers(id).has(.isConst),
       _ => false,
     };
-    if (!isVariable) _fail(node, 'A constant variable has to be here.');
+    if (!isVariable) {
+      _fail(node, 'expected a constant variable or a constructor call');
+    }
     body.setMeaning(node, Meaning.of(.static, id.index));
   }
 

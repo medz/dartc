@@ -29,13 +29,18 @@ extension type const _PlaceKind(int number) {
   };
 }
 
+/// What the places of one kind hold.
+final class _Found(
+  final Map<_Place, (ValueId, int)> places, {
+
+  /// The time after which none of them was found.
+  var int newest = -1,
+});
+
 /// What places hold at one point. Each fact has the value and a number that
 /// grows with the time it was found. Points share all facts, and then those of
 /// a kind, until one of them changes these.
-final class _Known._(
-  var Map<_PlaceKind, Map<_Place, (ValueId, int)>> _facts,
-  var bool _isShared,
-) {
+final class _Known._(var Map<_PlaceKind, _Found> _facts, var bool _isShared) {
   /// The kinds whose facts no other point has.
   final _owned = <_PlaceKind>{};
 
@@ -47,7 +52,7 @@ final class _Known._(
   }
 
   ValueId? operator [](_Place place) =>
-      _facts[_PlaceKind.of(place)]?[place]?.$1;
+      _facts[_PlaceKind.of(place)]?.places[place]?.$1;
 
   void _separate() {
     if (!_isShared) return;
@@ -56,37 +61,51 @@ final class _Known._(
   }
 
   /// The facts of [kind], for this point alone.
-  Map<_Place, (ValueId, int)> _own(_PlaceKind kind) {
+  _Found _own(_PlaceKind kind) {
     _separate();
-    if (_owned.add(kind)) _facts[kind] = {...?_facts[kind]};
+    if (_owned.add(kind)) {
+      final before = _facts[kind];
+      _facts[kind] = _Found({...?before?.places}, newest: before?.newest ?? -1);
+    }
     return _facts[kind]!;
   }
 
   void set(_Place place, ValueId value, int time) {
     final facts = _own(_PlaceKind.of(place));
-    facts[place] = (value, facts[place]?.$2 ?? time);
+    facts.places.update(
+      place,
+      (before) => (value, before.$2),
+      ifAbsent: () => (value, time),
+    );
+    facts.newest = time;
   }
 
   void _filter(_PlaceKind kind, bool Function(_Place, ValueId) stays) {
     final facts = _facts[kind];
-    if (facts == null || facts.entries.every((e) => stays(e.key, e.value.$1))) {
+    if (facts == null ||
+        facts.places.entries.every((e) => stays(e.key, e.value.$1))) {
       return;
     }
     _separate();
     if (_owned.add(kind)) {
-      _facts[kind] = {
-        for (final MapEntry(key: place, value: fact) in facts.entries)
+      _facts[kind] = _Found({
+        for (final MapEntry(key: place, value: fact) in facts.places.entries)
           if (stays(place, fact.$1)) place: fact,
-      };
+      }, newest: facts.newest);
     } else {
-      facts.removeWhere((place, fact) => !stays(place, fact.$1));
+      facts.places.removeWhere((place, fact) => !stays(place, fact.$1));
     }
   }
 
-  /// Drops what [op] can change.
-  void pass(MirOp op, _Loops loops) {
+  /// Drops what [op] can change. If it stores in a new object, that was made at
+  /// the time [made], and what was found before then is of others.
+  void pass(MirOp op, _Loops loops, int? made) {
     final Effects(:calls, :writes) = op.effects;
     if (_facts.isEmpty || !calls && writes.isEmpty) return;
+    if (op case WriteField(:final field)
+        when made != null && (_facts[_PlaceKind(field)]?.newest ?? -1) < made) {
+      return;
+    }
     if (calls && (op is! StaticCall || op.writes == null)) {
       _facts = {};
       _isShared = false;
@@ -128,7 +147,8 @@ final class _Known._(
     final found = [
       for (final MapEntry(key: kind, value: facts) in _facts.entries)
         if (read.contains(kind.number) && changes.reaches(kind))
-          for (final MapEntry(key: place, value: (_, time)) in facts.entries)
+          for (final MapEntry(key: place, value: (_, time))
+              in facts.places.entries)
             if (!changes.keeps(place) && others.every((o) => o?[place] != null))
               (place, time),
     ];

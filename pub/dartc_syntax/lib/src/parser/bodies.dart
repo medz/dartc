@@ -36,8 +36,8 @@ extension on Parser {
   }
 
   Node _arrow(_Owner owner) {
-    if (_kind != .arrow) _fail('The body of a function has to be here.');
-    if (_isGenerator) _fail('The body of a generator is in braces.');
+    if (_kind != .arrow) _fail('expected a function body');
+    if (_isGenerator) _fail('a generator needs a block body');
     final start = _expect(.arrow), value = _expression();
     if (owner != .closure) _expect(.semicolon);
     return _add(.expressionBody, start, value);
@@ -48,7 +48,7 @@ extension on Parser {
     if (_kind == .openBrace) {
       _goTo(_tokens.closing(_at));
     } else {
-      if (_kind != .arrow) _fail('The body of a function has to be here.');
+      if (_kind != .arrow) _fail('expected a function body');
       while (_kind != .semicolon) {
         switch (_kind) {
           case .openParen || .openBracket || .openBrace || .stringHead:

@@ -70,6 +70,8 @@ Never _throwFailure(Map<String, Object?> metadata) {
           problem['line'] as int,
           problem['column'] as int,
           problem['message'] as String,
+          text: problem['text'] as String?,
+          length: problem['length'] as int,
         ),
     ]);
   }

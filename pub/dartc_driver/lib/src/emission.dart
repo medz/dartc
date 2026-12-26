@@ -4,47 +4,47 @@ part of '../dartc_driver.dart';
 /// share goes to each one.
 const _isolateSize = 1 << 12;
 
-/// The code of the function at `place`, and of the parts of its loops that
+/// The code of the function at [place], and of the parts of its loops that
 /// threads can run. Its texts have names that count from 0 in each function, so
 /// it does not matter where that is done. No earlier function there needed the
-/// services of `imports`.
-typedef _Emitted = ({
-  int place,
-  List<Fragment> code,
-  List<Fragment> parts,
-  List<StringData> texts,
-  List<String> imports,
-});
+/// services of [imports].
+final class _Emitted(
+  final int place,
+  final List<Fragment> code,
+  final List<Fragment> parts,
+  final List<StringData> texts,
+  final List<String> imports,
+);
 
 /// What is the same for all functions of a program that become machine code.
-typedef _Emitting = ({
-  Target target,
-  bool simplifies,
-  HeapCalls? heapCalls,
-  LoweringPlan? inputs,
-  CallbackThread thread,
-  int? threadWord,
-  Map<BindingWord, int> bindings,
-  bool needsClassTags,
-  bool everyAllocation,
-  Map<Declaration, CEntry> entered,
-  _ExportPlan? exports,
-  bool returnsErrors,
-  bool hostLinked,
+final class _Emitting({
+  required final Target target,
+  required final bool simplifies,
+
+  required final LoweringPlan? inputs,
+  required final CallbackThread thread,
+  required final int? threadWord,
+  required final Map<BindingWord, int> bindings,
+  required final bool needsClassTags,
+  required final bool everyAllocation,
+  required final Map<Declaration, CEntry> entered,
+  required final _ExportPlan? exports,
+  required final bool returnsErrors,
+  required final bool hostLinked,
 
   /// Whether every root is in a frame while the collector runs.
-  bool frameRoots,
-  Map<String, int> isolated,
+  required final bool frameRoots,
+  required final Map<String, int> isolated,
 
   /// How many arguments each call takes, if something checks that.
-  Map<Declaration, int>? arities,
+  required final Map<Declaration, int>? arities,
 
   /// Whether threads move bytes, and whether they share wide loops, which
   /// they do not in functions that run [onThreads].
-  bool transfers,
-  bool divides,
-  bool dividesMoves,
-  Set<Declaration> onThreads,
+  required final bool transfers,
+  required final bool divides,
+  required final bool dividesMoves,
+  required final Set<Declaration> onThreads,
 });
 
 /// How the bodies of one program become machine code. It has nothing else of
@@ -54,6 +54,9 @@ final class _Emission(
 
   /// The names of the functions of the program that something here refers to.
   final Map<Declaration, String> _symbols,
+
+  /// What the heap has to know of the calls that something here makes.
+  final HeapCalls? _heapCalls,
   final InitialGrant? _grant,
 ) implements _Server<_Share, List<_Emitted>> {
   /// The services that the code calls.
@@ -71,20 +74,24 @@ final class _Emission(
     return name;
   }
 
+  /// Whether the loops of [body] are yet to be settled.
+  bool _settlesLate(MirFunction body) =>
+      _program.simplifies && _heapCalls != null && !body.has(.chain);
+
   static String _textName(int number) => 'dartc.string.$number';
 
   _Emitted _finish(int place, MirFunction body) {
     final texts = <StringData, String>{}, known = imports.length;
     final (lir, parts) = _lower(
-      body,
+      _settlesLate(body) ? body.settleLoops() : body,
       (text) => texts.putIfAbsent(text, () => _textName(texts.length)),
     );
-    return (
-      place: place,
-      code: emit(lir),
-      parts: [...parts.expand(emit)],
-      texts: [...texts.keys],
-      imports: [...imports.skip(known)],
+    return _Emitted(
+      place,
+      emit(lir),
+      [...parts.expand(emit)],
+      [...texts.keys],
+      [...imports.skip(known)],
     );
   }
 
@@ -102,7 +109,7 @@ final class _Emission(
       bindings: _program.bindings,
       needsClassTags: _program.needsClassTags,
       everyAllocation: _program.everyAllocation,
-      heapCalls: _program.heapCalls,
+      heapCalls: _heapCalls,
       inputs: _program.inputs,
       entry: _program.entered[id],
       returnsErrors: _program.returnsErrors,
@@ -167,16 +174,36 @@ final class _Emission(
 
   @override
   List<_Emitted> answer(_Share request) {
-    _symbols.addAll(request.symbols);
-    final _Batch(:first) = request.batch;
+    final _Share(:batch, :symbols, :heapCalls) = request;
+    final emission = _Emission(_program, symbols, heapCalls, _grant);
     return [
-      for (final (i, body) in request.batch.opened.indexed)
-        _finish(first + i, body),
+      for (final (i, body) in batch.opened.indexed)
+        emission._finish(batch.first + i, body),
     ];
   }
 
   @override
   InitialGrant? get result => _grant;
+
+  _Share _shareOf(_Batch batch) {
+    final names = batch.names;
+    // One more shows whether the program has any.
+    Set<Declaration> among(Set<Declaration> all) => {
+      ...all.take(1),
+      ...names.where(all.contains),
+    };
+    return _Share(
+      batch,
+      {for (final id in names) id: ?_symbols[id]},
+      switch (_heapCalls) {
+        null => null,
+        final calls => (
+          collecting: among(calls.collecting),
+          retainingNothing: among(calls.retainingNothing),
+        ),
+      },
+    );
+  }
 
   /// The code of each of [bodies] in their order, which several isolates make
   /// if the program is large enough for two. Takes them all out of the list.
@@ -198,16 +225,23 @@ final class _Emission(
     final all = List<_Emitted?>.filled(bodies.length, null);
     final isolates = await _Isolates.start<_Share, List<_Emitted>>(
       count,
-      _Emission(_program, {}, _grant),
+      _Emission(_program, const {}, null, _grant),
     );
+    final waiting = <_Batch>[];
     var first = 0, sent = 0;
-    while (first < bodies.length || sent > 0) {
-      if (first < bodies.length && !isolates.areBusy) {
-        final batch = _Batch.of(bodies, first);
-        isolates.send(_Share(batch, batch.named(_symbols)));
-        first = batch.end;
+    while (first < bodies.length || waiting.isNotEmpty || sent > 0) {
+      if (waiting.isNotEmpty && !isolates.areBusy) {
+        isolates.send(_shareOf(waiting.removeLast()));
         sent++;
-        if (first == bodies.length) bodies.clear();
+      } else if (first < bodies.length) {
+        // Packed, all that waits takes little.
+        waiting.add(.of(bodies, first));
+        first = waiting.last.end;
+        if (first == bodies.length) {
+          bodies.clear();
+          first = 0;
+          collectNext();
+        }
       } else {
         for (final function in await isolates.next()) {
           all[function.place] = function;
@@ -222,5 +256,10 @@ final class _Emission(
   }
 }
 
-/// Functions for an isolate to finish, and the names in them.
-final class _Share(final _Batch batch, final Map<Declaration, String> symbols);
+/// Functions for an isolate to finish, and what it has to know of all that they
+/// refer to.
+final class _Share(
+  final _Batch batch,
+  final Map<Declaration, String> symbols,
+  final HeapCalls? heapCalls,
+);

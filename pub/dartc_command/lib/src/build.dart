@@ -128,7 +128,7 @@ Future<T> _reported<T>(String path, Future<T> Function() build) async {
         at.path,
         at.line,
         at.column,
-        'Not supported yet: ${refusal.reason}.',
+        'not supported yet: ${refusal.reason}',
       ),
     ]);
   }

@@ -10,6 +10,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
+import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
 
@@ -54,7 +55,11 @@ Future<int> runCommand(
     return 64;
   } on Exception catch (failure) {
     // A problem of the program, its assets or its files, which tells itself.
-    errors.writeln(writesJson ? _dataOf(failure) : failure);
+    errors.writeln(switch (failure) {
+      _ when writesJson => _dataOf(failure),
+      CompileFailure() => failure.describe(Directory.current.path),
+      _ => failure,
+    });
     return 1;
   }
 }
@@ -72,6 +77,10 @@ Future<int> _do(
       return 0;
     case .run:
       return _run(options, libraries, output);
+    case .test:
+      return runTests(options, output, () async {
+        await _writeExecutable(options, libraries, output, null);
+      });
     case .build:
       final times = options.reportsTimes ? Times() : null;
       if (options.kind case final kind?) {
@@ -94,8 +103,9 @@ String _dataOf(Exception failure) {
     if (lines.isNotEmpty) lines.writeln();
     lines.write(
       '{"path":${jsonEncode(problem.path)},"line":${problem.line},'
-      '"column":${problem.column},'
-      '"message":${jsonEncode(problem.message)}}',
+      '"column":${problem.column},"length":${problem.length},'
+      '"message":${jsonEncode(problem.message)},'
+      '"text":${jsonEncode(problem.text)}}',
     );
   }
   return '$lines';
@@ -185,6 +195,7 @@ Future<String> _writeExecutable(
           (source, packages, executable) =>
               _compileHooks(source, packages, executable, libraries, compile),
           threads: compile.threads,
+          isTest: options.command == .test,
         )
       : null;
   times?.end('run build hooks');

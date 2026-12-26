@@ -24,9 +24,7 @@ extension InferenceOfMembers on Inference {
       default:
         break;
     }
-    return body
-      ..addLocals(_locals)
-      ..pack();
+    return body..finish(_locals);
   }
 
   /// The type of a variable without one, by its value.
@@ -115,7 +113,7 @@ extension InferenceOfMembers on Inference {
     final id = body.meaning(node).declaration;
     if (_declarations.kind(id) == .constructor &&
         _declarations.modifiers(id).has(.factory)) {
-      _fail(node, 'A factory makes no value of an enum.');
+      _fail(node, 'an enum value cannot call a factory');
     }
     final type = _applied(node, constructor, _all(values), TypeId.unknown);
     body.setType(node, type);

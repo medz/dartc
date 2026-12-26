@@ -287,7 +287,7 @@ Future<T?> unlessUnsupported<T>(
 bool isUnsupported(SourceProblem problem) =>
     problem.message.startsWith(unsupported);
 
-const unsupported = 'Not supported yet: ';
+const unsupported = 'not supported yet: ';
 
 /// Builds the Linux tracer, which observes a program that has no libc to
 /// interpose, and returns its path.

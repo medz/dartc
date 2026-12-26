@@ -1,0 +1,12 @@
+{
+  "why": "A collection looks only through the parts of a large old array in which something was stored. Compiling dart_style spends 22% less time in the collector, and the compiler 8% less when it builds itself. The code that tells the index of a stored element grows a little wherever the array may be old. An allocation from a new free span and one of a cleared array take another jump each; the runtime of small programs is up to 320 bytes smaller for it. It leaves two more registers to its callers, as Windows has no others to give. An insertion into a map then keeps two values there, which takes two moves, and saves two registers fewer where the array is old. The medium program inserts 202 times.",
+  "bytes": {
+    "dart_style": 928,
+    "dartc": 14624
+  },
+  "instructions": {
+    "run medium": 404,
+    "run record_list": 17130,
+    "run record_set": 127
+  }
+}

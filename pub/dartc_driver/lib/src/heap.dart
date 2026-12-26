@@ -58,12 +58,7 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   final pending = [
     if (callers.containsKey(stringUtf8)) stringUtf8,
     for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (body.blocks.any(
-        (b) => b.definitions.any(
-          (d) => d.$2 is! StaticCall && d.$2.effects.collects,
-        ),
-      ))
-        id,
+      if (_hasOp(body, (op) => op is! StaticCall && op.effects.collects)) id,
   ];
   final found = pending.toSet();
   while (pending.isNotEmpty) {

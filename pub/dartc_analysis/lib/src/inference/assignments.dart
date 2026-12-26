@@ -41,10 +41,12 @@ extension on Inference {
       var present = _promoted(before, slot, nonNull, own);
       if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
       _flow.now = _canBeNull(own) ? before : before.unreachable;
-      final type = _coerce(right, _infer(right, wanted), target.type);
-      _write(target, type);
+      final type = _infer(right, wanted);
+      final coerced = _coerce(right, type, target.type);
+      _write(target, coerced);
       _flow.now = _flow.join(_flow.now, present).unsplit;
-      return _oneOf([nonNull, type], context);
+      final isDynamic = _types.kind(type) == .dynamicType;
+      return _oneOf([nonNull, isDynamic ? type : coerced], context);
     }
     if (kind.isIncrement) {
       final name = kind == .increment || kind == .incrementAfter
@@ -149,7 +151,7 @@ extension on Inference {
   }
 
   _Destination _static(Node node, TypeId before, Meaning meaning) {
-    if (meaning.index == 0) _fail(node, 'This can not be set.');
+    if (meaning.index == 0) _fail(node, 'cannot assign to this');
     body.setWritten(node, meaning);
     final type = _program.members.typeOf(meaning.declaration);
     return _Destination(before: before, type: type);
@@ -184,7 +186,7 @@ extension on Inference {
         _library,
       );
       if (!member.kind.isFound) {
-        _fail(node, 'The extension has nothing that sets this.');
+        _fail(node, 'extension has no such setter');
       }
       return member;
     }

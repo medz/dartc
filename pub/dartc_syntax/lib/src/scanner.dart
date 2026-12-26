@@ -24,7 +24,8 @@ final class Tokens() {
   /// [Token.stringHead].
   int closing(int at) => _pairs[at];
 
-  /// The place in the source where the word [at] ends, in bytes.
+  /// The place in the source where the token [at] ends, in bytes, which is a
+  /// word, a number or the end of a string.
   int end(int at) => _pairs[at];
 
   /// Reads the tokens of [source], which is UTF-8, from [start] to [end].
@@ -125,7 +126,7 @@ final class _Scanner(
     final start = _at;
     var depth = 0;
     do {
-      if (_at >= _end) throw SyntaxFailure(start, 'Nothing ends this comment.');
+      if (_at >= _end) throw SyntaxFailure(start, 'comment is never closed');
       if (_peek() == 0x2f && _peek(1) == 0x2a) {
         depth++;
         _at += 2;
@@ -146,7 +147,7 @@ final class _Scanner(
     }
     if (_isNameStart(unit)) {
       _skipName();
-      _word(_wordAt(_source, start, _at), start);
+      _whole(_wordAt(_source, start, _at), start);
     } else if (_isDigit(unit) || unit == 0x2e && _isDigit(_peek(1))) {
       _number();
     } else if (unit == 0x27 || unit == 0x22) {
@@ -157,10 +158,12 @@ final class _Scanner(
     }
   }
 
-  /// Adds the word from [start] to this place.
-  void _word(Token kind, int start) {
+  /// Adds the word, the number or the end of a string from [start] to this
+  /// place.
+  int _whole(Token kind, int start) {
     final at = _tokens._add(kind, start);
     _tokens._pairs[at] = _at;
+    return at;
   }
 
   void _skipName() {
@@ -174,7 +177,7 @@ final class _Scanner(
     while (_isDigit(_peek()) || _peek() == 0x5f) {
       _at++;
     }
-    if (_source[_at - 1] == 0x5f && _at > start) _fail('A digit is missing.');
+    if (_source[_at - 1] == 0x5f && _at > start) _fail('expected a digit');
   }
 
   Never _fail(String message, [int? at]) =>
@@ -182,10 +185,7 @@ final class _Scanner(
 
   Never _failOpen() {
     final open = _open.last;
-    _fail(
-      'Nothing closes this ${_tokens.kind(open).text}.',
-      _tokens.start(open),
-    );
+    _fail("'${_tokens.kind(open).text}' is never closed", _tokens.start(open));
   }
 
   void _number() {
@@ -198,9 +198,9 @@ final class _Scanner(
         _at++;
       }
       if (_at == first || _source[_at - 1] == 0x5f) {
-        _fail('A hexadecimal digit is missing.');
+        _fail('expected a hexadecimal digit');
       }
-      _tokens._add(.hexadecimal, start);
+      _whole(.hexadecimal, start);
       return;
     }
     _digits();
@@ -216,11 +216,11 @@ final class _Scanner(
         _at += 1 + sign;
         _digits();
       } else {
-        _fail('A digit of the exponent is missing.', _at + 1 + sign);
+        _fail('expected a digit in the exponent', _at + 1 + sign);
       }
     }
-    if (_isNameStart(_peek())) _fail('A number ends before a name starts.');
-    _tokens._add(kind, start);
+    if (_isNameStart(_peek())) _fail('expected a space after the number');
+    _whole(kind, start);
   }
 
   /// Steps over the start of a string.
@@ -248,7 +248,7 @@ final class _Scanner(
   void _checkLine(_Quote quote, int start) {
     if (_at >= _end ||
         !quote.isLong && (_source[_at] == 0x0a || _source[_at] == 0x0d)) {
-      _fail('Nothing ends this string.', start);
+      _fail('string is never closed', start);
     }
   }
 
@@ -258,7 +258,7 @@ final class _Scanner(
       _checkLine(quote, start);
       _at++;
     }
-    _tokens._add(.string, start);
+    _whole(.string, start);
   }
 
   /// Steps over what a backslash in a string starts.
@@ -286,7 +286,7 @@ final class _Scanner(
     final isWhole = hasBraces
         ? digits > 0 && _peek() == 0x7d && value <= 0x10ffff
         : digits == count;
-    if (!isWhole) _fail('This is no character.', start);
+    if (!isWhole) _fail('invalid code point', start);
     if (hasBraces) _at++;
   }
 
@@ -306,6 +306,8 @@ final class _Scanner(
           head < 0 ? .stringHead : .stringMiddle,
           start,
         );
+        // Nothing closes it so far.
+        _tokens._pairs[token] = 0;
         if (head < 0) head = token;
         kind = .stringTail;
         _at++;
@@ -323,20 +325,20 @@ final class _Scanner(
         if (_at == name ||
             _isDigit(_source[name]) ||
             !word.isName && word != .thisWord) {
-          _fail(r'A name or { has to follow $.', name);
+          _fail(r'expected a name or { after $', name);
         }
-        _word(word, name);
+        _whole(word, name);
         start = _at;
       }
     }
-    final token = _tokens._add(kind, start);
+    final token = _whole(kind, start);
     if (head >= 0) _tokens._pairs[head] = token;
   }
 
   void _push(Token kind) => _open.add(_tokens._add(kind, _at++));
 
   void _pop(Token kind, Token opening) {
-    if (_open.isEmpty) _fail('Nothing opens what ${kind.text} closes here.');
+    if (_open.isEmpty) _fail("'${kind.text}' closes nothing");
     final open = _open.last;
     if (_tokens.kind(open) != opening) _failOpen();
     _open.removeLast();
@@ -371,7 +373,7 @@ final class _Scanner(
         return _closeBrace();
     }
     final kind = _operatorAt(unit);
-    if (kind == null) _fail('No token starts with this character.');
+    if (kind == null) _fail('unexpected character');
     _tokens._add(kind, _at);
     _at += kind.text.length;
   }

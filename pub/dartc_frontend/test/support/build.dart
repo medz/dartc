@@ -24,7 +24,7 @@ build(String source) async {
     sourcesOf(root),
     entry: root.model.entryPoint!,
   );
-  final built = await mir.command();
+  final built = mir.command();
   return (
     library: '${root.uri}',
     facts: built.facts,

@@ -1,0 +1,6 @@
+{
+  "why": "A constant can be a constructor of an extension type. The compiler keeps the class of such a constructor and goes through its type arguments alone.",
+  "bytes": {
+    "dartc": 500
+  }
+}

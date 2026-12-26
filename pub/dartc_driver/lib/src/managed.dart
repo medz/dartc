@@ -272,7 +272,6 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     ?pages.discard: 3,
     pages.end: pages.status == null ? 0 : 1,
     const Declaration(library: 'libc', name: 'write'): 3,
-    Declaration(library: 'libc', name: 'memcpy'): 3,
     moveBytes: 3,
     fillBytes: 3,
     Declaration(library: 'libc', name: 'munmap'): 2,

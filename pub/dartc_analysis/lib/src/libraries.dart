@@ -32,7 +32,12 @@ final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
   Never fail(int offset, String message) =>
       throw ProgramFailure(uri, offset, message);
 
-  Never failAt(Node node, String message) => fail(tree.start(node), message);
+  Never failAt(Node node, String message) => throw ProgramFailure(
+    uri,
+    tree.start(node),
+    message,
+    node: tree.kind(node).isNamedInside ? .none : node,
+  );
 
   /// Where each line starts.
   late final List<int> _lines = lineStarts(tree.source);
@@ -137,9 +142,9 @@ final class _LibraryReader(
       final file = _file(library.uri, library.askedFrom);
       if (_startsAsPart(file)) {
         if (library.askedFrom case (final other, final node)) {
-          other.failAt(node, 'This is only a part of a library.');
+          other.failAt(node, 'expected a library, found a part');
         }
-        file.fail(0, 'This is only a part of a library.');
+        file.fail(0, 'expected a library, found a part');
       }
       library.files.add(file);
       _readDirectives(library, file);
@@ -153,9 +158,9 @@ final class _LibraryReader(
     final source = _sources.read(uri);
     if (source == null) {
       if (from case (final file, final node)) {
-        file.failAt(node, "There is no source '$uri'.");
+        file.failAt(node, "no file '$uri'");
       }
-      throw ProgramFailure(uri, 0, 'There is no such source.');
+      throw ProgramFailure(uri, 0, 'no such file');
     }
     try {
       final unit = _parser.parse(
@@ -184,13 +189,13 @@ final class _LibraryReader(
           final uri = _resolve(library, file, name);
           final part = _file(uri, (file, name));
           if (!_isPart(part)) {
-            file.failAt(name, "The source '$uri' is no part.");
+            file.failAt(name, "'$uri' has no 'part of'");
           }
           if (!_belongs(part, library, file)) {
-            file.failAt(name, 'This is a part of another library.');
+            file.failAt(name, 'part belongs to another library');
           }
           if (part.tree.version != library.version) {
-            part.fail(0, 'The library is in another version of the language.');
+            part.fail(0, 'part has another language version than its library');
           }
           library.files.add(part);
         default:
@@ -269,7 +274,9 @@ final class _LibraryReader(
 
   Uri _resolve(Library library, SourceFile file, Node text) {
     final uri = stringOf(file.tree, text);
-    if (uri == null) file.failAt(text, 'This has to be a constant text.');
+    if (uri == null) {
+      file.failAt(text, 'expected a string without interpolation');
+    }
     return _sources.resolve(library.uri, uri);
   }
 }

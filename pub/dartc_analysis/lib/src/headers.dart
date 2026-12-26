@@ -159,7 +159,7 @@ final class Headers(
   void _requireBounds(DeclarationId id) {
     if (_bounded[id.index] == 2 || _counts[id.index] == 0) return;
     if (_bounded[id.index] == 1) {
-      _declarations.fail(id, 'The bounds of this depend on themselves.');
+      _declarations.fail(id, 'bounds depend on themselves');
     }
     _bounded[id.index] = 1;
     final tree = _declarations.fileOf(id).tree;
@@ -211,7 +211,7 @@ final class Headers(
     return true;
   }
 
-  static const belowItself = 'This is its own bound.';
+  static const belowItself = 'a type parameter cannot be its own bound';
 
   /// Whether [variable] has itself as its bound, by way of the bounds of
   /// others. [erased] tells what a bound stands for.
@@ -330,7 +330,7 @@ final class Headers(
   void _requireAlias(DeclarationId id) {
     if (_aliased[id.index] != 0) return;
     if (_resolved[id.index] == 1) {
-      _declarations.fail(id, 'This stands for itself.');
+      _declarations.fail(id, 'refers to itself');
     }
     _resolved[id.index] = 1;
     final tree = _declarations.fileOf(id).tree;
@@ -400,7 +400,7 @@ final class Headers(
   void _requireSupertypes(ClassId id) {
     if (_resolved[id.index] == 2) return;
     if (_resolved[id.index] == 1) {
-      _declarations.fail(id, 'This is above itself.');
+      _declarations.fail(id, 'a type cannot be its own supertype');
     }
     _resolved[id.index] = 1;
     final tree = _declarations.fileOf(id).tree, reader = readerOf(id);
@@ -441,7 +441,7 @@ final class Headers(
   ) {
     var type = reader.read(node);
     if (_types.kind(type) != .interface) {
-      _declarations.fileOf(id).failAt(node, 'A class has to be here.');
+      _declarations.fileOf(id).failAt(node, 'expected a class');
     }
     final mixin = _types.classOf(type);
     _requireSupertypes(mixin);
@@ -519,7 +519,7 @@ final class Headers(
         algebra.canonical.normalize(type),
       );
       if (merged == TypeId.none) {
-        _declarations.fail(id, 'This has two different types of one class.');
+        _declarations.fail(id, 'implements one class with two different types');
       }
       _typesAbove.set(id.index, superclass, merged.index);
       above[above.indexOf(TypeId(other))] = merged;

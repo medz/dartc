@@ -200,8 +200,8 @@ final class _Loop._(
 
 /// One way through a loop of the blocks [_inside].
 final class _Trip(
-  final BlockTable<BasicBlock<WordOp>> _blocks,
-  final BlockTable<List<BasicBlock<WordOp>>> _incoming,
+  final NumberedBlocks<WordOp> _blocks,
+  final Incoming<WordOp> _incoming,
   final Set<BlockId> _inside,
 ) {
   final definitions = <(ValueId, WordOp)>[];
@@ -228,7 +228,7 @@ final class _Trip(
       final next = inside.single;
       if (end is Branch) tests.add(_Tested(end.condition, next == end.yes));
       if (next.block == header.id) back = next;
-      block = _incoming[next.block]!.length == 1 ? _enter(next) : null;
+      block = _incoming.count(next.block) == 1 ? _enter(next) : null;
     }
     return back != null && _passed == _inside.length;
   }
@@ -251,7 +251,7 @@ final class _Trip(
   BasicBlock<WordOp>? _choice(Branch branch) {
     final yes = _arm(branch.yes), no = _arm(branch.no);
     if (yes == null || no == null || yes.block != no.block) return null;
-    if (_incoming[yes.block]!.length != 2) return null;
+    if (_incoming.count(yes.block) != 2) return null;
     final next = _blocks[yes.block]!;
     for (final (i, p) in next.parameters.indexed) {
       final (a, b) = (yes.arguments[i], no.arguments[i]);
@@ -264,7 +264,7 @@ final class _Trip(
   /// Where [edge] leads after blocks that only compute, which every trip then
   /// does.
   Edge? _arm(Edge edge) {
-    if (_incoming[edge.block]!.length != 1) return edge;
+    if (_incoming.count(edge.block) != 1) return edge;
     BasicBlock<WordOp>? block = _enter(edge);
     while (block != null && block.definitions.every((d) => d.$2 is ComputeOp)) {
       _pass(block);

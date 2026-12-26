@@ -101,7 +101,7 @@ void main() {
         isA<CompileFailure>().having(
           (e) => '$e',
           'where',
-          contains('group.dart:4:3: Not supported yet'),
+          contains('group.dart:4:3: error: not supported yet'),
         ),
       ),
     );

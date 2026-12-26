@@ -151,6 +151,27 @@ void _gaps() {
   ]);
   expect(padded.symbols, {'first': 0, 'loop': 64});
   expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
+
+  // Both loops fit at 64. The longer one goes there, so that both need less.
+  final picked = TextSection.assemble([
+    _body('first', 50),
+    _body('short', 40, _loop),
+    _body('long', 60, const [(0, 60)]),
+    _body('filler', 14),
+  ]);
+  expect(picked.symbols, {'first': 0, 'filler': 50, 'long': 64, 'short': 128});
+
+  // Functions that wait for the same offsets keep their order.
+  final alike = TextSection.assemble([
+    _body('first', 30),
+    for (var i = 0; i < 4; i++) _body('loop$i', 64, _loop),
+    _body('filler', 34),
+  ]);
+  expect(alike.symbols, {
+    'first': 0,
+    'filler': 30,
+    for (var i = 0; i < 4; i++) 'loop$i': 64 + 64 * i,
+  });
 }
 
 void _loops() {

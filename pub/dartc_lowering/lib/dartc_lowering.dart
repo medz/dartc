@@ -194,6 +194,7 @@ final class _Lowering(
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
   var _covered = <ValueId>{};
+  late final _loneStores = _findLoneStores();
 
   /// The block's last allocation since anything collected: the object, the
   /// receivers covered just before it, and the definitions and result of its

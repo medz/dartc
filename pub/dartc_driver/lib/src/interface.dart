@@ -14,12 +14,7 @@ part of '../dartc_driver.dart';
   );
   if (entries.isEmpty) {
     throw CompileFailure([
-      SourceProblem(
-        program.paths.first,
-        1,
-        1,
-        'The library exports no functions.',
-      ),
+      SourceProblem(program.paths.first, 1, 1, 'library exports no functions'),
     ]);
   }
   return (entries: entries, header: HeaderWriter(types).write(entries));

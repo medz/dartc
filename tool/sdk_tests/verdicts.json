@@ -470,7 +470,7 @@
   "lib/isolate/native_wrapper_message_test": {
     "digest": "5380dc0f6a92322c",
     "failures": [
-      "refused: There is no source 'dart:nativewrappers'."
+      "refused: no file 'dart:nativewrappers'"
     ],
     "verdict": "absent",
     "reason": "Uses dart:nativewrappers."
@@ -733,7 +733,7 @@
   "standalone/io/http_cookie_date_test": {
     "digest": "a439be461b7be35f",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -768,7 +768,7 @@
   "standalone/io/http_headers_test": {
     "digest": "a2005c852e4dbbcf",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -794,7 +794,7 @@
   "standalone/io/http_parser_header_add_test": {
     "digest": "a3ed05e546b8682a",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -802,7 +802,7 @@
   "standalone/io/http_parser_test": {
     "digest": "445e8661931d681c",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1145,7 +1145,7 @@
   "standalone/io/web_socket_abnormal_close_test": {
     "digest": "9a4016f079bdfbbb",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1162,7 +1162,7 @@
   "standalone/io/web_socket_error_test": {
     "digest": "3fbf062394d43349",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1170,7 +1170,7 @@
   "standalone/io/web_socket_ping_test": {
     "digest": "6ee915e351ac812a",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1178,7 +1178,7 @@
   "standalone/io/web_socket_protocol_processor_test": {
     "digest": "86e8b679147d4938",
     "failures": [
-      "refused: There is no source 'dart:_http'."
+      "refused: no file 'dart:_http'"
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."

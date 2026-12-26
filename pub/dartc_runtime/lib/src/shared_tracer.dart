@@ -334,11 +334,12 @@ final class _SharedTracer(_Features features, final int _places)
   ) {
     final resume = f.block(), halve = f.block();
     final item = f.block(1), read = f.block(), child = f.block();
-    final top = resume.offset(popped, -8), end = resume.read(top, 0);
-    final from = resume.offset(last, -1);
-    final size = resume.distance(from, end);
-    resume.end = Branch(
-      resume.add(SignedLessI64(resume.number(_longArray), size)),
+    final top = resume.offset(popped, -8);
+    final (next, end) = _endOfElements(resume, top);
+    final from = next.offset(last, -1);
+    final size = next.distance(from, end);
+    next.end = Branch(
+      next.add(SignedLessI64(next.number(_longArray), size)),
       halve.edge(),
       item.edge([from]),
     );

@@ -22,10 +22,12 @@ final class _Same(final ValueId value) extends _Simpler;
 
 final class _Other(final MirOp op) extends _Simpler;
 
-/// Where a value is computed, and the next place that computes the same.
-final class _Made(final BlockId block, final ValueId value) {
-  _Made? next;
-}
+/// A [value] that holds in all that [block] dominates, and what else was known
+/// of the same thing there.
+final class _Fact(final BlockId block, final int value, final _Fact? before);
+
+/// The last place so far that computes an expression.
+final class _Places(var _Fact last);
 
 final class _Numbers(final MirFunction _body) {
   late final _dominators = _body.dominators;
@@ -35,17 +37,17 @@ final class _Numbers(final MirFunction _body) {
 
   /// The parameters that are literals.
   final _literals = <ValueId, MirOp>{};
-  final _first = <_Expression, _Made>{};
+  final _places = <_Expression, _Places>{};
 
   /// A comparison that an earlier block has made. It is made again, since a
   /// branch keeps the flags and not the result.
   final _tests = <ValueId, ValueId>{};
 
-  /// The number that a value is in the blocks that each block dominates.
-  final _equal = <ValueId, List<(BlockId, int)>>{};
+  /// The number that a value is.
+  final _equal = <ValueId, _Fact>{};
 
-  /// Whether a value is other than zero in the blocks that each block dominates.
-  final _truth = <ValueId, List<_Arm>>{};
+  /// Whether a value is zero, as 0, or not.
+  final _truth = <ValueId, _Fact>{};
   late final _definitions = BlockTable<List<(ValueId, MirOp)>>(
     _body.blockLimit,
   );
@@ -57,7 +59,8 @@ final class _Numbers(final MirFunction _body) {
   this {
     _unite();
     _dropParameters();
-    for (final id in _dominators.order) {
+    // All that a block dominates follows it at once.
+    for (final id in _dominators.dominated(_body.blocks.first.id)) {
       _enter(id);
     }
   }
@@ -232,12 +235,14 @@ final class _Numbers(final MirFunction _body) {
 
   void _assume(ValueId v, bool holds) {
     v = _tests[v] ?? v;
-    (_truth[v] ??= []).add(_Arm(_block, holds));
+    _truth[v] = _Fact(_block, holds ? 1 : 0, _here(_truth[v]));
     switch (_ops[v]) {
       case WordEquals(:final left, :final right):
         final n = _literal(right);
         if (n == 0) _assume(left, !holds);
-        if (n != null && holds) (_equal[left] ??= []).add((_block, n));
+        if (n != null && holds) {
+          _equal[left] = _Fact(_block, n, _here(_equal[left]));
+        }
       case IsNull(:final value):
         _assume(value, !holds);
       default:
@@ -247,11 +252,16 @@ final class _Numbers(final MirFunction _body) {
 
   bool? _decided(ValueId condition) {
     if (_literal(condition) case final n?) return n != 0;
-    for (final arm
-        in _truth[_tests[condition] ?? condition] ?? const <_Arm>[]) {
-      if (_dominators.dominates(arm.block, _block)) return arm.holds;
+    final fact = _here(_truth[_tests[condition] ?? condition]);
+    return fact == null ? null : fact.value != 0;
+  }
+
+  /// The last fact from [last] on that holds in this block.
+  _Fact? _here(_Fact? last) {
+    while (last != null && !_dominators.dominates(last.block, _block)) {
+      last = last.before;
     }
-    return null;
+    return last;
   }
 
   int? _literal(ValueId v) => switch (_ops[v]) {
@@ -261,13 +271,7 @@ final class _Numbers(final MirFunction _body) {
   };
 
   /// The number that [v] is here, on every path.
-  int? _known(ValueId v) {
-    if (_literal(v) case final n?) return n;
-    for (final (above, n) in _equal[v] ?? const <(BlockId, int)>[]) {
-      if (_dominators.dominates(above, _block)) return n;
-    }
-    return null;
-  }
+  int? _known(ValueId v) => _literal(v) ?? _here(_equal[v])?.value;
 
   void _define(List<(ValueId, MirOp)> definitions, ValueId v, MirOp op) {
     if (op case ValueTag(:final value, :final tags, present: false)
@@ -316,25 +320,21 @@ final class _Numbers(final MirFunction _body) {
         break;
     }
     if (_expression(op) case final expression?) {
-      final made = _Made(_block, v);
-      var last = _first.putIfAbsent(expression, () => made);
-      for (_Made? equal = last; equal != null && equal != made;) {
-        if (_dominators.dominates(equal.block, _block)) {
-          if (equal.block != _block && _isBit(op)) {
-            _tests[v] = equal.value;
-            break;
-          } else {
-            _names[v] = equal.value;
+      final made = _Fact(_block, v.index, null);
+      final places = _places.putIfAbsent(expression, () => _Places(made));
+      if (places.last != made) {
+        final equal = _here(places.last);
+        if (equal != null) {
+          final value = ValueId(equal.value);
+          if (equal.block == _block || !_isBit(op)) {
+            _names[v] = value;
             changed = true;
             return;
           }
+          _tests[v] = _tests[value] ?? value;
         }
-        equal = (last = equal).next;
+        places.last = _Fact(_block, v.index, equal);
       }
-      for (var next = last.next; next != null; next = next.next) {
-        last = next;
-      }
-      if (last != made) last.next = made;
     }
     _ops[v] = op;
     definitions.add((v, op));
@@ -413,6 +413,8 @@ final class _Numbers(final MirFunction _body) {
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _number(0),
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
+      IntAnd() when b == 1 && _isBit(_ops[left]) => _Same(left),
+      IntAnd() when a == 1 && _isBit(_ops[right]) => _Same(right),
       IntAnd() when b == _low && _ops[left] is IntOr => _rotated(
         _ops[left],
         masked: true,

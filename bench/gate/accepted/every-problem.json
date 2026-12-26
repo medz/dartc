@@ -1,0 +1,6 @@
+{
+  "why": "The compiler goes on behind a statement that is wrong, finds where the wrong part ends, and prints the line of the source with a mark. Before, it stopped at the first problem of each function and printed only a position.",
+  "bytes": {
+    "dartc": 4800
+  }
+}

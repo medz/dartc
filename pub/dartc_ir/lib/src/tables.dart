@@ -63,22 +63,75 @@ final class ValueSet(int limit) {
 }
 
 void _put<T extends Object>(List<T?> items, int at, T item) {
-  while (items.length <= at) {
-    items.add(null);
-  }
+  if (at >= items.length) items.length = at + 1;
   items[at] = item;
 }
 
-BlockTable<BasicBlock<O>> tableOf<O extends Operation>(
-  List<BasicBlock<O>> blocks,
+/// The blocks of a function by their numbers.
+final class NumberedBlocks<O extends Operation>(
+  final List<BasicBlock<O>> _blocks,
 ) {
-  var limit = 0;
-  for (final b in blocks) {
-    if (b.id.index >= limit) limit = b.id.index + 1;
+  /// The place in [_blocks] of the block with each number, counted from one.
+  late final Int32List _places;
+
+  this {
+    var limit = 0;
+    for (final b in _blocks) {
+      if (b.id.index >= limit) limit = b.id.index + 1;
+    }
+    _places = Int32List(limit);
+    for (var i = 0; i < _blocks.length; i++) {
+      _places[_blocks[i].id.index] = i + 1;
+    }
   }
-  final table = BlockTable<BasicBlock<O>>(limit);
-  for (final b in blocks) {
-    table[b.id] = b;
+
+  /// All numbers are below this.
+  int get limit => _places.length;
+
+  BasicBlock<O>? operator [](BlockId id) {
+    final place = id.index < _places.length ? _places[id.index] : 0;
+    return place == 0 ? null : _blocks[place - 1];
   }
-  return table;
+}
+
+/// The blocks with an edge to each block of a function, once for each edge.
+final class Incoming<O extends Operation>(FunctionBody<O> body) {
+  final List<BasicBlock<O>> _blocks = body.blocks;
+
+  /// Where the ways into each block end in [_from], by its number.
+  final _ends = Int32List(body.blockLimit);
+
+  /// The places in [_blocks] that the edges come from.
+  late final Int32List _from;
+
+  this {
+    for (final b in _blocks) {
+      for (final edge in b.end.edges) {
+        _ends[edge.block.index]++;
+      }
+    }
+    // Filling moves each bound from the start of its part to the end.
+    var start = 0;
+    for (var i = 0; i < _ends.length; i++) {
+      final count = _ends[i];
+      _ends[i] = start;
+      start += count;
+    }
+    _from = Int32List(start);
+    for (var i = 0; i < _blocks.length; i++) {
+      for (final edge in _blocks[i].end.edges) {
+        _from[_ends[edge.block.index]++] = i;
+      }
+    }
+  }
+
+  int _start(BlockId id) => id.index == 0 ? 0 : _ends[id.index - 1];
+
+  /// How many edges lead to [id].
+  int count(BlockId id) => _ends[id.index] - _start(id);
+
+  /// The blocks with an edge to [id], or null if there is none.
+  List<BasicBlock<O>>? operator [](BlockId id) => count(id) == 0
+      ? null
+      : [for (var i = _start(id); i < _ends[id.index]; i++) _blocks[_from[i]]];
 }

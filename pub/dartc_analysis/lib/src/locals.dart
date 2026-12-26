@@ -122,7 +122,7 @@ final class LocalBinder(
         throw ProgramFailure(
           source,
           _tree.start(node),
-          'This name is already declared here.',
+          'name is already declared',
         );
       }
     }

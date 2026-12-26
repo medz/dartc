@@ -137,8 +137,16 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
-  void _settleLoops(Map<Declaration, MirFunction> bodies) {
-    bodies.updateAll((_, body) => body.settleLoops());
+  /// Settles the loops of [bodies], or if [late] only of those that make a
+  /// chain, and leaves the others to what makes the code. The program tells
+  /// the length of a chain by the name that it has in the settled body.
+  void _settleLoops(
+    Map<Declaration, MirFunction> bodies, {
+    required bool late,
+  }) {
+    bodies.updateAll(
+      (_, body) => late && !body.has(.chain) ? body : body.settleLoops(),
+    );
     _verifyPrepared(bodies.values);
   }
 
@@ -171,7 +179,7 @@ final class _Codegen(
       hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
-    if (simplifies) _settleLoops(scheduled);
+    if (simplifies) _settleLoops(scheduled, late: usesHeap);
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -182,12 +190,10 @@ final class _Codegen(
       mode: mode,
       watches: watches,
     );
-    final legal = _entryArities(arities, entered);
     final emission = _Emission(
-      (
+      _Emitting(
         target: target,
         simplifies: simplifies,
-        heapCalls: heapCalls,
         inputs: inputs,
         thread: thread,
         threadWord: threadWord,
@@ -200,13 +206,14 @@ final class _Codegen(
         hostLinked: hostLinked,
         frameRoots: suspends,
         isolated: isolates?.offsets ?? const {},
-        arities: legal,
+        arities: _entryArities(arities, entered),
         transfers: transfers,
         divides: _shares && usesHeap && inputs?.frameOnly != true,
         dividesMoves: helpers.isNotEmpty,
         onThreads: onThreads,
       ),
       symbols,
+      heapCalls,
       grant,
     );
     return (
@@ -373,8 +380,5 @@ final class _Codegen(
 }
 
 /// Inlining can leave the caller as the only reachable user of a tag.
-bool _readsTags(MirFunction body) => body.blocks.any(
-  (b) => b.definitions.any(
-    (d) => d.$2 is ClassTag || d.$2 is ValueTag || d.$2 is JoinStrings,
-  ),
-);
+bool _readsTags(MirFunction body) =>
+    _hasOp(body, (op) => op is ClassTag || op is ValueTag || op is JoinStrings);

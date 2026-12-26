@@ -86,35 +86,96 @@ extension on _Builder {
   };
 
   /// Calls whatever [function] is with what [positional] and [named] hold.
+  ///
+  /// Without names, that is one of a few calls that no static type checked, by
+  /// the number of arguments. Code for each function would take the most of a
+  /// program that has many.
   _Typed _applyTo(ValueId function, _Typed positional, _Typed named) {
-    final targets = _targetsOf(_Functions(const [], type: model.functionClass));
+    final any = _Functions(const [], type: model.functionClass);
+    final targets = _targetsOf(any);
     if (targets.isEmpty) _unreachable();
     final count = _lengthOf(positional), names = _lengthOf(named);
+    var least = 1 << 32, most = 0;
+    for (final t in targets) {
+      final byPlace = t.element.formalParameters.where((p) => !p.isNamed);
+      least = min(least, byPlace.where((p) => p.isRequired).length);
+      most = max(most, byPlace.length);
+    }
+    _Typed call(int length) => length > most
+        ? _absentMember()
+        : _choose(_define(WordEquals(count, _literal(length))), () {
+            final args = <_Argument>[
+              for (var i = 0; i < length; i++)
+                (
+                  name: null,
+                  value: _askCollection(
+                    positional,
+                    '[]',
+                    _number(i),
+                    model.dynamicType,
+                  ),
+                ),
+            ];
+            return _choose(
+              _define(_isZero(names)),
+              () => _callFunction(
+                .of(any, function),
+                args,
+                model.dynamicType,
+                dynamicCall: true,
+              ),
+              () => _applyNamed(targets, function, args, named, names),
+            );
+          }, () => call(length + 1));
+    return call(least);
+  }
+
+  /// Calls the [function], which is one of [targets], with [args] and some
+  /// names.
+  _Typed _applyNamed(
+    List<_Target> targets,
+    ValueId function,
+    List<_Argument> args,
+    _Typed named,
+    ValueId names,
+  ) {
+    bool takes(_Target t) {
+      final byName = [
+        for (final p in t.element.formalParameters)
+          if (p.isNamed) p.name,
+      ];
+      return byName.isNotEmpty &&
+          _argumentSlots(t.element, [
+                for (final a in args) a.name,
+                ...byName,
+              ]) !=
+              null;
+    }
+
     return _selectByTag(
-      [for (final t in targets) (t.tag, t)],
+      [for (final t in targets) (t.tag, takes(t) ? t : null)],
       () => _define(ClassTag(function)),
-      (t, _, _) => _entering(t, function, () {
-        final code = _dynamicTarget(_routineOf(t), const []);
-        final args = _collected(
-          code.element.formalParameters,
-          (positional, count),
-          (named, names),
-        );
-        final self = _boundIn(function, t);
-        return _as(
-          _enterFunction(
-            code,
-            self,
-            args,
-            dynamicCall: true,
-            checks: true,
-            isOpen: true,
-          ),
-          _Value.managed,
-        );
-      }),
+      (t, _, _) => t == null
+          ? _absentMember()
+          : _as(
+              _callTargets(
+                [t],
+                function,
+                [...args, ..._named(t.element.formalParameters, named, names)],
+                const [],
+                dynamicCall: true,
+                checks: true,
+                isOpen: true,
+              ),
+              _Value.managed,
+            ),
     );
   }
+
+  _Typed _askCollection(_Typed of, String name, _Typed value, DartType type) =>
+      _send(of.as((of.kind as _Instances).nonNull), _message(.method, name), [
+        (name: null, value: value),
+      ], type);
 
   ValueId _lengthOf(_Typed collection) => _choose(
     _define(IsNull(collection.word)),
@@ -127,73 +188,34 @@ extension on _Builder {
     ),
   ).word;
 
-  /// A value for each of [parameters] from a list and a map, each with its
-  /// length. They have to hold what is required and nothing else.
-  List<_Argument> _collected(
+  /// A value for each of [parameters] that has a name, from a [map] of the
+  /// [length]. It has to hold what is required and nothing else.
+  List<_Argument> _named(
     List<FormalParameterElement> parameters,
-    (_Typed, ValueId) positional,
-    (_Typed, ValueId) named,
+    _Typed map,
+    ValueId length,
   ) {
-    final (list, count) = positional;
-    final (map, names) = named;
-    _Typed ask(_Typed collection, String name, _Typed value, DartType type) =>
-        _send(
-          collection.as((collection.kind as _Instances).nonNull),
-          _message(.method, name),
-          [(name: null, value: value)],
-          type,
-        );
-    final byPlace = [
-      for (final p in parameters)
-        if (!p.isNamed) p,
-    ];
-    final required = byPlace.where((p) => p.isRequired).length;
-    void admit(ValueId wrong) =>
-        _choose(wrong, () => _absentMember(), () => _null);
-    admit(_define(IntLess(count, _literal(required))));
-    admit(_define(IntLess(_literal(byPlace.length), count)));
-    final keys = {
-      for (final p in parameters)
-        if (p.isNamed)
-          p: _object(sources._symbolObject(p.name!), sources._symbolClass),
-    };
-    final found = {
-      for (final MapEntry(key: p, value: key) in keys.entries)
-        p: _choose(
-          _define(IsNull(map.word)),
-          () => _flag(false),
-          () => ask(map, 'containsKey', key, model.boolType),
-        ).word,
-    };
+    final found = <(FormalParameterElement, _Typed key, ValueId has)>[];
     var known = _literal(0);
-    for (final has in found.values) {
+    for (final p in parameters.where((p) => p.isNamed)) {
+      final key = _object(sources._symbolObject(p.name!), sources._symbolClass);
+      final has = _askCollection(map, 'containsKey', key, model.boolType).word;
+      found.add((p, key, has));
       known = _define(IntAdd(known, has));
     }
-    admit(_define(_isZero(_define(WordEquals(known, names)))));
-    _Typed given(
-      FormalParameterElement p,
-      ValueId has,
-      _Typed Function() value,
-    ) => _choose(
-      has,
-      () => _as(value(), _Value.managed),
-      () => p.isRequired ? _absentMember() : _toGeneral(_default(p)),
-    );
-    final any = model.dynamicType;
+    _choose(_define(WordEquals(known, length)), () => _null, _absentMember);
     return [
-      for (final (i, p) in byPlace.indexed)
-        (
-          name: null,
-          value: given(
-            p,
-            _define(IntLess(_literal(i), count)),
-            () => ask(list, '[]', _number(i), any),
-          ),
-        ),
-      for (final MapEntry(key: p, value: key) in keys.entries)
+      for (final (p, key, has) in found)
         (
           name: p.name,
-          value: given(p, found[p]!, () => ask(map, '[]', key, any)),
+          value: _choose(
+            has,
+            () => _as(
+              _askCollection(map, '[]', key, model.dynamicType),
+              _Value.managed,
+            ),
+            () => p.isRequired ? _absentMember() : _toGeneral(_default(p)),
+          ),
         ),
     ];
   }

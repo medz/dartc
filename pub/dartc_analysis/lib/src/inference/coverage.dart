@@ -14,7 +14,7 @@ extension on Inference {
   }
 
   Never _failUncovered(Node node) =>
-      _fail(node, 'No case matches some of the values.');
+      _fail(node, 'cases do not cover all values');
 
   List<Space> _spacesOf(Node pattern) {
     final left = _tree.leftNode(pattern), right = _tree.rightNode(pattern);

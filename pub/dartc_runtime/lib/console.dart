@@ -9,7 +9,6 @@ part 'src/console_windows.dart';
 const _terminal = Declaration(library: 'libc', name: 'isatty');
 const _write = Declaration(library: 'libc', name: 'write');
 const _writev = Declaration(library: 'libc', name: 'writev');
-const _copy = Declaration(library: 'libc', name: 'memcpy');
 const _poll = Declaration(library: 'libc', name: 'poll');
 const _errc = Declaration(library: 'libc', name: 'errc');
 const _errno = Declaration(library: 'libc', name: '__error');
@@ -39,7 +38,7 @@ LirFunction writeConsoleLine(int? maximum, {required Host host}) {
     prepare.edge([zero]),
   );
   final buffer = small.add(StackSpace(capacity));
-  small.add(CallDirect(_copy, [buffer, data, length]));
+  small.add(CallDirect(moveBytes, [buffer, data, length]));
   small.add(StoreWord(small.add(AddI64(buffer, length)), feed, .byte));
   final size = small.add(AddI64(length, one));
   final bytes = small.add(CallDirect(_write, [one, buffer, size]));

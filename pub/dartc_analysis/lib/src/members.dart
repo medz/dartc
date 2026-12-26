@@ -25,8 +25,9 @@ final class Members(
   final _typed = Column();
   static const _inWork = 1;
 
-  /// The members of instances that were looked up, with 1 added, by class and
-  /// key.
+  /// The members of instances that were looked up in the types above, with 1
+  /// added, by class and key. Those with one type above have none unless they
+  /// are far from `Object`, as they are found in a step or two.
   final _found = PairTable();
 
   // Lookup.
@@ -35,14 +36,16 @@ final class Members(
   /// or in one above.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5510-L5677)
   DeclarationId find(ClassId type, int key) {
-    final known = _found.of(type.index, key);
+    final own = _declarations.find(type, key);
+    if (own != .none && !_declarations.isStatic(own)) return own;
+    final isShort =
+        _headers.depthOf(type) & 7 != 0 &&
+        _headers.directlyAbove(type).length < 2;
+    final known = isShort ? 0 : _found.of(type.index, key);
     if (known != 0) return DeclarationId(known - 1);
-    var found = _declarations.find(type, key);
-    if (found == .none || _declarations.isStatic(found)) {
-      found = findAbove(type, key);
-      if (hides(type, key, found)) found = .none;
-    }
-    _found.set(type.index, key, found.index + 1);
+    var found = findAbove(type, key);
+    if (hides(type, key, found)) found = .none;
+    if (!isShort) _found.set(type.index, key, found.index + 1);
     return found;
   }
 
@@ -85,7 +88,7 @@ final class Members(
       final name = _names.text(_declarations.name(found.first.$1));
       _declarations.fail(
         type,
-        "'$name' is a method and a getter in what is above this.",
+        "'$name' is a method and a getter in the supertypes",
       );
     }
     final subtypes = _headers.algebra.subtypes;
@@ -113,10 +116,7 @@ final class Members(
     }
     if (first == .none) {
       final name = _names.text(_declarations.name(found.first.$1));
-      _declarations.fail(
-        type,
-        "What is above this has no common type for '$name'.",
-      );
+      _declarations.fail(type, "supertypes disagree about '$name'");
     }
     if (best != typeIn(_headers.thisType(type), first)) {
       _merged.set(type.index, key, best.index);
@@ -322,7 +322,7 @@ final class Members(
     final known = _typed[id.index];
     if (known > _inWork) return TypeId(known - 1);
     if (known == _inWork) {
-      _declarations.fail(id, 'The type of this depends on itself.');
+      _declarations.fail(id, 'type depends on itself');
     }
     _typed[id.index] = _inWork;
     var type = TypeId.none;
@@ -359,7 +359,7 @@ final class Members(
         (_, _) => _accessedAbove(id, .set),
       );
       if (parameters.positional.length != 1 || parameters.required != 1) {
-        _declarations.fail(id, 'A setter has one parameter.');
+        _declarations.fail(id, 'a setter needs exactly 1 parameter');
       }
       return parameters.positional.single;
     }
@@ -490,7 +490,7 @@ final class Members(
             return above!.positional(position);
           }
         }
-        _declarations.fileOf(id).failAt(node, 'There is no such parameter.');
+        _declarations.fileOf(id).failAt(node, 'no such parameter');
       }
       final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);
       final field = _declarations.find(owner, key);
@@ -501,7 +501,7 @@ final class Members(
         return null;
       }
       if (field == .none) {
-        _declarations.fileOf(id).failAt(node, 'There is no such field.');
+        _declarations.fileOf(id).failAt(node, 'no such field');
       }
       return typeOf(field);
     }
@@ -537,13 +537,20 @@ final class Members(
     Tree tree,
     ConstructorParts parts,
   ) {
-    final initializers = parts.initializers(tree);
+    final isPrimary = parts.modifiers(tree).has(.primary);
+    final around = ClassParts(tree.rightPlace(_declarations.nodeOf(type)));
     var name = NameId.unnamed;
-    for (var i = 0; i < tree.count(initializers); i++) {
-      final initializer = tree.itemNode(initializers, i);
-      if (tree.kind(initializer) == .superInitializer &&
-          tree.leftName(initializer) != .none) {
-        name = tree.leftName(initializer);
+    for (final list in [
+      parts.initializers(tree),
+      if (isPrimary)
+        for (final body in around.primaryBodies(tree)) tree.leftPlace(body),
+    ]) {
+      for (var i = 0; i < tree.count(list); i++) {
+        final initializer = tree.itemNode(list, i);
+        if (tree.kind(initializer) == .superInitializer &&
+            tree.leftName(initializer) != .none) {
+          name = tree.leftName(initializer);
+        }
       }
     }
     final superclass = _headers.superclassOf(type);
@@ -554,7 +561,7 @@ final class Members(
     );
     if (constructor == .none) {
       final text = _names.text(name);
-      _declarations.fail(type, "There is no constructor '$text' above this.");
+      _declarations.fail(type, "superclass has no constructor '$text'");
     }
     return _types.shapeOf(typeIn(superclass, constructor));
   }

@@ -134,6 +134,20 @@ dartc check hello.dart
 Ctrl-C reaches the program that runs. dartc waits until it has ended, and deletes
 what it built.
 
+`dartc test` compiles the tests of a package, which use `package:test`, and runs
+each file in a process of its own:
+
+```sh
+dart pub get
+dartc test
+dartc test test/parser_test.dart
+```
+
+It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
+only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
+no filters by name or tag. `Isolate.packageConfig` and
+`Isolate.resolvePackageUri` give null, as in every compiled program.
+
 For a Dart project, resolve its dependencies before compiling the entry point:
 
 ```sh
@@ -364,16 +378,19 @@ A program reserves 13 GB of addresses for its heap when it first allocates, and 
 ```sh
 dartc build <source.dart> -o <output> [options]
 dartc run [options] <source.dart> [arguments]
+dartc test [options] [files or directories]
 dartc check <source.dart> [options]
 ```
 
 `build` compiles a program or a library, and is what dartc does without a
 command: `dartc app.dart -o app`. `run` compiles a program to a temporary
 directory, runs it with the arguments behind the source file and ends with its
-exit code. It takes the options for programs. `check` reports the errors of a
-program or a library and its packages, and takes `--define` and
-`--diagnostics`. `dartc <command> --help` lists the options of each, and
-`dartc --version` shows the version.
+exit code. It takes the options for programs. `test` compiles the tests below
+`test/`, or those that are named, to one program in `.dart_tool/dartc`, runs it
+for each file and checks assertions. `check` reports the errors of a program or
+a library and its packages, and takes `--define` and `--diagnostics`.
+`dartc <command> --help` lists the options of each, and `dartc --version` shows
+the version.
 
 dartc ends with 0 if all went well, 1 if the program has an error, and 64 if the
 command line has one.
@@ -393,7 +410,7 @@ command line has one.
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
-| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column` and `message`. An error without a place has only `message`. |
+| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column`, `message`, the `text` of the line and the `length` of the part that is wrong. An error without a place has only `message`. |
 | `--timings` | Print how long each part of the build took. |
 
 ### Packages at run time

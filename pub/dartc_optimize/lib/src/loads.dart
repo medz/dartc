@@ -234,6 +234,9 @@ final class _KnownReads(final MirFunction _source) {
 
   /// The reads that blocks make for a parameter of the only one that follows.
   final _ahead = <BlockId, List<(ValueId, MirOp)>>{};
+
+  /// When each new object was made.
+  final _made = <ValueId, int>{};
   late var _next = _source.valueLimit;
   var _time = 0;
 
@@ -456,7 +459,9 @@ final class _KnownReads(final MirFunction _source) {
       }
       return;
     }
-    known.pass(op, _loops);
+    if (op is NewInstance) _made[v] = _time;
+    final made = op is WriteField ? _made[op.receiver] : null;
+    known.pass(op, _loops, made);
     if (!isFollowed) return;
     final (place, value) = switch (op) {
       WriteField(

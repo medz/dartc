@@ -1,0 +1,6 @@
+{
+  "why": "Several isolates settle the loops of functions as they make the code of each. The code of dart_style loses 13 bytes, but that moves the other functions, and the tables that go by their addresses pack a little worse. The compiler loses 2 KB, and it needs 6% less time and 11 MB less memory for itself.",
+  "bytes": {
+    "dart_style": 256
+  }
+}

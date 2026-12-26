@@ -38,17 +38,17 @@ final class ExtensionTypeRules(final Program _program) {
   DeclarationId _checkPrimary(ClassId id, SourceFile file, ClassParts parts) {
     final tree = file.tree, primary = parts.primary(tree);
     if (primary.isNone) {
-      _declarations.fail(id, 'An extension type needs a value in its header.');
+      _declarations.fail(id, 'an extension type needs a field in its header');
     }
     final list = ConstructorParts(tree.rightPlace(primary)).parameters(tree);
     if (tree.count(list) != 1) {
-      file.failAt(primary, 'An extension type has one value.');
+      file.failAt(primary, 'an extension type needs exactly 1 field');
     }
     final parameter = tree.itemNode(list, 0);
     final modifiers = ParameterParts(tree.rightPlace(parameter))
         .modifiers(tree);
     if (modifiers.has(.isVar)) {
-      file.failAt(parameter, 'The value can not be set.');
+      file.failAt(parameter, 'representation field is final');
     }
     return _declarations
         .inside(id)
@@ -70,7 +70,9 @@ final class ExtensionTypeRules(final Program _program) {
           );
       if (field == .none) continue;
       for (final type in _extensionTypesIn(_members.typeOf(field))) {
-        if (type == id) _declarations.fail(id, 'This is a value of itself.');
+        if (type == id) {
+          _declarations.fail(id, 'representation type depends on itself');
+        }
         if (seen.add(type)) waiting.add(type);
       }
     }
@@ -96,13 +98,16 @@ final class ExtensionTypeRules(final Program _program) {
 
   void _checkValue(ClassId id, DeclarationId field, TypeId type) {
     if (_program.algebra.subtypes.isBottom(type)) {
-      _declarations.fail(field, 'There is no value of this type.');
+      _declarations.fail(field, 'representation type has no values');
     }
     final (first, count) = _headers.variablesOf(id);
     for (var i = 0; i < count; i++) {
       final variance = _types.varianceOf(VariableId(first.index + i), type);
       if (variance != .none && variance != .covariant) {
-        _declarations.fail(field, 'A type parameter can not be used so here.');
+        _declarations.fail(
+          field,
+          'type parameter is not allowed in this position',
+        );
       }
     }
   }
@@ -119,15 +124,15 @@ final class ExtensionTypeRules(final Program _program) {
       return subtypes.isSubtype(value, other) ||
               subtypes.isSubtype(value, above)
           ? null
-          : 'The value is no value of this extension type.';
+          : 'an extension type cannot be its own representation';
     }
     final type = _types.classOf(above), classes = _program.algebra.classes;
     if (type == classes.function || type == classes.record) {
-      return 'This can not be above an extension type.';
+      return 'not allowed as a supertype of an extension type';
     }
     return subtypes.isSubtype(value, above)
         ? null
-        : "The value is no '${_program.texts.of(above)}'.";
+        : 'representation type is not a ${_program.texts.of(above)}';
   }
 
   // Members.
@@ -145,7 +150,10 @@ final class ExtensionTypeRules(final Program _program) {
       final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);
       final other = _declarations.find(object, key);
       if (other != .none && !_declarations.isStatic(other)) {
-        _declarations.fail(own, 'Every object has a member of this name.');
+        _declarations.fail(
+          own,
+          'every object already has a member with this name',
+        );
       }
       final setter = _declarations.find(
         id,
@@ -155,7 +163,7 @@ final class ExtensionTypeRules(final Program _program) {
         final isLast = own.index > setter.index;
         _declarations.fail(
           isLast ? own : setter,
-          'This is a method and a setter.',
+          'name is a method and a setter',
         );
       }
     }
@@ -176,7 +184,7 @@ final class ExtensionTypeRules(final Program _program) {
         final other = isOfType ? ofTypes[key] ?? ofClasses[key] : ofTypes[key];
         if (other != null && other != member) {
           final name = _program.names.text(_declarations.name(member));
-          _declarations.fail(id, "'$name' is a member of two types above.");
+          _declarations.fail(id, "'$name' is inherited from two supertypes");
         }
         // The types of what several classes have need one that fits to all.
         if (!isOfType) _members.find(id, key);

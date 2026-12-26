@@ -28,7 +28,7 @@ final class NativeRules(final Program _program) {
       final isExternal = _declarations.modifiers(member).has(.external);
       if (_declarations.kind(member) == .variable) {
         if (!isExternal) {
-          _declarations.fail(member, 'A field in the memory of C is external.');
+          _declarations.fail(member, 'a C field must be external');
         }
         _checkField(member);
       } else if (!isExternal || _declarations.kind(member) != .function) {
@@ -37,7 +37,7 @@ final class NativeRules(final Program _program) {
       isEmpty = false;
     }
     if (isEmpty) {
-      _declarations.fail(id, 'A struct or union of C has at least one field.');
+      _declarations.fail(id, 'a struct or union needs a field');
     }
   }
 
@@ -46,11 +46,7 @@ final class NativeRules(final Program _program) {
       final type = _program.constants.typeOf(value);
       if (_headers.foreignName(type) != 'Packed') continue;
       if (!const {1, 2, 4, 8, 16}.contains(_field(value, 'memberAlignment'))) {
-        _program.annotations.fail(
-          id,
-          i,
-          'Fields are packed to 1, 2, 4, 8 or 16 bytes.',
-        );
+        _program.annotations.fail(id, i, "'@Packed' must be 1, 2, 4, 8 or 16");
       }
     }
   }
@@ -80,7 +76,7 @@ final class NativeRules(final Program _program) {
     if (mark == null) {
       _declarations.fail(
         field,
-        "A field of C does not have the type '${_program.texts.of(type)}'.",
+        'a C field cannot have type ${_program.texts.of(type)}',
       );
     }
     final marks = [
@@ -89,7 +85,7 @@ final class NativeRules(final Program _program) {
           (i, found),
     ];
     if (marks.isEmpty && mark != .none) {
-      _declarations.fail(field, 'An annotation has to give ${mark.kinds}.');
+      _declarations.fail(field, 'expected an annotation for ${mark.kinds}');
     }
     for (final (i, (at, found)) in marks.indexed) {
       if (i == 0 && found == mark && mark != .none) continue;
@@ -97,8 +93,8 @@ final class NativeRules(final Program _program) {
         field,
         at,
         mark == .none
-            ? 'No type of C belongs in front of this field.'
-            : 'The type of C has to be ${mark.kinds} here.',
+            ? 'field cannot have a C type annotation'
+            : 'C type must be ${mark.kinds}',
       );
     }
   }
@@ -149,7 +145,7 @@ final class NativeRules(final Program _program) {
           (i, value),
     ];
     if (sizes.length != 1) {
-      _declarations.fail(field, 'An array of C says once how long it is.');
+      _declarations.fail(field, "a C array needs exactly 1 '@Array'");
     }
     final (at, size) = sizes.single;
     final (counts, isVariable) = _dimensionsOf(size);
@@ -158,20 +154,20 @@ final class NativeRules(final Program _program) {
       element = _types.arguments(element).single;
     }
     if (depth != counts.length) {
-      _program.annotations.fail(field, at, 'The array has $depth dimensions.');
+      _program.annotations.fail(field, at, 'array has $depth dimensions');
     }
     if (counts.skip(isVariable ? 1 : 0).any((count) => count < 1) ||
         isVariable && counts.first < 0) {
       _program.annotations.fail(
         field,
         at,
-        'An array of C has at least one element.',
+        'a C array needs at least 1 element',
       );
     }
     if (!_isElement(element)) {
       _declarations.fail(
         field,
-        "'${_program.texts.of(element)}' has no size in C.",
+        '${_program.texts.of(element)} has no size in C',
       );
     }
   }

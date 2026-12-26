@@ -38,6 +38,7 @@ part 'src/names.dart';
 part 'src/parallel.dart';
 part 'src/passed_objects.dart';
 part 'src/products.dart';
+part 'src/pruning.dart';
 part 'src/ranges.dart';
 part 'src/reads.dart';
 part 'src/reductions.dart';
@@ -117,7 +118,7 @@ extension MirOptimization on MirFunction {
           forwards[block.id] = edge;
         } else if (block.parameters.isEmpty &&
             _selectable(block) &&
-            incoming[block.id]?.length == 1) {
+            incoming.count(block.id) == 1) {
           movable[block.id] = block;
         } else if (block.definitions.lastOrNull
             case (final id, StaticCall(:final target))
@@ -227,9 +228,9 @@ ValueTable<int> _useCounts(MirFunction body) {
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {
-  BlockTable<BasicBlock<MirOp>> get blocks => body.blockTable;
+  NumberedBlocks<MirOp> get blocks => body.blockTable;
   ValueTable<MirOp> get ops => body.operations;
-  BlockTable<List<BasicBlock<MirOp>>> get incoming => body.incoming;
+  Incoming<MirOp> get incoming => body.incoming;
   ValueTable<List<ValueId>> get arguments => body.arguments;
 }
 
@@ -389,7 +390,7 @@ List<BasicBlock<MirOp>> _joinBlocks(
   BasicBlock<MirOp>? next(Transfer end) {
     if (end is! Jump) return null;
     final id = end.edge.block;
-    return id != first && body.incoming[id]!.length == 1
+    return id != first && body.incoming.count(id) == 1
         ? body.blockTable[id]
         : null;
   }
@@ -420,14 +421,15 @@ BasicBlock<MirOp> _continued(
 }
 
 List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
-  final byId = tableOf(blocks), live = BlockTable<BasicBlock<MirOp>>();
+  final byId = NumberedBlocks(blocks), live = Uint8List(byId.limit);
   final pending = [blocks.first.id];
   var count = 0;
   while (pending.isNotEmpty) {
     final id = pending.removeLast();
-    if (live[id] != null) continue;
+    if (live[id.index] != 0) continue;
+    live[id.index] = 1;
     count++;
-    for (final edge in (live[id] = byId[id]!).end.edges) {
+    for (final edge in byId[id]!.end.edges) {
       pending.add(edge.block);
     }
   }
@@ -435,7 +437,7 @@ List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
       ? blocks
       : [
           for (final b in blocks)
-            if (live[b.id] != null) b,
+            if (live[b.id.index] != 0) b,
         ];
 }
 

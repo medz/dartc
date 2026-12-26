@@ -193,14 +193,14 @@ final class FunctionBody<O extends Operation>(
   /// Whether an operation here is a [trait].
   bool has(Trait trait) => blocks.any((b) => b.has(trait));
 
-  Dominators<O> get dominators => _dominators ??= Dominators(blocks);
+  Dominators<O> get dominators => _dominators ??= Dominators.of(blockTable);
   Dominators<O>? _dominators;
 
   /// The blocks, what defines each value and the blocks with an edge to each
   /// one, once for each edge.
-  late final BlockTable<BasicBlock<O>> blockTable = tableOf(blocks);
+  late final NumberedBlocks<O> blockTable = NumberedBlocks(blocks);
   late final ValueTable<O> operations = _operations();
-  late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
+  late final Incoming<O> incoming = Incoming(this);
 
   /// What the edges pass to each parameter.
   late final ValueTable<List<ValueId>> arguments = _arguments();
@@ -252,34 +252,8 @@ final class FunctionBody<O extends Operation>(
     return table;
   }
 
-  BlockTable<List<BasicBlock<O>>> _incoming() {
-    final counts = Int32List(blockLimit);
-    for (final b in blocks) {
-      for (final edge in b.end.edges) {
-        counts[edge.block.index]++;
-      }
-    }
-    final table = BlockTable<List<BasicBlock<O>>>(blockLimit);
-    for (final b in blocks) {
-      for (final edge in b.end.edges) {
-        final left = --counts[edge.block.index];
-        final known = table[edge.block] ??= List.filled(left + 1, b);
-        known[known.length - 1 - left] = b;
-      }
-    }
-    return table;
-  }
-
   /// First block number available to a transformation.
-  late final int blockLimit = _blockLimit();
-
-  int _blockLimit() {
-    var limit = 0;
-    for (final b in blocks) {
-      if (b.id.index >= limit) limit = b.id.index + 1;
-    }
-    return limit;
-  }
+  int get blockLimit => blockTable.limit;
 
   /// One more than the largest value number. Avoid a list of all IDs.
   late final int valueLimit = _valueLimit();

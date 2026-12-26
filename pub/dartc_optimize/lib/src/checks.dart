@@ -117,7 +117,7 @@ final class _Checks(final MirFunction _body) {
   /// Whether only the test before leads to [b], which does nothing that could
   /// be seen before its end.
   bool _follows(BasicBlock<MirOp> b) =>
-      _graph.incoming[b.id]!.length == 1 &&
+      _graph.incoming.count(b.id) == 1 &&
       b.parameters.isEmpty &&
       b.definitions.every((d) => !d.$2.effects.calls && _repeats(d.$2)) &&
       (b.end is Jump || b.end is Branch);
@@ -129,7 +129,7 @@ final class _Checks(final MirFunction _body) {
           when fails.cold &&
               fails.end is Return &&
               fails.parameters.isEmpty &&
-              _graph.incoming[fails.id]!.length == 1) {
+              _graph.incoming.count(fails.id) == 1) {
         final (base, offset) = switch (_ranges._literal(index)) {
           final n? => (null, n),
           null => _ranges._moved(index) ?? (index, 0),
