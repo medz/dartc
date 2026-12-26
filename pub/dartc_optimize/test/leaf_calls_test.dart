@@ -410,45 +410,7 @@ void _grown() {
   });
 }
 
-void main() {
-  group('what callers take in or get moved', _grown);
-
-  test('a loop takes in a small function with all that it calls', () {
-    expect(_loopCalls(1), isFalse);
-    expect(_loopCalls(40), isTrue);
-  });
-
-  test('a loop takes in what makes the object it starts with', () {
-    expect(_callsAround(seen: true), 5);
-    expect(_callsAround(seen: false), 3);
-  });
-
-  test('a loop calls a long function', () {
-    expect(_loopCalls(1, size: 64), isFalse);
-    expect(_loopCalls(1, size: 65), isTrue);
-  });
-
-  test('a function takes in reads of elements if it then needs no frame', () {
-    expect(_readsThatStay(), 0);
-    expect(_readsThatStay(more: 1), 2);
-    expect(_readsThatStay(other: true), 2);
-    // A call at the end needs none.
-    expect(_readsThatStay(last: true), 0);
-    expect(_readsThatStay(last: true, more: 1), 2);
-  });
-
-  test('a table of equal functions gives way to a call of one', () {
-    final left = _chosen([_calls('a', 9), _calls('b', 9)]);
-    expect(left.whereType<Invoke>(), isEmpty);
-    expect(left.whereType<StaticCall>().single.target, _id('a'));
-  });
-
-  test('a table of different functions stays', () {
-    final left = _chosen([_calls('a', 9), _calls('b', 8)]);
-    expect(left.whereType<Invoke>(), hasLength(1));
-    expect(left.whereType<StaticCall>(), isEmpty);
-  });
-
+void _costs() {
   test('a record of what a small callee reads costs nothing', () {
     List<(ValueId, MirOp)> sums(int n) => [
       for (var i = 0; i < n; i++) (_v(i + 2), IntAdd(_v(i), _v(i + 1))),
@@ -498,5 +460,46 @@ void main() {
       ]),
       isFalse,
     );
+  });
+}
+
+void main() {
+  group('what callers take in or get moved', _grown);
+  group('what a body costs', _costs);
+
+  test('a loop takes in a small function with all that it calls', () {
+    expect(_loopCalls(1), isFalse);
+    expect(_loopCalls(40), isTrue);
+  });
+
+  test('a loop takes in what makes the object it starts with', () {
+    expect(_callsAround(seen: true), 5);
+    expect(_callsAround(seen: false), 3);
+  });
+
+  test('a loop calls a long function', () {
+    expect(_loopCalls(1, size: 64), isFalse);
+    expect(_loopCalls(1, size: 65), isTrue);
+  });
+
+  test('a function takes in reads of elements if it then needs no frame', () {
+    expect(_readsThatStay(), 0);
+    expect(_readsThatStay(more: 1), 2);
+    expect(_readsThatStay(other: true), 2);
+    // A call at the end needs none.
+    expect(_readsThatStay(last: true), 0);
+    expect(_readsThatStay(last: true, more: 1), 2);
+  });
+
+  test('a table of equal functions gives way to a call of one', () {
+    final left = _chosen([_calls('a', 9), _calls('b', 9)]);
+    expect(left.whereType<Invoke>(), isEmpty);
+    expect(left.whereType<StaticCall>().single.target, _id('a'));
+  });
+
+  test('a table of different functions stays', () {
+    final left = _chosen([_calls('a', 9), _calls('b', 8)]);
+    expect(left.whereType<Invoke>(), hasLength(1));
+    expect(left.whereType<StaticCall>(), isEmpty);
   });
 }
