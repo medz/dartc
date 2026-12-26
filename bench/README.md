@@ -19,6 +19,20 @@ work of a hook and a build with hooks, with their controls.
 [Split builds](split.md) compares a program that loads its features from files
 with one that is a single file.
 
+## Every day
+
+`dart tool/daily.dart` compiles programs of real size with dartc and with the
+Dart SDK in turns: those in [daily](daily), which use packages of others at the
+versions of a lock file, commands of such packages, `dart_style` and dartc
+itself. It also runs what both built. It shows the time, the processor time and
+the peak memory of each, as medians of three rounds. It needs Linux and takes
+about half an hour; `--only=sass,xml` measures some of the programs.
+
+The [Daily](../.github/workflows/daily.yml) workflow runs it on `main` and keeps
+the results of each day. What takes a tenth more than on the days before is
+measured again and then told in an issue. Time is compared as what dartc takes
+for each second that the SDK takes on the same machine.
+
 ## The gate
 
 On Linux x64, `dart tool/gate.dart` builds dartc and measures what no run
