@@ -214,71 +214,6 @@ final class LeafInliner(
 
   static bool _readsFrame(MirFunction body) => body.has(.frame);
 
-  /// Bring a fresh result into its sole caller before placement. Leave
-  /// the producers themselves unchanged so a copied call retains its target.
-  Map<Declaration, MirFunction> inlineProducts(
-    Declaration root, {
-    required int maxValues,
-  }) {
-    final makers = <Declaration, _Leaf>{};
-    for (final f in _bodies.values) {
-      final id = f.declaration;
-      if (id == root ||
-          !f.signature.returnsReference ||
-          f.signature.returnsLanes ||
-          _uses[id] != 1) {
-        continue;
-      }
-      if (f.blocks
-          case [BasicBlock(:final definitions, end: Return(:final value))]
-          when definitions.any((d) => d.$1 == value && d.$2 is NewInstance)) {
-        makers[id] = _Leaf(f);
-      }
-    }
-    if (makers.isEmpty) return _bodies;
-    final result = {..._bodies};
-    for (final f in _bodies.values) {
-      if (makers.containsKey(f.declaration) ||
-          !f.callees.any(makers.containsKey)) {
-        continue;
-      }
-      final calls = <ValueId, (StaticCall, _Leaf)>{
-        for (final block in f.blocks)
-          for (final (id, op) in block.definitions)
-            if (op is StaticCall)
-              if (makers[op.target] case final make?) id: (op, make),
-      };
-      if (calls.isEmpty) continue;
-      // A forwarded address must remain visible to the thread planner.
-      // Placement keeps a loop-carried product on the heap even after
-      // its producer has been expanded into the step.
-      for (final block in f.blocks) {
-        for (final (_, op) in block.definitions) {
-          if (op is! ReadField) op.inputs.forEach(calls.remove);
-        }
-        if (block.end case Catch(:final call)) calls.remove(call);
-        if (block.end case Jump(:final edge)
-            when edge.block.index <= block.id.index) {
-          continue;
-        }
-        block.end.inputs.forEach(calls.remove);
-      }
-
-      var next = f.valueLimit;
-      final copies = <ValueId, List<(ValueId, MirOp)>>{};
-      for (final MapEntry(key: id, value: (op, make)) in calls.entries) {
-        if (next + make.body.valueLimit > maxValues) continue;
-        copies[id] = make.expand(op.arguments, next, destination: id).$1;
-        result.remove(op.target);
-        next += make.body.valueLimit;
-      }
-      if (copies.isNotEmpty) {
-        result[f.declaration] = _substitute(f, copies, next);
-      }
-    }
-    return result;
-  }
-
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
@@ -399,7 +334,6 @@ final class LeafInliner(
     MirFunction function,
     int maxValues,
     _Leaf? Function(StaticCall) select, {
-    bool expose = false,
     bool isLast = false,
   }) {
     final aliases = <ValueId, ValueId>{};
@@ -425,7 +359,7 @@ final class LeafInliner(
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
-        final moves = !expose && !block.cold && moving(id, op, callee);
+        final moves = !block.cold && moving(id, op, callee);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -434,19 +368,15 @@ final class LeafInliner(
           continue;
         } else if (callee.body.blocks
             case [BasicBlock(definitions: final inner, end: Return())]
-            when (expose ||
-                    id != tail ||
+            when (id != tail ||
                     op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
-                (expose && _uses[op.target] == 1 ||
-                    moves ||
-                    _isNoLarger(inner, op, block, () => repeated))) {
+                (moves || _isNoLarger(inner, op, block, () => repeated))) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
-        } else if (!expose &&
-            id == tail &&
+        } else if (id == tail &&
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;

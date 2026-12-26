@@ -390,6 +390,23 @@ void _grown() {
     expect(block.definitions.single.$2, isA<StaticCall>());
   });
 
+  test('what turned out to do nothing moves to each of its calls', () {
+    final literal = _body('literal', const [], [(_v(0), IntLiteral(0))]);
+    final caller = _body(
+      'caller',
+      [_v(0)],
+      [
+        for (var i = 1; i <= 2; i++)
+          (_v(i), StaticCall(literal.declaration, const [])),
+        (_v(3), IntAdd(_v(1), _v(2))),
+      ],
+    );
+    final inliner = LeafInliner({
+      for (final f in [literal, caller]) f.declaration: f,
+    });
+    expect(inliner.inlineSole(caller, maxValues: 100).callees, isEmpty);
+  });
+
   test('a function that many call takes in what adds little', () {
     expect(_staysWith(4, more: 1), isTrue);
     expect(_staysWith(5, more: 1), isFalse);
