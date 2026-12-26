@@ -8,7 +8,14 @@ const codeLine = 64;
 typedef CodeSpan = (int start, int end);
 
 /// Functions in the order they must run on, each continuing into the next.
-final class _Chain(final List<Fragment> functions) {
+final class _Chain(final int _place) {
+  final functions = <Fragment>[];
+
+  /// The one that waits behind this for the same offsets, and in the first of
+  /// them the last.
+  _Chain? _next;
+  late _Chain _last;
+
   /// Bit `o` is set when every loop stays within a line if the chain starts at
   /// offset `o` within a line, and all bits if the loops never fit together.
   late final _fits = () {
@@ -37,15 +44,15 @@ final class _Chain(final List<Fragment> functions) {
   }
 }
 
-Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
-  var chain = <Fragment>[];
+List<_Chain> _chains(Iterable<Fragment> functions) {
+  final chains = <_Chain>[];
+  _Chain? open;
   for (final f in functions) {
-    chain.add(f);
-    if (f._continues) continue;
-    yield _Chain(chain);
-    chain = [];
+    if (open == null) chains.add(open = _Chain(chains.length));
+    open.functions.add(f);
+    if (!f._continues) open = null;
   }
-  if (chain.isNotEmpty) yield _Chain(chain);
+  return chains;
 }
 
 /// Let functions change places so that padding is needed only when no
@@ -65,7 +72,7 @@ void _placeLoops(
   required String? anchor,
   required Object? Function(Fragment) shares,
 }) {
-  final chains = _chains(functions).toList();
+  final chains = _chains(functions);
   _Plan? plan;
   for (var order = 0; order < 32; order++) {
     final next = _Plan(shares, text.length, order >> 1)
@@ -89,7 +96,10 @@ final class _Plan(
 ) {
   final chains = <_Chain>[], skips = <int>[];
   final _seen = <Object>{};
-  final _waiting = <_Chain>[], _fillers = <_Chain>[];
+
+  /// The first of those that wait for each set of offsets.
+  final _waiting = <_Chain>[];
+  final _fillers = <_Chain>[];
   var padding = 0;
 
   int _bytes(_Chain chain) {
@@ -127,7 +137,7 @@ final class _Plan(
           continue;
         }
         if (chain.skipFrom(_at) != 0) {
-          _waiting.add(chain);
+          _wait(chain);
           continue;
         }
       }
@@ -141,16 +151,27 @@ final class _Plan(
     }
   }
 
+  void _wait(_Chain chain) {
+    chain
+      .._next = null
+      .._last = chain;
+    for (final first in _waiting) {
+      if (first._fits == chain._fits) {
+        first._last = first._last._next = chain;
+        return;
+      }
+    }
+    _waiting.add(chain);
+  }
+
   /// Places the waiting functions that fit, or [all] of them.
   void _drain({required bool all}) {
     while (_waiting.isNotEmpty) {
-      var best = 0, rank = _rank(_waiting[0]);
-      // Nothing goes before what has rank 0.
-      for (var i = 1; rank != 0 && i < _waiting.length; i++) {
-        final next = _rank(_waiting[i]);
-        if (next < rank) (best, rank) = (i, next);
+      var chain = _waiting[0];
+      for (final other in _waiting) {
+        if (_rank(other) < _rank(chain)) chain = other;
       }
-      final skip = _waiting[best].skipFrom(_at);
+      final skip = chain.skipFrom(_at);
       if (skip != 0) {
         if (!all) return;
         final gap = _filler();
@@ -159,14 +180,18 @@ final class _Plan(
           continue;
         }
       }
-      _put(_waiting.removeAt(best), skip);
+      _waiting.remove(chain);
+      if (chain._next case final next?) _waiting.add(next.._last = chain._last);
+      _put(chain, skip);
     }
   }
 
   /// Lower for what goes first here. Of the functions that skip the same,
-  /// each variant prefers others. The remainder of a prime spreads them.
+  /// each variant prefers others. The remainder of a prime spreads them, and
+  /// the first one goes first among equals.
   int _rank(_Chain chain) =>
-      chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67;
+      chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67 << 32 |
+      chain._place;
 
   /// The place of a filler that ends where a waiting function fits, or -1.
   int _filler() {
