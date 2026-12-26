@@ -135,8 +135,8 @@ sealed class ArrayOp() extends MirOp {
 }
 
 /// A nonnegative number of words, which are zero if [cleared]. The collector
-/// traces every word of an array of [reference]s, so that one is. It never
-/// reads a word of raw scalars.
+/// traces every word of an array of [reference]s, so all those of one that is
+/// not have to be written before it runs. It never reads a word of raw scalars.
 final class NewArray(
   final int classTag,
   final ValueId length, {

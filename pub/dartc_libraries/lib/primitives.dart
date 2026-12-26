@@ -16,6 +16,9 @@ final class Storage<E> {
   /// The storage of no values, which takes no memory.
   external factory empty();
 
+  /// The [count] values from [start] of [source], as [copy] gives them.
+  external factory of(Storage<E> source, int start, int count);
+
   external int get length;
   external E operator [](int index);
   external void operator []=(int index, E value);

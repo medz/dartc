@@ -255,6 +255,26 @@ void _concurrent() {
       assert(_throws<ConcurrentModificationError>(walk));
     }
   }
+  // A set may not change as long as another element is to come or to be asked.
+  for (final make in <Set<int> Function()>[
+    () => {1, 2, 3},
+    () => SplayTreeSet.of([1, 2, 3]),
+  ]) {
+    final set = make();
+    void grow(int x) => set.add(x + 10);
+    for (final walk in <void Function()>[
+      () => set.forEach(grow),
+      () => set.any((x) => !set.remove(x)),
+      () => set.every((x) => set.add(x + 20)),
+    ]) {
+      assert(_throws<ConcurrentModificationError>(walk));
+    }
+    final met = <int>[];
+    assert(make().any((x) => (met..add(x)).length == 2) && met.last == 2);
+    assert(!make().every((x) => x < 2) && make().every((x) => x > 0));
+    (make()..remove(2)).forEach(met.add);
+    assert(_isList(met, [1, 2, 1, 3]));
+  }
   // A comparison that removes what it compares leaves nothing to find.
   final keys = <_Clearing, int>{};
   keys[_Clearing(keys)] = 1;

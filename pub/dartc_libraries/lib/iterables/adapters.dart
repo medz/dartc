@@ -236,8 +236,10 @@ final class _SkipIterator<E>(super.source, var int _left)
     implements Iterator<E> {
   @override
   bool moveNext() {
-    for (; _left > 0; _left--) {
-      if (!advance()) return false;
+    final left = _left;
+    if (left > 0) {
+      _left = 0;
+      pass(left);
     }
     return advance();
   }

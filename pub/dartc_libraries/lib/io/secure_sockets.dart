@@ -18,9 +18,6 @@ abstract interface class SecureSocket._() implements Socket {
   /// [onBadCertificate] decides about one that is not trusted. [keyLog] gets the
   /// keys in the format of NSS. The two sides choose one of
   /// [supportedProtocols], of which the first is the best.
-  ///
-  /// Throws a [TlsException] before it connects if the system has no TLS for
-  /// what this asks. That of macOS tells nobody the keys.
   static Future<SecureSocket> connect(
     dynamic host,
     int port, {
@@ -163,8 +160,6 @@ abstract interface class RawSecureSocket() implements RawSocket {
       keyLog,
       supportedProtocols,
     );
-    // Without a library for it, nobody hears of the attempt.
-    _SecurityContext._of(context)._libraryFor(request);
     final connecting = _Connecting(host, port, null, 0, null);
     _RawSecureSocket? secure;
     final socket = connecting.result.then((raw) {

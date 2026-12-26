@@ -74,7 +74,7 @@ void _judge(File report, String output) {
   failed.difference(expected).map(reportOf).forEach(printOnFailure);
   expect(failed, expected);
   // The others ask for what this package does not have.
-  expect(all('PASS').length, greaterThanOrEqualTo(970));
+  expect(all('PASS').length, greaterThanOrEqualTo(985));
 }
 
 /// Fetches the source below [work], and builds what is in [runner] of it.
@@ -255,16 +255,18 @@ final _differences = {
     ],
     'Ed25519DefaultDisable-NoAccept',
   ],
-  'ML-DSA and ML-KEM are not there.': [
+  'ML-DSA is not there.': [
     for (final side in ['Client', 'Server'])
       for (final size in ['44', '65', '87'])
         '$side-VerifyDefault-ML-DSA-$size-TLS13',
-    'PostQuantumEnabledByDefaultForAServer',
-    'PostQuantumEnabledByDefaultInClients',
   ],
-  'Nobody can turn off a group or a kind of signature.': [
+  'Nobody can turn off a group or a kind of signature, or choose which keys '
+      'a client offers.': [
     'CheckLeafCurve',
     'DisabledCurve-HelloRetryRequest-TLS13',
+    'JustConfiguringMLKEMWorks-X25519MLKEM768',
+    'MLKEMKeyShareIncludedSecond-X25519MLKEM768',
+    'MLKEMKeyShareIncludedThird-X25519MLKEM768',
     'UnsupportedCurve',
     'VerifyPreferences-Enforced',
     'VerifyPreferences-NoCommonAlgorithms',

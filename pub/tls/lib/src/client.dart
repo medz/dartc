@@ -12,7 +12,13 @@ final class TlsClient._(
   super._identity,
 ) extends TlsConnection {
   late final _said = Transcript(keepsAll: _identity != null);
-  late var _share = KeyShare(Group.values.first, _random);
+
+  /// The keys that this side offers, the best first.
+  late var _shares = () {
+    final best = KeyShare(.hybrid, _random);
+    // Few servers know that one yet, and to ask again takes time.
+    return [best, best.plain];
+  }();
 
   /// What the server said when it asked for another first message.
   ServerHello? _wish;
@@ -67,15 +73,21 @@ final class TlsClient._(
   }
 
   void _greet({Uint8List? cookie}) {
-    final message = _hello.encode(_share, cookie: cookie);
+    final message = _hello.encode(_shares, cookie: cookie);
     _said.add(message);
     _channel.sendMessage(message);
   }
 
   @override
   void _clear() {
-    _share.clear();
+    _forget();
     super._clear();
+  }
+
+  void _forget() {
+    for (final share in _shares) {
+      share.clear();
+    }
   }
 
   @override
@@ -108,12 +120,12 @@ final class TlsClient._(
       ..owesChange = true;
     final cookie = wish.cookie;
     if (wish.share case (final code, _)?) {
-      final group = Group.values
-          .where((group) => group.code == code && group != _share.group)
-          .firstOrNull;
-      if (group == null) throw _wrongShare;
-      _share.clear();
-      _share = KeyShare(group, _random);
+      final group = Group.of(code);
+      if (group == null || _shares.any((share) => share.group == group)) {
+        throw _wrongShare;
+      }
+      _forget();
+      _shares = [KeyShare(group, _random)];
     } else if (cookie == null) {
       throw const TlsFailure(
         .illegalParameter,
@@ -136,7 +148,7 @@ final class TlsClient._(
       _hello,
       answer.suite,
       answer,
-      offered: _share,
+      offered: _shares.last,
       random: _random,
       log: _log,
       identity: _identity,
@@ -159,9 +171,12 @@ final class TlsClient._(
       );
     }
     final (code, public) = share;
-    final secret = code == _share.group.code ? _share.secret(public) : null;
+    final secret = _shares
+        .where((share) => share.group.code == code)
+        .firstOrNull
+        ?.secret(public);
     if (secret == null) throw _wrongShare;
-    _share.clear();
+    _forget();
     if (wish == null) _channel.owesChange = true;
     _handshake = ClientHandshake13(
       _channel,
