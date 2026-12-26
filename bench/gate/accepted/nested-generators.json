@@ -1,9 +1,7 @@
 {
-  "why": "yield* runs the innermost of nested generators in place of the outer one, which takes a seventh of the time. The library has a class more for that. What building hello allocates moves in steps, by the unused ends of what is handed out at once: the same change in a compiler with names allocates 0.7 MB less than its base, not more.",
+  "why": "yield* runs the innermost of nested generators in place of the outer one, which takes a seventh of the time. The library has a class more for that. What it adds to dart_style is where tables of classes end, and depends on the main it joins: from 340 bytes less to 556 more so far.",
   "bytes": {
-    "dartc": 1504
-  },
-  "allocated": {
-    "build hello": 676176
+    "dartc": 1600,
+    "dart_style": 556
   }
 }
