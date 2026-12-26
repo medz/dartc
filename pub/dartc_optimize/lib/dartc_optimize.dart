@@ -150,40 +150,51 @@ extension MirOptimization on MirFunction {
     final forwarded = <BasicBlock<MirOp>>[];
     var nextValue = valueLimit, counts = false;
     for (final block in blocks) {
-      var definitions = block.definitions;
+      List<(ValueId, MirOp)>? definitions;
       Transfer end = block.end;
       switch (end) {
         case Branch(:final condition, :final yes, :final no):
           final a = movable[yes.block], b = movable[no.block];
           if ((a != null || b != null) && arm(yes).block == arm(no).block) {
             definitions = [
-              ...definitions,
+              ...block.definitions,
               ...?a?.definitions,
               ...?b?.definitions,
             ];
             end = Branch(condition, arm(yes), arm(no));
-          } else if (_isSame(forward(yes), forward(no))) {
-            end = Jump(forward(yes));
           } else {
-            end = Branch(condition, forward(yes), forward(no));
+            end = _redirect(end, forward(yes), forward(no));
           }
           if (_counted(end, operations, nextValue)
               case (final jump, final sums)?) {
             counts = true;
             nextValue += sums.length;
-            definitions = [...definitions, ...sums];
+            definitions = [...definitions ?? block.definitions, ...sums];
             end = jump;
           }
         case Jump(:final edge):
-          end = tails[block.id] ?? Jump(forward(edge));
+          final to = forwards[edge.block];
+          end = tails[block.id] ?? (to == null ? end : Jump(to));
         case Return() || Catch() || Stop() || Unreachable():
           break;
       }
-      forwarded.add(block.changed(definitions: definitions, end: end));
+      forwarded.add(
+        identical(end, block.end)
+            ? block
+            : block.changed(definitions: definitions, end: end),
+      );
     }
     final next = withBlocks(_reachable(forwarded));
     return counts ? _joinPaths(next) : next;
   }
+}
+
+/// A branch after forwarding both edges. Their arguments can differ even
+/// when they lead to the same block.
+Transfer _redirect(Branch branch, Edge yes, Edge no) {
+  if (_isSame(yes, no)) return Jump(yes);
+  if (identical(yes, branch.yes) && identical(no, branch.no)) return branch;
+  return Branch(branch.condition, yes, no);
 }
 
 bool _isSame(Edge a, Edge b) =>

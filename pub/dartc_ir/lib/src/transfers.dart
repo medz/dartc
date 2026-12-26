@@ -4,14 +4,13 @@ final class Edge(
   final BlockId block, [
   Iterable<ValueId> arguments = const [],
 ]) {
-  final List<ValueId> arguments = arguments.isEmpty
-      ? const <ValueId>[]
-      : .unmodifiableOf(arguments);
+  final List<ValueId> arguments = lasting(arguments);
 }
 
 sealed class Transfer() {
   /// Every value read by the terminator, including outgoing arguments.
   List<ValueId> get inputs => switch (this) {
+    Return(:final value, rest: []) => value.asList,
     Return(:final value, :final rest) => [value, ...rest],
     Jump(:final edge) => edge.arguments,
     Branch(
@@ -19,12 +18,13 @@ sealed class Transfer() {
       yes: Edge(arguments: []),
       no: Edge(arguments: []),
     ) =>
-      [condition],
+      condition.asList,
     Branch(:final condition, :final yes, :final no) => [
       condition,
       ...yes.arguments,
       ...no.arguments,
     ],
+    Catch(next: Edge(arguments: []), handler: Edge(arguments: [])) => const [],
     Catch(:final next, :final handler) => [
       ...next.arguments,
       ...handler.arguments,

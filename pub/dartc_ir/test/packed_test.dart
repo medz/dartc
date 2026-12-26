@@ -63,6 +63,7 @@ void main() {
     final ops = [for (final (_, op) in opened.blocks.single.definitions) op];
     expect((ops[0] as ClassTag).usual, null);
     expect((ops[1] as ClassTag).usual, 7);
+    expect(() => ops[0].inputs[0] = _v(1), throwsUnsupportedError);
     expect((ops[2] as StaticCall).fails, false);
     expect((ops[3] as StaticCall).fails, true);
     expect((ops[4] as StaticCall).classTag, 9);

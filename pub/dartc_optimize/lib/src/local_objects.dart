@@ -50,7 +50,7 @@ extension LocalObjects on LeafInliner {
     Set<Declaration> inlined, {
     required int maxValues,
   }) {
-    if (!function.has(.object) && !function.has(.call)) return function;
+    if (!function.has(.call)) return function;
     final objects = _LocalObjects(this, function, inlined, maxValues);
     if (objects.found.isEmpty) return function;
     final bodies = <ValueId, _Leaf>{};

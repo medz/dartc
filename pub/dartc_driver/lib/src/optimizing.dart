@@ -199,18 +199,25 @@ final class _Batch._(
 
   /// What this isolate makes of these functions.
   _Batch get simplified {
-    final forms = PackedForms(_operations);
-    final next = <PackedFunction?>[];
-    for (final function in _functions) {
+    PackedForms? forms;
+    final next = List<PackedFunction?>.filled(_functions.length, null);
+    for (final (i, function) in _functions.indexed) {
       final body = function!.open(_operations), simple = _simplified(body);
-      next.add(identical(simple, body) ? null : forms.pack(simple));
+      if (identical(simple, body)) continue;
+      next[i] = (forms ??= PackedForms(_operations)).pack(simple);
     }
-    return ._(first, next, forms.operations.sublist(_operations.length));
+    return ._(
+      first,
+      next,
+      forms?.operations.sublist(_operations.length) ?? const [],
+    );
   }
 
   /// Puts what [next] makes of these into [bodies], which they are from.
   void open(_Batch next, List<MirFunction> bodies) {
-    final operations = [..._operations, ...next._operations];
+    final operations = next._operations.isEmpty
+        ? _operations
+        : [..._operations, ...next._operations];
     for (final (i, function) in next._functions.indexed) {
       if (function == null) continue;
       final place = first + i;

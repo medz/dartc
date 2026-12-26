@@ -393,11 +393,6 @@ final class BasicBlock<O extends Operation>._(
   };
 }
 
-/// [values] in a list that never changes. Most lists of a program are empty,
-/// and those take no room.
-List<ValueId> lasting(Iterable<ValueId> values) =>
-    values.isEmpty ? const <ValueId>[] : .unmodifiableOf(values);
-
 /// Whether two lists of one length hold the same values.
 bool sameValues<T>(List<T> a, List<T> b) {
   for (var i = 0; i < a.length; i++) {

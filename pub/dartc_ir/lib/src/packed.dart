@@ -195,6 +195,7 @@ final class _Opening(
   List<ValueId> _values() {
     final count = _number();
     if (count == 0) return const <ValueId>[];
+    if (count == 1) return _value().asList;
     return .generate(count, (_) => _value(), growable: false);
   }
 

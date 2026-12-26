@@ -97,6 +97,7 @@ final class LeafInliner(
   /// Names in [body] the function that each one it names became, or that a
   /// choice always gives, and tells what each call can write and gives.
   MirFunction _named(MirFunction body) {
+    if (body.callees.isEmpty) return body;
     _called(body).forEach(_settle);
     final only = <ValueId, Declaration>{
       for (final b in body.blocks)
@@ -214,21 +215,17 @@ final class LeafInliner(
 
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
-  MirFunction inline(MirFunction function, {required int maxValues}) =>
-      _inlineRepeated(
-        inlineLocals(
-          _inline(
-            _endFailures(
-              _withoutUnreachable(_named(function), _never.contains),
-            ),
-            maxValues,
-            (call) => _fit(function, call),
-          ),
-          {},
-          maxValues: maxValues,
-        ),
-        maxValues,
-      );
+  MirFunction inline(MirFunction function, {required int maxValues}) {
+    final named = _withoutUnreachable(_named(function), _never.contains);
+    if (!named.has(.call)) return named;
+    final next = _inline(
+      _endFailures(named),
+      maxValues,
+      (call) => _fit(function, call),
+    );
+    final local = inlineLocals(next, {}, maxValues: maxValues);
+    return local.has(.call) ? _inlineRepeated(local, maxValues) : local;
+  }
 
   /// Puts guarded bodies into the loops that call them, and into any place
   /// where they take no more room than the call but for what rarely runs, or
@@ -243,7 +240,7 @@ final class LeafInliner(
     // Callers take this one in as it is.
     if (room > 0 && (_wraps(function) || self.brief)) room = 0;
     for (final block in function.blocks) {
-      if (block.cold || !block.names) continue;
+      if (block.cold || !block.has(.call)) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall) continue;
         final caught = block.catches(id);
@@ -376,7 +373,7 @@ final class LeafInliner(
     final moving = _moves(function, isLast: isLast);
     late final repeated = _repeated(function);
     for (final block in function.blocks) {
-      if (!block.names) continue;
+      if (!block.has(.call)) continue;
       final tail = _tailOf(block);
       // An ordinary call saves its argument bindings, call and return.
       // Expansion copies only the callee's definitions.

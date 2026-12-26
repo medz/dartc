@@ -18,14 +18,7 @@ sealed class FunctionOp() extends MirOp {
     ),
     Activate o => Activate(o.target, o.arguments.map(use), o.classTag),
     Suspend o => Suspend(use(o.value), toOne: o.toOne),
-    StaticCall o => StaticCall(
-      o.target,
-      o.arguments.map(use),
-      signature: o.signature,
-      writes: o.writes,
-      classTag: o.classTag,
-      fails: o.fails,
-    ),
+    StaticCall o => o._withArguments(o.arguments.map(use)),
   };
 
   @override
@@ -160,9 +153,7 @@ final class Invoke(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
 }) extends FunctionOp {
-  final List<ValueId> arguments = arguments.isEmpty
-      ? const <ValueId>[]
-      : .unmodifiableOf(arguments);
+  final List<ValueId> arguments = lasting(arguments);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -176,7 +167,7 @@ final class Activate(
   Iterable<ValueId> arguments,
   final int classTag,
 ) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiableOf(arguments);
+  final List<ValueId> arguments = lasting(arguments);
 }
 
 /// Returns [value] to whoever resumed this activation. The next one to do so
@@ -209,9 +200,16 @@ final class StaticCall(
   final int? classTag,
   final bool fails = false,
 }) extends FunctionOp {
-  final List<ValueId> arguments = arguments.isEmpty
-      ? const <ValueId>[]
-      : .unmodifiableOf(arguments);
+  final List<ValueId> arguments = lasting(arguments);
+
+  StaticCall _withArguments(Iterable<ValueId> values) => StaticCall(
+    target,
+    values,
+    signature: signature,
+    writes: writes,
+    classTag: classTag,
+    fails: fails,
+  );
 }
 
 /// Where [b] calls what never returns, if it does.
