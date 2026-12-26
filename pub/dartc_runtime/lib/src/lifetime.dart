@@ -16,16 +16,16 @@ const _liveReference = Declaration(
 );
 const _releaseDue = Declaration(library: 'dartc:runtime', name: 'release');
 
-const _waiting = 176, _deliveries = 184, _registered = 192;
+const _waiting = 184, _deliveries = 192, _registered = 200;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 200, _releasing = 208;
+const _external = 208, _releasing = 216;
 // How many external bytes make a full trace due.
-const _externalLimit = 216;
+const _externalLimit = 224;
 
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>
-      b.add(CallDirect(_releaseDue, [b.number(shutdown)]));
+      b.call(_releaseDue, [b.number(shutdown)]);
 
   /// Where a registration has its words.
   ({int target, int action, int token, int external}) get registration {
@@ -76,31 +76,33 @@ extension on WordBlock {
 }
 
 /// Constants outside the arena cannot be reclaimed by this collection.
-LirFunction _checkReference() {
+LirFunction _checkReference({required bool moves}) {
   final f = WordBuilder(_liveReference);
   final b = f.block(1), check = f.block(), permanent = f.block();
   final value = b.parameters.single;
-  final heap = b.add(DataAddress(heapState));
-  final start = b.add(LoadWord(heap, .word, _start));
-  final end = b.add(LoadWord(heap, .word, _end));
-  b.end = Branch(b.contains(start, end, value), check.edge(), permanent.edge());
+  final heap = b.data(heapState);
+  final start = b.read(heap, _start);
+  final end = b.read(heap, _end);
+  b.branch(b.contains(start, end, value), check, permanent);
   permanent.end = Return(value);
-  final prior = check.add(LoadWord(value, .byte, _color));
-  final reached = check.add(
-    EqualI64(prior, check.add(LoadWord(heap, .word, _epoch))),
-  );
-  check.end = Return(check.add(SelectI64(reached, value, check.number(0))));
+  final prior = check.load(value, .byte, _color);
+  final reached = check.equal(prior, check.read(heap, _epoch));
+  final live = check.choose(reached, value, check.number(0));
+  if (!moves) {
+    check.end = Return(live);
+    return f.finish();
+  }
+  final moved = f.block(), here = f.block();
+  check.branch(check.equal(prior, check.number(255)), moved, here);
+  moved.end = Return(moved.read(value, 8));
+  here.end = Return(live);
   return f.finish();
 }
 
 extension _Observing on _Tracer {
   Edge _observe(ValueId object, ValueId descriptor, Edge next) {
     final test = f.block(), keep = f.block();
-    test.end = Branch(
-      test.add(LoadWord(descriptor, .word32, 4)),
-      keep.edge(),
-      next,
-    );
+    test.fork(test.load(descriptor, .word32, 4), keep.edge(), next);
     _keep(keep, object).end = Jump(next);
     return test.edge();
   }
@@ -111,14 +113,10 @@ extension _Observations on _Collector {
   WordBlock _registrations(WordBlock done) {
     for (final (slot, base) in features.vectors) {
       final begin = f.block(), test = f.block(1), read = f.block();
-      final limit = begin.add(LoadWord(heap, .word, slot));
-      begin.end = Jump(test.edge([begin.offset(start, base)]));
+      final limit = begin.read(heap, slot);
+      begin.jump(test, [begin.offset(start, base)]);
       final p = test.parameters.single;
-      test.end = Branch(
-        test.add(SignedLessI64(p, limit)),
-        read.edge(),
-        done.edge(),
-      );
+      test.branch(test.less(p, limit), read, done);
       _visit(read, p, test.edge([read.offset(p, 8)]));
       done = begin;
     }
@@ -131,17 +129,13 @@ extension _Observations on _Collector {
   ) {
     final begin = f.block(), test = f.block(1), read = f.block();
     final stop = begin.offset(start, _workEnd);
-    begin.end = Jump(test.edge([begin.add(LoadWord(heap, .word, _waiting))]));
+    begin.jump(test, [begin.read(heap, _waiting)]);
     final p = test.parameters.single;
-    test.end = Branch(
-      test.add(SignedLessI64(p, stop)),
-      read.edge(),
-      done.edge(),
-    );
-    final object = read.add(LoadWord(p, .word));
+    test.branch(test.less(p, stop), read, done);
+    final object = read.read(p, 0);
     final plan = read.plan(object);
-    final descriptor = read.details(plan, read.add(LoadWord(plan, .word32, 4)));
-    final count = read.add(LoadWord(descriptor, .word32, 4));
+    final descriptor = read.details(plan, read.load(plan, .word32, 4));
+    final count = read.load(descriptor, .word32, 4);
     each(read, object, descriptor, count, test.edge([read.offset(p, 8)]));
     return begin;
   }
@@ -153,26 +147,22 @@ extension _Observations on _Collector {
     if (features.native) {
       final release = f.block();
       features.release(release, 0);
-      release.end = Jump(commit.edge());
+      release.jump(commit);
       commit = release;
     }
     if (!features.conditional) return commit;
     final stable = f.block();
-    final top = stable.add(LoadWord(heap, .word, _workTop));
-    stable.end = Branch(
-      stable.add(EqualI64(top, bottom)),
-      commit.edge(),
-      drain.edge(),
-    );
+    final top = stable.read(heap, _workTop);
+    stable.branch(stable.equal(top, bottom), commit, drain);
     return _observers(stable, (b, object, descriptor, count, next) {
       final key = f.block(), value = f.block();
-      b.end = Branch(b.add(EqualI64(count, b.number(2))), key.edge(), next);
-      key.end = Branch(
+      b.fork(b.equal(count, b.number(2)), key.edge(), next);
+      key.fork(
         key.alive(key.weakSlot(object, descriptor, 0)),
         value.edge(),
         next,
       );
-      _visit(value, value.weakSlot(object, descriptor, 1), next);
+      _visit(value, value.weakSlot(object, descriptor, 1), next, young: true);
     });
   }
 
@@ -184,13 +174,13 @@ extension _Observations on _Collector {
     Edge next,
   ) {
     final first = b.weakSlot(object, descriptor, 0);
-    final before = b.add(LoadWord(first, .word));
-    final live = b.add(CallDirect(_liveReference, [before]));
+    final before = b.read(first, 0);
+    final live = b.call(_liveReference, [before]);
     b.write(first, 0, live);
     var other = next;
     if (features.conditional) {
       final property = f.block(), expired = f.block();
-      property.end = Branch(live, next, expired.edge());
+      property.fork(live, next, expired.edge());
       expired.write(
         expired.weakSlot(object, descriptor, 1),
         0,
@@ -201,11 +191,7 @@ extension _Observations on _Collector {
     }
     if (features.attachment != null || features.dartEvents) {
       final attachment = f.block(), kind = f.block();
-      kind.end = Branch(
-        kind.add(EqualI64(count, kind.number(3))),
-        attachment.edge(),
-        other,
-      );
+      kind.fork(kind.equal(count, kind.number(3)), attachment.edge(), other);
       other = kind.edge();
       final key = attachment.weakSlot(object, descriptor, 1);
       final owner = attachment.weakSlot(object, descriptor, 2);
@@ -214,23 +200,21 @@ extension _Observations on _Collector {
       attachment.write(owner, 0, receiver);
       if (features.dartEvents) {
         final offer = f.block();
-        final lost = attachment.add(SubI64(before, live));
-        final deliver = attachment.add(
-          SelectI64(lost, receiver, attachment.number(0)),
-        );
-        attachment.end = Branch(deliver, offer.edge(), next);
+        final lost = attachment.choose(live, attachment.number(0), before);
+        final deliver = attachment.choose(lost, receiver, attachment.number(0));
+        attachment.fork(deliver, offer.edge(), next);
         offer.append(heap, _deliveries, object);
         offer.end = Jump(next);
       } else {
         attachment.end = Jump(next);
       }
     }
-    b.end = Branch(b.add(EqualI64(count, b.number(1))), next, other);
+    b.fork(b.equal(count, b.number(1)), next, other);
   }
 }
 
 Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
-  if (features.weak) yield _checkReference();
+  if (features.weak) yield _checkReference(moves: features.plan.moves);
   if (features.native) yield _settle(features);
   for (final id in features.entries) {
     if (id != registerResource &&
@@ -242,42 +226,34 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
     }
     final f = WordBuilder(id);
     final b = f.block(id == registerResource || id == accountExternal ? 1 : 0);
-    final h = b.add(DataAddress(heapState));
+    final h = b.data(heapState);
     final zero = b.number(0);
     if (id == _nextAttachment) {
       final take = f.block(), empty = f.block();
-      final base = b.add(LoadWord(h, .word, _start));
-      final top = b.add(LoadWord(h, .word, _deliveries));
-      b.end = Branch(
-        b.add(SignedLessI64(b.offset(base, _workEnd), top)),
-        take.edge(),
-        empty.edge(),
-      );
+      final base = b.read(h, _start);
+      final top = b.read(h, _deliveries);
+      b.branch(b.less(b.offset(base, _workEnd), top), take, empty);
       final slot = take.offset(top, -8);
       take.write(h, _deliveries, slot);
       take.end = Return(take.add(LoadReference(slot, 0)));
       empty.end = Return(zero);
     } else if (id == runningFinalizer) {
-      b.end = Return(b.add(LoadWord(h, .word32, _releasing)));
+      b.end = Return(b.load(h, .word32, _releasing));
     } else {
       if (id == registerResource) {
         b.append(h, _registered, b.parameters.single);
       } else if (id == accountExternal) {
-        final old = b.add(LoadWord(h, .word, _external));
-        final total = b.add(AddI64(old, b.parameters.single));
+        final old = b.read(h, _external);
+        final total = b.sum(old, b.parameters.single);
         b.write(h, _external, total);
         final due = f.block(), kept = f.block();
-        final limit = b.add(LoadWord(h, .word, _externalLimit));
-        b.end = Branch(
-          b.add(SignedLessI64(limit, total)),
-          due.edge(),
-          kept.edge(),
-        );
+        final limit = b.read(h, _externalLimit);
+        b.branch(b.less(limit, total), due, kept);
         // The next object finds no space, and then the threshold.
         due.write(h, _threshold, due.number(0));
-        final cursor = due.add(LoadWord(h, .word, _cursor));
+        final cursor = due.read(h, _cursor);
         due.write(h, _limit, cursor);
-        due.end = Jump(kept.edge());
+        due.jump(kept);
         kept.end = Return(kept.number(0));
         yield f.finish();
         continue;
@@ -305,32 +281,33 @@ LirFunction _settle(_Features features) {
   final test = f.block(2), read = f.block(), active = f.block();
   final check = f.block(), keep = f.block();
   final consume = f.block(), done = f.block();
-  final h = b.add(DataAddress(heapState));
+  final h = b.data(heapState);
   final zero = b.number(0);
-  final last = b.add(LoadWord(h, .word, _registered));
-  final start = b.add(LoadWord(h, .word, _start));
+  final last = b.read(h, _registered);
+  final start = b.read(h, _start);
   final first = b.offset(start, features.registrations);
-  b.end = Jump(test.edge([first, first]));
+  b.jump(test, [first, first]);
   final [at, dest] = test.parameters;
-  final more = test.add(SignedLessI64(at, last));
-  test.end = Branch(more, read.edge(), done.edge());
-  final object = read.add(LoadWord(at, .word));
+  final more = test.less(at, last);
+  test.branch(more, read, done);
+  final object = read.read(at, 0);
   final next = read.offset(at, 8);
   final skip = test.edge([next, dest]);
-  final address = read.add(LoadWord(object, .word, action));
-  final watched = read.add(LoadWord(object, .word, target));
-  final attached = read.add(SelectI64(address, watched, zero));
-  read.end = Branch(attached, active.edge(), skip);
-  active.end = Branch(b.parameters.single, consume.edge(), check.edge());
-  final reachable = check.add(CallDirect(_liveReference, [watched]));
-  check.end = Branch(reachable, keep.edge(), consume.edge());
+  final address = read.read(object, action);
+  final watched = read.read(object, target);
+  final attached = read.choose(address, watched, zero);
+  read.fork(attached, active.edge(), skip);
+  active.branch(b.parameters.single, consume, check);
+  final reachable = check.call(_liveReference, [watched]);
+  check.branch(reachable, keep, consume);
+  keep.write(object, target, reachable);
   keep.write(dest, 0, object);
-  keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
-  final argument = consume.add(LoadWord(object, .word, token));
+  keep.jump(test, [next, keep.offset(dest, 8)]);
+  final argument = consume.read(object, token);
   consume.retire(h, object, zero, action, target, external);
-  consume.add(StoreWord(h, consume.number(1), .word32, _releasing));
+  consume.store(h, consume.number(1), .word32, _releasing);
   consume.add(CallAddress(address, [argument]));
-  consume.add(StoreWord(h, zero, .word32, _releasing));
+  consume.store(h, zero, .word32, _releasing);
   consume.end = Jump(skip);
   done.write(h, _registered, dest);
   done.end = Return(zero);

@@ -443,8 +443,14 @@ final class _Numbers(final MirFunction _body) {
         (HalfOf(:final lanes, index: 0), final HalfOf upper)
             when upper.lanes == lanes && upper.index == 1 =>
           _Same(lanes),
-        _ => null,
+        (final lower, final upper) => switch (_summed(_ops, lower, upper)) {
+          (:final lanes, low: final a, high: final b) => _keyed(
+            LanesArithmetic(.xor, .word, lanes, _made(JoinedHalves(a, b))),
+          ),
+          null => null,
+        },
       },
+      LanesArithmetic(operation: .xor) => _keyed(op),
       _ => null,
     };
   }
@@ -459,6 +465,13 @@ final class _Numbers(final MirFunction _body) {
     final literal = ValueId(_next++);
     _definitions[_block]!.add((literal, _ops[literal] = IntLiteral(number)));
     return literal;
+  }
+
+  /// What [op] computes, which the block has from here on.
+  ValueId _made(MirOp op) {
+    final made = ValueId(_next++);
+    _define(_definitions[_block]!, made, op);
+    return _use(made);
   }
 
   /// Another value and how far [v] is from it, or itself.

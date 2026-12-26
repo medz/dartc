@@ -67,9 +67,6 @@ final class _Builder(
   Source get source => _source ??= element.source;
   Source? _source;
 
-  /// Whether what is read has to be constant.
-  bool _isConstant = false;
-
   _Objects get objects => sources._objects;
 
   /// Where a throw goes, or null if it leaves this body.

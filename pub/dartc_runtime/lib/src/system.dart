@@ -52,7 +52,7 @@ const workerGuardBytes = 64 * 1024;
 LirFunction terminateBody(Declaration exit, bool workers, bool resources) {
   final f = WordBuilder(terminateCommand), b = f.block(1);
   if (resources) b.call(closeResourcesAtExit, []);
-  if (workers) b.call(closePool, [b.add(DataAddress(threadPool))]);
+  if (workers) b.call(closePool, [b.data(threadPool)]);
   b.end = Return(b.call(exit, b.parameters));
   return f.finish();
 }
@@ -78,9 +78,9 @@ void sleepOnWord(
   ]);
   final ended = f.block()..cold = true, failed = f.block()..cold = true;
   final other = f.block()..cold = true;
-  b.end = Branch(result, ended.edge(), retry);
-  ended.end = Branch(ended.offset(result, 4), other.edge(), retry); // EINTR
-  other.end = Branch(other.offset(result, 11), failed.edge(), retry); // EAGAIN
+  b.fork(result, ended.edge(), retry);
+  ended.fork(ended.offset(result, 4), other.edge(), retry); // EINTR
+  other.fork(other.offset(result, 11), failed.edge(), retry); // EAGAIN
   failed.end = Return(failed.call(abortProcess, []));
 }
 
@@ -117,29 +117,17 @@ LirFunction enterRecursive({required bool tryOnly}) {
   final lock = start.parameters.single;
   final tid = start.call(systemThreadId, []);
   // A denied syscall cannot identify an owner.
-  start.end = Branch(
-    start.add(SignedLessI64(tid, start.number(1))),
-    fail.edge(),
-    check.edge(),
-  );
+  start.branch(start.less(tid, start.number(1)), fail, check);
   fail.end = Return(fail.call(abortProcess, []));
   final nested = f.block(), take = f.block(), acquired = f.block();
   final owner = check.offset(lock, _holder);
   final current = check.add(AcquireWord(owner));
-  check.end = Branch(
-    check.add(EqualI64(tid, current)),
-    nested.edge(),
-    take.edge(),
-  );
+  check.branch(check.equal(tid, current), nested, take);
   nested.write(lock, _nesting, nested.offset(nested.read(lock, _nesting), 1));
   nested.end = Return(nested.number(0));
   if (tryOnly) {
     final busy = f.block();
-    take.end = Branch(
-      take.call(tryMutex, [lock]),
-      busy.edge(),
-      acquired.edge(),
-    );
+    take.branch(take.call(tryMutex, [lock]), busy, acquired);
     busy.end = Return(busy.number(1));
   } else {
     take
@@ -157,7 +145,7 @@ LirFunction leaveRecursive() {
   final start = f.block(1), nested = f.block(), release = f.block();
   final lock = start.parameters.single;
   final depth = start.read(lock, _nesting);
-  start.end = Branch(depth, nested.edge(), release.edge());
+  start.branch(depth, nested, release);
   nested
     ..write(lock, _nesting, nested.offset(depth, -1))
     ..end = Return(nested.number(0));

@@ -362,6 +362,15 @@ final class _Codegen(
     bodies
       ..removeWhere((id, _) => !live.containsKey(id))
       ..updateAll((id, _) => live[id]!);
+    if (simplifies) {
+      final data = (
+        bodyOf: (Declaration id) => live[id],
+        fieldOf: _constantField,
+      );
+      final asks = isaOf(target).services
+          .containsKey(_serviceSymbol(cipherInstructions));
+      bodies.updateAll((_, body) => recognizeBits(body, data, asks: asks));
+    }
   }
 
   ConstantField? _constantField(String symbol, int field) {

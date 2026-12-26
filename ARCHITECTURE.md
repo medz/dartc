@@ -254,8 +254,19 @@ class can come.
 
 ### The heap
 
-- **Objects never move.** A loop can keep the address of an element, and C can use
-  the memory that it was lent.
+- **What a frame names never moves,** and neither does the memory behind typed
+  data. A loop can keep the address of an element, and C can use the memory that
+  it was lent.
+- **New objects move once, in large programs.** They go into
+  [chunks](pub/dartc_runtime/lib/src/chunks.dart) of 32 KB. A collection moves
+  what lives there to the old objects, so most chunks are empty again at once.
+  Where most new objects live for a while and then die, as in a cache, or where
+  each collection reads more old objects again than there are new ones, copies are
+  in vain. New objects then go between those that stay, until that has changed. They
+  also do where those lie so far apart that the heap, though it has enough free
+  space, would have to grow by more than an eighth for chunks. The code for
+  chunks takes about 4 KB, so programs with less than 128 KB of code always do
+  that.
 - **Marking is precise for what the maps name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return
@@ -266,9 +277,6 @@ class can come.
 - **Each isolate has a heap of its own.** No object is in two. Several threads can
   [mark](pub/dartc_runtime/lib/src/sharing.dart) one large heap.
 - **A program without objects has no heap,** no collector and no maps.
-
-A young generation that moves what survives is planned. It will change the first
-rule for new objects.
 
 ### Throwing
 
@@ -288,6 +296,8 @@ The optimizer finds these computations in plain Dart, in any package:
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
 | [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
+| [A round of the cipher AES](pub/dartc_optimize/lib/src/cipher_rounds.dart), from tables or bit by bit, for one block or several at once | `AESENC`, `AESENCLAST` | `AESE`, `AESMC` |
+| [A product of two polynomials](pub/dartc_optimize/lib/src/polynomials.dart) over the field of two elements modulo a third one of degree 128, as in GHASH | `PCLMULQDQ` | `PMULL`, `PMULL2` |
 
 A function for the upper word can look like this:
 
@@ -307,6 +317,17 @@ the carry of a sum `s` of `a` and `b`, turns the highest bit of both first:
 const lowest = -0x8000000000000000;
 if (s ^ lowest < a ^ lowest) high++;
 ```
+
+The last two are found by what each bit of the result is, whatever computes it. For
+that, the optimizer [writes each bit](pub/dartc_optimize/lib/src/bit_values.dart) as
+an exclusive or of terms, in the only way there is. A term is a function of one
+byte, or the product of two bits. It follows calls, constant tables and loops with
+a known number of trips. What it would put in place is written out in the same way,
+and taken only if every bit is equal. A processor may lack these instructions, so
+the function holds what it was before too, and
+[asks](pub/dartc_ir/lib/ssa.dart) at its start. The answer never depends on
+the data. Programs for macOS and iOS do not ask, since every processor there has them.
+A program that has neither computation is the same byte for byte.
 
 Code in another form is right too, and only slower. [Test](test/instructions_test.dart)
 

@@ -19,25 +19,17 @@ List<LirFunction> transferServices(
   final f = WordBuilder(moveMemory), start = f.block(3);
   final check = f.block(), split = f.block(), serial = f.block();
   final [to, from, count] = start.parameters;
-  start.end = Branch(
-    start.add(SignedLessI64(count, start.number(2 * grain))),
-    serial.edge(),
-    check.edge(),
-  );
-  final distance = check.add(SubI64(to, from));
-  final gap = _max(check, distance, check.add(SubI64(from, to)));
-  check.end = Branch(
-    check.add(SignedLessI64(gap, count)),
-    serial.edge(),
-    split.edge(),
-  );
+  start.branch(start.less(count, start.number(2 * grain)), serial, check);
+  final distance = check.minus(to, from);
+  final gap = _max(check, distance, check.minus(from, to));
+  check.branch(check.less(gap, count), serial, split);
   serial.end = Return(serial.call(moveBytes, [to, from, count]));
 
   final table = split.add(StackSpace(8)),
       job = split.add(StackSpace(_args + 16));
   final one = split.number(1);
   split.write(table, 0, job);
-  split.write(job, _action, split.add(DataAddress(symbol(_copyRange))));
+  split.write(job, _action, split.data(symbol(_copyRange)));
   split.write(job, _upper, count);
   split.write(job, _args, to);
   split.write(job, _args + 8, from);
@@ -52,9 +44,9 @@ LirFunction _transferRange() {
   final context = b.read(range, _context);
   final first = b.read(range, _first), past = b.read(range, _past);
   b.call(moveBytes, [
-    b.add(AddI64(b.read(context, _args), first)),
-    b.add(AddI64(b.read(context, _args + 8), first)),
-    b.add(SubI64(past, first)),
+    b.sum(b.read(context, _args), first),
+    b.sum(b.read(context, _args + 8), first),
+    b.minus(past, first),
   ]);
   b.end = Return(b.number(0));
   return f.finish();
@@ -70,21 +62,15 @@ LirFunction tripService() {
   final check = f.block(1), next = f.block(), divide = f.block();
   final alone = f.block();
   final [job, addresses, grain] = start.parameters;
-  start.end = Jump(check.edge([start.offset(job, _args)]));
+  start.jump(check, [start.offset(job, _args)]);
   final at = check.parameters.single;
-  check.end = Branch(
-    check.call(inArena, [check.read(at, 0)]),
-    next.edge(),
-    alone.edge(),
+  check.branch(check.call(inArena, [check.read(at, 0)]), next, alone);
+  final end = next.sum(
+    next.offset(job, _args - 8),
+    next.times(addresses, next.number(8)),
   );
-  final end = next.add(
-    AddI64(
-      next.offset(job, _args - 8),
-      next.add(MulI64(addresses, next.number(8))),
-    ),
-  );
-  next.end = Branch(
-    next.add(EqualI64(at, end)),
+  next.fork(
+    next.equal(at, end),
     divide.edge(),
     check.edge([next.offset(at, 8)]),
   );

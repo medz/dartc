@@ -19,10 +19,10 @@ WeakReference<List<Object>> _grow(int calls) {
   return WeakReference(old);
 }
 
-/// Makes little enough that no full collection is due.
+/// Makes enough for a collection, and too little for a full one to be due.
 void _go(int calls) {
   if (calls > 0) return _go(calls - 1);
-  print(_make(1000).length);
+  print(_make(6000).length);
 }
 
 void main() {

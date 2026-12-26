@@ -12,6 +12,7 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'assembler.dart';
 import 'src/allocation.dart' show ordinaryRegisters;
+import 'src/ciphers.dart';
 import 'src/emitter.dart';
 import 'src/joined.dart';
 
@@ -75,10 +76,12 @@ Uint8List arm64Stubs(List<String> names, int address, int slots) {
 }
 
 /// AArch64 under the procedure call standard. With [lse], every processor of
-/// the platform has the atomic instructions of ARMv8.1. Code that dartc places
+/// the platform has the atomic instructions of ARMv8.1, and with [ciphers] those
+/// that [cipherInstructions] asks for. Code that dartc places
 /// itself finds [pageStarts] at the start of a page.
 final class Arm64Isa({
   required final bool lse,
+  required final bool ciphers,
   required final bool isWindows,
   required final bool packs,
   final Set<String> pageStarts = const {},
@@ -99,7 +102,8 @@ final class Arm64Isa({
   CatchMark get catchMark => arm64CatchMark;
 
   @override
-  Map<String, int> get storage => const {};
+  Map<String, int> get storage =>
+      _asksKernel ? const {cipherState: 4} : const {};
 
   @override
   Fragment compile(
@@ -182,7 +186,15 @@ final class Arm64Isa({
       lse ? null : arm64CompareExchange(symbol);
 
   @override
-  Map<String, Fragment Function()> get services => const {};
+  Map<String, Fragment Function()> get services => {
+    if (!ciphers)
+      _ciphers: () => _asksKernel
+          ? linuxCipherProbe(_ciphers)
+          : windowsCipherProbe(_ciphers),
+  };
+
+  static const _ciphers = 'dartc:processor.cipherInstructions';
+  bool get _asksKernel => !ciphers && !isWindows;
 
   @override
   Uint8List? constant(String symbol) => null;

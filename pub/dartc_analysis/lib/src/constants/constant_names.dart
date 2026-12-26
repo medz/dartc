@@ -85,9 +85,9 @@ extension ConstantNames on ConstantExpressions {
     final kind = _declarations.kind(id);
     switch (kind) {
       case .constant || .enumValues:
-        return _values.of(id);
       case .variable when _declarations.modifiers(id).has(.isConst):
-        return _values.of(id);
+        // Without a use of its value it can also be the constant around.
+        return _isPotential ? .unknown : _values.of(id);
       case .function when _declarations.isMethod(id):
         return _constants.function(id);
       case .none || .constructor:

@@ -446,8 +446,9 @@ jobs:
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
-      # What test/tls_test.dart watches programs with.
-      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      # What test/tls_test.dart watches programs with, and runs them on a
+      # processor that lacks instructions with.
+      - run: sudo apt-get update && sudo apt-get install -y valgrind qemu-user-static
       # As in `portable`, for what test/tls_test.dart runs from here.
       - uses: actions/cache@v4
         with:

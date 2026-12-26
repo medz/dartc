@@ -22,8 +22,10 @@ import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Isa;
 /// What tells the instruction set of [target] from the others.
 Isa isaOf(Target target) => _isas[target] ??= switch (target.architecture) {
   .arm64 => Arm64Isa(
-    // Every processor that runs macOS or iOS has the atomic instructions.
+    // Every processor that runs macOS or iOS has the atomic instructions
+    // and those for ciphers.
     lse: target.kernel == .darwin,
+    ciphers: target.kernel == .darwin,
     isWindows: target.kernel == .windows,
     packs: target.kernel == .linux,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
