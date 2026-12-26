@@ -282,6 +282,7 @@ void main() {
     });
     _expectSame(round);
     _expectSame(last);
+    _expectSame(_tableRound(rejoined: true));
   });
 
   test('a product modulo a polynomial, bit by bit', () {

@@ -120,10 +120,21 @@ final class _Writer(int count) {
 }
 
 /// A round with tables for four columns, whose first row is highest, and the
-/// key. The [last] one has a table of bytes.
-MirFunction _tableRound({bool last = false}) {
+/// key. The [last] one has a table of bytes. If [rejoined], the first word of
+/// the key was taken out of a value and put back twice.
+MirFunction _tableRound({bool last = false, bool rejoined = false}) {
   final w = _Writer(8);
   final [a, b, c, d, ...keys] = w.parameters;
+  if (rejoined) {
+    var lanes = w.add(JoinedHalves(keys[0], keys[1]));
+    for (var i = 0; i < 2; i++) {
+      final [low, high] = [
+        for (final i in [0, 1]) w.add(HalfOf(lanes, i)),
+      ];
+      lanes = w.add(JoinedHalves(low, high));
+    }
+    keys[0] = w.add(HalfOf(lanes, 0));
+  }
   final columns = [a, b, c, d];
   return w.function([
     for (var i = 0; i < 4; i++)
