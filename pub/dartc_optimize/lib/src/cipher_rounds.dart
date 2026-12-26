@@ -9,8 +9,8 @@ part of '../dartc_optimize.dart';
 /// several at once, and have the bytes in words of either order.
 typedef _RoundByte = List<int>;
 
-/// The bytes that a word of [bits] is made of by a round, or null if one is not. Only its
-/// lower half need be of such bytes if the upper one is zero.
+/// The bytes that a word of [bits] is made of by a round, or null if one is not.
+/// Only its lower half need be of such bytes if the upper one is zero.
 List<_RoundByte>? _roundBytes(List<_Bit> bits) {
   if (bits.any((bit) => bit == null)) return null;
   final bytes = <_RoundByte>[];
@@ -160,4 +160,26 @@ extension on _Recognizer {
     }
     return (given: given, taken: taken);
   }
+}
+
+extension on _Numbers {
+  /// [sum], or if that adds something to a round of a cipher without a key, the
+  /// round with that as its key, which it adds last.
+  _Other _keyed(LanesArithmetic sum) => switch (_ops[sum.left]) {
+    LanesArithmetic(
+      operation: final round && (.aesRound || .aesLastRound),
+      :final width,
+      left: final block,
+      right: final key,
+    )
+        when _isNoLanes(key) =>
+      _Other(LanesArithmetic(round, width, block, sum.right)),
+    _ => _Other(sum),
+  };
+
+  bool _isNoLanes(ValueId v) => switch (_ops[v]) {
+    JoinedHalves(:final left, :final right) =>
+      _literal(left) == 0 && _literal(right) == 0,
+    _ => false,
+  };
 }

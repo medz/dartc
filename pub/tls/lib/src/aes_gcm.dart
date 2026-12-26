@@ -2,7 +2,9 @@
 /// [NIST SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D), with keys of 128
 /// and 256 bits.
 ///
-/// Tables would show the key in the caches. Here every bit is computed.
+/// Tables would show the key in the caches. Here every bit is computed. dartc
+/// finds the rounds of the cipher and the products in that, and uses what the
+/// processor has for them.
 library;
 
 import 'dart:typed_data';

@@ -455,26 +455,6 @@ final class _Numbers(final MirFunction _body) {
     };
   }
 
-  /// [sum], or if that adds something to a round of a cipher without a key, the
-  /// round with that as its key, which it adds last.
-  _Other _keyed(LanesArithmetic sum) => switch (_ops[sum.left]) {
-    LanesArithmetic(
-      operation: final round && (.aesRound || .aesLastRound),
-      :final width,
-      left: final block,
-      right: final key,
-    )
-        when _isNoLanes(key) =>
-      _Other(LanesArithmetic(round, width, block, sum.right)),
-    _ => _Other(sum),
-  };
-
-  bool _isNoLanes(ValueId v) => switch (_ops[v]) {
-    JoinedHalves(:final left, :final right) =>
-      _literal(left) == 0 && _literal(right) == 0,
-    _ => false,
-  };
-
   _Simpler _moved(ValueId value, int distance) =>
       distance == 0 ? _Same(value) : _Other(IntAdd(value, _added(distance)));
 

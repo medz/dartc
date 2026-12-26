@@ -1,8 +1,8 @@
 part of '../dartc_optimize.dart';
 
-/// A sum of products of polynomials over GF(2) modulo a polynomial Q of degree 128, times a
-/// constant. So what each bit of the plain sum of products gives is `x` times
-/// what the bit below it gives.
+/// A sum of products of polynomials over GF(2) modulo a polynomial Q of degree
+/// 128, times a constant. So what each bit of the plain sum of products gives is
+/// `x` times what the bit below it gives.
 ///
 /// Which bits of the words that come in are multiplied tells their order, and
 /// what each product gives tells Q. A program can compute that in any way that

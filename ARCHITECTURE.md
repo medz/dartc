@@ -288,6 +288,8 @@ The optimizer finds these computations in plain Dart, in any package:
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
 | [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
+| [A round of the cipher AES](pub/dartc_optimize/lib/src/cipher_rounds.dart), from tables or bit by bit, for one block or several at once | `AESENC`, `AESENCLAST` | `AESE`, `AESMC` |
+| [A product of two polynomials](pub/dartc_optimize/lib/src/polynomials.dart) over the field of two elements modulo a third one of degree 128, as in GHASH | `PCLMULQDQ` | `PMULL`, `PMULL2` |
 
 A function for the upper word can look like this:
 
@@ -307,6 +309,17 @@ the carry of a sum `s` of `a` and `b`, turns the highest bit of both first:
 const lowest = -0x8000000000000000;
 if (s ^ lowest < a ^ lowest) high++;
 ```
+
+The last two are found by what each bit of the result is, whatever computes it. For
+that, the optimizer [writes each bit](pub/dartc_optimize/lib/src/bit_values.dart) as
+an exclusive or of terms, in the only way there is. A term is a function of one
+byte, or the product of two bits. It follows calls, constant tables and loops with
+a known number of trips. What it would put in place is written out in the same way,
+and taken only if every bit is equal. A processor may lack these instructions, so
+the function holds what it was before too, and
+[asks](pub/dartc_ir/lib/ssa.dart) at its start. The answer never depends on
+the data. Programs for macOS and iOS do not ask, since every processor there has them.
+A program that has neither computation is the same byte for byte.
 
 Code in another form is right too, and only slower. [Test](test/instructions_test.dart)
 
