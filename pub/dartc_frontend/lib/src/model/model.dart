@@ -99,7 +99,7 @@ final class Model(final Program program) {
           narrowed: type(types.promotionOf(of)),
           isNullable: isNullable,
         ),
-        .none || .unknown || .bound => throw StateError(
+        .none || .unknown || .bound || .alias => throw StateError(
           'No value has the type ${program.texts.of(id)}.',
         ),
       };

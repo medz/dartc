@@ -72,6 +72,11 @@ final class Inference(
   Algebra get _algebra => _program.algebra;
   Subtypes get _subtypes => _algebra.subtypes;
 
+  void _setArguments(Node node, List<TypeId> arguments) {
+    _reader.refuseGeneric(node, arguments);
+    body.setArguments(node, arguments);
+  }
+
   Constraints _constraints(VariableId first, int count) => Constraints(
     _algebra,
     first,

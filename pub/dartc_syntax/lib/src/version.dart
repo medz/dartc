@@ -16,6 +16,9 @@ extension type const LanguageVersion._(int _number) {
   /// Whether a type without `?` has no null. Nothing older is read.
   bool get hasNullSafety => _isFrom(2, 12);
 
+  /// Whether a function with type parameters can be a type argument or a bound.
+  bool get hasGenericArguments => _isFrom(2, 14);
+
   /// Whether an argument that is a function knows what those in front of it told
   /// about its parameters.
   bool get hasHorizontalInference => _isFrom(2, 18);

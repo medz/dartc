@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dartc_syntax/dartc_syntax.dart';
 
 import 'ids.dart';
+import 'variance.dart';
 
 enum TypeKind() {
   none,
@@ -29,7 +30,11 @@ enum TypeKind() {
   bound,
 
   /// A type parameter that is known to have another type, too.
-  promoted;
+  promoted,
+
+  /// An alias with its type arguments, as a program has it. Only what looks at
+  /// bounds sees one. All others have what it stands for.
+  alias;
 
   bool get isFixed => index <= unknown.index;
 }
@@ -58,8 +63,8 @@ final class Types() {
   Uint32List _heads = Uint32List(1 << 10);
   Uint32List _places = Uint32List(1 << 10);
 
-  /// How many function types around a type names type parameters of, and
-  /// whether it names one of a declaration.
+  /// How many function types around a type names type parameters of, whether
+  /// it names one of a declaration, and whether an alias is in it.
   Uint8List _looseness = Uint8List(1 << 10);
   int _length = 0;
 
@@ -74,6 +79,7 @@ final class Types() {
 
   static const _hasVariable = 0x80;
   static const _hasUnknown = 0x40;
+  static const _hasAlias = 0x20;
 
   int get length => _length;
 
@@ -84,10 +90,12 @@ final class Types() {
 
   /// How many function types have to be around [type], because it names their
   /// type parameters.
-  int looseness(TypeId type) => _looseness[type.index] & 0x3f;
+  int looseness(TypeId type) => _looseness[type.index] & 0x1f;
 
   /// Whether nothing of [type] is left open, as in the schema of a type.
   bool isKnown(TypeId type) => _looseness[type.index] & _hasUnknown == 0;
+
+  bool hasAlias(TypeId type) => _looseness[type.index] & _hasAlias != 0;
 
   // Type parameters.
 
@@ -110,6 +118,17 @@ final class Types() {
 
   TypeId interface(ClassId type, [List<TypeId> arguments = const []]) =>
       _intern(.interface, type.index, arguments as List<int>);
+
+  /// The alias [id] with [arguments], with each of which it changes as the
+  /// [variances] tell.
+  TypeId alias(
+    DeclarationId id,
+    List<TypeId> arguments,
+    List<Variance> variances,
+  ) => _intern(.alias, id.index, [
+    for (var i = 0; i < arguments.length; i++)
+      arguments[i].index << 2 | variances[i].index,
+  ]);
 
   TypeId futureOr(TypeId type) => _intern(.futureOr, type.index, const []);
 
@@ -185,6 +204,16 @@ final class Types() {
     for (var i = 0; i < count(type); i++) typeAt(type, i),
   ];
 
+  DeclarationId aliasOf(TypeId type) => DeclarationId(_heads[type.index]);
+  TypeId aliasArgument(TypeId type, int index) =>
+      TypeId(item(type, index) >> 2);
+  Variance aliasVariance(TypeId type, int index) =>
+      Variance.values[item(type, index) & 3];
+
+  List<TypeId> aliasArguments(TypeId type) => [
+    for (var i = 0; i < count(type); i++) aliasArgument(type, i),
+  ];
+
   FunctionShape shapeOf(TypeId function) => FunctionShape(this, function);
 
   int positionalFields(TypeId record) => _heads[record.index];
@@ -253,7 +282,8 @@ final class Types() {
     void see(TypeId part) {
       final other = looseness(part);
       if (other > loose) loose = other;
-      isOpen |= _looseness[part.index] & (_hasVariable | _hasUnknown);
+      isOpen |=
+          _looseness[part.index] & (_hasVariable | _hasUnknown | _hasAlias);
     }
 
     switch (kind) {
@@ -270,6 +300,9 @@ final class Types() {
         see(partOf(type));
       case .interface:
         arguments(type).forEach(see);
+      case .alias:
+        isOpen = _hasAlias;
+        aliasArguments(type).forEach(see);
       case .record:
         for (var i = 0; i < positionalFields(type); i++) {
           see(typeAt(type, i));

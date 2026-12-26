@@ -239,7 +239,7 @@ extension on Inference {
     if (_namedType(left) != null) {
       final arguments = _reader.readAll(_tree.rightPlace(node));
       _target(left);
-      body.setArguments(node, arguments);
+      _setArguments(node, arguments);
       return _core('Type');
     }
     var type = _target(left);
@@ -257,7 +257,7 @@ extension on Inference {
       _fail(node, 'This function has $count type arguments.');
     }
     _requireBounds(node, type, arguments);
-    body.setArguments(node, arguments);
+    _setArguments(node, arguments);
     return _types.instantiate(type, arguments);
   }
 
@@ -291,7 +291,7 @@ extension on Inference {
         _program.lookup.argumentsFor(named.id, type) ??
         _program.lookup.argumentsFor(named.id, _subtypes.nonNull(type)) ??
         headers.defaultsOf(named.id);
-    body.setArguments(node, arguments);
+    _setArguments(node, arguments);
     body.setMeaning(node, Meaning.of(.static, named.id.index));
     final target = _types.substitute(on, first, arguments);
     body.setType(node, target);

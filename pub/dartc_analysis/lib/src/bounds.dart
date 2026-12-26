@@ -15,6 +15,7 @@ final class Bounds(final Program _program) {
   /// Whether the [arguments] of [id] are subtypes of its bounds.
   bool isRegular(DeclarationId id, List<TypeId> arguments) {
     final (first, count) = _headers.variablesOf(id);
+    arguments = arguments.map(_headers.expand).toList();
     final subtypes = _program.algebra.subtypes;
     for (var i = 0; i < count; i++) {
       final bound = _types.boundOf(VariableId(first.index + i));
@@ -29,34 +30,27 @@ final class Bounds(final Program _program) {
   }
 
   /// Whether the [arguments] of [id] keep to its bounds, or would if `Never`
-  /// was in the place of what is above all types.
+  /// was in the place of what is above all types. What an alias among them
+  /// stands for would hide where that is.
   bool isWell(DeclarationId id, List<TypeId> arguments) {
     if (arguments.isEmpty || isRegular(id, arguments)) return true;
-    final (first, count) = _headers.variablesOf(id);
-    final isAlias = _program.declarations.kind(id) == .alias;
-    final own = isAlias ? _headers.thisType(id) : TypeId.none;
+    final variances = _headers.variancesOf(id);
     final turned = [
-      for (var i = 0; i < count; i++)
-        _turned(
-          arguments[i],
-          isAlias &&
-                  _types.varianceOf(VariableId(first.index + i), own) ==
-                      .contravariant
-              ? .contravariant
-              : .covariant,
-        ),
+      for (var i = 0; i < arguments.length; i++)
+        _turned(arguments[i], variances[i]),
     ];
     if (!isRegular(id, turned)) return false;
-    return !isAlias || isWellInside(_headers.typeOf(id, arguments));
+    return _program.declarations.kind(id) != .alias ||
+        isWellInside(_headers.writtenBodyOf(id, arguments));
   }
 
   /// Whether all types in [type] are well-bounded.
   bool isWellInside(TypeId type) {
-    final isClass = _types.kind(type) == .interface;
-    if (isClass && !isWell(_types.classOf(type), _types.arguments(type))) {
-      return false;
-    }
-    var isWhole = true;
+    var isWhole = switch (_types.kind(type)) {
+      .interface => isWell(_types.classOf(type), _types.arguments(type)),
+      .alias => isWell(_types.aliasOf(type), _types.aliasArguments(type)),
+      _ => true,
+    };
     _types.mapParts(type, (part) {
       isWhole = isWhole && isWellInside(part);
       return part;
@@ -64,17 +58,18 @@ final class Bounds(final Program _program) {
     return isWhole;
   }
 
-  /// [type] with the types that are above all where it is covariant, and those
-  /// below all where it is contravariant, replaced by the opposite.
+  /// [type] with the types that are below all where it is contravariant, and
+  /// those above all where it is not, replaced by the opposite.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L875-L884)
   TypeId _turned(TypeId type, Variance variance) {
-    final subtypes = _program.algebra.subtypes;
-    final isUp = variance == .covariant || variance == .none;
-    if (isUp && subtypes.isTop(type)) return TypeId.never;
-    if (variance == .contravariant && _types.kind(type) == .never) {
+    final expanded = _headers.expand(type);
+    if (variance != .contravariant) {
+      if (_program.algebra.subtypes.isTop(expanded)) return TypeId.never;
+    } else if (_types.kind(expanded) == .never) {
       return _headers.objectOrNull;
     }
     TypeId turn(TypeId part, Variance own) =>
-        _turned(part, (isUp ? Variance.covariant : variance).around(own));
+        _turned(part, variance.around(own));
     return _types.mapParts(
       type,
       (part) => turn(part, .covariant),
