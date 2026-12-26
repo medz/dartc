@@ -1,221 +1,126 @@
-diff --git a/pub/dartc_aarch64/lib/dartc_aarch64.dart b/pub/dartc_aarch64/lib/dartc_aarch64.dart
-index 13196ae4..061f892e 100644
---- a/pub/dartc_aarch64/lib/dartc_aarch64.dart
-+++ b/pub/dartc_aarch64/lib/dartc_aarch64.dart
-@@ -12,6 +12,7 @@ import 'package:dartc_object/dartc_object.dart';
+diff --git a/pub/dartc_aarch64/lib/assembler.dart b/pub/dartc_aarch64/lib/assembler.dart
+index ec490cca..f9bc6083 100644
+--- a/pub/dartc_aarch64/lib/assembler.dart
++++ b/pub/dartc_aarch64/lib/assembler.dart
+@@ -157,6 +157,11 @@ final class Arm64Assembler() extends Assembler {
+   @override
+   void breakpoint() => _emit(a64.breakpoint);
  
- import 'assembler.dart';
- import 'src/allocation.dart' show ordinaryRegisters;
-+import 'src/bases.dart';
- import 'src/emitter.dart';
- import 'src/joined.dart';
++  /// How many words of 4 bytes [zeroLine] clears, as a power of two, or more
++  /// than 15 if it may not be used.
++  void readZeroLine(int d) => _emit(0xd53b00e0 | d); // mrs x[d], dczid_el0
++  void zeroLine(int n) => _emit(0xd50b7420 | n); // dc zva, x[n]
++
+   void supervisorCall() => _emit(0xd4000001); // svc #0
  
-@@ -39,7 +40,7 @@ Fragment compileFunction(
-     symbolOf,
-     last,
-   ) {
--    final held = joinHalves(holdConstants(function, needsRegister));
-+    final held = joinHalves(holdBases(holdConstants(function, needsRegister)));
-     Fragment? emit({required bool far}) => FunctionEmitter(
-       held,
-       symbol,
-diff --git a/pub/dartc_aarch64/lib/src/bases.dart b/pub/dartc_aarch64/lib/src/bases.dart
-new file mode 100644
-index 00000000..42ccd41c
---- /dev/null
-+++ b/pub/dartc_aarch64/lib/src/bases.dart
-@@ -0,0 +1,194 @@
-+import 'package:dartc_ir/lir.dart';
-+import 'package:dartc_ir/ssa.dart';
-+
-+/// Gives a loop the address of the first element of what it reads and writes by
-+/// an index. An access adds an index or a number to an address, not both.
-+///
-+/// Only a loop without calls has such an address, as an object can move in one
-+/// and it is no root. Each takes the place of one that an access needed, so a
-+/// bound on the frame that counts every value stays one.
-+LirFunction holdBases(LirFunction function) {
-+  final accesses = _accesses(function);
-+  return accesses.isEmpty ? function : _HeldBases(function).result(accesses);
+   /// The Linux synchronization word is 32 bits on both target ABIs.
+diff --git a/pub/dartc_linux/lib/src/memory.dart b/pub/dartc_linux/lib/src/memory.dart
+index 1c7e8a9f..634c0666 100644
+--- a/pub/dartc_linux/lib/src/memory.dart
++++ b/pub/dartc_linux/lib/src/memory.dart
+@@ -33,8 +33,9 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
+ /// Up to 96 bytes are read completely before anything is written, by reads
+ /// from both ends that meet or overlap. A longer transfer keeps what those
+ /// read, 32 bytes where it starts and 64 where it ends, and writes them at
+-/// last. Between them it moves groups of 64 bytes to an aligned destination,
+-/// so that no store crosses a line, and reads every group before it writes
++/// last. Between them it moves groups of 64 bytes, on x64 to an aligned
++/// destination, so that no store crosses a line, and on ARM64 from an aligned
++/// source. It reads every group before it writes
+ /// it. A copy that ascends then never overwrites a byte it has yet to read,
+ /// unless the destination starts inside the source. Unsigned subtraction finds
+ /// that case, which descends.
+@@ -88,6 +89,7 @@ TextSection _armBytes(bool fill) {
+       ..cmp(6, 2)
+       ..jumpIf(.lo, descend);
+   }
++  if (fill) _armZeros(a, rest);
+   _armGroups(a, fill: fill, down: false);
+   a
+     ..bind(rest)
+@@ -108,9 +110,36 @@ TextSection _armBytes(bool fill) {
+   return a.finish().text;
+ }
+ 
++/// Clears lines of the cache without a store for each part, then goes to
++/// [rest]. Only zero and a long fill take this way, on a processor where such
++/// a line has 64 bytes.
++void _armZeros(Arm64Assembler a, CodeLabel rest) {
++  final others = CodeLabel(), line = CodeLabel();
++  a
++    ..cmpImmediate(2, 256)
++    ..jumpIf(.lo, others)
++    ..floatToBits(3, 0)
++    ..jumpIfZero(3, others, isZero: false)
++    ..readZeroLine(3)
++    ..cmpImmediate(3, 4)
++    ..jumpIf(.ne, others)
++    ..vectorPair(0, 0, 0, 32, load: false)
++    ..addSigned(3, 0, 64)
++    ..andImmediate(3, 3, -64)
++    ..addSigned(6, 5, -64)
++    ..bind(line)
++    ..zeroLine(3)
++    ..addSigned(3, 3, 64)
++    ..cmp(3, 6)
++    ..jumpIf(.lo, line)
++    ..jump(rest)
++    ..bind(others);
 +}
 +
-+/// The definitions at [place] and after it in [block]: a sum that is only the
-+/// address of the access that follows, which adds an offset.
-+final class _Access(final BlockId block, final int place);
-+
-+/// The sum of [base] and [offset] at the end of [entry].
-+final class _Start(
-+  final BlockId entry,
-+  final ValueId base,
-+  final int offset,
-+  final ValueId value,
-+);
-+
-+/// The offset from [address] at which [op] reads or writes, unless it is zero.
-+int? _offsetAt(WordOp op, ValueId address) => switch (op) {
-+  LoadWord(address: final at, :final offset) ||
-+  StoreWord(address: final at, :final offset) ||
-+  LoadReference(address: final at, :final offset) ||
-+  LoadLanes(address: final at, :final offset) ||
-+  StoreLanes(
-+    address: final at,
-+    :final offset,
-+  ) => at == address && offset != 0 ? offset : null,
-+  _ => null,
-+};
-+
-+/// The accesses of [function] that could do without an offset.
-+List<_Access> _accesses(LirFunction function) {
-+  final found = <_Access>[], uses = <ValueId, int>{};
-+  for (final b in function.blocks) {
-+    if (b.cold) continue;
-+    for (var i = 0; i + 1 < b.definitions.length; i++) {
-+      final (sum, op) = b.definitions[i];
-+      if (op is! SubProductI64 && (op is! AddI64 || op is ObjectAddress)) {
-+        continue;
-+      }
-+      if (_offsetAt(b.definitions[i + 1].$2, sum) == null) continue;
-+      found.add(_Access(b.id, i));
-+      uses[sum] = 0;
-+    }
+ /// Moves more than 96 bytes but for the 32 where it starts and the last 64 or
+-/// less. x3 is the aligned position in the destination and x1 the one in the
+-/// source, x4 bytes away. x0 and x5 are the ends of the destination.
++/// less. x3 is the position in the destination and x1 the one in the source,
++/// x4 bytes away. That one is aligned, as a load across two lines costs more
++/// than a store. x0 and x5 are the ends of the destination.
+ void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
+   final group = CodeLabel();
+   final more = down ? Condition.hi : Condition.lo;
+@@ -121,10 +150,15 @@ void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
+   }
+ 
+   if (!fill) a.sub(4, 1, 0);
+-  a
+-    ..addSigned(3, down ? 5 : 0, down ? -17 : 32)
+-    ..andImmediate(3, 3, -16);
+-  if (!fill) a.add(1, 3, 4);
++  a.addSigned(3, down ? 5 : 0, down ? -17 : 32);
++  if (fill) {
++    a.andImmediate(3, 3, -16);
++  } else {
++    a
++      ..add(1, 3, 4)
++      ..andImmediate(1, 1, -16)
++      ..sub(3, 1, 4);
 +  }
-+  if (found.isEmpty) return found;
-+  void use(ValueId v) {
-+    if (uses[v] case final n?) uses[v] = n + 1;
-+  }
-+
-+  for (final b in function.blocks) {
-+    for (final (_, op) in b.definitions) {
-+      op.inputs.forEach(use);
-+    }
-+    b.end.inputs.forEach(use);
-+  }
-+  return found.where((a) {
-+    final block = function.blockTable[a.block]!;
-+    return uses[block.definitions[a.place].$1] == 1;
-+  }).toList();
-+}
-+
-+final class _HeldBases(final LirFunction _function) {
-+  final _starts = <_Start>[];
-+  final _constants = <ValueId>{};
-+
-+  /// The block of each value.
-+  final _homes = <ValueId, BlockId>{};
-+
-+  this {
-+    for (final b in _function.blocks) {
-+      for (final v in b.parameters) {
-+        _homes[v] = b.id;
-+      }
-+      for (final (v, op) in b.definitions) {
-+        _homes[v] = b.id;
-+        if (op is ConstI64) _constants.add(v);
-+      }
-+    }
-+  }
-+
-+  late var _next = _function.valueLimit;
-+
-+  LirFunction result(List<_Access> accesses) {
-+    final blocks = <BlockId, List<(ValueId, WordOp)>>{};
-+    List<(ValueId, WordOp)> of(BlockId id) =>
-+        blocks[id] ??= _function.blockTable[id]!.definitions.toList();
-+    for (final _Access(:block, :place) in accesses) {
-+      final (sum, first) = of(block)[place];
-+      final (value, op) = of(block)[place + 1];
-+      final start = _start(block, first, _offsetAt(op, sum)!);
-+      if (start == null) continue;
-+      of(block)[place] = (sum, _from(start, first));
-+      of(block)[place + 1] = (value, _withoutOffset(op));
-+    }
-+    for (final _Start(:entry, :base, :offset, :value) in _starts) {
-+      final definitions = of(entry), number = ValueId(_next++);
-+      // What a branch tests stays before it.
-+      final at = _function.blockTable[entry]!.end is Jump
-+          ? definitions.length
-+          : 1 + definitions.indexWhere((d) => d.$1 == base);
-+      definitions
-+        ..insert(at, (number, ConstI64(offset)))
-+        ..insert(at + 1, (value, AddI64(base, number)));
-+    }
-+    return _starts.isEmpty
-+        ? _function
-+        : _function.withBlocks([
-+            for (final b in _function.blocks)
-+              blocks[b.id] == null ? b : b.changed(definitions: blocks[b.id]!),
-+          ]);
-+  }
-+
-+  /// Where [sum] in [block] starts with [offset], if a loop around it does not
-+  /// change what it adds to.
-+  _Start? _start(BlockId block, WordOp sum, int offset) {
-+    for (final loop in _function.dominators.around(block)) {
-+      final base = switch (sum) {
-+        SubProductI64(:final from) => _comesIn(from, loop),
-+        AddI64(:final left, :final right)
-+            when left != right &&
-+                !_constants.contains(left) &&
-+                !_constants.contains(right) =>
-+          _comesIn(left, loop) ?? _comesIn(right, loop),
-+        _ => null,
-+      };
-+      final entry = base == null ? null : _entry(loop);
-+      if (entry == null) continue;
-+      for (final s in _starts) {
-+        if (s.entry == entry && s.base == base && s.offset == offset) return s;
-+      }
-+      final start = _Start(entry, base!, offset, ValueId(_next++));
-+      _starts.add(start);
-+      return start;
-+    }
-+    return null;
-+  }
-+
-+  ValueId? _comesIn(ValueId value, Set<BlockId> loop) =>
-+      loop.contains(_homes[value]) ? null : value;
-+
-+  /// The block before [loop], if it calls nothing and one edge enters it.
-+  BlockId? _entry(Set<BlockId> loop) {
-+    final table = _function.blockTable;
-+    for (final id in loop) {
-+      if (table[id]!.definitions.any((d) => d.$2 is CallOp)) return null;
-+    }
-+    BlockId? entry;
-+    // The header is the first block of its loop.
-+    for (final b in _function.dominators.predecessors(loop.first)) {
-+      if (loop.contains(b)) continue;
-+      if (entry != null || table[b]!.end is Catch) return null;
-+      entry = b;
-+    }
-+    return entry;
-+  }
-+}
-+
-+/// [sum] from [start] on.
-+WordOp _from(_Start start, WordOp sum) => switch (sum) {
-+  AddI64(:final left, :final right) when left == start.base => AddI64(
-+    start.value,
-+    right,
-+  ),
-+  AddI64(:final left) => AddI64(left, start.value),
-+  SubProductI64(:final left, :final right) => SubProductI64(
-+    start.value,
-+    left,
-+    right,
-+  ),
-+  _ => sum,
-+};
-+
-+WordOp _withoutOffset(WordOp op) => switch (op) {
-+  LoadWord(:final address, :final width) => LoadWord(address, width),
-+  StoreWord(:final address, :final value, :final width) => StoreWord(
-+    address,
-+    value,
-+    width,
-+  ),
-+  LoadReference(:final address) => LoadReference(address),
-+  LoadLanes(:final address) => LoadLanes(address),
-+  StoreLanes(:final address, :final value) => StoreLanes(address, value),
-+  _ => op,
-+};
+   a
+     ..addSigned(6, edge, -sign * 64)
+     ..bind(group);
+diff --git a/pub/dartc_linux/test/transfer_test.dart b/pub/dartc_linux/test/transfer_test.dart
+index be696a5e..b7db2f2d 100644
+--- a/pub/dartc_linux/test/transfer_test.dart
++++ b/pub/dartc_linux/test/transfer_test.dart
+@@ -44,13 +44,15 @@ void main() {
+       final bytes = memory.asTypedList(original.length);
+       final fill = library.lookupFunction<_Fill, _Fills>('fill');
+       for (final length in _lengths) {
+-        bytes.setAll(0, original);
+-        expect(fill(memory + 5, -257, length), memory + 5);
+-        expect(
+-          bytes,
+-          [...original]..fillRange(5, 5 + length, 255),
+-          reason: 'fill $length',
+-        );
++        for (final (value, byte) in [(-257, 255), (256, 0)]) {
++          bytes.setAll(0, original);
++          expect(fill(memory + 5, value, length), memory + 5);
++          expect(
++            bytes,
++            [...original]..fillRange(5, 5 + length, byte),
++            reason: 'fill $length with $byte',
++          );
++        }
+       }
+       for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
+         for (final length in _lengths) {

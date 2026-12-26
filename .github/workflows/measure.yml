@@ -22,11 +22,11 @@ jobs:
           mkdir -p build && cp measure/*.dart build/
           dart tool/build.dart --checkout="$PWD" build/dartc.ours
           git apply measure/bases.patch
-          dart tool/build.dart --checkout="$PWD" build/dartc.bases
+          dart tool/build.dart --checkout="$PWD" build/dartc.mem
           for f in measure/*.dart; do
             n=$(basename "$f" .dart)
             build/dartc.ours build "build/$n.dart" -o "build/$n.ours" || true
-            build/dartc.bases build "build/$n.dart" -o "build/$n.bases" || true
+            build/dartc.mem build "build/$n.dart" -o "build/$n.mem" || true
             dart compile exe "build/$n.dart" -o "build/$n.official" > /dev/null || true
           done
           ls -la build | head -80
