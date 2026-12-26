@@ -72,7 +72,7 @@ final class TlsServer._(
     if (message[0] != MessageType.clientHello) throw unexpected;
     final offer = _offer = .of(message, allowsTls12: _allowsTls12);
     final key = _identity!.key;
-    final suite = offer.suitesFor(.of(key.curve)).firstOrNull;
+    final suite = offer.suiteFor(.of(key.curve));
     final kind = kindFor(key, offer.signatures, isOld: offer.isOld);
     final group = offer.groups.firstOrNull;
     if (suite == null ||
