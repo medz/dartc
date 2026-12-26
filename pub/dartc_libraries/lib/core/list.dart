@@ -165,12 +165,8 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
   // What ListBase would read with two calls for each element.
   @override
   bool contains(Object? element) {
+    if (holdsObjects<E>()) return _placeOf(element, 0, mayChange: false) >= 0;
     final length = _length;
-    if (holdsObjects<E>()) {
-      if (indexOf(element) >= 0) return true;
-      if (_length != length) throwChanged(this);
-      return false;
-    }
     for (var i = 0; i < length; i++) {
       if (_slots[i] == element) return true;
       if (_length != length) throwChanged(this);
@@ -191,12 +187,17 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
   @override
   int indexOf(Object? element, [int start = 0]) {
     var i = start < 0 ? 0 : start;
-    if (!holdsObjects<E>()) {
-      for (; i < _length; i++) {
-        if (_slots[i] == element) return i;
-      }
-      return -1;
+    if (holdsObjects<E>()) return _placeOf(element, i, mayChange: true);
+    for (; i < _length; i++) {
+      if (_slots[i] == element) return i;
     }
+    return -1;
+  }
+
+  /// The first place from [i] on where [element] is among objects, or -1. An
+  /// equality that changes the length is an error unless the list [mayChange].
+  int _placeOf(Object? element, int i, {required bool mayChange}) {
+    final length = _length;
     if (element is String) {
       final bytes = textBytes(element);
       for (; i < _length; i++) {
@@ -206,6 +207,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
             : own == element) {
           return i;
         }
+        if (!mayChange && _length != length) throwChanged(this);
       }
       return -1;
     }
@@ -222,6 +224,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
         } while (classOf(own) == kind);
       }
       if (own == element) return i;
+      if (!mayChange && _length != length) throwChanged(this);
     }
     return -1;
   }

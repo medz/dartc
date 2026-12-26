@@ -263,6 +263,25 @@ void _searchingAll() {
       );
     }
   }
+  // An equality that adds the element is an error before that one is found.
+  for (final Object sought in [_Plain(), 'text']) {
+    final list = <Object>[];
+    list.add(_Adding(list, sought));
+    assert(_throws<ConcurrentModificationError>(() => list.contains(sought)));
+    assert(list.length == 2 && list.indexOf(sought) == 1);
+  }
+}
+
+/// Equal to nothing, and adds [_element] to [_list] when it is asked.
+class _Adding(final List<Object> _list, final Object _element) {
+  @override
+  int get hashCode => 0;
+
+  @override
+  bool operator ==(Object other) {
+    _list.add(_element);
+    return false;
+  }
 }
 
 void _refusals() {
