@@ -248,6 +248,8 @@ extension ConstantNames on ConstantExpressions {
         arguments.named.values.contains(ConstantId.unknown)) {
       return .unknown;
     }
+    // What is wrong in the constructor itself is told there.
+    if (id != .none) _values.bodyOf(id);
     try {
       return _values.create(
         _program.algebra.canonical.normalize(_inside(type)),
@@ -256,7 +258,6 @@ extension ConstantNames on ConstantExpressions {
         enumValue: enumValue,
       );
     } on ProgramFailure catch (failure) {
-      if (_values.isInBody(failure)) rethrow;
       _fail(node, failure.message);
     }
   }

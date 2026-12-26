@@ -79,20 +79,8 @@ final class ConstantValues(final Program program) {
   final _bodies = <DeclarationId, TypedBody>{};
 
   /// What is known of the code of the constructor or the variable [id].
-  TypedBody bodyOf(DeclarationId id) {
-    try {
-      return _bodies[id] ??= Inference(program, id).infer();
-    } on ProgramFailure catch (failure) {
-      _inBody = failure;
-      rethrow;
-    }
-  }
-
-  ProgramFailure? _inBody;
-
-  /// Whether the last [failure] is one of the code itself, whatever its values
-  /// are.
-  bool isInBody(ProgramFailure failure) => identical(failure, _inBody);
+  TypedBody bodyOf(DeclarationId id) =>
+      _bodies[id] ??= Inference(program, id).infer();
 
   // Types.
 
