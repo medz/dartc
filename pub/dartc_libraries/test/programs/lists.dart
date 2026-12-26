@@ -27,6 +27,15 @@ void _creation() {
   final copy = List.of(source);
   source[0] = 9;
   assert(copy[0] == 1);
+  // Each copy holds what the source had, whatever the memory held before.
+  for (var i = 0; i < 20000; i++) {
+    final texts = ['$i', null, 'x'];
+    final all = texts.toList(growable: false), some = texts.sublist(1);
+    final none = texts.sublist(3)..add('y');
+    assert(all[0] == '$i' && all[1] == null && all.length == 3);
+    assert(some[0] == null && some[1] == 'x' && some.length == 2);
+    assert(none.single == 'y');
+  }
 }
 
 /// The members of a list that read its length themselves.

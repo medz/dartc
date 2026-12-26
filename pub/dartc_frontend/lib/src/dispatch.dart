@@ -425,6 +425,7 @@ extension on _Builder {
     final boxes = sources._madeBoxes;
     final tags = [for (final box in boxes) box.tag];
     _onTag(left, tags, () {
+      if (isIdentity) _rare();
       final right = _define(ValueTag(b, _tags));
       final layouts = boxes._layoutsByTag;
       final shared = boxes._sharesRecords && layouts._hasSeveralLayouts;

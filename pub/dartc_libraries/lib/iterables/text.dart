@@ -55,7 +55,7 @@ String _allText(Iterator<Object?> elements, String left, String right) {
 String listText(List<Object?> list) => collectionText(list, '[...]', () {
   final out = StringBuffer('['), length = list.length;
   for (var i = 0; i < length; i++) {
-    checkUnchanged(list, length);
+    if (list.length != length) throwChanged(list);
     if (i > 0) out.write(', ');
     out.write(list[i]);
   }

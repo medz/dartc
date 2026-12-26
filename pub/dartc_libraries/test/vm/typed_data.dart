@@ -259,6 +259,9 @@ void _lists() {
     expect(() => list[3] = 0, throwsRangeError);
     expect(() => list.setRange(1, 4, [1, 2, 3]), throwsRangeError);
     expect(() => list.setRange(0, 3, [1, 2]), throwsStateError);
+    expect(() => list.setRange(0, 3, Uint8List(2)), throwsStateError);
+    expect(() => list.setRange(0, 2, Int8List(3), 2), throwsStateError);
+    expect(() => list.setRange(0, 1, Uint8List(1), 2), throwsStateError);
     expect(() => list.setRange(0, 1, [1, 2], -1), throwsRangeError);
     expect(() => list.sublist(2, 1), throwsRangeError);
     expect(() => Uint8List(-1), throwsRangeError);

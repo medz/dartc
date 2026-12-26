@@ -21,51 +21,57 @@ const _lengths = [
 void main() {
   if (!Platform.isLinux) return;
 
-  test(
-    'a byte transfer preserves its neighbours and returns its destination',
-    () {
-      final library = _library();
-      final move = library.lookupFunction<_Move, _Moves>('transfer');
+  for (final few in ['', if (Abi.current() == .linuxArm64) ' few']) {
+    test(
+      'a transfer of$few bytes preserves its neighbours and returns its target',
+      () {
+        final library = _library();
+        final move = library.lookupFunction<_Move, _Moves>(
+          few.isEmpty ? 'transfer' : 'transferFew',
+        );
 
-      // The host lends the same storage as source and destination. Check
-      // every byte, including neighbours on either side of the destination.
-      final host = DynamicLibrary.process();
-      final allocate = host
-          .lookupFunction<_Buffer Function(Size), _Buffer Function(int)>(
-            'malloc',
-          );
-      final release = host
-          .lookupFunction<Void Function(_Buffer), void Function(_Buffer)>(
-            'free',
-          );
-      final original = List.generate(1024, (i) => i * 131 + (i >> 8) & 255);
-      final memory = allocate(original.length);
-      addTearDown(() => release(memory));
-      final bytes = memory.asTypedList(original.length);
-      final fill = library.lookupFunction<_Fill, _Fills>('fill');
-      for (final length in _lengths) {
-        for (final (value, byte) in [(-257, 255), (256, 0)]) {
-          bytes.setAll(0, original);
-          expect(fill(memory + 5, value, length), memory + 5);
-          expect(
-            bytes,
-            [...original]..fillRange(5, 5 + length, byte),
-            reason: 'fill $length with $byte',
-          );
-        }
-      }
-      for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
+        // The host lends the same storage as source and destination. Check
+        // every byte, including neighbours on either side of the destination.
+        final host = DynamicLibrary.process();
+        final allocate = host
+            .lookupFunction<_Buffer Function(Size), _Buffer Function(int)>(
+              'malloc',
+            );
+        final release = host
+            .lookupFunction<Void Function(_Buffer), void Function(_Buffer)>(
+              'free',
+            );
+        final original = List.generate(1024, (i) => i * 131 + (i >> 8) & 255);
+        final memory = allocate(original.length);
+        addTearDown(() => release(memory));
+        final bytes = memory.asTypedList(original.length);
+        final fill = library.lookupFunction<_Fill, _Fills>(
+          few.isEmpty ? 'fill' : 'fillFew',
+        );
         for (final length in _lengths) {
-          final from = delta < 0 ? 1 - delta : 1, to = from + delta;
-          bytes.setAll(0, original);
-          expect(move(memory + to, memory + from, length), memory + to);
-          final expected = [...original]
-            ..setRange(to, to + length, original, from);
-          expect(bytes, expected, reason: 'shift $delta, length $length');
+          for (final (value, byte) in [(-257, 255), (256, 0)]) {
+            bytes.setAll(0, original);
+            expect(fill(memory + 5, value, length), memory + 5);
+            expect(
+              bytes,
+              [...original]..fillRange(5, 5 + length, byte),
+              reason: 'fill $length with $byte',
+            );
+          }
         }
-      }
-    },
-  );
+        for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
+          for (final length in _lengths) {
+            final from = delta < 0 ? 1 - delta : 1, to = from + delta;
+            bytes.setAll(0, original);
+            expect(move(memory + to, memory + from, length), memory + to);
+            final expected = [...original]
+              ..setRange(to, to + length, original, from);
+            expect(bytes, expected, reason: 'shift $delta, length $length');
+          }
+        }
+      },
+    );
+  }
 }
 
 DynamicLibrary _library() {
@@ -78,8 +84,19 @@ DynamicLibrary _library() {
     TextSection.assemble([
       linuxByteTransfer(machine, 'move'),
       linuxLeaf(machine, 'memset', 'set')!,
+      if (machine == .arm64) ...[
+        fewBytes('few.move', 'move', fill: false),
+        fewBytes('few.set', 'set', fill: true),
+      ],
     ]),
-    exports: const {'transfer': 'move', 'fill': 'set'},
+    exports: {
+      'transfer': 'move',
+      'fill': 'set',
+      if (machine == .arm64) ...{
+        'transferFew': 'few.move',
+        'fillFew': 'few.set',
+      },
+    },
     zeroFill: const {linuxVectors: 4},
   );
   final dir = Directory.systemTemp.createTempSync('dartc-transfer-');

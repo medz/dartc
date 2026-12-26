@@ -2,11 +2,7 @@ part of '../dartc_lowering.dart';
 
 extension on _Lowering {
   WordOp? _arrayOperation(ValueId id, ArrayOp op) => switch (op) {
-    NewArray(:final classTag, :final length, reference: true) => _storage(
-      allocateReferences,
-      _number(classTag),
-      length,
-    ),
+    NewArray(reference: true) => _references(id, op),
     NewArray(:final classTag, :final length, :final cleared) => _storage(
       cleared ? allocateBytes : allocateUnset,
       _number(classTag),
@@ -19,6 +15,17 @@ extension on _Lowering {
     MoveElements() => _move(id, op),
     ClearElements() => _clear(op),
   };
+
+  /// An array of references counts them, but one that is not cleared is made as
+  /// its bytes are.
+  WordOp? _references(ValueId id, NewArray op) {
+    final NewArray(:length, :cleared) = op;
+    final tag = _number(op.classTag);
+    if (cleared) return _storage(allocateReferences, tag, length);
+    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
+    _add(StoreWord(id, length, .word, heapFormat.count));
+    return null;
+  }
 
   WordOp _grow(GrowArray op) {
     final GrowArray(:array, :length, :used, :bytes) = op;

@@ -22,7 +22,7 @@ abstract interface class List<E> implements Iterable<E> {
   factory List.of(Iterable<E> elements, {bool growable = true}) {
     if (elements is _List<E>) {
       final length = elements._length;
-      final slots = Storage<E>(length)..copy(0, elements._slots, 0, length);
+      final slots = Storage<E>.of(elements._slots, 0, length);
       return _List<E>._sized(slots, length, growable);
     }
     final list = _GrowableList<E>(Storage<E>.empty(), 0)..addAll(elements);
@@ -240,8 +240,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
 
   List<E> sublist(int start, [int? end]) {
     final count = RangeError.checkValidRange(start, end, _length) - start;
-    final slots = Storage<E>(count)..copy(0, _slots, start, count);
-    return _GrowableList<E>(slots, count);
+    return _GrowableList<E>(Storage<E>.of(_slots, start, count), count);
   }
 
   List<E> operator +(List<E> other) =>

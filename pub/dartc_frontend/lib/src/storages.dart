@@ -84,10 +84,16 @@ extension on _Builder {
   }
 
   /// Storage of [slots] slots, each null if [kind] can be.
-  ValueId _newStorage(_Storage kind, ValueId slots) {
-    final length = _wordsOf(kind, slots), cleared = kind.cleared;
+  /// If [copied], all slots are written before anything reads one.
+  ValueId _newStorage(_Storage kind, ValueId slots, {bool copied = false}) {
+    final length = _wordsOf(kind, slots), cleared = kind.cleared && !copied;
     return _define(switch (kind.elements) {
-      .references => NewArray(sources._references, length, reference: true),
+      .references => NewArray(
+        sources._references,
+        length,
+        reference: true,
+        cleared: cleared,
+      ),
       .words => NewArray(
         sources._words,
         length,
@@ -154,6 +160,15 @@ extension on _Builder {
   _Typed _createStorage(_Storage kind, String? name, List<_Typed> args) {
     if (name == 'empty') {
       return .of(kind, _define(ConstantReference(sources._emptyStorage)));
+    }
+    if (name == 'of') {
+      final from = _as(args.first, kind).word;
+      final [start, count] = [
+        for (final a in args.skip(1)) _as(a, _Value.integer).word,
+      ];
+      final slots = _newStorage(kind, count, copied: true);
+      _copySlots(kind, slots, _literal(0), from, start, count);
+      return .of(kind, slots);
     }
     final length = _as(args.single, _Value.integer).word;
     return .of(kind, _newStorage(kind, length));

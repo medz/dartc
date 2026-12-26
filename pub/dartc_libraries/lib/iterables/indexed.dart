@@ -43,14 +43,9 @@ E lastWhereOf<E>(
   for (var i = length - 1; i >= 0; i--) {
     final element = source.elementAt(i);
     if (test(element)) return element;
-    checkUnchanged(source, length);
+    if (source.length != length) throwChanged(source);
   }
   return orElse == null ? throw noElement() : orElse();
-}
-
-/// Throws if the length of [source] is no longer [length].
-void checkUnchanged(Iterable<Object?> source, int length) {
-  if (source.length != length) throwChanged(source);
 }
 
 /// Fails because [source] changed while something went through it.
@@ -65,7 +60,7 @@ final class IndexedIterator<E>(final Iterable<E> _source)
 
   @override
   bool moveNext() {
-    checkUnchanged(_source, _length);
+    if (_source.length != _length) throwChanged(_source);
     if (_next == _length) {
       _current = null;
       return false;
@@ -127,7 +122,7 @@ final class _ReversedIterator<E>(super.source)
 
   /// The same for a source that is no list, and at the end of a list.
   bool _moveOther() {
-    checkUnchanged(_source, _count);
+    if (_source.length != _count) throwChanged(_source);
     if (_left == 0) {
       _value = null;
       return false;
@@ -260,7 +255,7 @@ final class ListAsMap<E>(final List<E> _list)
     final length = this.length;
     for (var i = 0; i < length; i++) {
       action(i, _list[i]);
-      checkUnchanged(_list, length);
+      if (_list.length != length) throwChanged(_list);
     }
   }
 }
