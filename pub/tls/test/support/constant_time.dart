@@ -47,6 +47,10 @@ final uses = <String, List<int> Function(Uint8List secret)>{
     return r + s;
   },
   'numbers of RSA': _useNumber,
+  'numbers of P-384': (secret) {
+    final number = _prime384.enter(_fill(secret, 48));
+    return _prime384.leave(_prime384.power(number, secret));
+  },
   'AES-128-GCM': (secret) => _seal(AesGcm(secret.sublist(0, 16)), secret),
   'AES-256-GCM': (secret) => _seal(AesGcm(secret), secret),
   'opening of ChaCha20-Poly1305': (secret) =>
@@ -108,6 +112,15 @@ Uint8List _refuse(Aead aead, Uint8List secret) {
 }
 
 final _table = Uint8List(256), _public = Uint8List(32);
+
+/// The prime of P-384.
+final _prime384 = Prime384(
+  Uint8List(48)
+    ..fillRange(0, 48, 255)
+    ..[31] = 254
+    ..fillRange(36, 44, 0),
+);
+
 final _peer = Curve.p256.publicKey(Uint8List(32)..[31] = 1)!;
 
 /// [length] bytes that repeat [secret].

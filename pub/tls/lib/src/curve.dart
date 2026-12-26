@@ -153,7 +153,10 @@ final class Curve._(
     final once = Uint8List(length);
     while (true) {
       for (var at = 0; at < length; at += code.length) {
-        code = hmac.of([code]);
+        final next = hmac.of([code]);
+        // It may be a part of the number.
+        code.fillRange(0, code.length, 0);
+        code = next;
         once.setRange(at, min(length, at + code.length), code);
       }
       if (_isKey(once)) break;

@@ -22,7 +22,8 @@ another secret is. The code is written for that:
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
   them are public. They are not made with it.
 - How long it takes to read a private key from its file may tell something of the
-  key. A program does it once.
+  key. A program should read it once, and use the same `TlsIdentity` for all of
+  its connections.
 
 That a sealed text was altered is no secret, and shows. Where it was altered
 does not.
@@ -75,10 +76,11 @@ anything about registers, the stack or what the system writes to disk.
   no two connections the same secret.
 - A server gets to know who the client is only after somebody has accepted that
   server. TLS 1.2 shows the certificate to everybody on the way.
-- Each signature is checked before it goes out, since a wrong one can tell an RSA
-  key. That of a curve takes a secret number from the key, the text and random
-  bytes together ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979#section-3.6)),
-  so that bad random bytes do not tell the key.
+- A signature of RSA is checked before it goes out, since a wrong one can tell the
+  key. That of a curve is not. It takes a secret number from the key, the text and
+  random bytes together
+  ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979#section-3.6)), so that
+  neither bad random bytes nor two signatures of which one is wrong tell the key.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.
 

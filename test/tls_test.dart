@@ -62,6 +62,7 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       'X25519',
       'P-256',
       'numbers of RSA',
+      'numbers of P-384',
       'records of TLS 1.3',
       'records of TLS 1.2',
       'secrets of TLS 1.3',

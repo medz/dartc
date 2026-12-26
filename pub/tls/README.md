@@ -32,7 +32,8 @@ final client = HttpClient()
   `TlsRoots.pem` reads other roots, which are judged alike on every system.
 - A server that asks for a certificate gets that of `identity`, once the client
   trusts the server. `TlsIdentity.pem` reads it with its private key, which is of
-  RSA, P-256 or P-384.
+  RSA, P-256 or P-384. The modulus of a key of RSA has an even number of bits, as
+  that of all common ones.
 - `package:tls/tls.dart` has the client without `dart:io`. It takes the bytes
   that arrive and gives those to send.
 
