@@ -47,9 +47,17 @@ final class TlsIdentity._(
       final last = left.removeAt(next);
       chain.add(last.bytes);
       // One with the same names may be of an older key, which signed it.
-      next = left.indexWhere((one) => isSame(one.subject, last.issuer));
+      next = left.indexWhere((one) => _maySign(one, last));
     }
     return TlsIdentity._(chain, private);
+  }
+
+  /// Whether [certificate] is signed by [signer], as far as can be told here.
+  static bool _maySign(Certificate signer, Certificate certificate) {
+    if (!isSame(signer.subject, certificate.issuer)) return false;
+    final key = signer.key, algorithm = certificate.algorithm;
+    if (key == null || algorithm == null) return true;
+    return key.verify(algorithm, certificate.signed, certificate.signature);
   }
 
   /// As [TlsIdentity.der], for text in the format that begins with

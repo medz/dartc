@@ -311,6 +311,7 @@ void _testNewKey(_Files files) {
   for (final (name, subject, by) in [
     ('new', 'Root', 'old'),
     ('signed', 'signed', 'new'),
+    ('unrelated', 'Root', 'signed'),
   ]) {
     run(
       'req -newkey rsa:2048 -nodes -keyout $name.key -out $name.csr '
@@ -321,11 +322,19 @@ void _testNewKey(_Files files) {
       '-out $name.pem',
     );
   }
-  final chain = [
-    for (final name in ['signed', 'new', 'old'])
+  final [signed, first, old, unrelated] = [
+    for (final name in ['signed', 'new', 'old', 'unrelated'])
       certificatesIn(read('$name.pem')).single.bytes,
   ];
-  expect(TlsIdentity.der(chain, keyIn(read('signed.key'))).certificates, chain);
+  expect(
+    TlsIdentity.der([
+      unrelated,
+      old,
+      first,
+      signed,
+    ], keyIn(read('signed.key'))).certificates,
+    [signed, first, old],
+  );
 }
 
 void _testBer() {
