@@ -134,7 +134,6 @@ void _endSooner(
   );
   final least = b.sum(start, used);
   b.renew(heap, tail, least);
-  b.write(heap, _tail, tail);
   final less = b.distance(used, size);
   b.end = Branch(less, shorter.edge(), ended.edge());
   shorter.write(heap, _idle, shorter.distance(less, idle));

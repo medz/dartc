@@ -7,9 +7,15 @@ extension on _Lowering {
       :final classTag,
       :final length,
       :final cleared,
+      :final named,
     ) =>
       _storage(
-        cleared ? allocateBytes : allocateUnset,
+        switch ((cleared, named)) {
+          (true, true) => allocateBuffer,
+          (false, true) => allocateUnsetBuffer,
+          (true, false) => allocateBytes,
+          (false, false) => allocateUnset,
+        },
         _number(classTag),
         length,
       ),

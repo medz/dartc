@@ -7,10 +7,14 @@ const disposeHeap = Declaration(library: 'dartc:runtime', name: 'dispose');
 const dropHeap = Declaration(library: 'dartc:runtime', name: 'dropHeap');
 const unmapPages = Declaration(library: 'libc', name: 'munmap');
 
-/// A non-moving address gives stable identity without writing the header,
-/// including for constants in a read-only mapping.
+/// The call takes the registers for the object and its former address.
+const hashing = CallSignature(changes: 3);
+
+/// The address that an object first had tells it from others. Its header says if
+/// that is not where it is.
 WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
-  final product = add(MulI64(object, add(ConstI64(0x9e3779b97f4a7c15))));
+  final first = add(CallDirect(hashAddress, [object], signature: hashing));
+  final product = add(MulI64(first, add(ConstI64(0x9e3779b97f4a7c15))));
   return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
 }
 

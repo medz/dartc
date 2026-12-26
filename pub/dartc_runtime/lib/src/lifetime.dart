@@ -16,12 +16,12 @@ const _liveReference = Declaration(
 );
 const _releaseDue = Declaration(library: 'dartc:runtime', name: 'release');
 
-const _waiting = 176, _deliveries = 184, _registered = 192;
+const _waiting = 184, _deliveries = 192, _registered = 200;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 200, _releasing = 208;
+const _external = 208, _releasing = 216;
 // How many external bytes make a full trace due.
-const _externalLimit = 216;
+const _externalLimit = 224;
 
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>
@@ -76,7 +76,7 @@ extension on WordBlock {
 }
 
 /// Constants outside the arena cannot be reclaimed by this collection.
-LirFunction _checkReference() {
+LirFunction _checkReference({required bool moves}) {
   final f = WordBuilder(_liveReference);
   final b = f.block(1), check = f.block(), permanent = f.block();
   final value = b.parameters.single;
@@ -89,7 +89,19 @@ LirFunction _checkReference() {
   final reached = check.add(
     EqualI64(prior, check.add(LoadWord(heap, .word, _epoch))),
   );
-  check.end = Return(check.add(SelectI64(reached, value, check.number(0))));
+  final live = check.add(SelectI64(reached, value, check.number(0)));
+  if (!moves) {
+    check.end = Return(live);
+    return f.finish();
+  }
+  final moved = f.block(), here = f.block();
+  check.end = Branch(
+    check.add(EqualI64(prior, check.number(255))),
+    moved.edge(),
+    here.edge(),
+  );
+  moved.end = Return(moved.read(value, 8));
+  here.end = Return(live);
   return f.finish();
 }
 
@@ -172,7 +184,7 @@ extension _Observations on _Collector {
         value.edge(),
         next,
       );
-      _visit(value, value.weakSlot(object, descriptor, 1), next);
+      _visit(value, value.weakSlot(object, descriptor, 1), next, young: true);
     });
   }
 
@@ -214,7 +226,9 @@ extension _Observations on _Collector {
       attachment.write(owner, 0, receiver);
       if (features.dartEvents) {
         final offer = f.block();
-        final lost = attachment.add(SubI64(before, live));
+        final lost = attachment.add(
+          SelectI64(live, attachment.number(0), before),
+        );
         final deliver = attachment.add(
           SelectI64(lost, receiver, attachment.number(0)),
         );
@@ -230,7 +244,7 @@ extension _Observations on _Collector {
 }
 
 Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
-  if (features.weak) yield _checkReference();
+  if (features.weak) yield _checkReference(moves: features.plan.moves);
   if (features.native) yield _settle(features);
   for (final id in features.entries) {
     if (id != registerResource &&
@@ -324,6 +338,7 @@ LirFunction _settle(_Features features) {
   active.end = Branch(b.parameters.single, consume.edge(), check.edge());
   final reachable = check.add(CallDirect(_liveReference, [watched]));
   check.end = Branch(reachable, keep.edge(), consume.edge());
+  keep.write(object, target, reachable);
   keep.write(dest, 0, object);
   keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
   final argument = consume.add(LoadWord(object, .word, token));

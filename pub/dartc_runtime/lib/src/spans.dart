@@ -123,10 +123,11 @@ void _takeSpan(
   claim.end = Jump(found.edge([run, end]));
 }
 
-/// Puts what lies between two addresses into the index if it is a wide span.
+/// Puts what lies between two addresses into the index if it is a wide span, or
+/// before the other spans in chunks while new objects go there.
 /// In a bin skip each group of equal sizes through the third word of its
 /// first span.
-LirFunction _insert() {
+LirFunction _insert({required bool moves}) {
   final f = WordBuilder(_keepSpan);
   final entry = f.block(2), save = f.block(), done = f.block();
   final [begin, stop] = entry.parameters;
@@ -138,12 +139,21 @@ LirFunction _insert() {
     save.edge(),
   );
   final heap = save.add(DataAddress(heapState));
-  final index = save.offset(save.add(LoadWord(heap, .word, _start)), _reserve);
-  final bin = save.bucket(length);
-  final slot = save.head(index, bin);
+  save.write(begin, 8, stop);
+  final sort = moves ? f.block() : save;
+  if (moves) {
+    final young = f.block();
+    save.end = Branch(save.read(heap, _mode), young.edge(), sort.edge());
+    young.write(begin, 0, young.read(heap, _spans));
+    young.write(heap, _spans, begin);
+    young.end = Jump(done.edge());
+  }
+  final index = sort.offset(sort.read(heap, _start), _reserve);
+  final bin = sort.bucket(length);
+  final slot = sort.head(index, bin);
   final mark = f.block(), insert = f.block();
-  final old = save.add(LoadWord(slot, .word));
-  save.end = Branch(old, insert.edge(), mark.edge());
+  final old = sort.add(LoadWord(slot, .word));
+  sort.end = Branch(old, insert.edge(), mark.edge());
   final row = mark.rowOf(bin);
   final mask = mark.advance(index, row, 8);
   final bits = mark.add(LoadWord(mask, .word));
@@ -151,7 +161,6 @@ LirFunction _insert() {
   final top = mark.add(LoadWord(heap, .word, _top));
   mark.write(heap, _top, mark.add(OrI64(top, mark.bit(row))));
   mark.end = Jump(insert.edge());
-  insert.write(begin, 8, stop);
   final group = f.block(2), compare = f.block(), skip = f.block();
   final place = f.block(1);
   insert.end = Jump(group.edge([slot, old]));
@@ -175,25 +184,30 @@ LirFunction _insert() {
   return f.finish();
 }
 
-/// Indexes the wide spans after a collection. Each covers a whole word of
-/// marks, so a look at the words finds them all. What follows the last mark
-/// becomes the grant, however little it is, where growth can extend it in
-/// place. No other span reaches into it.
-LirFunction _gather(PageServices pages) {
-  final f = WordBuilder(_gatherSpans);
-  final entry = f.block(1), next = f.block(1), read = f.block();
-  final gives = entry.parameters.single;
+/// Indexes each wide span between two addresses that begin a word of marks, and
+/// goes to [done] with where the last object ends before the second one. The
+/// first one is [start] unless [from] is another. A span covers a whole word, so
+/// a look at the words finds them all. If [gives] is not zero, the system gets
+/// the pages in them back.
+void _walkFree(
+  WordBuilder f,
+  WordBlock entry,
+  PageServices pages, {
+  required ValueId start,
+  ValueId? from,
+  required ValueId end,
+  required ValueId gives,
+  required WordBlock done,
+}) {
+  final next = f.block(1), read = f.block();
   final busy = f.block(), free = f.block(), more = f.block(1);
   final test = f.block(), closed = f.block(), full = f.block();
-  final done = f.block(1);
-  final heap = entry.add(DataAddress(heapState));
-  final start = entry.add(LoadWord(heap, .word, _start));
-  final end = entry.add(LoadWord(heap, .word, _end));
   final lines = entry.offset(start, _work - 8);
-  final stop = entry.add(
-    SubI64(lines, entry.shiftedRight(entry.distance(start, end), 6)),
+  ValueId line(ValueId address) => entry.add(
+    SubI64(lines, entry.shiftedRight(entry.distance(start, address), 6)),
   );
-  entry.end = Jump(next.edge([lines]));
+  final first = from == null ? lines : line(from), stop = line(end);
+  entry.end = Jump(next.edge([first]));
 
   final at = next.parameters.single;
   next.end = Branch(next.less(stop, at), read.edge(), full.edge());
@@ -215,7 +229,7 @@ LirFunction _gather(PageServices pages) {
   // The span begins after the last mark of the word before.
   final before = free.add(
     SelectI64(
-      free.distance(at, lines),
+      free.distance(at, first),
       free.add(LoadWord(at, .word, 8)),
       free.number(1),
     ),
@@ -239,8 +253,26 @@ LirFunction _gather(PageServices pages) {
   );
   closed.call(_keepSpan, [p, q]);
   _giveSpan(f, closed, pages, gives, p, q, next.edge([to]));
+}
 
-  final tail = done.parameters.single;
+/// Indexes the wide spans after a collection. What follows the last mark
+/// becomes the grant, however little it is, where growth can extend it in
+/// place. No other span reaches into it.
+LirFunction _gather(PageServices pages, {required bool moves}) {
+  final f = WordBuilder(_gatherSpans), b = f.block(1), done = f.block(1);
+  final gives = b.parameters.single, tail = done.parameters.single;
+  final heap = b.add(DataAddress(heapState));
+  final start = b.read(heap, _start), end = b.read(heap, _end);
+  if (moves) {
+    b.end = Jump(
+      done.edge([
+        b.call(_walkSpans, [start, end, gives]),
+      ]),
+    );
+  } else {
+    _walkFree(f, b, pages, start: start, end: end, gives: gives, done: done);
+    done.write(heap, _tail, tail);
+  }
   _endSooner(f, done, pages, heap, start, end, tail);
   return f.finish();
 }

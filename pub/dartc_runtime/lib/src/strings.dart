@@ -16,6 +16,7 @@ Uint8List stringConstant(String text, int tag) {
   final size = units.length << (wide ? 1 : 0);
   final data = ByteData(_units + (size + 7 & -8))
     ..setUint32(0, tag, .little)
+    ..setUint8(hashedPlace, 1)
     ..setUint64(_hash, _hashOf(units, wide ? 2 : 1), .little)
     ..setUint64(_size, size, .little);
   for (final (i, u) in units.indexed) {

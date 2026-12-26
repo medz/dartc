@@ -1,5 +1,11 @@
 part of '../dartc_runtime.dart';
 
+/// Ends a collection, after which nothing waits for a visit. The parameters are
+/// the bytes that had marks before, whether the collection was a young one, and
+/// whether the chunks were full. Gives two if another collection has to follow
+/// at once, and otherwise what [_collectGarbage] does.
+const _settleHeap = Declaration(library: 'dartc:runtime', name: 'settle');
+
 /// What follows once all that is live has its marks: how much the program may
 /// use until the next collection, and where it finds that.
 abstract base class _Settling(
@@ -9,10 +15,61 @@ abstract base class _Settling(
 ) extends _Tracer {
   late final ValueId end;
 
+  /// Whether the chunks were full.
+  late final ValueId full;
+
   /// Begins another collection.
   late final WordBlock again;
 
   bool get everyAllocation => features.plan.everyAllocation;
+
+  /// If the program only used up its chunks, it goes on in those that are empty
+  /// again, and this returns at once. Otherwise it starts anew without any. The
+  /// block that this gives follows a collection that began so.
+  WordBlock _finishMoving(WordBlock drained) {
+    final moved = f.block(), quick = f.block(), slow = f.block();
+    final rest = f.block();
+    final chunks = drained.read(heap, _chunks);
+    drained.end = Branch(chunks, moved.edge(), rest.edge());
+    final zero = moved.number(0);
+    final spent = moved.offset(moved.read(heap, _spent), _inChunks);
+    moved.write(heap, _spent, spent);
+    moved.write(heap, _fixed, moved.distance(chunks, moved.read(heap, _fixed)));
+    // What was made elsewhere may have died too, so look for it rather than let
+    // the arena grow by more than a budget.
+    final room = moved.add(
+      OrI64(
+        moved.read(heap, _top),
+        moved.less(spent, moved.read(heap, _budget)),
+      ),
+    );
+    final threshold = moved.read(heap, _threshold);
+    final due = moved.less(
+      _live(moved),
+      moved.add(SelectI64(room, threshold, zero)),
+    );
+    final again = moved.add(SelectI64(full, due, zero));
+    moved.end = Branch(again, quick.edge(), slow.edge());
+    quick.write(heap, _added, quick.number(-1 >>> 1));
+    quick.call(_exchange, [quick.number(0)]);
+    final kept = quick.call(_keepNooks, [quick.number(_mostPins)]);
+    final ready = f.block();
+    quick.end = Branch(
+      quick.less(quick.read(heap, _armedChunks), quick.scaled(kept, 2)),
+      ready.edge(),
+      slow.edge(),
+    );
+    ready.end = Return(ready.number(1));
+    slow.call(_keepNooks, [slow.number(0)]);
+    slow.end = Jump(this.again.edge());
+    return rest;
+  }
+
+  /// The bytes of the marked objects and of what they hold elsewhere.
+  ValueId _live(WordBlock b) {
+    final marked = b.read(heap, _old);
+    return features.native ? b.sum(marked, b.read(heap, _external)) : marked;
+  }
 
   /// What the program may allocate until the next collection. It pays for
   /// what every collection reads again: the stack, the remembered objects
@@ -101,8 +158,9 @@ abstract base class _Settling(
       finish.adds(heap, end);
       finish.write(heap, _top, finish.number(0));
       finish.write(heap, _spent, finish.number(0));
-      finish.write(heap, _scan, start);
+      if (!moves) finish.write(heap, _scan, start);
       finish.call(_gatherSpans, [given!]);
+      if (moves) finish.call(_arm, []);
     } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {
@@ -153,5 +211,26 @@ abstract base class _Settling(
       word.edge([after]),
       next.edge(),
     );
+  }
+}
+
+/// The end of a collection as a service of its own, where its values have the
+/// registers to themselves.
+final class _Settler(PageServices pages, _Features features) extends _Settling {
+  this : super(pages, features, _settleHeap);
+
+  LirFunction build() {
+    final entry = f.block(3), begin = f.block();
+    final [before, youngOnly, chunksFull] = entry.parameters;
+    full = chunksFull;
+    heap = tally = entry.add(DataAddress(heapState));
+    start = entry.read(heap, _start);
+    end = entry.read(heap, _end);
+    bottom = entry.offset(start, _work);
+    entry.end = Jump(begin.edge());
+    again = f.block();
+    again.end = Return(again.number(2));
+    _resize(_finishMoving(begin), before, youngOnly);
+    return f.finish();
   }
 }

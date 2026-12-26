@@ -97,7 +97,7 @@ final class _Sharing(final MarkingThreads threads, final int _stackBytes) {
     final base = start.read(heap, _start);
     final size = start.distance(base, start.read(heap, _end));
     // Ask once in a collection.
-    start.write(heap, _scan, start.number(-1 >>> 1));
+    start.write(heap, _alone, start.number(-1 >>> 1));
     start.end = Branch(
       start.add(
         UnsignedLessI64(

@@ -45,6 +45,7 @@ extension on _Builder {
       'wordOf' => _integer(_define(given(wordOfReference))),
       'valueOf' => object(referenceOfWord, [word(0)]),
       'isAllocated' => _boolean(_define(StaticCall(inArena, [word(0)]))),
+      'holdObjects' => number(holdObjects, [word(0)]),
       'objectSize' => number(sizeOfInstance, [word(0)]),
       'objectLayouts' => number(layoutTable, const []),
       'startIsolate' => _startIsolate(word(0)),

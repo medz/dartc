@@ -27,6 +27,7 @@ part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/new_arrays.dart';
+part 'src/nursery.dart';
 part 'src/overflow.dart';
 part 'src/peaks.dart';
 part 'src/pool.dart';
@@ -51,6 +52,10 @@ final heapServices = {
   allocateUnset: 2,
   allocateBytes: 2,
   allocateReferences: 2,
+  allocateBuffer: 2,
+  allocateUnsetBuffer: 2,
+  hashAddress: 1,
+  holdObjects: 1,
   rememberStore: 1,
   rememberElement: 2,
   growStorage: 6,

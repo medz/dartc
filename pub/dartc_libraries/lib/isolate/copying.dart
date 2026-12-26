@@ -64,8 +64,8 @@ Bytes? _leftCopies, _leftPlaces;
 const _mostLeft = 1 << 20;
 
 /// Copies the objects that [_root] leads to, one after the other, for a heap
-/// that does not have them. The collector never moves an object, so an address
-/// tells them apart.
+/// that does not have them. No object moves meanwhile, so an address tells them
+/// apart.
 final class _Copier(final Object? _root) {
   final _classes = _knownClasses;
   final _layouts = objectLayouts();
@@ -104,6 +104,15 @@ final class _Copier(final Object? _root) {
 
   /// Copies all and gives the word for the root.
   int run() {
+    holdObjects(1);
+    try {
+      return _copyAll();
+    } finally {
+      holdObjects(-1);
+    }
+  }
+
+  int _copyAll() {
     final word = wordOf(_root);
     // A number has no address of its own, only the object made for this.
     final object = valueOf(word);

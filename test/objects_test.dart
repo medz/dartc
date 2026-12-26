@@ -8,8 +8,9 @@ import 'package:test/test.dart';
 import 'support/compile.dart';
 
 /// Each program prints what its `.out` file holds, also when every allocation
-/// collects and when nothing is optimized. With one argument it prints what
-/// its `.1.out` file holds, if there is one.
+/// collects and when nothing is optimized, and those for collections when
+/// objects move. With one argument it prints what its `.1.out` file holds, if
+/// there is one.
 void main() {
   // Windows has no `snprintf` that a program finds by its name.
   const ofPosix = {'foreign.dart'};
@@ -27,9 +28,9 @@ void main() {
   ]..sort();
   for (final path in programs) {
     final segments = Uri.file(path).pathSegments;
-    final name = segments.last;
+    final name = segments.last, group = segments[segments.length - 2];
     final output = path.replaceFirst(RegExp(r'\.dart$'), '');
-    test('${segments[segments.length - 2]}/$name', () async {
+    test('$group/$name', () async {
       final alone = File('$output.out').readAsStringSync();
       final more = File('$output.1.out');
       Future<void> check(String program) async {
@@ -54,9 +55,24 @@ void main() {
           ),
         // What the command builds when it is given no switch.
         CompileOptions(target: target),
+        // A small program moves its objects only if it is given threads.
+        if (group == 'collection') CompileOptions(target: target, threads: 2),
       ]) {
         await check(await build(path, options: options));
       }
     }, testOn: ofPosix.contains(name) ? '!windows' : null);
   }
+
+  test('objects that live on keep what they are when they move', () async {
+    const path = 'test/moves/young';
+    for (final threads in [null, 2]) {
+      await expectResult(
+        await build(
+          '$path.dart',
+          options: CompileOptions(target: target, threads: threads),
+        ),
+        (exitCode: 0, stdout: File('$path.out').readAsStringSync(), stderr: ''),
+      );
+    }
+  });
 }

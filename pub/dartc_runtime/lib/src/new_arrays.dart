@@ -1,10 +1,12 @@
 part of '../dartc_runtime.dart';
 
 /// An inline object is ready to scan as soon as its caller receives it.
-/// Only the tag and element count cross the call.
+/// Only the tag and element count cross the call. The service [id] does what
+/// [like] tells.
 LirFunction _array(
   PageServices pages,
   Declaration id, {
+  required Declaration like,
   required bool alone,
   required bool shared,
   required HeapPlan plan,
@@ -16,9 +18,9 @@ LirFunction _array(
     f,
     entry,
     length,
-    id == allocateReferences ? 8 : 1,
+    like == allocateReferences ? 8 : 1,
   );
-  if (id != allocateUnset && !alone) {
+  if (like != allocateUnset && !alone) {
     if (shared) {
       final result = CallDirect(
         _allocateCleared,
@@ -49,7 +51,7 @@ LirFunction _array(
     b = fits;
     result = b.add(_allocation(tag, bytes));
   }
-  if (id == allocateUnset) {
+  if (like == allocateUnset) {
     // The caller fills the payload. Equality also reads the padding at
     // the end of the last word. For an empty String this is the count.
     final zero = b.number(0);

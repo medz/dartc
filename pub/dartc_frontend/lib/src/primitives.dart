@@ -128,6 +128,7 @@ extension on _Builder {
         length,
         storage: .unlessEscaping,
         cleared: constructor != 'unset',
+        named: true,
       ),
     );
     return _Typed(_Memory(type), [_define(PayloadOf(owner)), length, owner]);

@@ -27,6 +27,12 @@ final class _Collector(
 
   late final ValueId color;
 
+  /// How many chunks this collection empties.
+  late final ValueId chunks;
+
+  /// What was granted since the last collection where new objects went.
+  late final ValueId gone;
+
   LirFunction build() {
     final entry = f.block();
     final arena = _Arena(
@@ -44,16 +50,17 @@ final class _Collector(
     heap = tally = arena.heap;
     start = arena.start;
     _open(arena.opened, arena.address);
-    final young = again = arena.prior;
+    again = arena.prior;
+    final young = moves ? _settleChunks(again) : again;
     end = young.add(LoadWord(heap, .word, _end));
-    final full = f.block(), walk = f.block();
+    final whole = f.block(), walk = f.block();
     low = young.wordIndex(start, end);
     bottom = young.offset(start, _work);
     final old = young.add(LoadWord(heap, .word, _old));
     var threshold = young.add(LoadWord(heap, .word, _threshold));
     // Bound retained garbage even when the old generation stops growing.
     if (reuse) {
-      final spent = young.add(LoadWord(heap, .word, _spent));
+      final spent = moves ? gone : young.read(heap, _spent);
       final charge = young.add(UnsignedDivideI64(spent, young.number(8)));
       threshold = young.add(SubI64(threshold, charge));
       young.add(StoreWord(heap, threshold, .word, _threshold));
@@ -61,28 +68,19 @@ final class _Collector(
     final live = features.native
         ? young.add(AddI64(old, young.add(LoadWord(heap, .word, _external))))
         : old;
-    final youngOnly = everyAllocation
+    var youngOnly = everyAllocation
         ? null
         : young.add(SignedLessI64(live, threshold));
+    if (moves) {
+      // What is new moves before anything else is traced again.
+      youngOnly = young.add(SelectI64(chunks, young.number(1), youngOnly!));
+      _spend(young);
+    }
     young.end = youngOnly == null
-        ? Jump(full.edge())
-        : Branch(youngOnly, walk.edge(), full.edge());
+        ? Jump(whole.edge())
+        : Branch(youngOnly, walk.edge(), whole.edge());
 
-    // A bitmap byte covers eight granules, or _granule words.
-    final size = full.add(UnsignedDivideI64(low, full.number(_granule)));
-    final lowStart = full.add(SubI64(bottom, size));
-    // Surviving headers carry the preceding color. Fresh headers
-    // have neither color, including when an old address was reused.
-    final prior = full.add(LoadWord(heap, .word, _epoch));
-    full.add(
-      StoreWord(heap, full.add(SubI64(full.number(3), prior)), .word, _epoch),
-    );
-    _clear(full, lowStart, size, walk);
-    full.add(StoreWord(heap, full.number(0), .word, _old));
-    if (reuse) full.add(StoreWord(heap, full.number(0), .word, _untraced));
-    // Marking everything from the roots needs no remembered objects.
-    full.add(StoreWord(heap, bottom, .word, _workTop));
-
+    _forget(whole, walk);
     walk.add(StoreWord(heap, walk.number(0), .word, _scanned));
     color = walk.add(LoadWord(heap, .word, _epoch));
     if (features.plan.counted) {
@@ -100,8 +98,33 @@ final class _Collector(
     if (!features.constantPlan) layouts = setup.add(DataAddress(heapLayouts));
     if (threads != null) _allowAlone(setup);
     setup.end = Jump(_drain(drained).edge());
-    _resize(drained, old, youngOnly);
+    if (moves) {
+      final young = drained.call(_settleHeap, [old, youngOnly!, full]);
+      final anew = drained.less(drained.number(1), young), done = f.block();
+      drained.end = Branch(anew, again.edge(), done.edge());
+      done.end = Return(young);
+    } else {
+      _resize(drained, old, youngOnly);
+    }
     return f.finish();
+  }
+
+  /// Takes all marks away before a full collection.
+  void _forget(WordBlock whole, WordBlock walk) {
+    // A bitmap byte covers eight granules, or _granule words.
+    final size = whole.add(UnsignedDivideI64(low, whole.number(_granule)));
+    final lowStart = whole.add(SubI64(bottom, size));
+    // Surviving headers carry the preceding color. Fresh headers
+    // have neither color, including when an old address was reused.
+    final prior = whole.add(LoadWord(heap, .word, _epoch));
+    whole.add(
+      StoreWord(heap, whole.add(SubI64(whole.number(3), prior)), .word, _epoch),
+    );
+    _clear(whole, lowStart, size, walk);
+    whole.add(StoreWord(heap, whole.number(0), .word, _old));
+    if (reuse) whole.add(StoreWord(heap, whole.number(0), .word, _untraced));
+    // Marking everything from the roots needs no remembered objects.
+    whole.add(StoreWord(heap, bottom, .word, _workTop));
   }
 
   void _open(WordBlock mapped, ValueId block) {
@@ -110,7 +133,7 @@ final class _Collector(
       if (reuse) {
         mapped.call(commit, [
           mapped.offset(block, _reserve),
-          mapped.number(_indexBytes),
+          mapped.number(_nooks + _reserve ~/ _nook * 4 - _reserve),
           mapped.number(3),
         ]);
       }
@@ -210,7 +233,13 @@ final class _Collector(
     final roots = b.distance(bottom, b.read(heap, _workTop));
     final most = b.offset(used, _aloneBytes);
     final waiting = b.scaled(roots, _rootBytes ~/ 8);
-    b.write(heap, _scan, b.add(SubI64(most, waiting)));
+    final alone = b.add(SubI64(most, waiting));
+    // No other thread helps to move objects.
+    b.write(
+      heap,
+      _alone,
+      moves ? b.sum(alone, b.add(ShiftLeftI64(chunks, b.number(40)))) : alone,
+    );
   }
 
   /// The bytes of the marked objects without those that hold no references.
@@ -227,7 +256,7 @@ final class _Collector(
     WordBlock empty,
   ) {
     final share = f.block()..cold = true, alone = f.block();
-    final used = _traceable(plain), limit = plain.read(heap, _scan);
+    final used = _traceable(plain), limit = plain.read(heap, _alone);
     plain.end = Branch(
       plain.add(SignedLessI64(limit, used)),
       share.edge(),
@@ -261,7 +290,12 @@ final class _Collector(
               AddI64(object, fields.add(LoadWord(layout!, .word32, 8))),
             );
       // The last reference needs no pending work. Go on at the child.
-      final (child, reference) = _mark(fields, address, drain.edge([top]));
+      final (child, reference) = _mark(
+        fields,
+        address,
+        drain.edge([top]),
+        young: true,
+      );
       child.end = Jump(scan.edge([reference, top]));
       return;
     }
@@ -285,6 +319,7 @@ final class _Collector(
       each,
       address,
       field.edge([following, above]),
+      young: true,
     );
     final wait = f.block();
     child.end = Branch(
@@ -345,15 +380,26 @@ final class _Collector(
       drain.edge([top]),
     );
     final following = read.offset(p, 8);
-    final (child, reference) = _mark(read, p, item.edge([following]));
+    final (child, reference) = _mark(
+      read,
+      p,
+      item.edge([following]),
+      young: true,
+    );
     child.add(StoreWord(popped, child.offset(following, 1), .word));
     child.end = Jump(scan.edge([reference, child.offset(popped, 8)]));
     return resume;
   }
 
   /// Marks an unmarked object in the heap the first time, which leads to the
-  /// block that this gives.
-  (WordBlock, ValueId) _mark(WordBlock at, ValueId address, Edge next) {
+  /// block that this gives. If it is in a chunk it gets another place, unless a
+  /// root names it.
+  (WordBlock, ValueId) _mark(
+    WordBlock at,
+    ValueId address,
+    Edge next, {
+    required bool young,
+  }) {
     final check = f.block(), marked = f.block();
     final reference = at.add(LoadWord(address, .word));
     final index = at.wordIndex(start, reference);
@@ -361,13 +407,30 @@ final class _Collector(
     at.end = Branch(inside, check.edge(), next);
     final prior = check.add(LoadWord(reference, .byte, _color));
     check.end = Branch(check.add(EqualI64(prior, color)), next, marked.edge());
-    marked.add(StoreWord(reference, markedHeader, .word32, _armed));
-    return (marked, reference);
+    if (!moves) {
+      marked.add(StoreWord(reference, markedHeader, .word32, _armed));
+      return (marked, reference);
+    }
+    final place = marked.advance(bottom, marked.shiftedRight(index, 12), 4);
+    final pins = marked.add(LoadWord(place, .word32, _nookPlace));
+    if (!young) {
+      final more = marked.sum(pins, marked.smaller(pins, marked.number(1)));
+      marked.add(StoreWord(place, more, .word32, _nookPlace));
+      marked.add(StoreWord(reference, markedHeader, .half, _armed));
+      return (marked, reference);
+    }
+    final move = f.block(), settled = f.block(1);
+    marked.end = Branch(pins, move.edge(), settled.edge([reference]));
+    final now = move.call(_move, [address, reference]);
+    move.end = Branch(now, settled.edge([now]), next);
+    final result = settled.parameters.single;
+    settled.add(StoreWord(result, markedHeader, .half, _armed));
+    return (settled, result);
   }
 
   /// Leaves an object that a root names on the work stack.
-  void _visit(WordBlock at, ValueId address, Edge next) {
-    final (push, reference) = _mark(at, address, next);
+  void _visit(WordBlock at, ValueId address, Edge next, {bool young = false}) {
+    final (push, reference) = _mark(at, address, next, young: young);
     _push(push.add, heap, reference);
     push.end = Jump(next);
   }

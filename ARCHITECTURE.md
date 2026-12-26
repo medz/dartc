@@ -254,8 +254,14 @@ class can come.
 
 ### The heap
 
-- **Objects never move.** A loop can keep the address of an element, and C can use
-  the memory that it was lent.
+- **What a frame names never moves,** and neither does the memory behind typed
+  data. A loop can keep the address of an element, and C can use the memory that
+  it was lent.
+- **New objects move once, in large programs.** They go into
+  [chunks](pub/dartc_runtime/lib/src/nursery.dart) of 32 KB. A collection moves
+  what lives there to the old objects, so most chunks are empty again at once. The
+  code for that takes about 3 KB, so programs with less than 128 KB of code do
+  without and look for free space between the objects that stay.
 - **Marking is precise for what the maps name.** At each call that can collect,
   every live reference is in the frame, at a place that the
   [table of frames](pub/dartc_runtime/lib/src/frames.dart) gives for the return
@@ -266,9 +272,6 @@ class can come.
 - **Each isolate has a heap of its own.** No object is in two. Several threads can
   [mark](pub/dartc_runtime/lib/src/sharing.dart) one large heap.
 - **A program without objects has no heap,** no collector and no maps.
-
-A young generation that moves what survives is planned. It will change the first
-rule for new objects.
 
 ### Throwing
 

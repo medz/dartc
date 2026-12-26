@@ -12,6 +12,7 @@ abstract base class _Tracer(final _Features features, Declaration id) {
   late final ValueId lines, layouts, low, markedHeader;
 
   bool get reuse => features.plan.indexed;
+  bool get moves => features.plan.moves;
 
   void _count(WordBlock b, int slot, ValueId bytes) =>
       b.write(tally, slot, b.add(AddI64(b.read(tally, slot), bytes)));
@@ -71,7 +72,16 @@ abstract base class _Tracer(final _Features features, Declaration id) {
       );
     }
     array.end = Jump(sized.edge([array.add(AddI64(fixed, inline))]));
-    return (sized, sized.parameters.single);
+    if (!moves) return (sized, sized.parameters.single);
+    // A word for the former address follows if the hash comes from that.
+    final former = sized.add(
+      SelectI64(
+        sized.add(LoadWord(object, .byte, _hashPlace)),
+        sized.number(8),
+        sized.number(0),
+      ),
+    );
+    return (sized, sized.sum(sized.parameters.single, former));
   }
 
   /// Where the elements end that wait on the work stack at [top], in the block

@@ -266,7 +266,7 @@ final class _SharedTracer(_Features features, final int _places)
       test.edge(),
     );
 
-    won.add(StoreWord(object, markedHeader, .word32, _armed));
+    won.add(StoreWord(object, markedHeader, moves ? .half : .word32, _armed));
     _count(won, _old, bytes);
     final numbers = won.add(AndI64(stride, won.number(-9)));
     _count(
