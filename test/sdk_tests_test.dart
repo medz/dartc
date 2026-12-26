@@ -171,6 +171,12 @@ d(); //# 02: continued''');
     expect(plan(fails, null, issue(isOpen: false, closedAfter: 0)), [
       (Change.reopen, 7, null, false),
     ]);
+    expect(
+      steps(fails, {}, {
+        'a_test': issue(isOpen: false, closedAfter: 3),
+      }, null).single.change,
+      Change.reopen,
+    );
   });
 
   test('each verdict says why', () {

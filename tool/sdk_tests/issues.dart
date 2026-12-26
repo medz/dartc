@@ -48,7 +48,7 @@ enum Change() {
 
 void main(List<String> arguments) {
   final results = Results.read(File(arguments.single))!;
-  final plan = steps(results, Judgment.read(), _issues(), results.began!);
+  final plan = steps(results, Judgment.read(), _issues(), results.began);
   final fresh = [
     for (final step in plan)
       if (step.change case Change.create || Change.reopen) step.name,
@@ -87,12 +87,13 @@ void main(List<String> arguments) {
 
 /// What brings [issues], by the name of the test, in line with [results] of
 /// the run that [began] then. An issue that closed after that stays closed,
-/// since the results are from before what closed it.
+/// since the results are from before what closed it. Results that do not say
+/// when their run began are taken as new.
 List<Step> steps(
   Results results,
   Map<String, Judgment> judgments,
   Map<String, Issue> issues,
-  DateTime began,
+  DateTime? began,
 ) {
   final open = unsettled(results, judgments);
   final waiting = unjudged(results, judgments);
@@ -113,7 +114,7 @@ List<Step> steps(
       continue;
     }
     if (issue.closed case final closed?
-        when !issue.isOpen && closed.isAfter(began)) {
+        when !issue.isOpen && began != null && closed.isAfter(began)) {
       continue;
     }
     final changed = issue.body.trim() != body.trim();
