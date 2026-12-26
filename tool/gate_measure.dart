@@ -44,23 +44,40 @@ const _ofFrames = {'lookupFrame'};
 /// is the same for every commit.
 const _directory = 'build/gate';
 
-/// Where the state of the heap in what [checkout] builds holds the bytes that
-/// were handed out since the last collection.
-int _spentIn(Directory checkout) {
-  final heap = File('${checkout.path}/pub/dartc_runtime/lib/src/heap.dart');
-  return int.parse(
-    RegExp(r'\b_spent = (\d+)').firstMatch(heap.readAsStringSync())![1]!,
+/// Where the state of the heap in what [checkout] builds holds each piece of
+/// memory that it hands out objects from: the cursor, the limit and the bytes
+/// that were handed out at once. With a nursery there are two, one of which is
+/// put aside.
+List<List<int>> _grantsIn(Directory checkout) {
+  final source = '${checkout.path}/pub/dartc_runtime/lib/src';
+  int place(String file, String name) => int.parse(
+    RegExp('\\b$name = (\\d+)')
+        .firstMatch(File('$source/$file').readAsStringSync())![1]!,
   );
+  final grant = [
+    for (final name in ['_cursor', '_limit', '_spent'])
+      place('heap.dart', name),
+  ];
+  if (!File('$source/nursery.dart').existsSync()) return [grant];
+  final aside = place('lifetime.dart', '_externalLimit') + 8 - grant.first;
+  return [
+    grant,
+    [for (final field in grant) field + aside],
+  ];
 }
 
 /// Where the script of [_allocations] is written.
 const _script = '$_directory/allocations.py';
 
-/// Run by gdb on a program of dartc with names, this prints what it allocated.
+/// Run by gdb on a program of dartc with names, this prints what it allocated:
+/// what each collection finds used, less what the one before it left so. After
+/// a collection the memory for old objects can go on where it was, and what
+/// moved there is not new.
 const _allocations = r'''
 import gdb, os
 
-collect, spent = (int(os.environ[n]) for n in ('COLLECT', 'SPENT'))
+collect, done = (int(os.environ[n]) for n in ('COLLECT', 'DONE'))
+grants = [[int(f) for f in g.split(',')] for g in os.environ['GRANTS'].split()]
 register = os.environ['REGISTER']
 gdb.execute('set startup-with-shell off')
 gdb.execute('unset environment')
@@ -70,24 +87,43 @@ with open('/proc/%d/maps' % gdb.selected_inferior().pid) as maps:
     base = next(int(l.split('-')[0], 16) for l in maps
                 if l.rstrip().endswith('/dartc'))
 total = 0
+former = {}
+
+def heap():
+    # With isolates, a register leads to what is the own of each.
+    return int(gdb.parse_and_eval('$' + register)) if register else base
+
+def word(address):
+    data = gdb.selected_inferior().read_memory(address, 8)
+    return int.from_bytes(bytes(data), 'little', signed=True)
+
+def used(start):
+    return sum(word(start + spent) - word(start + limit) + word(start + cursor)
+               for cursor, limit, spent in grants)
 
 def add(start):
     global total
-    word = gdb.selected_inferior().read_memory(start + spent, 8)
-    total += int.from_bytes(bytes(word), 'little')
+    total += used(start) - former.get(start, 0)
 
 class Collect(gdb.Breakpoint):
     first = None
 
     def stop(self):
-        # With isolates, a register leads to what is the own of each. The first
-        # call makes the heap of the first one, which ends the program.
-        start = int(gdb.parse_and_eval('$' + register)) if register else base
+        # The first call makes the heap of the first isolate, which ends the
+        # program.
+        start = heap()
         self.first = self.first or start
         add(start)
         return False
 
+class Done(gdb.Breakpoint):
+    def stop(self):
+        start = heap()
+        former[start] = used(start)
+        return False
+
 collections = Collect('*%d' % (base + collect), internal=True)
+Done('*%d' % (base + done), internal=True)
 gdb.execute('catch syscall exit_group')
 gdb.execute('continue')
 add(collections.first)
@@ -375,7 +411,7 @@ final class _Measurement(final Directory checkout, final Counter counter) {
       allocated['build $name'] = await _allocated(
         command,
         _dartc,
-        _spentIn(checkout),
+        _grantsIn(checkout),
       );
     }
   }
@@ -415,12 +451,12 @@ Future<void> _sideBySide(List<Future<void> Function()> tasks) async {
 }
 
 /// The bytes that [command] allocates, which [executable] with names runs.
-/// How often it collects does not move them by more than the unused ends of
-/// what is handed out at once.
+/// How often it collects moves them only by the ends that stay unused where
+/// the next object did not fit.
 Future<int> _allocated(
   List<String> command,
   String executable,
-  int spent,
+  List<List<int>> grants,
 ) async {
   final symbols = await _symbols(executable);
   final i = symbols.indexWhere((s) => s.name == 'dartc:runtime.collect');
@@ -438,12 +474,22 @@ Future<int> _allocated(
   final state = RegExp(
     r'\blea\b.*\(%rip\).*# ([0-9a-f]+)|\blea +0x([0-9a-f]+)\(%(r15)\)',
   ).firstMatch(code)!;
+  final place = int.parse(state[1] ?? state[2]!, radix: 16);
+  // It returns in one place.
+  final done = RegExp(
+    r'^ *([0-9a-f]+):\s+ret',
+    multiLine: true,
+  ).allMatches(code).single;
   final result = await Process.run(
     'gdb',
     ['-q', '-batch', '-nx', '-x', _script, '--args', ...command],
     environment: {
       'COLLECT': '$collect',
-      'SPENT': '${int.parse(state[1] ?? state[2]!, radix: 16) + spent}',
+      'DONE': '${int.parse(done[1]!, radix: 16)}',
+      'GRANTS': [
+        for (final grant in grants)
+          [for (final field in grant) place + field].join(','),
+      ].join(' '),
       'REGISTER': state[3] ?? '',
     },
   );
