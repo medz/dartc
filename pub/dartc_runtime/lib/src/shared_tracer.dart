@@ -117,7 +117,7 @@ final class _SharedTracer(_Features features, final int _places)
   }
 
   /// An object that leaves the stack waits in a few places while the cache
-  /// fetches it, and only then is its header read.
+  /// fetches it and its marks, and only then is its header read.
   void _trace(WordBlock begin, WordBlock empty) {
     final places = begin.add(StackSpace(_ahead * 8));
     final drain = f.block(3), more = f.block(), rest = f.block();
@@ -145,6 +145,8 @@ final class _SharedTracer(_Features features, final int _places)
     );
     final [found, above] = wait.parameters;
     wait.add(Prefetch(found));
+    final word = wait.shiftedRight(wait.distance(start, found), 9);
+    wait.add(Prefetch(_place(wait, word)));
     wait.write(place(wait, put), 0, found);
     wait.jump(drain, [above, taken, wait.offset(put, 1)]);
 
