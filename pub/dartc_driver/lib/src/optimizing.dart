@@ -231,6 +231,7 @@ final class const _Optimizer() implements _Server<_Batch, _Batch> {
   static Future<_Isolates<_Batch, _Batch>?> start(
     Iterable<MirFunction> bodies,
   ) async {
+    if (!_hasOthers) return null;
     final count = min(Platform.numberOfProcessors - 1, _mostIsolates);
     if (count < 1 || _sizeOf(bodies) < _optimizerSize) return null;
     return _Isolates.start(count, const _Optimizer());
