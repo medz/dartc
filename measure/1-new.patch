@@ -1,621 +1,854 @@
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 55ef0abb..86113799 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -42,6 +42,7 @@
- - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
- - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
- - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
-+- **New lists of a few elements take about half the time**, also those that a literal fills and typed ones. Building a program with dartc runs 2% to 3% fewer instructions.
- - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
- - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
- - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
-diff --git a/bench/gate/accepted/small-lists-at-once.json b/bench/gate/accepted/small-lists-at-once.json
+diff --git a/pub/dartc_ir/lib/src/scalar.dart b/pub/dartc_ir/lib/src/scalar.dart
+index af19de07..25383258 100644
+--- a/pub/dartc_ir/lib/src/scalar.dart
++++ b/pub/dartc_ir/lib/src/scalar.dart
+@@ -32,8 +32,8 @@ sealed class ScalarOp() extends MirOp {
+       signed: o.signed,
+     ),
+     IntCarry o => IntCarry(use(o.left), use(o.right)),
+-    IntModulo o => IntModulo(use(o.left), use(o.right)),
+-    IntQuotient o => IntQuotient(use(o.left), use(o.right)),
++    IntModulo o => IntModulo(use(o.left), use(o.right), natural: o.natural),
++    IntQuotient o => IntQuotient(use(o.left), use(o.right), natural: o.natural),
+     IntShiftLeft o => IntShiftLeft(use(o.left), use(o.right)),
+     IntShiftRight o => IntShiftRight(
+       use(o.left),
+@@ -85,6 +85,8 @@ sealed class ScalarOp() extends MirOp {
+     ShiftedLanes(:final shift) => (ShiftedLanes, shift),
+     IntShiftRight(:final signed) => (IntShiftRight, signed),
+     IntMultiplyHigh(:final signed) => (IntMultiplyHigh, signed),
++    IntModulo(:final natural) => (IntModulo, natural),
++    IntQuotient(:final natural) => (IntQuotient, natural),
+     NullLiteral() ||
+     Uncaught() ||
+     IntToDouble() ||
+@@ -196,11 +198,15 @@ final class DoubleEquals(super.left, super.right) extends BinaryWord;
+ final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
+ 
+ /// Euclidean remainder. The divisor is the magnitude of an int other than zero.
+-final class IntModulo(super.left, super.right) extends BinaryWord;
++/// The dividend is known not to be negative if [natural].
++final class IntModulo(super.left, super.right, {final bool natural = false})
++    extends BinaryWord;
+ 
+ /// The signed left word divided by the right one, which is an unsigned word
+-/// other than zero. The quotient is rounded toward zero.
+-final class IntQuotient(super.left, super.right) extends BinaryWord;
++/// other than zero. The quotient is rounded toward zero. The dividend is known
++/// not to be negative if [natural].
++final class IntQuotient(super.left, super.right, {final bool natural = false})
++    extends BinaryWord;
+ 
+ /// A checked, nonnegative count. Shifting out all bits yields zero.
+ final class IntShiftLeft(super.left, super.right) extends BinaryWord;
+diff --git a/pub/dartc_isa/lib/allocation.dart b/pub/dartc_isa/lib/allocation.dart
+index a36a4c8c..a2cb3a8e 100644
+--- a/pub/dartc_isa/lib/allocation.dart
++++ b/pub/dartc_isa/lib/allocation.dart
+@@ -12,6 +12,7 @@ import 'package:dartc_object/dartc_object.dart'
+ 
+ import 'moves.dart';
+ 
++part 'src/arms.dart';
+ part 'src/cold_calls.dart';
+ part 'src/frame_bounds.dart';
+ part 'src/frame_split.dart';
+diff --git a/pub/dartc_isa/lib/src/arms.dart b/pub/dartc_isa/lib/src/arms.dart
 new file mode 100644
-index 00000000..a4697a61
+index 00000000..e7452bf8
 --- /dev/null
-+++ b/bench/gate/accepted/small-lists-at-once.json
-@@ -0,0 +1,13 @@
-+{
-+  "why": "The runtime makes a list of a few elements without a frame or a further call, so such a list takes about half the time. Small programs keep both this way and the one that collects. The runs are the lookups of more frames.",
-+  "bytes": {
-+    "record_list": 40,
-+    "record_map": 32,
-+    "record_set": 40,
-+    "record_sum": 56,
-+    "sum": 56
-+  },
-+  "instructions": {
-+    "run record_list": 400
-+  }
-+}
-diff --git a/pub/dartc_frontend/lib/src/collections.dart b/pub/dartc_frontend/lib/src/collections.dart
-index 29c5163b..c0ff044e 100644
---- a/pub/dartc_frontend/lib/src/collections.dart
-+++ b/pub/dartc_frontend/lib/src/collections.dart
-@@ -54,7 +54,7 @@ extension on _Builder {
-         '_GrowableList',
-         element,
-         values,
--        room: sure == 0 ? null : _number(sure),
-+        room: sure == values.length ? null : _number(sure),
-       );
-       _addElements(list, type, rest);
-       return list;
-@@ -93,9 +93,8 @@ extension on _Builder {
-   /// A storage with [values], which has [room] for more.
-   _Typed _filledSlots(DartType element, List<_Typed> values, {_Typed? room}) {
-     final kind = _slotsOf(element);
--    final slots = values.isEmpty && room == null
--        ? _createStorage(kind, 'empty', const [])
--        : _createStorage(kind, null, [room ?? _number(values.length)]);
-+    if (room == null) return _storageOf(kind, values);
-+    final slots = _createStorage(kind, null, [room]);
-     for (final (i, value) in values.indexed) {
-       _writeSlot(kind, slots.word, _literal(i), value);
-     }
-diff --git a/pub/dartc_frontend/lib/src/storages.dart b/pub/dartc_frontend/lib/src/storages.dart
-index 87f5d3bb..7955e538 100644
---- a/pub/dartc_frontend/lib/src/storages.dart
-+++ b/pub/dartc_frontend/lib/src/storages.dart
-@@ -174,6 +174,21 @@ extension on _Builder {
-     return .of(kind, _newStorage(kind, length));
-   }
- 
-+  /// A storage of the [values] alone. Nothing can run between the time when it
-+  /// is made and when all are in it, so it does not have to be cleared.
-+  _Typed _storageOf(_Storage kind, List<_Typed> values) {
-+    if (values.isEmpty) return _createStorage(kind, 'empty', const []);
-+    final words = [
-+      for (final value in values)
-+        ..._as(_as(value, kind.item), kind.held).lanes,
-+    ];
-+    final storage = _newStorage(kind, _literal(values.length), copied: true);
-+    for (final (i, word) in words.indexed) {
-+      _writeWord(kind.elements, storage, _literal(i), word);
-+    }
-+    return .of(kind, storage);
-+  }
++++ b/pub/dartc_isa/lib/src/arms.dart
+@@ -0,0 +1,59 @@
++part of '../allocation.dart';
 +
-   ValueId _slotCount(_Storage kind, ValueId storage) {
-     final word = kind.elements == .words ? 8 : 1;
-     final width = kind.held.lanes.length;
-diff --git a/pub/dartc_isa/lib/src/frame_split.dart b/pub/dartc_isa/lib/src/frame_split.dart
-index b4962847..0756d528 100644
---- a/pub/dartc_isa/lib/src/frame_split.dart
-+++ b/pub/dartc_isa/lib/src/frame_split.dart
-@@ -58,8 +58,11 @@ _Parts? _split(
- }
- 
- bool _needsFrame(BasicBlock<WordOp> block) {
-+  // What follows a call needs the frame, also where that returns its value.
-+  final last = block.definitions.where((d) => d.$2 is! ResultLane).lastOrNull;
-   final tail = switch (block.end) {
--    Return(value: final call) || Stop(:final call, frame: != .kept) => call,
-+    Return(value: final call) ||
-+    Stop(:final call, frame: != .kept) when call == last?.$1 => call,
-     _ => null,
-   };
-   return block.definitions.any(
-diff --git a/pub/dartc_isa/test/frame_split_test.dart b/pub/dartc_isa/test/frame_split_test.dart
-index 8bae377b..df201133 100644
---- a/pub/dartc_isa/test/frame_split_test.dart
-+++ b/pub/dartc_isa/test/frame_split_test.dart
-@@ -57,6 +57,19 @@ void _lastCalls() {
-     }
-   });
- 
-+  test('do not include one whose value is returned after more work', () {
-+    final parts = _partsOf([
-+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
-+      BasicBlock(b(1), [], [], Return(v(0))),
-+      BasicBlock(b(2), [], [
-+        (v(1), CallDirect(_other, [v(0)])),
-+        (v(2), StoreWord(v(1), v(0), .word)),
-+      ], Return(v(1))),
-+    ]);
-+    expect(parts.keys, ['f', 'f.rest']);
-+    expect(_returns(parts['f.rest']!), 1);
-+  });
-+
-   test('do not include one that gives only the first of the results', () {
-     final pair = _partsOf([
-       BasicBlock(
-diff --git a/pub/dartc_lowering/lib/src/arrays.dart b/pub/dartc_lowering/lib/src/arrays.dart
-index 7ce08691..07248073 100644
---- a/pub/dartc_lowering/lib/src/arrays.dart
-+++ b/pub/dartc_lowering/lib/src/arrays.dart
-@@ -2,12 +2,7 @@ part of '../dartc_lowering.dart';
- 
- extension on _Lowering {
-   WordOp? _arrayOperation(ValueId id, ArrayOp op) => switch (op) {
--    NewArray(reference: true) => _references(id, op),
--    NewArray(:final classTag, :final length, :final cleared) => _storage(
--      cleared ? allocateBytes : allocateUnset,
--      _number(classTag),
--      _wordBytes(length),
--    ),
-+    NewArray() => _newArray(id, op),
-     GrowArray() => _grow(op),
-     ReadElement() => _readElement(op),
-     WriteElement() => _writeElement(id, op),
-@@ -18,15 +13,60 @@ extension on _Lowering {
- 
-   /// An array of references counts them, but one that is not cleared is made as
-   /// its bytes are.
--  WordOp? _references(ValueId id, NewArray op) {
--    final NewArray(:length, :cleared) = op;
--    final tag = _number(op.classTag);
--    if (cleared) return _storage(allocateReferences, tag, length);
--    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
--    _add(StoreWord(id, length, .word, heapFormat.count));
-+  WordOp? _newArray(ValueId id, NewArray op) {
-+    final NewArray(:classTag, :length, :reference, :cleared) = op;
-+    final tag = _number(classTag);
-+    if (cleared) {
-+      return reference
-+          ? _storage(allocateReferences, tag, length)
-+          : _storage(allocateBytes, tag, _wordBytes(length));
-+    }
-+    if (_knownSize(op) case final size?) {
-+      assert(!reference || _isFilledAtOnce(id, _bounds.literal(length)!));
-+      if (_shares.containsKey(id)) {
-+        _allocate(id, classTag, size);
-+      } else {
-+        _definitions.add((id, _storage(allocateObject, tag, _number(size))));
-+      }
-+    } else {
-+      final made = _storage(allocateUnset, tag, _wordBytes(length));
-+      if (!reference) return made;
-+      _definitions.add((id, made));
-+    }
-+    _add(
-+      StoreWord(
-+        id,
-+        reference ? length : _wordBytes(length),
-+        .word,
-+        heapFormat.count,
-+      ),
-+    );
-     return null;
-   }
- 
-+  /// The size of a short array of a known length that is not cleared.
-+  int? _knownSize(NewArray op) => switch (_bounds.literal(op.length)) {
-+    final n? when !op.cleared && n < 1 << 12 => heapFormat.payload + 8 * n,
++/// Puts short ways that only compute behind the next block that falls through
++/// to nothing, where they stand between a block that reads memory and what all
++/// of them lead to. The way that reads is the usual one, as it is for the class
++/// of a value that is seldom null or a small number. It then falls through.
++List<BasicBlock<WordOp>> _armsAside(
++  List<BasicBlock<WordOp>> blocks, {
++  BlockId? fixed,
++}) {
++  BlockId? join(BasicBlock<WordOp> b) => switch (b.end) {
++    Jump(:final edge) => edge.block,
 +    _ => null,
 +  };
++  bool isArm(BasicBlock<WordOp> b) =>
++      b.definitions.where((d) => d.$2 is! ConstI64).length <= 2 &&
++      b.definitions.every((d) => d.$2.effects.reads.isEmpty);
++  // From the end, so that what goes aside does not stand in between.
++  List<BasicBlock<WordOp>>? result;
++  for (var i = blocks.length - 3; i > 0; i--) {
++    final order = result ?? blocks, usual = order[i];
++    final to = join(usual);
++    if (to == null || usual.cold || isArm(usual)) continue;
++    var after = i + 1;
++    while (after < order.length &&
++        order[after].id != fixed &&
++        !order[after].cold &&
++        join(order[after]) == to &&
++        isArm(order[after])) {
++      after++;
++    }
++    if (after == i + 1 || after == order.length || order[after].id != to) {
++      continue;
++    }
++    final place = _gap(order, after, fixed);
++    if (place == null) continue;
++    result = [
++      ...order.take(i + 1),
++      ...order.getRange(after, place),
++      ...order.getRange(i + 1, after),
++      ...order.skip(place),
++    ];
++  }
++  return result ?? blocks;
++}
 +
-+  /// Whether each of the [count] elements of the new [array] is written before
-+  /// the collector can run, as far as its block tells.
-+  bool _isFilledAtOnce(ValueId array, int count) {
-+    final block = function.blockTable[_sourceBlock]!;
-+    final written = <int>{};
-+    for (final (id, op) in block.definitions.skipWhile((d) => d.$1 != array)) {
-+      if (op is WriteElement && op.array == array) {
-+        if (_bounds.literal(op.index) case final i?) written.add(i);
-+      } else if (op is MoveElements && op.to == array) {
-+        return true;
-+      } else if (id != array && heapCalls.mayCollect(op)) {
-+        return written.length == count;
++/// The first place from [start] on that nothing falls into, near enough for a
++/// short jump.
++int? _gap(List<BasicBlock<WordOp>> blocks, int start, BlockId? fixed) {
++  var room = 16;
++  for (var i = start; i < blocks.length; i++) {
++    final b = blocks[i];
++    room -= b.definitions.length + 1;
++    if (room < 0 || b.id == fixed || b.cold) return null;
++    if (i + 1 == blocks.length) return i + 1;
++    if (!b.end.edges.any((e) => e.block == blocks[i + 1].id)) return i + 1;
++  }
++  return null;
++}
+diff --git a/pub/dartc_isa/lib/src/loop_order.dart b/pub/dartc_isa/lib/src/loop_order.dart
+index f104d23c..5143c2b7 100644
+--- a/pub/dartc_isa/lib/src/loop_order.dart
++++ b/pub/dartc_isa/lib/src/loop_order.dart
+@@ -79,7 +79,10 @@ extension LeafLayout on RegisterAllocation {
+       ]),
+     );
+     final laid = _movesOnce(
+-      _testsLast(_fallThrough(ordered, fixed: last), fixed: last),
++      _testsLast(
++        _armsAside(_fallThrough(ordered, fixed: last), fixed: last),
++        fixed: last,
++      ),
+     );
+     return nearer ? _detoursNear(laid, last) : laid;
+   }
+diff --git a/pub/dartc_isa/test/allocation_test.dart b/pub/dartc_isa/test/allocation_test.dart
+index ee8ffaaa..96edac4b 100644
+--- a/pub/dartc_isa/test/allocation_test.dart
++++ b/pub/dartc_isa/test/allocation_test.dart
+@@ -19,6 +19,7 @@ void main() {
+   test('an outer test follows the inner one', _bothTests);
+   test('a loop ends where only rare work leads back', _rareWayBack);
+   test('a short rare way stands near only outside of loops', _nearDetour);
++  test('the way that reads falls through past those that compute', _arms);
+   test('edges share the moves that they have in common', _sharedMoves);
+   test('a move of lanes waits for each word that it overwrites', _laneMoves);
+   test('the moves of a walk fall into its next test', _walkToLast);
+@@ -330,6 +331,24 @@ void _nearDetour() {
+   expect(order(loops: true, nearer: true).last, 4);
+ }
+ 
++/// One way reads the class of an object and another one counts, before both
++/// lead to a test.
++void _arms() {
++  const v = ValueId.new, b = BlockId.new;
++  final f = LirFunction(Declaration(library: 'test', name: 'arms'), [
++    BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
++    BasicBlock(b(1), [], [
++      (v(1), LoadWord(v(0), .word)),
++    ], Jump(Edge(b(3), [v(1)]))),
++    BasicBlock(b(2), [], [
++      (v(2), AddI64(v(0), v(0))),
++    ], Jump(Edge(b(3), [v(2)]))),
++    BasicBlock(b(3), [v(3)], [], Return(v(3))),
++  ]);
++  final order = RegisterAllocation(f, bank).layout();
++  expect(order.map((block) => block.id.index), [0, 1, 3, 2]);
++}
++
+ /// Two ways into a block give it the same constant and one another.
+ void _sharedMoves() {
+   const v = ValueId.new, b = BlockId.new;
+diff --git a/pub/dartc_libraries/lib/core/int.dart b/pub/dartc_libraries/lib/core/int.dart
+index 8691a856..3e38a4f9 100644
+--- a/pub/dartc_libraries/lib/core/int.dart
++++ b/pub/dartc_libraries/lib/core/int.dart
+@@ -95,6 +95,13 @@ abstract final class int extends num {
+     if (modulus <= 0) throw RangeError.range(modulus, 1, null, 'modulus');
+     var result = 1 % modulus;
+     var power = this % modulus;
++    if (modulus <= 1 << 31) {
++      for (var rest = exponent; rest != 0; rest >>= 1) {
++        if (rest.isOdd) result = result * power % modulus;
++        power = power * power % modulus;
++      }
++      return result;
++    }
+     for (var rest = exponent; rest != 0; rest >>= 1) {
+       if (rest.isOdd) result = _multiply(result, power, modulus);
+       power = _multiply(power, power, modulus);
+@@ -104,7 +111,6 @@ abstract final class int extends num {
+ 
+   /// The product of [a] and [b], which are below [modulus], modulo [modulus].
+   static int _multiply(int a, int b, int modulus) {
+-    if (a | b < 1 << 31) return a * b % modulus;
+     // A sum of two numbers below 2^63 fits in an unsigned word, so a result
+     // that looks negative is also too large.
+     var sum = 0;
+diff --git a/pub/dartc_libraries/lib/core/int_text.dart b/pub/dartc_libraries/lib/core/int_text.dart
+index ad0e2fe7..044c3015 100644
+--- a/pub/dartc_libraries/lib/core/int_text.dart
++++ b/pub/dartc_libraries/lib/core/int_text.dart
+@@ -44,6 +44,14 @@ void _writeDecimal(NarrowText text, int end, int value) {
+ }
+ 
+ String _intText(int value) {
++  // Most ints that become text are small.
++  if (value >= 0 && value < 100) {
++    if (value < 10) return (NarrowText(1)..[0] = 0x30 + value).finish();
++    return (NarrowText(2)
++          ..[0] = narrowUnitAt(_digitPairs, 2 * value)
++          ..[1] = narrowUnitAt(_digitPairs, 2 * value + 1))
++        .finish();
++  }
+   final negative = value < 0 ? value : -value;
+   final length = _decimalLength(negative) + (value < 0 ? 1 : 0);
+   final text = NarrowText(length);
+diff --git a/pub/dartc_libraries/lib/typed_data/bytes_builder.dart b/pub/dartc_libraries/lib/typed_data/bytes_builder.dart
+index 2afc023d..541954e7 100644
+--- a/pub/dartc_libraries/lib/typed_data/bytes_builder.dart
++++ b/pub/dartc_libraries/lib/typed_data/bytes_builder.dart
+@@ -43,13 +43,15 @@ final class _CopyingBuilder() implements BytesBuilder {
+   }
+ 
+   void _grow(int needed) {
+-    final grown = Uint8List(math.max(math.max(needed, 256), 2 * _length));
++    // Nobody sees what is after the length before [takeBytes] clears it.
++    final grown = unsetBytes(math.max(math.max(needed, 256), 2 * _length));
+     grown.setRange(0, _length, _buffer);
+     _buffer = grown;
+   }
+ 
+   @override
+   Uint8List takeBytes() {
++    _buffer.fillRange(_length, _buffer.length, 0);
+     final bytes = Uint8List.sublistView(_buffer, 0, _length);
+     clear();
+     return bytes;
+diff --git a/pub/dartc_libraries/lib/typed_data/integers.dart b/pub/dartc_libraries/lib/typed_data/integers.dart
+index 1eda1f30..0ab8910e 100644
+--- a/pub/dartc_libraries/lib/typed_data/integers.dart
++++ b/pub/dartc_libraries/lib/typed_data/integers.dart
+@@ -167,7 +167,8 @@ final class _Uint8ClampedList(super._bytes, super._start, super._length)
+ 
+   @override
+   void _put(int index, int value) =>
+-      _bytes.set8(index, value < 0 ? 0 : (value > 255 ? 255 : value));
++      // Above 255 all bits are set, and below zero none is.
++      _bytes.set8(index, (value | 255 - value >> 63) & ~(value >> 63));
+ 
+   @override
+   Uint8ClampedList _over(Bytes bytes, int start, int length) =>
+diff --git a/pub/dartc_libraries/test/programs/numbers.dart b/pub/dartc_libraries/test/programs/numbers.dart
+index 31b91fe2..822e62db 100644
+--- a/pub/dartc_libraries/test/programs/numbers.dart
++++ b/pub/dartc_libraries/test/programs/numbers.dart
+@@ -2,6 +2,7 @@ const _largest = 0x7fffffffffffffff;
+ const _smallest = -0x8000000000000000;
+ 
+ void main() {
++  _texts();
+   _bits();
+   _division();
+   _modular();
+@@ -88,6 +89,20 @@ void _integers() {
+   assert(int.parse('12', radix: 3) == 5 && int.tryParse('9', radix: 9) == null);
+ }
+ 
++void _texts() {
++  for (final (value, text) in [
++    (0, '0'),
++    (9, '9'),
++    (10, '10'),
++    (99, '99'),
++    (100, '100'),
++    (-1, '-1'),
++    (-10, '-10'),
++  ]) {
++    assert('$value' == text && value.toString() == text);
++  }
++}
++
+ void _bits() {
+   // x.bitLength == (-x-1).bitLength, and the length excludes the sign.
+   for (final (value, length) in [(0, 0), (1, 1), (2, 2), (3, 2), (-4, 2)]) {
+@@ -157,6 +172,13 @@ void _modular() {
+   assert(5.modInverse(1) == 0);
+   assert(_throws<Object>(() => 4.modInverse(8)));
+   assert(_throws<Error>(() => 3.modPow(-1, 5)));
++  // Up to this modulus a product of two remainders is an int.
++  const last = 1 << 31;
++  for (final modulus in [last - 1, last, last + 1]) {
++    assert((-1).modPow(2, modulus) == 1);
++    assert((modulus - 1).modPow(3, modulus) == modulus - 1);
++    assert((modulus - 2).modPow(2, modulus) == 4);
++  }
+   assert(_throws<Error>(() => 3.modInverse(0)));
+ }
+ 
+diff --git a/pub/dartc_libraries/test/vm/typed_data.dart b/pub/dartc_libraries/test/vm/typed_data.dart
+index fce4c91b..2f1a114e 100644
+--- a/pub/dartc_libraries/test/vm/typed_data.dart
++++ b/pub/dartc_libraries/test/vm/typed_data.dart
+@@ -226,7 +226,10 @@ void _builders() {
+         ..add(List.filled(1000, 5));
+       expect(builder.length, 1003);
+       expect(builder.toBytes().take(4), [copy ? 1 : 9, 2, 3, 5]);
+-      expect(builder.takeBytes(), hasLength(1003));
++      final taken = builder.takeBytes();
++      expect(taken, hasLength(1003));
++      // Behind them is nothing that was in memory before.
++      expect(taken.buffer.asUint8List().skip(1003), everyElement(0));
+       expect(builder.isEmpty, isTrue);
+       expect(builder.takeBytes(), isEmpty);
+     });
+@@ -241,6 +244,9 @@ void _lists() {
+       Uint8ClampedList.fromList(Int8List.fromList([-1, 5])),
+       orderedEquals([0, 5]),
+     );
++    const least = -0x8000000000000000;
++    final ends = [least, -256, -1, 0, 1, 255, 256, ~least];
++    expect(Uint8ClampedList.fromList(ends), [0, 0, 0, 0, 1, 255, 255, 255]);
+   });
+ 
+   test('+ keeps the type of equal lists and widens for others', () {
+diff --git a/pub/dartc_lowering/lib/src/integers.dart b/pub/dartc_lowering/lib/src/integers.dart
+index fff17220..3d46939b 100644
+--- a/pub/dartc_lowering/lib/src/integers.dart
++++ b/pub/dartc_lowering/lib/src/integers.dart
+@@ -173,7 +173,12 @@ extension on _Lowering {
+       signed: signed,
+     ),
+     IntModulo() => _modulo(op, _sourceBlock),
+-    IntQuotient() => _truncate(left, right, _sourceBlock),
++    IntQuotient(:final natural) => _truncate(
++      left,
++      right,
++      _sourceBlock,
++      natural: natural,
++    ),
+     IntShiftLeft() => switch (_bitCount(right)) {
+       final count? => ShiftLeftI64(left, count),
+       null => SelectI64(
+@@ -259,11 +264,16 @@ extension on _Lowering {
+ 
+   /// The unsigned magnitude of the least int is representable as a word.
+   /// Divide it before restoring the sign, as num.~/ requires.
+-  WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {
++  WordOp _truncate(
++    ValueId x,
++    ValueId divisor,
++    BlockId where, {
++    required bool natural,
++  }) {
+     if (_bounds.bound(x, where) case final bound?) {
+       return CopyI64(_quotient(x, divisor, bound, _bounds.literal(divisor)));
+     }
+-    if (_bounds.nonnegative(x, where)) {
++    if (natural || _bounds.nonnegative(x, where)) {
+       return _ratio(x, divisor, where, signed: false);
+     }
+     if (_bounds.literal(divisor) case final n? when n & (n - 1) == 0) {
+@@ -324,7 +334,7 @@ extension on _Lowering {
+       final quotient = _quotient(x, d, bound, divisor);
+       return SubProductI64(x, quotient, d);
+     }
+-    if (_bounds.nonnegative(x, where)) {
++    if (op.natural || _bounds.nonnegative(x, where)) {
+       return SubProductI64(x, _add(_ratio(x, d, where, signed: false)), d);
+     }
+     final quotient = _add(_ratio(x, d, where, signed: true));
+diff --git a/pub/dartc_optimize/lib/dartc_optimize.dart b/pub/dartc_optimize/lib/dartc_optimize.dart
+index a8578ce2..674368ec 100644
+--- a/pub/dartc_optimize/lib/dartc_optimize.dart
++++ b/pub/dartc_optimize/lib/dartc_optimize.dart
+@@ -47,6 +47,7 @@ part 'src/products.dart';
+ part 'src/pruning.dart';
+ part 'src/ranges.dart';
+ part 'src/reads.dart';
++part 'src/reads_ahead.dart';
+ part 'src/recognized.dart';
+ part 'src/reductions.dart';
+ part 'src/repeats.dart';
+@@ -96,7 +97,7 @@ extension MirOptimization on MirFunction {
+   /// only the last one has to write.
+   /// Threads divide the calls and loops of [optimize], so this follows them.
+   MirFunction settleLoops() {
+-    final turned = _walkTails(_accumulateSums(this, some: true));
++    final turned = _readAhead(_walkTails(_accumulateSums(this, some: true)));
+     final checked = _limitLoops(_checkAtOnce(turned));
+     final chosen = _separate(_testAhead(_writeBack(checked)));
+     final moved = _shiftAtOnce(_passWhole(_moveOut(chosen)));
+diff --git a/pub/dartc_optimize/lib/src/checks.dart b/pub/dartc_optimize/lib/src/checks.dart
+index 62200fdf..e79144b1 100644
+--- a/pub/dartc_optimize/lib/src/checks.dart
++++ b/pub/dartc_optimize/lib/src/checks.dart
+@@ -171,7 +171,7 @@ bool _comparesAgain(MirFunction body) {
+   final asked = <ValueId>{};
+   for (final b in body.blocks) {
+     for (final (_, op) in b.definitions) {
+-      if (op is IntLess || op is IntQuotient) return true;
++      if (op is IntLess || op is IntQuotient || op is IntModulo) return true;
+       if (op is! IntBelow) continue;
+       final tag = switch (body.operations[op.left]) {
+         IntSubtract(:final left) || IntAdd(:final left) => left,
+diff --git a/pub/dartc_optimize/lib/src/pruning.dart b/pub/dartc_optimize/lib/src/pruning.dart
+index a692d91d..0e8e1e76 100644
+--- a/pub/dartc_optimize/lib/src/pruning.dart
++++ b/pub/dartc_optimize/lib/src/pruning.dart
+@@ -1,8 +1,9 @@
+ part of '../dartc_optimize.dart';
+ 
+-/// Drops scalars and reads of memory that nothing uses. Returns, branches and
+-/// the arguments of all edges are uses, also of those back. No such value leads
+-/// back to itself, so one that is unused starts with one that nothing reads.
++/// Drops scalars, reads of memory and new objects that nothing uses. Returns,
++/// branches and the arguments of all edges are uses, also of those back. No such
++/// value leads back to itself, so one that is unused starts with one that
++/// nothing reads.
+ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
+   var limit = 0;
+   for (final b in blocks) {
+@@ -27,7 +28,7 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
+   }
+   bool unused((ValueId, MirOp) definition) =>
+       reads[definition.$1.index] == 0 &&
+-      (definition.$2 is RecordOp || _onlyReads(definition.$2.effects));
++      (definition.$2 is RecordOp || _onlyGives(definition.$2.effects));
+   final pending = [
+     for (final b in blocks)
+       for (final d in b.definitions)
+@@ -56,9 +57,10 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
+   ];
+ }
+ 
+-/// Whether an operation with the effects [e] does nothing but give a value.
+-bool _onlyReads(Effects e) =>
++/// Whether an operation with the effects [e] does nothing but give a value, be
++/// it a new object.
++bool _onlyGives(Effects e) =>
+     e.result == .value &&
+     e.writes.isEmpty &&
+-    e.allocates.isEmpty &&
+-    !(e.calls || e.collects);
++    !e.calls &&
++    (!e.collects || e.allocates.isNotEmpty);
+diff --git a/pub/dartc_optimize/lib/src/ranges.dart b/pub/dartc_optimize/lib/src/ranges.dart
+index cfec26b7..7c83e809 100644
+--- a/pub/dartc_optimize/lib/src/ranges.dart
++++ b/pub/dartc_optimize/lib/src/ranges.dart
+@@ -17,11 +17,18 @@ MirFunction _decideRanges(MirFunction body) {
+   var next = body.valueLimit;
+   List<(ValueId, MirOp)>? shifted(BlockId block, ValueId id, MirOp op) {
+     switch (op) {
+-      case IntQuotient(:final left):
++      case IntQuotient(:final left, :final right):
+         if (ranges._shifts(block, op) case final distance?) {
+           final by = ValueId(next++);
+           return [(by, IntLiteral(distance)), (id, IntShiftRight(left, by))];
+         }
++        if (!op.natural && ranges._natural(left, _Point(block, .start))) {
++          return [(id, IntQuotient(left, right, natural: true))];
++        }
++      case IntModulo(:final left, :final right, natural: false)
++          when !ranges._isPower(right) &&
++              ranges._natural(left, _Point(block, .start)):
++        return [(id, IntModulo(left, right, natural: true))];
+       case IntShiftLeft(:final right) || IntShiftRight(:final right)
+           when ranges._isShort(block, right):
+         final bits = ValueId(next++), by = ValueId(next++);
+@@ -55,6 +62,9 @@ MirFunction _decideRanges(MirFunction body) {
+ 
+ const _least = -0x8000000000000000, _greatest = 0x7fffffffffffffff;
+ 
++/// The greatest number whose square is a word.
++const _root = 3037000499;
++
+ /// No length in the address space reaches this.
+ const _longest = 1 << 62;
+ 
+@@ -203,6 +213,12 @@ final class _Ranges(final MirFunction _body) {
+         : null;
+   }
+ 
++  /// Whether [v] is a number of which only the low bits count in a remainder.
++  bool _isPower(ValueId v) => switch (_literal(v)) {
++    final n? => n & (n - 1) == 0,
++    null => false,
++  };
++
+   /// Whether [count] is not a number or masked, and shown to be below 64.
+   bool _isShort(BlockId block, ValueId count) {
+     if (_graph.ops[count] case IntLiteral() || IntAnd()) return false;
+@@ -421,8 +437,15 @@ final class _Ranges(final MirFunction _body) {
+             : _natural(left, at) && _through(left, 0, claim, distance);
+       case IntMultiply(:final left, :final right):
+         final n = _literal(right);
++        if (n == null) {
++          return base == null &&
++              _implies(above ? 0 : _root * _root, distance, above: above) &&
++              [
++                left,
++                right,
++              ].every((v) => _natural(v, at) && _atMost(v, null, _root, at));
++        }
+         return base == null &&
+-            n != null &&
+             n > 0 &&
+             _scaled(left, n, distance, at, above: above);
+       case IntShiftLeft(:final left, :final right):
+diff --git a/pub/dartc_optimize/lib/src/reads_ahead.dart b/pub/dartc_optimize/lib/src/reads_ahead.dart
+new file mode 100644
+index 00000000..fae34ab6
+--- /dev/null
++++ b/pub/dartc_optimize/lib/src/reads_ahead.dart
+@@ -0,0 +1,144 @@
++part of '../dartc_optimize.dart';
++
++/// Reads fields before a loop that no trip changes and that every trip would
++/// read again behind a test of its own, such as the storage of a list behind
++/// the test of the index.
++MirFunction _readAhead(MirFunction body) {
++  final reads = body.blocks.any(
++    (b) => b.definitions.any((d) => d.$2 is ReadField),
++  );
++  if (!reads || !_hasLoop(body)) return body;
++  final ahead = _ReadsAhead(_Entered(body));
++  return ahead._loops.before.isEmpty
++      ? body
++      : ahead._loops.rebuild(ahead._definitions);
++}
++
++final class _ReadsAhead(final _Entered _loops) {
++  late final _places = _Loops(_loops.graph, _loops.dominators);
++  late final _definitions = {
++    for (final b in _loops.body.blocks) b.id: b.definitions,
++  };
++
++  /// The most values that a loop keeps for this, as registers are few.
++  static const _most = 4;
++
++  this {
++    // From the outer loops inwards, so that a value leaves all it can.
++    _loops.headers.forEach(_leave);
++  }
++
++  void _leave(BlockId header) {
++    final loop = _loops.loop(header), homes = _loops.homes;
++    // A register kept across a call costs about as much as a read.
++    final blocks = _loops.graph.blocks;
++    if (loop.any((id) => !blocks[id]!.cold && _calls(blocks[id]!))) return;
++    final moved = <_Place, (ValueId, MirOp)>{};
++    final outside = _loops.entering(header)!.id;
++    late final asked = _askedIn(loop);
++    for (final id in _loops.dominators.inOrder(header)) {
++      if (_loops.graph.blocks[id]!.cold) continue;
++      for (final (v, op) in _definitions[id]!) {
++        if (op is! ReadField || moved.length == _most) continue;
++        final place = _readPlace(op);
++        if (place == null ||
++            loop.contains(homes[place.owner]) ||
++            moved.containsKey(place) ||
++            !_places.changes(header).keeps(place) ||
++            asked.contains(place.owner) ||
++            !_hasField(place.owner, op.field, header) ||
++            !_isUsual(id, header, loop)) {
++          continue;
++        }
++        moved[place] = (v, op);
++        homes[v] = outside;
++      }
++    }
++    if (moved.isEmpty) return;
++    final values = {for (final (v, _) in moved.values) v};
++    for (final id in loop) {
++      if (_definitions[id]!.any((d) => values.contains(d.$1))) {
++        _definitions[id] = [
++          for (final d in _definitions[id]!)
++            if (!values.contains(d.$1)) d,
++        ];
++      }
++    }
++    _loops.before[header] = moved.values.toList();
++  }
++
++  /// The values that [loop] asks for what they are. It may read a field only of
++  /// some.
++  Set<ValueId> _askedIn(Set<BlockId> loop) => {
++    for (final id in loop)
++      for (final (_, op) in _definitions[id]!)
++        if (op
++            case ClassTag(receiver: final value) ||
++                ValueTag(:final value) ||
++                IsNull(:final value))
++          value,
++  };
++
++  /// Whether each way to [header] and the block itself show that [object] is
++  /// one with this [field].
++  bool _hasField(ValueId object, int field, BlockId header) {
++    if (_loops.graph.ops[object] is NewInstance) return true;
++    for (final b in _loops.body.blocks) {
++      if (!_loops.dominators.dominates(b.id, header)) continue;
++      for (final (_, op) in b.definitions) {
++        if (op
++            case ReadField(:final receiver, field: final other, weak: false) ||
++                WriteField(:final receiver, field: final other)
++            when receiver == object && other >= field) {
++          return true;
++        }
++      }
++      if (b.end case Branch(:final condition, :final yes, :final no)
++          when yes.block != no.block &&
++              b.id != header &&
++              (yes.block == header ||
++                  _loops.graph.incoming.count(yes.block) == 1 &&
++                      _loops.dominators.dominates(yes.block, header))) {
++        if (_loops.graph.ops[condition]
++            case WordEquals(:final left, :final right)
++            when _isClass(left, right, object)) {
++          return true;
++        }
++      }
++    }
++    return false;
++  }
++
++  /// Whether [tag] is that of [object], and [number] the one of a class whose
++  /// instances have fields.
++  bool _isClass(ValueId tag, ValueId number, ValueId object) =>
++      switch ((_loops.graph.ops[tag], _loops.graph.ops[number])) {
++        (ClassTag(receiver: final value), IntLiteral()) => value == object,
++        (ValueTag(:final value, :final tags), IntLiteral(value: final n)) =>
++          value == object &&
++              n != tags.none &&
++              n != tags.boolean &&
++              n != tags.integer,
++        _ => false,
++      };
++
++  /// Whether only tests that differ from trip to trip lead from [header] to the
++  /// block [id]. What no trip changes could tell of the object.
++  bool _isUsual(BlockId id, BlockId header, Set<BlockId> loop) {
++    final ops = _loops.graph.ops, homes = _loops.homes;
++    for (final other in loop) {
++      if (other == id || !_loops.dominators.dominates(other, id)) continue;
++      switch (_loops.graph.blocks[other]!.end) {
++        case Jump():
++          continue;
++        case Branch(:final condition)
++            when ops[condition]?.inputs.any((v) => loop.contains(homes[v])) ??
++                false:
++          continue;
++        default:
++          return false;
 +      }
 +    }
 +    return true;
 +  }
++}
+diff --git a/pub/dartc_optimize/lib/src/sole_calls.dart b/pub/dartc_optimize/lib/src/sole_calls.dart
+index 4ee8ae3d..8dec6aec 100644
+--- a/pub/dartc_optimize/lib/src/sole_calls.dart
++++ b/pub/dartc_optimize/lib/src/sole_calls.dart
+@@ -12,7 +12,8 @@ extension SoleCalls on LeafInliner {
+   /// Tells of a call in [function] whether the callee can move there. If
+   /// many others call [function], it matters more that it needs no frame than
+   /// that it is small enough for them to take in. That can still save them a
+-  /// new object.
++  /// new object. What chooses by a class stays apart until the loops are
++  /// divided.
+   bool Function(ValueId, StaticCall, _Leaf) _moves(
+     MirFunction function, {
+     required bool isLast,
+@@ -20,8 +21,14 @@ extension SoleCalls on LeafInliner {
+     final isShared = (_uses[function.declaration] ?? 0) >= 8;
+     late final wraps = !isLast && _wraps(function);
+     late final multiplies = _multiplies(function);
++    late final divides =
++        !isLast &&
++        _tags != null &&
++        !_seen.contains(function.declaration) &&
++        _hasLoop(function);
+     return (id, call, callee) =>
+         _movable(call, callee) &&
++        !(_usual(call.target) != null && divides) &&
+         !((isLast || isShared) && callee.needsFrameIn(function, id)) &&
+         !((!isShared || callee.makes) && wraps) &&
+         (!callee.multiplies || multiplies);
+diff --git a/pub/dartc_optimize/test/loads_test.dart b/pub/dartc_optimize/test/loads_test.dart
+index 05e71d45..1f940822 100644
+--- a/pub/dartc_optimize/test/loads_test.dart
++++ b/pub/dartc_optimize/test/loads_test.dart
+@@ -25,6 +25,10 @@ void main() {
+ 
+   test('a loop reads ahead unless a test tells what the object is', _ahead);
+ 
++  test('a loop reads before it what stands behind a test', _behindTest);
 +
-   WordOp _grow(GrowArray op) {
-     final GrowArray(:array, :length, :used, :bytes) = op;
-     // An array counts references or bytes.
-diff --git a/pub/dartc_lowering/lib/src/chains.dart b/pub/dartc_lowering/lib/src/chains.dart
-index a9cb0dce..b692ef20 100644
---- a/pub/dartc_lowering/lib/src/chains.dart
-+++ b/pub/dartc_lowering/lib/src/chains.dart
-@@ -245,45 +245,49 @@ extension on _Lowering {
++  test('a new object that nothing uses is dropped', _unusedObject);
++
+   test('a flag from the trip before tells what set it', _carriedFlag);
+ 
+   test('only an object made later is known to be another one', _laterObject);
+@@ -37,23 +41,7 @@ void main() {
+ 
+   test('the collector can clear a weak field between two reads', _weakField);
+ 
+-  test('a root is not replaced by an untraced read of its slot', () {
+-    // Paths for two classes, one with an integer where the other has a
+-    // reference.
+-    final f = MirFunction(_name, [
+-      BasicBlock(
+-        b(0),
+-        [v(0)],
+-        [
+-          (v(1), ReadField(v(0), 1)),
+-          (v(2), ReadField(v(0), 1, reference: true)),
+-          (v(3), StaticCall(_call, [v(1)])),
+-        ],
+-        Return(v(2)),
+-      ),
+-    ], signature: const CallSignature(references: {0})).optimize();
+-    expect(f.blocks.expand(_fields), [1, 1]);
+-  });
++  test('a root is not replaced by an untraced read of its slot', _root);
+ 
+   test('bytes are read again only where another write can reach them', _spans);
+ 
+@@ -290,6 +278,77 @@ void _laterObject() {
    }
  }
  
--/// Place adjacent instances in one grant. Field loads and stores cannot
--/// collect. A store to an earlier receiver still uses the ordinary barrier.
-+/// The place of an object in the memory for several, which one test finds room
-+/// for.
- final class _Share(final ValueId first, final int offset, final int bytes);
- 
--Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
--  final groups = <ValueId, _Share>{};
--  final offsets = <ValueId, int>{};
--  var bytes = 0;
--  void finish() {
--    if (offsets.length > 1) {
--      final first = offsets.keys.first;
--      offsets.forEach((id, offset) {
--        groups[id] = _Share(first, offset, bytes);
--      });
-+extension on _Lowering {
-+  /// The objects of [block] that are made one after another, with nothing in
-+  /// between that can run the collector.
-+  Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
-+    bool makes((ValueId, MirOp) d) => d.$2 is NewInstance || d.$2 is NewArray;
-+    if (!block.definitions.any(makes)) return const {};
-+    final groups = <ValueId, _Share>{};
-+    final offsets = <ValueId, int>{};
-+    var bytes = 0;
-+    void finish() {
-+      if (offsets.length > 1) {
-+        final first = offsets.keys.first;
-+        offsets.forEach((id, offset) {
-+          groups[id] = _Share(first, offset, bytes);
-+        });
-+      }
-+      offsets.clear();
-+      bytes = 0;
-     }
--    offsets.clear();
--    bytes = 0;
--  }
- 
--  for (final (id, op) in block.definitions) {
--    switch (op) {
--      case NewInstance(storage: .heap, :final fields):
--        final size = heapFormat.allocationSize(fields);
-+    for (final (id, op) in block.definitions) {
-+      final size = switch (op) {
-+        NewInstance(storage: .heap, :final fields) => heapFormat.allocationSize(
-+          fields,
-+        ),
-+        NewArray() => _knownSize(op),
-+        _ => null,
-+      };
-+      if (size != null) {
-         if (bytes + size > heapFormat.batchBytes) finish();
-         offsets[id] = bytes;
-         bytes += size;
--      case IntLiteral() ||
--          NullLiteral() ||
--          IntSubtract() ||
--          IntAdd() ||
--          ReadField() ||
--          WriteField():
--        break;
--      default:
-+      } else if (bytes > 0 && (op.effects.calls || heapCalls.mayCollect(op))) {
-         finish();
-+      }
-     }
-+    finish();
-+    return groups;
-   }
--  finish();
--  return groups;
- }
- 
- /// The reference a block only tests for null, with the edge it takes when
-diff --git a/pub/dartc_lowering/lib/src/instance.dart b/pub/dartc_lowering/lib/src/instance.dart
-index 35e7d423..bbcbf9fe 100644
---- a/pub/dartc_lowering/lib/src/instance.dart
-+++ b/pub/dartc_lowering/lib/src/instance.dart
-@@ -38,8 +38,9 @@ extension on _Lowering {
-     final NewInstance(classTag: tag, :fields, :storage) = op;
-     if (storage == .heap) {
-       _unwritten[id] = {for (var i = 0; i < fields; i++) i};
--      if (_frames == null) return _allocate(id, tag!, fields);
--      _definitions.add((id, _space(heapFormat.allocationSize(fields))));
-+      final bytes = heapFormat.allocationSize(fields);
-+      if (_frames == null) return _allocate(id, tag!, bytes);
-+      _definitions.add((id, _space(bytes)));
-     } else {
-       final traced = op.traced;
-       _definitions.add((
-@@ -60,10 +61,10 @@ extension on _Lowering {
-     return null;
-   }
- 
--  Null _allocate(ValueId id, int tag, int fields) {
-+  Null _allocate(ValueId id, int tag, int bytes) {
-     final share = _shares[id];
-     if (share == null) {
--      _reserve(id, tag, _number(heapFormat.allocationSize(fields)));
-+      _reserve(id, tag, _number(bytes));
-     } else if (share.offset == 0) {
-       _reserve(id, tag, _number(share.bytes));
-       _allocation = null;
-diff --git a/pub/dartc_lowering/lib/src/young.dart b/pub/dartc_lowering/lib/src/young.dart
-index 81f0ac07..d0e6ec24 100644
---- a/pub/dartc_lowering/lib/src/young.dart
-+++ b/pub/dartc_lowering/lib/src/young.dart
-@@ -52,7 +52,7 @@ extension on _Lowering {
-   }
- 
-   Set<ValueId> _youngAfter(ValueId id, MirOp op) => {
--    if (op is InstanceOp) id,
-+    if (op is InstanceOp || op is NewArray) id,
-     ...?_ahead.renewed[id],
-   };
- 
-diff --git a/pub/dartc_lowering/test/arrays_test.dart b/pub/dartc_lowering/test/arrays_test.dart
-index ea1c8696..477f25d5 100644
---- a/pub/dartc_lowering/test/arrays_test.dart
-+++ b/pub/dartc_lowering/test/arrays_test.dart
-@@ -2,6 +2,7 @@ import 'package:dartc_ir/lir.dart';
- import 'package:dartc_ir/mir.dart';
- import 'package:dartc_ir/ssa.dart';
- import 'package:dartc_lowering/dartc_lowering.dart';
-+import 'package:dartc_runtime/dartc_runtime.dart';
- import 'package:test/test.dart';
- 
- /// The lanes of one element lie next to each other.
-@@ -64,6 +65,52 @@ void main() {
- 
-   test('the compiler counts the bytes of a known length', _bytes);
-   test('numbers in tables behind each other share one scaled address', _tables);
-+  test('a short array and the objects next to it take one test', _together);
++/// The length is read before the loop, and the storage behind the test of the
++/// index, unless nothing tells that the object has it.
++void _behindTest() {
++  int inside({required int known, List<(ValueId, MirOp)> also = const []}) {
++    final f = MirFunction(_name, [
++      BasicBlock(
++        b(0),
++        [v(0), v(1)],
++        [(v(2), ReadField(v(0), known)), (v(3), IntLiteral(0))],
++        Jump(Edge(b(1), [v(3)])),
++      ),
++      BasicBlock(
++        b(1),
++        [v(4)],
++        [(v(5), IntBelow(v(4), v(2)))],
++        Branch(v(5), Edge(b(2)), Edge(b(3))),
++      ),
++      BasicBlock(b(2), [], [
++        (v(6), ReadField(v(0), 1, reference: true)),
++        (v(7), WriteElement(v(6), v(4), v(4), reference: false)),
++        ...also,
++        (v(8), IntLiteral(1)),
++        (v(9), IntAdd(v(4), v(8))),
++        (v(10), IntLess(v(9), v(1))),
++      ], Branch(v(10), Edge(b(1), [v(9)]), Edge(b(3)))),
++      BasicBlock(b(3), [], [], Return(v(4))),
++    ], signature: const CallSignature(references: {0})).settleLoops();
++    final loop = f.dominators.loops.values.single;
++    return f.blocks
++        .where((b) => loop.contains(b.id))
++        .expand(_fields)
++        .where((field) => field == 1)
++        .length;
++  }
++
++  expect(inside(known: 2), 0);
++  expect(inside(known: 0), 1);
++  expect(inside(known: 2, also: [(v(20), WriteField(v(0), 1, v(1)))]), 1);
++  expect(inside(known: 2, also: [(v(20), StaticCall(_call, const []))]), 1);
 +}
 +
-+void _together() {
-+  const v = ValueId.new;
-+  const other = Declaration(library: 'test', name: 'other');
-+  for (final (between, tests) in [(false, 1), (true, 2)]) {
-+    final body = MirFunction(
-+      Declaration(library: 'test', name: 'list'),
++void _root() {
++  // Paths for two classes, one with an integer where the other has a
++  // reference.
++  final f = MirFunction(_name, [
++    BasicBlock(
++      b(0),
++      [v(0)],
 +      [
-+        BasicBlock(
-+          const BlockId(0),
-+          [v(0)],
-+          [
-+            (v(1), IntLiteral(2)),
-+            (v(2), NewInstance(5, 1, storage: .heap)),
-+            (v(3), WriteField(v(2), 0, v(1), reference: false)),
-+            (v(4), NewArray(7, v(1), reference: true, cleared: false)),
-+            (v(5), IntLiteral(0)),
-+            (v(6), WriteElement(v(4), v(5), v(0), reference: true)),
-+            (v(7), IntLiteral(1)),
-+            (v(8), WriteElement(v(4), v(7), v(2), reference: true)),
-+            if (between) (v(9), StaticCall(other, const [])),
-+            (v(10), NewInstance(6, 2, storage: .heap)),
-+            (v(11), WriteField(v(10), 0, v(4), reference: true)),
-+            (v(12), WriteField(v(10), 1, v(1), reference: false)),
-+          ],
-+          Return(v(10)),
-+        ),
++        (v(1), ReadField(v(0), 1)),
++        (v(2), ReadField(v(0), 1, reference: true)),
++        (v(3), StaticCall(_call, [v(1)])),
 +      ],
-+      signature: const CallSignature(references: {0}, returnsReference: true),
-+    ).lower();
-+    final ops = [
-+      for (final b in body.blocks) ...b.definitions.map((d) => d.$2),
-+    ];
-+    expect(
-+      ops.whereType<LoadWord>().where((o) => o.offset == youngLimit),
-+      hasLength(tests),
-+    );
-+    // The collector knows nothing yet of what was made after it last ran.
-+    expect(ops.whereType<CallDirect>().map((c) => c.target).toSet(), {
-+      allocateObject,
-+      if (between) other,
-+    });
-+    expect(ops.whereType<ObjectAddress>(), hasLength(3 - tests));
-+  }
- }
- 
- void _bytes() {
-diff --git a/pub/dartc_runtime/lib/src/heap.dart b/pub/dartc_runtime/lib/src/heap.dart
-index 7b1f8148..02c8f2f0 100644
---- a/pub/dartc_runtime/lib/src/heap.dart
-+++ b/pub/dartc_runtime/lib/src/heap.dart
-@@ -206,6 +206,9 @@ final class HeapPlan(
-   late final bool indexed =
-       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
- 
-+  /// Whether an object is mostly what comes next in the grant in use.
-+  bool get _bumps => !_rootless && !everyAllocation;
-+
-   /// Whether new objects go into chunks, from which those that live on move away.
-   late final bool moves = large && indexed;
- 
-@@ -265,7 +268,7 @@ final class HeapPlan(
-           shared: shared,
-           plan: this,
-         ),
--      if (shared) _cleared(indexed),
-+      if (shared) _cleared(this),
-       _Collector(pages, anchor, features, threads: threads).build(),
-       if (entries.contains(rememberStore)) _remember(),
-       if (entries.contains(rememberElement))
-@@ -507,19 +510,16 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
- 
-   void _growArena() {
-     final base = grow.read(heap, _cursor);
--    final after = grow.sum(base, bytes);
-+    final wanted = grow.distance(start, grow.sum(base, bytes));
-     final failed = f.block(), grown = f.block(), stop = f.block();
--    final back = grow.offset(start, _reserve);
--    grow.branch(grow.less(back, after), failed, grown);
-+    final beyond = grow.shiftedRight(wanted, _reserve.bitLength - 1);
-+    grow.branch(beyond, failed, grown);
-     // Retry a partial trace once with the remembered generation included.
-     failed.write(heap, _threshold, failed.number(0));
-     failed.branch(failed.equal(collected, failed.number(1)), stop, again);
-     _abort(stop);
- 
--    final rounded = grown.sum(
--      start,
--      grown.chunks(grown.distance(start, after)),
--    );
-+    final rounded = grown.sum(start, grown.chunks(wanted));
-     if (plan.indexed) {
-       grown.grant(heap, base);
-       grown.charge(heap, end, rounded);
-diff --git a/pub/dartc_runtime/lib/src/new_arrays.dart b/pub/dartc_runtime/lib/src/new_arrays.dart
-index 664cb41f..775c5680 100644
---- a/pub/dartc_runtime/lib/src/new_arrays.dart
-+++ b/pub/dartc_runtime/lib/src/new_arrays.dart
-@@ -30,7 +30,7 @@ LirFunction _array(
-       );
-       fits.end = Return(fits.add(result));
-     } else {
--      _returnCleared(fits, tag, length, bytes, plan.indexed);
-+      _returnCleared(f, fits, tag, length, bytes, plan);
-     }
-     return f.finish(signature: _returnsReference);
-   }
-@@ -48,21 +48,70 @@ LirFunction _array(
-     ).base();
-     b.write(result, 0, tag);
-   } else {
--    b = fits;
-+    if (plan._bumps) {
-+      b = f.block();
-+      _makeAtOnce(f, fits, b, tag, length, bytes, cleared: false);
-+    } else {
-+      b = fits;
-+    }
-     result = b.add(_allocation(tag, bytes));
-   }
-   if (like == allocateUnset) {
--    // The caller fills the payload. Equality also reads the padding at
--    // the end of the last word. For an empty String this is the count.
--    final zero = b.number(0);
--    b.write(result, heapFormat.offsetOf(0), zero);
--    b.write(b.sum(result, bytes), -8, zero);
-+    _endUnset(b, result, length, bytes);
-   } else {
-     _clearPayload(b, result, bytes);
-+    b.write(result, heapFormat.count, length);
-+    b.end = Return(result);
-   }
-+  return f.finish(signature: _returnsReference);
++      Return(v(2)),
++    ),
++  ], signature: const CallSignature(references: {0})).optimize();
++  expect(f.blocks.expand(_fields), [1, 1]);
 +}
 +
-+/// Returns an array that the grant in use has room for, or the one put aside,
-+/// without a frame. Goes on with [rest] otherwise, or if more is to be cleared
-+/// than takes a call.
-+void _makeAtOnce(
-+  WordBuilder f,
-+  WordBlock b,
-+  WordBlock rest,
-+  ValueId tag,
-+  ValueId length,
-+  ValueId bytes, {
-+  required bool cleared,
-+  bool aside = false,
++void _unusedObject() {
++  final f = MirFunction(_name, [
++    BasicBlock(
++      b(0),
++      [v(0)],
++      [(v(1), NewInstance(7, 1, storage: .heap))],
++      Return(v(0)),
++    ),
++  ]).optimize();
++  expect(f.blocks.single.definitions, isEmpty);
++}
++
+ void _weakField() {
+   for (final (weak, reads) in [(true, 2), (false, 1)]) {
+     ReadField read() => ReadField(v(0), 0, reference: true, weak: weak);
+diff --git a/pub/dartc_optimize/test/ranges_test.dart b/pub/dartc_optimize/test/ranges_test.dart
+index 46c56db4..a53bf490 100644
+--- a/pub/dartc_optimize/test/ranges_test.dart
++++ b/pub/dartc_optimize/test/ranges_test.dart
+@@ -88,6 +88,13 @@ void main() {
+     expect(_masksAbove(tested: true), isTrue);
+     expect(_masksAbove(tested: false), isFalse);
+   });
++  test('a remainder of a number that is not negative says so', () {
++    expect(_natural(IntAnd.new, 0xffff), isTrue);
++    expect(_natural(IntSubtract.new, 1), isFalse);
++    // Products of remainders by 2^31 are ints, and by 2^32 they can wrap.
++    expect(_natural(IntAnd.new, (1 << 31) - 1, squares: true), isTrue);
++    expect(_natural(IntAnd.new, (1 << 32) - 1, squares: true), isFalse);
++  });
+   test('one more than an index is not zero', () {
+     expect(_testsNext(0), isFalse);
+     expect(_testsNext(-1), isTrue);
+@@ -127,6 +134,27 @@ bool _masksAbove({required bool tested}) {
+   return f.operations.values.any((op) => op is IntAnd);
+ }
+ 
++/// Whether the remainder of what [make] gives of a number and [n], or of the
++/// square of that, is known to be one of a number that is not negative.
++bool _natural(
++  BinaryWord Function(ValueId x, ValueId n) make,
++  int n, {
++  bool squares = false,
 +}) {
-+  if (cleared) {
-+    final small = f.block();
-+    b.branch(b.less(b.number(_few), bytes), rest, small);
-+    b = small;
-+  }
-+  final usual = f.block();
-+  final heap = b.data(heapState);
-+  final grant = aside ? b.offset(heap, _aside - _cursor) : heap;
-+  final object = _claim(b, usual, rest, grant, bytes).$1;
-+  usual.write(object, 0, tag);
-+  if (!cleared) return _endUnset(usual, object, length, bytes);
-+  final last = usual.offset(usual.sum(object, bytes), -8);
-+  final zero = usual.number(0);
-+  usual.write(last, 0, zero);
-+  // Two at a time, of which the second one can be the last again.
-+  final words = f.block(1), done = f.block();
-+  usual.jump(words, [usual.offset(object, heapFormat.offsetOf(0))]);
-+  final at = words.parameters.single, next = words.offset(at, 16);
-+  words.write(at, 0, zero);
-+  words.write(at, 8, zero);
-+  words.fork(words.less(next, last), words.edge([next]), done.edge());
-+  done.write(object, heapFormat.count, length);
-+  done.end = Return(object);
++  const v = ValueId.new, b = BlockId.new;
++  final f = MirFunction(_name, [
++    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(1), Edge(b(1)), Edge(b(2)))),
++    BasicBlock(b(1), [], [
++      (v(2), IntLiteral(n)),
++      (v(3), make(v(0), v(2))),
++      (v(4), IntMultiply(v(3), v(3))),
++      (v(5), IntModulo(v(squares ? 4 : 3), v(1))),
++    ], Return(v(5))),
++    BasicBlock(b(2), [], [], Return(v(0))),
++  ]).optimize();
++  return f.operations.values.whereType<IntModulo>().single.natural;
 +}
 +
-+/// Returns an array whose caller fills the payload. Equality also reads the
-+/// padding at the end of the last word. For an empty String this is the count.
-+void _endUnset(WordBlock b, ValueId result, ValueId length, ValueId bytes) {
-+  final zero = b.number(0);
-+  b.write(result, heapFormat.offsetOf(0), zero);
-+  b.write(b.sum(result, bytes), -8, zero);
-   b.write(result, heapFormat.count, length);
-   b.end = Return(result);
--  return f.finish(signature: _returnsReference);
- }
- 
- CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
-@@ -72,24 +121,31 @@ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
-   signature: _returnsReference,
- );
- 
--LirFunction _cleared(bool indexed) {
-+LirFunction _cleared(HeapPlan plan) {
-   final f = WordBuilder(_allocateCleared);
-   final entry = f.block(3);
-   final [bytes, tag, length] = entry.parameters;
--  _returnCleared(entry, tag, length, bytes, indexed);
-+  _returnCleared(f, entry, tag, length, bytes, plan);
-   return f.finish(signature: _returnsReference);
- }
- 
- /// Returns a new array whose elements are zero. Only what an earlier object may
- /// have used needs to be cleared.
- void _returnCleared(
-+  WordBuilder f,
-   WordBlock b,
-   ValueId tag,
-   ValueId length,
-   ValueId bytes,
--  bool indexed,
-+  HeapPlan plan,
- ) {
--  final heap = indexed ? b.data(heapState) : null;
-+  // In a small program the room for this counts for more than its time.
-+  if (plan._bumps && plan.large) {
-+    final rest = f.block();
-+    _makeAtOnce(f, b, rest, tag, length, bytes, cleared: true);
-+    b = rest;
-+  }
-+  final heap = plan.indexed ? b.data(heapState) : null;
-   if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
-   final result = b.add(_allocation(tag, bytes));
-   var used = bytes;
-@@ -102,6 +158,9 @@ void _returnCleared(
-   b.end = Return(result);
- }
- 
-+/// A call takes longer than to clear so many bytes in place.
-+const _few = 256;
-+
- /// The aligned size of an array of [length] elements, in the block that
- /// follows the check. Test the count before scaling it or adding the header.
- (WordBlock, ValueId) _arrayBytes(
-@@ -111,9 +170,10 @@ void _returnCleared(
-   int stride,
- ) {
-   final fits = f.block(), exhausted = f.block();
--  // The first page has the header. A row of ones is one instruction.
--  final limit = (_reserve - 4096) ~/ stride;
--  entry.branch(entry.less(entry.number(limit), length), exhausted, fits);
-+  // More than the heap can ever have, or a negative number.
-+  final most = _reserve ~/ stride;
-+  final beyond = entry.shiftedRight(length, most.bitLength - 1);
-+  entry.branch(beyond, exhausted, fits);
-   _abort(exhausted);
-   // A whole-word array already ends on a word boundary.
-   return (
-diff --git a/pub/dartc_runtime/lib/src/nursery.dart b/pub/dartc_runtime/lib/src/nursery.dart
-index 8552166a..5db58d3a 100644
---- a/pub/dartc_runtime/lib/src/nursery.dart
-+++ b/pub/dartc_runtime/lib/src/nursery.dart
-@@ -222,11 +222,17 @@ LirFunction _renewGrant() {
- /// Allocates by [base] outside of the chunks.
- LirFunction _allocateFixed(Declaration id, Declaration base) {
-   final f = WordBuilder(id), entry = f.block(2);
-+  final [length, tag] = entry.parameters;
-+  final (fits, bytes) = _arrayBytes(f, entry, length, 1);
-+  final young = f.block(), old = f.block();
-   final turn = f.block(), make = f.block(), back = f.block();
-   final done = f.block();
--  final heap = entry.data(heapState);
--  entry.write(heap, _fixed, entry.number(1));
--  entry.branch(entry.read(heap, _mode), turn, make);
-+  fits.branch(fits.read(fits.data(heapState), _mode), young, old);
-+  final cleared = base != allocateUnset;
-+  _makeAtOnce(f, young, old, tag, length, bytes, cleared: cleared, aside: true);
-+  final heap = old.data(heapState);
-+  old.write(heap, _fixed, old.number(1));
-+  old.branch(old.read(heap, _mode), turn, make);
-   turn.exchange();
-   turn.jump(make);
-   final result = make.add(
+ /// Whether a loop that counts up from [start] still tests that the next index
+ /// is not zero.
+ bool _testsNext(int start) {
