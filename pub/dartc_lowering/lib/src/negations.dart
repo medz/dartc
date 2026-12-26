@@ -7,7 +7,8 @@ List<BasicBlock<WordOp>> _testsOfComparisons(
   List<BasicBlock<WordOp>> blocks,
   int limit,
 ) {
-  final uses = Int32List(limit), ops = ValueTable<WordOp>(limit);
+  final uses = Int32List(limit), tests = Int32List(limit);
+  final ops = ValueTable<WordOp>(limit);
   for (final block in blocks) {
     for (final (_, op) in block.definitions) {
       for (final v in op.inputs) {
@@ -18,26 +19,31 @@ List<BasicBlock<WordOp>> _testsOfComparisons(
       uses[v.index]++;
     }
   }
-  return [for (final block in blocks) _swapped(block, uses, ops)];
+  return [for (final block in blocks) _swapped(block, uses, tests, ops)];
 }
 
-/// [ops] has only the operations of [block] while this lasts.
+/// While this lasts, [ops] has only the operations of [block], and [tests] how
+/// many of its choices and branches test each value.
 BasicBlock<WordOp> _swapped(
   BasicBlock<WordOp> block,
   Int32List uses,
+  Int32List tests,
   ValueTable<WordOp> ops,
 ) {
+  void count(int change) {
+    for (final (_, op) in block.definitions) {
+      if (op is SelectI64) tests[op.condition.index] += change;
+    }
+    if (block.end case Branch(:final condition)) {
+      tests[condition.index] += change;
+    }
+  }
+
+  count(1);
   for (final (id, op) in block.definitions) {
     ops[id] = op;
   }
   final unused = <ValueId>{};
-
-  /// How many choices and branches of the block test [condition].
-  int tests(ValueId condition) => [
-    for (final (_, op) in block.definitions)
-      if (op is SelectI64) op.condition,
-    if (block.end case final Branch end) end.condition,
-  ].where((v) => v == condition).length;
 
   /// The comparison that [condition] tests for being zero, if nothing else
   /// than tests here reads that.
@@ -50,7 +56,7 @@ BasicBlock<WordOp> _swapped(
       };
       if (tested != null &&
           ops[tested] is Comparison &&
-          uses[condition.index] == tests(condition)) {
+          uses[condition.index] == tests[condition.index]) {
         unused.add(condition);
         if (uses[zero!.index] == 1) unused.add(zero);
         return tested;
@@ -84,6 +90,7 @@ BasicBlock<WordOp> _swapped(
   for (final (id, _) in block.definitions) {
     ops.remove(id);
   }
+  count(-1);
   if (unused.isEmpty) return block;
   return block.changed(
     definitions: [
