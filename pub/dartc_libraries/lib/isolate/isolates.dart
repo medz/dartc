@@ -130,7 +130,7 @@ final class Isolate {
   void resume(Capability resumeCapability) => _tell(.resume, resumeCapability);
 
   void addOnExitListener(SendPort responsePort, {Object? response}) =>
-      _tell(.addExitListener, responsePort, response);
+      _tell(.addExitListener, responsePort, _simple(response));
 
   void removeOnExitListener(SendPort responsePort) =>
       _tell(.removeExitListener, responsePort);
@@ -145,7 +145,7 @@ final class Isolate {
     SendPort responsePort, {
     Object? response,
     int priority = immediate,
-  }) => _tell(.ping, responsePort, response);
+  }) => _tell(.ping, responsePort, _simple(response));
 
   void addErrorListener(SendPort port) => _tell(.addErrorListener, port);
 
@@ -176,6 +176,31 @@ final class Isolate {
     finalMessagePort?.send(message);
     _Life.current.end();
   }
+}
+
+/// Gives [response] if also an isolate with other code could get it, as the
+/// documentation of [Isolate.ping] asks for. A list, set or map counts as what
+/// it holds, whatever its class.
+Object? _simple(Object? response) {
+  final seen = Set<Object>.identity(), left = [response];
+  while (left.isNotEmpty) {
+    switch (left.removeLast()) {
+      case null || bool() || num() || String() || Type():
+      case _SendPort() || _Capability() || _Transferable():
+        break;
+      case final Iterable<Object?> all && (List() || Set()):
+        if (seen.add(all)) left.addAll(all);
+      case final Map<Object?, Object?> map:
+        if (seen.add(map)) {
+          left
+            ..addAll(map.keys)
+            ..addAll(map.values);
+        }
+      case final other:
+        throw ArgumentError.value(other, 'response', 'Not a simple value');
+    }
+  }
+  return response;
 }
 
 /// What [Isolate.run] gets if all went well.
