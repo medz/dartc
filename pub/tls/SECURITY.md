@@ -58,19 +58,24 @@ system writes to disk.
   server has proved that it has the key of its certificate and the caller has
   said that this is the server that was meant. No text of the server is shown
   before that either.
-- What the client cannot accept ends the connection with an alert. After that, no
+- A server shows no text of a client that has to say who it is, and sends none
+  itself, before the client has proved that it has the key of its certificate and
+  the caller has said that this is somebody to talk to.
+- What a side cannot accept ends the connection with an alert. After that, no
   text is shown and none is sent.
 - The end of the network without a word of the server is a failure, since
   somebody may have cut the connection. Many servers of HTTP end that way, so
   what came before counts if its own length says that it is whole. An answer of
   HTTP without a length may be cut. The `HttpClient` of the Dart SDK takes it as
   whole nevertheless, and that of dartc does not.
-- A message has at most 128 KiB, so a server cannot fill the memory. It can
+- A message has at most 128 KiB, so nobody can fill the memory with one. It can
   change its key, or say something else that leads nowhere, at most 32 times in a
   row. There is no limit for tickets and empty texts, which the standard wants to
-  be ignored, and which cost the server as much.
+  be ignored, and which cost the other side as much.
 - Each key of TLS 1.3 protects at most 2^23 records. TLS 1.2 has only one, so a
   connection with AES-GCM ends after 2^24.5.
+- A `TlsServerSocket` ends a connection with a client that takes longer than its
+  `patience` to come to an agreement. It does not limit how many there are.
 - A server of TLS 1.2 has to know the extension against confused connections
   ([RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)), and nothing is
   negotiated again. One without the extended main secret
@@ -95,11 +100,11 @@ a certificate that RC2 with 40 bits encrypts.
 
 ## Certificates
 
-A server chooses the bytes of its certificate, so nothing trusts them before a
+The other side chooses the bytes of its certificate, so nothing trusts them before a
 root vouches for them. Reading them needs no recursion, checks every length, and
 fails only with a `TlsFailure`. The search for a root checks at most 100
-signatures, allows at most six certificates between that of the server and the
-root, and compares a limited number of bytes of names.
+signatures, allows at most six certificates between that of the other side
+and the root, and compares a limited number of bytes of names.
 
 - Nothing asks whether a certificate was **revoked**.
 - Signatures with SHA-1 or MD5, RSA keys of less than 2,048 bits, and keys that

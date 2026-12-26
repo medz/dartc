@@ -39,8 +39,9 @@ final class Certificate(final Uint8List bytes) {
   /// What the key may be used for, or null if it is for everything.
   int? _usage;
 
-  /// Whether the certificate, or one that it signs, may be that of a server.
-  var isForServers = true;
+  /// Whether the certificate, or one that it signs, may be that of a server, and
+  /// that of a client.
+  var isForServers = true, isForClients = true;
 
   /// The names of the owner besides [subject].
   var names = const <GeneralName>[];
@@ -128,7 +129,7 @@ final class Certificate(final Uint8List bytes) {
         case 30:
           constraints = .new(value.read(Tag.sequence));
         case 37:
-          isForServers = _areForServers(value.read(Tag.sequence));
+          _readPurposes(value.read(Tag.sequence));
         case 32:
           final isKnown = _readPolicies(value.read(Tag.sequence));
           asksForUnknown |= isCritical && !isKnown;
@@ -182,14 +183,14 @@ final class Certificate(final Uint8List bytes) {
     } while (!mappings.isEmpty);
   }
 
-  /// Whether one of [purposes] is that of a server or any.
-  static bool _areForServers(DerReader purposes) {
-    var result = false;
+  void _readPurposes(DerReader purposes) {
+    isForServers = isForClients = false;
     do {
       final id = purposes.value(Tag.identifier);
-      result |= isSame(id, _anyPurpose) || isSame(id, _serverPurpose);
+      final isAny = isSame(id, _anyPurpose);
+      isForServers |= isAny || isSame(id, _serverPurpose);
+      isForClients |= isAny || isSame(id, _clientPurpose);
     } while (!purposes.isEmpty);
-    return result;
   }
 }
 
@@ -199,3 +200,4 @@ const _notice = [0x2b, 6, 1, 5, 5, 7, 2, 2];
 
 const _anyPurpose = [0x55, 0x1d, 0x25, 0];
 const _serverPurpose = [0x2b, 6, 1, 5, 5, 7, 3, 1];
+const _clientPurpose = [0x2b, 6, 1, 5, 5, 7, 3, 2];

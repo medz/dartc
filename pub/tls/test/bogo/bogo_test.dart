@@ -14,11 +14,14 @@ const _source = 'https://boringssl.googlesource.com/boringssl';
 /// this.
 const _failure = 'TlsFailure:';
 
-/// What a server says to a client that is too new for it.
-const _isOlder = 'client did not offer any supported protocol versions';
+/// What each side says to one that speaks only versions before TLS 1.2.
+const _isOlder = [
+  'client did not offer any supported protocol versions',
+  'The client speaks no version of TLS that the server does.',
+];
 
 void main() {
-  test('the servers of BoGo', () async {
+  test('the other sides of BoGo', () async {
     final work = Directory('.dart_tool/bogo/$_commit').absolute;
     final runner = '${work.path}/source/ssl/test/runner';
     final program = '${work.path}/runner', shim = '${work.path}/shim';
@@ -53,7 +56,7 @@ void _judge(File report, String output) {
       if ((value! as Map<String, Object?>)['actual'] == result) name,
   };
 
-  /// What the servers say of the case [name].
+  /// What BoGo says of the case [name].
   String reportOf(String name) {
     final at = output.indexOf('FAILED ($name)');
     return output
@@ -65,13 +68,13 @@ void _judge(File report, String output) {
   // Many cases are there for each version, also for those before TLS 1.2.
   final failed = {
     for (final name in all('FAIL'))
-      if (!reportOf(name).contains(_isOlder)) name,
+      if (!_isOlder.any(reportOf(name).contains)) name,
   };
   final expected = {for (final names in _differences.values) ...names};
   failed.difference(expected).map(reportOf).forEach(printOnFailure);
   expect(failed, expected);
-  // The others ask for what the client does not have, or are for servers.
-  expect(all('PASS').length, greaterThanOrEqualTo(540));
+  // The others ask for what this package does not have.
+  expect(all('PASS').length, greaterThanOrEqualTo(970));
 }
 
 /// Fetches the source below [work], and builds what is in [runner] of it.
@@ -91,7 +94,7 @@ Future<void> _build(Directory work, String runner, String program) async {
   await _run('go', ['test', '-c', '-o', program], directory: runner);
 }
 
-/// The directories of BoringSSL that its servers consist of.
+/// The directories of BoringSSL that BoGo consists of.
 const _parts = ['ssl/test', 'crypto/internal', 'util/testresult'];
 
 Future<void> _run(
@@ -111,7 +114,7 @@ Future<void> _run(
   }
 }
 
-/// What the client has to print for each error that a case in [runner] expects.
+/// What a side has to print for each error that a case in [runner] expects.
 /// Its own words are not those of BoringSSL. The alerts are compared anyway.
 Map<String, List<String>> _errors(String runner) => {
   '': [_failure],
@@ -148,6 +151,52 @@ final _differences = {
     'TLS-TLS12-RSA_WITH_AES_256_CBC_SHA-LargeRecord',
     'TLS-TLS12-RSA_WITH_AES_256_GCM_SHA384-LargeRecord',
   ],
+  'The client has no cipher, no group or no kind of signature that the server '
+      'has. Ciphers without forward secrecy and SHA-1 are not there '
+      '(RFC 9325, 4.1).': [
+    for (final way in [
+      '',
+      '-ImplicitHandshake',
+      '-PackHandshake',
+      '-SplitHandshakeRecords',
+    ]) ...['Basic-Server-RSA-TLS-Async$way', 'Basic-Server-RSA-TLS-Sync$way'],
+    'EmptyExtensions-ClientHello-TLS12',
+    'NoCommonCurves',
+    'NoCommonSignatureAlgorithms-TLS12-Fallback',
+    'OmitExtensions-ClientHello-TLS12',
+    'Resume-Server-CipherNotPreferred',
+    'Server-SignDefault-ECDSA_SHA1-TLS12',
+    'Server-SignDefault-RSA_PKCS1_SHA1-TLS12',
+    'ServerAuth-SHA1-Fallback-ECDSA',
+    'ServerAuth-SHA1-Fallback-RSA',
+  ],
+  'A client of TLS 1.2 that does not say which groups it knows may know any '
+      '(RFC 8422, 4).': [
+    'NoSupportedCurves',
+  ],
+  'A server takes the key that the client sent, rather than ask for a better '
+      'one.': [
+    'SendHelloRetryRequest-2-TLS13',
+  ],
+  'The server ignores extensions that it has no use for (RFC 9846, 4.2).': [
+    'DuplicateCertCompressionExt-TLS12',
+    'DuplicateCertCompressionExt-TLS13',
+    'ExtensionTrailingData-CertificateAuthorities-Server-TLS-TLS13',
+    'ExtensionTrailingData-ServerName-Server-TLS-TLS12',
+    'ExtensionTrailingData-ServerName-Server-TLS-TLS13',
+    'ExtensionTrailingData-TrustAnchors-ClientHello-Server-TLS-TLS13',
+    'PAKE-Extension-Duplicate',
+    'RejectEmptyCertificateAuthorities-Server-TLS-TLS13',
+    'ServerCertificateType-Server-RejectsDefaultOnly-TLS12',
+    'ServerCertificateType-Server-RejectsDefaultOnly-TLS13',
+    'TLS-ECH-Server-ECHInner',
+    'TLS-ECH-Server-ECHInner-HelloRetryRequest',
+    'TLS-ECH-Server-ECHInner-NotEmpty',
+    'TrustAnchors-Empty-ClientHello',
+    'TrustAnchors-NonMinimalComponent-ClientHello',
+    'TrustAnchors-TooLong-ClientHello',
+    'TrustAnchors-TruncatedComponent-ClientHello',
+  ],
   'A server of TLS 1.2 has to say that it does not confuse connections '
       '(RFC 9325, 3.5).': [
     'EmptyExtensions-ServerHello-TLS12',
@@ -164,15 +213,19 @@ final _differences = {
     'StrayHelloRequest',
     'StrayHelloRequest-Packed',
   ],
-  'The client declines another handshake and goes on (RFC 5246, 7.4.1.1).': [
+  'Either side declines another handshake and goes on (RFC 5246, 7.2.2 and '
+      '7.4.1.1).': [
     'Renegotiate-Client-Forbidden-1',
     'Renegotiate-Client-NoIgnore',
+    'Renegotiate-Server-Forbidden',
   ],
   'This sign of an old JDK is in no standard.': [
     'Client-RejectJDK11DowngradeRandom',
   ],
   'The version of a record says nothing (RFC 9846, 5.1).': [
     'CheckRecordVersion-TLS13',
+    'GarbageInitialRecordVersion-TLS12',
+    'GarbageInitialRecordVersion-TLS13',
   ],
   'Another alert is right (RFC 9846, 4.2.3, 4.3, 5 and 6.2).': [
     // A compression, which there is none of.
@@ -180,27 +233,33 @@ final _differences = {
     // What reads well and makes no sense, such as the same extension twice.
     'DuplicateExtensionClient-TLS-TLS12',
     'DuplicateExtensionClient-TLS-TLS13',
+    for (final version in ['1', '11', '12', '13'])
+      'DuplicateExtensionServer-TLS-TLS$version',
     // An extension that is known, in a wrong message.
     'EncryptedExtensionsWithKeyShare-TLS13',
     // A certificate that is not one.
     'GarbageCertificate-Client-TLS12',
     'GarbageCertificate-Client-TLS13',
+    'GarbageCertificate-Server-TLS12',
+    'GarbageCertificate-Server-TLS13',
     // A record that should be protected.
     'UnencryptedEncryptedExtensions',
   ],
   'The key of the certificate is refused before its signature.': [
-    'Client-VerifyDefault-ECDSA_P521_SHA512-TLS13',
-    'Client-VerifyDefault-Ed25519-TLS12',
-    'Client-VerifyDefault-Ed25519-TLS13',
-    'Client-VerifyDefault-ML-DSA-44-TLS12',
-    'Client-VerifyDefault-ML-DSA-65-TLS12',
-    'Client-VerifyDefault-ML-DSA-87-TLS12',
+    for (final side in ['Client', 'Server']) ...[
+      '$side-VerifyDefault-ECDSA_P521_SHA512-TLS13',
+      '$side-VerifyDefault-Ed25519-TLS12',
+      '$side-VerifyDefault-Ed25519-TLS13',
+      for (final size in ['44', '65', '87'])
+        '$side-VerifyDefault-ML-DSA-$size-TLS12',
+    ],
     'Ed25519DefaultDisable-NoAccept',
   ],
   'ML-DSA and ML-KEM are not there.': [
-    'Client-VerifyDefault-ML-DSA-44-TLS13',
-    'Client-VerifyDefault-ML-DSA-65-TLS13',
-    'Client-VerifyDefault-ML-DSA-87-TLS13',
+    for (final side in ['Client', 'Server'])
+      for (final size in ['44', '65', '87'])
+        '$side-VerifyDefault-ML-DSA-$size-TLS13',
+    'PostQuantumEnabledByDefaultForAServer',
     'PostQuantumEnabledByDefaultInClients',
   ],
   'Nobody can turn off a group or a kind of signature.': [
@@ -248,13 +307,15 @@ final _differences = {
     'NoCommonAlgorithms',
     'NoCommonAlgorithms-TLS13',
   ],
-  'Nobody can choose the kind of signature that the client makes.': [
-    'Client-Sign-Negotiate-ECDSA_P384_SHA384-TLS12',
-    for (final hash in ['256', '384', '512'])
-      'Client-Sign-Negotiate-RSA_PKCS1_SHA$hash-TLS12',
-    for (final hash in ['384', '512'])
-      for (final version in ['12', '13'])
-        'Client-Sign-Negotiate-RSA_PSS_SHA$hash-TLS$version',
+  'Nobody can choose the kind of signature that a side makes.': [
+    for (final side in ['Client', 'Server']) ...[
+      '$side-Sign-Negotiate-ECDSA_P384_SHA384-TLS12',
+      for (final hash in ['256', '384', '512'])
+        '$side-Sign-Negotiate-RSA_PKCS1_SHA$hash-TLS12',
+      for (final hash in ['384', '512'])
+        for (final version in ['12', '13'])
+          '$side-Sign-Negotiate-RSA_PSS_SHA$hash-TLS$version',
+    ],
   ],
   'Empty texts may hide how much is sent (RFC 9846, 5.1), and each costs the '
       'server as much.': [
@@ -267,5 +328,6 @@ final _differences = {
     'SendUserCanceledAlerts-TooMany-TLS13',
     'SendWarningAlerts-TooMany',
     'SendWarningAlerts-TooMany-Async',
+    'SkipEarlyData-TooMuchData-TLS13',
   ],
 };

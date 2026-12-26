@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 import 'package:tls/src/certificate.dart';
 import 'package:tls/src/cipher_suite.dart';
-import 'package:tls/src/client.dart';
+import 'package:tls/src/connection.dart';
 import 'package:tls/src/failure.dart';
 import 'package:tls/src/handshake.dart';
 import 'package:tls/src/key_exchange.dart';

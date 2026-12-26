@@ -7,14 +7,14 @@ import 'dart:typed_data';
 
 import 'failure.dart';
 
-/// Asks the system whether [certificates], that of the server [host] first, are
-/// to be trusted at the time [now].
+/// Asks the system whether [certificates], that of the server [host] first, or of
+/// a client if that is null, are to be trusted at the time [now].
 ///
 /// It does not load what the server left out, so this waits for no other
 /// server.
 TlsFailure? judgeByApple(
   List<Uint8List> certificates,
-  String host,
+  String? host,
   DateTime now,
 ) {
   final objects = <int>[];
@@ -43,13 +43,14 @@ TlsFailure? judgeByApple(
         'The system cannot read the certificate.',
       );
     }
-    final name = utf8.encode(host);
-    final policy = _withBytes(
-      name,
-      (memory) => keep(
-        _newPolicy(1, keep(_newText(0, memory.address, name.length, _utf8, 0))),
-      ),
-    );
+    final name = host == null
+        ? 0
+        : _withBytes(
+            utf8.encode(host),
+            (memory) =>
+                keep(_newText(0, memory.address, host.length, _utf8, 0)),
+          );
+    final policy = keep(_newPolicy(host == null ? 0 : 1, name));
     // Dates count from the start of 2001.
     final seconds = now.millisecondsSinceEpoch / 1000 - 978307200;
     return _inMemory(8, (memory) {

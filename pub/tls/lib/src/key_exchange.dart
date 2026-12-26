@@ -14,7 +14,11 @@ enum Group(final int code) {
   p256(23),
   p384(24);
 
-  Curve? get _curve => switch (this) {
+  /// The group with that number, or null if it is not known.
+  static Group? of(int code) =>
+      values.where((group) => group.code == code).firstOrNull;
+
+  Curve? get curve => switch (this) {
     .x25519 => null,
     .p256 => .p256,
     .p384 => .p384,
@@ -31,17 +35,17 @@ Uint8List randomBytes(Random random, int count) {
   return bytes;
 }
 
-/// The part of a client in one exchange: a private key that nothing else uses,
-/// and what the server needs of it.
+/// The part of a side in one exchange: a private key that nothing else uses,
+/// and what the other side needs of it.
 final class KeyShare._(
   final Group group,
   final Uint8List _key,
 
-  /// What the server gets.
+  /// What the other side gets.
   final Uint8List public,
 ) {
   factory(Group group, Random random) {
-    final curve = group._curve;
+    final curve = group.curve;
     if (curve == null) {
       final key = randomBytes(random, 32);
       return KeyShare._(group, key, x25519PublicKey(key));
@@ -53,10 +57,10 @@ final class KeyShare._(
     }
   }
 
-  /// The secret that follows from [answer] of the server, or null if that is
+  /// The secret that follows from [answer] of the other side, or null if that is
   /// none.
   Uint8List? secret(Uint8List answer) =>
-      group._curve?.secret(_key, answer) ??
+      group.curve?.secret(_key, answer) ??
       (group == .x25519 ? x25519Secret(_key, answer) : null);
 
   /// Overwrites the private key.

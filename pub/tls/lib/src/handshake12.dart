@@ -6,6 +6,7 @@ library;
 import 'dart:typed_data';
 
 import 'channel.dart';
+import 'cipher_suite.dart';
 import 'failure.dart';
 import 'handshake.dart';
 import 'hello.dart';
@@ -13,25 +14,160 @@ import 'hmac.dart';
 import 'key_exchange.dart';
 import 'key_schedule.dart';
 import 'message.dart';
+import 'public_key.dart';
 import 'record.dart';
 import 'signature.dart';
 
-/// What a client waits for.
+/// What a side waits for.
 enum _Step() {
   certificate,
   keyExchange,
   done,
-  verdict,
+  proof,
   change,
   finished,
+  verdict,
   nothing,
 }
 
-/// The part of a client after the server chose TLS 1.2 by its answer.
-final class Handshake12(
+/// What a side does after the server chose TLS 1.2.
+sealed class Handshake12(
   super.channel,
   super.said,
-  super.hello,
+  super.suite, {
+  required super.random,
+  required super.log,
+  required super.identity,
+  super.protocol,
+
+  /// How many records to protect with the key of AES-GCM.
+  required final int _recordsPerKey,
+}) extends Handshake {
+  late _Step _step = _start;
+
+  /// What all keys come from.
+  Uint8List? _secret;
+  Protection? _reading, _writing;
+
+  bool get _isClient;
+
+  /// What this side waits for first.
+  _Step get _start;
+
+  @override
+  TlsState get state => switch (_step) {
+    .verdict => .judging,
+    .nothing => .open,
+    _ => .shaking,
+  };
+
+  /// Makes the keys of both sides from the [shared] secret, which this
+  /// overwrites, and from what they said at random. All that they said so far
+  /// is in it too if this [isBound], so that no other connection has the same.
+  /// https://www.rfc-editor.org/rfc/rfc7627
+  void _makeKeys(
+    Uint8List shared,
+    Uint8List client,
+    Uint8List server, {
+    required bool isBound,
+  }) {
+    final secret = _secret = expand12(
+      suite.hash,
+      shared,
+      isBound ? 'extended master secret' : 'master secret',
+      isBound ? said.digest : Uint8List.fromList([...client, ...server]),
+      48,
+    );
+    shared.fillRange(0, shared.length, 0);
+    log('CLIENT_RANDOM', secret);
+    final (first, second) = protections12(suite, secret, client, server);
+    _writing = _isClient ? first : second;
+    _reading = _isClient ? second : first;
+  }
+
+  /// What a side says at the end of the handshake.
+  Uint8List _finished({required bool byClient}) => expand12(
+    suite.hash,
+    _secret!,
+    byClient ? 'client finished' : 'server finished',
+    said.digest,
+    12,
+  );
+
+  /// Says that all that follows is protected, and that this is all.
+  void _sayFinished() {
+    channel
+      ..sendChange()
+      ..changeWriting(_writing!);
+    say(MessageType.finished, _finished(byClient: _isClient));
+  }
+
+  @override
+  void takeChange(Uint8List content) {
+    if (_step != .change || content.length != 1 || content[0] != 1) {
+      throw unexpected;
+    }
+    channel.changeReading(_reading!);
+    _step = .finished;
+  }
+
+  /// Checks that the other side saw the same messages.
+  void _checkFinished(Uint8List message) {
+    final code = Uint8List.sublistView(message, messageHeader);
+    if (!isSameCode(_finished(byClient: !_isClient), code)) {
+      throw changedHandshake;
+    }
+  }
+
+  static List<Uint8List> _certificatesIn(FieldReader fields) {
+    final list = fields.part(3), found = <Uint8List>[];
+    fields.close();
+    while (!list.isEmpty) {
+      found.add(list.list(3));
+    }
+    return found;
+  }
+
+  /// Tells who this side is, if it [tells].
+  void _introduce({required bool tells}) => say(
+    MessageType.certificate,
+    sized(3, [
+      if (tells)
+        for (final bytes in identity!.certificates) ...sized(3, bytes),
+    ]),
+  );
+
+  @override
+  void prepareText() {
+    if (suite.cipher == .chaCha20 || channel.written < _recordsPerKey) return;
+    // Nobody can take another key in this version.
+    throw const TlsFailure(
+      .internalError,
+      'The connection has sent as much as its key is good for.',
+    );
+  }
+
+  /// Overwrites the secret, which only the handshake needs.
+  void _forget() => _secret?.fillRange(0, _secret!.length, 0);
+
+  @override
+  void clear() {
+    _forget();
+    _reading?.clear();
+    _writing?.clear();
+  }
+
+  /// The kinds of keys that sign, by their numbers for certificates.
+  static const _rsa = 1, _curve = 64;
+
+  /// How a group is told: by its name.
+  static const _named = 3;
+}
+
+final class ClientHandshake12(
+  super.channel,
+  super.said,
+  @override final ClientHello hello,
   super.suite,
   final ServerHello _answer, {
 
@@ -40,19 +176,11 @@ final class Handshake12(
   required super.random,
   required super.log,
   required super.identity,
-
-  /// How many records to protect with the key of AES-GCM.
-  required final int _recordsPerKey,
-}) extends Handshake {
-  var _step = _Step.certificate;
-
+  required super.recordsPerKey,
+}) extends Handshake12 with OfClient {
   /// The key of this side, and what the server gave for it.
-  late final KeyShare _share;
+  KeyShare? _share;
   late final Uint8List _public;
-
-  /// What all keys come from.
-  late final Uint8List _secret;
-  Protection? _reading;
 
   /// Whether the server takes certificates with such a key as the client has.
   var _takesKey = false;
@@ -76,11 +204,7 @@ final class Handshake12(
         'The server may confuse connections.',
       );
     }
-    if (extensions[Extension.pointFormats] case final bytes?) {
-      final fields = FieldReader(bytes), formats = fields.list(1);
-      fields.close();
-      if (!formats.contains(0)) throw _wrong;
-    }
+    checkPointFormats(extensions[Extension.pointFormats]);
     if (extensions[Extension.mainSecret]?.isNotEmpty ?? false) {
       throw malformedMessage;
     }
@@ -88,11 +212,10 @@ final class Handshake12(
   }
 
   @override
-  TlsState get state => switch (_step) {
-    .verdict => .judging,
-    .nothing => .open,
-    _ => .shaking,
-  };
+  bool get _isClient => true;
+
+  @override
+  _Step get _start => .certificate;
 
   @override
   void take(Uint8List message) {
@@ -105,12 +228,7 @@ final class Handshake12(
         if (_step == .nothing) channel.sendAlert(.noRenegotiation);
         return;
       case (.certificate, MessageType.certificate):
-        final list = fields.part(3), found = <Uint8List>[];
-        fields.close();
-        while (!list.isEmpty) {
-          found.add(list.list(3));
-        }
-        keepCertificates(found);
+        keepCertificates(Handshake12._certificatesIn(fields));
         _step = .keyExchange;
       case (.keyExchange, MessageType.serverKeyExchange):
         _exchange(message, fields);
@@ -123,13 +241,15 @@ final class Handshake12(
         fields
           ..list(2)
           ..close();
-        const rsa = 1, curve = 64;
-        _takesKey = kinds.contains(identity?.key.curve == null ? rsa : curve);
+        _takesKey = kinds.contains(
+          identity?.key.curve == null ? Handshake12._rsa : Handshake12._curve,
+        );
       case (.done, MessageType.serverHelloDone):
         fields.close();
         _step = .verdict;
       case (.finished, MessageType.finished):
-        _checkFinished(message, 'server finished');
+        _checkFinished(message);
+        _forget();
         _step = .nothing;
       default:
         throw unexpected;
@@ -139,13 +259,12 @@ final class Handshake12(
 
   /// Takes the key of the server, which the key of its certificate signed.
   void _exchange(Uint8List message, FieldReader fields) {
-    const named = 3;
     final kind = fields.number(1), code = fields.number(2);
     _public = Uint8List.fromList(fields.list(1));
-    final group = Group.values.where((group) => group.code == code).firstOrNull;
-    if (kind != named || group == null) throw _wrong;
+    final group = Group.of(code);
+    if (kind != Handshake12._named || group == null) throw Handshake.wrong;
     final key = signerKey;
-    if ((key.curve == null) != (suite.signer == .rsa)) {
+    if (Signer.of(key.curve) != suite.signer) {
       throw const TlsFailure(
         .illegalParameter,
         'The certificate of the server does not fit the cipher.',
@@ -169,97 +288,131 @@ final class Handshake12(
   @override
   void accept() {
     final kind = _takesKey ? kindOfProof(isOld: true) : null;
-    if (wanted != null) {
-      _send(
-        MessageType.certificate,
-        sized(3, [
-          if (kind != null)
-            for (final bytes in identity!.certificates) ...sized(3, bytes),
-        ]),
-      );
-    }
-    final secret = _share.secret(_public);
-    if (secret == null) throw _wrong;
-    _send(MessageType.clientKeyExchange, sized(1, _share.public));
-    _share.clear();
-    // With all that both sides said, no other connection has the same secret.
-    // https://www.rfc-editor.org/rfc/rfc7627
-    final isBound = _answer.extensions.containsKey(Extension.mainSecret);
-    _secret = expand12(
-      suite.hash,
+    if (wanted != null) _introduce(tells: kind != null);
+    final share = _share!, secret = share.secret(_public);
+    if (secret == null) throw Handshake.wrong;
+    say(MessageType.clientKeyExchange, sized(1, share.public));
+    share.clear();
+    _makeKeys(
       secret,
-      isBound ? 'extended master secret' : 'master secret',
-      isBound
-          ? said.digest
-          : Uint8List.fromList([...hello.random, ..._answer.random]),
-      48,
-    );
-    secret.fillRange(0, secret.length, 0);
-    log('CLIENT_RANDOM', _secret);
-    if (kind != null) {
-      _send(MessageType.certificateVerify, proofOf(kind, said.messages));
-    }
-    final (own, peer) = protections12(
-      suite,
-      _secret,
       hello.random,
       _answer.random,
+      isBound: _answer.extensions.containsKey(Extension.mainSecret),
     );
-    _reading = peer;
-    channel
-      ..sendChange()
-      ..changeWriting(own);
-    _send(MessageType.finished, _finished('client finished'));
-    _step = .change;
-  }
-
-  void _send(int type, List<int> content) {
-    final bytes = message(type, content);
-    said.add(bytes);
-    channel.sendMessage(bytes);
-  }
-
-  /// What a side says at the end of the handshake.
-  Uint8List _finished(String label) =>
-      expand12(suite.hash, _secret, label, said.digest, 12);
-
-  @override
-  void takeChange(Uint8List content) {
-    if (_step != .change || content.length != 1 || content[0] != 1) {
-      throw unexpected;
+    if (kind != null) {
+      say(MessageType.certificateVerify, proofOf(kind, said.messages));
     }
-    channel.changeReading(_reading!);
-    _step = .finished;
-  }
-
-  /// Checks that the server saw the same messages.
-  void _checkFinished(Uint8List message, String label) {
-    final code = Uint8List.sublistView(message, messageHeader);
-    if (!isSameCode(_finished(label), code)) throw changedHandshake;
-    _secret.fillRange(0, _secret.length, 0);
-  }
-
-  @override
-  void prepareText() {
-    if (suite.cipher == .chaCha20 || channel.written < _recordsPerKey) return;
-    // Nobody can take another key in this version.
-    throw const TlsFailure(
-      .internalError,
-      'The connection has sent as much as its key is good for.',
-    );
+    _sayFinished();
+    _step = .change;
   }
 
   @override
   void clear() {
-    if (_step.index > _Step.verdict.index) {
-      _secret.fillRange(0, _secret.length, 0);
+    super.clear();
+    _share?.clear();
+  }
+}
+
+final class ServerHandshake12(
+  super.channel,
+  super.said,
+  super.suite,
+
+  /// What both sides said at random.
+  final Uint8List _client,
+  final Uint8List _server, {
+  required super.random,
+  required super.log,
+  required super.identity,
+  required super.recordsPerKey,
+
+  /// Where the keys come from, and how this side signs.
+  required Group group,
+  required (int, SignatureAlgorithm) kind,
+
+  /// Whether the client has what binds the keys to all that both sides say.
+  required final bool _isBound,
+  @override required final ClientWish? wish,
+  super.protocol,
+}) extends Handshake12 with OfServer {
+  final KeyShare _share = KeyShare(group, random);
+
+  this {
+    channel.expectChange();
+    _introduce(tells: true);
+    final part = [
+      Handshake12._named,
+      ...field(2, group.code),
+      ...sized(1, _share.public),
+    ];
+    final content = Uint8List.fromList([..._client, ..._server, ...part]);
+    say(MessageType.serverKeyExchange, [...part, ...proofOf(kind, content)]);
+    if (wish case final wish?) {
+      say(MessageType.certificateRequest, [
+        ...sized(1, [Handshake12._curve, Handshake12._rsa]),
+        ...sized(2, [for (final kind in signatureKinds) ...field(2, kind)]),
+        ...sized(2, [for (final name in wish.authorities) ...sized(2, name)]),
+      ]);
     }
-    if (_step.index > _Step.keyExchange.index) _share.clear();
-    _reading?.clear();
+    say(MessageType.serverHelloDone, const []);
   }
 
-  static const _wrong = TlsFailure(
-    .illegalParameter,
-    'The server said something that makes no sense.',
-  );
+  @override
+  bool get _isClient => false;
+
+  @override
+  _Step get _start => wish == null ? .keyExchange : .certificate;
+
+  @override
+  void take(Uint8List message) {
+    final fields = FieldReader.of(message);
+    switch ((_step, message[0])) {
+      case (.nothing, MessageType.clientHello):
+        // It wants another handshake.
+        channel
+          ..countIdle()
+          ..sendAlert(.noRenegotiation);
+        return;
+      case (.certificate, MessageType.certificate):
+        final found = Handshake12._certificatesIn(fields);
+        takeCertificates(found, .handshakeFailure);
+        _step = .keyExchange;
+      case (.keyExchange, MessageType.clientKeyExchange):
+        final public = fields.list(1);
+        fields.close();
+        final secret = _share.secret(public);
+        if (secret == null) throw Handshake.wrong;
+        _share.clear();
+        said.add(message);
+        _makeKeys(secret, _client, _server, isBound: _isBound);
+        _step = certificates.isEmpty ? .change : .proof;
+        return;
+      case (.proof, MessageType.certificateVerify):
+        checkSignature(fields, signerKey, said.messages, isOld: true);
+        _step = .change;
+      case (.finished, MessageType.finished):
+        _checkFinished(message);
+        said.add(message);
+        _step = .verdict;
+        // Nobody has to judge a client that does not tell who it is.
+        if (certificates.isEmpty) accept();
+        return;
+      default:
+        throw unexpected;
+    }
+    said.add(message);
+  }
+
+  @override
+  void accept() {
+    _sayFinished();
+    _forget();
+    _step = .nothing;
+  }
+
+  @override
+  void clear() {
+    super.clear();
+    _share.clear();
+  }
 }

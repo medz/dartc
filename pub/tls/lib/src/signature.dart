@@ -22,7 +22,7 @@ final class _Kind(
       : this.curve == curve && scheme != .pkcs1;
 }
 
-/// All kinds, those first that a client likes most. The ones of PKCS #1 are for
+/// All kinds, the best first. The ones of PKCS #1 are for
 /// certificates and for TLS 1.2.
 final _kinds = {
   0x0403: _Kind(.ecdsa, Sha256.new, .p256),
@@ -35,7 +35,7 @@ final _kinds = {
   0x0601: _Kind(.pkcs1, Sha512.new),
 };
 
-/// The numbers of the kinds that a client knows.
+/// The numbers of the kinds that are known.
 Iterable<int> get signatureKinds => _kinds.keys;
 
 /// The kind of signature by [key] that this side likes most of the [wanted]
@@ -71,14 +71,14 @@ void checkSignature(
   if (kind == null || !kind.fits(key.curve, isOld: isOld)) {
     throw const TlsFailure(
       .illegalParameter,
-      'The server signed in a way that does not fit its key.',
+      'The other side signed in a way that does not fit its key.',
     );
   }
   final algorithm = SignatureAlgorithm(kind.scheme, kind.hash);
   if (!key.verify(algorithm, content, signature)) {
     throw const TlsFailure(
       .decryptError,
-      'The server does not have the key of its certificate.',
+      'The other side does not have the key of its certificate.',
     );
   }
 }
