@@ -2,19 +2,23 @@ part of '../dartc_frontend.dart';
 
 /// That no object of the program has a type argument below [limit] for which
 /// a value of the type [own] would not have the [type], which names that
-/// argument as [variable]. Code that relies on it leaves out the check that a
-/// covariant parameter needs, and is built again if an object denies it.
-final class _Assumption(
+/// argument as [variable].
+base class _Claim(
   final TypeParameterElement variable,
   final DartType limit,
   final DartType own,
   final DartType type,
-
-  /// Where it is among those of all variables.
-  final (int, int) place,
 ) {
-  final users = <_Unit>{};
-  bool holds = true;
+  @override
+  bool operator ==(Object other) =>
+      other is _Claim &&
+      other.variable == variable &&
+      other.limit == limit &&
+      other.own == own &&
+      other.type == type;
+
+  @override
+  int get hashCode => Object.hash(variable, limit, own, type);
 
   /// Whether this still holds where an object has the [argument].
   bool allows(DartType argument) =>
@@ -24,6 +28,21 @@ final class _Assumption(
   bool admits(DartType argument) =>
       !argument.isOpen &&
       own.model.isSubtypeOf(own, substitute(type, [variable], [argument]));
+}
+
+/// A claim that code relies on. The code leaves out the check that a covariant
+/// parameter needs, and is built again if an object denies it.
+final class _Assumption(
+  super.variable,
+  super.limit,
+  super.own,
+  super.type,
+
+  /// Where it is among those of all variables.
+  final (int, int) place,
+) extends _Claim {
+  final users = <_Unit>{};
+  bool holds = true;
 }
 
 /// What the objects of the program have for their type arguments.
@@ -44,8 +63,7 @@ final class _Arguments(final LibraryMir sources) {
   /// What the declarations of the created classes say themselves.
   final _declared = <TypeParameterElement, Set<DartType>>{};
 
-  final _assumptions =
-      <(TypeParameterElement, DartType, DartType, DartType), _Assumption>{};
+  final _assumptions = <_Claim, _Assumption>{};
 
   /// By the parameter that they are about.
   final _about = <TypeParameterElement, List<_Assumption>>{};
@@ -64,8 +82,8 @@ final class _Arguments(final LibraryMir sources) {
     DartType own,
     DartType type,
   ) {
-    final key = (variable, limit, own, type);
-    final assumption = _assumptions[key] ??= _assume(key);
+    final claim = _Claim(variable, limit, own, type);
+    final assumption = _assumptions[claim] ??= _assume(claim);
     if (assumption.holds) assumption.users.add(unit);
     return assumption.holds;
   }
@@ -82,10 +100,8 @@ final class _Arguments(final LibraryMir sources) {
     return types;
   }
 
-  _Assumption _assume(
-    (TypeParameterElement, DartType, DartType, DartType) key,
-  ) {
-    final (variable, limit, own, type) = key;
+  _Assumption _assume(_Claim claim) {
+    final _Claim(:variable, :limit, :own, :type) = claim;
     final about = _about[variable] ??= [];
     final result = _Assumption(variable, limit, own, type, (
       _order[variable] ??= _order.length,

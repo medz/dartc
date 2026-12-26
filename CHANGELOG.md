@@ -3,6 +3,7 @@
 ### ⚠️ Breaking changes
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
 
 ### 🌍 Platforms
 
@@ -11,8 +12,8 @@
 ### ✨ New
 
 - **`dartc run app.dart` compiles and runs a program in one step**, with the arguments behind the source file, and ends with its exit code, also when Ctrl-C lets the program close its things first. **`dartc check app.dart` only reports the errors** of a program or a library. `dartc build` is what dartc does without a command.
+- **`dartc test` compiles the tests of a package and runs them**, each file in a process of its own. They use `package:test` as they are.
 - **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
-- `--emit` and `--no-optimize` are the names of `--kind` and `--no-simplify-mir` now. The former names still work.
 - **dartc tells every problem at once and shows where it is**, not only the first one of each function. The line of the source is below each message, with a mark under the part that is wrong. Messages say what is expected and what was found, and paths are relative to the working directory. `SourceProblem` has the line and the length of that part as `text` and `length`.
 
 ### ⚡ Speed
@@ -23,17 +24,20 @@
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
+- **dartc keeps less of what it finds out about types.** Building a large program such as `dartdoc` takes 8% less memory.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
 - **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 22% less time and with 7% less memory, and `dart_style` in 20% less time. Reading a large document with `package:yaml` takes 59% less time, `dartdoc` 30% less and `protoc_plugin` 29% less, with 21% less memory.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
+- **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
 - **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
 - **Loops over typed data take several elements at once.** Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less.
 - **Typed data is read and written without extra work.** Views hold the address of their first element, single accesses are no longer calls, and more index checks are left out.
 - **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
+- **`identical` of two objects takes less than half the time** where nothing tells their classes.
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
 - **A local function knows the class of a new list, set or map that it uses from outside**, such as `final all = <int>[]`. Adding to one goes straight to its code.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
@@ -72,10 +76,13 @@
 ### 🧠 Memory
 
 - **Memory goes back to the system after a peak.** A program that stayed at 366 MB after building four million objects once now goes down to 47 MB.
+- **Building large programs takes less memory.** `pana` and `dartdoc` build with 7% less at the peak, because dartc keeps less of what it knows about each function until all are translated.
 - **Generic objects share their run-time types.** A program with 200,000 small ones takes half the memory and a third of the time.
+- **A regular expression releases its input after each search.** A match still keeps its own input and captures.
 
 ### 🐛 Fixes
 
+- **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
 - **A constant can be a constructor of an extension type**, as in `const id = UserId.new`. dartc ended with an exception.
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))

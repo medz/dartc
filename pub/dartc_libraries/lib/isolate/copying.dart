@@ -72,6 +72,10 @@ final class _Copier(final Object? _root) {
   var _copies = _leftCopies ?? Bytes.unset(0);
   var _end = 0;
 
+  /// The memory of C that has the copies, or 0 if an object does. Many copies
+  /// have it, so that a message can take them as they are.
+  var _memory = 0;
+
   /// The place of the last reference in words.
   var _chain = 0;
 
@@ -106,13 +110,16 @@ final class _Copier(final Object? _root) {
   int run() {
     holdObjects(1);
     try {
-      return _copyAll();
+      return _run();
+    } catch (_) {
+      freeMemory(_memory);
+      rethrow;
     } finally {
       holdObjects(-1);
     }
   }
 
-  int _copyAll() {
+  int _run() {
     final word = wordOf(_root);
     // A number has no address of its own, only the object made for this.
     final object = valueOf(word);
@@ -366,8 +373,11 @@ final class _Copier(final Object? _root) {
     _end = _aligned(at + bytes);
     if (_end > _copies.length) {
       final least = 2 * _copies.length + 256;
-      _copies = Bytes.unset(_end > least ? _end : least)
+      final size = _end > least ? _end : least, before = _memory;
+      final memory = _memory = size > _mostLeft ? needMemory(size) : 0;
+      _copies = (memory == 0 ? Bytes.unset(size) : Bytes.at(memory, size))
         ..copy(0, _copies, 0, at);
+      freeMemory(before);
     }
     return at;
   }

@@ -1,0 +1,6 @@
+{
+  "why": "An isolate looks for its next message for 20 microseconds before it sleeps: a round trip of a number takes 1.4 instead of 27 microseconds. A message of over 1 MB takes the copies as they are, a third less time for 16 MB.",
+  "bytes": {
+    "dartc": 992
+  }
+}

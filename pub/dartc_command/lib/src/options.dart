@@ -16,8 +16,12 @@ final class CommandOptions._({
   /// Where the result goes. Only [Command.build] has one.
   required final String output,
 
-  /// What the program is given that [Command.run] runs.
+  /// What the program is given that [Command.run] runs, or where the tests are
+  /// that [Command.test] runs.
   required final List<String> arguments,
+
+  /// The most files whose tests run at once, if that is given.
+  required final int? concurrency,
 
   /// The kind of library, or null for an executable.
   required final LibraryKind? kind,
@@ -34,18 +38,25 @@ final class CommandOptions._({
 }) {
   /// Throws [UsageError] if [given] does not make a command.
   factory(Arguments given) {
-    final command = given.command, sources = given.sources;
-    final source = sources.firstOrNull, output = given.last(.output);
+    final command = given.command, output = given.last(.output);
+    final sources = [
+      if (command == .test) _tests,
+      ...given.sources,
+      if (command == .test && given.sources.isEmpty) 'test',
+    ];
+    final source = sources.firstOrNull;
     if (source == null) {
       throw given.error('Name a source file, such as app.dart.');
     }
-    if (!source.endsWith('.dart') && !File(source).existsSync()) {
+    if (command != .test &&
+        !source.endsWith('.dart') &&
+        !File(source).existsSync()) {
       throw UsageError(
         'There is no command or file "$source".\n'
         'Run "dartc --help" for the commands.',
       );
     }
-    if (sources.length > 1 && command != .run) {
+    if (sources.length > 1 && command != .run && command != .test) {
       throw given.error('Only one source file can be given: ${sources[1]}');
     }
     if (output == null && command == .build) {
@@ -57,8 +68,15 @@ final class CommandOptions._({
     return CommandOptions._(
       command: command,
       source: source,
-      output: output ?? '',
+      output:
+          output ??
+          (command != .test
+              ? ''
+              : Platform.isWindows
+              ? '$_tests.exe'
+              : '$_tests.program'),
       arguments: sources.sublist(1),
+      concurrency: _numberOf(given, .concurrency),
       kind: kind,
       header: given.last(.header),
       installName: given.last(.installName),
@@ -69,13 +87,11 @@ final class CommandOptions._({
       reportsTimes: given.has(.timings),
       compile: CompileOptions(
         target: target,
-        environment: {
-          for (final text in given.all(.define)) ..._definition(text),
-        },
-        checksAssertions: given.has(.enableAsserts),
-        namesFunctions: given.has(.symbols),
-        threads: _threadsOf(given.last(.threads)),
-        simplifies: !given.has(.noOptimize),
+        define: {for (final text in given.all(.define)) ..._definition(text)},
+        enableAsserts: command == .test || given.has(.enableAsserts),
+        symbols: given.has(.symbols),
+        threads: _numberOf(given, .threads),
+        optimize: !given.has(.noOptimize),
       ),
     );
   }
@@ -133,13 +149,17 @@ final class CommandOptions._({
     throw UsageError('Unknown target: $name');
   }
 
-  static int? _threadsOf(String? number) {
-    if (number == null) return null;
-    final threads = int.tryParse(number, radix: 10);
-    if (threads == null || threads < 1) {
-      throw UsageError('Expected --threads <number> of 1 or more: $number');
+  /// The program that [Command.test] makes of all tests.
+  static const _tests = '.dart_tool/dartc/test.dart';
+
+  static int? _numberOf(Arguments given, Option option) {
+    final text = given.last(option);
+    if (text == null) return null;
+    final number = int.tryParse(text, radix: 10);
+    if (number == null || number < 1) {
+      throw UsageError('Expected ${option.name} <number> of 1 or more: $text');
     }
-    return threads;
+    return number;
   }
 
   static Map<String, CodeSupply> _suppliesOf(List<String> assets) {
@@ -179,13 +199,6 @@ final class Arguments._(final Command command) {
   var wantsHelp = false;
   final _values = <Option, List<String>>{};
 
-  /// What some options were called before. They go with the next version that
-  /// may break programs.
-  static const _former = {
-    '--kind': '--emit',
-    '--no-simplify-mir': '--no-optimize',
-  };
-
   void _read(Iterator<String> rest) {
     while (rest.moveNext()) {
       final argument = rest.current;
@@ -205,8 +218,7 @@ final class Arguments._(final Command command) {
       return _add(.define, argument.substring(2));
     }
     final equals = argument.indexOf('=');
-    var name = equals < 0 ? argument : argument.substring(0, equals);
-    name = _former[name] ?? name;
+    final name = equals < 0 ? argument : argument.substring(0, equals);
     final option =
         _optionOf(name) ?? (throw error('Unknown option: $argument'));
     if (!option.commands.contains(command)) {

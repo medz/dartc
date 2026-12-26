@@ -15,6 +15,8 @@ void main() {
   test('neighbours add up until there are two words', _sums);
 
   test('a choice of lanes writes over one of what it reads', _choices);
+
+  test('a choice of units keeps the other values', _shuffles);
 }
 
 void _combined() {
@@ -194,3 +196,95 @@ void _choices() {
     expect(all, contains(predicate<int>((w) => w & 0xffe0fc00 == 0x6e004000)));
   }
 }
+
+/// Lanes of units for each order, with so few and so many other values that
+/// what it reads and writes is in registers and on the stack.
+void _shuffles() {
+  const v = ValueId.new;
+  for (final count in [2, 8, 29, 30, 31, 40]) {
+    for (final (left, right) in [(0, 1), (1, 0), (0, count - 1), (0, 0)]) {
+      for (final unread in [
+        <int>{},
+        {left},
+        {right},
+        {left, right},
+      ]) {
+        for (var order = 0; order < 256; order++) {
+          final block = BasicBlock<WordOp>(
+            const BlockId(0),
+            [v(0)],
+            [
+              for (var i = 0; i < count; i++)
+                (v(i + 1), LoadLanes(v(0), 16 * i)),
+              (v(count + 1), ShuffleLanes(v(left + 1), v(right + 1), order)),
+              for (var i = 0; i < count; i++)
+                if (!unread.contains(i))
+                  (v(count + 2 + i), StoreLanes(v(0), v(i + 1), 16 * i)),
+              (v(2 * count + 2), StoreLanes(v(0), v(count + 1), 16 * count)),
+            ],
+            Return(v(0)),
+          );
+          final f = LirFunction(Declaration(library: 'test', name: 'shuffle'), [
+            block,
+          ]);
+          final code = compileFunction(f, 'shuffle', (d) => d.name).code;
+          final memory = _run(ByteData.sublistView(code), count);
+          for (var i = 0; i < count; i++) {
+            expect(memory[i], [for (var k = 0; k < 4; k++) 4 * i + k]);
+          }
+          expect(memory[count], [
+            for (var k = 0; k < 4; k++)
+              4 * (k < 2 ? left : right) + (order >> 2 * k & 3),
+          ]);
+        }
+      }
+    }
+  }
+}
+
+/// What the vectors at X0 are after [code], where each unit of the first
+/// [count] has a number of its own.
+List<List<int>> _run(ByteData code, int count) {
+  final memory = [
+    for (var i = 0; i <= count; i++) [for (var k = 0; k < 4; k++) 4 * i + k],
+  ];
+  final stack = <int, List<int>>{};
+  final v = List.generate(32, (_) => [-1, -1, -1, -1]);
+  for (var at = 0; at < code.lengthInBytes; at += 4) {
+    final word = code.getUint32(at, .little);
+    final d = word & 31, n = word >> 5 & 31, m = word >> 16 & 31;
+    final both = [...v[n], ...v[m]];
+    if (word & 0xff800000 == 0x3d800000) {
+      final place = word >> 10 & 0xfff;
+      if (word & 1 << 22 != 0) {
+        v[d] = [...n == 0 ? memory[place] : stack[place]!];
+      } else {
+        n == 0 ? memory[place] = [...v[d]] : stack[place] = [...v[d]];
+      }
+    } else if (_orders[word & 0xffe0fc00] case final order?) {
+      v[d] = [for (final i in order) both[i]];
+    } else if (word & 0xffe0fc00 == 0x4ea01c00 && n == m) {
+      v[d] = [...v[n]];
+    } else if (word & 0xffe0fc00 == 0x4e000400) {
+      v[d] = List.filled(4, v[n][word >> 19 & 3]);
+    } else if (word & 0xffe08400 == 0x6e000400) {
+      v[d][word >> 19 & 3] = v[n][word >> 13 & 3];
+    }
+  }
+  return memory;
+}
+
+/// Which units of two vectors each instruction takes.
+const _orders = {
+  0x4e803800: [0, 4, 1, 5], // ZIP1
+  0x4e807800: [2, 6, 3, 7], // ZIP2
+  0x4e801800: [0, 2, 4, 6], // UZP1
+  0x4e805800: [1, 3, 5, 7], // UZP2
+  0x4e802800: [0, 4, 2, 6], // TRN1
+  0x4e806800: [1, 5, 3, 7], // TRN2
+  0x4ec03800: [0, 1, 4, 5], // ZIP1 of halves
+  0x4ec07800: [2, 3, 6, 7], // ZIP2 of halves
+  0x6e002000: [1, 2, 3, 4], // EXT
+  0x6e004000: [2, 3, 4, 5],
+  0x6e006000: [3, 4, 5, 6],
+};

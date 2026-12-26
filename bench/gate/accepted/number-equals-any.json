@@ -1,0 +1,7 @@
+{
+  "why": "An int or a double is compared with a value of any type without an object made for it, so List<int>.contains takes 1.9 ns for each element instead of 3.2.",
+  "bytes": {
+    "dart_style": 144,
+    "dartc": 900
+  }
+}

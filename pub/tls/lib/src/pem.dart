@@ -1,4 +1,4 @@
-/// Files of certificates in the text of
+/// Files of certificates and keys in the text of
 /// [RFC 7468](https://www.rfc-editor.org/rfc/rfc7468).
 library;
 
@@ -30,6 +30,20 @@ List<Certificate> certificatesIn(Uint8List file, {bool skipsDamaged = false}) {
     }
   }
   return certificates;
+}
+
+/// The bytes of the first private key in [file].
+Uint8List keyIn(Uint8List file) {
+  final text = latin1.decode(file);
+  final begin = RegExp(r'-----BEGIN ((?:RSA |EC )?PRIVATE KEY)-----');
+  final found = begin.firstMatch(text);
+  final end = found == null
+      ? -1
+      : text.indexOf('-----END ${found[1]}-----', found.end);
+  if (end < 0) {
+    throw const TlsFailure(.internalError, 'There is no private key.');
+  }
+  return _decode(file, found!.end, end);
 }
 
 /// The bytes that [file] writes in base 64 from [start] to [end].

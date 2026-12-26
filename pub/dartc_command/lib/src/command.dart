@@ -10,6 +10,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
 import 'options.dart';
+import 'tests.dart';
 import 'times.dart';
 import 'usage.dart';
 
@@ -71,11 +72,15 @@ Future<int> _do(
 ) async {
   switch (options.command) {
     case .check:
-      final declared = options.compile.environment;
+      final declared = options.compile.define;
       Program.load(options.source, libraries, declared: declared);
       return 0;
     case .run:
       return _run(options, libraries, output);
+    case .test:
+      return runTests(options, output, () async {
+        await _writeExecutable(options, libraries, output, null);
+      });
     case .build:
       final times = options.reportsTimes ? Times() : null;
       if (options.kind case final kind?) {
@@ -190,6 +195,7 @@ Future<String> _writeExecutable(
           (source, packages, executable) =>
               _compileHooks(source, packages, executable, libraries, compile),
           threads: compile.threads,
+          isTest: options.command == .test,
         )
       : null;
   times?.end('run build hooks');

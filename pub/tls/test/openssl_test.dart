@@ -59,13 +59,19 @@ Future<int> _serve(String key, List<String> options) async {
   return port.future;
 }
 
-Future<void> _talk(String key, List<String> options) async {
+Future<void> _talk(String key, List<String> options, {String? own}) async {
   final port = await _serve(key, options);
   final client = await TlsSocket.secure(
     await Socket.connect('127.0.0.1', port),
     host: _name,
     roots: TlsRoots.pem(await File(_file(key, 'pem')).readAsString()),
     protocols: ['echo'],
+    identity: own == null
+        ? null
+        : TlsIdentity.pem(
+            await File(_file(own, 'pem')).readAsString(),
+            await File(_file(own, 'key')).readAsString(),
+          ),
   );
   addTearDown(client.destroy);
   expect(client.selectedProtocol, 'echo');
@@ -115,6 +121,40 @@ void main() {
     }
     for (final group in ['X25519', 'P-256', 'P-384']) {
       test(group, () => _talk('p256', ['-tls1_2', '-groups', group]));
+    }
+  });
+
+  group('a client that shows who it is with', () {
+    for (final version in ['-tls1_3', '-tls1_2']) {
+      for (final own in _keys.keys) {
+        test('$own and $version', () {
+          return _talk('p256', [
+            ...[version, '-Verify', '1', '-verify_return_error'],
+            ...['-CAfile', _file(own, 'pem')],
+          ], own: own);
+        });
+      }
+      test('no key that the server takes and $version', () {
+        return _talk('p256', [
+          ...[version, '-verify', '1'],
+          ...['-client_sigalgs', 'ecdsa_secp384r1_sha384'],
+        ], own: 'rsa');
+      });
+    }
+  });
+
+  test('a key of somebody else is refused', () async {
+    final [own, other] = [
+      for (final name in ['p256', 'p384'])
+        await File(_file(name, 'pem')).readAsString(),
+    ];
+    final key = await File(_file('p256', 'key')).readAsString();
+    TlsIdentity.pem('$own$other', key);
+    for (final certificates in ['$other$own', '']) {
+      expect(
+        () => TlsIdentity.pem(certificates, key),
+        throwsA(isA<TlsFailure>()),
+      );
     }
   });
 

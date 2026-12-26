@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:tls/src/client.dart';
 import 'package:tls/src/failure.dart';
+import 'package:tls/src/identity.dart';
 import 'package:tls/src/key_exchange.dart';
 import 'package:tls/src/signature.dart';
 
@@ -41,6 +42,7 @@ const _ignored = {
 final _restricting = {
   '-curves': {for (final group in Group.values) group.code},
   '-verify-prefs': signatureKinds.toSet(),
+  '-signing-prefs': signatureKinds.toSet(),
   '-min-version': const {0x0301, 0x0302, 0x0303},
   '-max-version': const {0x0304},
 };
@@ -58,6 +60,8 @@ final class _Wish() {
     '-host-name',
     '-advertise-alpn',
     '-expect-alpn',
+    '-cert-file',
+    '-key-file',
   };
   static const _knownFlags = {
     '-ipv6',
@@ -103,6 +107,21 @@ final class _Wish() {
     }
     return names;
   }
+
+  /// Who the client is.
+  late final TlsIdentity? identity = () {
+    final certificates = values['-cert-file'], key = values['-key-file'];
+    if (certificates == null || key == null) return null;
+    try {
+      return TlsIdentity.pem(
+        File(certificates).readAsStringSync(),
+        File(key).readAsStringSync(),
+      );
+    } on TlsFailure catch (failure) {
+      stderr.writeln(failure);
+      exit(_notThere);
+    }
+  }();
 }
 
 /// One connection.
@@ -114,6 +133,7 @@ final class _Exchange(final _Wish _wish) {
   late final _client = TlsClient(
     host: _wish.values['-host-name'] ?? '192.0.2.1',
     protocols: _wish.protocols,
+    identity: _wish.identity,
     allowsTls12: !_wish.flags.contains('-no-tls12'),
     recordsPerKey: _wish.flags.contains('-key-update') ? 0 : null,
   );

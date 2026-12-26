@@ -38,7 +38,7 @@ Future<CommandImage> buildExecutable(
       path,
       libraries,
       packages: packages,
-      declared: options.environment,
+      declared: options.define,
     );
     sources?.addAll(program.imported);
     times?.end('read and check');
@@ -52,7 +52,7 @@ Future<CommandImage> buildExecutable(
     final plan = await read();
     final emit = plan.command(
       identifier: Uri.file(path).pathSegments.last,
-      namesFunctions: options.namesFunctions,
+      namesFunctions: options.symbols,
       assets: assets,
     );
     times?.end('select functions');
@@ -87,7 +87,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
       kind,
       name: name,
       installName: installName,
-      namesFunctions: options.namesFunctions,
+      namesFunctions: options.symbols,
     ),
     header: header,
     linkedNames: writeLinkedNames(code, options.target, kind, name),
@@ -101,7 +101,7 @@ Future<(ObjectPlan, String header)> _readLibrary(
   CompileOptions options,
   Times? times,
 ) async {
-  final program = Program.load(path, libraries, declared: options.environment);
+  final program = Program.load(path, libraries, declared: options.define);
   times?.end('read and check');
   final plan = _plan(options), header = await plan.readLibrary(program);
   times?.end('translate');
@@ -110,9 +110,9 @@ Future<(ObjectPlan, String header)> _readLibrary(
 
 ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
   target: options.target,
-  simplifies: options.simplifies,
+  simplifies: options.optimize,
   threads: options.threads,
-  checksAssertions: options.checksAssertions,
+  checksAssertions: options.enableAsserts,
   collectsAlways: options.collectsAlways,
   splits: splits,
 );

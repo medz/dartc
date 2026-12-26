@@ -3,6 +3,8 @@ import 'dart:collection';
 void main() {
   _laziness();
   _adapters();
+  _walks();
+  _ranges();
   _reductions();
   _extensions();
   _casts();
@@ -58,6 +60,87 @@ void _adapters() {
   );
   assert(_throws<RangeError>(() => numbers.skip(-1)));
   assert(_throws<RangeError>(() => numbers.elementAt(5)));
+}
+
+/// Every iterator over a list or over anything else gives the same elements,
+/// stays at its end, and finds out that the list changed.
+void _walks() {
+  final views = <String, Iterable<Object?> Function(Iterable<int> source)>{
+    'map': (source) => source.map((x) => x),
+    'where': (source) => source.where((x) => true),
+    'whereType': (source) => source.whereType<int>(),
+    'expand': (source) => source.expand((x) => [x]),
+    'followedBy': (source) => source.followedBy(const []),
+    'followed by': (source) => const <int>[].followedBy(source),
+    'takeWhile': (source) => source.takeWhile((x) => true),
+    'skipWhile': (source) => source.skipWhile((x) => false),
+    'take': (source) => source.where((x) => true).take(9),
+    'skip': (source) => source.where((x) => true).skip(0),
+    'cast': (source) => source.cast<Object>(),
+    'indexed': (source) => source.indexed.map((entry) => entry.$2),
+    'reversed': (source) => source.toList().reversed.toList().reversed,
+  };
+  for (final MapEntry(key: name, value: view) in views.entries) {
+    for (final source in <Iterable<int>>[
+      [1, 2, 3],
+      _Numbers(3),
+      {1, 2, 3},
+    ]) {
+      assert(_isList(view(source), [1, 2, 3]), name);
+      final iterator = view(source).iterator;
+      for (var i = 0; i < 3; i++) {
+        assert(iterator.moveNext() && iterator.current == i + 1, name);
+      }
+      assert(!iterator.moveNext() && !iterator.moveNext(), name);
+    }
+    if (name == 'reversed') continue;
+    final list = [1, 2, 3], iterator = view(list).iterator;
+    assert(iterator.moveNext(), name);
+    list.add(4);
+    assert(_throws<ConcurrentModificationError>(iterator.moveNext), name);
+  }
+  final reversed = [1, 2, 3], iterator = reversed.reversed.iterator;
+  assert(iterator.moveNext() && iterator.current == 3);
+  reversed.length = 2;
+  assert(_throws<ConcurrentModificationError>(iterator.moveNext));
+
+  // A list can hold its elements in another way than its static type tells.
+  final large = 1 << 62;
+  const pairs = [(1, 2), (3, 4)];
+  for (final List<Object?> list in <List<Object?>>[
+    <int>[1, large],
+    <int?>[1, null],
+    <double>[0.5, -0.0],
+    <bool>[true, false],
+    <(int, int)>[...pairs],
+    <String>['a', 'b'],
+    <Object?>[1, null],
+  ]) {
+    assert(_isList(list.map((x) => x), list));
+    assert(_isList(list.where((x) => true), list));
+    assert(_isList(list.cast<Object?>(), list));
+    assert(_isList(list.reversed, [list[1], list[0]]));
+    assert(_isList(list.indexed, [(0, list[0]), (1, list[1])]));
+  }
+}
+
+void _ranges() {
+  const most = 0x7FFFFFFFFFFFFFFF;
+  final list = [1, 2, 3, 4, 5];
+  for (final numbers in [list, _Numbers(5), list.where((x) => true)]) {
+    assert(_isList(numbers.skip(1).take(most), [2, 3, 4, 5]));
+    assert(numbers.skip(1).skip(most).isEmpty);
+    assert(_isList(numbers.take(4).skip(1).take(2), [2, 3]));
+    assert(_isList(numbers.skip(2).take(1).take(3), [3]));
+  }
+  final range = list.skip(1).take(3);
+  assert(range.length == 3 && range.last == 4 && range.elementAt(1) == 3);
+  list.length = 2;
+  assert(_isList(range, [2]) && range.length == 1);
+
+  // What is skipped is not converted.
+  final lines = ['size', '4', '5'].map(int.parse).skip(1);
+  assert(_isList(lines, [4, 5]) && lines.first == 4 && lines.length == 2);
 }
 
 void _reductions() {

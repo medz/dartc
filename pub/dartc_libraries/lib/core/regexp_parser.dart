@@ -20,10 +20,11 @@ final class _RegExpParser(final String _source, RegExp flags) {
 
   /// All groups of the pattern, since a reference can come before its group.
   late final int groupCount;
-  late final bool _hasNames;
+  bool get _hasNames => _names != null;
 
   /// The groups with each name, of which no two match together.
-  final groupNames = <String, List<int>>{};
+  Map<String, List<int>>? _names;
+  Map<String, List<int>> get groupNames => _names ?? const {};
 
   /// The names of the groups that can match together with one that begins here.
   final _taken = <String>[];
@@ -44,7 +45,7 @@ final class _RegExpParser(final String _source, RegExp flags) {
       throw FormatException(message, _source, at ?? _at);
 
   void _countGroups() {
-    var count = 0, hasNames = false, inClass = false;
+    var count = 0, inClass = false;
     for (var i = 0; i < _end; i++) {
       switch (_source.codeUnitAt(i)) {
         case 0x5c:
@@ -58,12 +59,11 @@ final class _RegExpParser(final String _source, RegExp flags) {
               _source.startsWith('?<', i + 1) &&
               !_source.startsWith('=', i + 3) &&
               !_source.startsWith('!', i + 3);
-          if (isNamed) hasNames = true;
+          if (isNamed) _names ??= {};
           if (isNamed || !_source.startsWith('?', i + 1)) count++;
       }
     }
     groupCount = count;
-    _hasNames = hasNames;
   }
 
   /// The unit here, or -1 at the end.
@@ -96,7 +96,14 @@ final class _RegExpParser(final String _source, RegExp flags) {
       options.add(_alternative());
     }
     _taken.addAll(others);
-    return options.length == 1 ? options.single : _Choice(options);
+    if (options.length == 1) return options.single;
+    // All matching branches consume the same character and leave no captures.
+    final bounds = <int>[];
+    for (final option in options) {
+      if (option is! _SetTerm) return _Choice(options);
+      bounds.addAll(option.bounds);
+    }
+    return _SetTerm(_unionOf(bounds));
   }
 
   _Term _alternative() {
@@ -115,8 +122,8 @@ final class _RegExpParser(final String _source, RegExp flags) {
     if (_accept(r'$')) {
       return _Assertion(isMultiLine ? _Code.lineEnd : _Code.end);
     }
-    if (_accept(r'\b')) return _Assertion(_Code.word, _CharSet(_words));
-    if (_accept(r'\B')) return _Assertion(_Code.notWord, _CharSet(_words));
+    if (_accept(r'\b')) return _Assertion(_Code.word, _words);
+    if (_accept(r'\B')) return _Assertion(_Code.notWord, _words);
     final term = _atom();
     final canRepeat = term is! _Look || term.isAhead && !_isUnicode;
     return canRepeat ? _quantified(term, groups) : term;
@@ -130,9 +137,7 @@ final class _RegExpParser(final String _source, RegExp flags) {
       case 0x2e:
         _at++;
         return _SetTerm(
-          _CharSet(
-            _complementOf(_modes & _isDotAll != 0 ? const [] : _lineEndBounds),
-          ),
+          _complementOf(_modes & _isDotAll != 0 ? const [] : _lineEndBounds),
         );
       case 0x5b:
         _at++;
@@ -151,7 +156,7 @@ final class _RegExpParser(final String _source, RegExp flags) {
     }
   }
 
-  _Term _one(int code) => _SetTerm(_CharSet(_matched([code, code + 1])));
+  _Term _one(int code) => _SetTerm(_matched([code, code + 1]));
 
   /// All characters that match one of [bounds].
   List<int> _matched(List<int> bounds) =>
@@ -209,10 +214,7 @@ final class _RegExpParser(final String _source, RegExp flags) {
   _Term _group() {
     final start = _at - 1;
     final _Term term;
-    if (_accept('?:')) {
-      // A condition in a group can repeat.
-      term = _Sequence([_disjunction()]);
-    } else if (_accept('?=')) {
+    if (_accept('?=')) {
       term = _Look(_disjunction(), true, false);
     } else if (_accept('?!')) {
       term = _Look(_disjunction(), true, true);
@@ -222,13 +224,18 @@ final class _RegExpParser(final String _source, RegExp flags) {
       term = _Look(_disjunction(), false, true);
     } else if (_unit == 0x3f && !_source.startsWith('<', _at + 1)) {
       _at++;
-      final before = _modes, added = _modifiers();
-      final removed = _accept('-') ? _modifiers() : 0;
-      if (added | removed == 0 || added & removed != 0 || !_accept(':')) {
-        _fail('Not a group');
+      final before = _modes;
+      if (!_accept(':')) {
+        final added = _modifiers();
+        final removed = _accept('-') ? _modifiers() : 0;
+        if (added | removed == 0 || added & removed != 0 || !_accept(':')) {
+          _fail('Not a group');
+        }
+        _modes = (before | added) & ~removed;
       }
-      _modes = (before | added) & ~removed;
-      term = _Sequence([_disjunction()]);
+      // A group can repeat even if it holds a single lookaround.
+      final body = _disjunction();
+      term = body is _Look ? _Sequence([body]) : body;
       _modes = before;
     } else {
       final index = ++_begun;
@@ -236,7 +243,7 @@ final class _RegExpParser(final String _source, RegExp flags) {
         final name = _name();
         if (_taken.contains(name)) _fail('Two groups are named $name');
         _taken.add(name);
-        (groupNames[name] ??= []).add(index);
+        (_names![name] ??= []).add(index);
       }
       term = _GroupTerm(index, _disjunction());
     }

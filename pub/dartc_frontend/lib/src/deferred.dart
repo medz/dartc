@@ -135,6 +135,13 @@ extension on LibraryMir {
     return answer;
   }
 
+  List<_Class> _coveredBy(bool Function(_Class)? admits) => _ask(
+    () => [
+      for (final c in _objects.all(_generalInstances))
+        if (admits?.call(c) ?? true) c,
+    ],
+  );
+
   List<Scalar> get _scalars => _ask(_generalScalars.toList);
 
   /// Whether some code uses the library of the event loop.

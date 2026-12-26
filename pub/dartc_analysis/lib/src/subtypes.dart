@@ -32,20 +32,14 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
   /// innermost at the end.
   final _around = <List<TypeId>>[];
 
-  /// 1 for pairs of types that are no subtypes, and 2 for those that are.
-  final _known = PairTable();
+  final _known = PairAnswers();
 
   bool isSubtype(TypeId a, TypeId b) {
     if (a == b) return true;
     final kindA = _types.kind(a), kindB = _types.kind(b);
-    if (kindA.isFixed || kindB.isFixed || !_isLong(a, b)) {
-      return _ask(a, b, kindA, kindB);
-    }
-    final known = _known.of(a.index, b.index);
-    if (known != 0) return known == 2;
-    final answer = _ask(a, b, kindA, kindB);
-    _known.set(a.index, b.index, answer ? 2 : 1);
-    return answer;
+    if (!_isLong(a, b, kindA, kindB)) return _ask(a, b, kindA, kindB);
+    return _known.of(a.index, b.index) ??
+        _known.set(a.index, b.index, _ask(a, b, kindA, kindB));
   }
 
   bool areEqual(TypeId a, TypeId b) =>
@@ -111,12 +105,17 @@ final class Subtypes(final Types _types, final Hierarchy _classes) {
     }
   }
 
-  /// Whether an answer is worth keeping: it takes a while, and does not depend
-  /// on the function types around.
-  bool _isLong(TypeId a, TypeId b) =>
+  /// Whether an answer is worth keeping: it takes several others, which can be
+  /// the same again and again, and does not depend on the function types around.
+  bool _isLong(TypeId a, TypeId b, TypeKind kindA, TypeKind kindB) =>
+      (kindA == .futureOr ||
+          kindB == .futureOr ||
+          kindA == kindB &&
+              (kindA == .function ||
+                  kindA == .record ||
+                  kindA == .interface && _types.count(b) > 0)) &&
       _types.looseness(a) == 0 &&
-      _types.looseness(b) == 0 &&
-      (_types.count(b) > 0 || _types.kind(b) != .interface);
+      _types.looseness(b) == 0;
 
   bool _ask(TypeId a, TypeId b, TypeKind kindA, TypeKind kindB) {
     if (kindB == .dynamicType || kindB == .voidType || kindA == .never) {

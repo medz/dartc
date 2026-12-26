@@ -1,0 +1,7 @@
+{
+  "why": "Iterators over map, where, takeWhile, indexed, cast, reversed and the others read a list where it is, which makes them 1.3 to 3 times as fast. Building medium takes 1.3% fewer instructions and allocates 1.4% less.",
+  "bytes": {
+    "dart_style": 596,
+    "dartc": 568
+  }
+}

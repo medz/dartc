@@ -23,7 +23,7 @@ final class _CastQueue<S, T>(final Queue<S> _source)
     extends Iterable<T>
     implements Queue<T> {
   @override
-  Iterator<T> get iterator => CastIterator(_source.iterator);
+  Iterator<T> get iterator => CastIterator(_source);
   @override
   int get length => _source.length;
   @override

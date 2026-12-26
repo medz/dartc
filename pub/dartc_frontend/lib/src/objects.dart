@@ -282,9 +282,9 @@ extension on _Builder {
     result,
     (f, own, words, types) => f._send(
       words.first.as(own),
-      _with(message, types),
-      _passed(args, words),
-      model.voidType,
+      f._with(message, types),
+      f._passed(args, words),
+      f.model.voidType,
       after: after,
       held: result,
     ),

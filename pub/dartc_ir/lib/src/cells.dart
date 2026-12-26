@@ -38,8 +38,19 @@ final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends CellOp;
 
 /// A word of a library or static variable in the current isolate. The
-/// collector starts from the `traced` ones.
-typedef BindingWord = ({Declaration getter, int lane, bool traced});
+/// collector starts from the [traced] ones.
+final class const BindingWord(
+  final Declaration getter,
+  final int lane, {
+  required final bool traced,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      other is BindingWord && other.lane == lane && other.getter == getter;
+
+  @override
+  int get hashCode => getter.hashCode + lane;
+}
 
 final class ReadBinding(final BindingWord word) extends CellOp;
 
