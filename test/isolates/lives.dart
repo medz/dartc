@@ -107,6 +107,31 @@ Future<void> controls() async {
     if (count++ == 0) first.complete();
   });
   check(await ping('alive') == 'alive', 'a paused isolate answers');
+  final simple = <Object?>[null, true, 1.5, Capability(), port.sendPort];
+  simple.add({
+    'more': simple,
+    2: <Object>{int},
+  });
+  check((await ping(simple) as List).length == 6, 'simple values');
+  for (final other in [
+    isolate,
+    Object(),
+    ping,
+    [Duration.zero],
+    {1: port},
+  ]) {
+    for (final ask in [
+      () => isolate.ping(pings.sendPort, response: other),
+      () => isolate.addOnExitListener(pings.sendPort, response: other),
+    ]) {
+      try {
+        ask();
+        check(false, '$other is a response');
+      } on ArgumentError {
+        // Only simple values can be one.
+      }
+    }
+  }
   check(count == 0, 'a paused isolate does not start');
   isolate.resume(isolate.pauseCapability!);
   await first.future;
