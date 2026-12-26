@@ -366,7 +366,7 @@ extension on _Builder {
   /// The place of [value] among [texts], or -1.
   ValueId _placeAmong(List<String> texts, _Typed value) {
     final slots = _slotsOf(model.stringType);
-    final table = sources._constantSlots(slots, [
+    final table = sources._constantSlots(slots.elements, [
       for (final text in texts) _address(sources._string(text).symbol),
     ]);
     return _callOwn('_placeAmong', const [], [

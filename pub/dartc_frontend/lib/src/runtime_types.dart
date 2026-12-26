@@ -325,7 +325,7 @@ extension on _Builder {
     Map<int, _Word?> words,
   ) {
     final [first, ..., last] = run;
-    final table = sources._constantSlots(slots, [
+    final table = sources._constantSlots(slots.elements, [
       for (var t = first; t <= last; t++) words[t] ?? _bits(0),
     ]);
     final base = _define(ConstantReference(table.reference!));

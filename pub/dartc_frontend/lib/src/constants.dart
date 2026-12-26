@@ -157,10 +157,10 @@ extension on LibraryMir {
     for (final value in values) ..._constantField(value, kind.held),
   ];
 
-  /// The storage of a constant list, set or map.
-  _Word _constantSlots(_Storage kind, List<_Word> words) {
-    if (kind.elements != .bytes) {
-      final count = kind.traced ? words.length : 8 * words.length;
+  /// Constant storage counts references in slots and other data in bytes.
+  _Word _constantSlots(_Elements elements, List<_Word> words) {
+    if (elements != .bytes) {
+      final count = elements == .references ? words.length : 8 * words.length;
       return _address(_constants.add(0, [_bits(0), _bits(count), ...words]));
     }
     final bytes = Uint8List((words.length + 7) & ~7);
@@ -216,7 +216,7 @@ extension on LibraryMir {
       for (final MapEntry(key: field, value: place) in c.fields.entries)
         if (place.kind case final _Storage kind
             when field.field.name == '_slots')
-          _constantSlots(kind, words(kind))
+          _constantSlots(kind.elements, words(kind))
         else
           _bits(length),
     ]),
@@ -366,7 +366,7 @@ extension on _Builder {
   _Typed _madeSlots(_Storage kind, List<Constant> values) {
     if (values.every(sources._isData)) {
       final word = sources._constantSlots(
-        kind,
+        kind.elements,
         sources._heldWords(kind, values),
       );
       return .of(kind, _define(ConstantReference(word.reference!)));
