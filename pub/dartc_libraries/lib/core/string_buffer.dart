@@ -115,6 +115,10 @@ class StringBuffer implements StringSink {
   }
 
   void _writeCode(int code) {
+    if (_wide case final wide? when code >>> 16 == 0 && _length < _capacity) {
+      wide[_length++] = code;
+      return;
+    }
     _length = _putText(_textOfCode(code), _length);
   }
 
