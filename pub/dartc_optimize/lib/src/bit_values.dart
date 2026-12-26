@@ -159,7 +159,7 @@ final class _BitValues(
       ],
       IntShiftRight(:final signed) when y != null && y >= 0 => [
         for (var i = 0; i < 64; i++)
-          i + y < 64
+          y < 64 - i
               ? a[i + y]
               : signed
               ? a[63]
@@ -215,8 +215,7 @@ final class _BitValues(
   List<_Bit> _element(String symbol, ValueId index) {
     final places = of(index), terms = this.terms;
     if (_number(places) case final place?) {
-      if (place < 0) return _unknown;
-      final element = _data.fieldOf(symbol, _firstElement + place);
+      final element = _elementAt(symbol, place);
       return element == null ? _unknown : _word(element.bits);
     }
     if (terms is! _ByteTerms) return _unknown;
@@ -231,12 +230,17 @@ final class _BitValues(
     final elements = Int64List(256);
     final values = _valuesOf(places, byte!);
     for (var i = 0; i < 256; i++) {
-      if (values[i] < 0) return _unknown;
-      final element = _data.fieldOf(symbol, _firstElement + values[i]);
+      final element = _elementAt(symbol, values[i]);
       if (element == null || element.reference != null) return _unknown;
       elements[i] = element.bits;
     }
     return _functionOf(byte, elements, 64);
+  }
+
+  /// The element at [place], which can be any number.
+  ConstantField? _elementAt(String symbol, int place) {
+    final field = _firstElement + place;
+    return field < _firstElement ? null : _data.fieldOf(symbol, field);
   }
 
   /// The number in [bits] for each value of the only [byte] that they have.
