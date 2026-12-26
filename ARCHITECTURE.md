@@ -61,7 +61,7 @@ The root is a Pub workspace that is not published.
 | --- | --- |
 | `pub/dartc/` | The published package: the `dartc` command, the compiler API and the declarations for C. |
 | `pub/dartc_*/` | The compiler and what it links into programs. None of these packages is published. |
-| `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. |
+| `pub/tls/` | TLS in Dart alone, for any Dart program. It depends on nothing else here. The `dart:` libraries hold a copy of it, which is apart from the version that a program names. |
 | `third_party/` | The Dart [language specification](third_party/language) and co19, the conformance suite, each at a fixed commit. |
 | `test/` | What users see: co19, programs with their output, the command and callers in C. |
 | `bench/` | Sizes, times and memory, and [the gate](bench/README.md#the-gate) that CI holds them to. |
@@ -86,7 +86,7 @@ There is no cycle.
 | `dartc_optimize` | Rewrites MIR to do the same with less. | It never sees LIR, the target or the source. |
 | `dartc_lowering` | Translates MIR to LIR: layouts, checks, barriers and calls of the runtime. It makes loops wide. | It chooses no instructions. |
 | `dartc_runtime` | Gives the functions in LIR that programs share. Each names what else it needs. | It holds no function that every program would have to take. |
-| `dartc_libraries` | The `dart:` libraries, in Dart. | They ask the machine through `primitives.dart` alone. |
+| `dartc_libraries` | The `dart:` libraries, in Dart. Their secure connections on Android are those of `pub/tls`. | They ask the machine through `primitives.dart` alone. |
 | `dartc_isa` | What instruction sets have in common: the interface [`Isa`](pub/dartc_isa/lib/dartc_isa.dart), registers, moves, the order of blocks. | It encodes nothing. |
 | `dartc_aarch64`, `dartc_x86_64` | Select and encode the instructions of one instruction set. | They know no system. |
 | `dartc_object` | Sections, symbols and relocations, and the formats of objects and archives. | It knows nothing of Dart objects. |

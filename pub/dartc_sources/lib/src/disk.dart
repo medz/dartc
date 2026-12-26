@@ -56,8 +56,19 @@ final class Disk(
       return Uri(scheme: 'invalid', path: uri);
     }
     final inside = StandardLibraries.pathOf(from);
-    if (inside != null && !asked.hasScheme) {
-      return StandardLibraries.nameOf('${Uri.parse(inside).resolveUri(asked)}');
+    if (inside != null) {
+      if (!asked.hasScheme) {
+        return StandardLibraries.nameOf(
+          '${Uri.parse(inside).resolveUri(asked)}',
+        );
+      }
+      if (asked.isScheme('package')) {
+        final [package, ...rest] = asked.path.split('/');
+        final own = StandardLibraries.pathInPackage(package, rest.join('/'));
+        if (_standard.files.containsKey(own)) {
+          return StandardLibraries.nameOf(own);
+        }
+      }
     }
     if (StandardLibraries.pathOf(asked) case final path?) {
       return StandardLibraries.nameOf(path);

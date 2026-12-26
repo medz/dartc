@@ -16,7 +16,15 @@ import 'roots.dart';
 ///
 /// Throws an [UnsupportedError] if there are none.
 TlsRoots systemRoots({Map<String, String>? environment}) {
-  environment ??= Platform.environment;
+  final roots = rootsInFiles(environment ?? Platform.environment);
+  if (roots.isEmpty) {
+    throw UnsupportedError('The system has no roots in files. Give some.');
+  }
+  return TlsRoots(roots);
+}
+
+/// What [systemRoots] gives, or nothing if there are none.
+List<Certificate> rootsInFiles(Map<String, String> environment) {
   final file = environment['SSL_CERT_FILE'];
   final directories = environment['SSL_CERT_DIR'];
   final roots = <Certificate>[];
@@ -36,10 +44,7 @@ TlsRoots systemRoots({Map<String, String>? environment}) {
       if (_addDirectory(roots, directory)) break;
     }
   }
-  if (roots.isEmpty) {
-    throw UnsupportedError('The system has no roots in files. Give some.');
-  }
-  return TlsRoots(roots);
+  return roots;
 }
 
 /// Where distributions of Linux keep all roots in one file: Debian and Arch,

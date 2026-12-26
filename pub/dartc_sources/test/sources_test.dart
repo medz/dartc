@@ -115,6 +115,28 @@ void main() => print((one(), nothing));
     expect(Program.load(path, _standard).paths, [path]);
   });
 
+  test('a package that they use is not the one of a program', () {
+    _write('tls/lib/tls.dart', "const value = 'given';");
+    _write('.dart_tool/package_config.json', '''
+{"configVersion": 2, "packages": [
+  {"name": "tls", "rootUri": "${_work.uri.resolve('tls/')}",
+   "packageUri": "lib/", "languageVersion": "3.14"}
+]}''');
+    final path = _write('main.dart', '''
+import 'dart:io';
+import 'package:tls/tls.dart';
+const used = value;
+void main() => SecureSocket.connect('', 0);
+''');
+    final program = Program.load(path, _standard);
+    expect(constantsOf(program), {'used': 'given'});
+    expect(program.paths, [path, '${_work.path}/tls/lib/tls.dart']);
+    expect(
+      _standard.files.keys,
+      contains(StandardLibraries.pathInPackage('tls', 'tls.dart')),
+    );
+  });
+
   test('packed libraries keep their code and its places', () {
     final packed = unpackLibraries(
       packLibraries(_checkout),

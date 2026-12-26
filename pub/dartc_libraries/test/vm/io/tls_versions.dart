@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/tls/tls.dart';
 
+/// Whether clients use `package:tls`, as on Android.
+const _isOwn = bool.fromEnvironment('dartc.tls.own');
+
 /// Which library, version and protocol a connection gets, against the program
 /// `openssl`, which tells what it saw.
 Future<void> main(List<String> arguments) async {
@@ -125,7 +128,9 @@ void choice() {
   final chosen = TlsLibrary.choose(any, plain);
   assert(
     chosen.abilities(isServer: false)!.library ==
-        (Platform.isMacOS
+        (_isOwn
+            ? 'dartc'
+            : Platform.isMacOS
             ? 'Network.framework'
             : Platform.isWindows
             ? 'Schannel'
@@ -257,7 +262,8 @@ Future<void> keyLogs(String home) async {
     final peer = await Peer.start(home, flags);
     final lines = <String>[];
     final connecting = peer.connect(trusting(home), keyLog: lines.add);
-    if (!Platform.isLinux) {
+    final tells = _isOwn || Platform.isLinux;
+    if (!tells) {
       final error = await failure(connecting);
       assert(error is TlsException && error.message.contains('keys'));
     } else {
@@ -265,7 +271,7 @@ Future<void> keyLogs(String home) async {
       assert(lines.any((line) => line.startsWith(label)));
     }
     final (_, count) = await ask(await peer.connect(trusting(home)));
-    assert(count == (Platform.isLinux ? 2 : 1));
+    assert(count == (tells ? 2 : 1));
     await peer.stop();
   }
 }

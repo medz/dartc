@@ -51,7 +51,7 @@ directory. In short:
 
 - `pub/` is the compiler. Each package there has one responsibility and is
   used through its documented entry points. `pub/tls` is not part of the
-  compiler, and depends on nothing in it.
+  compiler, and depends on nothing in it. The `dart:` libraries use it.
 - `third_party/language` pins the language specification and the adopted
   feature specifications. `third_party/co19` pins the conformance suite.
 - `test/` tests what users see. `bench/` measures it.

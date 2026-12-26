@@ -1,5 +1,6 @@
 /// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. They work
+/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. Clients on
+/// Android use `package:tls`, since that system has none for programs. All work
 /// on memory, so that others move the bytes.
 library;
 
@@ -17,6 +18,8 @@ import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart'
     show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
+import 'package:tls/system.dart' as own;
+import 'package:tls/tls.dart' as own;
 
 part 'abilities.dart';
 part 'certificate.dart';
@@ -30,6 +33,7 @@ part 'network_framework.dart';
 part 'network_functions.dart';
 part 'openssl.dart';
 part 'openssl_functions.dart';
+part 'own.dart';
 part 'schannel.dart';
 part 'schannel_identity.dart';
 part 'secure_transport.dart';
@@ -106,25 +110,34 @@ final class TlsRequest({
   }
 }
 
-/// A library of the system.
+/// A library of the system, or [_Own].
 abstract final class TlsLibrary() {
   /// Those that this system has.
-  static final List<TlsLibrary> all = isDarwin
+  static final List<TlsLibrary> all = _prefersOwn || !isDarwin && isMobile
+      ? [_Own(), ..._ofSystem()]
+      : _ofSystem();
+
+  static List<TlsLibrary> _ofSystem() => isDarwin
       ? [?_NetworkFramework.load(), _SecureTransport()]
       : isWindows
       ? [_Schannel()]
       : [?OpenSsl.load()];
 
+  /// Whether clients use `package:tls` where the system has a library too.
+  static const _prefersOwn = bool.fromEnvironment('dartc.tls.own');
+
   /// Reads keys and certificates.
   static TlsLibrary get instance =>
-      all.firstOrNull ?? (throw const TlsFailure('The system has no TLS'));
+      all.where((library) => library is! _Own).firstOrNull ??
+      (throw const TlsFailure('The system has no TLS'));
 
   /// The library that has what a connection needs, which keeps it whatever
   /// happens.
   static TlsLibrary choose(TlsIdentity identity, TlsRequest request) {
     final libraries = {
       for (final library in all)
-        ?library.abilities(isServer: request.isServer): library,
+        if (library is! _Own || identity.key == null)
+          ?library.abilities(isServer: request.isServer): library,
     };
     return libraries[TlsAbilities.best(libraries.keys, identity, request)]!;
   }

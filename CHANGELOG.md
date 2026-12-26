@@ -6,6 +6,7 @@
 
 ### 🌍 Platforms
 
+- **`https` and other secure connections of clients work on Android**, with no OpenSSL. They use TLS written in Dart, which has had no outside audit. A connection that ends before the server says so is an error there, since somebody may have cut it.
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 
 ### ✨ New
