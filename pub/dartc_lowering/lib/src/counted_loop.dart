@@ -64,7 +64,7 @@ final class _Loop._(
 
   /// Other multiples with more added that have to begin at zero or above.
   final starts = <_Linear>[];
-  final conditions = <(ValueId, bool)>[];
+  final conditions = <_Tested>[];
 
   /// How much more than the counter a trip tests at most. From a step on, it
   /// asks whether there is another trip, which then can begin. Otherwise that
@@ -74,7 +74,7 @@ final class _Loop._(
 
   /// What each trip does.
   List<(ValueId, WordOp)> get definitions => _trip.definitions;
-  List<(ValueId, bool)> get tests => _trip.tests;
+  List<_Tested> get tests => _trip.tests;
   late final _inside = {for (final (id, op) in definitions) id: op};
   List<ValueId> get _back => _trip.back!.arguments;
 
@@ -144,16 +144,17 @@ final class _Loop._(
   };
 
   bool _tests() {
-    for (final (tested, holds) in tests) {
+    for (final test in tests) {
+      final _Tested(condition: tested, :holds) = test;
       final condition = this[tested];
       if (_isFixed(tested)) {
-        conditions.add((tested, holds));
+        conditions.add(test);
         continue;
       }
       if (condition is! CompareI64) return false;
       final CompareI64(:left, :right) = condition;
       if (_isFixed(left) && _isFixed(right)) {
-        conditions.add((tested, holds));
+        conditions.add(test);
         continue;
       }
       if (condition is EqualI64) return false;
@@ -281,7 +282,7 @@ final class _Trip(
   final definitions = <(ValueId, WordOp)>[];
 
   /// What a trip tests to go on, and whether it does so if that is true.
-  final tests = <(ValueId, bool)>[];
+  final tests = <_Tested>[];
 
   /// The way to the next trip.
   Edge? back;
@@ -300,7 +301,7 @@ final class _Trip(
       }
       if (inside.length != 1) return false;
       final next = inside.single;
-      if (end is Branch) tests.add((end.condition, next == end.yes));
+      if (end is Branch) tests.add(_Tested(end.condition, next == end.yes));
       if (next.block == header.id) back = next;
       block = _incoming[next.block]!.length == 1 ? _enter(next) : null;
     }
@@ -354,3 +355,6 @@ final class _Trip(
     return null;
   }
 }
+
+/// A condition that a loop tests, and whether it [holds] where it goes on.
+final class _Tested(final ValueId condition, final bool holds);

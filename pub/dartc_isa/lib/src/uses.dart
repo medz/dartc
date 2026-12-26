@@ -1,50 +1,6 @@
 part of '../allocation.dart';
 
 extension on RegisterAllocation {
-  /// Makes what a block reads from others live on every path to it.
-  void _spread() {
-    final liveIn = _liveIn;
-    for (final block in function.blocks) {
-      final id = block.id;
-      liveIn[id]!.addAll(
-        _lastRead[id]!.keys.where((v) => _origin[v.index] != id.index),
-      );
-    }
-    // Each pair (block, value) can enter a live set only once. A block takes
-    // from each edge only what came there since it last looked.
-    final needed = {
-      for (final MapEntry(:key, :value) in liveIn.entries) key: [...value],
-    };
-    final edges = function.blocks.expand((b) => b.end.edges).length;
-    final seen = Int32List(edges);
-    for (var changed = true; changed;) {
-      changed = false;
-      var number = 0;
-      for (final block in function.blocks.reversed) {
-        final id = block.id, end = _end[id.index];
-        for (final edge in block.end.edges) {
-          final values = needed[edge.block]!;
-          final first = seen[number];
-          seen[number++] = values.length;
-          for (final value in values.sublist(first)) {
-            if (_lastRead[id]![value] == end) continue;
-            _lastRead[id]![value] = end;
-            _extend(value, end);
-            if (_origin[value.index] != id.index && liveIn[id]!.add(value)) {
-              needed[id]!.add(value);
-              changed = true;
-            }
-          }
-        }
-      }
-    }
-    for (final block in function.blocks) {
-      for (final value in liveIn[block.id]!) {
-        _extend(value, _start[block.id.index]);
-      }
-    }
-  }
-
   /// Where [floatingWords], a choice, a negation or a magnitude that only
   /// floating-point arithmetic reads stays in the registers of that.
   void _count(bool immediateCopies, bool floatingWords) {
@@ -128,9 +84,11 @@ extension on RegisterAllocation {
   /// Each test of a folded comparison reads its operands again. The tests
   /// that a joined one reads come before it.
   void _repeatReads() {
-    for (final id in comparisons.keys.toList().reversed) {
-      for (final v in comparisons[id]!.inputs) {
-        _uses[v.index] += uses(id) - 1;
+    for (final block in function.blocks.reversed) {
+      for (final (id, _) in block.definitions.reversed) {
+        for (final v in comparisons[id]?.inputs ?? const <ValueId>[]) {
+          _uses[v.index] += uses(id) - 1;
+        }
       }
     }
   }

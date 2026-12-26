@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ Future<void> main() async {
   await levels();
   await interfaces();
   await sourcePorts();
+  await sharedServers();
   await numbers();
   await files();
   exitCode = 0;
@@ -62,15 +64,22 @@ Future<void> interfaces() async {
   }
 }
 
-/// The local port can be chosen for each kind of address that the host has.
-Future<void> sourcePorts() async {
+/// The loopback address of each kind that the host has.
+Future<List<InternetAddress>> loopbacks() async {
   final all = await NetworkInterface.list(includeLoopback: true);
   final own = [for (final interface in all) ...interface.addresses];
-  for (final host in [
-    InternetAddress.loopbackIPv4,
-    InternetAddress.loopbackIPv6,
-  ]) {
-    if (!own.contains(host)) continue;
+  return [
+    for (final host in [
+      InternetAddress.loopbackIPv4,
+      InternetAddress.loopbackIPv6,
+    ])
+      if (own.contains(host)) host,
+  ];
+}
+
+/// The local port can be chosen for each kind of address.
+Future<void> sourcePorts() async {
+  for (final host in await loopbacks()) {
     final server = await ServerSocket.bind(host, 0);
     server.listen((socket) => socket.destroy());
     final free = await ServerSocket.bind(host, 0);
@@ -80,6 +89,47 @@ Future<void> sourcePorts() async {
     assert(socket.port == port && socket.address == host);
     socket.destroy();
     await server.close();
+  }
+}
+
+/// Servers of one port share its connections, but until the other one listens,
+/// the first gets all.
+Future<void> sharedServers() async {
+  final loopback = InternetAddress.loopbackIPv4;
+  final first = await ServerSocket.bind(loopback, 0, shared: true);
+  final second = await ServerSocket.bind(loopback, first.port, shared: true);
+  final counts = [0, 0];
+  final all = Completer<void>();
+  void count(int index, Socket socket) {
+    counts[index]++;
+    socket.destroy();
+    if (counts[0] + counts[1] == 20) all.complete();
+  }
+
+  first.listen((socket) => count(0, socket));
+  second.listen((socket) => count(1, socket));
+  for (var i = 0; i < 20; i++) {
+    (await Socket.connect(loopback, first.port)).destroy();
+  }
+  await all.future;
+  await first.close();
+  await second.close();
+
+  for (final host in await loopbacks()) {
+    for (final v6Only in [false, true]) {
+      Future<ServerSocket> bind(int port) =>
+          ServerSocket.bind(host, port, v6Only: v6Only, shared: true);
+      final first = await bind(0);
+      final second = await bind(first.port);
+      final sockets = first.take(8).toList();
+      for (var i = 0; i < 8; i++) {
+        (await Socket.connect(host, first.port)).destroy();
+      }
+      for (final socket in await sockets) {
+        socket.destroy();
+      }
+      await second.close();
+    }
   }
 }
 

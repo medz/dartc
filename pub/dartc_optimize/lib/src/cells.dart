@@ -17,11 +17,12 @@ MirFunction _nonNullPaths(
       !ops.values.any((op) => op is NewInstance || op is NewByteList)) {
     return body;
   }
-  final tags = <(ValueId, bool), int?>{};
-  int? tag(ValueId value, {bool nonNull = false}) => tags.putIfAbsent((
-    value,
-    nonNull,
-  ), () => _knownTag(graph, value, constantTag, nonNull));
+  final tags = <ValueId, int?>{}, tagsBeyondNull = <ValueId, int?>{};
+  int? tag(ValueId value, {bool nonNull = false}) =>
+      (nonNull ? tagsBeyondNull : tags).putIfAbsent(
+        value,
+        () => _knownTag(graph, value, constantTag, nonNull),
+      );
   final values = <ValueId, int>{};
   final aliases = <ValueId, ValueId>{};
   final blocks = <BasicBlock<MirOp>>[];
@@ -75,7 +76,7 @@ MirFunction _renamed(MirFunction body, Map<ValueId, ValueId> aliases) =>
 MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   final graph = _LoopGraph(body);
   final flow = _CellWrites(graph);
-  final reads = <(ValueId, BlockId, _Slot, ValueId?)>[];
+  final reads = <_CellRead>[];
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
@@ -84,11 +85,11 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
           final owner = cells[area];
           if (owner == null) continue;
           final field = (area, slot);
-          final value = flow.writes[(block.id, field)];
+          final value = flow.writes[block.id]?[field];
           if (owner == block.id ? value == null : op is ReadField) {
             cells.remove(area);
           } else {
-            reads.add((id, block.id, field, value));
+            reads.add(_CellRead(id, block.id, field, value));
           }
         case WriteCell(:final area, :final slot, :final value) ||
             WriteField(receiver: final area, field: final slot, :final value):
@@ -96,7 +97,7 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
           if (op is WriteField && cells[area] != block.id) {
             cells.remove(area);
           } else if (cells.containsKey(area)) {
-            flow.writes[(block.id, (area, slot))] = value;
+            (flow.writes[block.id] ??= {})[(area, slot)] = value;
           }
         case KeepAlive():
           break;
@@ -109,7 +110,7 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   if (cells.isEmpty) return body;
 
   final aliases = <ValueId, ValueId>{};
-  for (final (id, block, field, local) in reads) {
+  for (final _CellRead(:id, :block, :field, :local) in reads) {
     final owner = cells[field.$1];
     if (owner == null) continue;
     final word = local ?? flow.source(block, field, owner);
@@ -120,29 +121,37 @@ MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
     }
   }
   if (cells.isEmpty) return body;
-  for (final (id, _, field, _) in reads) {
+  for (final _CellRead(:id, :field) in reads) {
     if (!cells.containsKey(field.$1)) aliases.remove(id);
   }
   return _forwardCells(graph, cells, aliases);
 }
 
+/// A read of a field of an area, and what its own block stored there before.
+final class _CellRead(
+  final ValueId id,
+  final BlockId block,
+  final _Slot field,
+  final ValueId? local,
+);
+
 final class _CellWrites(final _LoopGraph graph) {
-  final writes = <(BlockId, _Slot), ValueId>{};
-  late final entries = <(BlockId, _Slot), ValueId>{};
+  final writes = <BlockId, Map<_Slot, ValueId>>{};
+  late final entries = <BlockId, Map<_Slot, ValueId>>{};
 
   // Walk backward to the nearest store on each path. A back edge can
   // reach a store after the read, but never cross the allocation. Each
   // visited entry is cached on success. A conflict retires the whole area.
   ValueId? source(BlockId at, _Slot field, BlockId owner) {
-    if (entries[(at, field)] case final word?) return word;
+    if (entries[at]?[field] case final word?) return word;
     ValueId? found;
     final pending = [at], seen = {at};
     while (pending.isNotEmpty) {
       final parents = graph.incoming[pending.removeLast()];
       if (parents == null) return null;
       for (final parent in parents) {
-        final key = (parent.id, field);
-        final word = writes[key] ?? entries[key];
+        final id = parent.id;
+        final word = writes[id]?[field] ?? entries[id]?[field];
         if (word != null) {
           if (found != null && found != word) return null;
           found = word;
@@ -155,7 +164,7 @@ final class _CellWrites(final _LoopGraph graph) {
     }
     if (found == null) return null;
     for (final block in seen) {
-      entries[(block, field)] = found;
+      (entries[block] ??= {})[field] = found;
     }
     return found;
   }
@@ -236,6 +245,7 @@ MirFunction _forwardCells(
 /// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
 /// worklist at most once, including loops.
 MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
+  if (!body.has(.object)) return body;
   for (var f = _passFields(body); ;) {
     final locals = _dissolvable(f);
     if (locals.isEmpty) return f;
@@ -278,6 +288,9 @@ Map<ValueId, int?> _dissolvable(MirFunction body) {
 
 typedef _Slot = (ValueId, int);
 
+/// A field that a block needs from the blocks before it.
+final class _Input(final BlockId block, final _Slot field);
+
 final class _CaptureFlow(
   final MirFunction body,
   final Set<ValueId> locals, {
@@ -286,7 +299,7 @@ final class _CaptureFlow(
   final stores = <BlockId, Map<_Slot, ValueId>>{};
   final extra = <BlockId, List<(ValueId, MirOp)>>{};
   final incoming = <BlockId, Map<_Slot, ValueId>>{};
-  final pending = <(BlockId, _Slot)>[];
+  final pending = <_Input>[];
   final aliases = <ValueId, ValueId>{}, known = <ValueId, int>{};
   late final erase = <ValueId>{...locals};
   late var next = body.valueLimit;
@@ -315,7 +328,7 @@ final class _CaptureFlow(
 
   ValueId input(BlockId b, _Slot field) =>
       (incoming[b] ??= {}).putIfAbsent(field, () {
-        pending.add((b, field));
+        pending.add(_Input(b, field));
         return ValueId(next++);
       });
 
@@ -353,7 +366,7 @@ final class _CaptureFlow(
       }
     }
     while (pending.isNotEmpty) {
-      final (b, field) = pending.removeLast();
+      final _Input(block: b, :field) = pending.removeLast();
       if (b == body.blocks.first.id || maxValues != null && next > maxValues) {
         return body;
       }

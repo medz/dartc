@@ -88,6 +88,9 @@ _Header _elf(ByteData data, int machine) {
   return _elfName(data);
 }
 
+/// What the loader maps at [address], from [file] on.
+final class _Segment(final int address, final int size, final int file);
+
 /// The DT_SONAME of a shared library, found as the loader does.
 _Header _elfName(ByteData data) {
   int word(int at) => data.getUint64(at, .little);
@@ -96,14 +99,14 @@ _Header _elfName(ByteData data) {
   const malformed = _Other('a malformed ELF shared library');
   final table = word(32), count = data.getUint16(56, .little);
   if (!holds(table, 56 * count)) return malformed;
-  final loads = <(int, int, int)>[];
+  final loads = <_Segment>[];
   var dynamic = (0, 0);
   for (var at = table; at < table + 56 * count; at += 56) {
     final (file, address, size) = (word(at + 8), word(at + 16), word(at + 32));
     if (!holds(file, size)) return malformed;
     switch (data.getUint32(at, .little)) {
       case 1: // PT_LOAD
-        loads.add((address, size, file));
+        loads.add(_Segment(address, size, file));
       case 2: // PT_DYNAMIC
         dynamic = (file, size);
     }
@@ -116,7 +119,7 @@ _Header _elfName(ByteData data) {
     if (tag == 5) strings = word(at + 8);
   }
   if (name == null) return _Library(null);
-  for (final (address, size, file) in loads) {
+  for (final _Segment(:address, :size, :file) in loads) {
     final offset = (strings ?? -1) - address + name;
     if (offset < 0 || offset >= size) continue;
     final tail = Uint8List.sublistView(data, file + offset, file + size);

@@ -1,0 +1,7 @@
+{
+  "why": "HttpClient no longer repeats a request without end for a digest that it cannot make, uses the next nonce that a server names, and counts on when the same credentials are added again. HttpHeaders.noFolding holds for a header that is added later. The value is 352 on one commit of main, and other changes move it.",
+  "fixes": "#734",
+  "bytes": {
+    "dartc": 448
+  }
+}

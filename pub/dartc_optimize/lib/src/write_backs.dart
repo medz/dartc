@@ -68,7 +68,7 @@ final class _WriteBacks(final MirFunction _body) {
               reference: false,
               memo: false,
             )
-            when !loop.contains(_loops.place(receiver).$1)) {
+            when !loop.contains(_loops.homes.block(receiver))) {
           final place = _Field(receiver, field, size), kept = _kept[place];
           if (kept != null && kept.any((l) => l.contains(id))) continue;
           (found[place] ??= []).add(v);
@@ -121,9 +121,8 @@ final class _WriteBacks(final MirFunction _body) {
   bool _mayRead(MirOp op, _Field field) {
     bool touches(ValueId owner) =>
         owner == field.owner || !_loops.differ(owner, field.owner);
-    bool among(Set<(int?, int)> places, List<ValueId> arguments) => places.any(
-      (p) =>
-          p.$2 == field.number && (p.$1 == null || touches(arguments[p.$1!])),
+    bool among(Set<(int, int)> places, List<ValueId> arguments) => places.any(
+      (p) => p.$2 == field.number && (p.$1 < 0 || touches(arguments[p.$1])),
     );
     return switch (op) {
       ReadField(:final receiver, field: final other) =>

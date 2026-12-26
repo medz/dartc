@@ -57,7 +57,7 @@ LirFunction widenLoops(
         ...?ways[landings[b.id]?.block],
         ...ways[b.id] ?? [if (landings.isEmpty) b else _landing(b, landings)],
       ],
-    ]),
+    ], names._value),
     signature: function.signature,
   );
 }
@@ -104,7 +104,7 @@ final class _Widening(
   /// Where each access begins before the loop.
   final _bases = <(_Linear, ValueId)>[];
   final _moved = <ValueId, ValueId>{};
-  final _repeated = <(ValueId, bool), _Lanes>{};
+  final _repeated = <ValueId, _Lanes>{}, _repeatedFloats = <ValueId, _Lanes>{};
   final _numbers = <int, _Lanes>{};
   final _lanes = <ValueId, _Lanes>{};
 
@@ -119,8 +119,8 @@ final class _Widening(
   /// Comparisons that differ between lanes.
   final _masks = <ValueId, _Mask>{};
 
-  /// Words that have to be numbers of an element, and whether it has a sign.
-  final _within = <(ValueId, bool)>{};
+  /// Words that have to be numbers of an element, and the least of those.
+  final _within = <(ValueId, int)>{};
   final _turned = <ValueId, ValueId>{};
   final _accesses = <_Access>[];
   late final AccessWidth _width;
@@ -141,7 +141,7 @@ final class _Widening(
   /// Whether the counter and the jump of a trip take as much as its lanes do.
   /// A processor starts about eight operations in a cycle and one trip.
   bool get _isShort {
-    final tested = {for (final (condition, _) in _loop.tests) condition};
+    final tested = {for (final test in _loop.tests) test.condition};
     final work = _loop.definitions.where(
       (d) => !tested.contains(d.$1) && _loop.linear(d.$1) == null,
     );
@@ -381,7 +381,7 @@ final class _Widening(
   _Lanes? _inLanes(ValueId v, {bool floating = false}) {
     if (_lanes[v] case final lanes?) return lanes;
     if (_loop.linear(v)?.steps != 0) return null;
-    return _repeated.putIfAbsent((v, floating), () {
+    return (floating ? _repeatedFloats : _repeated).putIfAbsent(v, () {
       final word = _sum(_loop.linear(v)!, _ahead);
       return _Lanes(
         _add(_ahead, RepeatLane(word, _width, floating: floating)),
@@ -458,11 +458,10 @@ final class _Widening(
         : _add(out, AddI64(start, _add(out, ConstI64(reach))));
     final limit = _limit(out);
     require(_add(out, SignedLessI64(through, limit)), true);
-    for (final (condition, holds) in _loop.conditions) {
+    for (final _Tested(:condition, :holds) in _loop.conditions) {
       require(_test(condition, out), holds);
     }
-    for (final (word, signed) in _within) {
-      final (least, _) = _numbersOf(signed: signed);
+    for (final (word, least) in _within) {
       final from = _add(out, ConstI64(-least));
       final number = _add(out, AddI64(_sum(_loop.linear(word)!, out), from));
       final all = _add(out, ConstI64(1 << 8 * _width.bytes));

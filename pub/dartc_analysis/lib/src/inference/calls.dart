@@ -39,12 +39,38 @@ extension on Inference {
       );
     }
     if (context == TypeId.unknown && node != _unused) _requireFinished(left);
-    final target = _target(left);
+    var target = _target(left);
+    if (_isUnlikeObject(left, target, arguments)) {
+      const member = Member(.dynamicMember, TypeId.dynamicType);
+      target = member.type;
+      body
+        ..setMeaning(left, Meaning.member(member))
+        ..setType(left, target);
+    }
     final member = body.meaning(left);
     if (_isRemainder(left, member) && arguments.types(_tree) == .none) {
       return _callNumber(node, left, target, arguments, context);
     }
     return _callValue(node, left, target, arguments, context);
+  }
+
+  /// Whether [left] is a method of Object that a dynamic value has, and the
+  /// [arguments] do not fit its [type]. Another method can take them.
+  /// [Type dynamic](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22651-L22669)
+  bool _isUnlikeObject(Node left, TypeId type, Arguments arguments) {
+    if (_tree.kind(left) != .property && _tree.kind(left) != .nullProperty ||
+        _types.kind(type) != .function ||
+        body.meaning(left).kind != .instance ||
+        _types.kind(body.type(_tree.leftNode(left))) != .dynamicType ||
+        arguments.types(_tree) != .none) {
+      return false;
+    }
+    final shape = _types.shapeOf(type), values = _all(arguments.values(_tree));
+    final named = values.where((a) => _tree.kind(a) == .named).length;
+    final positional = values.length - named;
+    return named > 0 ||
+        positional < shape.required ||
+        positional > shape.positionalCount;
   }
 
   /// A function whose body still is to tell what it returns can not be called
@@ -104,7 +130,7 @@ extension on Inference {
       );
     }
     final types = arguments.types(_tree);
-    if (types != .none) body.setArguments(node, _reader.readAll(types));
+    if (types != .none) _setArguments(node, _reader.readAll(types));
     for (final argument in _all(arguments.values(_tree))) {
       _use(_valueIn(argument), TypeId.unknown);
     }
@@ -158,7 +184,7 @@ extension on Inference {
         type.arguments ?? (written == .none ? null : _reader.readAll(written));
     final constructor = _constructorType(node, type.id, name, own);
     _requireInstances(node, type.id);
-    if (own != null) body.setArguments(node, own);
+    if (own != null) _setArguments(node, own);
     final values = _all(arguments.values(_tree));
     return _applied(node, constructor, values, context, declared: type.id);
   }
@@ -246,7 +272,7 @@ extension on Inference {
         _fail(node, 'This function has $count type arguments.');
       }
       _requireBounds(node, type, written);
-      body.setArguments(node, written);
+      _setArguments(node, written);
       function = _types.instantiate(type, written);
     } else if (count > 0) {
       return _appliedGeneric(node, type, arguments, context, declared);
@@ -390,7 +416,7 @@ extension on Inference {
       ),
     );
     _requireBounds(node, type, solution);
-    body.setArguments(node, solution);
+    _setArguments(node, solution);
     for (final value in values) {
       _coerce(value.value, value.type, inPart(value.parameter));
     }

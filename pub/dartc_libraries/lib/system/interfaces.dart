@@ -163,6 +163,7 @@ final class _LinuxInterfaces() {
   void _takeAddress(Bytes answer, int at, int end) {
     const addressAttribute = 1;
     const localAttribute = 2;
+    const linkScope = 253;
     final index = answer.getInt32(at + 4);
     final link = _names[index];
     if (link == null) return;
@@ -182,7 +183,8 @@ final class _LinuxInterfaces() {
           // The other end of a direct connection is the plain address.
           (part(localAttribute) ?? part(addressAttribute))!,
           0,
-          scope: isIpv4 ? 0 : index,
+          // Any other address means the same on each interface.
+          scope: !isIpv4 && answer.getUint8(at + 3) == linkScope ? index : 0,
         ),
         answer.getUint8(at + 1),
         isLoopback: flags & _isLoopback != 0,

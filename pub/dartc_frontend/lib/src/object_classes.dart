@@ -155,24 +155,17 @@ final class _Objects(final LibraryMir sources) {
   }
 
   /// Whether [create] was told of the classes of all objects that the constants
-  /// are and that [bodies] make. Only a [NewInstance] can have the tag of a
+  /// are and that [operations] make. Only a [NewInstance] can have the tag of a
   /// class. NewArray, NewByteList and Activate have tags of their own, which no
   /// member takes for its receiver, and only the optimizer makes a NewChain.
-  bool knowsAll(Iterable<MirFunction> bodies) {
+  bool knowsAll(List<MirOp> operations) {
     final unknown = {
       for (final c in [..._simple.values, ..._generic.values, ?_root])
         if (c.tag >= 0 && !created.contains(c)) c.tag,
     };
     return !sources.constants.values.any((c) => unknown.contains(c.tag)) &&
-        !bodies.any(
-          (f) => f.blocks.any(
-            (b) => b.definitions.any(
-              (d) => switch (d.$2) {
-                NewInstance(:final classTag) => unknown.contains(classTag),
-                _ => false,
-              },
-            ),
-          ),
+        !operations.any(
+          (op) => op is NewInstance && unknown.contains(op.classTag),
         );
   }
 
@@ -192,10 +185,15 @@ final class _Objects(final LibraryMir sources) {
       kind.types.expand(kind.isOwn ? _owned : within);
 
   /// The classes that a value of [kind] can have.
-  List<_Class> all(_Instances kind) => kind.types.isEmpty
-      ? kind.classes
-      : ({...kind.classes, ...typed(kind)}.toList()
-          ..sort((a, b) => a.tag.compareTo(b.tag)));
+  List<_Class> all(_Instances kind) => switch (kind) {
+    _Instances(types: [], :final classes) => classes,
+    _Instances(classes: [], types: [final type], :final isOwn) =>
+      isOwn ? _owned(type) : within(type),
+    _ => {
+      ...kind.classes,
+      ...typed(kind),
+    }.toList()..sort((a, b) => a.tag.compareTo(b.tag)),
+  };
 
   /// [kind] with its classes, once all are known.
   _Instances whole(_Instances kind) =>

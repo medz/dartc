@@ -83,7 +83,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_syntax` | Reads Dart source into flat trees, whose nodes are numbers and whose columns the garbage collector does not follow. It keeps to the grammar and stops at the first place that breaks it. |
 | `dartc_analysis` | Tells what the names and types of a program mean: its libraries, what they declare, the types of that, and of [each body](pub/dartc_analysis/lib/src/typed_body.dart) the types and meanings of its expressions. It evaluates constants and finds the static errors. Types, names and declarations are numbers, and each type has one. |
 | `dartc_frontend` | Translates typed bodies to the MIR of functions. Its [model](pub/dartc_frontend/lib/src/model/model.dart) gives each declaration and type of the tables one object while the translation needs it. It hands over the MIR of all functions and the [facts of the whole program](pub/dartc_ir/lib/program.dart), which refer to nothing of the source, so the analysis can end. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. `PackedForms` turns a finished MIR function into bytes and back. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. The front end writes MIR through a [MirWriter](pub/dartc_ir/lib/src/writer.dart). Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. `PackedForms` turns a finished MIR function into bytes and back. The front end packs each one when it is built, and nothing opens them before all that it knows of the sources is gone. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 
@@ -99,7 +99,7 @@ own instructions and SSA value types.
 | --- | --- |
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
-| `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
+| `dartc_hooks` | Runs the build hooks of the packages a program reaches, by the protocol that `package:hooks` documents, without that package: reads the configuration of the workspace, finds them through pub's package config and graph, has dartc compile them for this machine to one program, since they share most of their packages, runs each in dependency order with metadata passed on, keeps the program and the outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
 | `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`, DEFLATE with its formats in `lib/compression`, the watch for changes of files in `lib/changes`, and TLS, which is the library of the system, in `lib/tls`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `interface/`. |
 | `dartc_ffi` | Describes the types and signatures of C, and where each ABI passes values of them. The front end says which ones the declarations of a program have, and writes C headers from those. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. `console.dart` writes lines to the console, and `search_path.dart` guards the libraries beside a macOS command. |
@@ -470,6 +470,12 @@ soon as they are done. They are put in declaration order, so the program is the
 same with any number of isolates. The tables of the program and mutable
 compiler state stay with their owner. [C callers](test/library_test.dart)
 
+Functions are [optimized](pub/dartc_driver/lib/src/optimizing.dart) by levels,
+each after those that it calls. All of a level take in others before any of it
+changes, and are finished in one order. The isolate of the compiler inlines,
+since that needs the whole program. What a function tells alone it can leave to other
+isolates, which know nothing of the program and take little memory.
+
 MIR records a local integer-field literal after evaluating its fields in source
 order. A projection can read that literal directly or through its final local
 binding. In `(f(), g()).$1`, both calls stay in order and a projection reads the
@@ -806,11 +812,15 @@ Name resolution respects Dart libraries and their `part` files. Once a
 direct call has a resolved target, `dartc_optimize` uses the available MIR
 body for inlining. It handles callees first. A call goes when the body takes
 no more room than the call, not counting what [rarely runs](pub/dartc_libraries/lib/primitives.dart),
-or when no other call needs the body. Failures are found, and a library names
+or when no other call needs the body. A program makes most of its calls in few
+functions, and those are the ones that many others call. So a function
+[takes in](pub/dartc_optimize/lib/src/busy.dart) more operations the more
+callers it has, up to one for each. Failures are found, and a library names
 the growth of its tables and buffers. A call there stays a call. A new object
 that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
 their bodies with it, and those of the calls to which they hand it, so that its
-fields become values. If a field holds a call
+fields become values. A function without room for all of these takes more once
+it has shrunk. If a field holds a call
 that has stopped, the body that goes on comes too. An iterator over a generator
 is then no object, and the generator's variables are those of the loop. A call of a
 
@@ -1000,6 +1010,7 @@ are and not by the names or the order of the steps:
 | --- | --- | --- |
 | [The upper 64 bits of a product](pub/dartc_optimize/lib/src/products.dart) of 128, from the products of the halves of its factors | `MUL`, or `IMUL` with signs | `UMULH`, `SMULH` |
 | The lower 64 bits, put together from the same products | `IMUL`, or the `MUL` above | `MUL` |
+| [Which of two words is less](pub/dartc_optimize/lib/src/carries.dart) without signs, and so what a sum carries | `CMP`, `ADC` | `CMP`, `CINC` or `ADC` |
 | [Two shifts](pub/dartc_optimize/lib/src/values.dart) that turn a word of 32 bits | `ROR` | `ROR` |
 
 A function for the upper word can look like this:
@@ -1018,6 +1029,19 @@ another order, and `>>` in place of `>>>` for the upper halves makes it the
 product of numbers with signs. What the optimizer replaces is exactly the upper
 word for all factors: a sum that could go over 64 bits on the way stays as it
 is. Code in another form is right too, and only slower.
+
+Dart compares ints with their signs. Code that needs the order without them, as
+for the carry of a sum `s` of `a` and `b`, turns the highest bit of both words
+first, with `^`, `+` or `-`:
+
+```dart
+const lowest = -0x8000000000000000;
+if (s ^ lowest < a ^ lowest) high++;
+```
+
+The libraries here use the same: `BigInt` and the text of doubles have
+[functions in plain Dart](pub/dartc_libraries/lib/core/wide.dart) for the upper
+word of a product and for carries.
 
 No package has operations that others do not. [A test](test/code_rules_test.dart)
 keeps the names of packages out of the compiler, and

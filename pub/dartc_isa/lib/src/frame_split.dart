@@ -135,7 +135,7 @@ final class _FrameSplit(
       ...header.parameters,
     ], kinds.doubles);
     final signature = _function.signature;
-    Set<int> positions(Set<ValueId> kind) => {
+    Set<int> positions(ValueSet kind) => {
       for (final (i, v) in passed.indexed)
         if (kind.contains(v)) i,
     };
@@ -240,7 +240,7 @@ final class _FrameSplit(
 
   /// Leaves each parameter of the function where it arrives. Others take the
   /// places of those that are not [passed], and then those behind.
-  List<ValueId> _arrange(List<ValueId> passed, Set<ValueId> doubles) {
+  List<ValueId> _arrange(List<ValueId> passed, ValueSet doubles) {
     final parameters = _function.parameters;
     final others = passed.where((v) => !parameters.contains(v)).toList();
     final places = [

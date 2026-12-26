@@ -87,7 +87,7 @@ extension on Inference {
         _element(element, elements);
       }
       _requireSpread(elements, written);
-      body.setArguments(node, written);
+      _setArguments(node, written);
       return _types.interface(type, written);
     }
     final (first, count) = _program.headers.variablesOf(type);
@@ -119,7 +119,7 @@ extension on Inference {
     }
     final solution = _allowed(constraints.solve(partial));
     _requireSpread(elements, solution);
-    body.setArguments(node, solution);
+    _setArguments(node, solution);
     return _types.interface(type, solution);
   }
 
@@ -133,7 +133,7 @@ extension on Inference {
             if (found.length == count) found[i],
         ].fold(TypeId.never, _algebra.bounds.up),
     ];
-    body.setArguments(node, arguments);
+    _setArguments(node, arguments);
     return _types.interface(type, arguments);
   }
 
@@ -174,9 +174,10 @@ extension on Inference {
   void _spread(Node node, Node value, _Elements elements) {
     final iterable = _program.coreClass('Iterable');
     final map = _program.coreClass('Map'), isMap = elements.isMap;
-    var context = isMap == null
+    final wanted = elements.wanted;
+    var context = isMap == null || wanted.every((t) => t == TypeId.unknown)
         ? TypeId.unknown
-        : _types.interface(isMap ? map : iterable, elements.wanted);
+        : _types.interface(isMap ? map : iterable, wanted);
     if (_tree.kind(node) == .nullSpread) context = _types.nullable(context);
     final own = _use(value, context), type = _subtypes.nonNull(own);
     final isDynamic = _types.kind(type) == .dynamicType;
@@ -186,7 +187,7 @@ extension on Inference {
     if (isDynamic || _subtypes.isBottom(type)) {
       if (isMap == null) return;
       final item = isDynamic ? TypeId.dynamicType : TypeId.never;
-      elements.found.add([for (final _ in elements.wanted) item]);
+      elements.found.add([for (final _ in wanted) item]);
       return;
     }
     final entries = isMap == false ? null : _argumentsAs(type, map);

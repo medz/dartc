@@ -2,12 +2,12 @@
 /// entries reach, and [writeNativeLibrary] and [CommandImage] give the files.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamIterator, unawaited;
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:io' show Platform;
 import 'dart:isolate' show Isolate, ReceivePort, SendPort;
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart'
@@ -70,6 +70,8 @@ part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/isolates.dart';
+part 'src/optimizing.dart';
 part 'src/emission.dart';
 part 'src/traces.dart';
 
@@ -106,6 +108,9 @@ final class ObjectPlan({
   final _Codegen _code = _Codegen(target, threads, simplifies: simplifies);
   late final ProgramFacts _front;
 
+  /// The functions of a command until [command] opens them.
+  MirProgram? _read;
+
   LibraryMir _frontEnd(
     Program program,
     Model model,
@@ -126,9 +131,10 @@ final class ObjectPlan({
     splits: splits,
   );
 
-  void _accept(MirProgram program) {
-    _front = program.facts;
-    for (final body in program.functions) {
+  /// Opens the functions of [program].
+  void _open(MirProgram program) {
+    for (final function in program.functions) {
+      final body = function.code.open(program.operations);
       _functions[body.declaration] = body;
       _code._signatures?[body.declaration] = body.parameters.length;
       _nameBody(body.declaration);
@@ -158,7 +164,7 @@ final class ObjectPlan({
     Map<Declaration, MirFunction> bodies,
     Iterable<Declaration> roots,
   ) {
-    final reached = _references(bodies, roots);
+    final reached = _references((id) => bodies[id], roots);
     for (final id in reached) {
       if (_isMissing(id, bodies)) throw _front.refusals[id]!;
     }
@@ -190,7 +196,8 @@ final class ObjectPlan({
     if (entry == null) throw Refusal('no entry point');
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign, entry);
-    _accept(await mir.command());
+    final read = _read = await mir.command();
+    _front = read.facts;
     if (_front.refusals[_front.start] case final refusal?) throw refusal;
   }
 
@@ -203,10 +210,14 @@ final class ObjectPlan({
     // All that read the program is dead here. If it stayed until a collection
     // happens to be due, the code would be made beside it.
     collectNext();
+    _open(_read!);
+    _read = null;
     final root = _front.start!;
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
+    // The functions as the front end gave them are dead now too.
+    collectNext();
     final reached = _complete(selected, [root]);
     _code._take(_front);
     _keepSymbols();
@@ -234,7 +245,9 @@ final class ObjectPlan({
     final (:entries, :header) = _readCInterface(program, model, target);
     final foreign = _ForeignTypes(target, _code._assets, program);
     final mir = _frontEnd(program, model, foreign);
-    _accept(await mir.library({for (final e in entries) e.element}));
+    final read = await mir.library({for (final e in entries) e.element});
+    _front = read.facts;
+    _open(read);
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (_front.refusals[body] case final refusal?) throw refusal;
@@ -284,7 +297,7 @@ final class ObjectPlan({
     final (:total, :pure) = _integerReturns(bodies.values);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
     final linux = _code.target.kernel == .linux;
-    _code._prepare(
+    await _code._prepare(
       roots,
       bodies,
       returningEntries: linux && !allReturn ? roots.toSet() : const {},

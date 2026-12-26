@@ -30,6 +30,7 @@ const _programs = {
   'io/directories': <String>{},
   'io/files': <String>{},
   'io/http': {'processes', 'sockets', 'compression'},
+  'io/http_digest': {'sockets', 'compression'},
   'io/http_endings': {'sockets', 'compression'},
   'io/http_values': {'sockets', 'compression'},
   'io/overrides': {'changes', 'sockets'},

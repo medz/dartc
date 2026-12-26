@@ -16,6 +16,7 @@ extension ChosenCalls on LeafInliner {
     }
     final chosen = <ValueId, StaticCall>{};
     for (final block in function.blocks) {
+      if (!block.names) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall) continue;
         final call = _chosen(op, function.operations);
@@ -40,9 +41,11 @@ extension ChosenCalls on LeafInliner {
   /// The only call that [call] leads to, if that is all it does with the
   /// arguments whose class [ops] tell.
   StaticCall? _chosen(StaticCall call, ValueTable<MirOp> ops) {
-    final body = _bodies[call.target];
-    if (body == null) return null;
-    final arguments = Map.fromIterables(body.parameters, call.arguments);
+    final body = bodyOf(call.target);
+    if (body == null || !body.blocks.first.definitions.every(_onlyAsks)) {
+      return null;
+    }
+    final arguments = _given(body, call.arguments);
     final words = <ValueId, int>{}, names = <ValueId, ValueId>{};
     final passed = <BlockId>{};
     (ValueId, StaticCall)? found;
@@ -93,6 +96,11 @@ extension ChosenCalls on LeafInliner {
     }
     return null;
   }
+
+  static bool _onlyAsks((ValueId, MirOp) definition) => switch (definition.$2) {
+    StaticCall() || IntLiteral() || ClassTag() || BinaryWord() => true,
+    _ => false,
+  };
 
   static int? _classIn(MirOp? op) => switch (op) {
     NewInstance(:final classTag) || StaticCall(:final classTag) => classTag,

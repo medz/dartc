@@ -33,6 +33,13 @@ final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
       throw ProgramFailure(uri, offset, message);
 
   Never failAt(Node node, String message) => fail(tree.start(node), message);
+
+  /// Where each line starts.
+  late final List<int> _lines = lineStarts(tree.source);
+
+  /// The line and the column of the byte [offset], as [positionIn] counts.
+  ({int line, int column}) positionOf(int offset) =>
+      positionAmong(tree.source, _lines, offset);
 }
 
 /// An import or an export.

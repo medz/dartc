@@ -25,24 +25,24 @@ List<Move> sequenceMoves(List<Move> moves) {
 
   final pending = [
     for (final move in moves)
-      if (move.from case final from? when from != move.to)
-        (from, move.to, move.wide),
+      if (move.from != null && move.from != move.to) move,
   ];
   while (pending.isNotEmpty) {
     final ready = pending.indexWhere(
-      (move) =>
-          !pending.any((other) => _share(other.$1, move.$2, other.$3, move.$3)),
+      (move) => !pending.any(
+        (other) => _share(other.from!, move.to, other.wide, move.wide),
+      ),
     );
     if (ready >= 0) {
-      final (from, to, wide) = pending.removeAt(ready);
-      place(from, to, wide: wide);
+      final Move(:from, :to, :wide) = pending.removeAt(ready);
+      place(from!, to, wide: wide);
       continue;
     }
-    final (from, _, wide) = pending.first;
+    final Move(:from, :wide) = pending.first;
     const temporary = Location.inRegister(left);
-    place(from, temporary, wide: wide);
-    for (final (i, (source, to, _)) in pending.indexed) {
-      if (source == from) pending[i] = (temporary, to, wide);
+    place(from!, temporary, wide: wide);
+    for (final (i, move) in pending.indexed) {
+      if (move.from == from) pending[i] = Move(temporary, move.to, wide: wide);
     }
   }
   for (final Move(:from, :bits, :to, :wide) in moves) {

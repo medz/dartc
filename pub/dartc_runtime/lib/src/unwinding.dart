@@ -43,28 +43,22 @@ final class const UnwindLayout._(
 /// than the frame record. An exit has two words: the registers by bit and the
 /// bytes from the record down to the first of them.
 final class UnwindTable(final String anchor, final UnwindLayout layout) {
-  final _functions = <(int start, _Exit)>[];
+  final _starts = <int>[], _exits = <_Exit>[];
 
-  bool get isEmpty => _functions.isEmpty;
+  bool get isEmpty => _starts.isEmpty;
 
   /// The final layout gives each position as a distance from [anchor].
-  ({String anchor, void Function(int, _Exit) enter}) get output =>
-      (anchor: anchor, enter: (start, exit) => _functions.add((start, exit)));
+  ({String anchor, void Function(int, _Exit) enter}) get output => (
+    anchor: anchor,
+    enter: (start, exit) {
+      _starts.add(start);
+      _exits.add(exit);
+    },
+  );
 
-  /// The ranges up to [end], those next to each other as one if they have the
-  /// same exit. Code in front of a function is in the range before.
-  List<(int end, _Exit)> _ranges(int end) {
-    final ranges = <(int end, _Exit)>[];
-    for (var i = 0; i < _functions.length; i++) {
-      final (_, exit) = _functions[i];
-      if (ranges.lastOrNull?.$2 == exit) ranges.removeLast();
-      final next = i + 1 < _functions.length ? _functions[i + 1].$1 : end;
-      ranges.add((next, exit));
-    }
-    return ranges;
-  }
-
-  /// The text of [length] bytes defines [symbols].
+  /// The text of [length] bytes defines [symbols]. Code in front of a function
+  /// is in the range before, and ranges with the same exit next to each other
+  /// are one.
   Uint8List finish(Map<String, int> symbols, int length) {
     final end = length - symbols[anchor]!;
     final exits = <int>[], numbers = <Object, int>{};
@@ -76,8 +70,10 @@ final class UnwindTable(final String anchor, final UnwindLayout layout) {
           });
     final UnwindLayout(:unit, :part) = layout;
     final starts = <int>[], ends = <int>[], own = <int>[];
-    for (final (until, exit) in _ranges(end)) {
-      final last = until - 1;
+    for (var i = 0; i < _exits.length; i++) {
+      final exit = _exits[i], isLast = i + 1 == _exits.length;
+      if (!isLast && _exits[i + 1] == exit) continue;
+      final last = (isLast ? end : _starts[i + 1]) - 1;
       while (starts.length <= last >> part) {
         starts.add(_unwindHeader + ends.length);
       }

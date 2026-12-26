@@ -1,11 +1,6 @@
 {
-  "why": "Loops that move several counters, or that read and write typed data at an offset from one, take several elements at once, which makes them 5 to 25 times as fast. The compiler holds the code that finds them. Small programs have no such loop. They change by one shorter copy of a text and by how the functions after it are aligned.",
+  "why": "Loops that move several counters, or that read and write typed data at an offset from one, take several elements at once, which makes them 5 to 25 times as fast. The compiler holds the code that finds them. No other program grows.",
   "bytes": {
-    "dartc": 12800,
-    "medium": 64,
-    "class_types": 32,
-    "record_set": 32,
-    "record_sum": 32,
-    "sum": 32
+    "dartc": 11264
   }
 }

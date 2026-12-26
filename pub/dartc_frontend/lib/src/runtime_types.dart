@@ -83,21 +83,53 @@ extension on _Builder {
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
       ),
-      final _Record record => _recordType(value, record, isShown: isShown),
-      _ => _defer(
-        Declaration(library: 'dartc:members', name: 'any.$how'),
-        [_toGeneral(value)],
-        sources._typeKind,
-        (f, words) {
-          f._perFamily(
-            words.single.word,
-            (single) => f._runtimeType(single, isShown: isShown),
-          );
-          return null;
-        },
+      final _Record record => _recordType(
+        value,
+        record,
+        (field) => _runtimeType(field, isShown: isShown),
       ),
+      _ => () {
+        sources._typesShown.add(isShown);
+        return _anyRuntimeType(value, _flag(isShown));
+      }(),
     };
   }
+
+  /// [_runtimeType] of any [value], where a boolean tells whether it [isShown].
+  /// Records are most of the code, and only their fields can ask for that.
+  _Typed _anyRuntimeType(_Typed value, _Typed isShown) => switch (value.kind) {
+    final _Record record when !record.nullable => _recordType(
+      value,
+      record,
+      (field) => _anyRuntimeType(field, isShown),
+    ),
+    _Instances(nullable: false) => _choose(
+      isShown.word,
+      () => _runtimeType(value),
+      () => _runtimeType(value, isShown: false),
+    ),
+    final kind when _onlyType(kind) != null => _runtimeType(value),
+    _Functions(nullable: false) => _runtimeType(value),
+    _ => _defer(
+      const Declaration(library: 'dartc:members', name: 'any.runtimeType'),
+      [_toGeneral(value), isShown],
+      sources._typeKind,
+      (f, words) {
+        final ways = f.sources._ask(f.sources._typesShown.toList);
+        final shown = ways.length == 1 ? f._flag(ways.single) : words.last;
+        f._perFamily(
+          words.first.word,
+          (single) => ways.length == 1
+              ? f._runtimeType(single, isShown: ways.single)
+              : f._anyRuntimeType(single, words.last),
+          record: f._sharesRecords
+              ? () => f._callOwn('_recordType', const [], [words.first, shown])
+              : null,
+        );
+        return null;
+      },
+    ),
+  };
 
   /// The type of [object], which each class or function that it can be of
   /// tells.
@@ -285,21 +317,26 @@ extension on _Builder {
     });
   }
 
+  _Typed _formObject(_Word form) =>
+      _object(form, objects.own('_TypeForm', const []));
+
+  /// A record has the types of its fields, which [typeOf] gives.
+  _Typed _recordType(
+    _Typed value,
+    _Record kind,
+    _Typed Function(_Typed field) typeOf,
+  ) => _madeType(_formObject(sources._formOf(kind)), [
+    for (final (i, _) in kind.fields.indexed) typeOf(_fieldOf(value, i)),
+  ]);
+}
+
+extension on LibraryMir {
   /// What the types of all records with the shape of [kind] have in common.
-  _Typed _recordForm(_Record kind) {
+  _Word _formOf(_Record kind) {
     final shape = model.recordType(
       List.filled(kind.positional, model.objectType),
       {for (final name in kind.names) name: model.objectType},
     );
-    final form = sources._shapedType(shape, const []).form;
-    return _object(form, objects.own('_TypeForm', const []));
-  }
-
-  /// A record has the types of its fields.
-  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
-    return _madeType(_recordForm(kind), [
-      for (final (i, _) in kind.fields.indexed)
-        _runtimeType(_fieldOf(value, i), isShown: isShown),
-    ]);
+    return _shapedType(shape, const []).form;
   }
 }

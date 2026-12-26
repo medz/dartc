@@ -4,26 +4,37 @@ part of '../dartc_lowering.dart';
 /// itself with its arms swapped, so a target can use the flags the comparison
 /// sets instead of materializing it first. `a <= b` arrives as `!(b < a)`.
 List<BasicBlock<WordOp>> _testsOfComparisons(
-  Iterable<BasicBlock<WordOp>> blocks,
+  List<BasicBlock<WordOp>> blocks,
+  int limit,
 ) {
-  final uses = <ValueId, int>{};
-  void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
+  final uses = Int32List(limit), ops = ValueTable<WordOp>(limit);
   for (final block in blocks) {
     for (final (_, op) in block.definitions) {
-      op.inputs.forEach(use);
+      for (final v in op.inputs) {
+        uses[v.index]++;
+      }
     }
-    block.end.inputs.forEach(use);
+    for (final v in block.end.inputs) {
+      uses[v.index]++;
+    }
   }
-  return [for (final block in blocks) _swapped(block, uses)];
+  return [for (final block in blocks) _swapped(block, uses, ops)];
 }
 
-BasicBlock<WordOp> _swapped(BasicBlock<WordOp> block, Map<ValueId, int> uses) {
-  final ops = {for (final (id, op) in block.definitions) id: op};
+/// [ops] has only the operations of [block] while this lasts.
+BasicBlock<WordOp> _swapped(
+  BasicBlock<WordOp> block,
+  Int32List uses,
+  ValueTable<WordOp> ops,
+) {
+  for (final (id, op) in block.definitions) {
+    ops[id] = op;
+  }
   final unused = <ValueId>{};
 
   /// The comparison that the only use of [condition] tests for being zero.
   ValueId? negated(ValueId condition) {
-    if (uses[condition] != 1) return null;
+    if (uses[condition.index] != 1) return null;
     if (ops[condition] case EqualI64(:final left, :final right)) {
       final (tested, zero) = switch ((ops[left], ops[right])) {
         (_, ConstI64(bits: 0)) => (left, right),
@@ -32,7 +43,7 @@ BasicBlock<WordOp> _swapped(BasicBlock<WordOp> block, Map<ValueId, int> uses) {
       };
       if (tested != null && ops[tested] is Comparison) {
         unused.add(condition);
-        if (uses[zero] == 1) unused.add(zero!);
+        if (uses[zero!.index] == 1) unused.add(zero);
         return tested;
       }
     }
@@ -61,6 +72,9 @@ BasicBlock<WordOp> _swapped(BasicBlock<WordOp> block, Map<ValueId, int> uses) {
     },
     final end => end,
   };
+  for (final (id, _) in block.definitions) {
+    ops.remove(id);
+  }
   if (unused.isEmpty) return block;
   return block.changed(
     definitions: [

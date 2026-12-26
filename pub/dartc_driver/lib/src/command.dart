@@ -103,7 +103,7 @@ extension on _Codegen {
     required bool collectsAlways,
     required Features? features,
   }) => () async {
-    _prepare([root], bodies, features: features);
+    await _prepare([root], bodies, features: features);
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
     final bindings = _bindingLayout(bodies.values);

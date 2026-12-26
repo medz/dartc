@@ -8,7 +8,10 @@ extension DividedLoops on LeafInliner {
   MirFunction? _divided(MirFunction body, int maxValues) {
     final tags = _tags;
     if (tags == null || !_seen.add(body.declaration)) return null;
-    if (!body.blocks.any((b) => b.definitions.any(_chooses))) return null;
+    if (!_hasLoop(body) ||
+        !body.blocks.any((b) => b.names && b.definitions.any(_chooses))) {
+      return null;
+    }
     final loops = body.dominators.loops;
     final calls = <ValueId, MirFunction>{};
     var result = body;
@@ -63,7 +66,7 @@ extension DividedLoops on LeafInliner {
   /// The usual class of the first argument of [target], if that is the first
   /// thing it asks for.
   int? _usual(Declaration target) {
-    final body = _bodies[target];
+    final body = bodyOf(target);
     if (body == null || body.blocks.length == 1) return null;
     return switch (body.blocks.first.definitions.firstOrNull) {
       (_, ClassTag(:final receiver, :final usual))

@@ -359,15 +359,6 @@
     "reason": "errorCallback is not promised for errors thrown by handleError.",
     "basis": "https://api.dart.dev/dart-async/Zone/errorCallback.html"
   },
-  "lib/collection/equality_order_test": {
-    "digest": "10eccdc5dab484ec",
-    "failures": [
-      "Expect.equals(expected: <0>, actual: <1>, 'checks on Box#3(not equal)') fails."
-    ],
-    "verdict": "detail",
-    "reason": "The operand order of == is not described.",
-    "basis": "https://api.dart.dev/dart-collection/ListBase-class.html"
-  },
   "lib/convert/base64_test": {
     "digest": "2fd7fef944c874bd",
     "failures": [
@@ -479,7 +470,7 @@
   "lib/isolate/native_wrapper_message_test": {
     "digest": "5380dc0f6a92322c",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:nativewrappers'."
+      "refused: There is no source 'dart:nativewrappers'."
     ],
     "verdict": "absent",
     "reason": "Uses dart:nativewrappers."
@@ -668,11 +659,13 @@
   "standalone/io/http_auth_digest_test": {
     "digest": "2ececd92df67378a",
     "failures": [
-      "refused: The type of 'next' can't be inferred because it depends on itself through the cycle: next."
+      "asyncExpectThrows<HttpException>(): Did not throw. Got: Instance of 'HttpClientResponse'",
+      "Expect.isFalse(true) fails.",
+      "Expect.equals(expected: <200>, actual: <401>) fails."
     ],
     "verdict": "upstream",
-    "reason": "The closure returns null where its inferred type does not allow it; rejecting it is required.",
-    "basis": "https://github.com/dart-lang/language/blob/main/resources/type-system/inference.md"
+    "reason": "Expects an answer without qop where the server only takes auth-int, and a count that goes on for another nonce. How a malformed header is reported is not described.",
+    "basis": "https://www.rfc-editor.org/rfc/rfc7616#section-3.4"
   },
   "standalone/io/http_auth_test": {
     "digest": "033977c1583eed79",
@@ -740,7 +733,7 @@
   "standalone/io/http_cookie_date_test": {
     "digest": "a439be461b7be35f",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -775,7 +768,7 @@
   "standalone/io/http_headers_test": {
     "digest": "a2005c852e4dbbcf",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -801,7 +794,7 @@
   "standalone/io/http_parser_header_add_test": {
     "digest": "a3ed05e546b8682a",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -809,7 +802,7 @@
   "standalone/io/http_parser_test": {
     "digest": "445e8661931d681c",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -817,7 +810,8 @@
   "standalone/io/http_proxy_advanced_test": {
     "digest": "317ee2b8501e5a60",
     "failures": [
-      "SocketException: Failed host lookup: '//localhost' (OS Error: No server answers)"
+      "SocketException: Failed host lookup: '//localhost' (OS Error: No server answers)",
+      "SocketException: Failed host lookup: '//localhost' (OS Error: No such name)"
     ],
     "verdict": "detail",
     "reason": "The target of CONNECT is an authority, so uri has its host and port, where the test takes the text apart.",
@@ -930,16 +924,6 @@
     "verdict": "detail",
     "reason": "The locale of the test machine is C.",
     "basis": "https://api.dart.dev/dart-io/Platform/localeName.html"
-  },
-  "standalone/io/process_executable_resolution_test": {
-    "digest": "9bff940bac7468fb",
-    "failures": [
-      "ProcessException: No such file or directory"
-    ],
-    "verdict": "defect",
-    "reason": "The PATH of the given environment is not used on Linux.",
-    "basis": "https://api.dart.dev/dart-io/Process/start.html",
-    "issue": 661
   },
   "standalone/io/raw_datagram_socket_test": {
     "digest": "36ae920654467f34",
@@ -1161,7 +1145,7 @@
   "standalone/io/web_socket_abnormal_close_test": {
     "digest": "9a4016f079bdfbbb",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1178,7 +1162,7 @@
   "standalone/io/web_socket_error_test": {
     "digest": "3fbf062394d43349",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1186,7 +1170,7 @@
   "standalone/io/web_socket_ping_test": {
     "digest": "6ee915e351ac812a",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."
@@ -1194,7 +1178,7 @@
   "standalone/io/web_socket_protocol_processor_test": {
     "digest": "86e8b679147d4938",
     "failures": [
-      "refused: Target of URI doesn't exist: 'dart:_http'."
+      "refused: There is no source 'dart:_http'."
     ],
     "verdict": "absent",
     "reason": "Imports the private library dart:_http."

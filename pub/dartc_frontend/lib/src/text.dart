@@ -1,5 +1,14 @@
 part of '../dartc_frontend.dart';
 
+/// The names of the first [classes] that dispatchers cover, in the order of
+/// their tags. There are only ever more classes.
+final class _Names(final int classes, final Map<int, String> byTag) {
+  late final Set<int> tags = byTag.keys.toSet();
+
+  /// The table that has them, once some code needs it.
+  Declaration? id;
+}
+
 /// Strings made from values.
 extension on _Builder {
   _Typed _text(String text) =>
@@ -282,20 +291,23 @@ extension on _Builder {
   /// and texts of the same classes together would take the most.
   ({Declaration id, Set<int> tags})? get _nameTable {
     const rest = 18, code = 150;
-    final names = [
-      for (final c in _covered())
-        if (_knownName(c) case final name?) (c.tag, name),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    final covered = _covered();
+    var known = sources._names;
+    if (known == null || known.classes != covered.length) {
+      final names = {for (final c in covered) c.tag: ?_knownName(c)};
+      known = sources._names = _Names(covered.length, names);
+    }
+    final names = known.byTag;
     if (names.length <= _few) return null;
-    final first = names.first.$1, last = names.last.$1;
+    final first = names.keys.first, last = names.keys.last;
     final [places] = sources._ask(() => [sources._tags.count(first, last)]);
     if (places + code >= names.length * rest) return null;
-    final id = sources._tableOf(
-      ConstantTable(names.map((n) => n.$1), [
-        for (final (_, name) in names) sources._string(name).symbol,
+    final id = known.id ??= sources._tableOf(
+      ConstantTable(names.keys, [
+        for (final name in names.values) sources._string(name).symbol,
       ]),
     );
-    return (id: id, tags: {for (final (tag, _) in names) tag});
+    return (id: id, tags: known.tags);
   }
 
   /// The type that every instance of [c] shows, if they have the same.

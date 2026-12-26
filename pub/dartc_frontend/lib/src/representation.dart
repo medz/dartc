@@ -7,7 +7,14 @@ extension on LibraryMir {
   /// does not build. A function names no targets yet.
   _Kind? _declared(DartType? type) {
     if (type == null) return null;
-    return _kinds[type] ??= _kindFor(type);
+    final index = type.id.index;
+    if (index >= _kinds.length) _kinds.length = model.types.length;
+    return _kinds[index] ?? _keptKind(index, type);
+  }
+
+  _Kind? _keptKind(int index, DartType type) {
+    final kind = _kindFor(type);
+    return _kinds[index] = kind;
   }
 
   _Kind? _kindFor(DartType type) => switch (type) {
@@ -162,10 +169,13 @@ extension on LibraryMir {
 
   /// What the new object is that is all [routine] gives. Its callers then know
   /// the class behind a declared interface.
-  InterfaceType? _creationIn(_Routine routine) {
+  InterfaceType? _creationIn(_Routine routine, [int depth = 0]) {
     final e = routine.element;
     if (e case GetterElement(isOriginVariable: true, :final variable?)) {
       return _creationOf(variable, routine);
+    }
+    if (e case ConstructorElement(redirection: (final next, final type))) {
+      return _creationFrom(next, type, routine, depth);
     }
     if (e is ConstructorElement && e.id.isNone || e.isAsynchronous) {
       return null;
@@ -174,8 +184,23 @@ extension on LibraryMir {
     if (body.isNone) return null;
     final source = e.source;
     return source.kind(body) == .expressionBody
-        ? _creationBy(source, source.left(body), routine)
+        ? _creationBy(source, source.left(body), routine, depth)
         : null;
+  }
+
+  /// What the new object is that the constructor [c] gives for [type]. A
+  /// factory can lead back to itself, so this follows few.
+  InterfaceType? _creationFrom(
+    ConstructorElement c,
+    InterfaceType type,
+    _Scope scope,
+    int depth,
+  ) {
+    if (type.element is ExtensionTypeElement) return null;
+    final own = scope.resolve(type) as InterfaceType;
+    if (!c.isFactory) return own;
+    if (depth == 4) return null;
+    return _creationIn(_Routine(c, own.typeArguments), depth + 1);
   }
 
   /// What the new object is that [variable] always holds.
@@ -186,29 +211,30 @@ extension on LibraryMir {
 
   /// The class and the type arguments in [scope] of the new object that [node]
   /// gives, if it tells them.
-  InterfaceType? _creationBy(Source source, Node node, _Scope scope) {
+  InterfaceType? _creationBy(
+    Source source,
+    Node node,
+    _Scope scope, [
+    int depth = 0,
+  ]) {
     final kind = source.kind(node);
+    if (kind == .cascade || kind == .nullCascade) {
+      return _creationBy(source, source.left(node), scope, depth);
+    }
     final isCollection = kind == .list || kind == .setOrMap;
     if (!isCollection && !source.isCreation(node)) return null;
     final own = source.type(node);
     if (own is! InterfaceType) return null;
-    final InterfaceType type;
-    if (isCollection) {
-      type = _objects.ownType(
-        kind == .list
-            ? '_GrowableList'
-            : own.isDartCoreMap
-            ? '_HashMap'
-            : '_HashSet',
-        own.typeArguments,
-      );
-    } else if (own.element is ExtensionTypeElement ||
-        source.constructor(node, own).isFactory) {
-      return null;
-    } else {
-      type = own;
+    if (!isCollection) {
+      return _creationFrom(source.constructor(node, own), own, scope, depth);
     }
-    return scope.resolve(type) as InterfaceType;
+    final name = kind == .list
+        ? '_GrowableList'
+        : own.isDartCoreMap
+        ? '_HashMap'
+        : '_HashSet';
+    return scope.resolve(_objects.ownType(name, own.typeArguments))
+        as InterfaceType;
   }
 
   /// What a field or a captured variable of [type] holds, or a field that

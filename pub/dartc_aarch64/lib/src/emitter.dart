@@ -172,14 +172,14 @@ final class FunctionEmitter(
   /// The saved registers by their word in the frame, two of one kind at a
   /// time.
   late final _savedGroups = () {
-    final saved = _allocation.saved, groups = <(int, int, int?)>[];
+    final saved = _allocation.saved, groups = <_SavedGroup>[];
     for (var i = 0; i < saved.length; i++) {
       final paired =
           i + 1 < saved.length &&
           (saved[i] < d0) == (saved[i + 1] < d0) &&
           // The tables of Windows tell a pair by its first register.
           (!isWindows || saved[i + 1] == saved[i] + 1);
-      groups.add((i, saved[i], paired ? saved[++i] : null));
+      groups.add(_SavedGroup(i, saved[i], paired ? saved[++i] : null));
     }
     return groups;
   }();
@@ -190,8 +190,8 @@ final class FunctionEmitter(
   late final _folded = switch (_savedGroups.firstOrNull) {
     // The restore's post-index adds what the signed field holds: below 256
     // bytes for one register and 512 for a pair.
-    (_, _, null) => _extra + 16 < 256,
-    (_, _, _) => _extra + 16 < 512,
+    _SavedGroup(second: null) => _extra + 16 < 256,
+    _SavedGroup() => _extra + 16 < 512,
     null => false,
   };
 
@@ -252,9 +252,10 @@ final class FunctionEmitter(
   /// double behind the code takes no more room than two instructions for each.
   late final _constantUses = () {
     final uses = <int, int>{};
-    _allocation.constants.forEach((id, bits) {
+    for (final id in _allocation.constants.keys) {
+      final bits = _allocation.constants[id]!;
       uses[bits] = (uses[bits] ?? 0) + _allocation.uses(id);
-    });
+    }
     return uses;
   }();
 
@@ -537,10 +538,7 @@ final class FunctionEmitter(
                   m.to.isRegister == to.isRegister,
             )
             .toList();
-        _transferWords([
-          for (final Move(:from, :to) in run)
-            from!.isRegister ? (from.register, to) : (to.register, from),
-        ], load: to.isRegister);
+        _transferWords(run, load: to.isRegister);
         i += run.length;
         continue;
       }
@@ -548,19 +546,20 @@ final class FunctionEmitter(
     }
   }
 
-  /// Loads or stores [registers] in any order, two at once where they are of
-  /// one kind and their words are neighbours.
-  void _transferWords(List<(int, Location)> registers, {required bool load}) {
-    final sorted = [
-      for (final (register, at) in registers) (register, at, _wordOf(at)),
-    ]..sort((a, b) => a.$3.$2 - b.$3.$2);
-    for (var i = 0; i < sorted.length; i++) {
-      final (first, at, (base, index)) = sorted[i];
-      if (sorted.elementAtOrNull(i + 1) case (final second, _, final next)
-          when next == (base, index + 1) &&
-              first < d0 == second < d0 &&
+  /// Loads or stores registers in any order, two at once where they are of one
+  /// kind and their words are neighbours.
+  void _transferWords(List<Move> moves, {required bool load}) {
+    Location placeOf(Move move) => load ? move.from! : move.to;
+    int registerOf(Move move) => (load ? move.to : move.from!).register;
+    moves.sort((a, b) => _wordOf(placeOf(a)).$2 - _wordOf(placeOf(b)).$2);
+    for (var i = 0; i < moves.length; i++) {
+      final first = registerOf(moves[i]), at = placeOf(moves[i]);
+      final (base, index) = _wordOf(at);
+      if (moves.elementAtOrNull(i + 1) case final next?
+          when _wordOf(placeOf(next)) == (base, index + 1) &&
+              first < d0 == registerOf(next) < d0 &&
               index < 64) {
-        _words.add(pair(first, second, base, index, load: load));
+        _words.add(pair(first, registerOf(next), base, index, load: load));
         i++;
       } else {
         _transferWord(first, at, load: load);

@@ -12,34 +12,46 @@
 
 - **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))
 - **dartc reads and checks programs with a front end of its own**, not with `package:analyzer`. It builds itself in about half the time and with less than half the memory, `dart_style` in 16% less time and with 47% less memory, and is 3.3 MB smaller. ([#716](https://github.com/medz/dartc/pull/716))
+- **dartc packs each function as soon as it is translated**, which takes a tenth of the room. Building `dart_style` takes 16% less memory and dartc itself 7% less.
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
-- **dartc writes machine code on several processors.** On four of them, building `dart_style` takes 10% less time and dartc itself 14% less.
-- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 5% to 6% fewer.
+- **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
+- **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
+- **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
 - **SHA-256 and ChaCha20 run far fewer instructions** through 32-bit arithmetic, rotates and better register use. SHA-256 of `package:crypto` runs 17% fewer for masked arithmetic and 12% fewer for rotates on x64.
 - **Loops over typed data take several elements at once.** Scaling a `Float32List` or shifting a `Uint32List` on x64 takes an eighth of the time or less.
 - **Typed data is read and written without extra work.** Views hold the address of their first element, single accesses are no longer calls, and more index checks are left out.
 - **Loops over a `List` of any class run faster.** Finding a number in a `List<int>` takes a fifth of the time, and `forEach` over numbers is now faster than with the official `dart`.
 - **Number conversions and rounding are faster on x64.** `round` and `floor` of a double take 40% to 45% of the time.
+- **A local function knows the class of a new list, set or map that it uses from outside**, such as `final all = <int>[]`. Adding to one goes straight to its code.
 - **Faster core methods:** `String.fromCharCodes` (a twentieth of the time), `base64.decode` (a fifth), `int.parse` (half) and division by a number in loops (half).
 - **Sets are cleared at once.** Walking a large document of `package:yaml`, which makes a small set for each lookup, takes a quarter less time. ([#609](https://github.com/medz/dartc/pull/609))
+- **`Int32x4` and other small objects stay in registers in large functions too**, and where a list of them is read through a view. ChaCha20 over four blocks at once takes 1.05 ns for each byte in programs where it took 2.8.
 - **A product of 128 bits takes one instruction**, in any package that works out its upper 64 bits from the halves of the factors, as hash functions, random numbers and arithmetic with large numbers do. `package:xxh3` takes a third less time for 128 bytes. [What the compiler finds](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md#arithmetic-with-an-instruction-of-its-own).
+- **Words compare without signs in one instruction**, where a package turns both with the lowest number, as Dart has no operator for that. The carry of a sum is then added at once, and a condition that only chooses 1 or 0 needs no branch.
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
 - **Loops with several counters use vector instructions**, such as `to[o++] = from[i] ^ key[i]`, and so do loops that write at an offset, as `to[at + i]`. For 4 KB, the exclusive or of two lists takes 0.025 ns for each byte instead of 0.70, and the filters of a PNG encoder gain as much.
+- **Functions that many others call run the small functions that they need without a call.** Programs with many hash tables run up to 13% fewer instructions, `package:yaml` 11% fewer, `package:markdown` 4% fewer, and dartc 1.9% fewer to build a small program.
+- **Loops take the length of an array once.** A run of `package:markdown` executes 5% fewer instructions.
 - **`contains`, `indexOf`, `indexWhere` and `every` of a usual list read it themselves.** dartc runs 1% fewer instructions to build a small program.
 - **Whether an object is a usual list takes one comparison**, where it took up to five. Each for-in loop over a `List` and many methods ask it. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.
 - **The class of any value takes one instruction less to find**, and whether it is a number one comparison. dart_style takes 0.2% fewer bytes. Where a program keeps only the low 8, 16 or 32 bits of a field, it reads just those.
 - **A shift under a mask of the bits that it moves is an unsigned one**, such as `x >> 7 & mask` where `mask` is `Int32x4.splat(0x1ffffff)`. ChaCha20 over four blocks at once, written like this, takes a sixth less time.
+- **One check for several indices.** A loop that takes eight elements on each trip checks the last index only. SHA-256 runs 6% fewer instructions.
+- **Loops check their indices before they start.** A loop such as `for (var i = 0; i < n; i++)` runs as far as its lists reach, and only a trip beyond that checks and throws. SHA-256 of `package:crypto` runs 8% fewer instructions, and a JPEG encoder and decoder 3% fewer.
+- **The optimizer passes over what it cannot improve.** dartc runs 1% fewer instructions to build a program, and is 1% smaller.
 
 ### 📦 Size
 
 - **dartc is much smaller:** 21% fewer bytes from its own data, 4% from analyzer checks it never reported and 4.5% from member tables, among others.
+- **dartc holds no package of others any more.** It reads what build hooks write and what configures them in `pubspec.yaml` with code of its own, which takes 7% off its size. Anchors, aliases and tags below `hooks` in that file are an error that names the line.
 - **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
 - **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
+- **Making an object stays a call where the code in its place would take more room.** dartc is 2.3% smaller, dart_style 0.8%.
 - **Date code no longer carries a regular expression engine**, over 100 KB of about 141 KB, and Windows programs that use files or directories lose it too. UTC-only programs also drop time zones, another 10 KB.
 - **HTTP clients, web sockets and cookies lose that engine as well**, as does `Process` on Windows. Each program is about 100 KB smaller. ([#656](https://github.com/medz/dartc/pull/656))
 - **Programs with isolates no longer hold a way to call each function** that takes one argument. Only those that give a `RawReceivePort` a handler do. ([#597](https://github.com/medz/dartc/pull/597))
@@ -54,6 +66,7 @@
 
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
+- **A type without its type arguments is an error where no type arguments fit**, also if an alias hides that. With `typedef Both<T> = T Function(T)`, the class `A<T extends Both<A<T>>>` needs them written. Such an enum is an error, as is, before version 2.14 of the language, a function type with type parameters as a type argument or a bound.
 - **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
 - **A Dart function that C calls as several types gets its arguments right in each.** `Pointer.fromFunction` of one function as `Int64 Function(Int8)` and as `Int64 Function(Int64)` gave the same code for both, which read every argument as an `Int8`.
 - **Extension members work on values that can only be null**, such as `firstOrNull` of an `Iterable<Never>`. Each use threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))
@@ -84,7 +97,12 @@
 - **A secure socket closed just after the other side did ends without an error** if it sent and has everything. ([#622](https://github.com/medz/dartc/issues/622))
 - **Futures that a `whenComplete` action returns keep their error in an error zone**, as `runZonedGuarded` makes one, and so do those of another kind that `then` gets. The future that waited for them never completed.
 - **`Timer.periodic` with a period of zero lets other timers go off.** They waited for ever.
+- **Servers with `shared: true` take every connection to an IPv6 address on Linux.** Without `v6Only`, about half of them waited for ever while one of the servers had no listener. ([#720](https://github.com/medz/dartc/issues/720))
+- **`NetworkInterface.list` gives IPv6 addresses that equal the same address written out** on Linux, such as `InternetAddress.loopbackIPv6`. Only link-local ones belong to one interface.
 - **`Socket.connect` with a `sourcePort` reaches IPv6 addresses.** It took a source of IPv4 for each. ([#701](https://github.com/medz/dartc/issues/701))
+- **`HttpClient` no longer repeats a request without end** if a server asks for a digest that it cannot make, such as SHA-256, and there are credentials for the place. It sent tens of thousands of requests in a second. It now takes another challenge of the server, or gives the answer with status 401.
+- **`HttpClient` uses the `nextnonce` of a server**, which saves one request for each nonce, and counts on when the same credentials are added again.
+- **`HttpHeaders.noFolding` also holds for a header that is added later.**
 - **`HttpClient` counts the requests of digest authentication for each nonce** if several start together. Two of them had the same count, which a strict server takes for a replay. ([#706](https://github.com/medz/dartc/issues/706))
 - **`InternetAddress.lookup` fails for a name that ends in a number**, such as `127.1` or `0177.0.0.1`. It asked a name server, which can answer with another address than other programs take it for. ([#702](https://github.com/medz/dartc/issues/702))
 - **`Process` finds a program in the `PATH` of its `environment` argument** on Linux. It looked at that of the calling program. ([#661](https://github.com/medz/dartc/issues/661))

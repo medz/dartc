@@ -20,7 +20,7 @@ final class Model(final Program program) {
 
   /// The line and the column of a place in [file], from 1 on.
   (int, int) lineOf(SourceFile file, int offset) {
-    final (:line, :column) = positionIn(file.tree.source, offset);
+    final (:line, :column) = file.positionOf(offset);
     return (line, column);
   }
 
@@ -99,7 +99,7 @@ final class Model(final Program program) {
           narrowed: type(types.promotionOf(of)),
           isNullable: isNullable,
         ),
-        .none || .unknown || .bound => throw StateError(
+        .none || .unknown || .bound || .alias => throw StateError(
           'No value has the type ${program.texts.of(id)}.',
         ),
       };
@@ -215,21 +215,6 @@ final class Model(final Program program) {
   /// What tells the members of a value of [type].
   InterfaceType interfaceOf(DartType type) =>
       this.type(program.lookup.interfaceOf(type.id)) as InterfaceType;
-
-  final _erased = <DartType, DartType>{};
-
-  /// [type] with what each extension type in it is at run time.
-  DartType erased(DartType type) =>
-      _erased[type] ??= this.type(members.erased(type.id));
-
-  final _normal = <DartType, DartType>{};
-
-  /// The type that stands at run time for all types that mean the same as
-  /// [type]. An extension type is its representation.
-  /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md#L32-L129)
-  DartType normalize(DartType type) => _normal[type] ??= this.type(
-    algebra.canonical.normalize(members.erased(type.id)),
-  );
 
   /// [type] with others in the place of some type parameters.
   DartType replace(DartType type, Map<VariableId, TypeId> others) {

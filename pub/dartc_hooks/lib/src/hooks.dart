@@ -1,14 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:code_assets/code_assets.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_digest/dartc_digest.dart';
-import 'package:hooks/hooks.dart';
-import 'package:logging/logging.dart';
-import 'package:yaml/yaml.dart';
 
 import 'packages.dart';
+import 'protocol.dart';
+import 'yaml.dart';
 
 /// Compiles the program at [source], with the packages that [packageConfig]
 /// resolves, to an executable for this machine at [executable]. Gives for each
@@ -32,9 +30,6 @@ final class HookAssets(
   /// hook supplies.
   final List<String> report,
 );
-
-/// The major version of `package:hooks` whose protocol this runs.
-const _protocol = 2;
 
 /// Runs the build hooks of the packages that the program at [program]
 /// reaches, for programs for [target], named as `Target.label` names it.
@@ -63,69 +58,37 @@ Future<HookAssets> runBuildHooks(
   ];
   if (order.isEmpty) return HookAssets(given, []);
   final version = packages.versions['hooks']!;
-  if (int.parse(version.split('.').first) != _protocol) {
+  if (int.parse(version.split('.').first) != protocolVersion) {
     throw AssetFailure(
-      '${order.first} uses hooks $version; this dartc runs hooks $_protocol.x.',
+      '${order.first} uses hooks $version; this dartc runs '
+      'hooks $protocolVersion.x.',
     );
   }
   final hooks = await _Hooks(packages, order, threads).compiled(compile);
-  final code = _codeFor(target)..setupLogger(Logger.detached('dartc_hooks'));
-  final defines = _userDefines(packages);
+  final config = configFor(target), defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
-  final assets = <EncodedAsset>[];
   final supplies = <String, CodeSupply>{};
   final report = <String>[];
   for (final package in order) {
-    final input = _inputFor(packages, package, code, defines[package], {
+    final input = _inputFor(packages, package, config, defines[package], {
       for (final dependency in packages.dependencies[package]!)
         dependency: ?forBuild[dependency],
     });
-    final (output, ran) = await hooks.run(package, input, code);
+    final (output, ran) = await hooks.run(package, input);
     report.add(
       'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
     );
-    forBuild[package] = output.assets.encodedAssetsForBuild;
-    for (final asset in output.assets.encodedAssets) {
-      assets.add(asset);
-      final CodeAsset(:id, :linkMode, :file) = asset.asCodeAsset;
+    forBuild[package] = output.forBuild;
+    for (final id in [...output.supplies.keys, ...output.refused.keys]) {
       if (given.containsKey(id)) {
         report.add('$id: --asset replaces the build hook of $package');
-        continue;
+      } else if (output.refused[id] case final reason?) {
+        throw AssetFailure('$package: $reason');
       }
-      supplies[id] = switch (linkMode) {
-        DynamicLoadingBundled() => LibraryFile(file!.toFilePath()),
-        DynamicLoadingSystem(:final uri) => SystemLibrary(uri.toFilePath()),
-        LookupInProcess() => const InProcess(),
-        _ => throw AssetFailure(
-          '$package: Not supported yet: ${linkMode.runtimeType} for $id.',
-        ),
-      };
     }
+    supplies.addAll(output.supplies);
   }
-  final errors = await code.validateApplicationAssets(assets);
-  if (errors.isNotEmpty) throw AssetFailure(errors.join('\n'));
   return HookAssets({...supplies, ...given}, report);
-}
-
-CodeAssetExtension _codeFor(String target) {
-  final (os, architecture) = switch (target) {
-    'macos_arm64' => (OS.macOS, Architecture.arm64),
-    'macos_x64' => (OS.macOS, Architecture.x64),
-    'linux_arm64' => (OS.linux, Architecture.arm64),
-    'linux_x64' => (OS.linux, Architecture.x64),
-    'windows_arm64' => (OS.windows, Architecture.arm64),
-    'windows_x64' => (OS.windows, Architecture.x64),
-    _ => throw ArgumentError.value(target, 'target'),
-  };
-  return CodeAssetExtension(
-    targetArchitecture: architecture,
-    targetOS: os,
-    linkModePreference: .dynamic,
-    // The oldest macOS that dartc's executables load on.
-    macOS: os == .macOS
-        ? MacOSCodeConfig(deploymentVersion: AppleVersion(11))
-        : null,
-  );
 }
 
 Uri _hookOf(Packages packages, String package) =>
@@ -136,50 +99,54 @@ Uri _keptFor(Packages packages, String package) =>
     packages.workspace.resolve('.dart_tool/dartc/hooks/$package/');
 
 /// The `hooks: user_defines:` of the workspace's `pubspec.yaml`, by package.
-Map<String, PackageUserDefines> _userDefines(Packages packages) {
-  final pubspec = packages.workspace.resolve('pubspec.yaml');
-  final yaml = loadYaml(File.fromUri(pubspec).readAsStringSync());
-  return {
-    if (yaml case {
-      'hooks': {'user_defines': final Map<Object?, Object?> defines},
-    })
-      for (final MapEntry(:key, :value) in defines.entries)
-        key as String: PackageUserDefines(
-          workspacePubspec: PackageUserDefinesSource(
-            defines: {
-              for (final MapEntry(:key, :value)
-                  in (value as Map<Object?, Object?>).entries)
-                key as String: value,
-            },
-            basePath: pubspec,
-          ),
-        ),
-  };
+Map<String, Object?> _userDefines(Packages packages) {
+  final pubspec = File.fromUri(packages.workspace.resolve('pubspec.yaml'));
+  final text = pubspec.readAsStringSync();
+  try {
+    final defines = switch (valueInYaml(text, 'hooks')) {
+      {'user_defines': final Map<String, Object?> defines} => defines,
+      _ => const <String, Object?>{},
+    };
+    for (final MapEntry(key: package, :value) in defines.entries) {
+      if (value is Map || value == null) continue;
+      throw AssetFailure(
+        '${pubspec.path}: The user_defines of $package are not a mapping.',
+      );
+    }
+    return defines;
+  } on FormatException catch (error) {
+    final line = '\n'.allMatches(text.substring(0, error.offset)).length + 1;
+    throw AssetFailure('${pubspec.path}:$line: ${error.message}.');
+  }
 }
 
-BuildInput _inputFor(
+/// What the hook of [package] reads.
+Map<String, Object?> _inputFor(
   Packages packages,
   String package,
-  CodeAssetExtension code,
-  PackageUserDefines? defines,
+  Map<String, Object> config,
+  Object? defines,
   Map<String, List<EncodedAsset>> fromDependencies,
 ) {
-  final builder = BuildInputBuilder();
-  code.setupBuildInput(builder);
-  // Link hooks are not run, so build hooks give every asset to the program.
-  builder.config.setupBuild(linkingEnabled: false);
-  builder.setupBuildInput(assets: fromDependencies);
   final kept = _keptFor(packages, package);
-  final shared = kept.resolve('shared/');
-  Directory.fromUri(shared).createSync(recursive: true);
-  builder.setupShared(
-    packageRoot: packages.roots[package]!,
-    packageName: package,
-    outputFile: kept.resolve('${builder.computeChecksum()}/output.json'),
-    outputDirectoryShared: shared,
-    userDefines: defines,
-  );
-  return builder.build();
+  final shared = Directory.fromUri(kept.resolve('shared/'))
+    ..createSync(recursive: true);
+  final name = _digest({'': jsonEncode(config)}).substring(0, 10);
+  return {
+    'assets': fromDependencies,
+    'config': config,
+    'out_dir_shared': shared.uri.toFilePath(),
+    'out_file': kept.resolve('$name/output.json').toFilePath(),
+    'package_name': package,
+    'package_root': packages.roots[package]!.toFilePath(),
+    if (defines != null)
+      'user_defines': {
+        'workspace_pubspec': {
+          'base_path': packages.workspace.resolve('pubspec.yaml').toFilePath(),
+          'defines': defines,
+        },
+      },
+  };
 }
 
 /// The build hooks of [_order], compiled to one program.
@@ -280,21 +247,19 @@ final class _Hooks(
 
   /// Gives the output of the hook of [package] for [input], and whether the
   /// hook ran for it.
-  Future<(BuildOutput, bool)> run(
+  Future<(HookOutput, bool)> run(
     String package,
-    BuildInput input,
-    CodeAssetExtension code,
+    Map<String, Object?> input,
   ) async {
-    final directory = Directory.fromUri(input.outputFile.resolve('.'))
-      ..createSync(recursive: true);
+    final outputFile = File(input['out_file'] as String);
+    final directory = outputFile.parent..createSync(recursive: true);
     final inputFile = File('${directory.path}/input.json');
-    final outputFile = File.fromUri(input.outputFile);
     final record = File('${directory.path}/dependencies.json');
     final environment = Map.fromEntries(
       Platform.environment.entries.where((entry) => _passes(entry.key)),
     );
     final runs = jsonEncode({
-      'input': input.json,
+      'input': input,
       'hook': _digest({'': jsonEncode(_compiled[package])}),
       'environment': environment,
     });
@@ -311,12 +276,12 @@ final class _Hooks(
       }
     }
     record.deleteIfExists();
-    inputFile.writeAsStringSync(jsonEncode(input.json));
+    inputFile.writeAsStringSync(jsonEncode(input));
     outputFile.deleteIfExists();
     final result = await Process.run(
       _executable.path,
       [package, '--config=${inputFile.path}'],
-      workingDirectory: input.packageRoot.toFilePath(),
+      workingDirectory: input['package_root'] as String,
       environment: environment,
       includeParentEnvironment: false,
     );
@@ -327,24 +292,11 @@ final class _Hooks(
       );
     }
     final output = _outputOf(package, outputFile);
-    final errors = [
-      ...await ProtocolBase.validateBuildOutput(input, output),
-      ...await code.validateBuildOutput(input, output),
-    ];
-    if (errors.isNotEmpty) {
-      throw AssetFailure(
-        'The build hook of $package wrote an invalid output: '
-        '${errors.join('; ')}',
-      );
-    }
     record.writeAsStringSync(
       jsonEncode({
         'runs': runs,
         'dependencies': {
-          for (final uri in [
-            ...output.dependencies,
-            ...code.outputFiles(output.assets.encodedAssets),
-          ])
+          for (final uri in [...output.dependencies, ...output.files])
             '$uri': _fingerprint(uri),
         },
       }),
@@ -352,15 +304,8 @@ final class _Hooks(
     return (output, true);
   }
 
-  BuildOutput _outputOf(String package, File file) =>
-      switch (BuildOutputMaybeFailure(
-        jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
-      )) {
-        final BuildOutput output => output,
-        BuildOutputFailure(:final type) => throw AssetFailure(
-          'The build hook of $package failed: ${type.name}.',
-        ),
-      };
+  HookOutput _outputOf(String package, File file) =>
+      readOutput(package, jsonDecode(file.readAsStringSync()));
 }
 
 /// What tells whether the file or directory at [uri] has changed: the

@@ -290,14 +290,6 @@ double _finite(double value) =>
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
 
-int carryOf(int sum, int term) =>
-    (sum < 0) == (term < 0) ? (sum < term ? 1 : 0) : (term < 0 ? 1 : 0);
-
-int multiplyHigh(int a, int b) =>
-    ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)
-        .toSigned(64)
-        .toInt();
-
 int swapped16(int value) => (value & 0xff) << 8 | value >> 8 & 0xff;
 int swapped32(int value) => swapped16(value) << 16 | swapped16(value >> 16);
 int swapped64(int value) => swapped32(value) << 32 | swapped32(value >> 32);
@@ -350,6 +342,10 @@ int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) =>
     object is String ? (isNarrow(object) ? 0 : 1) : object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
+Object recordForm(Object record) => throw UnsupportedError('$record');
+int recordKinds(Object record) => throw UnsupportedError('$record');
+Object typeOf(Object? object, bool isShown) => object.runtimeType;
+bool isOfType(Object? object, Object type) => throw UnsupportedError('$type');
 String typeText(Object type) => throw UnsupportedError('typeText');
 
 /// The VM records its own traces.

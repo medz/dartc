@@ -26,11 +26,15 @@ final class LeafInliner(
   final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
   /// The first function of each form, and what others of that form became.
-  late final _forms = _FirstOfForm(_home);
+  late final _forms = _FirstOfForm(bodyOf, _home);
   final _equals = <Declaration, Declaration>{};
 
+  /// Functions that nothing calls any longer. They are most of a large program,
+  /// and an equal function can still bring one back.
+  final _unused = <Declaration, PackedFunction>{}, _packed = PackedForms();
+
   /// Functions that the word of an activation names.
-  late final _activatedOnes = _activated(_bodies.values);
+  late final Set<Declaration> _activatedOnes;
 
   /// The calls that choices became, by the functions they are in.
   final _choices = <(Declaration, Declaration, Declaration)>{};
@@ -41,7 +45,9 @@ final class LeafInliner(
   /// Functions for a first argument of one class, by the tag of that.
   final _chosenBodies = <(Declaration, int), MirFunction?>{};
 
-  late final _uses = _callCounts();
+  late final _uses = {..._callers};
+  late final _callers = _callCounts();
+  late final _busy = _BusyFunctions(_callers);
 
   Map<Declaration, int> _callCounts() {
     final counts = <Declaration, int>{};
@@ -50,16 +56,18 @@ final class LeafInliner(
         counts[target] = (counts[target] ?? 0) + 1;
       }
     }
+    _activatedOnes = _activated(_bodies.values);
     return counts;
   }
 
   Iterable<Declaration> _calls(MirFunction body) => [
     for (final b in body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op case StaticCall(:final target))
-          _equals[target] ?? target
-        else if (op case FunctionOp(:final named))
-          for (final target in named) _equals[target] ?? target,
+      if (b.names)
+        for (final (_, op) in b.definitions)
+          if (op case StaticCall(:final target))
+            _equals[target] ?? target
+          else if (op case FunctionOp(:final named))
+            for (final target in named) _equals[target] ?? target,
   ];
 
   /// What a call to each function can write.
@@ -92,8 +100,9 @@ final class LeafInliner(
     _called(body).forEach(_settle);
     final only = <ValueId, Declaration>{
       for (final b in body.blocks)
-        for (final (id, op) in b.definitions)
-          if (op is SelectedFunction) id: ?_only(op.table),
+        if (b.has(.selection))
+          for (final (id, op) in b.definitions)
+            if (op is SelectedFunction) id: ?_only(op.table),
     };
     MirOp named(MirOp op) => switch (op) {
       StaticCall(
@@ -126,25 +135,29 @@ final class LeafInliner(
       return body;
     }
     return body.withBlocks([
-      for (final b in body.blocks) b.replacing((_, op) => named(op)),
+      for (final b in body.blocks)
+        b.names || only.isNotEmpty ? b.replacing((_, op) => named(op)) : b,
     ]);
   }
 
   /// The function that every class of [table] has, if there is only one. Those
   /// for different classes can turn out to be equal.
-  Declaration? _only(Declaration table) =>
-      switch (TableOp.of(_bodies[table]!)) {
-        FunctionTable(:final targets) => {
-          for (final target in targets) _equals[target] ?? target,
-        }.singleOrNull,
-        _ => null,
-      };
+  Declaration? _only(Declaration table) => switch (TableOp.of(bodyOf(table)!)) {
+    FunctionTable(:final targets) => {
+      for (final target in targets) _equals[target] ?? target,
+    }.singleOrNull,
+    _ => null,
+  };
 
   /// Tells the callers of [body] that come later what it does, and lets
   /// them call an equal function, or the one that it passes its call on to.
   void _unite(MirFunction body) {
     final id = body.declaration, uses = _uses;
-    if (_writesOf(body) case final writes?) _writes[id] = writes;
+    if (_writesOf(body) case final writes?) {
+      _writes[id] = writes;
+    } else {
+      _giveUp(body);
+    }
     if (_classOf(body) case final tag?) _classes[id] = tag;
     if (_wordResult(body.signature) &&
         body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
@@ -165,7 +178,7 @@ final class LeafInliner(
 
   /// Lets [first] run in place of its equal [body] too.
   void _share(Declaration first, MirFunction body) {
-    _bodies[first] = _knownToAll(_bodies[first]!, body);
+    _become(_knownToAll(bodyOf(first)!, body));
     _leaves.remove(first);
   }
 
@@ -190,38 +203,16 @@ final class LeafInliner(
     }
   }
 
-  /// Replaces the body of a function. One that nothing names any longer takes
-  /// its own calls with it.
-  void _replace(MirFunction body) {
-    // The counts include the calls of the old body, so they come first.
-    final id = body.declaration, old = _bodies[id]!, uses = _uses;
-    _bodies[id] = body.atRest;
-    _leaves.remove(id);
-    _opens.remove(id);
-    for (final target in _calls(body)) {
-      uses[target] = (uses[target] ?? 0) + 1;
-    }
-    final released = [..._calls(old)];
-    while (released.isNotEmpty) {
-      final target = released.removeLast();
-      final left = uses[target] = uses[target]! - 1;
-      if (left == 0 && !roots.contains(target)) {
-        if (_bodies[target] case final unused?) released.addAll(_calls(unused));
-      }
-    }
-  }
-
   /// A function that calls itself has no last copy to inline. One that looks
   /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
-    final body = _bodies[target];
-    return body == null || body.callees.contains(target) || _readsFrame(body)
+    final body = bodyOf(target);
+    return body == null || _calls(body).contains(target) || _readsFrame(body)
         ? null
         : _Leaf(body);
   });
 
-  static bool _readsFrame(MirFunction body) =>
-      body.blocks.any((b) => b.definitions.any((d) => d.$2 is FrameRecord));
+  static bool _readsFrame(MirFunction body) => body.has(.frame);
 
   /// Bring a fresh result into its sole caller before placement. Leave
   /// the producers themselves unchanged so a copied call retains its target.
@@ -247,7 +238,10 @@ final class LeafInliner(
     if (makers.isEmpty) return _bodies;
     final result = {..._bodies};
     for (final f in _bodies.values) {
-      if (makers.containsKey(f.declaration)) continue;
+      if (makers.containsKey(f.declaration) ||
+          !f.callees.any(makers.containsKey)) {
+        continue;
+      }
       final calls = <ValueId, (StaticCall, _Leaf)>{
         for (final block in f.blocks)
           for (final (id, op) in block.definitions)
@@ -285,13 +279,6 @@ final class LeafInliner(
     return result;
   }
 
-  /// Whether the call to [callee] is the only way into it, so that inlining
-  /// moves the body and saves the call.
-  bool _movable(StaticCall call, _Leaf callee) =>
-      _uses[call.target] == 1 &&
-      !roots.contains(call.target) &&
-      !(callee.loops && (_counts[call.target]?.isCounted ?? false));
-
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
@@ -313,27 +300,39 @@ final class LeafInliner(
   /// Puts guarded bodies into the loops that call them, and into any place
   /// where they take no more room than the call but for what rarely runs, or
   /// than the calls and the frame that only those need. None calls anything
-  /// that a loop repeats, so one pass finds all.
+  /// that a loop repeats, so one pass finds all. A busy function takes in more.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
-    var values = function.valueLimit;
+    var values = function.valueLimit, room = _busy.roomIn(function);
+    final self = _Leaf(function);
+    // Callers take this one in as it is.
+    if (room > 0 && (_wraps(function) || self.brief)) room = 0;
     for (final block in function.blocks) {
+      if (block.cold || !block.names) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.catches(id)) continue;
-        final callee = _guarded(op.target);
-        if (callee == null ||
-            values + callee.body.valueLimit > maxValues ||
-            block.cold ||
-            !callee.brief && !repeated.contains(block.id)) {
+        final guarded = _guarded(op.target);
+        final callee = guarded ?? (room > 0 ? _leaf(op.target) : null);
+        if (callee == null || values + callee.body.valueLimit > maxValues) {
           continue;
+        }
+        if (guarded == null || !guarded.brief) {
+          if (_busy.hasGrown(op.target)) continue;
+          if (guarded == null || !repeated.contains(block.id)) {
+            final more = max(1, callee.growth);
+            if (!callee.light || more > room) continue;
+            if (callee.needsFrameIn(function, id)) continue;
+            if (callee.multiplies && !_multiplies(function)) continue;
+            room -= more;
+            _busy.grow(function);
+          }
         }
         calls[id] = callee.body;
         values += callee.body.valueLimit;
       }
     }
-    if (_Leaf(function).callBeside(calls)
-        case (final id, StaticCall(:final target))
+    if (self.callBeside(calls) case (final id, StaticCall(:final target))
         when !function.blocks.any((b) => b.catches(id))) {
       if (_leaf(target) case final callee?
           when callee.replacesFrame(function, id) &&
@@ -342,7 +341,8 @@ final class LeafInliner(
       }
     }
     final whole = calls.isEmpty ? function : _moveBodies(function, calls);
-    return _withoutFrame(whole, maxValues) ?? whole;
+    return _withoutFrame(calls.isEmpty ? self : _Leaf(whole), maxValues) ??
+        whole;
   }
 
   /// The body of [target] if it is guarded or only chooses a function, with
@@ -358,17 +358,14 @@ final class LeafInliner(
     return whole._room * copies <= _mostCopied ? whole : null;
   }
 
-  /// Bodies with those of the functions that they call.
-  final _wholes = <_Leaf, _Leaf?>{};
-
   /// What all copies of a body that calls several functions can take. One that
   /// the whole program calls would make it larger for little.
   static const _mostCopied = 512;
 
   _Leaf? _withCallees(_Leaf leaf) {
-    if (_wholes.containsKey(leaf)) return _wholes[leaf];
+    if (leaf.isWhole) return leaf.whole;
     // Functions that call each other find nothing here.
-    _wholes[leaf] = null;
+    leaf.isWhole = true;
     final bodies = <ValueId, MirFunction>{};
     for (final (call, next) in leaf.onward) {
       final inner = _guarded(next);
@@ -376,7 +373,7 @@ final class LeafInliner(
       bodies[call] = inner.body;
     }
     if (bodies.isEmpty) return null;
-    return _wholes[leaf] = _Leaf(_moveBodies(leaf.body, bodies));
+    return leaf.whole = _Leaf(_moveBodies(leaf.body, bodies));
   }
 
   /// Whether callers take [function] in place of a call, so that it has to
@@ -403,13 +400,15 @@ final class LeafInliner(
     int maxValues,
     _Leaf? Function(StaticCall) select, {
     bool expose = false,
+    bool isLast = false,
   }) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
-    late final wraps = _wraps(function);
+    final moving = _moves(function, isLast: isLast);
     for (final block in function.blocks) {
+      if (!block.names) continue;
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
           value,
@@ -425,7 +424,7 @@ final class LeafInliner(
         final callee = select(op);
         if (callee == null) continue;
         // What rarely runs stays out of the bodies that callers take.
-        final moves = !expose && _movable(op, callee) && !block.cold && !wraps;
+        final moves = !expose && !block.cold && moving(id, op, callee);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -480,6 +479,7 @@ final class LeafInliner(
   /// The blocks that run on every trip of a loop or on some of them, unless
   /// they lead to a failure.
   static Set<BlockId> _repeated(MirFunction function) {
+    if (!_hasLoop(function)) return const {};
     final cold = {
       for (final b in function.blocks)
         if (b.cold) b.id,

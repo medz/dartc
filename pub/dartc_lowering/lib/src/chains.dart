@@ -229,13 +229,13 @@ extension on _Lowering {
 
   List<ValueId> _wordsOf(NewChain chain, ValueId previous, ValueId value) => [
     _number(chain.classTag),
-    for (final (field, word) in chain.values.indexed)
-      if (field == chain.link)
+    for (var i = 0; i < chain.values.length; i++)
+      if (i == chain.link)
         previous
-      else if (word == null)
-        value
+      else if (chain.values[i] case final word?)
+        _number(word)
       else
-        _number(word),
+        value,
   ];
 
   void _storeLinks(ValueId at, List<ValueId> words) {

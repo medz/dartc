@@ -95,7 +95,11 @@ Future<void> headers() async {
       ..add('a', '2')
       ..add('b', '1')
       ..add('b', '2')
-      ..noFolding('b');
+      ..noFolding('b')
+      ..noFolding('c')
+      ..add('c', ['1', '2']);
+    assert('${response.headers}'.contains('a: 1, 2\r\nb: 1\r\nb: 2\r\n'));
+    assert('${response.headers}'.contains('c: 1\r\nc: 2\r\n'));
     response.cookies.add(Cookie('c', 'd'));
     response.headers.chunkedTransferEncoding = false;
     assert(response.headers.value('transfer-encoding') == null);

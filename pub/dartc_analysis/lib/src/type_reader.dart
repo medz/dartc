@@ -33,7 +33,22 @@ final class TypeReader(
   /// at the end.
   final _inner = <VariableId>[];
 
-  TypeId read(Node node) {
+  /// Whether aliases with type arguments stay in what is read.
+  bool _keepsAliases = false;
+
+  TypeId read(Node node) =>
+      _keepsAliases ? _read(node) : _headers.expand(readAsWritten(node));
+
+  /// The type with the aliases in it that [node] has.
+  TypeId readAsWritten(Node node) {
+    final around = _keepsAliases;
+    _keepsAliases = true;
+    final type = _read(node);
+    _keepsAliases = around;
+    return type;
+  }
+
+  TypeId _read(Node node) {
     switch (_tree.kind(node)) {
       case .voidType:
         return TypeId.voidType;
@@ -69,9 +84,24 @@ final class TypeReader(
   TypeId readBound(Node node) {
     final around = _isInBound;
     _isInBound = true;
-    final type = read(node);
+    final type = readAsWritten(node);
     _isInBound = around;
+    refuseGeneric(node, [type]);
     return type;
+  }
+
+  /// Fails if one of [types], which are bounds or type arguments, is a function
+  /// with type parameters, and the library is from before that was allowed.
+  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.14/small-features-21Q1/feature-specification.md#L64-L125)
+  void refuseGeneric(Node node, List<TypeId> types) {
+    if (_tree.version.hasGenericArguments) return;
+    for (final type in types) {
+      final own = _headers.expand(type);
+      if (_types.kind(own) == .function &&
+          _types.shapeOf(own).variableCount > 0) {
+        _file.failAt(node, 'This needs version 2.14 of the language.');
+      }
+    }
   }
 
   TypeId _named(Node node) {
@@ -127,8 +157,8 @@ final class TypeReader(
   /// The type parameter [name] of a function that is being read.
   VariableId? innerVariable(NameId name) {
     if (name == .wildcard) return null;
-    for (final variable in _inner.reversed) {
-      if (_types.nameOf(variable) == name) return variable;
+    for (var i = _inner.length - 1; i >= 0; i--) {
+      if (_types.nameOf(_inner[i]) == name) return _inner[i];
     }
     return null;
   }
@@ -176,14 +206,17 @@ final class TypeReader(
         _file.failAt(node, 'The type arguments have to be written here.');
       }
     }
-    final arguments = list == .none ? _headers.defaultsOf(id) : readAll(list);
+    final arguments = list == .none
+        ? _headers.writtenDefaultsOf(id)
+        : readAll(list);
+    refuseGeneric(node, arguments);
     if (_see case final see?) {
       final waiting = _waiting;
       waiting == null
           ? see(node, id, arguments)
           : waiting.add(() => see(node, id, arguments));
     }
-    return _headers.typeOf(id, arguments);
+    return _headers.writtenTypeOf(id, arguments);
   }
 
   List<TypeId> readAll(Place list) => [

@@ -347,8 +347,6 @@ extension on _Builder {
     }
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
-      'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
-      'carryOf' => _integer(_define(IntCarry(word(), word(1)))),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
       'swapped64' => _integer(_define(SwapBytes(8, word()))),
@@ -357,6 +355,12 @@ extension on _Builder {
       'oneBits' => _integer(_define(BitCount(.ones, word()))),
       'length' => _integer(_define(StringLength(args.single.word, _tags.wide))),
       'instanceText' => _instanceTextOf(args.single),
+      'recordForm' => _anyForm(args.single),
+      'recordKinds' => _anyKinds(args.single),
+      'typeOf' => _anyRuntimeType(args.first, args.last),
+      'isOfType' => _boolean(
+        _isOfType(args.first, _as(args.last, sources._typeKind)),
+      ),
       'typeText' => _describedText(args.single),
       'hasGenericFunctions' => _hasGenericFunctions(),
       'hasFutureOr' => _hasFutureOr(),

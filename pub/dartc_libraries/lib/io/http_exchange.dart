@@ -77,11 +77,10 @@ final class _HttpResponse(final _HttpRequest _request)
         _MessageWriter(_request._connection._socket),
       ) {
     final server = _connection._server;
+    _fields._unfolded = server.defaultResponseHeaders._unfolded;
     for (final MapEntry(:key, :value)
         in server.defaultResponseHeaders._fields.entries) {
-      _fields._fields[key] = _Field(value.name)
-        ..isUnfolded = value.isUnfolded
-        ..values.addAll(value.values);
+      _fields._fields[key] = _Field(value.name)..values.addAll(value.values);
     }
     if (server.serverHeader case final name?) {
       _fields.set(HttpHeaders.serverHeader, name);

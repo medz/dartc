@@ -2,6 +2,11 @@ part of '../dartc_optimize.dart';
 
 /// A body that calls can become, and what decides where it does.
 final class _Leaf(final MirFunction body) {
+  /// The body with those of the functions that it calls, if it can take them
+  /// in, and whether that was looked for.
+  _Leaf? whole;
+  bool isWhole = false;
+
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
@@ -9,9 +14,7 @@ final class _Leaf(final MirFunction body) {
     ValueId? destination,
   }) {
     final block = body.blocks.single;
-    final inputs = {
-      for (final (i, p) in block.parameters.indexed) p: arguments[i],
-    };
+    final inputs = _given(body, arguments);
     if (destination != null) inputs[(block.end as Return).value] = destination;
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
@@ -29,9 +32,7 @@ final class _Leaf(final MirFunction body) {
     _ => null,
   };
 
-  late final loops = body.blocks.any(
-    (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
-  );
+  late final loops = _hasLoop(body);
 
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails, and few enough for the time of the call to count.
@@ -135,6 +136,35 @@ final class _Leaf(final MirFunction body) {
     return _room <= _callRoom + 3 + 2 * kept.length;
   }
 
+  /// Whether [caller] has no frame unless the body takes the place of [call]:
+  /// it ends with every call that usually runs, and the body calls something.
+  /// All ways through [caller] would then make a frame.
+  bool needsFrameIn(MirFunction caller, ValueId call) {
+    if (_usual.isEmpty || caller.blocks.length == 1) return false;
+    bool computes((ValueId, MirOp) d) =>
+        d.$2 is! IntLiteral && d.$2 is! NullLiteral;
+    bool returns(Transfer end) => switch (end) {
+      Return() => true,
+      Jump(:final edge) => switch (caller.blockTable[edge.block]!) {
+        BasicBlock(:final definitions, end: Return()) => !definitions.any(
+          computes,
+        ),
+        _ => false,
+      },
+      _ => false,
+    };
+    return caller.blocks.where((b) => !b.cold).every((b) {
+      final last = returns(b.end)
+          ? b.definitions.where(computes).lastOrNull?.$1
+          : null;
+      return b.definitions.every(
+        (d) =>
+            d.$1 == last ||
+            d.$1 != call && !d.$2.effects.calls && !d.$2.effects.collects,
+      );
+    });
+  }
+
   List<(ValueId, MirOp)> get calling => _usual;
 
   /// The operations that end the body with what they give. Calls among them
@@ -149,6 +179,30 @@ final class _Leaf(final MirFunction body) {
   /// The only call that usually runs beside those of [others].
   (ValueId, MirOp)? callBeside(Map<ValueId, MirFunction> others) =>
       _usual.where((d) => !others.containsKey(d.$1)).singleOrNull;
+
+  /// Whether calls that no loop repeats can become the body too: it has no loop
+  /// itself, what else it calls are functions, and it adds little.
+  late final light =
+      !loops &&
+      body.blocks.every(
+        (b) => b.cold ? b.definitions.length <= 4 : b.end is! Catch,
+      ) &&
+      _usual.every((d) => d.$2 is StaticCall || d.$2 is Invoke) &&
+      growth <= 8;
+
+  /// How many more instructions the body takes than a call of it.
+  late final growth =
+      _usual.fold(
+        _room,
+        (sum, d) => switch (d.$2) {
+          StaticCall(:final arguments) => sum + 1 + arguments.length,
+          Invoke(:final arguments) => sum + 2 + arguments.length,
+          _ => sum + 1,
+        },
+      ) -
+      _callRoom;
+
+  late final multiplies = _multiplies(body);
 
   late final _callRoom = 2 + body.parameters.length;
 
@@ -227,6 +281,18 @@ final class _Leaf(final MirFunction body) {
     _ => false,
   };
 
+  /// Whether what the body returns can be a new object once the calls in it are
+  /// their bodies.
+  late final mayMake = body.blocks.any(
+    (b) => switch (b.end) {
+      Return(:final value) => switch (body.operations[value]) {
+        NewInstance() || StaticCall() || null => true,
+        _ => false,
+      },
+      _ => false,
+    },
+  );
+
   /// Whether the body can stand where an object is made: it has no loop and
   /// calls only what rarely runs.
   late final _short =
@@ -254,6 +320,9 @@ final class _Leaf(final MirFunction body) {
   late final calls = body.blocks.any(
     (b) => b.definitions.any((d) => d.$2.effects.calls),
   );
+
+  /// Whether it calls something other than what reports a failure.
+  bool get callsOthers => _usual.any((d) => d.$2.effects.calls);
 
   /// The fields that the body writes, each with the parameter that has it.
   late final writes = [
@@ -337,13 +406,20 @@ final class _Leaf(final MirFunction body) {
       );
 }
 
+/// Whether a way can lead back in [body]: each loop has an edge to a number that
+/// is no higher.
+bool _hasLoop(MirFunction body) =>
+    body.blocks.any((b) => b.end.edges.any((e) => e.block.index <= b.id.index));
+
 /// The call that resumes an activation, and the field of a parameter that has
 /// the activation.
 final class _Resumed(final int field, final ValueId call);
 
-/// What [definitions] cost, one for each, three for the choice of a function
-/// or an object from a table and none for a record, whose fields are values
-/// of their own, or for the high half of a product if the low one is there too.
+/// What [definitions] cost, one for each, two for a call, which has to have its
+/// arguments in their places and all other values where it leaves them, and
+/// three for an object, whose allocator is one, or for the choice of a function
+/// or an object from a table. A record costs nothing, as its fields are values
+/// of their own, nor does the high half of a product if the low one is there.
 /// A small number to add, to mask with, to compare with or to shift by is part
 /// of the instruction that reads it, unless it is also [passed] on. So is the
 /// mask of 32 bits, which hardly anything else reads.
@@ -359,8 +435,15 @@ int _size(
   }..removeAll(passed);
   var size = definitions.length;
   for (final (_, op) in definitions) {
-    if (op is SelectedFunction || op is SelectedConstant) size += 2;
-    if (op is ConstructRecord) size--;
+    switch (op) {
+      case SelectedFunction() || SelectedConstant() || NewInstance():
+        size += 2;
+      case StaticCall():
+        size++;
+      case ConstructRecord():
+        size--;
+      default:
+    }
     if (op is IntMultiplyHigh) {
       for (final (_, o) in definitions) {
         if (o is IntMultiply && o.left == op.left && o.right == op.right) {

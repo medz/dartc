@@ -11,18 +11,18 @@ extension on Source {
     for (final (i, e) in elements.indexed) {
       final after = elements.length - 1 - i;
       yield i == rest
-          ? (_readKey(parent, 'sublist()', argument: (i, after)), left(e))
+          ? (_ReadKey(parent, 'sublist()', argument: (i, after)), left(e))
           : (
               rest < 0 || i < rest
-                  ? _readKey(parent, '[]', argument: i)
-                  : _readKey(parent, 'tail[]', argument: after),
+                  ? _ReadKey(parent, '[]', argument: i)
+                  : _ReadKey(parent, 'tail[]', argument: after),
               e,
             );
     }
   }
 
   _ReadKey entryKey(Object parent, Node entry, String member) =>
-      _readKey(parent, member, argument: constantOr(left(entry)));
+      _ReadKey(parent, member, argument: constantOr(left(entry)));
 }
 
 /// Patterns that read what a list or map holds.
@@ -43,7 +43,7 @@ extension on _Builder {
     if (rest < 0 || fixed > 0) {
       length = _once(
         m,
-        _readKey(key, 'length'),
+        _ReadKey(key, 'length'),
         () => call('length', const [], model.intType),
       ).word;
       final count = _literal(fixed);

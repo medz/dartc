@@ -13,7 +13,8 @@ final class _ThrowEnds(
 
   /// [body] with calls of [shared] for its throws.
   MirFunction share(MirFunction body) => body.withBlocks([
-    for (final block in body.blocks) _sharing(block) ?? block,
+    for (final block in body.blocks)
+      block.has(.call) ? _sharing(block) ?? block : block,
   ]);
 
   BasicBlock<MirOp>? _sharing(BasicBlock<MirOp> block) {

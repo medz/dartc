@@ -45,7 +45,10 @@ sealed class MirOp() implements Operation {
   /// The same operation on [values], one for each that this one reads.
   MirOp _on(List<ValueId> values) {
     var next = 0;
-    return _reading((_) => values[next++]).._inputs = values;
+    final op = _reading((_) => values[next++]);
+    // A call has its own list of them.
+    if (op is! StaticCall) op._inputs = values;
+    return op;
   }
 
   /// The same operation on other values. It asks for each value it reads
@@ -53,14 +56,20 @@ sealed class MirOp() implements Operation {
   MirOp _reading(ValueId Function(ValueId) use);
 
   @override
-  List<ValueId> get inputs => _inputs ??= () {
+  List<ValueId> get inputs => switch (this) {
+    StaticCall(:final arguments) => arguments,
+    _ => _inputs ??= _findInputs(),
+  };
+
+  List<ValueId> _findInputs() {
     final read = <ValueId>[];
     _reading((value) {
       read.add(value);
       return value;
     });
-    return read;
-  }();
+    return lasting(read);
+  }
+
   List<ValueId>? _inputs;
 
   /// What it does with its operands. Two operations with equal forms take as
@@ -80,6 +89,26 @@ sealed class MirOp() implements Operation {
 
   @override
   List<Declaration> get callees => const [];
+
+  @override
+  Trait? get trait => switch (this) {
+    StaticCall() => .call,
+    Invoke() => .invocation,
+    SelectedFunction() => .selection,
+    Activate() => .activation,
+    Suspend() => .suspension,
+    FunctionReference() ||
+    SelectedConstant() ||
+    TableOp() ||
+    WriteString() => .reference,
+    FrameRecord() => .frame,
+    NewInstance() => .object,
+    NewByteList() => .bytes,
+    ClassTag() => .classTag,
+    CellOp() when this is ReadBinding || this is WriteBinding => .binding,
+    Uncaught() => .uncaught,
+    _ => null,
+  };
 }
 
 extension MirReading on BasicBlock<MirOp> {

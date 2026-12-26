@@ -4,7 +4,9 @@ final class Edge(
   final BlockId block, [
   Iterable<ValueId> arguments = const [],
 ]) {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = arguments.isEmpty
+      ? const <ValueId>[]
+      : .unmodifiable(arguments);
 }
 
 sealed class Transfer() {

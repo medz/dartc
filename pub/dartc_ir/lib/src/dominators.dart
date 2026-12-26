@@ -1,7 +1,7 @@
 part of '../ssa.dart';
 
 /// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O>(Iterable<BasicBlock<O>> body) {
+final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// The reached blocks. Only a loop's back edge leads to an earlier one.
   late final List<BlockId> order;
 
@@ -64,7 +64,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   );
 
   /// A depth-first walk gives the blocks in reverse postorder.
-  static List<BlockId> _reached<O>(
+  static List<BlockId> _reached<O extends Operation>(
     BasicBlock<O> first,
     List<BasicBlock<O>?> blocks,
   ) {
@@ -131,9 +131,8 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
 
   /// The blocks of each loop by its header, which every way in passes.
   late final Map<BlockId, Set<BlockId>> loops = {
-    for (final (i, header) in order.indexed)
-      if (_returns(i) case final pending when pending.isNotEmpty)
-        header: _loop(header, pending),
+    for (var i = 0; i < order.length; i++)
+      if (_returns(i) case final pending?) order[i]: _loop(order[i], pending),
   };
 
   /// The blocks of the loop at [header] in the order of [order].
@@ -155,10 +154,19 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     return around;
   }();
 
-  List<int> _returns(int header) => [
-    for (final p in _entering(header))
-      if (p >= header && _dominates(header, p)) p,
-  ];
+  /// The blocks that lead back to the one at [header], or null if none does.
+  List<int>? _returns(int header) {
+    List<int>? found;
+    for (
+      var i = header == 0 ? 0 : _bounds[header - 1];
+      i < _bounds[header];
+      i++
+    ) {
+      final p = _sources[i];
+      if (p >= header && _dominates(header, p)) (found ??= []).add(p);
+    }
+    return found;
+  }
 
   /// Whether every cycle is one of [loops], so that each has one way in.
   bool get isReducible => order.indexed.every(
@@ -227,7 +235,9 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
 }
 
 /// Makes every block that all paths reach through a cold one cold too.
-List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
+List<BasicBlock<O>> coolDominated<O extends Operation>(
+  List<BasicBlock<O>> blocks,
+) {
   final cold = {
     for (final b in blocks)
       if (b.cold) b.id,

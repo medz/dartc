@@ -61,8 +61,8 @@ class StringBuffer implements StringSink {
     }
     final narrow = _narrow;
     // Most texts have one or two words, which no loop over lanes pays for.
-    for (var i = count - 1 & -8; i >= 0; i -= 8) {
-      narrow.setWord(at + i, textWordAt(text, i));
+    for (var i = count - 1 >> 3; i >= 0; i--) {
+      narrow.setWord(at + 8 * i, textWordAt(text, 8 * i));
     }
     return end;
   }

@@ -14,7 +14,7 @@ extension on _Builder {
         case InstanceElement():
           _receive(value);
         case final VariableElement v:
-          _bind(v, value);
+          _bind(v, value.created(closures.creation(routine, v)));
         default:
           _locals[e] = value;
       }
@@ -168,18 +168,21 @@ extension on _Builder {
       );
       return .of(kind, _define(ConstantReference(symbol)));
     }
-    final words = [
+    final traced = [
       for (final value in values)
-        for (final (i, word) in value.lanes.indexed)
-          (word, value.kind.lanes[i].traced),
-      for (final word in _heldTypes(target, types)) (word, true),
+        for (final lane in value.kind.lanes) lane.traced,
+    ];
+    final words = [
+      for (final value in values) ...value.lanes,
+      ..._heldTypes(target, types),
     ];
     if (target.isShared) sources._layOut(target);
     final object = _define(
       NewInstance(target.tag, words.length, storage: .unlessEscaping),
     );
-    for (final (i, (word, traced)) in words.indexed) {
-      _define(WriteField(object, i, word, reference: traced));
+    for (final (i, word) in words.indexed) {
+      final isTraced = i >= traced.length || traced[i];
+      _define(WriteField(object, i, word, reference: isTraced));
     }
     return .of(kind, object);
   }

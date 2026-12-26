@@ -182,12 +182,16 @@ final class FunctionBody<O extends Operation>(
   List<Declaration> _findCallees() {
     final found = <Declaration>{};
     for (final b in blocks) {
+      if (!b.names) continue;
       for (final (_, op) in b.definitions) {
-        found.addAll(op.callees);
+        if (op.trait?.names ?? false) found.addAll(op.callees);
       }
     }
     return found.isEmpty ? const [] : .unmodifiable(found);
   }
+
+  /// Whether an operation here is a [trait].
+  bool has(Trait trait) => blocks.any((b) => b.has(trait));
 
   Dominators<O> get dominators => _dominators ??= Dominators(blocks);
   Dominators<O>? _dominators;
@@ -296,7 +300,7 @@ final class FunctionBody<O extends Operation>(
 
 /// A [cold] block is rarely run: it keeps its place for analyses, and code
 /// for it comes after the rest of the function.
-final class BasicBlock<O>._(
+final class BasicBlock<O extends Operation>._(
   final BlockId id,
   final List<ValueId> parameters,
   final List<(ValueId, O)> definitions,
@@ -309,23 +313,18 @@ final class BasicBlock<O>._(
     Iterable<(ValueId, O)> definitions,
     Transfer end, {
     bool cold = false,
-  }) : this._(
-         id,
-         .unmodifiable(parameters),
-         .unmodifiable(definitions),
-         end,
-         cold,
-       );
+  }) : this._(id, lasting(parameters), .unmodifiable(definitions), end, cold);
 
   /// This block with what is given in place of its own.
   BasicBlock<O> changed({
+    BlockId? id,
     Iterable<ValueId>? parameters,
     Iterable<(ValueId, O)>? definitions,
     Transfer? end,
     bool? cold,
   }) => ._(
-    id,
-    parameters == null ? this.parameters : .unmodifiable(parameters),
+    id ?? this.id,
+    parameters == null ? this.parameters : lasting(parameters),
     definitions == null ? this.definitions : .unmodifiable(definitions),
     end ?? this.end,
     cold ?? this.cold,
@@ -348,6 +347,25 @@ final class BasicBlock<O>._(
     return replaced == null ? this : changed(definitions: replaced);
   }
 
+  /// Whether an operation here is a [trait].
+  bool has(Trait trait) => _traits >> trait.index & 1 != 0;
+
+  /// Whether an operation here names a function.
+  bool get names => _traits & _naming != 0;
+  static const _naming = 1 << 62;
+
+  late final int _traits = _findTraits();
+
+  int _findTraits() {
+    var traits = 0;
+    for (final (_, op) in definitions) {
+      if (op.trait case final trait?) {
+        traits |= 1 << trait.index | (trait.names ? _naming : 0);
+      }
+    }
+    return traits;
+  }
+
   /// Whether [id] is a call here whose exceptions go to a handler. Only the
   /// call itself can end the block, so no body can take its place.
   bool catches(ValueId id) => switch (end) {
@@ -355,6 +373,11 @@ final class BasicBlock<O>._(
     _ => false,
   };
 }
+
+/// [values] in a list that never changes. Most lists of a program are empty,
+/// and those take no room.
+List<ValueId> lasting(Iterable<ValueId> values) =>
+    values.isEmpty ? const <ValueId>[] : .unmodifiable(values);
 
 /// Whether two lists of one length hold the same values.
 bool sameValues<T>(List<T> a, List<T> b) {

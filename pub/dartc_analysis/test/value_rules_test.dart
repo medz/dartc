@@ -11,6 +11,7 @@ void main() {
   test('extension types', _testExtensionTypes);
   test('patterns', _testPatterns);
   test('collections', _testCollections);
+  test('type parameters after a test', _testParameters);
   test('late', _testLate);
 }
 
@@ -29,7 +30,31 @@ void inferred() {
   Few<String> texts = Few(); //! A type argument is not below its bound.
 }
 ''');
+  _testAliases();
 }
+
+/// An alias has an extreme type for a type parameter only in one direction, so
+/// what it stands for does not tell whether a type that has it is allowed.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
+void _testAliases() => expectRules('''
+typedef Give<T> = T Function();
+typedef Take<T> = void Function(T);
+typedef Both<T> = T Function(T);
+class Gives<T extends Give<Gives<T>>> {}
+class Takes<T extends Take<Takes<T>>> {}
+class Boths<T extends Both<Boths<T>>> {}
+Gives? gives;
+Takes? takes;
+Boths? boths; //! A type argument is not below its bound.
+typedef Above<T extends Both<T>> = void Function(T);
+Above? above; //! A type argument is not below its bound.
+typedef First<T extends Both<int>> = T;
+First? first;
+class Num<T extends num, S extends Both<T>> {}
+Num<num, Both<num>> made() => Num();
+enum Good<T extends Give<T>> { one<Never>() }
+enum Bad<T extends Both<T>> { one<Never>() } //! The list of its values has no type.
+''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
 void _testVoid() => expectRules('''
@@ -126,6 +151,13 @@ void entry() => print([1: 2]); //! An entry can only be in a map.
 void entryOfSet() => print(<int>{1: 2}); //! An entry can only be in a map.
 void three() => print(<int, int, int>{}); //! This has another number of type arguments.
 void number() => print([...1]); //! This has no elements.
+void otherwise(Map<String, int>? some) {
+  Map<String, int> all = {'a': 1, ...some ?? {}}.kept;
+  List<int> list = [1, ...?some?.values, ...some?.values ?? []].kept;
+}
+extension<T> on T {
+  T get kept => this;
+}
 ''');
 
 /// An extension type can be a subtype of `Object?` only, so a test for it says
@@ -138,6 +170,12 @@ int read(Id? id) => switch (id) {
   Id() => id.value,
 };
 int early(Id? id) => id.value; //! There is no member 'value'.
+''');
+
+/// A test tells as much of a value of a type parameter that can be null.
+void _testParameters() => expectRules('''
+int length<T>(T? value) => value is List ? value.length : 0;
+T first<T>(T? value, T other) => value is int ? value : other;
 ''');
 
 void _testLate() => expectRules('''

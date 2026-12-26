@@ -6,12 +6,7 @@ part of '../dartc_optimize.dart';
 /// distance is below the width of a word takes only the low bits of that, which
 /// is what a shift of the target does.
 MirFunction _decideRanges(MirFunction body) {
-  bool compares(MirOp op) =>
-      op is IntBelow || op is IntLess || op is IntQuotient;
-  if (body.blocks.length < 3 ||
-      !body.blocks.any((b) => b.definitions.any((d) => compares(d.$2)))) {
-    return body;
-  }
+  if (body.blocks.length < 3 || !_comparesAgain(body)) return body;
   final ranges = _Ranges(body);
   final ends = {
     for (final b in body.blocks)
@@ -237,6 +232,7 @@ final class _Ranges(final MirFunction _body) {
       case IntLess(:final left, :final right) when holds:
         _bound(_upper, left, point, right, -1);
         _bound(_lower, right, point, left, 1);
+        _stopAt(left, point, right);
       case IntLess(:final left, :final right):
         _bound(_lower, left, point, right, 0);
         _bound(_upper, right, point, left, 0);
@@ -244,10 +240,12 @@ final class _Ranges(final MirFunction _body) {
         _bound(_upper, left, point, right, -1);
         _bound(_lower, left, point, null, 0);
         _bound(_lower, right, point, left, 1);
+        _stopAt(left, point, right);
         // A sum only wraps to an index from a negative word, which also is
         // at most as far beyond the length.
         if (_moved(left) case (final from, final n)) {
           _bound(_upper, from, point, right, -1 - n);
+          if (n > 0) _bound(_lower, from, point, null, -n);
         }
       default:
         break;
@@ -288,11 +286,6 @@ final class _Ranges(final MirFunction _body) {
         return _isNotZero(condition, at) ? true : null;
     }
   }
-
-  bool _isNotZero(ValueId v, _Point at) =>
-      _atLeast(v, null, 1, at) ||
-      _atMost(v, null, -1, at) ||
-      (_others[v]?.at(at) ?? const <ValueId>[]).any((o) => _literal(o) == 0);
 
   bool _natural(ValueId v, _Point at) => _atLeast(v, null, 0, at);
 
@@ -506,7 +499,7 @@ final class _Ranges(final MirFunction _body) {
       case IntShiftRight(:final left):
         return _natural(left, at) &&
             (above ? within(0, 0) : _through(left, 0, claim, distance));
-      case IntLess() || IntBelow() || WordEquals() || IsNull():
+      case IntLess() || IntCarry() || IntBelow() || WordEquals() || IsNull():
         return within(0, 1);
       case ReadByte():
         return within(0, 255);

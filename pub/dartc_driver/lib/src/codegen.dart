@@ -82,6 +82,9 @@ final class _Codegen(
     _entered = front.entries.keys;
   }
 
+  /// The bodies that are split so far. A call of one can still name it whole.
+  Suspensions? _split;
+
   void _verifyMir(
     MirFunction body,
     SsaPhase phase, {
@@ -90,7 +93,7 @@ final class _Codegen(
   }) {
     if (_signatures case final signatures?) {
       verifyMir(
-        body,
+        _split?.expand(body) ?? body,
         phase,
         signatures,
         structured: structured,
@@ -301,19 +304,20 @@ final class _Codegen(
   /// is the one that would run. A body that suspends is split as soon as
   /// nothing changes it any more, so its callers see what a call of it keeps.
   /// Keep declaration order when inlining removes unreachable callees.
-  void _prepare(
+  Future<void> _prepare(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     Set<Declaration> returningEntries = const {},
     Features? features,
-  }) {
-    final suspensions = Suspensions(bodies.values, edges);
+  }) async {
+    final suspensions = _split = Suspensions(bodies.values, edges);
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;
       return next;
     }
 
+    MirFunction? Function(Declaration) bodyOf = (id) => bodies[id];
     if (simplifies) {
       final inliner = LeafInliner(
         bodies,
@@ -335,54 +339,22 @@ final class _Codegen(
         home: features == null ? null : (id) => features[id],
         tags: general,
       );
-      for (final id in _calleesFirst(bodies, roots)) {
-        final body = suspensions.expand(bodies[id]!);
-        var next = inliner.inline(body, maxValues: _maxInlined);
-        final inlined = <Declaration>{};
-        MirFunction whole;
-        do {
-          if (!identical(next, body)) {
-            _verifyMir(next, .libraryOptimization, closed: true);
-          }
-          whole = _optimized(next);
-          next = inliner.inlineAgain(whole, inlined, maxValues: _maxInlined);
-        } while (!identical(next, whole));
-        final rest = suspensions.expand(split(whole));
-        // A way into the middle of a loop leaves it nothing to be found by.
-        final changed = !identical(rest, whole);
-        inliner.update(
-          changed && rest.dominators.isReducible ? _optimized(rest) : rest,
-        );
-      }
+      await _optimizeAll(roots, bodies, inliner, suspensions, split);
+      bodyOf = inliner.bodyOf;
     } else {
       bodies.updateAll((_, body) => split(body));
     }
-    // A cycle can lead from a body to what makes a call of it.
-    bodies.updateAll((_, body) => suspensions.expand(body));
-    void prune() {
-      final live = _references(bodies, roots);
-      bodies.removeWhere((id, _) => !live.contains(id));
-    }
-
-    prune();
-  }
-
-  MirFunction _dissolved(MirFunction body) =>
-      dissolveObjects(body, maxValues: _maxInlined);
-
-  MirFunction _optimized(MirFunction body) {
-    MirFunction optimized;
-    var next = _dissolved(readConstantFields(body, _constantField));
-    // That a variable always names one object can show only after that. Each
-    // further round takes an object away.
-    do {
-      optimized = next.optimize();
-      next = _dissolved(optimized);
-    } while (!identical(next, optimized));
-    if (identical(body, optimized)) return body;
-    final numbered = numberValues(optimized);
-    _verifyMir(numbered, .functionOptimization, closed: true);
-    return numbered;
+    final live = <Declaration, MirFunction>{};
+    _references((id) {
+      if (bodyOf(id) case final body?) {
+        // A cycle can lead from a body to what makes a call of it.
+        return live[id] = suspensions.expand(body);
+      }
+      return null;
+    }, roots);
+    bodies
+      ..removeWhere((id, _) => !live.containsKey(id))
+      ..updateAll((id, _) => live[id]!);
   }
 
   ConstantField? _constantField(String symbol, int field) {
@@ -398,31 +370,6 @@ final class _Codegen(
       text: reference == null ? null : constants[reference]?.text,
     );
   }
-}
-
-/// The functions that [roots] reach. Each follows its callees, except on a
-/// cycle.
-List<Declaration> _calleesFirst(
-  Map<Declaration, MirFunction> bodies,
-  Iterable<Declaration> roots,
-) {
-  final order = <Declaration>[], seen = <Declaration>{};
-  Iterator<Declaration> callees(Declaration id) =>
-      bodies[id]!.callees.where(bodies.containsKey).iterator;
-  for (final root in roots) {
-    if (!seen.add(root)) continue;
-    final path = [(root, callees(root))];
-    while (path.isNotEmpty) {
-      final (id, rest) = path.last;
-      if (!rest.moveNext()) {
-        order.add(id);
-        path.removeLast();
-      } else if (seen.add(rest.current)) {
-        path.add((rest.current, callees(rest.current)));
-      }
-    }
-  }
-  return order;
 }
 
 /// Inlining can leave the caller as the only reachable user of a tag.

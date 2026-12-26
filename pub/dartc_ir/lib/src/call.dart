@@ -160,7 +160,9 @@ final class Invoke(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = arguments.isEmpty
+      ? const <ValueId>[]
+      : .unmodifiable(arguments);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -184,16 +186,16 @@ final class Suspend(final ValueId value, {final bool toOne = false})
     extends FunctionOp;
 
 /// All that a call can write that was there before: each field with the index
-/// of the argument that has it, or null for any object, and `elements`. One
+/// of the argument that has it, or -1 for any object, and `elements`. One
 /// that `repeats` has no other effect either, and another call with the same
 /// arguments gives the same result until something is written. The fields it
 /// `reads` are told in the same way, or not at all if it can throw, since what
 /// catches that can read any.
 typedef CallWrites = ({
-  Set<(int?, int)> fields,
+  Set<(int, int)> fields,
   bool elements,
   bool repeats,
-  Set<(int?, int)>? reads,
+  Set<(int, int)>? reads,
 });
 
 /// Calls a top-level function with positional arguments. It can write anything
@@ -207,7 +209,9 @@ final class StaticCall(
   final int? classTag,
   final bool fails = false,
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = arguments.isEmpty
+      ? const <ValueId>[]
+      : .unmodifiable(arguments);
 }
 
 /// Where [b] calls what never returns, if it does.
@@ -223,8 +227,13 @@ int? failureIn(BasicBlock<MirOp> b) {
 }
 
 extension MirCalls on MirFunction {
+  /// Whether it names functions only to call them.
+  bool get onlyCalls =>
+      !has(.selection) && !has(.activation) && !has(.reference);
+
   Iterable<BindingWord> get bindingWords sync* {
     for (final block in blocks) {
+      if (!block.has(.binding)) continue;
       for (final (_, op) in block.definitions) {
         if (op case ReadBinding(:final word) || WriteBinding(:final word)) {
           yield word;

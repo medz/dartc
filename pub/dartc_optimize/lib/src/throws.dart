@@ -24,6 +24,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   void _readValues(MirFunction body) {
     final any = _named[null]!, selected = <ValueId, Declaration>{};
     for (final block in body.blocks) {
+      if (!block.names) continue;
       for (final (id, op) in block.definitions) {
         if (op is SelectedFunction) {
           selected[id] = op.table;
@@ -32,6 +33,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
         }
       }
     }
+    if (selected.isEmpty) return;
     void pass(ValueId value) {
       if (selected[value] case final table?) any.addAll(_named[table]!);
     }
@@ -59,6 +61,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     final invokers = <Declaration?, Set<Declaration>>{};
     for (final MapEntry(key: id, value: body) in _bodies.entries) {
       for (final block in body.blocks) {
+        if (!_runs(block)) continue;
         for (final (value, op) in block.definitions) {
           if (block.catches(value)) continue;
           if (op case StaticCall(:final target)) {
@@ -88,6 +91,9 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     }
     return found;
   }
+
+  static bool _runs(BasicBlock<MirOp> block) =>
+      block.has(.call) || block.has(.invocation);
 
   /// Whether an exception can leave what [op] runs. None crosses a frame of C.
   bool _throws(MirOp op) => switch (op) {
@@ -122,6 +128,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     while (pending.isNotEmpty) {
       final body = _bodies[pending.removeLast()];
       for (final block in body?.blocks ?? const <BasicBlock<MirOp>>[]) {
+        if (!_runs(block)) continue;
         for (final (_, op) in block.definitions) {
           enter(op);
         }
@@ -144,16 +151,23 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     MirFunction settled(
       MirFunction body,
       MirOp Function(ValueId, MirOp) Function(List<(ValueId, MirOp)>) change,
-    ) => body.withBlocks(
-      _reachable([
+    ) {
+      final next = body.withBlocks([
         for (final block in body.blocks)
-          _settled(
+          if (block.has(.call) || block.has(.uncaught) || block.end is Catch)
+            _settled(
+              block,
+              change(block.definitions),
+              readsTraces ? null : failures,
+            )
+          else
             block,
-            change(block.definitions),
-            readsTraces ? null : failures,
-          ),
-      ]),
-    );
+      ]);
+      return identical(next, body)
+          ? body
+          : next.withBlocks(_reachable(next.blocks));
+    }
+
     return {
       for (final MapEntry(key: id, value: body) in _bodies.entries)
         id: _guarded.contains(id)

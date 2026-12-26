@@ -13,7 +13,7 @@ final class _Deferred(
 ) extends _Unit {
   /// What the code follows from, once it is built.
   List<_Answer>? answers;
-  MirFunction? body;
+  BuiltFunction? body;
 
   bool get isCurrent => answers?.every((a) => a.holds) ?? false;
 }
@@ -170,7 +170,7 @@ extension on LibraryMir {
       final call = _deferred[id];
       if (call == null || call.isCurrent) continue;
       isDone = false;
-      call.body = _complete(call);
+      call.body = _packed(_complete(call));
     }
     return !isDone;
   }

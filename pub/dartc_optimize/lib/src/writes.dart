@@ -13,20 +13,16 @@ CallWrites? _writesOf(
       for (final (id, op) in b.definitions)
         if (op is NewInstance || op is NewArray) id,
   };
-  final fields = <(int?, int)>{}, reads = <(int?, int)>{};
+  final fields = <(int, int)>{}, reads = <(int, int)>{};
   var elements = false, repeats = true, throws = false;
-  void touch(Set<(int?, int)> places, ValueId owner, int field) {
-    if (!made.contains(owner)) places.add((parameters[owner], field));
+  void touch(Set<(int, int)> places, ValueId owner, int field) {
+    if (!made.contains(owner)) places.add((parameters[owner] ?? -1, field));
   }
 
-  void pass(
-    Set<(int?, int)> from,
-    Set<(int?, int)> to,
-    List<ValueId> arguments,
-  ) {
+  void pass(Set<(int, int)> from, Set<(int, int)> to, List<ValueId> arguments) {
     for (final (argument, field) in from) {
-      argument == null
-          ? to.add((null, field))
+      argument < 0
+          ? to.add((argument, field))
           : touch(to, arguments[argument], field);
     }
   }
@@ -79,7 +75,7 @@ extension on LeafInliner {
   /// to write only adds to what those that call it do.
   void _settle(Declaration first) {
     bool isOpen(Declaration id) =>
-        !_writes.containsKey(id) && _settled.add(id) && _bodies[id] != null;
+        !_writes.containsKey(id) && _settled.add(id) && bodyOf(id) != null;
     if (!isOpen(first)) return;
     final found = <Declaration, CallWrites?>{};
     final callers = <Declaration, Set<Declaration>>{};
@@ -87,7 +83,7 @@ extension on LeafInliner {
     while (open.isNotEmpty) {
       final id = open.removeLast();
       found[id] = const (fields: {}, elements: false, repeats: true, reads: {});
-      for (final target in _called(_bodies[id]!)) {
+      for (final target in _called(bodyOf(id)!)) {
         (callers[target] ??= {}).add(id);
         if (isOpen(target)) open.add(target);
       }
@@ -95,15 +91,30 @@ extension on LeafInliner {
     CallWrites? known(Declaration id) =>
         found.containsKey(id) ? found[id] : _writes[id];
     final pending = [...found.keys], isPending = pending.toSet();
+    void ask(Iterable<Declaration> ids) => pending.addAll([
+      ...ids.where((id) => found.containsKey(id) && isPending.add(id)),
+    ]);
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       isPending.remove(id);
-      final before = found[id], now = _writesOf(_bodies[id]!, known);
-      if (before == null || now != null && _isAsLarge(before, now)) continue;
-      found[id] = now;
-      pending.addAll([
-        ...?callers[id]?.where((c) => found.containsKey(c) && isPending.add(c)),
-      ]);
+      final before = found[id];
+      if (before == null) continue;
+      final now = _writesOf(bodyOf(id)!, known);
+      if (now != null) {
+        if (_isAsLarge(before, now)) continue;
+        found[id] = now;
+        ask(callers[id] ?? const {});
+        continue;
+      }
+      // No more is known of what calls one that can write anything, unless that
+      // never comes back.
+      final lost = [id];
+      while (lost.isNotEmpty) {
+        final next = lost.removeLast(), others = callers[next] ?? const {};
+        if (!found.containsKey(next) || found[next] == null) continue;
+        found[next] = null;
+        endings.contains(next) ? ask(others) : lost.addAll(others);
+      }
     }
     for (final MapEntry(:key, :value) in found.entries) {
       if (value != null) _writes[key] = value;
@@ -112,9 +123,21 @@ extension on LeafInliner {
 
   Iterable<Declaration> _called(MirFunction body) => {
     for (final b in body.blocks)
-      for (final (_, op) in b.definitions)
-        if (op case StaticCall(:final target, writes: null)) target,
+      if (b.names)
+        for (final (_, op) in b.definitions)
+          if (op case StaticCall(:final target, writes: null)) target,
   };
+
+  /// Notes that [body] tells nothing of what a call to it writes, unless one that
+  /// it calls can still tell more.
+  void _giveUp(MirFunction body) {
+    final asked = _called(body).every(
+      (id) =>
+          !_writes.containsKey(id) &&
+          (_settled.contains(id) || !_bodies.containsKey(id)),
+    );
+    if (asked) _settled.add(body.declaration);
+  }
 
   /// Whether [now] says no more than [before], which it includes.
   bool _isAsLarge(CallWrites before, CallWrites now) =>

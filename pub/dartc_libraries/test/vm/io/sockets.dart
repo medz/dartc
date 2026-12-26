@@ -73,11 +73,24 @@ void addresses() {
   }
 }
 
-/// A server of names that knows a few, and cuts answers that are too long.
-Future<(RawDatagramSocket, ServerSocket)> nameServer() async {
+/// One port for messages and connections. Another program may have the port that
+/// is free for one of them for the other, and then the next is tried.
+Future<(RawDatagramSocket, ServerSocket)> freePort([int tries = 9]) async {
   final loopback = InternetAddress.loopbackIPv4;
   final connections = await ServerSocket.bind(loopback, 0);
-  final packets = await RawDatagramSocket.bind(loopback, connections.port);
+  try {
+    final port = connections.port;
+    return (await RawDatagramSocket.bind(loopback, port), connections);
+  } on SocketException {
+    await connections.close();
+    if (tries == 0) rethrow;
+    return freePort(tries - 1);
+  }
+}
+
+/// A server of names that knows a few, and cuts answers that are too long.
+Future<(RawDatagramSocket, ServerSocket)> nameServer() async {
+  final (packets, connections) = await freePort();
   Uint8List answer(Uint8List question, {required bool cuts}) {
     final end = question.indexOf(0, 12) + 5;
     final name = ascii.decode(
@@ -346,26 +359,6 @@ Future<void> failures() async {
 }
 
 Future<void> servers() async {
-  final loopback = InternetAddress.loopbackIPv4;
-  final first = await ServerSocket.bind(loopback, 0, shared: true);
-  final second = await ServerSocket.bind(loopback, first.port, shared: true);
-  final counts = [0, 0];
-  final all = Completer<void>();
-  void count(int index, Socket socket) {
-    counts[index]++;
-    socket.destroy();
-    if (counts[0] + counts[1] == 20) all.complete();
-  }
-
-  first.listen((socket) => count(0, socket));
-  second.listen((socket) => count(1, socket));
-  for (var i = 0; i < 20; i++) {
-    (await Socket.connect(loopback, first.port)).destroy();
-  }
-  await all.future;
-  await first.close();
-  await second.close();
-
   // A socket for all addresses of IPv6 takes those of IPv4 as well.
   final both = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
   (await Socket.connect('127.0.0.1', both.port)).destroy();

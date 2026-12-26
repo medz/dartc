@@ -78,18 +78,36 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
 
 /// The first function of each form. The form of one that is alone with its
 /// shape is never made.
-final class _FirstOfForm(final Object? Function(Declaration)? _home) {
-  final _alone = <int, MirFunction>{};
-  final _forms = <int, Map<_Form, Declaration>>{};
+final class _FirstOfForm(
+  final MirFunction? Function(Declaration) _bodyOf,
+  final Object? Function(Declaration)? _home,
+) {
+  /// The function that is alone with its shape, or null once it is not.
+  final _alone = <int, Declaration?>{};
+
+  /// The functions of each form that has company, by its hash. The form itself
+  /// takes more room than the function, so it is made again to compare it.
+  final _forms = <int, List<Declaration>>{};
 
   /// The function that did what [body] does before, or [body] itself.
   Declaration of(MirFunction body) {
     final shape = Object.hashAll(body.blocks.map(_shapeOf));
-    final first = _alone.putIfAbsent(shape, () => body);
-    if (identical(first, body)) return body.declaration;
-    final forms = _forms[shape] ??= {_formOf(first): first.declaration};
-    return forms.putIfAbsent(_formOf(body), () => body.declaration);
+    final id = body.declaration, first = _alone[shape];
+    if (first == id || !_alone.containsKey(shape)) return _alone[shape] = id;
+    if (first != null) {
+      _alone[shape] = null;
+      _note(_formOf(_bodyOf(first)!), first);
+    }
+    final form = _formOf(body);
+    for (final other in _forms[form.hashCode] ?? const <Declaration>[]) {
+      if (other == id || _formOf(_bodyOf(other)!) == form) return other;
+    }
+    _note(form, id);
+    return id;
   }
+
+  void _note(_Form form, Declaration id) =>
+      (_forms[form.hashCode] ??= []).add(id);
 
   _Form _formOf(MirFunction body) => _Form(
     body.blocks,

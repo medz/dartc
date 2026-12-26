@@ -65,11 +65,13 @@ final class Program._(
   Map<String, List<String>> get imported => {
     for (final root in _reachedBy(library))
       if (!root.isSystem)
-        _pathsOf(root).first: [..._closure(root).expand(_pathsOf)],
+        _pathsOf(root).first: [
+          ..._closure([root]).expand(_pathsOf),
+        ],
   };
 
   Position positionAt(analysis.SourceFile file, int offset) {
-    final (:line, :column) = positionIn(file.tree.source, offset);
+    final (:line, :column) = file.positionOf(offset);
     return (path: _disk.pathOf(file.uri), line: line, column: column);
   }
 }
@@ -78,10 +80,10 @@ Iterable<analysis.Library> _reachedBy(analysis.Library library) => {
   for (final other in [...library.imports, ...library.exports]) other.library,
 };
 
-/// [root], then each library that it reaches and that does not come with the
-/// language, the nearest first.
-List<analysis.Library> _closure(analysis.Library root) {
-  final found = [root], seen = {root};
+/// The [roots], then each library that they reach and that does not come with
+/// the language, the nearest first.
+List<analysis.Library> _closure(List<analysis.Library> roots) {
+  final found = [...roots], seen = {...roots};
   for (var i = 0; i < found.length; i++) {
     for (final next in _reachedBy(found[i])) {
       if (!next.isSystem && seen.add(next)) found.add(next);
@@ -102,7 +104,7 @@ final class _Loader(
         _disk.nameOf(_entry),
         skipsBodies: _disk.isSystem,
       );
-      final libraries = _closure(tables.libraries.root);
+      final libraries = _closure([tables.libraries.root]);
       // Names that several libraries give are found out here.
       tables.scopes;
       final problems = _problemsIn(tables, libraries);
@@ -159,17 +161,16 @@ final class _Loader(
   /// compiler, what the program declares, and the text of each library and of
   /// what it reaches. The cache holds it once there were none.
   Uint8List _recordOf(List<analysis.Library> used) {
-    final reached = {for (final library in used) ..._closure(library)};
     return utf8.encode(
       [
         _standard.checker,
         for (final MapEntry(:key, :value) in _disk.declared.entries)
           '$key=$value',
         ...[
-          for (final library in reached)
+          for (final library in _closure(used))
             for (final file in library.files)
               '${file.uri} ${library.version.major}.${library.version.minor} '
-                  '${_digests[file] ??= hexOf(sha256(file.tree.source))}',
+                  '${_digests[file] ??= fingerprintOf(file.tree.source)}',
         ]..sort(),
         for (final library in used) '${library.uri}',
       ].join('\n'),

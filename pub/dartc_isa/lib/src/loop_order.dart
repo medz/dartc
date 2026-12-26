@@ -168,6 +168,7 @@ extension LeafLayout on RegisterAllocation {
     final into = <BlockId, List<List<Move>>>{};
     for (final b in blocks) {
       for (final e in b.end.edges) {
+        if (e.arguments.isEmpty) continue;
         (into[e.block] ??= []).add(edgeMoves(e));
       }
     }

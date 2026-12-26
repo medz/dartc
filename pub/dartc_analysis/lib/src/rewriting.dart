@@ -125,9 +125,29 @@ extension Rewriting on Types {
     ],
   );
 
+  TypeId _mapAlias(
+    TypeId type,
+    TypeId Function(TypeId) map,
+    TypeId Function(TypeId) mapParameter,
+    TypeId Function(TypeId) mapBound,
+  ) {
+    final arguments = aliasArguments(type), variances = aliasVariances(type);
+    for (var i = 0; i < arguments.length; i++) {
+      final variance = variances[i];
+      final mapOwn = variance == .contravariant
+          ? mapParameter
+          : variance == .invariant
+          ? mapBound
+          : map;
+      arguments[i] = mapOwn(arguments[i]);
+    }
+    return alias(aliasOf(type), arguments, variances);
+  }
+
   /// [type] with [map] applied to each of its parts, but [mapParameter] to the
   /// parameters of a function and [mapBound] to the bounds of its type
-  /// parameters.
+  /// parameters. The type arguments of an alias are mapped as what they are in
+  /// what it stands for.
   TypeId mapParts(
     TypeId type,
     TypeId Function(TypeId) map, {
@@ -150,6 +170,7 @@ extension Rewriting on Types {
           namedField(type, i).withType(map(namedField(type, i).type)),
       ],
     ),
+    .alias => _mapAlias(type, map, mapParameter ?? map, mapBound ?? map),
     _ => type,
   };
 }

@@ -20,12 +20,14 @@ extension on _Builder {
   }
 
   /// Runs [each] with [value] as each of the kinds that the program makes
-  /// general, unless [admits] excludes that, and returns what it gives.
+  /// general, unless [admits] excludes that, and returns what it gives. What
+  /// [record] gives is for a record of any kind.
   void _perFamily(
     ValueId value,
     _Typed Function(_Typed single) each, {
     bool Function(_Class type)? admits,
     bool byShape = false,
+    _Typed Function()? record,
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = model;
@@ -74,13 +76,14 @@ extension on _Builder {
     on(
       [for (final (tag, _) in boxes) tag],
       objects.core(types.recordClass),
-      () => _selectByTag(boxes, () => tag, (own, _, _) {
-        final record = own.length == 1
-            ? _fieldsIn(value, own.single)
-            : _unboxed(value, own.first.kind.general);
-        _exit(each(record));
-        throw const _Abrupt();
-      }),
+      record ??
+          () => _selectByTag(boxes, () => tag, (own, _, _) {
+            final record = own.length == 1
+                ? _fieldsIn(value, own.single)
+                : _unboxed(value, own.first.kind.general);
+            _exit(each(record));
+            throw const _Abrupt();
+          }),
     );
     final functions = _anyFunctions;
     on(
@@ -96,7 +99,8 @@ extension on _Builder {
     }
   }
 
-  /// Calls the member for [message] of a value of any kind that has one.
+  /// Calls the member for [message] of a value of any kind that has one. If no
+  /// class has a runtimeType of its own, one function gives all.
   _Typed _sendGeneral(
     _Typed receiver,
     _Message message,
@@ -110,6 +114,12 @@ extension on _Builder {
     (f, single, args, message) =>
         f._send(single, message, args, model.voidType, held: _declared(result)),
     admits: (c) => c.member(message) != null,
+    whole: message.access == .getter && message.name == 'runtimeType'
+        ? (f, value) =>
+              f._covered().any((c) => f._ownMember(c, message) != null)
+              ? null
+              : f._runtimeType(value)
+        : null,
   );
 
   _Typed _amongFamilies(
@@ -125,6 +135,7 @@ extension on _Builder {
     )
     each, {
     bool Function(_Class type)? admits,
+    _Typed? Function(_Builder f, _Typed receiver)? whole,
   }) {
     if (result == null) {
       throw const _OutsideSlice();
@@ -139,6 +150,7 @@ extension on _Builder {
       [_toGeneral(receiver), for (final a in args) a.value],
       result,
       (f, words, types) {
+        if (whole?.call(f, words.first) case final all?) return all;
         final given = _passed(args, words), own = _with(message, types);
         f._perFamily(
           words.first.word,

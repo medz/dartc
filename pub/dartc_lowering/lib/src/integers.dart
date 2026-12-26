@@ -29,10 +29,10 @@ final class _LoopBounds(final MirFunction body) {
         incoming[edge.block] = (incoming[edge.block] ?? 0) + 1;
       }
     }
-    final facts = <ValueId, List<(BlockId, int?)>>{};
+    final facts = <ValueId, List<_Nonnegative>>{};
     void hold(ValueId value, Edge edge, [int? limit]) {
       if (incoming[edge.block] == 1) {
-        (facts[value] ??= []).add((edge.block, limit));
+        (facts[value] ??= []).add(_Nonnegative(edge.block, limit));
       }
     }
 
@@ -72,9 +72,9 @@ final class _LoopBounds(final MirFunction body) {
     };
   }
 
-  Iterable<(BlockId, int?)> _shown(ValueId id, BlockId use) =>
+  Iterable<_Nonnegative> _shown(ValueId id, BlockId use) =>
       (_nonnegative[id] ?? const []).where(
-        (fact) => dominators.dominates(fact.$1, use),
+        (fact) => dominators.dominates(fact.from, use),
       );
 
   bool nonnegative(ValueId id, BlockId use) =>
@@ -83,7 +83,7 @@ final class _LoopBounds(final MirFunction body) {
   int? bound(ValueId id, BlockId use) {
     final direct = literal(id);
     if (direct != null) return direct;
-    for (final (_, limit) in _shown(id, use)) {
+    for (final _Nonnegative(:limit) in _shown(id, use)) {
       if (limit != null) return limit;
     }
     final head = _owners[id];
@@ -382,3 +382,6 @@ extension on _Lowering {
     };
   }
 }
+
+/// From which block on a value is nonnegative, and the most that it can be.
+final class _Nonnegative(final BlockId from, final int? limit);

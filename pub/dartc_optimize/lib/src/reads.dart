@@ -18,8 +18,10 @@ MirFunction _shareReads(MirFunction body) {
     }
   }
   for (final same in reads.values) {
-    for (final (i, (block, id)) in same.indexed) {
-      for (final (j, (above, first)) in same.indexed) {
+    for (var i = 0; i < same.length; i++) {
+      final (block, id) = same[i];
+      for (var j = 0; j < same.length; j++) {
+        final (above, first) = same[j];
         if (above == block ? j < i : dominators.dominates(above, block)) {
           aliases[id] = first;
           break;
@@ -66,7 +68,8 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
         !calls && ends.every((e) => dominators.dominates(b, e));
     final tested = _Tested(loops, header, () => references);
     bool leaves(BlockId block, MirOp op) {
-      if (op case StringLength(:final value)) {
+      if (op
+          case StringLength(:final value) || ElementCount(array: final value)) {
         return block == header && !inside.contains(homes[value]);
       }
       final place = _readPlace(op);
@@ -137,7 +140,7 @@ final class _Tested(
     switch (_ops[v]) {
       case null when _isMadeInside(v):
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
-      case null when !_carries && _loops.place(v).$1 == _header:
+      case null when !_carries && _loops.homes.block(v) == _header:
         _carries = true;
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
         _carries = false;
@@ -166,7 +169,7 @@ final class _Tested(
 
   bool _isMadeInside(ValueId v) {
     if (_carries) return false;
-    final home = _loops.place(v).$1;
+    final home = _loops.homes.block(v);
     return home != _header && _loops.blocks(_header).contains(home);
   }
 

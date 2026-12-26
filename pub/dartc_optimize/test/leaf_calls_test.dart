@@ -265,7 +265,153 @@ int _callsAround({required bool seen}) {
       .length;
 }
 
+/// Whether a call stays in a function that [callers] others call, to one that
+/// takes [more] operations than the call.
+bool _staysWith(int callers, {required int more}) {
+  // A call of one argument takes three operations.
+  final callee = _body(
+    'callee',
+    [_v(0)],
+    [for (var i = 0; i < more + 3; i++) (_v(i + 1), IntAdd(_v(i), _v(0)))],
+  );
+  final busy = _body(
+    'busy',
+    [_v(0)],
+    [
+      (_v(1), StaticCall(callee.declaration, [_v(0)])),
+      (_v(2), StaticCall(_id('inner'), [_v(1)])),
+      (_v(3), StaticCall(_id('inner'), [_v(2)])),
+      (_v(4), IntAdd(_v(3), _v(1))),
+    ],
+  );
+  final others = [
+    _calls('other', 2),
+    _body(
+      'last',
+      [_v(0)],
+      [
+        (_v(1), StaticCall(callee.declaration, [_v(0)])),
+        for (var i = 0; i < callers; i++)
+          (_v(i + 2), StaticCall(busy.declaration, [_v(i + 1)])),
+      ],
+    ),
+  ];
+  final inliner = LeafInliner({
+    for (final f in [callee, busy, ...others]) f.declaration: f,
+  });
+  return inliner
+      .inline(busy, maxValues: 100)
+      .callees
+      .contains(callee.declaration);
+}
+
+/// Whether `sole`, which has only one call and calls others itself, moves
+/// there. The call [rarely] runs, `sole` [multiplies] doubles, or the call
+/// [ends] a caller that needs no frame, or one that needs it for [more].
+bool _moves({
+  bool rarely = false,
+  bool multiplies = false,
+  bool ends = false,
+  bool more = false,
+}) {
+  final sole = _body(
+    'sole',
+    [_v(0)],
+    [
+      for (var i = 0; i < 9; i++)
+        (_v(i + 1), StaticCall(_id('inner'), [_v(i)])),
+      if (multiplies) ...[
+        (_v(10), IntToDouble(_v(0))),
+        (_v(11), DoubleProduct(.values.first, _v(10), _v(10), _v(10))),
+        (_v(12), DoubleToInt(.values.first, _v(11))),
+      ],
+    ],
+  );
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(
+      _b(0),
+      [_v(0)],
+      [
+        if (more) (_v(1), StaticCall(_id('inner'), [_v(0)])),
+        (_v(2), IntLess(_v(0), _v(0))),
+      ],
+      Branch(_v(2), Edge(_b(1)), Edge(_b(2))),
+    ),
+    BasicBlock(
+      _b(1),
+      const [],
+      [
+        (_v(3), StaticCall(sole.declaration, [_v(0)])),
+        if (!ends) (_v(4), IntAdd(_v(3), _v(0))),
+      ],
+      Return(_v(ends ? 3 : 4)),
+      cold: rarely,
+    ),
+    BasicBlock(_b(2), const [], const [], Return(_v(0))),
+  ]);
+  final inliner = LeafInliner({
+    for (final f in [sole, caller]) f.declaration: f,
+  });
+  return !inliner
+      .inlineSole(caller, maxValues: 100)
+      .callees
+      .contains(sole.declaration);
+}
+
+void _grown() {
+  test('a call of what turned out to fail ends its path', () {
+    final fails = _body(
+      'fails',
+      [_v(0)],
+      [
+        (_v(1), StaticCall(throwObject, [_v(0)])),
+      ],
+    );
+    final caller = MirFunction(_id('caller'), [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [(_v(1), IntLess(_v(0), _v(0)))],
+        Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+      ),
+      BasicBlock(_b(1), const [], [
+        (_v(2), StaticCall(fails.declaration, [_v(0)])),
+      ], Jump(Edge(_b(2)))),
+      BasicBlock(_b(2), const [], const [], Return(_v(0))),
+    ]);
+    final inliner = LeafInliner({
+      for (final f in [fails, caller]) f.declaration: f,
+    });
+    inliner.update(fails);
+    final block = inliner.inlineSole(caller, maxValues: 100).blocks[1];
+    expect(block.cold, isTrue);
+    expect(block.end, isA<Return>());
+    expect(block.definitions.single.$2, isA<StaticCall>());
+  });
+
+  test('a function that many call takes in what adds little', () {
+    expect(_staysWith(4, more: 1), isTrue);
+    expect(_staysWith(5, more: 1), isFalse);
+    expect(_staysWith(8, more: 3), isTrue);
+    expect(_staysWith(9, more: 3), isFalse);
+    expect(_staysWith(99, more: 8), isFalse);
+    expect(_staysWith(99, more: 9), isTrue);
+  });
+
+  test('a function moves to its only call', () {
+    expect(_moves(), isTrue);
+    expect(_moves(rarely: true), isFalse);
+    // The caller would get two bodies.
+    expect(_moves(multiplies: true), isFalse);
+    // The other way would get a frame, unless it has one.
+    expect(_moves(ends: true), isFalse);
+    expect(_moves(ends: true, more: true), isTrue);
+  });
+}
+
 void main() {
+  group('what callers take in or get moved', _grown);
+
   test('a loop takes in a small function with all that it calls', () {
     expect(_loopCalls(1), isFalse);
     expect(_loopCalls(40), isTrue);

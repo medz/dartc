@@ -19,7 +19,7 @@ import 'package:dartc_ir/ssa.dart'
         trampolineDistance,
         trampolines,
         unwindEntries;
-import 'package:dartc_isa/allocation.dart' show restoreOrder;
+import 'package:dartc_isa/allocation.dart' show mayEndAt, restoreOrder;
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
@@ -260,9 +260,9 @@ Fragment arm64Throw(
     ..jumpRegister(at);
   if (saved != 0) {
     a.bind(leave);
-    for (final (index, mayEnd) in restoreOrder(saved)) {
+    for (final (place, index) in restoreOrder(saved).indexed) {
       final skip = CodeLabel();
-      if (mayEnd) {
+      if (mayEndAt(place)) {
         a
           ..cmpImmediate(bits, 1 << index)
           ..jumpIf(.lo, next);
