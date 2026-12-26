@@ -1,0 +1,6 @@
+{
+  "why": "A body that only calls another function no longer goes into every caller, and functions with many callers go into more of them. package:yaml executes 6% fewer instructions, type tests 5.9%, and the compiler is 37 KB smaller. Compiling the medium program copies more bodies while it inlines and so allocates 0.55% more, at the same number of instructions.",
+  "allocated": {
+    "build medium": 1400000
+  }
+}

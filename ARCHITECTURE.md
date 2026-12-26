@@ -814,8 +814,8 @@ body for inlining. It handles callees first. A call goes when the body takes
 no more room than the call, not counting what [rarely runs](pub/dartc_libraries/lib/primitives.dart),
 or when no other call needs the body. A program makes most of its calls in few
 functions, and those are the ones that many others call. So a function
-[takes in](pub/dartc_optimize/lib/src/busy.dart) one operation more for every
-four of its callers. Failures are found, and a library names
+[takes in](pub/dartc_optimize/lib/src/busy.dart) more operations the more
+callers it has, up to one for each. Failures are found, and a library names
 the growth of its tables and buffers. A call there stays a call. A new object
 that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
 their bodies with it, and those of the calls to which they hand it, so that its

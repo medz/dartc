@@ -390,10 +390,10 @@ void _grown() {
   });
 
   test('a function that many call takes in what adds little', () {
-    expect(_staysWith(3, more: 1), isTrue);
-    expect(_staysWith(4, more: 1), isFalse);
+    expect(_staysWith(4, more: 1), isTrue);
+    expect(_staysWith(5, more: 1), isFalse);
     expect(_staysWith(8, more: 3), isTrue);
-    expect(_staysWith(12, more: 3), isFalse);
+    expect(_staysWith(9, more: 3), isFalse);
     expect(_staysWith(99, more: 8), isFalse);
     expect(_staysWith(99, more: 9), isTrue);
   });
