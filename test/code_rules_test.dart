@@ -60,7 +60,15 @@ void main() {
   test('the compiler treats all packages of programs alike', () {
     final sources = _sources(['pub/dartc*.dart']);
     expect(
-      namedPackages(sources.where((path) => path.split('/')[2] == 'lib')),
+      namedPackages(
+        sources.where(
+          (path) =>
+              path.split('/')[2] == 'lib' &&
+              // `dartc test` writes a program that uses package:test, and
+              // compiles it like all others.
+              path != 'pub/dartc_command/lib/src/tests.dart',
+        ),
+      ),
       isEmpty,
     );
   });
