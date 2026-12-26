@@ -4,6 +4,8 @@ part of '../allocation.dart';
 /// to nothing, where they stand between a block that reads memory and what all
 /// of them lead to. The way that reads is the usual one, as it is for the class
 /// of a value that is seldom null or a small number. It then falls through.
+/// What leads back to the test of a loop stays before that, since the block
+/// that reads enters the loop and is no other way through it.
 List<BasicBlock<WordOp>> _armsAside(
   List<BasicBlock<WordOp>> blocks, {
   BlockId? fixed,
@@ -15,6 +17,7 @@ List<BasicBlock<WordOp>> _armsAside(
   bool isArm(BasicBlock<WordOp> b) =>
       b.definitions.where((d) => d.$2 is! ConstI64).length <= 2 &&
       b.definitions.every((d) => d.$2.effects.reads.isEmpty);
+  late final loops = Dominators.of(NumberedBlocks(blocks)).loops;
   // From the end, so that what goes aside does not stand in between.
   List<BasicBlock<WordOp>>? result;
   for (var i = blocks.length - 3; i > 0; i--) {
@@ -30,6 +33,9 @@ List<BasicBlock<WordOp>> _armsAside(
       after++;
     }
     if (after == i + 1 || after == order.length || order[after].id != to) {
+      continue;
+    }
+    if (loops.containsKey(to)) {
       continue;
     }
     final place = _gap(order, after, fixed);

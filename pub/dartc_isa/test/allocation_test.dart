@@ -20,6 +20,7 @@ void main() {
   test('a loop ends where only rare work leads back', _rareWayBack);
   test('a short rare way stands near only outside of loops', _nearDetour);
   test('the way that reads falls through past those that compute', _arms);
+  test('a trip of a search takes one branch', _wayBack);
   test('edges share the moves that they have in common', _sharedMoves);
   test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
@@ -347,6 +348,37 @@ void _arms() {
   ]);
   final order = RegisterAllocation(f, bank).layout();
   expect(order.map((block) => block.id.index), [0, 1, 3, 2]);
+}
+
+/// The way into a loop reads the length of a list, and the way back counts.
+void _wayBack() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(Declaration(library: 'test', name: 'search'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(3), ConstI64(1))],
+      Branch(v(1), Edge(b(5)), Edge(b(4))),
+    ),
+    BasicBlock(b(5), [], [
+      (v(2), LoadWord(v(0), .word)),
+    ], Jump(Edge(b(1), [v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(4)],
+      [(v(5), SignedLessI64(v(4), v(2)))],
+      Branch(v(5), Edge(b(2)), Edge(b(4))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(6), LoadWord(v(4), .word)),
+      (v(7), EqualI64(v(6), v(1))),
+      (v(8), AddI64(v(4), v(3))),
+    ], Branch(v(7), Edge(b(3)), Edge(b(1), [v(8)]))),
+    BasicBlock(b(3), [], [], Return(v(4))),
+    BasicBlock(b(4), [], [], Return(v(3))),
+  ]);
+  final order = RegisterAllocation(f, bank).layout();
+  expect(order.map((block) => block.id.index).skip(3), [1, 2, 3, 4]);
 }
 
 /// Two ways into a block give it the same constant and one another.
