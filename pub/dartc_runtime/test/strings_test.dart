@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:dartc_ir/lir.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 
@@ -14,7 +13,7 @@ const _tags = (
 );
 
 void main() {
-  test('String data preserves code units until UTF-8 output', () {
+  test('String data preserves code units and is UTF-8 for the console', () {
     const text = '𝄞\udc00|\ud800';
     final data = ByteData.sublistView(stringConstant(text, _tags.wide));
     expect(data.getUint32(heapFormat.tag, .little), _tags.wide);
@@ -36,11 +35,5 @@ void main() {
       0x7c,
       ...replacement,
     ]);
-    final encoder = stringUtf8Service(_tags);
-    expect(encoder.signature.references, {0});
-    expect(encoder.signature.returnsReference, isTrue);
-    final calls = encoder.operations.values.whereType<CallDirect>();
-    expect(calls.single.target, allocateUnset);
-    expect(calls.single.collects, isTrue);
   });
 }

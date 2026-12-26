@@ -414,14 +414,10 @@ typedef GeneralTags = ({
 /// Each String service is a runtime function. Allocating ones can collect.
 const copyString = Declaration(library: 'dartc:runtime', name: 'copyString');
 const joinStrings = Declaration(library: 'dartc:runtime', name: 'joinStrings');
-const stringUtf8 = Declaration(library: 'dartc:runtime', name: 'stringUtf8');
 
-/// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
-/// the same layout, so either has a UTF-8 view after its count word.
 final stringSignatures = {
   copyString: CallSignature(references: {0, 2}),
   joinStrings: CallSignature(returnsReference: true),
-  stringUtf8: CallSignature(references: {0}, returnsReference: true),
 };
 
 /// The functions of `dart:core` that make the text of numbers. Every unit of

@@ -159,7 +159,7 @@ extension on _Builder {
         _stringOf(object).word,
         _text('\n').word,
       ]);
-      _reported(text.word);
+      _reported(_printable(text));
       return true;
     });
     if (handler.throws.isEmpty) return;
