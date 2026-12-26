@@ -26,7 +26,7 @@ extension Ends on Parser {
       // The token is there all the same.
     }
     try {
-      _tokens.scan(source, start);
+      _start(Tree()..clear(source), start, source.length);
       return _endOf(source, 0);
     } on SyntaxFailure {
       return start + 1;
