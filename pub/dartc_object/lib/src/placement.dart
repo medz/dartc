@@ -27,15 +27,6 @@ final class _Chain(final List<Fragment> functions) {
     return fits == 0 ? -1 : fits;
   }();
 
-  /// At how many offsets within a line every loop stays within one.
-  late final _choices = () {
-    var n = 0;
-    for (var o = 0; o < codeLine; o++) {
-      n += _fits >> o & 1;
-    }
-    return n;
-  }();
-
   /// The fewest bytes to skip from [at] to keep every loop within a line.
   int skipFrom(int at) {
     var skip = 0;
@@ -62,12 +53,11 @@ Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
 /// [anchor], so everything up to it keeps its place. A function that
 /// [shares] the bytes of one placed before it adds none.
 ///
-/// Four orders are worked out, and the text takes the one that needs the
-/// fewest padding bytes. Each places a function as soon as its loops fit.
-/// With `fill`, functions without loops or call maps, apart from the first,
-/// stay back to fill a gap before a loop. Moving a call map would lengthen the
-/// frame table between its neighbours. With `rarest`, the function that fits
-/// at the fewest offsets goes first among those that fit.
+/// Orders are worked out until one needs no padding, or the text takes the
+/// one that needs the least. Each places a function as soon as its loops fit.
+/// Every other one keeps functions without loops or call maps, apart from the
+/// first, back to fill a gap before a loop. Moving a call map would lengthen
+/// the frame table between its neighbours.
 void _placeLoops(
   Iterable<Fragment> functions,
   BytesBuilder text,
@@ -77,8 +67,8 @@ void _placeLoops(
 }) {
   final chains = _chains(functions).toList();
   _Plan? plan;
-  for (var order = 0; order < 4; order++) {
-    final next = _Plan(shares, text.length, rarest: order & 2 != 0)
+  for (var order = 0; order < 32; order++) {
+    final next = _Plan(shares, text.length, order >> 1)
       ..arrange(chains, anchor, fill: order & 1 != 0);
     if (plan == null || next.padding < plan.padding) plan = next;
     if (plan.padding == 0) break;
@@ -94,9 +84,9 @@ void _placeLoops(
 /// Functions in the order they get, and the padding before each.
 final class _Plan(
   final Object? Function(Fragment) _shares,
-  var int _at, {
-  required final bool rarest,
-}) {
+  var int _at,
+  final int _variant,
+) {
   final chains = <_Chain>[], skips = <int>[];
   final _seen = <Object>{};
   final _waiting = <_Chain>[], _fillers = <_Chain>[];
@@ -171,9 +161,10 @@ final class _Plan(
     }
   }
 
-  /// Lower for what goes first here: what skips less, then the [rarest].
+  /// Lower for what goes first here. Of the functions that skip the same,
+  /// each variant prefers others. The remainder of a prime spreads them.
   int _rank(_Chain chain) =>
-      chain.skipFrom(_at) * 2 * codeLine + (rarest ? chain._choices : 0);
+      chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67;
 
   /// The place of a filler that ends where a waiting function fits, or -1.
   int _filler() {
