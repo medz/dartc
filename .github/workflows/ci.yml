@@ -479,13 +479,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # A simulator takes long to start, so it does while the compiler is built.
+      # The tests start programs in the system of a simulator, which need not
+      # boot for that. While it does, all else on the runner is slow.
       - if: matrix.target == 'macos_arm64'
         run: |
           phone="$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')"
-          xcrun simctl boot "$phone"
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
-          echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+          echo "DARTC_IOS_SIMULATOR=xcrun simctl spawn --standalone $phone" >> "$GITHUB_ENV"
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       # As in `portable`, for what test/tls_test.dart runs from here.
@@ -495,8 +494,6 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       - run: dart tool/build.dart --checkout=. --for-tests build/dartc
-      - if: matrix.target == 'macos_arm64'
-        run: xcrun simctl bootstatus "$PHONE"
       # One file for each of the three processors of the ARM64 runner. The
       # default is half.
       - run: >-
