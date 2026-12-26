@@ -2,25 +2,26 @@ import 'dart:ffi' show Abi;
 
 import 'target.dart';
 
-/// How to compile.
+/// How to compile. The options that the command line has, too, have the same
+/// names there.
 final class const CompileOptions({
   final Target? _target,
 
-  /// Whether functions are simplified, which programs only need to be fast.
-  final bool simplifies = true,
+  /// Whether the program is optimized, which it only needs to be fast.
+  final bool optimize = true,
 
   /// What `String.fromEnvironment` and the like know.
-  final Map<String, String> environment = const {},
+  final Map<String, String> define = const {},
 
   /// Whether programs check assertions.
-  final bool checksAssertions = false,
+  final bool enableAsserts = false,
 
   /// Whether programs collect before every allocation.
   final bool collectsAlways = false,
 
   /// Whether executables and shared libraries name their functions for tools
   /// like profilers.
-  final bool namesFunctions = false,
+  final bool symbols = false,
 
   /// The most threads, 1 or more, that share independent work of the program,
   /// the calling one among them. Without a number it depends on the work and on

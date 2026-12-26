@@ -120,11 +120,11 @@ Future<_Answer> _build(
   final path = request['path'] as String;
   final options = CompileOptions(
     target: Target.values.byName(request['target'] as String),
-    simplifies: request['simplifies'] as bool,
-    environment: (request['environment'] as Map<String, Object?>).cast(),
-    checksAssertions: request['checksAssertions'] as bool,
+    optimize: request['optimize'] as bool,
+    define: (request['define'] as Map<String, Object?>).cast(),
+    enableAsserts: request['enableAsserts'] as bool,
     collectsAlways: request['collectsAlways'] as bool,
-    namesFunctions: request['namesFunctions'] as bool,
+    symbols: request['symbols'] as bool,
     threads: request['threads'] as int?,
   );
   if (request['command'] == 'program') {

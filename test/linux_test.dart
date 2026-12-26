@@ -89,7 +89,7 @@ void main() {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
-        options: CompileOptions(target: target, simplifies: false),
+        options: CompileOptions(target: target, optimize: false),
       );
       final result = (await runTestProgram(
         trace,
