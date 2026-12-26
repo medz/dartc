@@ -4,7 +4,7 @@ part of 'core.dart';
 extension on _RegExpParser {
   _Term _atomEscape() {
     if (_escapedSet() case final bounds?) {
-      return _SetTerm(_CharSet(_matched(bounds)));
+      return _SetTerm(_matched(bounds));
     }
     final ignoresCase = _modes & _RegExpParser._ignoresCase != 0;
     if (_unit >= 0x31 && _unit <= 0x39) {
@@ -161,7 +161,7 @@ extension on _RegExpParser {
   }
 
   /// A class after its bracket.
-  _CharSet _class() {
+  List<int> _class() {
     final start = _at - 1, isNegative = _accept('^');
     final ranges = <int>[];
     while (!_accept(']')) {
@@ -189,7 +189,7 @@ extension on _RegExpParser {
       }
     }
     final bounds = _matched(_unionOf(ranges));
-    return _CharSet(isNegative ? _complementOf(bounds) : bounds);
+    return isNegative ? _complementOf(bounds) : bounds;
   }
 
   /// The bounds of a character or of an escaped set, and whether it is one

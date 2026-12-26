@@ -254,11 +254,24 @@ void _checkMembers() {
 void _checkLong() {
   final text = '${'ab' * 100000}c';
   expect(RegExp('(?:a|b)*c').firstMatch(text)!.end, text.length);
-  expect(RegExp('(?:a|b)*?c').firstMatch(text)!.end, text.length);
+  expect(RegExp('(?:ab|b)*?c').firstMatch(text)!.end, text.length);
+  // Each 'a' matches both branches. Which one matched cannot affect the end.
+  _check(r'^(?:[a-z]|[a-f])+$', '', "${'a' * 64}!", null);
 }
 
 void main() {
   test('choices', _checkChoices);
+  test('prefix misses and backtracking preserve earlier captures', () {
+    final pattern = RegExp(r'(?:(a+)(b)|c(d))e');
+    final first = pattern.matchAsPrefix('!aabe', 1)!;
+    expect(pattern.matchAsPrefix('xyz'), isNull);
+    expect(pattern.matchAsPrefix('aab', 3), isNull);
+    expect(pattern.matchAsPrefix('aabx'), isNull);
+    final second = pattern.matchAsPrefix('cde')!;
+    expect(second.groups([0, 1, 2, 3]), ['cde', null, null, 'd']);
+    expect(first.groups([0, 1, 2, 3]), ['aabe', 'aa', 'b', null]);
+    expect(RegExp('a?').matchAsPrefix('', 0)![0], '');
+  });
   test('repeats', _checkRepeats);
   test('conditions', _checkConditions);
   test('characters', _checkCharacters);

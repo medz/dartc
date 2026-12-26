@@ -11,7 +11,7 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
   bool get _isUnicode => _program.isUnicode;
   final Storage<int> _code = _program.code;
   final Storage<int> _registers = Storage(_program.registerCount);
-  Storage<int> _stack = Storage(3 * 32);
+  Storage<int> _stack = Storage.empty();
   int _top = 0;
 
   String _text = '';
@@ -29,50 +29,52 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
     return Storage(count)..copy(0, _registers, 0, count);
   }
 
-  void _open(String text) {
-    _text = text;
-    _end = text.length;
-    _isNarrow = isNarrow(text);
-  }
-
   int _unit(int at) =>
       _isNarrow ? narrowUnitAt(_text, at) : wideUnitAt(_text, at);
 
-  /// A [start] inside of a character means that character.
-  bool matchAt(String text, int start) {
-    _open(text);
-    return _run(_isInside(start) ? start - 1 : start);
+  /// Finds the first match at [start] or, unless [prefix], after it.
+  bool search(String text, int start, {bool prefix = false}) {
+    final first = _program.first;
+    final narrow = isNarrow(text);
+    if (prefix &&
+        narrow &&
+        first != null &&
+        (start == text.length || !first.hasLow(narrowUnitAt(text, start)))) {
+      return false;
+    }
+    _text = text;
+    _end = text.length;
+    _isNarrow = narrow;
+    final at = _isInside(start) ? start - 1 : start;
+    final found = prefix ? _run(at) : _search(at);
+    _text = '';
+    return found;
   }
 
-  /// Finds the first match that begins at [start] or later.
-  bool search(String text, int start) {
-    _open(text);
-    var at = _isInside(start) ? start - 1 : start;
+  bool _search(int at) {
     if (_program.isAtStart) return at == 0 && _run(0);
-    while (true) {
-      at = _nextStart(at);
-      if (at < 0) return false;
+    final prefix = _program.prefix, first = _program.first;
+    while (at <= _end) {
+      if (prefix.isNotEmpty) {
+        at = _indexOfText(_text, prefix, at);
+        if (at < 0) return false;
+      } else if (first != null && _isNarrow) {
+        while (at < _end && !first.hasLow(narrowUnitAt(_text, at))) {
+          at++;
+        }
+        if (at == _end) return false;
+      } else if (first != null && _after(first, at) < 0) {
+        at += _isInside(at + 1) ? 2 : 1;
+        continue;
+      }
       if (_run(at)) return true;
-      if (at == _end) return false;
       at += _isInside(at + 1) ? 2 : 1;
     }
+    return false;
   }
 
   /// Whether [at] is between the units of one character.
   bool _isInside(int at) => _isUnicode && _isPairAt(_text, at - 1);
-
-  /// The next place where a match can begin, or -1.
-  int _nextStart(int at) {
-    final prefix = _program.prefix;
-    if (prefix.isNotEmpty) return _indexOfText(_text, prefix, at);
-    final first = _program.first;
-    if (first == null) return at;
-    while (at < _end) {
-      if (_after(first, at) >= 0) return at;
-      at += _isInside(at + 1) ? 2 : 1;
-    }
-    return -1;
-  }
 
   /// The place after the character at [at] if it is in [set], or -1.
   int _after(_CharSet set, int at) {
@@ -97,10 +99,10 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
 
   bool _run(int start) {
     final code = _code, sets = _program.sets;
-    for (var i = 0; i < _registers.length; i++) {
+    // Group zero is only read after a successful match.
+    for (var i = 2; i < _registers.length; i++) {
       _registers[i] = -1;
     }
-    _registers[0] = start;
     _top = 0;
     var pc = 0, at = start;
     while (true) {
@@ -142,6 +144,8 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
           pc += 5;
           if (at >= 0) continue;
         case _Code.match:
+          _registers[0] = start;
+          _registers[1] = at;
           return true;
         default:
           _at = at;
@@ -158,7 +162,8 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
   void _push(int word, int at, int limit) {
     final top = _top;
     if (top == _stack.length) {
-      _stack = Storage(2 * top)..copy(0, _stack, 0, top);
+      rare();
+      _stack = _stack.grow(2 * top + 3 * 4, top, true);
     }
     final stack = _stack;
     stack[top] = word;
@@ -171,7 +176,8 @@ final class _RegExpMatcher(final _RegExpProgram _program) {
   void _set(int register, int value) {
     final before = _registers[register];
     if (before == value) return;
-    _push(~register, before, -1);
+    // Until the first choice no path can come back to this value.
+    if (_top > 0) _push(~register, before, -1);
     _registers[register] = value;
   }
 
