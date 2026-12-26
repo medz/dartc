@@ -231,18 +231,33 @@ final class _BitValues(
       // A sum that is not known is worth more as a word of its own.
       IntAdd() when _reorders && y != null => _input(v),
       IntAdd() => _columns((i) => [a[i], b[i]]),
-      IntMultiply() => () {
-        terms.room -= 2048;
-        return _columns(
-          (i) => [for (var j = 0; j <= i; j++) terms.product(a[j], b[i - j])],
-        );
-      }(),
+      IntMultiply() => _multiplied(a, b),
       // An index that no number in these bits puts outside of a list.
       IntBelow() when y != null && _most(a) < y => _word(1),
       WordEquals() when y != null => _equals(a, y),
       _ => _unknown,
     };
   }
+
+  /// The product, with carries, of [a] and [b]. A bit is known where nothing can
+  /// be carried to it.
+  List<_Bit> _multiplied(List<_Bit> a, List<_Bit> b) {
+    terms.room -= 2048;
+    final places = _placesIn(a), product = <_Bit>[];
+    var carried = 0;
+    for (var i = 0; i < 64; i++) {
+      final (sum, count) = terms.sumAt(i, a, b, places);
+      product.add(carried == 0 ? sum : null);
+      carried = carried + count >> 1;
+    }
+    return product;
+  }
+
+  /// The places of those of [bits] that can be ones.
+  static List<int> _placesIn(List<_Bit> bits) => [
+    for (final (i, bit) in bits.indexed)
+      if (bit == null || bit.isNotEmpty) i,
+  ];
 
   /// Whether [bits], of which only one can be a one, are the number [value].
   static List<_Bit> _equals(List<_Bit> bits, int value) {
@@ -473,13 +488,11 @@ final class _BitValues(
   }
 
   /// The product, without carries, of the halves of [a] and [b] from [at].
-  List<_Bit> _wholeProduct(List<_Bit> a, List<_Bit> b, int at) => [
-    for (var i = 0; i < 128; i++)
-      [
-        for (var j = max(0, i - 63); j <= i && j < 64; j++)
-          terms.product(a[at + j], b[at + i - j]),
-      ].fold(_zero, _sumOf),
-  ];
+  List<_Bit> _wholeProduct(List<_Bit> a, List<_Bit> b, int at) {
+    final x = a.sublist(at, at + 64), y = b.sublist(at, at + 64);
+    final places = _placesIn(x);
+    return [for (var i = 0; i < 128; i++) terms.sumAt(i, x, y, places).$1];
+  }
 
   /// One round of the cipher AES for the block [a], where column `i` of four
   /// has the bytes from 4 · `i`, with the key [b].
