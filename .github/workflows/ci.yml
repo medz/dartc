@@ -106,12 +106,14 @@ jobs:
               --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
             [ "${found:-0}" -gt 0 ]
           }
-          # What a pull request changes but for documents and the paths $@, with
-          # the lines around it and without where in a file that is.
+          # A digest of what the files are that a pull request changes, but for
+          # documents and the paths $@.
           change() {
-            git diff --binary HEAD^1 HEAD -- . ':!*.md' "$@" |
-              sed '/^@@ /d; /^index /d' | cat - <(echo "$suites") |
-              sha256sum | cut -c1-40
+            local files
+            files="$(git diff --raw --no-abbrev --no-renames HEAD^1 HEAD -- \
+              . ':!*.md' "$@")" || return
+            printf '%s\n' "$files" "$suites" |
+              sed -E 's/^:[0-7]+ ([0-7]+) [0-9a-f]+ /\1 /' | sha256sum | cut -c1-40
           }
           full=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
@@ -184,8 +186,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             key="$(change ':!bench/gate')"
             # The limits fall on main, and the gate holds each change to them.
-            gate_key="$( (change; git rev-parse HEAD:bench/gate/limits.json) |
-              sha256sum | cut -c1-40)"
+            gate_key="$(change)"
+            gate_key+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
             # What is left of the list $1 of jobs.
             left() {
               local job list='[]'
@@ -266,7 +268,9 @@ jobs:
           "$release" tool/packages.dart --no-hooks -o build/packages
           build/packages
           "$release" tool/build.dart --no-hooks -o build/builder
-          build/builder --checkout=. --with="$release" "$DARTC"
+          # The release writes the code of the first with what it knows.
+          build/builder --checkout=. --with="$release" build/first
+          build/builder --checkout=. --with=build/first "$DARTC"
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -462,6 +466,10 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       - run: dart tool/build.dart --checkout=. --for-tests build/dartc
+      # On the Dart VM and as a program, the compiler writes the same bytes.
+      - run: |
+          dart tool/build.dart --checkout=. --for-tests --with=build/dartc build/again
+          cmp build/dartc build/again
       # How fast a runner is says nothing about the compiler. `bootstrap` runs
       # the tests of the command on x64.
       - run: >-
