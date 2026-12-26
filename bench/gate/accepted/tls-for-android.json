@@ -2,6 +2,6 @@
   "why": "Android has no TLS that programs can use, so every https failed there. The compiler now carries the sources of pub/tls, compressed, for the clients of dart:io there. Those of dart:io, TLS and compression are only decompressed for programs that need them, so that every other build takes fewer instructions than before.",
   "fixes": "#801",
   "bytes": {
-    "dartc": 47360
+    "dartc": 48268
   }
 }
