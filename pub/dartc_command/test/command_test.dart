@@ -38,6 +38,7 @@ void main() {
   });
   group('arguments', _arguments);
   group('commands', _commands);
+  group('a process', _process);
   group('files', _files);
   group('requests', _requests);
 }
@@ -99,7 +100,7 @@ void _arguments() {
   }
 }
 
-void _commands() {
+void _process() {
   // Tests that call the compiler here must find what those that start it do.
   test('what one process builds at once is what it builds alone', () async {
     Future<List<int>> built(int program, String output) async {
@@ -121,7 +122,9 @@ void main() => print([for (var i = 0; i < 9; i++) Item(i * $program)]
       expect(await built(i + 1, 'alone${i + 1}'), bytes);
     }
   }, tags: 'native');
+}
 
+void _commands() {
   test('a program is run with its arguments and its exit code', () async {
     final source = _source(r'''
 import 'dart:io';
