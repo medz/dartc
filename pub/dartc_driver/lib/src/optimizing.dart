@@ -92,6 +92,11 @@ extension _Optimizing on _Codegen {
     Iterable<MirFunction> bodies,
     void Function(MirFunction) take,
   ) async {
+    // There is nothing to overlap with a level of one function.
+    if (bodies.length == 1) {
+      take(_optimized(bodies.single));
+      return;
+    }
     final own = <MirFunction>[], read = <MirFunction>[];
     final sent = <int, _Batch>{};
     var first = 0, size = 0;
