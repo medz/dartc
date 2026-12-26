@@ -22,8 +22,8 @@ another secret is. The code is written for that:
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
   them are public. They are not made with it.
 - How long it takes to read a private key from its file may tell something of the
-  key. A program should read it once, and use the same `TlsIdentity` for all of
-  its connections.
+  key or of its password. A program should read it once, and use the same
+  `TlsIdentity` for all of its connections.
 
 That a sealed text was altered is no secret, and shows. Where it was altered
 does not.
@@ -86,6 +86,12 @@ system writes to disk.
   neither bad random bytes nor two signatures of which one is wrong tell the key.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.
+
+## Files
+
+A password is worth what the program that wrote the file made of it. MD5, DES and
+RC2 are only there to read old files, and protect nothing today. Anybody can read
+a certificate that RC2 with 40 bits encrypts.
 
 ## Certificates
 

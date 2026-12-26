@@ -123,14 +123,6 @@ final _sslPeerCertificate = _ssl
 
 final _bufferNew = _crypto
     .lookupFunction<IntPtr Function(IntPtr), int Function(int)>('BIO_new');
-final _bufferMethod = _crypto.lookupFunction<IntPtr Function(), int Function()>(
-  'BIO_s_mem',
-);
-final _bufferWrite = _crypto
-    .lookupFunction<
-      Int Function(IntPtr, IntPtr, Int),
-      int Function(int, int, int)
-    >('BIO_write');
 final _bufferSetFlags = _crypto
     .lookupFunction<Void Function(IntPtr, Int), void Function(int, int)>(
       'BIO_set_flags',
@@ -143,8 +135,6 @@ final _methodNew = _crypto
     .lookupFunction<IntPtr Function(Int, IntPtr), int Function(int, int)>(
       'BIO_meth_new',
     );
-final _bufferFree = _crypto
-    .lookupFunction<Int Function(IntPtr), int Function(int)>('BIO_free');
 final _errorGet = _crypto.lookupFunction<IntPtr Function(), int Function()>(
   'ERR_get_error',
 );
@@ -208,35 +198,10 @@ final _stackValue = _crypto
     .lookupFunction<IntPtr Function(IntPtr, Int), int Function(int, int)>(
       'OPENSSL_sk_value',
     );
-final _stackFree = _crypto
-    .lookupFunction<Void Function(IntPtr), void Function(int)>(
-      'OPENSSL_sk_free',
-    );
 final _keyRead = _crypto
     .lookupFunction<
       IntPtr Function(IntPtr, IntPtr, Long),
       int Function(int, int, int)
     >('d2i_AutoPrivateKey');
-final _keyWrite = _crypto
-    .lookupFunction<Int Function(IntPtr, IntPtr), int Function(int, int)>(
-      'i2d_PrivateKey',
-    );
 final _keyFree = _crypto
     .lookupFunction<Void Function(IntPtr), void Function(int)>('EVP_PKEY_free');
-final _keyReadPem = _crypto
-    .lookupFunction<
-      IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr),
-      int Function(int, int, int, int)
-    >('PEM_read_bio_PrivateKey');
-final _bundleRead = _crypto
-    .lookupFunction<
-      IntPtr Function(IntPtr, IntPtr, Long),
-      int Function(int, int, int)
-    >('d2i_PKCS12');
-final _bundleParse = _crypto
-    .lookupFunction<
-      Int Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr),
-      int Function(int, int, int, int, int)
-    >('PKCS12_parse');
-final _bundleFree = _crypto
-    .lookupFunction<Void Function(IntPtr), void Function(int)>('PKCS12_free');

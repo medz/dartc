@@ -12,7 +12,7 @@ void _checkSecurity(int code, String message) {
 }
 
 /// What both libraries of macOS have in common: certificates and trust.
-abstract base class _SecurityLibrary() extends _OwnFormats {
+abstract base class _SecurityLibrary() extends TlsLibrary {
   static List<Uint8List> _certificatesOf(int array) => [
     for (final certificate in cf.readArray(array))
       _certificateBytes(certificate),
@@ -65,7 +65,7 @@ final class _SecurityIdentity(TlsIdentity identity) {
     final key = identity.key;
     if (key == null || identity.chain.isEmpty) return 0;
     final owner = _certificate(identity.chain.first);
-    final reference = _keyOf(_PrivateKey(key), identity.chain.first);
+    final reference = _keyOf(_PrivateKey(key.der), identity.chain.first);
     final own = _identityCreate(0, owner, reference);
     cf.release(owner);
     cf.release(reference);

@@ -96,61 +96,12 @@ final class OpenSsl._() extends TlsLibrary {
     return bytes;
   }
 
-  static Uint8List _keyBytes(int key) {
-    try {
-      return _serialize((place) => _keyWrite(key, place));
-    } finally {
-      _keyFree(key);
-    }
-  }
-
   static Uint8List _certificateBytes(int certificate) {
     try {
       return _serialize((place) => _x509Write(certificate, place));
     } finally {
       _x509Free(certificate);
     }
-  }
-
-  static int _makeBuffer() => _bufferNew(_bufferMethod());
-
-  @override
-  Uint8List decryptKey(PemPart pem, String password) {
-    final buffer = _makeBuffer();
-    final text = utf8.encode(pem.text);
-    _bufferWrite(buffer, startOf(text), text.length);
-    final key = _keyReadPem(buffer, 0, 0, addressOf(toCString(password)));
-    _bufferFree(buffer);
-    return key == 0 ? throw _failure(_wrongPassword.message) : _keyBytes(key);
-  }
-
-  @override
-  (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password) {
-    final bundle = _parse(data, (place, size) => _bundleRead(0, place, size));
-    if (bundle == 0) throw _failure('Neither PEM nor PKCS #12');
-    final secret = toCString(password);
-    // The key, its certificate and the others.
-    final results = Bytes(24);
-    final isRead = _bundleParse(
-      bundle,
-      addressOf(secret),
-      addressOf(results),
-      addressOf(results) + 8,
-      addressOf(results) + 16,
-    );
-    _bundleFree(bundle);
-    if (isRead == 0) throw _failure(_wrongPassword.message);
-    final key = results.getInt64(0);
-    final owner = results.getInt64(8);
-    final others = results.getInt64(16);
-    final certificates = [
-      if (owner != 0) _certificateBytes(owner),
-      if (others != 0)
-        for (var i = 0; i < _stackCount(others); i++)
-          _certificateBytes(_stackValue(others, i)),
-    ];
-    if (others != 0) _stackFree(others);
-    return (certificates, key == 0 ? null : _keyBytes(key));
   }
 
   @override
@@ -188,7 +139,7 @@ final class _OpenSslContext(TlsIdentity identity) {
       _x509Free(certificate);
     }
     if (identity.key case final key? when identity.chain.isNotEmpty) {
-      _use(identity.chain, key);
+      _use(identity.chain, key.der);
     }
     for (final der in identity.authorities) {
       final certificate = _certificate(der);

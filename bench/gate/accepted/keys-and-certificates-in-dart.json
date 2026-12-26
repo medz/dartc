@@ -1,0 +1,7 @@
+{
+  "why": "Android had no client with a certificate, and each system read other keys and files. The compiler now carries the readers of pub/tls, compressed, in place of those of three systems, which were shorter because the systems did the work.",
+  "fixes": "#801",
+  "bytes": {
+    "dartc": 4600
+  }
+}

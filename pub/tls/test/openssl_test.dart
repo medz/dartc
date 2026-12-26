@@ -153,8 +153,10 @@ void main() {
         await File(_file(name, 'pem')).readAsString(),
     ];
     final key = await File(_file('p256', 'key')).readAsString();
-    TlsIdentity.pem('$own$other', key);
-    for (final certificates in ['$other$own', '']) {
+    for (final certificates in ['$own$other', '$other$own']) {
+      expect(TlsIdentity.pem(certificates, key).certificates, hasLength(1));
+    }
+    for (final certificates in [other, '']) {
       expect(
         () => TlsIdentity.pem(certificates, key),
         throwsA(isA<TlsFailure>()),
