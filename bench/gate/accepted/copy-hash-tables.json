@@ -2,6 +2,6 @@
   "why": "A copy of a map or a set takes the table as it is and hashes no key again, so for 100 keys and more it needs a quarter of the time or less. Both kinds of copy have a second path for that. The loop that removes keys is shared by all removals and pays for a part of it. No small program grows.",
   "bytes": {
     "dart_style": 1652,
-    "dartc": 1252
+    "dartc": 1460
   }
 }
