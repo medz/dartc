@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 /// Whether both sides use `package:tls`, as on Android.
-final _isOwn = const bool.fromEnvironment('dartc.tls.own') || Platform.isLinux;
+final _isOwn = const bool.fromEnvironment('dartc.tls.own') || !Platform.isMacOS;
 
 /// What the documentation comments of dart:io say about how a secure connection
 /// comes to be: its protocols, giving it up and what runs over it.

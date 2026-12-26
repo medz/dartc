@@ -6,7 +6,7 @@ import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/tls/tls.dart';
 
 /// Whether clients use `package:tls`, as on Android.
-final _isOwn = const bool.fromEnvironment('dartc.tls.own') || Platform.isLinux;
+final _isOwn = const bool.fromEnvironment('dartc.tls.own') || !Platform.isMacOS;
 
 /// Which library, version and protocol a connection gets, against the program
 /// `openssl`, which tells what it saw.
@@ -127,11 +127,7 @@ void choice() {
   final chosen = TlsLibrary.choose(any, plain);
   assert(
     chosen.abilities(isServer: false)!.library ==
-        (_isOwn
-            ? 'dartc'
-            : Platform.isMacOS
-            ? 'Network.framework'
-            : 'Schannel'),
+        (_isOwn ? 'dartc' : 'Network.framework'),
   );
   assert(identical(TlsLibrary.choose(strict, plain), chosen));
 }
@@ -366,11 +362,7 @@ Future<void> distrust(String home) async {
   final client = SecurityContext()
     ..useCertificateChain('$home/client.pem')
     ..usePrivateKey('$home/client.key');
-  // With TLS 1.2, Schannel sends the certificate before anyone can judge.
-  for (final version in [
-    if (_isOwn || !Platform.isWindows) '-tls1_2',
-    '-tls1_3',
-  ]) {
+  for (final version in ['-tls1_2', '-tls1_3']) {
     for (final accepts in [false, true]) {
       final free = await ServerSocket.bind('127.0.0.1', 0);
       final port = free.port;

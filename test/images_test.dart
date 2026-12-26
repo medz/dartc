@@ -128,7 +128,6 @@ Future<void> main(List<String> args) async {
       );
       for (final name in switch (target.system) {
         .macos => ['Network.framework/', 'Security.framework/'],
-        .windows => ['SECUR32.dll', 'CRYPT32.dll'],
         _ => ['The other side does not speak TLS.'],
       }) {
         expect(bytes.contains(name), uses, reason: name);

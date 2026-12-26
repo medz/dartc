@@ -7,7 +7,7 @@ import 'package:dartc_libraries/digests.dart' show sha1;
 import 'package:dartc_libraries/tls/tls.dart';
 
 /// Whether both sides use `package:tls`, as on Android.
-final _isOwn = const bool.fromEnvironment('dartc.tls.own') || Platform.isLinux;
+final _isOwn = const bool.fromEnvironment('dartc.tls.own') || !Platform.isMacOS;
 
 /// What the documentation comments of dart:io say about secure connections,
 /// against the program `openssl` too.
