@@ -99,6 +99,13 @@ void _timed() {
       ),
       [1, 'done'],
     );
+    // No code of the program waits where a timer fires.
+    final traces = run(
+      (log) => slow()
+          .timeout(limit)
+          .listen(null, onError: (Object _, StackTrace trace) => log(trace)),
+    );
+    expect(traces, [StackTrace.empty]);
   });
 
   test('streams of futures and of time', () {
