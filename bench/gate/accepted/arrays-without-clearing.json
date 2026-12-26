@@ -1,5 +1,5 @@
 {
-  "why": "Lists that are written as a whole right after they are made are no longer cleared first. sublist takes 7% to 33% less time, and encoding ASCII, Latin-1 or UTF-8 10% to 21% less. A program that has these functions grows by up to 256 bytes, as more of them are inlined.",
+  "why": "Lists that are written as a whole right after they are made are no longer cleared first. sublist takes 7% to 33% less time, and encoding ASCII, Latin-1 or UTF-8 10% to 21% less. dart_style, which has some of these functions, grows by 128 bytes.",
   "bytes": {
     "dart_style": 260,
     "dartc": 300
