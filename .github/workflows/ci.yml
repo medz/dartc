@@ -37,8 +37,8 @@ jobs:
   # same files as it makes them, so a merge of main that touches none of them, a
   # conflict in the changelog or a reason for the gate repeats no other host.
   # The jobs on Linux x64 do run for each merge, which finds changes that are
-  # right alone but not together. On main it is the same tree. The gate always
-  # runs there, since pull requests start from its measure.
+  # right alone but not together. On main it is the same tree, as it is where
+  # nothing else was merged meanwhile. What only the gate reads repeats only it.
   #
   # A pull request is held to these rules for all it changes, a push to main for
   # what changed since the last commit that passed, and a release branch, run by
@@ -58,6 +58,7 @@ jobs:
       tls: ${{ steps.changed.outputs.tls }}
       suites: ${{ steps.changed.outputs.suites }}
       tree: ${{ steps.changed.outputs.tree }}
+      whole: ${{ steps.changed.outputs.whole }}
       change: ${{ steps.changed.outputs.change }}
       gated: ${{ steps.changed.outputs.gated }}
     steps:
@@ -117,15 +118,17 @@ jobs:
               grep -qvE '^(pub/tls/([^/]*$|benchmark/|example/|test/)|test/tls)' <<< "$changed" ||
                 linux="${linux/gate/}"
             fi
-            # A change to what the gate allows is for the gate to judge, and
-            # pull requests start from its measure of main.
+            # A change to what the gate allows is for the gate to judge.
             if [ "$GITHUB_EVENT_NAME" = push ] ||
               ! git diff --quiet "$base" HEAD -- bench/gate; then
               linux="${linux/gate/} gate"
             fi
           fi
 
-          tree="$(git rev-parse 'HEAD^{tree}')" change='' gated=''
+          files="$(git ls-tree -r --full-tree HEAD)"
+          tree="$(sed -E '/\tbench\/gate\/(accepted\/|limits\.json$)/d' <<< "$files" |
+            sha256sum | cut -c1-40)"
+          whole="$(git rev-parse 'HEAD^{tree}')" change='' gated=''
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             # A digest of what the files are that it changes, but for documents
             # and the paths $@.
@@ -156,7 +159,8 @@ jobs:
               pull_request/gate) key="$gated" ;;
               pull_request/linux_arm64 | pull_request/macos* | pull_request/windows*)
                 key="$change" ;;
-              push/gate | workflow_dispatch/* | schedule/*) key='' ;;
+              push/gate) key="$whole" ;;
+              workflow_dispatch/* | schedule/*) key='' ;;
               *) key="$tree" ;;
             esac
             if [ -n "$base" ] && [ -n "$key" ] && passed "$job" "$key"; then
@@ -178,6 +182,7 @@ jobs:
             echo "tls=$tls"
             echo "suites=$suites"
             echo "tree=$tree"
+            echo "whole=$whole"
             echo "change=$change"
             echo "gated=$gated"
           } | tee -a "$GITHUB_OUTPUT"
@@ -258,6 +263,9 @@ jobs:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'gate')
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -272,82 +280,78 @@ jobs:
           path: build/measure/dynamorio-*
           key: dynamorio-${{ hashFiles('tool/count.dart') }}
       - run: dart pub get
-      - id: commits
-        run: |
-          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
-      # What was measured of a commit serves every pull request that joins it,
-      # while the programs, the gate and the dependencies stay the same.
-      - if: github.event_name == 'pull_request'
-        id: base
-        uses: actions/cache@v4
-        with:
-          path: gate-base.json
-          key: >-
-            gate-${{ steps.commits.outputs.base }}-${{
-            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart',
-            'pubspec.lock') }}
-      - if: github.event_name == 'pull_request' && steps.base.outputs.cache-hit != 'true'
-        run: |
-          git worktree add --detach ../base HEAD^1
-          # Compilers up to 0.8.6 are built with patched dependencies.
-          (cd ../base && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
-          dart tool/gate.dart --compiler=../base --out=gate-base.json
-      # Small rises that each pass add up, so what is measured is also held to
-      # the latest release, once that has the gate.
-      - id: release
+      # What was measured of a tree, here or for any other pull request, serves
+      # all that follow, while the gate and its programs stay the same: a pull
+      # request that is merged leaves the measure that the next ones start from.
+      - id: measures
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gate="$(cat tool/gate*.dart tool/count.dart pubspec.lock bench/gate/*.dart \
+            bench/programs.dart bench/programs/*.dart | sha256sum | cut -c1-16)"
+          named() { echo "gate-$(git rev-parse "$1^{tree}")-$gate"; }
+          # Puts what the gate measures of the commit $2 into gate-$1.json.
+          measure() {
+            local name found
+            name="$(named "$2")"
+            found="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+              -f name="$name" --jq '[.artifacts[] | select((.expired | not) and
+                .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty')" ||
+              found=''
+            if [ -n "$found" ]; then
+              echo "$1 was measured as $name."
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$found/zip" > "$1.zip"
+              unzip -p "$1.zip" > "gate-$1.json"
+              return
+            fi
+            git worktree add --detach "../$1" "$2"
+            # Compilers up to 0.8.6 are built with patched dependencies.
+            (cd "../$1" && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
+            dart tool/gate.dart --compiler="../$1" --out="gate-$1.json"
+            echo "$1=$name" >> "$GITHUB_OUTPUT"
+          }
+          echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
+          test "$GITHUB_EVENT_NAME" = pull_request || exit 0
+          measure base HEAD^1
+          # Small rises that each pass add up, so what is measured is also held
+          # to the latest release.
           tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
-          if git cat-file -e "$tag:tool/gate.dart" 2> /dev/null; then
-            echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.release.outputs.tag
-        id: released
-        uses: actions/cache@v4
+          measure release "$tag"
+      - if: steps.measures.outputs.base
+        uses: actions/upload-artifact@v7
         with:
+          name: ${{ steps.measures.outputs.base }}
+          path: gate-base.json
+          retention-days: 7
+          overwrite: true
+      - if: steps.measures.outputs.release
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.measures.outputs.release }}
           path: gate-release.json
-          key: >-
-            gate-release-${{ steps.release.outputs.tag }}-${{
-            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart',
-            'pubspec.lock') }}
-      - if: steps.release.outputs.tag && steps.released.outputs.cache-hit != 'true'
-        env:
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          git worktree add --detach ../release "$TAG"
-          (cd ../release && dart pub get && { [ ! -d patches ] || dart run patchwork apply; })
-          dart tool/gate.dart --compiler=../release --out=gate-release.json
-      - if: github.event_name == 'pull_request'
-        run: >-
-          dart tool/gate.dart --base=gate-base.json
-          ${{ steps.release.outputs.tag && '--release=gate-release.json' || '' }}
-      - if: github.event_name != 'pull_request'
-        run: dart tool/gate.dart --out=gate-base.json
+          retention-days: 30
+          overwrite: true
+      - run: >-
+          dart tool/gate.dart --out=gate-own.json
+          ${{ github.event_name == 'pull_request' &&
+          '--base=gate-base.json --release=gate-release.json' || '' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.measures.outputs.own }}
+          path: gate-own.json
+          retention-days: 7
+          overwrite: true
       - uses: ./.github/actions/passed
         with:
           job: gate
-          tree: ${{ needs.scope.outputs.tree }}
+          tree: ${{ needs.scope.outputs.whole }}
           change: ${{ needs.scope.outputs.gated }}
-      - if: github.event_name != 'pull_request'
-        uses: actions/cache/save@v4
-        with:
-          path: gate-base.json
-          key: >-
-            gate-${{ steps.commits.outputs.head }}-${{
-            hashFiles('tool/gate*.dart', 'tool/count.dart', 'bench/gate/*.dart',
-            'bench/programs*', 'bench/programs/*.dart',
-            'pubspec.lock') }}
-
       - if: github.event_name == 'schedule'
         uses: actions/upload-artifact@v7
         with:
           name: gate-base
-          path: gate-base.json
+          path: gate-own.json
           retention-days: 7
 
       # Pull requests do not build the library of the compiler, which has rules
@@ -375,7 +379,7 @@ jobs:
           name: gate-base
           path: build
       - run: |
-          dart tool/gate_limits.dart build/gate-base.json
+          dart tool/gate_limits.dart build/gate-own.json
           git diff --quiet -- bench/gate/limits.json && exit
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
