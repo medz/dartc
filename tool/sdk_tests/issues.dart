@@ -28,10 +28,6 @@ typedef Issue = ({
   DateTime? closed,
 });
 
-/// A fix closes an issue within this time of its commit. Results of a commit
-/// that is older than that say nothing about an issue that closed since.
-const _fixToClose = Duration(minutes: 1);
-
 /// What is to do with the issue of a test. Without a number it has none yet.
 /// A body, a label for the wait or a comment that is null stays as it is.
 typedef Step = ({
@@ -52,13 +48,7 @@ enum Change() {
 
 void main(List<String> arguments) {
   final results = Results.read(File(arguments.single))!;
-  final tested = DateTime.parse(
-    _gh([
-      ...['api', 'repos/{owner}/{repo}/commits/${results.dartc}'],
-      ...['--jq', '.commit.committer.date'],
-    ]).trim(),
-  );
-  final plan = steps(results, Judgment.read(), _issues(), tested);
+  final plan = steps(results, Judgment.read(), _issues(), results.began!);
   final fresh = [
     for (final step in plan)
       if (step.change case Change.create || Change.reopen) step.name,
@@ -96,13 +86,13 @@ void main(List<String> arguments) {
 }
 
 /// What brings [issues], by the name of the test, in line with [results] of
-/// the commit made at [tested]. An issue that closed after that commit stays
-/// closed, since the results are from before what closed it.
+/// the run that [began] then. An issue that closed after that stays closed,
+/// since the results are from before what closed it.
 List<Step> steps(
   Results results,
   Map<String, Judgment> judgments,
   Map<String, Issue> issues,
-  DateTime tested,
+  DateTime began,
 ) {
   final open = unsettled(results, judgments);
   final waiting = unjudged(results, judgments);
@@ -123,7 +113,7 @@ List<Step> steps(
       continue;
     }
     if (issue.closed case final closed?
-        when !issue.isOpen && closed.isAfter(tested.add(_fixToClose))) {
+        when !issue.isOpen && closed.isAfter(began)) {
       continue;
     }
     final changed = issue.body.trim() != body.trim();

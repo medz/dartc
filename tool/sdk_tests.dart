@@ -37,6 +37,7 @@ Future<void> main(List<String> arguments) async {
     }
   }
   final file = File(path);
+  final began = DateTime.now();
   final before = Results.read(file);
   final checkout = Checkout(
     '${Directory.current.resolveSymbolicLinksSync()}/.dart_tool/sdk_tests',
@@ -58,6 +59,7 @@ Future<void> main(List<String> arguments) async {
     dartc: names.isNotEmpty && before != null
         ? before.dartc
         : _git(['rev-parse', 'HEAD']).trim(),
+    began: began,
     tests: {
       for (final test in tests)
         test.name: ?ran[test.name] ?? before?.tests[test.name],
