@@ -33,8 +33,9 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
 /// Up to 96 bytes are read completely before anything is written, by reads
 /// from both ends that meet or overlap. A longer transfer keeps what those
 /// read, 32 bytes where it starts and 64 where it ends, and writes them at
-/// last. Between them it moves groups of 64 bytes to an aligned destination,
-/// so that no store crosses a line, and reads every group before it writes
+/// last. Between them it moves groups of 64 bytes, on x64 to an aligned
+/// destination, so that no store crosses a line, and on ARM64 from an aligned
+/// source. It reads every group before it writes
 /// it. A copy that ascends then never overwrites a byte it has yet to read,
 /// unless the destination starts inside the source. Unsigned subtraction finds
 /// that case, which descends.
@@ -88,6 +89,7 @@ TextSection _armBytes(bool fill) {
       ..cmp(6, 2)
       ..jumpIf(.lo, descend);
   }
+  if (fill) _armZeros(a, rest);
   _armGroups(a, fill: fill, down: false);
   a
     ..bind(rest)
@@ -108,9 +110,36 @@ TextSection _armBytes(bool fill) {
   return a.finish().text;
 }
 
+/// Clears lines of the cache without a store for each part, then goes to
+/// [rest]. Only zero and a long fill take this way, on a processor where such
+/// a line has 64 bytes.
+void _armZeros(Arm64Assembler a, CodeLabel rest) {
+  final others = CodeLabel(), line = CodeLabel();
+  a
+    ..cmpImmediate(2, 256)
+    ..jumpIf(.lo, others)
+    ..floatToBits(3, 0)
+    ..jumpIfZero(3, others, isZero: false)
+    ..readZeroLine(3)
+    ..cmpImmediate(3, 4)
+    ..jumpIf(.ne, others)
+    ..vectorPair(0, 0, 0, 32, load: false)
+    ..addSigned(3, 0, 64)
+    ..andImmediate(3, 3, -64)
+    ..addSigned(6, 5, -64)
+    ..bind(line)
+    ..zeroLine(3)
+    ..addSigned(3, 3, 64)
+    ..cmp(3, 6)
+    ..jumpIf(.lo, line)
+    ..jump(rest)
+    ..bind(others);
+}
+
 /// Moves more than 96 bytes but for the 32 where it starts and the last 64 or
-/// less. x3 is the aligned position in the destination and x1 the one in the
-/// source, x4 bytes away. x0 and x5 are the ends of the destination.
+/// less. x3 is the position in the destination and x1 the one in the source,
+/// x4 bytes away. That one is aligned, as a load across two lines costs more
+/// than a store. x0 and x5 are the ends of the destination.
 void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
   final group = CodeLabel();
   final more = down ? Condition.hi : Condition.lo;
@@ -121,10 +150,15 @@ void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
   }
 
   if (!fill) a.sub(4, 1, 0);
-  a
-    ..addSigned(3, down ? 5 : 0, down ? -17 : 32)
-    ..andImmediate(3, 3, -16);
-  if (!fill) a.add(1, 3, 4);
+  a.addSigned(3, down ? 5 : 0, down ? -17 : 32);
+  if (fill) {
+    a.andImmediate(3, 3, -16);
+  } else {
+    a
+      ..add(1, 3, 4)
+      ..andImmediate(1, 1, -16)
+      ..sub(3, 1, 4);
+  }
   a
     ..addSigned(6, edge, -sign * 64)
     ..bind(group);
