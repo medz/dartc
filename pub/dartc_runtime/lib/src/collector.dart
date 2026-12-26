@@ -166,10 +166,7 @@ final class _Collector(
         ? drained.sum(marked, drained.add(LoadWord(heap, .word, _external)))
         : marked;
     final budget = _allowance(drained, marked);
-    final wanted = drained.smaller(
-      drained.number(_reserve),
-      drained.chunks(drained.sum(marked, budget)),
-    );
+    final wanted = drained.chunks(drained.sum(marked, budget), most: _reserve);
     final current = drained.distance(start, end);
     if (youngOnly == null) {
       drained.end = Jump(due.edge());
@@ -482,8 +479,8 @@ final class _Collector(
   ) {
     final resume = f.block(), item = f.block(1), read = f.block();
     final top = resume.offset(popped, -8);
-    final end = resume.add(LoadWord(top, .word));
-    resume.end = Jump(item.edge([resume.offset(last, -1)]));
+    final (next, end) = _endOfElements(resume, top);
+    next.end = Jump(item.edge([next.offset(last, -1)]));
     final p = item.parameters.single;
     item.end = Branch(
       item.add(SignedLessI64(p, end)),

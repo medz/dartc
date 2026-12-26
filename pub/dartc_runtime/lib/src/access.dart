@@ -45,10 +45,14 @@ extension WordMemory on WordBlock {
 
   ValueId smaller(ValueId a, ValueId b) => add(SelectI64(less(a, b), a, b));
 
-  ValueId chunks(ValueId size) => scaled(
-    add(UnsignedDivideI64(offset(size, _chunk - 1), number(_chunk))),
-    _chunk,
-  );
+  /// The chunks for [size] bytes in bytes, or [most] if that is less.
+  ValueId chunks(ValueId size, {int? most}) {
+    var count = add(
+      UnsignedDivideI64(offset(size, _chunk - 1), number(_chunk)),
+    );
+    if (most != null) count = smaller(count, number(most ~/ _chunk));
+    return scaled(count, _chunk);
+  }
 
   ValueId alignedBytes(ValueId size, {int header = 0}) =>
       add(AndI64(offset(size, header + 7), number(-8)));

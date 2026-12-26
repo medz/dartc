@@ -43,7 +43,8 @@ extension on _Lowering {
     for (final (id, op) in block.definitions) {
       if (heapCalls.mayCollect(op)) {
         through = _youngAfter(id, op);
-      } else if (_Barriers._owner(op) case final owner?) {
+      } else if (_Barriers._owner(op) case final owner?
+          when !_loneStores.contains(id)) {
         through = {...through, owner};
       }
     }
@@ -81,6 +82,47 @@ extension on _Lowering {
     } else {
       _barrier(receiver);
     }
+  }
+
+  /// The stores of references that are the only ones into their array in a
+  /// block. The collector is told where such a one was, and of the whole array
+  /// where there are more, or for an index that does not change, as in a short
+  /// one.
+  Set<ValueId> _findLoneStores() {
+    if (!hasHeap || _frames != null || _leafStore) return const {};
+    final lone = <ValueId>{};
+    for (final block in function.blocks) {
+      final stores = <ValueId, ValueId?>{};
+      for (final (id, op) in block.definitions) {
+        if (op case WriteElement(:final array, :final index, reference: true)) {
+          final once =
+              !stores.containsKey(array) && _bounds.literal(index) == null;
+          stores[array] = once ? id : null;
+        }
+      }
+      lone.addAll(stores.values.nonNulls);
+    }
+    return lone;
+  }
+
+  /// Whether nothing else tells the collector of the array that [op] stores
+  /// into.
+  bool _isAlone(WriteElement op) =>
+      !_covered.contains(op.array) &&
+      !(_allocation?.object == op.value &&
+          _allocation!.before.contains(op.array));
+
+  void _rememberElement(ValueId array, ValueId index) {
+    if (_coldSource) {
+      _add(rememberPart(array, index));
+      return;
+    }
+    final heap = _heapBase ??= _add(DataAddress(heapState));
+    final barrier = writeBarrier(_add, heap, array);
+    final add = _label(), done = _label();
+    _split(Branch(barrier.needed, Edge(add), Edge(done)), add, const []);
+    _add(rememberPart(array, index));
+    _split(Jump(Edge(done)), done, const [], cold: true);
   }
 
   void _barrier(ValueId owner) {
