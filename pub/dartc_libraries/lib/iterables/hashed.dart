@@ -102,6 +102,10 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void addAll(Map<K, V> other) {
+    if (other is HashedMap<K, V> && copyKeys(other)) {
+      _values = other.pack(other._values, other.capacity);
+      return;
+    }
     if (isEmpty) reserve(other.length);
     other.forEach((key, value) => this[key] = value);
   }
@@ -233,6 +237,7 @@ base class HashedSet<E>(super.keying)
 
   @override
   void addAll(Iterable<E> elements) {
+    if (elements is HashedSet<E> && copyKeys(elements)) return;
     if (length == 0 && isSized(elements)) reserve(elements.length);
     for (final element in elements) {
       add(element);
