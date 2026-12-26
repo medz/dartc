@@ -1,7 +1,6 @@
 /// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. Android has
-/// none for programs, so they use `package:tls` there. All work on memory, so that
-/// others move the bytes.
+/// Secure Transport on macOS and Schannel on Windows. Programs for Linux and
+/// Android use `package:tls`. All work on memory, so that others move the bytes.
 library;
 
 import 'dart:convert';
@@ -29,8 +28,6 @@ part 'memory_transport.dart';
 part 'network_events.dart';
 part 'network_framework.dart';
 part 'network_functions.dart';
-part 'openssl.dart';
-part 'openssl_functions.dart';
 part 'own.dart';
 part 'schannel.dart';
 part 'schannel_identity.dart';
@@ -108,16 +105,14 @@ final class TlsRequest({
   }
 }
 
-/// A library of the system, or [_Own].
+/// A library of the system, or [DartTls].
 abstract final class TlsLibrary() {
   /// Those that this system has.
-  static final List<TlsLibrary> all = _usesOwn || !isDarwin && isMobile
-      ? [_Own()]
+  static final List<TlsLibrary> all = _usesOwn || !isDarwin && !isWindows
+      ? [DartTls()]
       : isDarwin
       ? [?_NetworkFramework.load(), _SecureTransport()]
-      : isWindows
-      ? [_Schannel()]
-      : [?OpenSsl.load()];
+      : [_Schannel()];
 
   /// Whether to use `package:tls` where the system has a library too.
   static const _usesOwn = bool.fromEnvironment('dartc.tls.own');

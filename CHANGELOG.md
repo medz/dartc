@@ -8,7 +8,7 @@
 
 ### 🌍 Platforms
 
-- **`https` and other secure connections work on Android**, for clients and servers, with no OpenSSL. They use TLS written in Dart, which has had no outside audit. `HttpClient` takes a response that tells no length as cut there, unless the server says that it ends.
+- **Programs for Linux and Android bring their own TLS**, written in Dart, for clients and servers. It has had no outside audit. `https` and other secure connections now work on Android, and programs for Linux need no OpenSSL and stay statically linked, so that they run in an empty container. Settings of OpenSSL no longer count, but `SSL_CERT_FILE` and `SSL_CERT_DIR` do. Private keys of P-521 and Ed25519 are not taken. A large transfer takes more of the processor, since OpenSSL uses more of its instructions: with AES-128-GCM a client gets 1.3 to 1.4 GB each second, where it got 1.6 to 2.7. `HttpClient` takes a response that tells no length as cut there, unless the server says that it ends.
 - **`SecurityContext` reads keys and PKCS #12 the same way on every platform**, with code in Dart, also without OpenSSL. The code of a bundle must fit its password, and a file that is encrypted in an unknown way says so.
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 

@@ -506,25 +506,25 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load the libraries of the system, except on Android:
-OpenSSL 3 on Linux, Network.framework and Secure Transport on macOS, Schannel on
-Windows. Before a connection begins, it gets the library with the newest version
-of TLS that has all it asks for. It keeps that library and never tries again with
-less. All honor the roots of the system or of the program, check the name of the
-server and use certificates of clients. If no library has what a connection asks for, it fails with a
-`TlsException` that names what is missing.
+Programs for Linux and Android bring their own TLS, [`package:tls`](pub/tls),
+which [has had no outside audit](pub/tls/SECURITY.md). They need no OpenSSL, and
+those for Linux need no library at all. Others load those of the system:
+Network.framework and Secure Transport on macOS, Schannel on Windows. Before a
+connection begins, it gets the library with the newest version of TLS that has all
+it asks for. It keeps that library and never tries again with less. All honor the
+roots of the system or of the program, check the name of the server and use
+certificates of clients. If no library has what a connection asks for, it fails
+with a `TlsException` that names what is missing.
 
 | | Newest version | Chooses a protocol (ALPN) | Tells the keys |
 | --- | --- | --- | --- |
-| Android, both sides | TLS 1.3 | yes | yes |
-| Linux, both sides | TLS 1.3 | yes | yes |
+| Linux and Android, both sides | TLS 1.3 | yes | yes |
 | Windows, both sides | TLS 1.3 | yes | no |
 | macOS, client | TLS 1.3 | yes | no |
 | macOS, server | TLS 1.2 | no | no |
 
-On Linux an administrator can turn TLS 1.3 off, and programs then have 1.2. On
-macOS no public function serves TLS 1.3 on a connection that a socket accepted,
-chooses a protocol for such a server or tells the keys. A side that ends its
+On macOS no public function serves TLS 1.3 on a connection that a socket
+accepted, chooses a protocol for such a server or tells the keys. A side that ends its
 output while the other still sends tells that on macOS only by closing its half
 of the TCP connection.
 
