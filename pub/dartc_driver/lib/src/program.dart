@@ -78,9 +78,7 @@ enum _Arguments() {
 /// Whether [main] reads what the process gives it.
 _Arguments _argumentsOf(MirFunction main) {
   final [...given] = main.parameters;
-  final reads = main.blocks.any(
-    (b) => b.definitions.any((d) => d.$2.inputs.any(given.contains)),
-  );
+  final reads = _hasOp(main, (op) => op.inputs.any(given.contains));
   return reads ? .vector : .unused;
 }
 
