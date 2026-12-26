@@ -9,8 +9,32 @@ void main() {
   _order();
   _hashes();
   _booleans();
+  _anyValues();
   _integers();
   _staticTypes(int.parse('27'), int.parse('127'));
+}
+
+/// A number is equal to one of the other kind, and to nothing else.
+void _anyValues() {
+  final values = <Object?>[
+    0, 1, _largest, 0.0, -0.0, 1.0, 1.5, double.nan, null, //
+    true, '1', (1, 2), [1],
+  ];
+  for (final (i, value) in values.indexed) {
+    for (final (list, places) in <(List<Object?>, List<int>)>[
+      (<int>[0], [0, 3, 4]),
+      (<int>[1], [1, 5]),
+      (<int>[_largest], [2]),
+      (<double>[0], [0, 3, 4]),
+      (<double>[1], [1, 5]),
+      (<double>[1.5], [6]),
+      (<double>[double.nan], []),
+    ]) {
+      final isThere = places.contains(i);
+      assert(list.contains(value) == isThere, '$list $value');
+      assert(list.remove(value) == isThere, '$list $value');
+    }
+  }
 }
 
 /// Texts of an int on both sides of the 18 digits that are read in one loop.

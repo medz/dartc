@@ -3,28 +3,24 @@ part of 'core.dart';
 /// The end of all characters.
 const _allCharacters = 0x110000;
 
-/// A set of characters, with bits for those below 0x100.
-final class _CharSet(
-  /// In order, the first character of each range and the one after its end.
-  final List<int> bounds,
-) {
+/// Bits for the first 256 characters, and the bounds only for larger ones.
+final class _CharSet(List<int> bounds) {
+  final _high = bounds.isEmpty || bounds.last <= 0x100 ? const <int>[] : bounds;
   final Bytes _low = Bytes(32);
 
   this {
     for (var i = 0; i < bounds.length && bounds[i] < 0x100; i += 2) {
       final end = min(bounds[i + 1], 0x100);
-      for (var unit = bounds[i]; unit < end; unit++) {
-        final at = unit >>> 6 << 3;
-        _low.set64(at, _low.getInt64(at) | 1 << (unit & 63));
+      for (var low = bounds[i]; low < end;) {
+        final at = low >>> 6 << 3, high = min(end, (low | 63) + 1);
+        final bits = (-1 >>> (64 - (high - low))) << (low & 63);
+        _low.set64(at, _low.getInt64(at) | bits);
+        low = high;
       }
     }
   }
 
-  /// The only character of the set, or -1.
-  int get single =>
-      bounds.length == 2 && bounds[1] == bounds[0] + 1 ? bounds[0] : -1;
-
-  bool has(int code) => code < 0x100 ? hasLow(code) : _isInBounds(bounds, code);
+  bool has(int code) => code < 0x100 ? hasLow(code) : _isInBounds(_high, code);
 
   bool hasLow(int code) =>
       _low.getInt64(code >>> 6 << 3) >>> (code & 63) & 1 != 0;
@@ -47,6 +43,7 @@ bool _isInBounds(List<int> bounds, int code) {
 /// The bounds of all characters in [ranges], which are pairs of bounds in any
 /// order.
 List<int> _unionOf(List<int> ranges) {
+  if (ranges.length <= 2) return ranges;
   // An end has 21 bits, so that the order is that of the starts.
   final packed = [
     for (var i = 0; i < ranges.length; i += 2) ranges[i] << 21 | ranges[i + 1],
@@ -137,19 +134,19 @@ List<List<int>> _groupsOfAlike(bool isUnicode) {
 
 /// The characters that are the same as one of [bounds] without their case.
 List<int> _withoutCase(List<int> bounds, bool isUnicode) {
-  final result = [...bounds];
-  void add(int code) => result
+  List<int>? result;
+  void add(int code) => (result ??= [...bounds])
     ..add(code)
     ..add(code + 1);
   if (bounds.isEmpty || bounds.last <= 0x80) {
-    for (var letter = 0x61; letter <= 0x7a; letter++) {
-      if (!_isInBounds(bounds, letter) && !_isInBounds(bounds, letter ^ 0x20)) {
-        continue;
+    for (var i = 0; i < bounds.length; i += 2) {
+      for (var code = bounds[i]; code < bounds[i + 1]; code++) {
+        final letter = code | 0x20;
+        if (letter < 0x61 || letter > 0x7a) continue;
+        add(code ^ 0x20);
+        if (isUnicode && letter == 0x73) add(0x17f);
+        if (isUnicode && letter == 0x6b) add(0x212a);
       }
-      add(letter);
-      add(letter ^ 0x20);
-      if (isUnicode && letter == 0x73) add(0x17f);
-      if (isUnicode && letter == 0x6b) add(0x212a);
     }
   } else {
     for (final group in isUnicode ? _alikeUnicode : _alikeUnits) {
@@ -160,5 +157,5 @@ List<int> _withoutCase(List<int> bounds, bool isUnicode) {
       }
     }
   }
-  return _unionOf(result);
+  return result == null ? bounds : _unionOf(result!);
 }
