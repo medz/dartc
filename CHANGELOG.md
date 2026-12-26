@@ -63,6 +63,7 @@
 
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
+- **A type without its type arguments is an error where no type arguments fit**, also if an alias hides that. With `typedef Both<T> = T Function(T)`, the class `A<T extends Both<A<T>>>` needs them written. Such an enum is an error, as is, before version 2.14 of the language, a function type with type parameters as a type argument or a bound.
 - **`Platform.environment.containsKey` ignores case on Windows,** as `[]` of that map does, and so does `contains` of its `keys`.
 - **A Dart function that C calls as several types gets its arguments right in each.** `Pointer.fromFunction` of one function as `Int64 Function(Int8)` and as `Int64 Function(Int64)` gave the same code for both, which read every argument as an `Int8`.
 - **Extension members work on values that can only be null**, such as `firstOrNull` of an `Iterable<Never>`. Each use threw a `NoSuchMethodError`. ([#611](https://github.com/medz/dartc/issues/611))

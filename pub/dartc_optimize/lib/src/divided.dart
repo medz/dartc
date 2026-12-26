@@ -8,7 +8,10 @@ extension DividedLoops on LeafInliner {
   MirFunction? _divided(MirFunction body, int maxValues) {
     final tags = _tags;
     if (tags == null || !_seen.add(body.declaration)) return null;
-    if (!body.blocks.any((b) => b.definitions.any(_chooses))) return null;
+    if (!_hasLoop(body) ||
+        !body.blocks.any((b) => b.names && b.definitions.any(_chooses))) {
+      return null;
+    }
     final loops = body.dominators.loops;
     final calls = <ValueId, MirFunction>{};
     var result = body;

@@ -17,12 +17,14 @@ MirFunction _withoutUnreachable(
   var changes = false;
   for (var i = blocks.length - 1; i >= 0; i--) {
     final b = blocks[i];
-    final at = b.definitions.indexWhere(
-      (d) => switch (d.$2) {
-        StaticCall(:final target) => never(target),
-        _ => false,
-      },
-    );
+    final at = !b.names
+        ? -1
+        : b.definitions.indexWhere(
+            (d) => switch (d.$2) {
+              StaticCall(:final target) => never(target),
+              _ => false,
+            },
+          );
     final end = at >= 0 ? Unreachable() : _leading(b.end, lost);
     var definitions = at < 0 ? b.definitions : b.definitions.sublist(0, at);
     if (end is Unreachable && !definitions.any((d) => d.$2.effects.calls)) {

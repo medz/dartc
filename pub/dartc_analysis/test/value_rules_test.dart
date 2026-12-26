@@ -30,7 +30,31 @@ void inferred() {
   Few<String> texts = Few(); //! A type argument is not below its bound.
 }
 ''');
+  _testAliases();
 }
+
+/// An alias has an extreme type for a type parameter only in one direction, so
+/// what it stands for does not tell whether a type that has it is allowed.
+/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/feature-specifications/instantiate-to-bound.md#L189-L268)
+void _testAliases() => expectRules('''
+typedef Give<T> = T Function();
+typedef Take<T> = void Function(T);
+typedef Both<T> = T Function(T);
+class Gives<T extends Give<Gives<T>>> {}
+class Takes<T extends Take<Takes<T>>> {}
+class Boths<T extends Both<Boths<T>>> {}
+Gives? gives;
+Takes? takes;
+Boths? boths; //! A type argument is not below its bound.
+typedef Above<T extends Both<T>> = void Function(T);
+Above? above; //! A type argument is not below its bound.
+typedef First<T extends Both<int>> = T;
+First? first;
+class Num<T extends num, S extends Both<T>> {}
+Num<num, Both<num>> made() => Num();
+enum Good<T extends Give<T>> { one<Never>() }
+enum Bad<T extends Both<T>> { one<Never>() } //! The list of its values has no type.
+''');
 
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L578-L580)
 void _testVoid() => expectRules('''
