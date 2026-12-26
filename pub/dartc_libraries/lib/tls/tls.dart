@@ -56,10 +56,9 @@ final class TlsIdentity({
       : key?._identify(chain);
 }
 
-/// What is special about one connection.
-final class TlsRequest({
-  /// The name or address of the server, or null for the side of the server.
-  final String? host,
+/// What is special about one connection. A program that is never a server does
+/// not hold the code of one, for only what its class makes needs that.
+sealed class TlsRequest({
   final List<String> protocols = const [],
 
   /// Decides about a certificate that is not trusted.
@@ -67,11 +66,15 @@ final class TlsRequest({
 
   /// Takes the lines of the key log.
   final void Function(String line)? keyLog,
-
-  // For the side of the server.
-  final bool requestsCertificate = false,
-  final bool requiresCertificate = false,
 }) {
+  /// The side of [identity]. Throws a [TlsFailure] if it cannot be that side.
+  own.TlsConnection _open(TlsIdentity identity);
+
+  void Function(String line)? get _log => switch (keyLog) {
+    null => null,
+    final log => (line) => log('$line\n'),
+  };
+
   /// What [acceptsAnyway] threw. The certificate is rejected then.
   (Object, StackTrace)? thrown;
 
@@ -84,4 +87,44 @@ final class TlsRequest({
       return false;
     }
   }
+}
+
+/// A connection to the server [host], which is a name or an address.
+final class TlsClientRequest(
+  final String host, {
+  super.protocols,
+  super.acceptsAnyway,
+  super.keyLog,
+}) extends TlsRequest {
+  @override
+  own.TlsConnection _open(TlsIdentity identity) => own.TlsClient(
+    host: host,
+    protocols: protocols,
+    identity: identity._self,
+    allowsTls12: !identity.needsTls13,
+    keyLog: _log,
+  );
+}
+
+/// A connection that a client asked for.
+final class TlsServerRequest({
+  super.protocols,
+  super.acceptsAnyway,
+  super.keyLog,
+  final bool requestsCertificate = false,
+  final bool requiresCertificate = false,
+}) extends TlsRequest {
+  @override
+  own.TlsConnection _open(TlsIdentity identity) => own.TlsServer(
+    identity:
+        identity._self ??
+        (throw const TlsFailure('A server needs a certificate and its key')),
+    protocols: protocols,
+    needsProtocol: false,
+    asksClient: requestsCertificate,
+    needsClient: requiresCertificate,
+    authorities: identity._authorities,
+    allowsTls12: !identity.needsTls13,
+    keyLog: _log,
+  );
 }

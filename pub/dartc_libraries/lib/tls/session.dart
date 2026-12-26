@@ -13,37 +13,9 @@ final class TlsSession._(
     TlsIdentity identity,
     TlsRequest request, {
     required void Function() onProgress,
-  }) => _run(() {
-    if (request.host == null && identity._self == null) {
-      throw const TlsFailure('A server needs a certificate and its key');
-    }
-    return ._(identity, request, onProgress).._side;
-  });
+  }) => _run(() => ._(identity, request, onProgress).._side);
 
-  late final own.TlsConnection _side = switch (_request.host) {
-    final host? => own.TlsClient(
-      host: host,
-      protocols: _request.protocols,
-      identity: _identity._self,
-      allowsTls12: !_identity.needsTls13,
-      keyLog: _keyLog,
-    ),
-    null => own.TlsServer(
-      identity: _identity._self!,
-      protocols: _request.protocols,
-      needsProtocol: false,
-      asksClient: _request.requestsCertificate,
-      needsClient: _request.requiresCertificate,
-      authorities: _identity._authorities,
-      allowsTls12: !_identity.needsTls13,
-      keyLog: _keyLog,
-    ),
-  };
-
-  void Function(String line)? get _keyLog => switch (_request.keyLog) {
-    null => null,
-    final log => (line) => log('$line\n'),
-  };
+  late final own.TlsConnection _side = _request._open(_identity);
 
   /// What came together with the end of the handshake.
   Uint8List? _early;

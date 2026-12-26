@@ -1,0 +1,6 @@
+{
+  "why": "A program that only connects to servers no longer holds the side of a server. One with HttpServer.bind and HttpClient is 21 KB smaller and builds in 5% less time. The two sides are classes of their own in the source that the compiler holds.",
+  "bytes": {
+    "dartc": 40
+  }
+}

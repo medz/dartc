@@ -245,7 +245,7 @@ TlsRequest _serverRequest(
   List<String>? protocols, {
   required bool requestsCertificate,
   required bool requiresCertificate,
-}) => TlsRequest(
+}) => TlsServerRequest(
   protocols: _protocolsOf(context, protocols, isServer: true),
   requestsCertificate: requestsCertificate,
   requiresCertificate: requiresCertificate,
@@ -257,8 +257,8 @@ TlsRequest _clientRequest(
   bool Function(X509Certificate certificate)? onBadCertificate,
   void Function(String line)? keyLog,
   List<String>? protocols,
-) => TlsRequest(
-  host: switch (host) {
+) => TlsClientRequest(
+  switch (host) {
     final InternetAddress address => address.host,
     final String name => name,
     _ => throw ArgumentError.value(host, 'host'),

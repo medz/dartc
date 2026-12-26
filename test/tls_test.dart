@@ -41,6 +41,30 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
     await expectRuns(executable);
   });
 
+  test('only a server holds the code of its side of a connection', () async {
+    for (final isServer in [false, true]) {
+      final call = isServer
+          ? "HttpServer.bindSecure('::1', 0, SecurityContext())"
+          : "HttpServer.bind('::1', 0)";
+      final main = File('${work.path}/side.dart')
+        ..writeAsStringSync('''
+import 'dart:io';
+
+Future<void> main(List<String> hosts) async {
+  for (final host in hosts) {
+    await HttpClient().getUrl(Uri.https(host));
+    await $call;
+  }
+}
+''');
+      final program = File(await buildByCommand(main.path)).readAsBytesSync();
+      expect(
+        latin1.decode(program).contains('A server needs a certificate'),
+        isServer,
+      );
+    }
+  });
+
   // Every instruction and every address that a program reads or writes is the
   // same for some secrets, from its start to its end. No division takes a
   // secret. No branch and no address follows from one, even where these secrets
