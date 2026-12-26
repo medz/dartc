@@ -73,10 +73,11 @@ void inner(bool some) {
 }
 ''');
   });
+  test('what an assertion changes', _testAssertions);
+}
 
-  // A program without assertions does nothing of this.
-  test('what an assertion changes', () {
-    expectRules('''
+/// A program without assertions does nothing of what is in them.
+void _testAssertions() => expectRules('''
 int later(int value) {
   late int result;
   assert(() {
@@ -100,5 +101,3 @@ int tested(int? value) {
   return value; //! expected int, found int?
 }
 ''');
-  });
-}
