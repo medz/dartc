@@ -411,7 +411,8 @@ bool _hasLoop(MirFunction body) =>
 final class _Resumed(final int field, final ValueId call);
 
 /// What [definitions] cost, one for each, three for the choice of a function
-/// or an object from a table and none for a record, whose fields are values
+/// or an object from a table and for an object, which is a call that all values
+/// have to live across, and none for a record, whose fields are values
 /// of their own, or for the high half of a product if the low one is there too.
 /// A small number to add, to mask with, to compare with or to shift by is part
 /// of the instruction that reads it, unless it is also [passed] on. So is the
@@ -428,8 +429,13 @@ int _size(
   }..removeAll(passed);
   var size = definitions.length;
   for (final (_, op) in definitions) {
-    if (op is SelectedFunction || op is SelectedConstant) size += 2;
-    if (op is ConstructRecord) size--;
+    switch (op) {
+      case SelectedFunction() || SelectedConstant() || NewInstance():
+        size += 2;
+      case ConstructRecord():
+        size--;
+      default:
+    }
     if (op is IntMultiplyHigh) {
       for (final (_, o) in definitions) {
         if (o is IntMultiply && o.left == op.left && o.right == op.right) {
