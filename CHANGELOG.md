@@ -58,6 +58,7 @@
 - **Programs are smaller too.** Unused `dart:` classes leave the tables, printing lists and sets takes up to 4 KB less, and member tables are shared.
 - **Generic classes ask less about types.** Their code knows that it runs only for objects of its own kind, so that of `HashTable<int>` no longer asks whether a table is a `HashTable<Never>`.
 - **A type test such as `is Map` or `is List` compares fewer ranges of classes.** Maps lie next to each other, iterables too, and a class of which the program makes no object no longer counts. dart_style takes 6 KB less with both.
+- **Programs copy bytes with one routine**, not a second one for ranges that overlap. Most programs with lists and strings are 260 to 510 bytes smaller on Linux and Windows.
 - **Reads of memory whose value nothing uses are left out**, which takes up to 0.2% off a program.
 - **The frame tables of the collector take less room**, so programs take up to 0.2% fewer bytes. What a throw looks up is smaller too: 3 KB less for dart_style.
 - **Making an object stays a call where the code in its place would take more room.** dartc is 2.3% smaller, dart_style 0.8%.

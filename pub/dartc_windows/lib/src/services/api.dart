@@ -152,13 +152,11 @@ Map<Declaration, LirFunction Function()> _services({
     final [address] = p;
     return b.call(_heapFree, [b.call(_processHeap, []), b.number(0), address]);
   }),
-  for (final name in const ['memcpy', 'memmove'])
-    Declaration(library: 'libc', name: name): () =>
-        _wrap(Declaration(library: 'libc', name: name), 3, (b, p) {
-          final [to, from, bytes] = p;
-          b.call(_moveMemory, [to, from, bytes]);
-          return to;
-        }),
+  moveBytes: () => _wrap(moveBytes, 3, (b, p) {
+    final [to, from, bytes] = p;
+    b.call(_moveMemory, [to, from, bytes]);
+    return to;
+  }),
   Declaration(library: 'libc', name: 'memset'): () =>
       _wrap(Declaration(library: 'libc', name: 'memset'), 3, (b, p) {
         final [to, byte, bytes] = p;
