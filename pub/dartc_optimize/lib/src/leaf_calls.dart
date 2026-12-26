@@ -257,6 +257,7 @@ final class LeafInliner(
           if (_busy.hasGrown(op.target)) continue;
           if (guarded != null &&
               guarded.growth > 3 &&
+              guarded.reads &&
               repeated.contains(block.id) &&
               !brief.contains(block.id)) {
             continue;

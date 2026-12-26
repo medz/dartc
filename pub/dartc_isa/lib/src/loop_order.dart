@@ -459,17 +459,13 @@ List<BasicBlock<WordOp>> _fallThrough(
           _leads(blocks[kept - 1], blocks[kept]))) {
     kept++;
   }
-  final byId = NumberedBlocks(blocks);
-  if (kept == blocks.length && !byId.leadBack) return blocks;
+  final byId = NumberedBlocks(blocks), hasLoop = byId.leadBack;
+  if (kept == blocks.length && !hasLoop) return blocks;
   late final tree = Dominators.of(byId);
   int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
   // Whether [next] is a way out of a loop that [b] mostly stays in.
   bool leaves(BasicBlock<WordOp> b, BasicBlock<WordOp> next) =>
-      byId.leadBack &&
-      !b.cold &&
-      b.end is Branch &&
-      depth(next) == 0 &&
-      depth(b) > 0;
+      hasLoop && !b.cold && b.end is Branch && depth(next) == 0 && depth(b) > 0;
   // By number, what stands before and after each block.
   final before = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
   final after = List<BasicBlock<WordOp>?>.filled(byId.limit, null);

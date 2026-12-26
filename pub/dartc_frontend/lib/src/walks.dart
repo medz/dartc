@@ -71,7 +71,8 @@ extension on _Builder {
   }
 
   /// Runs [body] for each element of what [source], of the class [cls], goes
-  /// through itself, as an [element].
+  /// through itself. Each must have the type that [source] itself casts to,
+  /// which [element] may be wider than.
   bool _walkCast(
     Node node,
     _Typed source,
@@ -82,7 +83,14 @@ extension on _Builder {
     node,
     _readField(source.word, _fieldNamed(cls, '_source')),
     model.objectQuestionType,
-    (value, own) => body(_checked(element, value, own: own), element),
+    (value, own) {
+      final cast = sources._typeOf(cls).typeArguments.last;
+      final checked = cast.isOpen
+          ? _viewing(cls, source.word, () => _checked(cast, value, own: own))
+          : _checked(cast, value, own: own);
+      final kind = _declared(element) ?? (throw const _OutsideSlice());
+      return body(_as(checked, kind).typed(element), element);
+    },
   );
 
   bool _isTypedData(DartType type) =>

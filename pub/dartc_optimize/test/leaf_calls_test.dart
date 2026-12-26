@@ -214,9 +214,10 @@ bool _loopCalls(int others, {int size = 9}) {
   );
 }
 
-/// Whether a loop calls a function that reads an element or fails, if a trip
-/// has [more] operations and also makes an unknown call if it [calls].
-bool _loopCallsRead(int more, {required bool calls}) {
+/// Whether a loop calls a function that reads an element or fails, or that only
+/// [computes], if a trip has [more] operations and also makes an unknown call
+/// if it [calls].
+bool _loopCallsRead(int more, {required bool calls, bool computes = false}) {
   final caller = MirFunction(_id('caller'), [
     BasicBlock(_b(0), [_v(0), _v(1)], const [], Jump(Edge(_b(1), [_v(1)]))),
     BasicBlock(
@@ -240,7 +241,13 @@ bool _loopCallsRead(int more, {required bool calls}) {
       (_v(1), StaticCall(_id('read'), [_v(0), _v(0)])),
     ],
   );
-  final read = _read(more: 4);
+  final read = computes
+      ? _body(
+          'read',
+          [_v(0), _v(1)],
+          [for (var i = 2; i < 12; i++) (_v(i), IntMultiply(_v(i - 1), _v(0)))],
+        )
+      : _read(more: 4);
   final inliner = LeafInliner({
     for (final f in [read, caller, beside]) f.declaration: f,
   });
@@ -556,6 +563,7 @@ void main() {
     expect(_loopCallsRead(4, calls: true), isFalse);
     expect(_loopCallsRead(40, calls: false), isFalse);
     expect(_loopCallsRead(40, calls: true), isTrue);
+    expect(_loopCallsRead(40, calls: true, computes: true), isFalse);
   });
 
   test('a loop calls a long function', () {

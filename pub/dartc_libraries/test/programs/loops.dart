@@ -320,6 +320,20 @@ String _seen<T>(Iterable<Object?> source) {
   return '$seen';
 }
 
+/// As [_seen], where the loop takes any object.
+String _seenAsObjects<T>(Iterable<Object?> source) {
+  final seen = StringBuffer();
+  final Iterable<Object?> cast = source.cast<T>();
+  try {
+    for (final x in cast) {
+      seen.write('$x ');
+    }
+  } on TypeError {
+    seen.write('!');
+  }
+  return '$seen';
+}
+
 void _casts() {
   assert(_seen<int>([1, 2]) == '1 2 ' && _seen<int>(<Object?>[]) == '');
   assert(_seen<int>([1, 'a', 2]) == '1 !' && _seen<int>([1, null]) == '1 !');
@@ -329,6 +343,9 @@ void _casts() {
   assert(_seen<String>({'a', 'b', 3}) == 'a b !');
   assert(_seen<String>(_Stepping(<Object>['a', 3])) == 'a !');
   assert(_seen<(int, String)>([(1, 'a'), (1, 2)]) == '(1, a) !');
+  assert(_seenAsObjects<int>([1, 'a']) == '1 !');
+  assert(_seenAsObjects<String>(['a', 1]) == 'a !');
+  assert(_seenAsObjects<int?>([1, null, 0.5]) == '1 null !');
   final List<num> list = [1, 2, 3];
   var sum = 0, fails = false;
   for (final x in list.cast<int>()) {
