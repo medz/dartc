@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, macos-latest, windows-11-arm]
+        runner: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:
@@ -18,12 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: main
+          ref: perf/recognized-ciphers
           path: before
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: perf/recognized-ciphers
+          ref: perf/hoist-products
           path: after
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -33,12 +33,13 @@ jobs:
       - uses: dart-lang/setup-dart@v1
       - run: |
           for side in before after; do
-            (cd $side && dart pub get > /dev/null && mkdir -p build && cp ../here/measure/gcm.dart build/ &&
-              dart pub/dartc_command/bin/dartc.dart build/gcm.dart -o ../$side.exe)
+            (cd $side && dart pub get > /dev/null && mkdir -p build && cp ../here/measure/*.dart build/ &&
+              dart pub/dartc_command/bin/dartc.dart build/gcm.dart -o ../$side.exe &&
+              dart pub/dartc_command/bin/dartc.dart build/aad.dart -o ../$side-parts.exe)
           done
           (cd after && dart compile exe build/gcm.dart -o ../sdk.exe > /dev/null)
           for round in 1 2 3; do
-            for side in before after sdk; do echo "$side"; ./$side.exe; done
+            for side in before after sdk; do echo "$side"; ./$side.exe; test $side = sdk || ./$side-parts.exe; done
           done
           openssl version && openssl speed -elapsed -seconds 1 -bytes 16384 -evp aes-128-gcm 2>/dev/null | tail -1 || true
           openssl speed -elapsed -seconds 1 -bytes 16384 -evp aes-256-gcm 2>/dev/null | tail -1 || true
