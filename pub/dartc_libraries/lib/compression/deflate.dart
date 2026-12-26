@@ -321,9 +321,9 @@ final class _Deflater(
     if (best >= most) return least;
     // A longer one has the same byte at [best] and before. A word up to there
     // decides for most. Until [best] is 7 it has all of them.
-    var offset = max(0, best - 7);
+    var near = at + max<int>(0, best - 7);
     var mask = -1 >>> (max(0, 7 - best) * 8 & 63);
-    var word = data.getInt64(at + offset);
+    var word = data.getInt64(near);
     // Each place is further back than the one before, or it is no longer there.
     var place = candidate, distance = 0;
     // Without [_Effort.lazy] not all places are kept.
@@ -337,37 +337,39 @@ final class _Deflater(
       }
     }
     while (true) {
-      final next = here - place & 0xffff;
-      if (next <= distance || next > furthest) break;
-      distance = next;
-      final from = at - next;
-      if ((data.getInt64(from + offset) ^ word) & mask == 0) {
-        final length = _matchingLength(data, from, at, most);
-        if (length > best) {
-          best = length;
-          _place = from;
-          if (best >= nice) return best;
-          offset = max(0, best - 7);
-          mask = -1 >>> (max(0, 7 - best) * 8 & 63);
-          word = data.getInt64(at + offset);
-          if (skips) {
-            final first = _origin + from;
-            var step = 0;
-            for (var i = min(best - _hashed, next); i >= 0; i--) {
-              final to = first + i - before.getUint16((first + i & places) * 2);
-              if (to - 1 & 0xffff case final back when back >= step) {
-                step = back;
-                here = _origin + at + i;
-                place = first + i;
-              }
+      while (true) {
+        final next = here - place & 0xffff;
+        if (next <= distance || next > furthest) return best;
+        distance = next;
+        if ((data.getInt64(near - next) ^ word) & mask == 0) break;
+        if (--left == 0) return best;
+        place = before.getUint16((place & places) * 2);
+      }
+      final from = at - distance;
+      final length = _matchingLength(data, from, at, most);
+      if (length > best) {
+        best = length;
+        _place = from;
+        if (best >= nice) return best;
+        near = at + max<int>(0, best - 7);
+        mask = -1 >>> (max(0, 7 - best) * 8 & 63);
+        word = data.getInt64(near);
+        if (skips) {
+          final first = _origin + from;
+          var step = 0;
+          for (var i = min(best - _hashed, distance); i >= 0; i--) {
+            final to = first + i - before.getUint16((first + i & places) * 2);
+            if (to - 1 & 0xffff case final back when back >= step) {
+              step = back;
+              here = _origin + at + i;
+              place = first + i;
             }
           }
         }
       }
-      if (--left == 0) break;
+      if (--left == 0) return best;
       place = before.getUint16((place & places) * 2);
     }
-    return best;
   }
 
   /// How many of [most] bytes at [from] and [at] are the same.
