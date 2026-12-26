@@ -1,0 +1,8 @@
+{
+  "why": "Text with letters above 0x7f changes its case in a tenth of the time, a StringBuffer takes wide characters in a quarter of it, and `*` copies what it has already written. medium has the buffer, and pays for the test whether it is wide.",
+  "bytes": {
+    "dart_style": 516,
+    "dartc": 1000,
+    "medium": 32
+  }
+}
