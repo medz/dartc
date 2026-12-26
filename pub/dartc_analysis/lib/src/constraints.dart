@@ -209,7 +209,7 @@ final class Constraints(
   /// Schemas for the type parameters by what was learned until now. What is
   /// already known in [partial] stays.
   List<TypeId> solveInPart(List<TypeId> partial) =>
-      _solve(partial, isGrounded: false);
+      _demoted(_solve(partial, isGrounded: false));
 
   /// Types for the type parameters. One that nothing is known about has its
   /// bound, or `dynamic` without one. [isBounded] tells if one is written, for
@@ -219,7 +219,7 @@ final class Constraints(
     bool Function(int index)? isBounded,
   }) {
     final types = _solve(partial, isGrounded: true);
-    if (!types.contains(TypeId.unknown)) return types;
+    if (!types.contains(TypeId.unknown)) return _demoted(types);
     final values = defaultArguments(_types, _first, [
       for (var i = 0; i < _count; i++)
         types[i] != TypeId.unknown
@@ -228,7 +228,7 @@ final class Constraints(
             ? _boundOf(i)
             : TypeId.dynamicType,
     ], List.filled(_count, .covariant));
-    return values;
+    return _demoted(values);
   }
 
   TypeId _boundOf(int index) =>
@@ -254,7 +254,6 @@ final class Constraints(
         _logged = null;
       }
     }
-    _demote(solution);
     return solution;
   }
 
@@ -272,7 +271,7 @@ final class Constraints(
       // The bound alone says nothing that the defaults do not.
       return null;
     }
-    final bound = _types.substitute(_boundOf(index), _first, solution);
+    final bound = _boundIn(solution, index);
     if (lower == TypeId.unknown) {
       _logged = _log.length;
       _log.add(_Constraint(index, upper: bound));
@@ -289,30 +288,41 @@ final class Constraints(
     return lower != TypeId.unknown ? lower : upper;
   }
 
-  /// Gives other types for those of promoted type parameters in [solution],
+  /// The [solution] with other types for those of promoted type parameters,
   /// which are not type arguments: the type parameter itself, or what that is
   /// known to be where only this fits. One can be the bound of another.
-  void _demote(List<TypeId> solution) {
+  List<TypeId> _demoted(List<TypeId> solution) {
     final promoted = [
       for (final (i, type) in solution.indexed)
         if (_types.kind(type) == .promoted) (i, type),
     ];
+    if (promoted.isEmpty) return solution;
+    final types = [...solution];
     for (final (i, type) in promoted) {
-      solution[i] = _types.variable(_types.variableOf(type));
+      types[i] = _types.variable(_types.variableOf(type));
     }
-    for (var isDone = promoted.isEmpty; !isDone;) {
+    for (var isDone = false; !isDone;) {
       isDone = true;
       for (final (i, type) in promoted) {
         final known = _types.promotionOf(type);
-        if (solution[i] == known || _fits(i, solution)) continue;
-        solution[i] = known;
+        if (types[i] == known || _fits(i, types)) continue;
+        types[i] = known;
         isDone = false;
       }
     }
+    return types;
   }
 
+  TypeId _boundIn(List<TypeId> solution, int index) =>
+      _types.substitute(_boundOf(index), _first, solution);
+
+  /// Whether the type at [index] in [solution] is one that is allowed there. A
+  /// type parameter that nothing is known of yet can be as far as its bound.
   bool _fits(int index, List<TypeId> solution) {
-    final bound = _types.substitute(_boundOf(index), _first, solution);
+    final bound = _boundIn([
+      for (final (i, type) in solution.indexed)
+        type == TypeId.unknown ? _boundOf(i) : type,
+    ], index);
     return [bound, _merged(index).upper].every(
       (above) =>
           !_types.isKnown(above) || _subtypes.isSubtype(solution[index], above),

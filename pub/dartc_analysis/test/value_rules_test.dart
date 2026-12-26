@@ -302,6 +302,8 @@ T same<T>(T value) => value;
 T number<T extends int>(T value) => value;
 void two<T extends U, U extends num>(T a, U b) {}
 U above<T extends U, U>(T a, U b) => b;
+void take<U extends num, T extends U>(T value) {}
+void call<U extends num, T extends U>(T a, void Function(T) b) {}
 void promoted<X>(X x) {
   if (x is int) {
     int a = x;
@@ -312,6 +314,8 @@ void promoted<X>(X x) {
     List<X> f = [x];
     two(x, 0);
     two(x, x);
+    take(x);
+    call(x, (value) => value.isEven);
     X g = above(x, x);
     int h = above(x, 0);
   }
