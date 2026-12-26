@@ -1,15 +1,153 @@
+diff --git a/pub/dartc_driver/lib/src/emission.dart b/pub/dartc_driver/lib/src/emission.dart
+index 15080a34..7e989be1 100644
+--- a/pub/dartc_driver/lib/src/emission.dart
++++ b/pub/dartc_driver/lib/src/emission.dart
+@@ -65,6 +65,11 @@ final class _Emission(
+   bool get transfers => _program.transfers;
+ 
+   String symbol(Declaration id) {
++    final _Emitting(:target, hostLinked: linked) = _program;
++    if (_few(target, id, linked: linked) case final few?) {
++      imports.add(_serviceSymbol(id));
++      return few;
++    }
+     if (transfers && id == moveBytes) {
+       return _serviceSymbol(moveMemory);
+     }
+diff --git a/pub/dartc_driver/lib/src/managed.dart b/pub/dartc_driver/lib/src/managed.dart
+index 5f1b2911..9082e484 100644
+--- a/pub/dartc_driver/lib/src/managed.dart
++++ b/pub/dartc_driver/lib/src/managed.dart
+@@ -136,6 +136,28 @@ String _mover(List<Fragment> fragments) {
+   return divides ? shared : _serviceSymbol(moveBytes);
+ }
+ 
++/// What moves or fills few bytes in place of [service], if a program for
++/// [target] has that from a library of the system.
++String? _few(Target target, Declaration service, {required bool linked}) =>
++    linked ||
++        target.kernel == .linux ||
++        target.architecture != .arm64 ||
++        service != moveBytes && service != fillBytes
++    ? null
++    : 'few.${service.name}';
++
++/// What [_few] names in [fragments]. More bytes go to [mover].
++List<Fragment> _fewServices(Iterable<Fragment> fragments, String mover) => [
++  for (final service in [moveBytes, fillBytes])
++    if ('few.${service.name}' case final name
++        when fragments.any((f) => f.relocations.any((r) => r.symbol == name)))
++      fewBytesFor(
++        name,
++        service == moveBytes ? mover : _serviceSymbol(service),
++        fill: service == fillBytes,
++      ),
++];
++
+ /// What exchanges a word, if only the threads of a collection do that.
+ List<Fragment> _exchange(Isa isa, List<Fragment> fragments) {
+   final symbol = _serviceSymbol(compareExchange);
+@@ -169,7 +191,9 @@ _ProgramImage _assembleProgram(
+     target,
+     service,
+     code.imports,
+-    (id) => id == moveBytes ? mover : _serviceSymbol(id),
++    (id) =>
++        _few(target, id, linked: hostLinked) ??
++        (id == moveBytes ? mover : _serviceSymbol(id)),
+     isolated: isolated,
+     hostLinked: hostLinked,
+   );
+@@ -199,6 +223,7 @@ _ProgramImage _assembleProgram(
+   fragments.addAll(_throwEntries(target, all, anchor, isolated));
+   fragments.addAll(_ownServices(isa, used));
+   if (tracers != null) fragments.addAll(_exchange(isa, fragments));
++  fragments.addAll(_fewServices([...all], mover));
+   final wrapper = _startup(target, entry, fragments);
+   late final frames = FrameTable(isa.instructionBytes, uses: uses);
+   final text = TextSection.assemble(
+diff --git a/pub/dartc_driver/lib/src/output.dart b/pub/dartc_driver/lib/src/output.dart
+index 53c31385..d85326f1 100644
+--- a/pub/dartc_driver/lib/src/output.dart
++++ b/pub/dartc_driver/lib/src/output.dart
+@@ -134,6 +134,10 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
+   null => null,
+ };
+ 
++/// Moves or [fill]s up to 64 bytes, and leaves more to [longer].
++Fragment fewBytesFor(String symbol, String longer, {required bool fill}) =>
++    fewBytes(symbol, longer, fill: fill);
++
+ Map<String, int> transferStorage(Iterable<Relocation> code) =>
+     linuxStorage(code);
+ 
 diff --git a/pub/dartc_frontend/lib/src/dispatch.dart b/pub/dartc_frontend/lib/src/dispatch.dart
-index e01150f6..4640648a 100644
+index 8541302b..c460d99c 100644
 --- a/pub/dartc_frontend/lib/src/dispatch.dart
 +++ b/pub/dartc_frontend/lib/src/dispatch.dart
-@@ -434,6 +434,7 @@ extension on _Builder {
+@@ -425,6 +425,7 @@ extension on _Builder {
      final boxes = sources._madeBoxes;
      final tags = [for (final box in boxes) box.tag];
      _onTag(left, tags, () {
 +      if (isIdentity) _rare();
        final right = _define(ValueTag(b, _tags));
-       if (isIdentity && _sharesRecords) {
-         _onTag(
+       final layouts = boxes._layoutsByTag;
+       final shared = boxes._sharesRecords && layouts._hasSeveralLayouts;
+diff --git a/pub/dartc_frontend/lib/src/storages.dart b/pub/dartc_frontend/lib/src/storages.dart
+index 6f106c07..87f5d3bb 100644
+--- a/pub/dartc_frontend/lib/src/storages.dart
++++ b/pub/dartc_frontend/lib/src/storages.dart
+@@ -84,10 +84,16 @@ extension on _Builder {
+   }
+ 
+   /// Storage of [slots] slots, each null if [kind] can be.
+-  ValueId _newStorage(_Storage kind, ValueId slots) {
+-    final length = _wordsOf(kind, slots), cleared = kind.cleared;
++  /// If [copied], all slots are written before anything reads one.
++  ValueId _newStorage(_Storage kind, ValueId slots, {bool copied = false}) {
++    final length = _wordsOf(kind, slots), cleared = kind.cleared && !copied;
+     return _define(switch (kind.elements) {
+-      .references => NewArray(sources._references, length, reference: true),
++      .references => NewArray(
++        sources._references,
++        length,
++        reference: true,
++        cleared: cleared,
++      ),
+       .words => NewArray(
+         sources._words,
+         length,
+@@ -155,6 +161,15 @@ extension on _Builder {
+     if (name == 'empty') {
+       return .of(kind, _define(ConstantReference(sources._emptyStorage)));
+     }
++    if (name == 'of') {
++      final from = _as(args.first, kind).word;
++      final [start, count] = [
++        for (final a in args.skip(1)) _as(a, _Value.integer).word,
++      ];
++      final slots = _newStorage(kind, count, copied: true);
++      _copySlots(kind, slots, _literal(0), from, start, count);
++      return .of(kind, slots);
++    }
+     final length = _as(args.single, _Value.integer).word;
+     return .of(kind, _newStorage(kind, length));
+   }
+diff --git a/pub/dartc_ir/lib/src/storage.dart b/pub/dartc_ir/lib/src/storage.dart
+index bf0dc47e..c20b3bdd 100644
+--- a/pub/dartc_ir/lib/src/storage.dart
++++ b/pub/dartc_ir/lib/src/storage.dart
+@@ -135,8 +135,8 @@ sealed class ArrayOp() extends MirOp {
+ }
+ 
+ /// A nonnegative number of words, which are zero if [cleared]. The collector
+-/// traces every word of an array of [reference]s, so that one is. It never
+-/// reads a word of raw scalars.
++/// traces every word of an array of [reference]s, so all those of one that is
++/// not have to be written before it runs. It never reads a word of raw scalars.
+ final class NewArray(
+   final int classTag,
+   final ValueId length, {
 diff --git a/pub/dartc_libraries/lib/collection/list.dart b/pub/dartc_libraries/lib/collection/list.dart
 index 5d6e58a9..23802c9a 100644
 --- a/pub/dartc_libraries/lib/collection/list.dart
@@ -126,6 +264,29 @@ index 5667bb41..32907fe3 100644
    @override
    bool any(bool Function(E element) test) => _elements.any(test);
    @override
+diff --git a/pub/dartc_libraries/lib/core/list.dart b/pub/dartc_libraries/lib/core/list.dart
+index ec153eea..bfb4dd83 100644
+--- a/pub/dartc_libraries/lib/core/list.dart
++++ b/pub/dartc_libraries/lib/core/list.dart
+@@ -22,7 +22,7 @@ abstract interface class List<E> implements Iterable<E> {
+   factory List.of(Iterable<E> elements, {bool growable = true}) {
+     if (elements is _List<E>) {
+       final length = elements._length;
+-      final slots = Storage<E>(length)..copy(0, elements._slots, 0, length);
++      final slots = Storage<E>.of(elements._slots, 0, length);
+       return _List<E>._sized(slots, length, growable);
+     }
+     final list = _GrowableList<E>(Storage<E>.empty(), 0)..addAll(elements);
+@@ -240,8 +240,7 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
+ 
+   List<E> sublist(int start, [int? end]) {
+     final count = RangeError.checkValidRange(start, end, _length) - start;
+-    final slots = Storage<E>(count)..copy(0, _slots, start, count);
+-    return _GrowableList<E>(slots, count);
++    return _GrowableList<E>(Storage<E>.of(_slots, start, count), count);
+   }
+ 
+   List<E> operator +(List<E> other) =>
 diff --git a/pub/dartc_libraries/lib/iterables/hashed.dart b/pub/dartc_libraries/lib/iterables/hashed.dart
 index a8175f84..43ddf34e 100644
 --- a/pub/dartc_libraries/lib/iterables/hashed.dart
@@ -210,6 +371,20 @@ index 1794c10d..f42275a6 100644
      if (i > 0) out.write(', ');
      out.write(list[i]);
    }
+diff --git a/pub/dartc_libraries/lib/primitives.dart b/pub/dartc_libraries/lib/primitives.dart
+index 90c04e52..cdabcb81 100644
+--- a/pub/dartc_libraries/lib/primitives.dart
++++ b/pub/dartc_libraries/lib/primitives.dart
+@@ -16,6 +16,9 @@ final class Storage<E> {
+   /// The storage of no values, which takes no memory.
+   external factory empty();
+ 
++  /// The [count] values from [start] of [source], as [copy] gives them.
++  external factory of(Storage<E> source, int start, int count);
++
+   external int get length;
+   external E operator [](int index);
+   external void operator []=(int index, E value);
 diff --git a/pub/dartc_libraries/lib/typed_data/elements.dart b/pub/dartc_libraries/lib/typed_data/elements.dart
 index b5351245..7426295c 100644
 --- a/pub/dartc_libraries/lib/typed_data/elements.dart
@@ -238,6 +413,181 @@ index b5351245..7426295c 100644
      for (var i = 0; i < count; i++) {
        _put(start + i, iterable[skipCount + i]);
      }
+diff --git a/pub/dartc_libraries/test/programs/lists.dart b/pub/dartc_libraries/test/programs/lists.dart
+index c9740373..7f903e0b 100644
+--- a/pub/dartc_libraries/test/programs/lists.dart
++++ b/pub/dartc_libraries/test/programs/lists.dart
+@@ -27,6 +27,15 @@ void _creation() {
+   final copy = List.of(source);
+   source[0] = 9;
+   assert(copy[0] == 1);
++  // Each copy holds what the source had, whatever the memory held before.
++  for (var i = 0; i < 20000; i++) {
++    final texts = ['$i', null, 'x'];
++    final all = texts.toList(growable: false), some = texts.sublist(1);
++    final none = texts.sublist(3)..add('y');
++    assert(all[0] == '$i' && all[1] == null && all.length == 3);
++    assert(some[0] == null && some[1] == 'x' && some.length == 2);
++    assert(none.single == 'y');
++  }
+ }
+ 
+ /// The members of a list that read its length themselves.
+diff --git a/pub/dartc_libraries/test/programs/maps.dart b/pub/dartc_libraries/test/programs/maps.dart
+index ee247cbb..f576360a 100644
+--- a/pub/dartc_libraries/test/programs/maps.dart
++++ b/pub/dartc_libraries/test/programs/maps.dart
+@@ -255,6 +255,26 @@ void _concurrent() {
+       assert(_throws<ConcurrentModificationError>(walk));
+     }
+   }
++  // A set may not change as long as another element is to come or to be asked.
++  for (final make in <Set<int> Function()>[
++    () => {1, 2, 3},
++    () => SplayTreeSet.of([1, 2, 3]),
++  ]) {
++    final set = make();
++    void grow(int x) => set.add(x + 10);
++    for (final walk in <void Function()>[
++      () => set.forEach(grow),
++      () => set.any((x) => !set.remove(x)),
++      () => set.every((x) => set.add(x + 20)),
++    ]) {
++      assert(_throws<ConcurrentModificationError>(walk));
++    }
++    final met = <int>[];
++    assert(make().any((x) => (met..add(x)).length == 2) && met.last == 2);
++    assert(!make().every((x) => x < 2) && make().every((x) => x > 0));
++    (make()..remove(2)).forEach(met.add);
++    assert(_isList(met, [1, 2, 1, 3]));
++  }
+   // A comparison that removes what it compares leaves nothing to find.
+   final keys = <_Clearing, int>{};
+   keys[_Clearing(keys)] = 1;
+diff --git a/pub/dartc_libraries/test/support/primitives.dart b/pub/dartc_libraries/test/support/primitives.dart
+index ae51ac20..15b0ca0e 100644
+--- a/pub/dartc_libraries/test/support/primitives.dart
++++ b/pub/dartc_libraries/test/support/primitives.dart
+@@ -9,6 +9,8 @@ import 'dart:typed_data';
+ final class Storage<E>._(final List<Object?> _slots) {
+   factory(int length) => Storage._(List.filled(length, null));
+   factory empty() => Storage(0);
++  factory of(Storage<E> source, int start, int count) =>
++      Storage(count)..copy(0, source, start, count);
+ 
+   int get length => _slots.length;
+   E operator [](int index) => _slots[index] as E;
+diff --git a/pub/dartc_libraries/test/vm/typed_data.dart b/pub/dartc_libraries/test/vm/typed_data.dart
+index ae4efd5b..fce4c91b 100644
+--- a/pub/dartc_libraries/test/vm/typed_data.dart
++++ b/pub/dartc_libraries/test/vm/typed_data.dart
+@@ -259,6 +259,9 @@ void _lists() {
+     expect(() => list[3] = 0, throwsRangeError);
+     expect(() => list.setRange(1, 4, [1, 2, 3]), throwsRangeError);
+     expect(() => list.setRange(0, 3, [1, 2]), throwsStateError);
++    expect(() => list.setRange(0, 3, Uint8List(2)), throwsStateError);
++    expect(() => list.setRange(0, 2, Int8List(3), 2), throwsStateError);
++    expect(() => list.setRange(0, 1, Uint8List(1), 2), throwsStateError);
+     expect(() => list.setRange(0, 1, [1, 2], -1), throwsRangeError);
+     expect(() => list.sublist(2, 1), throwsRangeError);
+     expect(() => Uint8List(-1), throwsRangeError);
+diff --git a/pub/dartc_linux/lib/src/memory.dart b/pub/dartc_linux/lib/src/memory.dart
+index 634c0666..cca92fe3 100644
+--- a/pub/dartc_linux/lib/src/memory.dart
++++ b/pub/dartc_linux/lib/src/memory.dart
+@@ -28,6 +28,11 @@ Map<String, int> linuxStorage(Iterable<Relocation> code) => {
+ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
+     Fragment.assembled(symbol, _bytes(machine, fill: false));
+ 
++/// Copies or fills up to 64 bytes on ARM64, and goes to [longer] for more. A
++/// program that has that from another image takes longer to get there.
++Fragment fewBytes(String symbol, String longer, {required bool fill}) =>
++    Fragment.assembled(symbol, _armBytes(fill, longer: longer));
++
+ /// Copies or fills any number of bytes and returns the destination.
+ ///
+ /// Up to 96 bytes are read completely before anything is written, by reads
+@@ -42,10 +47,10 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
+ TextSection _bytes(ElfMachine machine, {required bool fill}) =>
+     machine == .arm64 ? _armBytes(fill) : _x64Bytes(fill);
+ 
+-TextSection _armBytes(bool fill) {
++TextSection _armBytes(bool fill, {String? longer}) {
+   final a = Arm64Assembler();
+-  final small = CodeLabel(), more = CodeLabel(), descend = CodeLabel();
+-  final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
++  final small = CodeLabel(), more = CodeLabel();
++  final both = CodeLabel(), long = CodeLabel();
+   void finish() => a
+     ..vector(0, 0, 0, load: false)
+     ..vector(fill ? 0 : 1, 5, -16, load: false)
+@@ -79,6 +84,20 @@ TextSection _armBytes(bool fill) {
+     ..vector(fill ? 0 : 3, 5, -32, load: false);
+   finish();
+   a.bind(long);
++  if (longer != null) {
++    a.tailCall(longer);
++  } else {
++    _armLong(a, both, fill: fill);
++  }
++  a.bind(small);
++  if (fill) a.floatToBits(3, 0);
++  _armSmall(a, fill);
++  return a.finish().text;
++}
++
++/// The rest of [_armBytes] for more than 64 bytes, up to what [both] writes.
++void _armLong(Arm64Assembler a, CodeLabel both, {required bool fill}) {
++  final descend = CodeLabel(), rest = CodeLabel();
+   if (!fill) a.vectorPair(6, 7, 4, -64, load: true);
+   a
+     ..cmpImmediate(2, 96)
+@@ -104,10 +123,6 @@ TextSection _armBytes(bool fill) {
+       ..vectorPair(6, 7, 0, 32, load: false)
+       ..jump(both);
+   }
+-  a.bind(small);
+-  if (fill) a.floatToBits(3, 0);
+-  _armSmall(a, fill);
+-  return a.finish().text;
+ }
+ 
+ /// Clears lines of the cache without a store for each part, then goes to
+diff --git a/pub/dartc_lowering/lib/src/arrays.dart b/pub/dartc_lowering/lib/src/arrays.dart
+index de413335..7ce08691 100644
+--- a/pub/dartc_lowering/lib/src/arrays.dart
++++ b/pub/dartc_lowering/lib/src/arrays.dart
+@@ -2,11 +2,7 @@ part of '../dartc_lowering.dart';
+ 
+ extension on _Lowering {
+   WordOp? _arrayOperation(ValueId id, ArrayOp op) => switch (op) {
+-    NewArray(:final classTag, :final length, reference: true) => _storage(
+-      allocateReferences,
+-      _number(classTag),
+-      length,
+-    ),
++    NewArray(reference: true) => _references(id, op),
+     NewArray(:final classTag, :final length, :final cleared) => _storage(
+       cleared ? allocateBytes : allocateUnset,
+       _number(classTag),
+@@ -20,6 +16,17 @@ extension on _Lowering {
+     ClearElements() => _clear(op),
+   };
+ 
++  /// An array of references counts them, but one that is not cleared is made as
++  /// its bytes are.
++  WordOp? _references(ValueId id, NewArray op) {
++    final NewArray(:length, :cleared) = op;
++    final tag = _number(op.classTag);
++    if (cleared) return _storage(allocateReferences, tag, length);
++    _definitions.add((id, _storage(allocateUnset, tag, _wordBytes(length))));
++    _add(StoreWord(id, length, .word, heapFormat.count));
++    return null;
++  }
++
+   WordOp _grow(GrowArray op) {
+     final GrowArray(:array, :length, :used, :bytes) = op;
+     // An array counts references or bytes.
 diff --git a/pub/dartc_lowering/lib/src/general.dart b/pub/dartc_lowering/lib/src/general.dart
 index 23997299..15dfd9b8 100644
 --- a/pub/dartc_lowering/lib/src/general.dart

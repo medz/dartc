@@ -23,9 +23,8 @@ jobs:
           build() { dart tool/build.dart --checkout="$PWD" build/dartc.$1 > /dev/null; }
           build main
           git apply measure/1-new.patch && build new
-          git apply measure/2-own.patch && build own
           for n in copy data lists walk text; do
-            for w in main new own; do build/dartc.$w build build/$n.dart -o build/$n.$w; done
+            for w in main new; do build/dartc.$w build build/$n.dart -o build/$n.$w; done
             dart compile exe build/$n.dart -o build/$n.official > /dev/null
           done
           ls -la build | head -80
