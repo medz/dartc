@@ -12,33 +12,25 @@ void Function(String line) printLine = writeLine;
 ///
 /// The compiler puts this before each line that it writes.
 String printable(String text) {
-  final units = text.length;
-  var at = 0;
-  if (isNarrow(text)) {
-    while (at + 8 <= units && textWordAt(text, at) & 0x8080808080808080 == 0) {
+  final units = text.length, narrow = isNarrow(text);
+  if (narrow) {
+    var at = 0;
+    // The word at the end has zeros after the text.
+    while (at < units && textWordAt(text, at) & 0x8080808080808080 == 0) {
       at += 8;
     }
-    while (at < units && narrowUnitAt(text, at) < 0x80) {
-      at++;
-    }
-    if (at == units) return text;
+    if (at >= units) return text;
   }
-  return _encoded(text, units);
-}
-
-/// Has room for the three bytes that a unit takes at most.
-String _encoded(String text, int units) {
+  // A unit takes three bytes at most.
   final bytes = NarrowText(3 * units);
-  final narrow = isNarrow(text);
   var at = 0;
   for (var i = 0; i < units; i++) {
     var unit = narrow ? narrowUnitAt(text, i) : wideUnitAt(text, i);
-    if (unit < 0x80) {
-      bytes[at++] = unit;
-      continue;
+    var shift = 0, lead = 0;
+    if (unit >= 0x80) {
+      shift = 6;
+      lead = 0xc0;
     }
-    var shift = 6;
-    var lead = 0xc0;
     if (unit >= 0x800) {
       shift = 12;
       lead = 0xe0;
