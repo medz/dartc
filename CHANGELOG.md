@@ -21,6 +21,7 @@
 - **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
 - **dartc tells every problem at once and shows where it is**, not only the first one of each function. The line of the source is below each message, with a mark under the part that is wrong. Messages say what is expected and what was found, and paths are relative to the working directory. `SourceProblem` has the line and the length of that part as `text` and `length`.
 - **A part can have imports, exports and parts of its own**, as the language has accepted it. The names of its own imports and of the files above it are in scope. The official tools do not read such parts yet.
+- **An import or an export can name a library without quotes**, as the language has accepted it: `import dart/async;`, `import path;` for `package:path/path.dart`, and `import path/src/style;`. The official tools do not read that yet.
 
 ### ⚡ Speed
 
@@ -35,13 +36,16 @@
 - **Very large classes and functions build in time that grows with their size**, not with its square. A program of 8,000 small functions takes 2 seconds instead of 14, a class of 10,000 methods with a list that calls for each 5 instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 22% less time and with 7% less memory, and `dart_style` in 20% less time. Reading a large document with `package:yaml` takes 59% less time, `dartdoc` 30% less and `protoc_plugin` 29% less, with 21% less memory.
 - **Long list literals build in time and size that grow with their length**, not with its square. A program with a list of 2,000 new objects has 0.24 MB instead of 9.7 and builds in 0.4 seconds instead of 3.9, with 65 MB of memory instead of 1 GB.
+- **A large heap uses large pages on Linux**, once it has 16 MB, and a collection waits less for memory. dartc builds itself in 7% less time, and a program with a cache of 4 million entries takes a fifth less.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
+- **`print` takes 65% less time for a line of ASCII**, and about a tenth less for one in Chinese. Programs that print are up to 0.8 KB smaller.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
 - **Loops over lists and sets with a function take less time**, such as `any`, `fold`, `firstWhere` and `forEach` of lists and `any` of sets: a third for sets, down to a tenth for typed data. Copies of lists take 15% to 35% less, those of a few elements between typed lists half, and on macOS ARM64 a third.
 - **A loop over `list.indexed` reads the list itself** and takes less than half the time.
 - **Lists find objects and texts without a call for each element.** `indexOf`, `contains` and `remove` of a list of objects take about half the time.
+- **New lists of a few elements take about half the time**, also those that a literal fills and typed ones. Building a program with dartc runs 2% to 3% fewer instructions.
 - **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
 - **A program leaves out what only a null would lead to, or only a value, where a field never holds one.** dartc follows what the whole program writes to each field that can be null. A program with `HttpClient` is 5% smaller and holds nothing of a TLS server, `sass` is 2% and `dart_style` 1% smaller, and most programs build in less time.
 - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
@@ -107,6 +111,7 @@
 
 ### 🐛 Fixes
 
+- `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.

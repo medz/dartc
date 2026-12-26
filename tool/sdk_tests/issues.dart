@@ -20,7 +20,13 @@ const _waiting = 'needs verdict';
 const _limit = 40;
 
 /// The issue of a test, and whether it waits for a verdict.
-typedef Issue = ({int number, String body, bool isOpen, bool waits});
+typedef Issue = ({
+  int number,
+  String body,
+  bool isOpen,
+  bool waits,
+  DateTime? closed,
+});
 
 /// What is to do with the issue of a test. Without a number it has none yet.
 /// A body, a label for the wait or a comment that is null stays as it is.
@@ -42,7 +48,7 @@ enum Change() {
 
 void main(List<String> arguments) {
   final results = Results.read(File(arguments.single))!;
-  final plan = steps(results, Judgment.read(), _issues());
+  final plan = steps(results, Judgment.read(), _issues(), results.began);
   final fresh = [
     for (final step in plan)
       if (step.change case Change.create || Change.reopen) step.name,
@@ -79,11 +85,15 @@ void main(List<String> arguments) {
   }
 }
 
-/// What brings [issues], by the name of the test, in line with [results].
+/// What brings [issues], by the name of the test, in line with [results] of
+/// the run that [began] then. An issue that closed after that stays closed,
+/// since the results are from before what closed it. Results that do not say
+/// when their run began are taken as new.
 List<Step> steps(
   Results results,
   Map<String, Judgment> judgments,
   Map<String, Issue> issues,
+  DateTime? began,
 ) {
   final open = unsettled(results, judgments);
   final waiting = unjudged(results, judgments);
@@ -101,6 +111,10 @@ List<Step> steps(
         waits: waits,
         comment: null,
       ));
+      continue;
+    }
+    if (issue.closed case final closed?
+        when !issue.isOpen && began != null && closed.isAfter(began)) {
       continue;
     }
     final changed = issue.body.trim() != body.trim();
@@ -155,7 +169,8 @@ Map<String, Issue> _issues() {
   final listed = jsonDecode(
     _gh([
       ...['issue', 'list', '--state', 'all', '--limit', '5000'],
-      ...['--label', _label, '--json', 'number,title,body,state,labels'],
+      ...['--label', _label],
+      ...['--json', 'number,title,body,state,labels,closedAt'],
     ]),
   ) as List;
   for (final issue in listed) {
@@ -166,6 +181,7 @@ Map<String, Issue> _issues() {
           'body': final String body,
           'state': final String state,
           'labels': final List<Object?> labels,
+          'closedAt': final String? closed,
         }
         when title.startsWith(_title(''))) {
       final name = title.substring(_title('').length);
@@ -174,6 +190,7 @@ Map<String, Issue> _issues() {
         body: body,
         isOpen: state == 'OPEN',
         waits: labels.any((label) => label is Map && label['name'] == _waiting),
+        closed: closed == null ? null : DateTime.parse(closed),
       );
       final other = issues[name];
       if (other == null ||

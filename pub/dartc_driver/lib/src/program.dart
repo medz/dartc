@@ -61,7 +61,6 @@ Iterable<LirFunction> _stringServices(
   final joins = uses(joinStrings);
   if (joins) yield joinStringsService(tags);
   if (joins || uses(copyString)) yield copyStringService(tags);
-  if (uses(stringUtf8)) yield stringUtf8Service(tags);
 }
 
 SignalHost _signalHost(Target target) => signalHost(
@@ -583,9 +582,9 @@ PageServices _pages(Host host, {bool isCommand = true, String? release}) => (
   // committed.
   anonymous: host == .linux ? 0x4020 : 0x1000,
   commit: host == .windows ? protectPages : null,
-  // The pages that macOS takes with madvise count as resident until another
-  // process needs memory.
+  // What macOS takes with madvise counts as resident until others need it.
   discard: host == .darwin ? null : discardPages,
+  large: host == .linux ? 14 : null, // MADV_HUGEPAGE, before MADV_NOHUGEPAGE
   release: release,
 );
 

@@ -54,7 +54,7 @@ extension on _Builder {
         '_GrowableList',
         element,
         values,
-        room: sure == 0 ? null : _number(sure),
+        room: sure == values.length ? null : _number(sure),
       );
       _addElements(list, type, rest);
       return list;
@@ -93,9 +93,8 @@ extension on _Builder {
   /// A storage with [values], which has [room] for more.
   _Typed _filledSlots(DartType element, List<_Typed> values, {_Typed? room}) {
     final kind = _slotsOf(element);
-    final slots = values.isEmpty && room == null
-        ? _createStorage(kind, 'empty', const [])
-        : _createStorage(kind, null, [room ?? _number(values.length)]);
+    if (room == null) return _storageOf(kind, values);
+    final slots = _createStorage(kind, null, [room]);
     for (final (i, value) in values.indexed) {
       _writeSlot(kind, slots.word, _literal(i), value);
     }

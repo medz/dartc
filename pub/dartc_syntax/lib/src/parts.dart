@@ -149,6 +149,8 @@ final class _Parts(
         _see(_left);
         _all(ImportParts(_rights).configurations(_tree));
         _all(ImportParts(_rights).combinators(_tree));
+      case .packagePath:
+        break;
       case .configuration:
         _at(_rights, 0);
         _at(_rights, 1);

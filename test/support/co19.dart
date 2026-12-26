@@ -30,7 +30,9 @@ void co19() {
     test(name, () async {
       final lines = _errors(path, co19Places[name]);
       _report({'kind': lines == null ? 'runtime' : 'static'});
-      final build = buildCo19(path);
+      final build = name.startsWith(_ownPackages)
+          ? buildCo19(path, packages: _packagesOf('$co19Root/$_ownPackages'))
+          : buildCo19(path);
       if (lines != null) return _refused(build, lines);
       final executable = await unlessUnsupported(
         build,
@@ -50,6 +52,40 @@ void co19() {
     }, skip: skip);
   }
 }
+
+const _unquotedPart = 'names a part without quotes';
+
+/// A package with tests that import others inside of it.
+const _ownPackages = 'LanguageFeatures/Unquoted-imports/';
+
+/// A file that tells where the packages in [directory] are, and it itself.
+String _packagesOf(String directory) {
+  final own = Directory.systemTemp.createTempSync('dartc-test-');
+  addTearDown(() => own.deleteSync(recursive: true));
+  final file = File('${own.path}/package_config.json');
+  file.writeAsStringSync(
+    jsonEncode({
+      'configVersion': 2,
+      'packages': [
+        for (final found in [
+          Directory(directory),
+          ...Directory(directory).listSync().whereType<Directory>(),
+        ])
+          if (File('${found.path}/pubspec.yaml') case final pubspec
+              when pubspec.existsSync())
+            {
+              'name': _packageName.firstMatch(pubspec.readAsStringSync())![1],
+              'rootUri': '${found.absolute.uri}',
+              'packageUri': 'lib/',
+              'languageVersion': '3.6',
+            },
+      ],
+    }),
+  );
+  return file.path;
+}
+
+final _packageName = RegExp(r'^name: (\S+)', multiLine: true);
 
 /// These entries need a launcher to load a missing script, handle --version,
 /// or remove the script URI before passing the arguments to main. Otherwise
@@ -125,6 +161,15 @@ final _contrary = {
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L528-L532
   'LanguageFeatures/Parts-with-imports/grammar_A03_t01.dart':
       'refuses a part of a named library, which every version allows',
+  // The names of a part and of what it is a part of keep their quotes.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L398-L401
+  '${_ownPackages}lib/part_A01_t01.dart': _unquotedPart,
+  '${_ownPackages}lib/part_A01_t02.dart': _unquotedPart,
+  '${_ownPackages}of.parts.test/lib/part_A02_t01.dart': _unquotedPart,
+  '${_ownPackages}static_semantics_A03_t03.dart':
+      'imports from a package test_package2.dart, which is not there',
+  '${_ownPackages}static_semantics_A04_t02.dart':
+      'imports what its description says it exports',
   // conservativeJoin: a variable that a loop assigns is not definitely
   // unassigned before its condition or body, nor so after the loop.
   // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
@@ -278,12 +323,7 @@ const _libraries = {
 /// variance are drafts, the others wait for a version to come. A test that asks
 /// for anything else runs, whatever a tool calls an experiment.
 /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/README.md#L72-L75)
-const _drafts = {
-  'augmentations',
-  'static-extensions',
-  'unquoted-imports',
-  'variance',
-};
+const _drafts = {'augmentations', 'static-extensions', 'variance'};
 
 /// Why the test is not for dartc, if it is not.
 String? _outOfScope(String source) {

@@ -491,6 +491,10 @@ final class Printer(final Tree _tree, final Names _names) {
           _nameOf(prefix);
         }
         _all(parts.combinators(_tree));
+      case .packagePath:
+        _write(
+          .fromCharCodes(_tree.source, _tree.start(node), _tree.left(node)),
+        );
       case .configuration:
         _write('if (');
         _nameOf(_tree.leftName(node));

@@ -24,16 +24,20 @@ void _setSignalHandler(int signal, int handler) {
 int openSignal(int signal) =>
     isWindows ? _openWindowsSignal(signal) : _openPosixSignal(signal);
 
-/// Takes what [file] of [openSignal] has. The same signal may have arrived more
-/// than once.
-void readSignal(int file) {
+/// Takes what [file] of [openSignal] has, and gives how often the signal
+/// arrived. Windows does not tell that.
+int readSignal(int file) {
   if (isWindows) {
     _clearRecord(file);
-  } else if (isDarwin) {
-    PollerEvents(1).wait(file, 0);
-  } else {
-    readFile(file, Bytes(8), 0, 8);
+    return 1;
   }
+  if (isDarwin) {
+    final events = PollerEvents(1)..wait(file, 0);
+    return events._bytes.getInt64(16);
+  }
+  final count = Bytes(8);
+  readFile(file, count, 0, 8);
+  return count.getInt64(0);
 }
 
 /// Ends the wait on [file]. The signal has its usual effect again once nobody

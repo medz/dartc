@@ -22,6 +22,7 @@ Future<void> main(List<String> arguments) async {
   );
   await arrives();
   await several();
+  await repeated();
   await nothingRemains();
   await besideAnother();
   await shared();
@@ -85,6 +86,30 @@ Future<void> several() async {
   send();
   assert(await arrival && heard == 1);
   await second.cancel();
+}
+
+/// Each listener hears of each arrival, also where one of them sends the signal
+/// again before the other could look.
+Future<void> repeated() async {
+  final signals = ProcessSignal.sigusr1.watch();
+  var first = 0, second = 0;
+  void hear(int all) {
+    if (all == 1) send();
+  }
+
+  final listeners = [
+    signals.listen((_) => hear(++first + second)),
+    signals.listen((_) => hear(first + ++second)),
+  ];
+  send();
+  final watch = Stopwatch()..start();
+  while ((first < 2 || second < 2) && watch.elapsed.inSeconds < 10) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  assert(first == 2 && second == 2);
+  for (final listener in listeners) {
+    await listener.cancel();
+  }
 }
 
 /// No descriptor stays open for one who listens no more.

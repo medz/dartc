@@ -510,7 +510,7 @@ extension on _Builder {
         ], signature: const CallSignature(references: {0})),
       ),
       'addExternalBytes' => _command(StaticCall(accountExternal, [word()])),
-      'writeLine' => _writeLine(args.single.word),
+      'writeLine' => _writeLine(args.single),
       'systemCall'
           when !sources.machine.isDarwin && !sources.machine.isWindows =>
         service(enterKernel, [
@@ -565,10 +565,13 @@ extension on _Builder {
     return _null;
   }
 
-  _Typed _writeLine(ValueId line) {
-    _define(WriteString(line));
+  _Typed _writeLine(_Typed line) {
+    _define(WriteString(_printable(line)));
     return _null;
   }
+
+  ValueId _printable(_Typed text) =>
+      _callOwn('printable', const [], [text]).word;
 }
 
 /// A function of C that takes up to five words and never calls back. It finds

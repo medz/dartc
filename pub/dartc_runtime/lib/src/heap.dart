@@ -165,6 +165,10 @@ typedef PageServices = ({
   /// Tells the system that it can take the memory of pages. They hold zeros or
   /// what they held before. Null where only mapping them anew does so at once.
   Declaration? discard,
+
+  /// The advice of [discardPages] that asks for large pages, if there is one. The
+  /// next number refuses them. A kernel that has none fails, which does no harm.
+  int? large,
   String? release,
 });
 
@@ -205,6 +209,9 @@ final class HeapPlan(
 
   late final bool indexed =
       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
+
+  /// Whether an object is mostly what comes next in the grant in use.
+  bool get _bumps => !_rootless && !everyAllocation;
 
   /// Whether new objects go into chunks, from which those that live on move away.
   late final bool moves = large && indexed;
@@ -265,7 +272,7 @@ final class HeapPlan(
           shared: shared,
           plan: this,
         ),
-      if (shared) _cleared(indexed),
+      if (shared) _cleared(this),
       _Collector(pages, anchor, features, threads: threads).build(),
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(rememberElement))
@@ -507,19 +514,16 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
 
   void _growArena() {
     final base = grow.read(heap, _cursor);
-    final after = grow.sum(base, bytes);
+    final wanted = grow.distance(start, grow.sum(base, bytes));
     final failed = f.block(), grown = f.block(), stop = f.block();
-    final back = grow.offset(start, _reserve);
-    grow.branch(grow.less(back, after), failed, grown);
+    final beyond = grow.shiftedRight(wanted, _reserve.bitLength - 1);
+    grow.branch(beyond, failed, grown);
     // Retry a partial trace once with the remembered generation included.
     failed.write(heap, _threshold, failed.number(0));
     failed.branch(failed.equal(collected, failed.number(1)), stop, again);
     _abort(stop);
 
-    final rounded = grown.sum(
-      start,
-      grown.chunks(grown.distance(start, after)),
-    );
+    final rounded = grown.sum(start, grown.chunks(wanted));
     if (plan.indexed) {
       grown.grant(heap, base);
       grown.charge(heap, end, rounded);
