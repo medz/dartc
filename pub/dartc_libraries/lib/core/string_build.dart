@@ -144,15 +144,16 @@ String _repeatedText(String text, int times) {
     if (count == 1) {
       result.fill(0, length, narrowUnitAt(text, 0));
     } else {
-      for (var at = 0; at < length; at += count) {
-        result.copyText(at, text, 0, count);
+      result.copyText(0, text, 0, count);
+      for (var at = count; at < length; at *= 2) {
+        result.copy(at, result, 0, at < length - at ? at : length - at);
       }
     }
     return result.finish();
   }
-  final result = WideText(length);
-  for (var at = 0; at < length; at += count) {
-    result.copyText(at, text, 0, count);
+  final result = WideText(length)..copyText(0, text, 0, count);
+  for (var at = count; at < length; at *= 2) {
+    result.copy(at, result, 0, at < length - at ? at : length - at);
   }
   return result.finish();
 }
