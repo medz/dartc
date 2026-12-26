@@ -18,6 +18,16 @@ extension on _Builder {
         .word;
   }
 
+  /// Whether [value], of any kind, has the type [wanted]. The own type of an
+  /// object does not tell all, so an object is looked at as such.
+  ValueId _isOfAny(_Typed value, _Typed wanted) => switch (value.kind) {
+    _Value.managed || _Instances(nullable: false) => _isOfType(value, wanted),
+    final kind
+        when _onlyType(kind) != null || kind is _Functions && !kind.nullable =>
+      _typeCall('_isSubtype', [_runtimeType(value, isShown: false), wanted]),
+    _ => _isOfType(_toGeneral(value), wanted),
+  };
+
   _Typed _isCoveredBy(_Typed value, _Typed wanted) => _choose(
     _isCovered(value, wanted),
     () => _flag(true),
@@ -37,13 +47,19 @@ extension on _Builder {
       _Value.boolean,
       (f, words) {
         final [value, wanted] = words;
-        if (f._canBeList(value.kind)) {
-          f._onTrue(
-            f._isCovered(value, wanted, isSecond: true),
-            () => f._exit(f._flag(true)),
-          );
+        final kind = value.kind, isAny = kind is! _Instances;
+        final classes = isAny ? const <_Class>[] : f.objects.all(kind);
+        void exitIf(ValueId covers) =>
+            f._onTrue(covers, () => f._exit(f._flag(true)));
+        if (isAny || classes.any(f._isTold)) {
+          exitIf(f._isCovered(value, wanted, isSecond: true));
+          exitIf(f._typeCall('_isInOthers', [wanted, f._tagWord(value)]));
+          if (!isAny && classes.every(f._isTold)) return f._flag(false);
+        } else if (classes.any((c) => _Tags.isList(c.tag))) {
+          exitIf(f._isCovered(value, wanted, isSecond: true));
         }
-        if (value.kind == _Value.managed) {
+        if (isAny) {
+          f._exitForFutureOr(value, wanted);
           f._exitForRecord(value, wanted);
           f._exitForObject(value, wanted);
         }
@@ -52,6 +68,31 @@ extension on _Builder {
     );
   }
 
+  /// Leaves with whether [value] has the type [wanted] if that is a FutureOr.
+  /// The own type of a record with an object does not tell.
+  void _exitForFutureOr(_Typed value, _Typed wanted) => _onTrue(
+    _typeCall('_isFutureOr', [wanted]),
+    () => _exit(
+      _choose(
+        _isOfType(value, _argumentOf(wanted, 0)),
+        () => _flag(true),
+        () => _hasOwnType(value, wanted),
+      ),
+    ),
+  );
+
+  _Typed _argumentOf(_Typed type, int i) =>
+      _callOwn('_argumentAt', const [], [type, _integer(_literal(i))]);
+
+  /// The tag of [value], an object or a general word.
+  _Typed _tagWord(_Typed value) => _integer(
+    _define(
+      value.kind == _Value.managed
+          ? ValueTag(value.word, _tags)
+          : ClassTag(value.word),
+    ),
+  );
+
   /// Whether the tag of [value] is in the first range that [wanted] covers, or
   /// in the second one.
   ValueId _isCovered(_Typed value, _Typed wanted, {bool isSecond = false}) {
@@ -59,20 +100,14 @@ extension on _Builder {
         _define(IntShiftRight(word, _literal(count), signed: false));
     ValueId low(ValueId word, int mask) =>
         _define(IntAnd(word, _literal(mask)));
-    final [slot, last] = sources._coverage;
+    final [slot, last, _] = sources._coverage;
     final counts = _define(ReadField(wanted.word, last));
     final (first, count) = isSecond
         ? (right(counts, 44), low(right(counts, 32), sources._mostMore))
         : (_define(ReadField(wanted.word, slot)), low(counts, 0xffffffff));
-    final tag = value.kind == _Value.managed
-        ? ValueTag(value.word, _tags)
-        : ClassTag(value.word);
-    final at = _define(IntSubtract(_define(tag), first));
+    final at = _define(IntSubtract(_tagWord(value).word, first));
     return _define(IntBelow(at, count));
   }
-
-  bool _canBeList(_Kind kind) =>
-      kind is! _Instances || objects.all(kind).any((c) => _Tags.isList(c.tag));
 
   /// Whether the type that [value] has is a subtype of [wanted].
   _Typed _hasOwnType(_Typed value, _Typed wanted) => _boolean(
@@ -83,7 +118,7 @@ extension on _Builder {
   /// table has the types of all. If both have the same class, this compares the
   /// type arguments that the object holds and makes no type of them.
   void _exitForObject(_Typed value, _Typed wanted) {
-    final types = {for (final c in _covered()) c: sources._typeOf(c)};
+    final types = {for (final c in _covered()) c: _testedOf(c)};
     final table = _typeTable(types);
     if (table == null || !types.values.any((t) => t.isOpen)) return;
     final object = value.word;
@@ -139,15 +174,10 @@ extension on _Builder {
   /// [type].
   _Typed _hasFields(_Typed record, _Typed type, int first) {
     if (first == (record.kind as _Record).fields.length) return _flag(true);
-    final own = _callOwn('_argumentAt', const [], [
-      type,
-      _integer(_literal(first)),
-    ]);
+    final own = _argumentOf(type, first);
     final field = _fieldOf(record, first);
     return _choose(
-      field.kind == _Value.managed
-          ? _isOfType(field, own)
-          : _typeCall('_isSubtype', [_runtimeType(field), own]),
+      _isOfAny(field, own),
       () => _hasFields(record, type, first + 1),
       () => _flag(false),
     );

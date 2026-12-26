@@ -49,13 +49,25 @@ extension on LibraryMir {
 
   /// The fields of a type that tell of classes whose instances have it: the
   /// first tag of a range, and how many it has in the lower half. Above that is
-  /// the same of a second range, which has at most [_mostMore] tags.
-  List<int> get _coverage => const [4, 5];
+  /// the same of a second range, which has at most [_mostMore] tags. The third
+  /// field has the other ranges.
+  List<int> get _coverage => const [3, 4, 5];
 
   int get _mostMore => 0xfff;
 
   /// Every type at run time.
   InterfaceType get _anyType => _typeClass.type;
+
+  /// The constant storage of [types].
+  _Word _constantTypes(List<_Word> types) =>
+      _constantSlots(_slotsNamed('_arguments'), types);
+
+  /// The storage in the field [name] of every type.
+  _Storage _slotsNamed(String name) {
+    final fields = _typeClass.fields.entries;
+    final field = fields.firstWhere((f) => f.key.field.name == name);
+    return field.value.kind as _Storage;
+  }
 
   _Kind get _typeKind => _declared(_anyType)!;
 
@@ -81,23 +93,23 @@ extension on LibraryMir {
       for (final t in shaped.arguments) _knownObject(t, library, shaped.bound),
     ];
     var hash = _formHashes[shaped.form.reference]!;
-    if (shaped.isNullable) hash = ~hash;
     for (final a in arguments) {
       hash = (hash ^ a.hash) * _hashFactor;
       hash ^= hash >>> 29;
     }
+    hash = hash & ~1 | (shaped.isNullable ? 1 : 0);
     final c = _typeClass;
     _objects
       ..create(c)
       ..create(_sortClass);
     final symbol = _constants.add(c.tag, [
       shaped.form,
-      _constantList(_anyType, [for (final a in arguments) a.word]),
-      _bits(shaped.isNullable ? 1 : 0),
+      _constantTypes([for (final a in arguments) a.word]),
       _bits(hash),
       // No range of tags. `_typeWithin` takes this for a type to fill.
       _bits(normal.isOpenBeyond(bound) ? -1 : 0),
       _bits(0),
+      _constantSlots(_slotsNamed('_others'), const []),
     ]);
     return _runtimeTypes[key] = (
       word: _address(symbol),
@@ -174,13 +186,19 @@ extension on LibraryMir {
         ranges.insert(0, ranges.removeAt(1));
       }
       final _Covered(:first, :count) = ranges.first;
-      final (next, more) = ranges.length < 2
-          ? (0, 0)
-          : (ranges[1].first, ranges[1].count);
-      final second = next > 0xfffff ? 0 : next << 12 | more.clamp(0, _mostMore);
+      final hasSecond =
+          ranges.length > 1 &&
+          ranges[1].first <= 0xfffff &&
+          ranges[1].count <= _mostMore;
+      final second = hasSecond ? ranges[1].first << 12 | ranges[1].count : 0;
       final fields = _constants.data[word.reference]!.fields;
-      fields[_coverage.first] = _bits(first);
-      fields[_coverage.last] = _bits(count | second << 32);
+      final [one, counts, others] = _coverage;
+      fields[one] = _bits(first);
+      fields[counts] = _bits(count | second << 32);
+      fields[others] = _constantSlots(_slotsNamed('_others'), [
+        for (final range in ranges.skip(hasSecond ? 2 : 1))
+          _bits(range.first << 32 | range.count),
+      ]);
     }
   }
 
@@ -315,7 +333,7 @@ extension on LibraryMir {
       ),
       _address(_string(name).symbol),
       _shapeOf(type),
-      _constantList(_anyType, [
+      _constantTypes([
         for (final t in _formSupertypes(sort, type))
           if (known.contains(t.element)) _typeObject(t, library),
       ]),

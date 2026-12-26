@@ -82,9 +82,7 @@ extension on _Builder {
     if (_coreType(kind) case final core? when !_canHave(core, type)) {
       return _literal(0);
     }
-    return kind is _Instances && !kind.nullable || kind == _Value.managed
-        ? _isOfType(value, _typeOfWord(_typeWord(type)))
-        : _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
+    return _isOfAny(value, _typeOfWord(_typeWord(type)));
   }
 
   /// [type] with Object? for each argument that every instance of its class
@@ -360,8 +358,7 @@ extension on _Builder {
     if (type is RecordType) return _isBoxed(word, type);
     if (type.isOpen &&
         (type is TypeParameterType || type.isDartAsyncFutureOr)) {
-      final own = _runtimeType(.of(_Value.managed, word), isShown: false);
-      return _isSubtypeWord(own.word, type);
+      return _isOfAny(value, _typeOfWord(_typeWord(type)));
     }
     final function = type is FunctionType || type.isDartCoreFunction;
     if (type is! InterfaceType && type is! NeverType && !function) {
