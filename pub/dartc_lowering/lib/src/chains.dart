@@ -245,45 +245,47 @@ extension on _Lowering {
   }
 }
 
-/// Place adjacent instances in one grant. Field loads and stores cannot
-/// collect. A store to an earlier receiver still uses the ordinary barrier.
+/// The place of an object in the memory for several, which one test finds room
+/// for.
 final class _Share(final ValueId first, final int offset, final int bytes);
 
-Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
-  final groups = <ValueId, _Share>{};
-  final offsets = <ValueId, int>{};
-  var bytes = 0;
-  void finish() {
-    if (offsets.length > 1) {
-      final first = offsets.keys.first;
-      offsets.forEach((id, offset) {
-        groups[id] = _Share(first, offset, bytes);
-      });
+extension on _Lowering {
+  /// The objects of [block] that are made one after another, with nothing in
+  /// between that can run the collector.
+  Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
+    final groups = <ValueId, _Share>{};
+    final offsets = <ValueId, int>{};
+    var bytes = 0;
+    void finish() {
+      if (offsets.length > 1) {
+        final first = offsets.keys.first;
+        offsets.forEach((id, offset) {
+          groups[id] = _Share(first, offset, bytes);
+        });
+      }
+      offsets.clear();
+      bytes = 0;
     }
-    offsets.clear();
-    bytes = 0;
-  }
 
-  for (final (id, op) in block.definitions) {
-    switch (op) {
-      case NewInstance(storage: .heap, :final fields):
-        final size = heapFormat.allocationSize(fields);
+    for (final (id, op) in block.definitions) {
+      final size = switch (op) {
+        NewInstance(storage: .heap, :final fields) => heapFormat.allocationSize(
+          fields,
+        ),
+        NewArray() => _knownSize(op),
+        _ => null,
+      };
+      if (size != null) {
         if (bytes + size > heapFormat.batchBytes) finish();
         offsets[id] = bytes;
         bytes += size;
-      case IntLiteral() ||
-          NullLiteral() ||
-          IntSubtract() ||
-          IntAdd() ||
-          ReadField() ||
-          WriteField():
-        break;
-      default:
+      } else if (op.effects.calls || heapCalls.mayCollect(op)) {
         finish();
+      }
     }
+    finish();
+    return groups;
   }
-  finish();
-  return groups;
 }
 
 /// The reference a block only tests for null, with the edge it takes when

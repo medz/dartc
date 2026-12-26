@@ -2,12 +2,7 @@ part of '../dartc_lowering.dart';
 
 extension on _Lowering {
   WordOp? _arrayOperation(ValueId id, ArrayOp op) => switch (op) {
-    NewArray(reference: true) => _references(id, op),
-    NewArray(:final classTag, :final length, :final cleared) => _storage(
-      cleared ? allocateBytes : allocateUnset,
-      _number(classTag),
-      _wordBytes(length),
-    ),
+    NewArray() => _newArray(id, op),
     GrowArray() => _grow(op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
@@ -18,23 +13,41 @@ extension on _Lowering {
 
   /// An array of references counts them, but one that is not cleared is made as
   /// its bytes are.
-  WordOp? _references(ValueId id, NewArray op) {
-    final NewArray(:length, :cleared) = op;
-    final tag = _number(op.classTag);
-    if (cleared) return _storage(allocateReferences, tag, length);
-    // The size of a short array of a known length is known too.
-    final made = switch (_bounds.literal(length)) {
-      final n? when n < 1 << 16 => _storage(
-        allocateObject,
-        tag,
-        _number(heapFormat.payload + 8 * n),
+  WordOp? _newArray(ValueId id, NewArray op) {
+    final NewArray(:classTag, :length, :reference, :cleared) = op;
+    final tag = _number(classTag);
+    if (cleared) {
+      return reference
+          ? _storage(allocateReferences, tag, length)
+          : _storage(allocateBytes, tag, _wordBytes(length));
+    }
+    if (_knownSize(op) case final size?) {
+      if (_shares.containsKey(id)) {
+        _allocate(id, classTag, size);
+      } else {
+        _definitions.add((id, _storage(allocateObject, tag, _number(size))));
+      }
+    } else {
+      final made = _storage(allocateUnset, tag, _wordBytes(length));
+      if (!reference) return made;
+      _definitions.add((id, made));
+    }
+    _add(
+      StoreWord(
+        id,
+        reference ? length : _wordBytes(length),
+        .word,
+        heapFormat.count,
       ),
-      _ => _storage(allocateUnset, tag, _wordBytes(length)),
-    };
-    _definitions.add((id, made));
-    _add(StoreWord(id, length, .word, heapFormat.count));
+    );
     return null;
   }
+
+  /// The size of a short array of a known length that is not cleared.
+  int? _knownSize(NewArray op) => switch (_bounds.literal(op.length)) {
+    final n? when !op.cleared && n < 1 << 12 => heapFormat.payload + 8 * n,
+    _ => null,
+  };
 
   WordOp _grow(GrowArray op) {
     final GrowArray(:array, :length, :used, :bytes) = op;
