@@ -340,7 +340,10 @@ final class _Scanner(
   void _pop(Token kind, Token opening) {
     if (_open.isEmpty) _fail("'${kind.text}' closes nothing");
     final open = _open.last;
-    if (_tokens.kind(open) != opening) _failOpen();
+    if (_tokens.kind(open) != opening) {
+      final isOpen = _open.any((other) => _tokens.kind(other) == opening);
+      isOpen ? _failOpen() : _fail("'${kind.text}' closes nothing");
+    }
     _open.removeLast();
     // The columns can be other ones once the token is added.
     final close = _tokens._add(kind, _at++);

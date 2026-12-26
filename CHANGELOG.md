@@ -3,6 +3,7 @@
 ### ⚠️ Breaking changes
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- **`Future.value(value)` of a dynamic value is a `Future<Object>`**, as the language infers it, and not a `Future<dynamic>`. So it throws a `TypeError` for null, and members of its result need a cast. Write `Future<dynamic>.value(value)` for the old type. The same goes for each function with an argument of the type `FutureOr<T>?`.
 - **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
 
 ### 🌍 Platforms
@@ -89,6 +90,8 @@
 
 - **A shuffle of `Int32x4` or `Float32x4` on ARM64 no longer changes another vector.** Where the lanes had no instruction of their own and one operand was used for the last time, it wrote over whatever was in the register V29. That took a function with about thirty vectors in use at once. ([#817](https://github.com/medz/dartc/pull/817))
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
+- **A pattern takes the method `call` of an object where it needs a function**, as in `var (int Function(int) f) = Adder();`, and a generic function as a constant in a pattern gets its type arguments. Both ended with a `TypeError` or did not match.
+- **More programs build that dartc refused or stopped at.** A constant can name itself in a branch that is not taken, `const a = Name('a') + 'b'` works in a function for an extension type `Name`, a `dynamic` variable stays one after it was assigned, and so do members called with arguments on a `FutureOr`.
 - **A constant can be a constructor of an extension type**, as in `const id = UserId.new`. dartc ended with an exception.
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.

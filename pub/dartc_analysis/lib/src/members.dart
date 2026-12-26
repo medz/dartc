@@ -66,6 +66,12 @@ final class Members(
         _declarations.isMethod(isSetter ? other : above);
   }
 
+  /// Fails at the member of [key] in [type] if it has one of its own.
+  Never _failFor(ClassId type, int key, String message) {
+    final own = _declarations.find(type, key);
+    _declarations.fail(own == .none ? type : own, message);
+  }
+
   /// The member of the types directly above [type] that has the best type. If
   /// others have one that is as good, [typeAbove] tells what they are together.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L931-L951)
@@ -86,10 +92,7 @@ final class Members(
     final isMethod = _declarations.isMethod(found.first.$1);
     if (found.any((other) => _declarations.isMethod(other.$1) != isMethod)) {
       final name = _names.text(_declarations.name(found.first.$1));
-      _declarations.fail(
-        type,
-        "'$name' is a method and a getter in the supertypes",
-      );
+      _failFor(type, key, "'$name' is a method and a getter in the supertypes");
     }
     final subtypes = _headers.algebra.subtypes;
     final canonical = _headers.algebra.canonical;
@@ -116,7 +119,7 @@ final class Members(
     }
     if (first == .none) {
       final name = _names.text(_declarations.name(found.first.$1));
-      _declarations.fail(type, "supertypes disagree about '$name'");
+      _failFor(type, key, "supertypes disagree about '$name'");
     }
     if (best != typeIn(_headers.thisType(type), first)) {
       _merged.set(type.index, key, best.index);
@@ -539,7 +542,7 @@ final class Members(
   ) {
     final isPrimary = parts.modifiers(tree).has(.primary);
     final around = ClassParts(tree.rightPlace(_declarations.nodeOf(type)));
-    var name = NameId.unnamed;
+    var name = NameId.unnamed, place = _declarations.nodeOf(type);
     for (final list in [
       parts.initializers(tree),
       if (isPrimary)
@@ -550,6 +553,7 @@ final class Members(
         if (tree.kind(initializer) == .superInitializer &&
             tree.leftName(initializer) != .none) {
           name = tree.leftName(initializer);
+          place = initializer;
         }
       }
     }
@@ -561,7 +565,9 @@ final class Members(
     );
     if (constructor == .none) {
       final text = _names.text(name);
-      _declarations.fail(type, "superclass has no constructor '$text'");
+      _declarations
+          .fileOf(type)
+          .failAt(place, "superclass has no constructor '$text'");
     }
     return _types.shapeOf(typeIn(superclass, constructor));
   }
