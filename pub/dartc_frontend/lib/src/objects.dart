@@ -219,39 +219,44 @@ extension on _Builder {
     _Member lookup(_Class c) =>
         c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
-    if (self.kind case final _Instances kind) {
-      final field = args.isEmpty ? _sameField(kind.classes, lookup) : null;
-      if (field != null) {
-        return _as(_readField(self.word, field), held ?? field.kind);
-      }
-      // Each class keeps the values of its own type argument in its own way.
-      final kinds = {for (final c in kind.classes) lookup(c).field?.kind};
-      if (kinds.length > 1 && kinds.any((k) => k is _Storage)) {
-        held ??= _declared(result);
-      }
-      if (held ?? _declared(result) case final result?) {
-        final targets = [for (final c in kind.classes) (c.tag, lookup(c))];
-        if (_needsTable(targets)) {
-          final owners = <_Member, List<_Class>>{};
-          for (final c in kind.classes) {
-            (owners[lookup(c)] ??= []).add(c);
-          }
-          return _sendSelected(
-            self,
-            message,
-            args,
-            [for (final own in owners.values) _Instances(own)],
-            result,
-            after,
-          );
-        }
-      }
-    }
-    return _dispatch(self, lookup, (member, self) {
+    _Typed run(_Member member, _Typed self) {
       _bounding(member.routine);
       final value = _access(member, self, args, isOwn: message.isOwn);
       return held == null ? value : _as(value, held);
-    });
+    }
+
+    final own = self.kind;
+    if (own is! _Instances) return _dispatch(self, lookup, run);
+    final members = [for (final c in own.classes) lookup(c)];
+    final field = args.isEmpty ? _sameField(members) : null;
+    if (field != null) {
+      return _as(_readField(self.word, field), held ?? field.kind);
+    }
+    // Each class keeps the values of its own type argument in its own way.
+    final kinds = {for (final m in members) m.field?.kind};
+    if (kinds.length > 1 && kinds.any((k) => k is _Storage)) {
+      held ??= _declared(result);
+    }
+    if (held ?? _declared(result) case final result?) {
+      final targets = [
+        for (final (i, c) in own.classes.indexed) (c.tag, members[i]),
+      ];
+      if (_needsTable(targets)) {
+        final owners = <_Member, List<_Class>>{};
+        for (final (i, c) in own.classes.indexed) {
+          (owners[members[i]] ??= []).add(c);
+        }
+        return _sendSelected(
+          self,
+          message,
+          args,
+          [for (final classes in owners.values) _Instances(classes)],
+          result,
+          after,
+        );
+      }
+    }
+    return _dispatchTo(members, self, run);
   }
 
   /// Sends [message] through a table to one of [owners], of which each has a
@@ -386,42 +391,62 @@ extension on _Builder {
     if (_coreType(kind) case final core?) {
       return emit(lookup(objects.core(core)), receiver);
     }
+    if (kind is! _Instances) throw const _OutsideSlice();
+    return _dispatchTo(
+      [for (final c in kind.classes) lookup(c)],
+      receiver,
+      emit,
+    );
+  }
+
+  /// Runs [emit] for the one of [members] that the class of the object
+  /// [receiver] has. They are in the order of the classes.
+  _Typed _dispatchTo(
+    List<_Member> members,
+    _Typed receiver,
+    _Typed Function(_Member target, _Typed self) emit,
+  ) {
+    final _Instances(:classes, :types, :nullable) = receiver.kind as _Instances;
     // A null receiver reached through dynamic needs noSuchMethod.
-    if (kind is! _Instances || kind.nullable || kind.types.isNotEmpty) {
-      throw const _OutsideSlice();
-    }
-    final classes = kind.classes;
+    if (nullable || types.isNotEmpty) throw const _OutsideSlice();
     return _selectByTag(
-      [for (final c in classes) (c.tag, lookup(c))],
+      [for (final (i, c) in classes.indexed) (c.tag, members[i])],
       () => _define(ClassTag(receiver.word, usual: objects.usual(classes))),
       (_, from, to) {
         final own = classes.sublist(from, to);
         final self = receiver.as(_Instances(own));
-        return _among(own, lookup, self, (member) => emit(member, self));
+        return _among(
+          own,
+          members.sublist(from, to),
+          self,
+          (member) => emit(member, self),
+        );
       },
     );
   }
 
-  /// Runs [emit] with the member that [lookup] finds in each of [classes],
-  /// which have the same code for it. It names the type arguments that the
-  /// receiver [self] has.
+  /// Runs [emit] with the member that [classes] have as their [members], which
+  /// have the same code. It names the type arguments that the receiver [self]
+  /// has.
   _Typed _among(
     List<_Class> classes,
-    _Member Function(_Class) lookup,
+    List<_Member> members,
     _Typed self,
     _Typed Function(_Member member) emit,
   ) {
-    final first = lookup(classes.first), e = first.routine.element;
+    final first = members.first, e = first.routine.element;
     final owner = e.enclosingElement;
     if (owner is! InterfaceElement || owner.typeParameters.isEmpty) {
       return emit(first);
     }
     final count = owner.typeParameters.length;
-    _Typed run(List<DartType> own) => emit((
-      routine: first.routine.of([...own, ...first.routine.types.skip(count)]),
-      field: first.field,
-      handler: first.handler,
-    ));
+    _Typed run(List<DartType> own) => emit(
+      _Member(
+        first.routine.of([...own, ...first.routine.types.skip(count)]),
+        field: first.field,
+        handler: first.handler,
+      ),
+    );
     final known =
         _argumentsOfThis(self, owner) ??
         switch (self.made) {
@@ -433,11 +458,10 @@ extension on _Builder {
       return _entering(cls, self.word, () => emit(first));
     }
     final own = first.routine.types.take(count).toList();
-    bool isSame(_Class c) =>
-        lookup(c).routine.types.indexed.take(count).every((t) {
-          return t.$2 == own[t.$1];
-        });
-    if (!own.any((t) => t.isOpen) && classes.every(isSame)) return emit(first);
+    bool isSame(_Member m) => m.routine.types.indexed.take(count).every((t) {
+      return t.$2 == own[t.$1];
+    });
+    if (!own.any((t) => t.isOpen) && members.every(isSame)) return emit(first);
     return _enteringAs(
       owner,
       self,
@@ -520,7 +544,7 @@ extension on _Builder {
     bool dynamicCall = false,
     bool isOwn = false,
   }) {
-    final (:routine, :field, :handler) = member;
+    final _Member(:routine, :field, :handler) = member;
     if (handler != null) {
       return _forward(handler, routine, self, args, dynamicCall: dynamicCall);
     }

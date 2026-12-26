@@ -66,6 +66,8 @@ extension _BindingPlan on ObjectPlan {
       throws.settle(_front.failures, readsTraces: _front.readsTraces),
       roots,
     );
+    // Many functions were united or changed, and the old ones are dead.
+    collectNext();
     for (final MapEntry(key: id, value: body) in candidates.entries) {
       _nameBody(id);
       _code._signatures?[id] = body.parameters.length;

@@ -97,8 +97,8 @@ final class _Instances(
         if (!isWithin(t, types)) t,
     ];
     final more = [
-      for (final c in other.classes)
-        if (!classes.contains(c) && !isOneOf(c, types)) c,
+      for (final c in other._classesBeyond(this))
+        if (!isOneOf(c, types)) c,
     ];
     if (wider.isEmpty && more.isEmpty) return other.nullable ? orNull : this;
     return _Instances(
@@ -107,6 +107,19 @@ final class _Instances(
       types: [...types.where((t) => !isWithin(t, wider)), ...wider],
       nullable: nullable || other.nullable,
     );
+  }
+
+  /// The [classes] that [other] does not have, both in the order of their tags.
+  List<_Class> _classesBeyond(_Instances other) {
+    final known = other.classes, beyond = <_Class>[];
+    var i = 0;
+    for (final c in classes) {
+      while (i < known.length && known[i].tag < c.tag) {
+        i++;
+      }
+      if (i == known.length || known[i] != c) beyond.add(c);
+    }
+    return beyond;
   }
 
   /// These objects and those whose arguments are subtypes of theirs.
@@ -141,21 +154,46 @@ final class _Instances(
 
 bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
 
-/// The first word of a field, how it holds a value, and how many words every
-/// object with this field has at least.
-typedef _Field = ({int slot, _Kind kind, int size});
+/// Where a field is: its first word, how it holds a value, and how many words
+/// every object with this field has at least.
+final class _Field(final int slot, final _Kind kind, final int size) {
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _Field &&
+          other.slot == slot &&
+          other.size == size &&
+          other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(slot, kind);
+}
 
 /// A member of a class: its code, the field that it reads or writes, or the
-/// `handler` that gets an Invocation instead of a call.
-typedef _Member = ({_Routine routine, _Field? field, _Routine? handler});
+/// [handler] that gets an Invocation instead of a call.
+final class _Member(
+  final _Routine routine, {
+  final _Field? field,
+  final _Routine? handler,
+}) {
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _Member &&
+          other.routine == routine &&
+          other.field == field &&
+          other.handler == handler;
 
-/// The field that each of [classes] has at the same place, if several do. No
-/// test has to tell them apart to read it.
-_Field? _sameField(List<_Class> classes, _Member Function(_Class) lookup) {
-  if (classes.length < 2) return null;
-  final fields = [for (final c in classes) lookup(c).field];
-  _Field? common = fields.first;
-  for (final field in fields) {
+  @override
+  int get hashCode => routine.hashCode;
+}
+
+/// The field at one place that several classes have as their [members]. No test
+/// has to tell them apart to read it.
+_Field? _sameField(List<_Member> members) {
+  if (members.length < 2) return null;
+  _Field? common = members.first.field;
+  for (final _Member(:field) in members) {
     if (field == null ||
         common == null ||
         field.kind is _Late ||
@@ -301,7 +339,7 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        result[_FieldOf(f, nth)] = (slot: next, kind: kind, size: size);
+        result[_FieldOf(f, nth)] = _Field(next, kind, size);
         next += kind.lanes.length;
       }
     }
@@ -339,15 +377,14 @@ final class _Class(
   ) {
     if (found == null) return _forwarder(message, own);
     final (element: e, :layer, :field) = found;
-    return (
-      routine: _Routine(
+    return _Member(
+      _Routine(
         e,
         [..._given(layer.type, own), ...message.types],
         nth: layer.nth,
         place: field?.kind is _Late ? field : null,
       ),
       field: field,
-      handler: null,
     );
   }
 
@@ -414,9 +451,8 @@ final class _Class(
     }
     final e = promised;
     final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
-    return (
-      routine: _Routine(e, [..._given(owner, own), ...types]),
-      field: null,
+    return _Member(
+      _Routine(e, [..._given(owner, own), ...types]),
       handler: handler,
     );
   }
@@ -439,11 +475,7 @@ final class _Class(
     if (element is! EnumElement) return null;
     final index = element.getInterfaceMember(element.library, 'index')!;
     final routine = _Routine(index, const []);
-    return (
-      routine: routine,
-      field: (slot: 0, kind: _Value.integer, size: 1),
-      handler: null,
-    );
+    return _Member(routine, field: _Field(0, _Value.integer, 1));
   }
 
   static ExecutableElement? _declared(InterfaceElement e, _Message message) {

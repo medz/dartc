@@ -130,7 +130,7 @@ final class FunctionBody<O extends Operation>(
   Iterable<BasicBlock<O>> blocks, {
   final CallSignature signature = const CallSignature(),
 }) {
-  final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
+  final List<BasicBlock<O>> blocks = .unmodifiableOf(blocks);
 
   /// This function with [blocks], or this one itself if they are its own.
   FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) {
@@ -187,7 +187,7 @@ final class FunctionBody<O extends Operation>(
         if (op.trait?.names ?? false) found.addAll(op.callees);
       }
     }
-    return found.isEmpty ? const [] : .unmodifiable(found);
+    return found.isEmpty ? const [] : .unmodifiableOf(found);
   }
 
   /// Whether an operation here is a [trait].
@@ -313,7 +313,7 @@ final class BasicBlock<O extends Operation>._(
     Iterable<(ValueId, O)> definitions,
     Transfer end, {
     bool cold = false,
-  }) : this._(id, lasting(parameters), .unmodifiable(definitions), end, cold);
+  }) : this._(id, lasting(parameters), .unmodifiableOf(definitions), end, cold);
 
   /// This block with what is given in place of its own.
   BasicBlock<O> changed({
@@ -325,7 +325,7 @@ final class BasicBlock<O extends Operation>._(
   }) => ._(
     id ?? this.id,
     parameters == null ? this.parameters : lasting(parameters),
-    definitions == null ? this.definitions : .unmodifiable(definitions),
+    definitions == null ? this.definitions : .unmodifiableOf(definitions),
     end ?? this.end,
     cold ?? this.cold,
   );
@@ -377,7 +377,7 @@ final class BasicBlock<O extends Operation>._(
 /// [values] in a list that never changes. Most lists of a program are empty,
 /// and those take no room.
 List<ValueId> lasting(Iterable<ValueId> values) =>
-    values.isEmpty ? const <ValueId>[] : .unmodifiable(values);
+    values.isEmpty ? const <ValueId>[] : .unmodifiableOf(values);
 
 /// Whether two lists of one length hold the same values.
 bool sameValues<T>(List<T> a, List<T> b) {

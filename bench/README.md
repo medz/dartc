@@ -127,7 +127,7 @@ instructions it executed.
 
 ## Native references
 
-[Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
+[Native acceptance](../CONTRIBUTING.md#native-acceptance) applies to each
 implementation that affects a generated program. Run on **macos-arm64**,
 **linux-arm64** and **linux-x64**. Use a native machine and the compiler
 built from the commit under review.

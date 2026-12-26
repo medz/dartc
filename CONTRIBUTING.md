@@ -92,7 +92,7 @@ why on a line that starts with `// official:`.
   ARM64 and Linux x64 at once, with its
   [native parallel](ARCHITECTURE.md#native-parallelism) behavior: both the
   work that may run in parallel and the work that must stay serial. See
-  [native acceptance](ARCHITECTURE.md#native-acceptance).
+  [native acceptance](#native-acceptance).
 - **Speed first, with no loss of size or memory.** Where a program is slower
   from dartc than from the Dart SDK, find out why and get ahead of it. Optimized
   C is a reference, and the gaps to it are recorded.
@@ -113,6 +113,24 @@ Tests tagged `native` hold on every supported host: they run the ordinary
 command, execute what it builds and call the named functions from C. The SSA
 verifier runs whenever asserts are on, as in every test. Timing does not
 belong in tests.
+
+### Native acceptance
+
+A capability holds on a host once its evidence comes from that host:
+
+| Claim | Evidence |
+| --- | --- |
+| An executable works | Build and run it. Check the target, the output and the exit code. |
+| A library works | Link or load it in a caller of its own with the generated header, and call every export. |
+
+Bytes that another host built only show that builds agree, and an emulator only
+shows behavior. A skipped fixture or a symbol that nobody calls shows nothing. What
+only one system has needs the hosts of that system, on both architectures.
+
+CI runs the quick checks of every pull request, and all of them with the label
+`ci:full`. [The workflow](.github/workflows/ci.yml) lists what runs where. macOS and
+Windows run what Linux [compiled for them](test/support/compile.dart), and compile
+only what tests the compiler itself there.
 
 `test/code_rules_test.dart` checks the rules that a machine can check:
 dependencies between packages, citations of the pinned specification, and

@@ -93,7 +93,7 @@ final class NewChain(
   List<int?> values,
 ) extends InstanceOp {
   /// Other fields hold their constant word, or the index for a null entry.
-  final List<int?> values = .unmodifiable(values);
+  final List<int?> values = .unmodifiableOf(values);
 }
 
 /// The number of the class of an object.

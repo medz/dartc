@@ -217,12 +217,12 @@ void _locals() {
     inliner.update(failing);
     inliner.update(inliner.inline(user, maxValues: 100));
     final local = dissolveObjects(
-      inliner.inline(caller, maxValues: 100),
+      inliner.inline(caller, maxValues: 100).optimize(),
       maxValues: 100,
     );
     expect(
       {make, next, pass}.intersection(local.callees.toSet()),
-      kept ? {next, pass} : isEmpty,
+      kept ? {make, next, pass} : isEmpty,
     );
     expect(
       local.blocks.expand((b) => b.definitions).map((d) => d.$2),

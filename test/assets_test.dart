@@ -27,7 +27,7 @@ void main() {
       final library = '${work.path}/$original';
       final compiled = await command([
         File('test/assets/add.dart').absolute.path,
-        '--kind',
+        '--emit',
         'shared',
         '-o',
         library,

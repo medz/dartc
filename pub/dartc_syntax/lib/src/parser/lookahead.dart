@@ -107,7 +107,11 @@ extension on Parser {
   bool _namesParameter(int at) {
     if (_kindAt(at) != .functionWord) return false;
     final end = _skipParameters(at + 1);
-    return end >= 0 && !_kindAt(end).isName && _kindAt(end) != .question;
+    return end >= 0 &&
+        switch (_kindAt(end)) {
+          .question || .thisWord || .superWord => false,
+          final next => !next.isName,
+        };
   }
 
   int _skipTypeParameters(int at) {

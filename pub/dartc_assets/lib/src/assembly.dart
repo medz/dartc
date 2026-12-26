@@ -19,7 +19,7 @@ String? nativeNameProblem(String name) {
 /// Both code generation and placement see the same supply for every ID.
 final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   /// A snapshot shared by selection, reporting and placement.
-  final Map<String, CodeSupply> supplies = Map.unmodifiable(given);
+  final Map<String, CodeSupply> supplies = Map.unmodifiableOf(given);
 
   this {
     for (final MapEntry(key: id, value: supply) in supplies.entries) {
@@ -39,7 +39,7 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
     }
   }
 
-  late final _linux = Map<String, CodeSupply>.unmodifiable({
+  late final _linux = Map<String, CodeSupply>.unmodifiableOf({
     for (final MapEntry(:key, :value) in supplies.entries)
       key: value is LibraryFile ? value.forLinux : value,
   });

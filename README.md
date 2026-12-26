@@ -123,6 +123,14 @@ dartc hello.dart -o hello
 Hello Ada, Grace!
 ```
 
+While you work on a program, `dartc run` compiles and runs it in one step and
+`dartc check` only reports its errors:
+
+```sh
+dartc run hello.dart Ada Grace
+dartc check hello.dart
+```
+
 For a Dart project, resolve its dependencies before compiling the entry point:
 
 ```sh
@@ -172,14 +180,14 @@ Build a shared library and its C/C++ header.
 On macOS:
 
 ```sh
-dartc math.dart --kind shared \
+dartc math.dart --emit shared \
   -o build/libmath.dylib --header build/math.h
 ```
 
 On Linux:
 
 ```sh
-dartc math.dart --kind shared \
+dartc math.dart --emit shared \
   -o build/libmath.so --header build/math.h
 ```
 
@@ -228,9 +236,9 @@ An executable is ready to run. Libraries let you bring compiled Dart functions i
 
 | Output | Use it when… | Command |
 | --- | --- | --- |
-| Object file | Another build system will link the code. | `dartc math.dart --kind object -o math.o` |
-| Static library | You want an archive for native linking. | `dartc math.dart --kind static -o libmath.a` |
-| Shared library | Another program will load the code at runtime. | `dartc math.dart --kind shared -o libmath.dylib` |
+| Object file | Another build system will link the code. | `dartc math.dart --emit object -o math.o` |
+| Static library | You want an archive for native linking. | `dartc math.dart --emit static -o libmath.a` |
+| Shared library | Another program will load the code at runtime. | `dartc math.dart --emit shared -o libmath.dylib` |
 
 Use `.so` for shared-library filenames on Linux. Add `--header math.h` to generate C/C++ declarations for the exported functions.
 
@@ -268,7 +276,7 @@ The CLI targets the host unless you pass `--target`. For example, to
 compile a shared library for Linux ARM64, run
 
 ```sh
-dartc math.dart --kind shared \
+dartc math.dart --emit shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
@@ -281,7 +289,7 @@ Cross-compilation does not require a matching host. Running or loading the resul
 [Target options](pub/dartc/lib/src/api/options.dart)
 
 dartc refuses a program that it does not support completely, with the position
-of what is missing. [Native checks](ARCHITECTURE.md#native-acceptance)
+of what is missing. [The rules of all stages](ARCHITECTURE.md#the-pipeline)
 
 On Linux, an executable with no remaining imports starts directly
 from the kernel. It can print, allocate and run native workers without a
@@ -300,9 +308,9 @@ The usual build of an app takes the library and signs it. For Xcode, put one
 static library for devices and one for the simulator in a framework:
 
 ```sh
-dartc math.dart --kind static --target ios-arm64 \
+dartc math.dart --emit static --target ios-arm64 \
   --header build/include/math_dart.h -o build/device/libmath.a
-dartc math.dart --kind static --target ios-simulator-arm64 \
+dartc math.dart --emit static --target ios-simulator-arm64 \
   -o build/simulator/libmath.a
 xcodebuild -create-xcframework \
   -library build/device/libmath.a -headers build/include \
@@ -317,10 +325,10 @@ For Android, put a shared library for each processor where Gradle looks for
 them, and let CMake link the C that Java calls:
 
 ```sh
-dartc math.dart --kind shared --target android-arm64 \
+dartc math.dart --emit shared --target android-arm64 \
   --header app/src/main/cpp/math_dart.h \
   -o app/src/main/jniLibs/arm64-v8a/libmath.so
-dartc math.dart --kind shared --target android-x64 \
+dartc math.dart --emit shared --target android-x64 \
   -o app/src/main/jniLibs/x86_64/libmath.so
 ```
 
@@ -351,16 +359,30 @@ A program reserves 13 GB of addresses for its heap when it first allocates, and 
 <summary><strong>Command reference</strong></summary>
 
 ```sh
-dartc <source.dart> -o <output> [options]
+dartc build <source.dart> -o <output> [options]
+dartc run [options] <source.dart> [arguments]
+dartc check <source.dart> [options]
 ```
+
+`build` compiles a program or a library, and is what dartc does without a
+command: `dartc app.dart -o app`. `run` compiles a program to a temporary
+directory, runs it with the arguments behind the source file and ends with its
+exit code. It takes the options for programs. `check` reports the errors of a
+program or a library and its packages, and takes `--define` and
+`--diagnostics`. `dartc <command> --help` lists the options of each, and
+`dartc --version` shows the version.
+
+dartc ends with 0 if all went well, 1 if the program has an error, and 64 if the
+command line has one.
 
 | Option | Purpose |
 | --- | --- |
-| `-o <path>` | Set the required output path. |
-| `--kind <kind>` | Select `exe`, `object`, `static` or `shared`. Defaults to `exe`. |
+| `-o <path>` | Set the required output path. Also `--output`. |
+| `--emit <kind>` | Select `exe`, `object`, `static` or `shared`. Defaults to `exe`. |
 | `--header <path>` | Write C/C++ declarations for native exports. |
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
+| `--no-optimize` | Compile in less time to a slower program. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
 | `--threads <number>` | Set the most threads that share [independent work](#native-parallelism) of the program and its garbage collections, `1` for none beside its own. Without it, the work and the CPUs available at run time decide. |
 | `--split` | Write the libraries that the program imports deferred to files in `<output>.features`, which it loads when `loadLibrary()` is called. A missing file makes that fail with a `DeferredLoadException` until it is there. `manifest.json` lists the files of each feature. For executables. |
@@ -368,6 +390,8 @@ dartc <source.dart> -o <output> [options]
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+| `--diagnostics <format>` | Print errors as `text`, the default, or as `json`: an object on each line of the error output with `path`, `line`, `column` and `message`. An error without a place has only `message`. |
+| `--timings` | Print how long each part of the build took. |
 
 ### Packages at run time
 

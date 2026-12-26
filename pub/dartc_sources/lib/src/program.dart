@@ -109,7 +109,7 @@ final class _Loader(
       tables.scopes;
       final problems = _problemsIn(tables, libraries);
       if (problems.isNotEmpty) throw CompileFailure(problems);
-      return Program._(tables, List.unmodifiable(libraries), _disk);
+      return Program._(tables, List.unmodifiableOf(libraries), _disk);
     } on analysis.ProgramFailure catch (failure) {
       throw CompileFailure([_problem(failure)]);
     }

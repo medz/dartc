@@ -7,6 +7,9 @@ final class _Elements(
 
   /// Whether the elements are entries, or null while that is not known.
   final bool? isMap,
+
+  /// Whether this is known to be a set, so that a literal in it is one too.
+  final bool isSet = false,
 }) {
   /// The types that were found of elements, and of keys and values.
   final found = <List<TypeId>>[];
@@ -100,6 +103,7 @@ extension on Inference {
     final elements = _Elements(
       isMap == null ? const [TypeId.unknown] : partial,
       isMap: isMap,
+      isSet: isMap == false && type != _program.headers.list,
     );
     for (final element in list) {
       _element(element, elements);
@@ -175,7 +179,8 @@ extension on Inference {
     final iterable = _program.coreClass('Iterable');
     final map = _program.coreClass('Map'), isMap = elements.isMap;
     final wanted = elements.wanted;
-    var context = isMap == null || wanted.every((t) => t == TypeId.unknown)
+    final tellsNothing = wanted.every((t) => t == TypeId.unknown);
+    var context = isMap == null || tellsNothing && !elements.isSet
         ? TypeId.unknown
         : _types.interface(isMap ? map : iterable, wanted);
     if (_tree.kind(node) == .nullSpread) context = _types.nullable(context);

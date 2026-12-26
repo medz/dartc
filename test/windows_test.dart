@@ -24,7 +24,7 @@ void main() {
       ('assets/bindings', 'exe', ['made.exe']),
       ('library/steps', 'shared', ['made.dll', 'made.lib']),
     ]) {
-      final arguments = ['test/$source.dart', '--kind', kind, '-o'];
+      final arguments = ['test/$source.dart', '--emit', kind, '-o'];
       final path = '${work.path}\\$kind';
       await _dartc(libraries, [...arguments, '$path\\here\\${files.first}']);
       expect(

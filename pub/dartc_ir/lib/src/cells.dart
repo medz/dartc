@@ -69,7 +69,7 @@ sealed class RecordOp() extends MirOp {
 
 /// Field values in positional then named order, after source-order evaluation.
 final class ConstructRecord(Iterable<ValueId> fields) extends RecordOp {
-  final List<ValueId> fields = .unmodifiable(fields);
+  final List<ValueId> fields = .unmodifiableOf(fields);
 }
 
 /// Reads a field at its index in the record's shape.

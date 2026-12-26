@@ -94,7 +94,7 @@ void main() => print($body);
         ..createSync(recursive: true);
       final built = await command([
         'test/assets/add.dart',
-        ...['--kind', 'shared', '--target', target.label, '-o', library.path],
+        ...['--emit', 'shared', '--target', target.label, '-o', library.path],
       ]);
       expect(built.code, 0, reason: built.errors);
       libraries[target] = library.readAsBytesSync();

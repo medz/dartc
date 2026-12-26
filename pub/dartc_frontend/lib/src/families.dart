@@ -248,7 +248,9 @@ extension on _Builder {
     if (found(c) case final member?) {
       if (access != .method && access != .call ||
           _applies(member.routine, args)) {
-        return _among(classes, (c) => found(c)!, receiver, (member) {
+        return _among(classes, [for (final c in classes) found(c)!], receiver, (
+          member,
+        ) {
           if (access == .getter) return _dynamicRead(member, receiver);
           if (access == .setter) {
             return _access(member, receiver, args, dynamicCall: true);
@@ -263,7 +265,7 @@ extension on _Builder {
         return _callValue(
           _among(
             classes,
-            (c) => _openMember(c, read)!,
+            [for (final c in classes) _openMember(c, read)!],
             receiver,
             (getter) => _dynamicRead(getter, receiver),
           ),
@@ -283,8 +285,8 @@ extension on _Builder {
   /// [member] with the bound of each type parameter that got no argument.
   /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13331)
   _Member _bounded(_Member member) {
-    final (:routine, :field, :handler) = member;
-    return (routine: _withBounds(routine), field: field, handler: handler);
+    final _Member(:routine, :field, :handler) = member;
+    return _Member(_withBounds(routine), field: field, handler: handler);
   }
 
   _Routine _withBounds(_Routine routine) {
