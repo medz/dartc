@@ -28,6 +28,11 @@ Map<String, int> linuxStorage(Iterable<Relocation> code) => {
 Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
     Fragment.assembled(symbol, _bytes(machine, fill: false));
 
+/// Copies or fills up to 64 bytes on ARM64, and goes to [longer] for more. A
+/// program that has that from another image takes longer to get there.
+Fragment fewBytes(String symbol, String longer, {required bool fill}) =>
+    Fragment.assembled(symbol, _armBytes(fill, longer: longer));
+
 /// Copies or fills any number of bytes and returns the destination.
 ///
 /// Up to 96 bytes are read completely before anything is written, by reads
@@ -42,10 +47,10 @@ Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
 TextSection _bytes(ElfMachine machine, {required bool fill}) =>
     machine == .arm64 ? _armBytes(fill) : _x64Bytes(fill);
 
-TextSection _armBytes(bool fill) {
+TextSection _armBytes(bool fill, {String? longer}) {
   final a = Arm64Assembler();
-  final small = CodeLabel(), more = CodeLabel(), descend = CodeLabel();
-  final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
+  final small = CodeLabel(), more = CodeLabel();
+  final both = CodeLabel(), long = CodeLabel();
   void finish() => a
     ..vector(0, 0, 0, load: false)
     ..vector(fill ? 0 : 1, 5, -16, load: false)
@@ -79,6 +84,20 @@ TextSection _armBytes(bool fill) {
     ..vector(fill ? 0 : 3, 5, -32, load: false);
   finish();
   a.bind(long);
+  if (longer != null) {
+    a.tailCall(longer);
+  } else {
+    _armLong(a, both, fill: fill);
+  }
+  a.bind(small);
+  if (fill) a.floatToBits(3, 0);
+  _armSmall(a, fill);
+  return a.finish().text;
+}
+
+/// The rest of [_armBytes] for more than 64 bytes, up to what [both] writes.
+void _armLong(Arm64Assembler a, CodeLabel both, {required bool fill}) {
+  final descend = CodeLabel(), rest = CodeLabel();
   if (!fill) a.vectorPair(6, 7, 4, -64, load: true);
   a
     ..cmpImmediate(2, 96)
@@ -104,10 +123,6 @@ TextSection _armBytes(bool fill) {
       ..vectorPair(6, 7, 0, 32, load: false)
       ..jump(both);
   }
-  a.bind(small);
-  if (fill) a.floatToBits(3, 0);
-  _armSmall(a, fill);
-  return a.finish().text;
 }
 
 /// Clears lines of the cache without a store for each part, then goes to
