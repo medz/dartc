@@ -70,14 +70,25 @@ extension on _Builder {
     List<_Typed> values, {
     _Typed? room,
   }) {
-    final kind = _slotsOf(element), length = _number(values.length);
+    final slots = _filledSlots(element, values, room: room);
+    return _newList(
+      objects.own(name, [element]),
+      [element],
+      slots,
+      _number(values.length),
+    );
+  }
+
+  /// A storage with [values], which has [room] for more.
+  _Typed _filledSlots(DartType element, List<_Typed> values, {_Typed? room}) {
+    final kind = _slotsOf(element);
     final slots = values.isEmpty && room == null
         ? _createStorage(kind, 'empty', const [])
-        : _createStorage(kind, null, [room ?? length]);
+        : _createStorage(kind, null, [room ?? _number(values.length)]);
     for (final (i, value) in values.indexed) {
       _writeSlot(kind, slots.word, _literal(i), value);
     }
-    return _newList(objects.own(name, [element]), [element], slots, length);
+    return slots;
   }
 
   _Typed _createOwn(

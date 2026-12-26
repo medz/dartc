@@ -303,9 +303,9 @@ dartc math.dart --emit shared \
 Secure connections with `dart:io` use the libraries of iOS. Android has none for
 programs, so clients there use [`pub/tls`](pub/tls), which is written in Dart and
 [has had no outside audit](pub/tls/SECURITY.md). They trust the roots of the
-system that the user has not turned off, and do not read the
-`network_security_config` of the app. Servers, clients with a certificate of
-their own and PKCS #12 still need OpenSSL there, as `libssl.so.3` and
+system that the user has not turned off, do not read the
+`network_security_config` of the app, and take keys of RSA, P-256 and P-384 for a
+certificate of their own. Servers still need OpenSSL there, as `libssl.so.3` and
 `libcrypto.so.3`, and fail without it.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.

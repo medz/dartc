@@ -207,6 +207,19 @@ int _products(MirFunction function) => [
       if (op case LanesArithmetic(operation: .polynomialLow)) op,
 ].length;
 
+/// Expects that the highest number is outside of a table and shifts all bits
+/// out.
+void _expectHighest() {
+  const most = -1 >>> 1;
+  final looked = _Writer(1);
+  _expectAlone(looked, looked.look(4, looked.number(most)));
+  for (final signed in [false, true]) {
+    final w = _Writer(1), n = w.parameters.single;
+    final bits = IntShiftRight(n, w.number(most), signed: signed);
+    _expectAlone(w, w.add(bits));
+  }
+}
+
 /// Expects that a function asks once, and is right with and without them.
 void _expectAsks() {
   final round = _tableRound();
@@ -307,6 +320,8 @@ void main() {
     );
     _expectAlone(w, w.look(4, place));
   });
+
+  test('the highest number is a count and a place', _expectHighest);
 
   test('a program can ask for the instructions', _expectAsks);
 }

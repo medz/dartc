@@ -77,7 +77,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_object/dartc_object.dart',
   },
-  'dartc_libraries': {'tls/system.dart', 'tls/tls.dart'},
+  'dartc_libraries': {'tls/files.dart', 'tls/system.dart', 'tls/tls.dart'},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
     'dartc_aarch64/assembler.dart',
