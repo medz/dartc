@@ -89,19 +89,41 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
 
   void _findParents() {
     _parents = Int32List(order.length)..fillRange(1, order.length, -1);
-    // Reverse postorder gives a known predecessor before every other block.
-    for (var changed = true; changed;) {
-      changed = false;
+    late final walked = Int32List(order.length);
+    var walk = 0;
+    // Reverse postorder gives a known predecessor before every other block. Only
+    // one that is not known yet can move a parent that was found.
+    for (var again = true, first = true; again; first = false) {
+      again = false;
+      var start = _bounds.first;
       for (var block = 1; block < order.length; block++) {
+        final end = _bounds[block], many = end - start > 4;
         var parent = -1;
-        for (var i = _bounds[block - 1]; i < _bounds[block]; i++) {
-          final p = _sources[i];
-          if (_parents[p] < 0) continue;
-          parent = parent < 0 ? p : _common(parent, p);
+        walk++;
+        for (var i = start; i < end; i++) {
+          var p = _sources[i];
+          if (_parents[p] < 0) {
+            again = true;
+            continue;
+          }
+          if (parent < 0) {
+            parent = p;
+            continue;
+          }
+          if (many) {
+            // From where an earlier walk was, the way leads to the parent.
+            while (p > parent && walked[p] != walk) {
+              walked[p] = walk;
+              p = _parents[p];
+            }
+            if (p >= parent) continue;
+          }
+          parent = _common(parent, p);
         }
+        start = end;
         if (_parents[block] != parent) {
           _parents[block] = parent;
-          changed = true;
+          again |= !first;
         }
       }
     }
@@ -191,17 +213,15 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// The blocks that [block] dominates, itself first.
   Iterable<BlockId> dominated(BlockId block) {
     final place = _places[block.index], at = _positions[place];
-    return _byPosition
-        .getRange(at, at + _counts[place])
-        .map((place) => order[place]);
+    return _byPosition.sublist(at, at + _counts[place]);
   }
 
-  late final Int32List _byPosition = () {
-    final places = Int32List(order.length);
-    for (final (place, at) in _positions.indexed) {
-      places[at] = place;
+  late final List<BlockId> _byPosition = () {
+    final blocks = order.toList();
+    for (var i = 0; i < blocks.length; i++) {
+      blocks[_positions[i]] = order[i];
     }
-    return places;
+    return blocks;
   }();
 
   bool reaches(BlockId block) => _places[block.index] >= 0;
