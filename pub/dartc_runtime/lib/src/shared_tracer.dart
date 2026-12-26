@@ -145,6 +145,8 @@ final class _SharedTracer(_Features features, final int _places)
     );
     final [found, above] = wait.parameters;
     wait.add(Prefetch(found));
+    // Many an object goes on in the next line.
+    wait.add(Prefetch(wait.offset(found, 64)));
     final word = wait.shiftedRight(wait.distance(start, found), 9);
     wait.add(Prefetch(_place(wait, word)));
     wait.write(place(wait, put), 0, found);
