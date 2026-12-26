@@ -66,7 +66,8 @@ final class _RegExpProgram(
   final Storage<int> code,
   final Storage<_CharSet> sets,
   final int registerCount,
-  final int groupCount, {
+  final int groupCount,
+  RegExp flags, {
 
   /// The text that each match begins with, if it has more than one unit.
   required final String prefix,
@@ -77,13 +78,14 @@ final class _RegExpProgram(
 
   /// Whether a match is only at the start of the text.
   required final bool isAtStart,
-  required final String pattern,
-  required final bool isMultiLine,
-  required final bool isCaseSensitive,
-  required final bool isUnicode,
-  required final bool isDotAll,
   required final Map<String, List<int>> names,
-});
+}) {
+  final pattern = flags.pattern;
+  final isMultiLine = flags.isMultiLine;
+  final isCaseSensitive = flags.isCaseSensitive;
+  final isUnicode = flags.isUnicode;
+  final isDotAll = flags.isDotAll;
+}
 
 final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   final _code = <int>[];
@@ -100,7 +102,6 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
 
   _RegExpProgram compile(_Term term, Map<String, List<int>> names) {
     _emit(term);
-    _add(_Code.save, 1);
     _add(_Code.match);
     final code = Storage<int>(_code.length);
     for (var i = 0; i < _code.length; i++) {
@@ -112,19 +113,18 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
     }
     final prefix = StringBuffer(), start = <int>[];
     _addPrefix(term, prefix);
+    final isAtStart = _isAtStart(term);
     return _RegExpProgram(
       code,
       sets,
       _registers,
       _groupCount,
+      _flags,
       prefix: prefix.length > 1 ? prefix.toString() : '',
-      first: _addStarts(term, start) ? _CharSet(_unionOf(start)) : null,
-      isAtStart: _isAtStart(term),
-      pattern: _flags.pattern,
-      isMultiLine: _flags.isMultiLine,
-      isCaseSensitive: _flags.isCaseSensitive,
-      isUnicode: _flags.isUnicode,
-      isDotAll: _flags.isDotAll,
+      first: !isAtStart && _addStarts(term, start)
+          ? _CharSet(_unionOf(start))
+          : null,
+      isAtStart: isAtStart,
       names: names,
     );
   }
@@ -137,8 +137,8 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
 
   void _emit(_Term term) {
     switch (term) {
-      case _SetTerm(:final set):
-        _emitSet(set);
+      case _SetTerm():
+        _emitSet(term);
       case _Sequence(:final terms):
         (_isBackward ? terms.reversed : terms).forEach(_emit);
       case _Choice(:final options):
@@ -173,7 +173,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
     if (isAfterRepeat) _afterRepeat = _code.length;
   }
 
-  void _emitSet(_CharSet set) {
+  void _emitSet(_SetTerm set) {
     final unit = set.single;
     if (_isUnit(unit)) {
       if (!_isBackward && _afterRepeat == _code.length) {
@@ -181,7 +181,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
       }
       _add(_isBackward ? _Code.unitBefore : _Code.unit, unit);
     } else {
-      _add(_isBackward ? _Code.setBefore : _Code.set, _indexOf(set));
+      _add(_isBackward ? _Code.setBefore : _Code.set, _indexOf(set.bounds));
     }
   }
 
@@ -192,16 +192,16 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
       code < 0x10000 &&
       !(_flags.isUnicode && code & 0xf800 == 0xd800);
 
-  int _indexOf(_CharSet set) {
-    _sets.add(set);
+  int _indexOf(List<int> bounds) {
+    _sets.add(_CharSet(bounds));
     return _sets.length - 1;
   }
 
   void _emitChoice(List<_Term> options) {
     final jumps = <int>[];
-    for (final option in options.take(options.length - 1)) {
+    for (var i = 0; i < options.length - 1; i++) {
       final next = _add(_Code.split, 0) - 1;
-      _emit(option);
+      _emit(options[i]);
       jumps.add(_add(_Code.jump, 0) - 1);
       _code[next] = _code.length;
     }
@@ -216,7 +216,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
     if (body is _SetTerm && !_isBackward) {
       _add(
         isGreedy ? _Code.longest : _Code.shortest,
-        _indexOf(body.set),
+        _indexOf(body.bounds),
         min,
         max,
         -1,
@@ -230,7 +230,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
       _emitOptional(term, max == _unlimited);
       return;
     }
-    if (min == 1 && max == _unlimited && body.least > 0) {
+    if (min == 1 && max == _unlimited && body.consumes) {
       final start = _code.length;
       _emitBody(term);
       _add(isGreedy ? _Code.splitLast : _Code.split, start);
@@ -260,7 +260,7 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   void _emitOptional(_Repeat term, bool isLoop) {
     final start = _code.length;
     final end = _add(term.isGreedy ? _Code.split : _Code.splitLast, 0) - 1;
-    final place = term.body.least == 0 ? _registers++ : -1;
+    final place = term.body.consumes ? -1 : _registers++;
     if (place >= 0) _add(_Code.save, place);
     _emitBody(term);
     if (place >= 0) _add(_Code.moved, place);
@@ -290,8 +290,8 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   /// tells whether that is all of it.
   bool _addPrefix(_Term term, StringBuffer prefix) {
     switch (term) {
-      case _SetTerm(:final set) when _isUnit(set.single):
-        prefix.writeCharCode(set.single);
+      case _SetTerm() when _isUnit(term.single):
+        prefix.writeCharCode(term.single);
         return true;
       case _Sequence(:final terms):
         return terms.every((term) => _addPrefix(term, prefix));
@@ -306,16 +306,17 @@ final class _RegExpCompiler(final RegExp _flags, final int _groupCount) {
   /// tells whether each match has one of them.
   bool _addStarts(_Term term, List<int> starts) {
     switch (term) {
-      case _SetTerm(:final set):
-        starts.addAll(set.bounds);
+      case _SetTerm():
+        starts.addAll(term.bounds);
         return true;
       case _Sequence(:final terms):
         return terms.any((term) => _addStarts(term, starts));
       case _Choice(:final options):
-        return options
-            .map((option) => _addStarts(option, starts))
-            .toList()
-            .every((isKnown) => isKnown);
+        // Every branch must contribute, even after one that may match empty.
+        return options.fold(
+          true,
+          (all, option) => all & _addStarts(option, starts),
+        );
       case _GroupTerm(:final body):
         return _addStarts(body, starts);
       case _Repeat(:final body, :final min):
