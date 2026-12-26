@@ -137,6 +137,21 @@ something other than documents, so merge `main` when it is needed.
 dependencies between packages, citations of the pinned specification, and
 the length of files and functions.
 
+### Upstreams
+
+`third_party` pins commits of other repositories. Once a day the
+[Upstreams](.github/workflows/upstreams.yml) workflow compares each with the
+default branch of its upstream. Only changes below the directories that dartc
+reads count, which `tool/upstreams.dart` lists with the reason: the
+specification and the adopted features of the language, and the tests of co19
+that the conformance run takes.
+
+An upstream with such changes has one open issue with the label
+`upstream update`. It names the commit to pin, the commits to take and where
+they change files, and it is rewritten as the upstream goes on. It closes once
+`main` pins a commit that has them all. Closing it as not planned keeps it
+closed until the upstream has more.
+
 ### Tests of the Dart SDK
 
 The Dart SDK has tests of its standard libraries, which show where dartc
