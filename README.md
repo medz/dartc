@@ -143,8 +143,9 @@ dartc test
 dartc test test/parser_test.dart
 ```
 
-It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, but not
-`dart_test.yaml`, and has no filters by name or tag. `Isolate.packageConfig` and
+It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
+only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
+no filters by name or tag. `Isolate.packageConfig` and
 `Isolate.resolvePackageUri` give null, as in every compiled program.
 
 For a Dart project, resolve its dependencies before compiling the entry point:

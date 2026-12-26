@@ -57,7 +57,7 @@ final class TestFile._(
     r'^@\s*(?:\w+\s*\.\s*)?(TestOn|Skip|Timeout)\b(.*)$',
     dotAll: true,
   );
-  static final _text = RegExp(r'''^\s*\(\s*(['"])(.*?)\1''', dotAll: true);
+  static final _text = RegExp(r'''^\s*\(\s*r?(['"])(.*?)\1''', dotAll: true);
 
   /// What a selector can ask for that is true here.
   static final _platform = {

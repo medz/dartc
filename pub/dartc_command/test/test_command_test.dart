@@ -48,6 +48,7 @@ void main() {
       read("@TestOn('browser') import 'a.dart';").skipped,
       'only for browser',
     );
+    expect(read("@TestOn(r'windows ? a : b') library;").skipped, isNotNull);
     expect(read("@Tags(['a']) @TestOn('vm') library;").skipped, isNull);
     final limited = read(
       "@test.Timeout.factor(2)\n@Tags(['a'])\nimport 'a.dart' as test;",
@@ -106,7 +107,7 @@ void main() => test('waits', () => Completer<void>().future);
   _write('test/ends_test.dart', '''
 import 'dart:io';
 import 'package:test/test.dart';
-void main() => test('ends', () => exit(3));
+void main() => test('ends', () => exit(0));
 ''');
   _write('test/web_test.dart', '''
 @TestOn('browser')
@@ -125,7 +126,8 @@ import 'package:nowhere/nowhere.dart';
     lines,
     containsAll([
       '${path}passes_test.dart: +2: All tests passed!',
-      '${path}ends_test.dart: The process ended with exit code 3.',
+      '${path}ends_test.dart: The process ended with exit code 0 before '
+          'its tests did.',
       '${path}web_test.dart: skipped, only for browser',
       '2 of 3 files failed:',
       '  ${path}ends_test.dart',

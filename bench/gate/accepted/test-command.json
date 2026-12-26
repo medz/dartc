@@ -1,6 +1,6 @@
 {
   "why": "`dartc test` compiles the tests of a package and runs each file in a process of its own. A third is its loop, which starts the processes and tells what they said. The rest reads the annotations of the files, writes the program and explains the command.",
   "bytes": {
-    "dartc": 14600
+    "dartc": 15600
   }
 }

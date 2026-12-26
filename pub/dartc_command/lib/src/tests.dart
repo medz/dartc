@@ -30,10 +30,22 @@ Future<int> runTests(
   final lock = (File(
     '${options.source}.lock',
   )..createSync(recursive: true)).openSync(mode: .write);
-  lock.lockSync(.blockingExclusive);
-  File(options.source).writeAsStringSync(_entryOf(files));
-  await build();
+  try {
+    lock.lockSync(.blockingExclusive);
+    File(options.source).writeAsStringSync(_entryOf(files));
+    await build();
+    return await _runEach(files, options, output);
+  } finally {
+    lock.closeSync();
+  }
+}
 
+/// Runs the program that [options] name for each of [files].
+Future<int> _runEach(
+  List<TestFile> files,
+  CommandOptions options,
+  StringSink output,
+) async {
   final failed = <String>[];
   var next = 0;
   Future<void> work() async {
@@ -49,11 +61,11 @@ Future<int> runTests(
       final lines = [
         for (final text in ['${result.stdout}', '${result.stderr}'])
           if (text.trim().isNotEmpty) text.trimRight(),
-        // Tests that fail give 1.
-        if (code != 0 && code != 1) 'The process ended with exit code $code.',
+        if (code != _passed && code != 1)
+          'The process ended with exit code $code before its tests did.',
       ].join('\n');
       output.writeln('$path:${lines.contains('\n') ? '\n' : ' '}$lines');
-      if (code != 0) failed.add(path);
+      if (code != _passed) failed.add(path);
     }
   }
 
@@ -63,7 +75,6 @@ Future<int> runTests(
   for (final worker in workers) {
     await worker;
   }
-  lock.closeSync();
   if (failed.isEmpty) {
     output.writeln('All ${files.length} files passed.');
     return 0;
@@ -76,6 +87,10 @@ Future<int> runTests(
 }
 
 const _text = Utf8Codec(allowMalformed: true);
+
+/// The exit code of tests that pass. It is not 0, which a test may end the
+/// process with before others have run. Tests that fail give 1.
+const _passed = 79;
 
 /// The program that runs the tests of the one of [files] whose number it is
 /// given. Nothing that they leave open keeps it from ending.
@@ -96,7 +111,7 @@ String _entryOf(List<TestFile> files) {
     tests.writeln(
       timeout == null
           ? '  () => _start(t$i.main),'
-          : "  () => group('', () => _start(t$i.main), timeout: $timeout),",
+          : '  () => _limit(t$i.main, $timeout),',
     );
   }
   return '''
@@ -107,12 +122,18 @@ $tests];
 Object? _start(Function main) =>
     main is Object? Function() ? main() : main(const <String>[]);
 
+void _limit(Function main, Timeout timeout) => group('', timeout: timeout, () {
+  if (_start(main) is Future) {
+    throw UnsupportedError('@Timeout needs a main that is not asynchronous');
+  }
+});
+
 Future<void> main(List<String> arguments) async {
   final passed = await directRunTests(() async {
     await _tests[int.parse(arguments.single)]();
   });
   await stdout.flush();
-  exit(passed ? 0 : 1);
+  exit(passed ? $_passed : 1);
 }
 ''';
 }
