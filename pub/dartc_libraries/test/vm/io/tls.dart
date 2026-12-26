@@ -62,6 +62,7 @@ final class Files(final String home) {
       'pkcs8 -topk8 -v2 aes-256-cbc -in rsa.key -out secret.key '
       '-passout pass:secret',
     );
+    run('pkcs8 -topk8 -in rsa.key -out empty.key -passout pass:');
     run(
       'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
       'aes-256-cbc -certpbe aes-256-cbc -out rsa.p12 -passout pass:secret',
@@ -160,6 +161,8 @@ Future<void> formats(Files files) async {
     ..useCertificateChain('${files.home}/rsa.pem')
     ..usePrivateKey('${files.home}/secret.key', password: 'secret');
   await echo(secret, files.client);
+  // The password is empty.
+  SecurityContext().usePrivateKey('${files.home}/empty.key');
   for (final name in ['rsa', 'old']) {
     final bundle = File('${files.home}/$name.p12').readAsBytesSync();
     // Some programs mark the end of a value instead of telling its length.

@@ -46,9 +46,8 @@ final class TlsIdentity._(
     while (next >= 0) {
       final last = left.removeAt(next);
       chain.add(last.bytes);
-      next = last.isSelfIssued
-          ? -1
-          : left.indexWhere((one) => isSame(one.subject, last.issuer));
+      // One with the same names may be of an older key, which signed it.
+      next = left.indexWhere((one) => isSame(one.subject, last.issuer));
     }
     return TlsIdentity._(chain, private);
   }

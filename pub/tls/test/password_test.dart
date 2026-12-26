@@ -26,6 +26,7 @@ void main() {
   group('a private key that is encrypted', () => _testKeys(files));
   _testBundles();
   test('a bundle of a chain in any order', () => _testChain(files));
+  test('a chain with a new key of its root', () => _testNewKey(files));
   test('values without a length at the start', _testBer);
 }
 
@@ -293,6 +294,34 @@ void _testChain(_Files files) {
     () => TlsIdentity.pkcs12(read('none.p12'), password: 'secret'),
     _fails,
   );
+}
+
+/// The old key of a root signed the new one, so both have the same names.
+void _testNewKey(_Files files) {
+  final _Files(:openssl, :read) = files;
+  void run(String arguments) => openssl(arguments);
+  run(
+    'req -x509 -newkey rsa:2048 -nodes -keyout old.key -out old.pem '
+    '-subj /CN=Root',
+  );
+  for (final (name, subject, by) in [
+    ('new', 'Root', 'old'),
+    ('signed', 'signed', 'new'),
+  ]) {
+    run(
+      'req -newkey rsa:2048 -nodes -keyout $name.key -out $name.csr '
+      '-subj /CN=$subject',
+    );
+    run(
+      'x509 -req -in $name.csr -CA $by.pem -CAkey $by.key -CAcreateserial '
+      '-out $name.pem',
+    );
+  }
+  final chain = [
+    for (final name in ['signed', 'new', 'old'])
+      certificatesIn(read('$name.pem')).single.bytes,
+  ];
+  expect(TlsIdentity.der(chain, keyIn(read('signed.key'))).certificates, chain);
 }
 
 void _testBer() {

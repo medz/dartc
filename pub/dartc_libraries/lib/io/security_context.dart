@@ -185,7 +185,7 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
   static TlsKey _privateKey(List<int> data, String? password) =>
       _pem(data).isEmpty
       ? _bundle(data, password).$2 ?? (throw const TlsFailure('No private key'))
-      : keyIn(_bytesFrom(data, 0, data.length), password);
+      : keyIn(_bytesFrom(data, 0, data.length), password ?? '');
 
   @override
   void usePrivateKey(String file, {String? password}) =>

@@ -69,7 +69,7 @@ final class _PrivateKey._(
 
 /// The first private key in [file], which is in the text of PEM, and which
 /// [password] may protect.
-TlsKey keyIn(Uint8List file, String? password) =>
+TlsKey keyIn(Uint8List file, String password) =>
     TlsKey(_OwnSession.run(() => own.keyIn(file, password)));
 
 /// The certificates and the key in [file], which is of PKCS #12.
