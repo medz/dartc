@@ -134,6 +134,28 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     _isShared = other._isShared = true;
   }
 
+  /// Gives this table the keys of [other] at the same indices and hashes none,
+  /// if this one is empty, both compare keys in the same way, so that these
+  /// differ here too, and [other] has not much more room than it needs.
+  bool copyKeys(HashTable<K> other) {
+    final cells = other._cells;
+    if (cells == null ||
+        _used > 0 ||
+        other._removed != null ||
+        other.capacity > 4 * other._used ||
+        !identical(keying, other.keying)) {
+      return false;
+    }
+    _keys = other.pack(other._keys, other.capacity);
+    _cells = Bytes(cells.length)..copy(0, cells, 0, cells.length);
+    _mask = other._mask;
+    _shift = other._shift;
+    _used = other._used;
+    _isShared = false;
+    _changes++;
+    return true;
+  }
+
   /// Replaces what belongs to the keys by [pack] of it.
   void packEntries(int capacity);
 
@@ -311,7 +333,6 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
 
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
-    final before = _gone;
     final changes = _changes;
     final doomed = Bytes((_used >> 3) + 1);
     for (var i = 0; i < _used; i++) {
@@ -319,6 +340,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
     }
     checkChanges(changes);
+    _removeAll(doomed);
+  }
+
+  /// Removes the live keys that have a bit in [doomed].
+  void _removeAll(Bytes doomed) {
+    final before = _gone;
     for (var i = 0; i < _used; i++) {
       if (!_isRemoved(doomed, i)) continue;
       if (_isShared) enterAgain();

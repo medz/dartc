@@ -25,8 +25,9 @@ final class Members(
   final _typed = Column();
   static const _inWork = 1;
 
-  /// The members of instances that were looked up, with 1 added, by class and
-  /// key.
+  /// The members of instances that were looked up in the types above, with 1
+  /// added, by class and key. Those with one type above have none unless they
+  /// are far from `Object`, as they are found in a step or two.
   final _found = PairTable();
 
   // Lookup.
@@ -35,14 +36,16 @@ final class Members(
   /// or in one above.
   /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5510-L5677)
   DeclarationId find(ClassId type, int key) {
-    final known = _found.of(type.index, key);
+    final own = _declarations.find(type, key);
+    if (own != .none && !_declarations.isStatic(own)) return own;
+    final isShort =
+        _headers.depthOf(type) & 7 != 0 &&
+        _headers.directlyAbove(type).length < 2;
+    final known = isShort ? 0 : _found.of(type.index, key);
     if (known != 0) return DeclarationId(known - 1);
-    var found = _declarations.find(type, key);
-    if (found == .none || _declarations.isStatic(found)) {
-      found = findAbove(type, key);
-      if (hides(type, key, found)) found = .none;
-    }
-    _found.set(type.index, key, found.index + 1);
+    var found = findAbove(type, key);
+    if (hides(type, key, found)) found = .none;
+    if (!isShort) _found.set(type.index, key, found.index + 1);
     return found;
   }
 

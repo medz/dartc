@@ -210,8 +210,9 @@ extension on _Builder {
     // The code that takes a type from a table, and that puts types into it.
     final code = (open.isEmpty ? 100 : 500) + types.length * (place - gap);
     final first = types.first.$1, last = types.last.$1;
+    final tags = sources._tags;
     return sources
-        ._ask(() => [gap * sources._tags.count(first, last) + code < compared])
+        ._ask(() => [gap * tags.count(first, last) + code < compared])
         .single;
   }
 

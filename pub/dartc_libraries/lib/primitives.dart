@@ -250,8 +250,30 @@ external bool isIndex(int index, int length);
 /// [object], which is a [T] that is not null, without a test.
 external T known<T extends Object>(Object object);
 
+/// [value], which is null only if that is a [T], without a test.
+external T held<T>(T? value);
+
+/// [object], whose class has the very type arguments of [T], or others that its
+/// code treats in the same way. Then it holds values as [T] does.
+external T own<T extends Object>(Object object);
+
+/// Whether [object] is one that [own] can give.
+external bool isOwn<T extends Object>(Object object);
+
 /// The element of a constant list at [index], which is in range.
 external E entryOf<E>(List<E> table, int index);
+
+/// What a loop over [elements] goes through, and -1, or the length of a list.
+external (Iterator<E>, int) startWalk<E>(Iterable<E> elements);
+
+/// The next element after the first [index] ones of the list that [startWalk]
+/// gave with its [length], and how many there are with it, or zero where
+/// [restOf] tells what is next.
+external (int, E?) nextIn<E>(Iterator<E> walked, int length, int index);
+
+/// The next element of an iterator that [startWalk] gave, and 1, or null and
+/// zero at the end. At the end of a list it only checks the [length].
+external (int, E?) restOf<E>(Iterator<E> walked, int length);
 
 /// The low bytes of [value] in the other order, below zero bits.
 external int swapped16(int value);

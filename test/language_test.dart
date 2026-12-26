@@ -139,8 +139,8 @@ void main() {
               source,
               options: CompileOptions(
                 target: target,
-                simplifies: optimize,
-                checksAssertions: checks,
+                optimize: optimize,
+                enableAsserts: checks,
               ),
             ),
         ];

@@ -3,6 +3,7 @@
 ### ⚠️ Breaking changes
 
 - **Programs use several threads by themselves.** `--threads=<number>` and `CompileOptions.threads` set the most threads and replace `--parallel` and `CompileOptions.parallel`; 1 turns it off. Only programs with independent work hold code for it, about 4 KB, and a pair of long sums takes 45% less time. ([#392](https://github.com/medz/dartc/issues/392))
+- **`--emit` replaces `--kind`, and `--no-optimize` replaces `--no-simplify-mir`.** The options of `package:dartc/compiler.dart` have the names of the command line too: `optimize`, `define`, `enableAsserts` and `symbols` replace `simplifies`, `environment`, `checksAssertions` and `namesFunctions` of `CompileOptions`.
 
 ### 🌍 Platforms
 
@@ -14,7 +15,6 @@
 - **`dartc run app.dart` compiles and runs a program in one step**, with the arguments behind the source file, and ends with its exit code, also when Ctrl-C lets the program close its things first. **`dartc check app.dart` only reports the errors** of a program or a library. `dartc build` is what dartc does without a command.
 - **`dartc test` compiles the tests of a package and runs them**, each file in a process of its own. They use `package:test` as they are.
 - **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
-- `--emit` and `--no-optimize` are the names of `--kind` and `--no-simplify-mir` now. The former names still work.
 - **dartc tells every problem at once and shows where it is**, not only the first one of each function. The line of the source is below each message, with a mark under the part that is wrong. Messages say what is expected and what was found, and paths are relative to the working directory. `SourceProblem` has the line and the length of that part as `text` and `length`.
 
 ### ⚡ Speed
@@ -25,6 +25,7 @@
 - **Packages are checked for errors once.** Building `dart_style` takes 16% less time at first and 9% less afterwards, with a quarter less memory.
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
+- **dartc keeps less of what it finds out about types.** Building a large program such as `dartdoc` takes 8% less memory.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
 - **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
@@ -73,6 +74,7 @@
 ### 🧠 Memory
 
 - **Memory goes back to the system after a peak.** A program that stayed at 366 MB after building four million objects once now goes down to 47 MB.
+- **Building large programs takes less memory.** `pana` and `dartdoc` build with 7% less at the peak, because dartc keeps less of what it knows about each function until all are translated.
 - **Generic objects share their run-time types.** A program with 200,000 small ones takes half the memory and a third of the time.
 
 ### 🐛 Fixes

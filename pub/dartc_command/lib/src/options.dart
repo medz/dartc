@@ -87,13 +87,11 @@ final class CommandOptions._({
       reportsTimes: given.has(.timings),
       compile: CompileOptions(
         target: target,
-        environment: {
-          for (final text in given.all(.define)) ..._definition(text),
-        },
-        checksAssertions: command == .test || given.has(.enableAsserts),
-        namesFunctions: given.has(.symbols),
+        define: {for (final text in given.all(.define)) ..._definition(text)},
+        enableAsserts: command == .test || given.has(.enableAsserts),
+        symbols: given.has(.symbols),
         threads: _numberOf(given, .threads),
-        simplifies: !given.has(.noOptimize),
+        optimize: !given.has(.noOptimize),
       ),
     );
   }
@@ -201,13 +199,6 @@ final class Arguments._(final Command command) {
   var wantsHelp = false;
   final _values = <Option, List<String>>{};
 
-  /// What some options were called before. They go with the next version that
-  /// may break programs.
-  static const _former = {
-    '--kind': '--emit',
-    '--no-simplify-mir': '--no-optimize',
-  };
-
   void _read(Iterator<String> rest) {
     while (rest.moveNext()) {
       final argument = rest.current;
@@ -227,8 +218,7 @@ final class Arguments._(final Command command) {
       return _add(.define, argument.substring(2));
     }
     final equals = argument.indexOf('=');
-    var name = equals < 0 ? argument : argument.substring(0, equals);
-    name = _former[name] ?? name;
+    final name = equals < 0 ? argument : argument.substring(0, equals);
     final option =
         _optionOf(name) ?? (throw error('Unknown option: $argument'));
     if (!option.commands.contains(command)) {

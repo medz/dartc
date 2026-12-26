@@ -176,7 +176,7 @@ extension on _Builder {
       final isOpen = type.isOpen, canBe = instancesOf(type);
       Object answer(_Target t) {
         final own = f._typeOfTarget(t);
-        return model.isSubtypeOf(own, type)
+        return f.model.isSubtypeOf(own, type)
             ? true
             : (isOpen || own.isOpen) && canBe(own)
             ? t
@@ -459,13 +459,14 @@ extension on _Builder {
     // A function that is never a general word leaves its tag free here, and so
     // does a class without objects, if this is built again once it has any.
     final unused = sources._asked == null ? const <int>{} : objects.unused;
-    ValueId isAmong(List<int> tags) => _isWithin(
+    final opened = closures.opened, all = sources._tags;
+    ValueId isAmong(List<int> own) => _isWithin(
       tag,
       sources._ask(
-        () => sources._tags.ranges(
-          tags,
+        () => all.ranges(
+          own,
           (tag) => _Tags.isFunction(tag)
-              ? !closures.opened.containsKey(tag)
+              ? !opened.containsKey(tag)
               : unused.contains(tag),
         ),
       ),

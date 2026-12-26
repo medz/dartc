@@ -101,7 +101,7 @@ final class _Compiler(final String packages) {
       final built = await buildExecutable(
         test.path,
         _libraries,
-        CompileOptions(target: hostTarget!, environment: test.environment),
+        CompileOptions(target: hostTarget!, define: test.environment),
         packages: packages,
       );
       writeProgram(built.bytes, output);

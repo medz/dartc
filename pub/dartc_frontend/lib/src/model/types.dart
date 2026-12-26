@@ -152,14 +152,9 @@ final class InterfaceType(
   InterfaceType? asInstanceOf(InterfaceElement superclass) {
     if (identical(superclass, element)) return plain;
     if (isDartCoreNull || isDartAsyncFutureOr) return null;
-    if (_above.containsKey(superclass)) return _above[superclass];
     final type = model.headers.supertypeOf(plain.id, superclass.classId);
-    return _above[superclass] = type == TypeId.none
-        ? null
-        : model.type(type) as InterfaceType;
+    return type == TypeId.none ? null : model.type(type) as InterfaceType;
   }
-
-  late final _above = <InterfaceElement, InterfaceType?>{};
 
   InterfaceType _seen(InterfaceType type) =>
       substitute(type, element.typeParameters, typeArguments) as InterfaceType;
@@ -212,11 +207,14 @@ final class InterfaceType(
 
   @override
   String _keyOf(List<TypeParameterElement> bound) {
-    final from = element.library.isInSdk ? '' : '@${element.library.uri}';
+    final InterfaceElement(:name, :library) = element;
+    // Two libraries can have private classes of one name.
+    final isKnown = library.isInSdk && !name.startsWith('_');
+    final from = isKnown ? '' : '@${library.uri}';
     final arguments = typeArguments.isEmpty
         ? ''
         : '<${_keysOf(typeArguments, bound)}>';
-    return '${element.name}$from$arguments$_suffix';
+    return '$name$from$arguments$_suffix';
   }
 
   late final InterfaceType objectShape = objectShapeOf(this);

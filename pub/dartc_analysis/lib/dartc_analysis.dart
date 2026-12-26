@@ -30,7 +30,7 @@ export 'src/rewriting.dart';
 export 'src/rules/covariance.dart';
 export 'src/scopes.dart';
 export 'src/subtypes.dart';
-export 'src/tables.dart' show PairTable;
+export 'src/tables.dart' show PairAnswers;
 export 'src/type_reader.dart';
 export 'src/type_texts.dart';
 export 'src/typed_body.dart';

@@ -12,7 +12,7 @@ import 'dart:typed_data';
 import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/mailbox.dart';
-import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/primitives.dart' hide own;
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';

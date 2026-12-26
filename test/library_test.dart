@@ -18,7 +18,7 @@ void main() {
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
-        CompileOptions(target: target, simplifies: false),
+        CompileOptions(target: target, optimize: false),
         CompileOptions(target: target, collectsAlways: true),
       ])
         ('steps', kind, options, 'caller'),
@@ -26,7 +26,7 @@ void main() {
     for (final kind in [LibraryKind.object, LibraryKind.shared])
       for (final options in [
         plain,
-        CompileOptions(target: target, simplifies: false),
+        CompileOptions(target: target, optimize: false),
       ])
         ('pairs', kind, options, 'threads'),
     for (final kind in LibraryKind.values)
@@ -56,7 +56,7 @@ void main() {
     for (final kind in [LibraryKind.static, LibraryKind.shared])
       ('features', kind, plain, 'features'),
   ]) {
-    final mode = !options.simplifies
+    final mode = !options.optimize
         ? ' without simplification'
         : options.collectsAlways
         ? ' collecting always'

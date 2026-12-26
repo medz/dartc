@@ -94,7 +94,7 @@ extension on _Builder {
       values,
       given,
       (f, words, types) {
-        final own = _with(message, types);
+        final own = f._with(message, types);
         final classes = f.objects.all(kind), passed = f._passed(args, words);
         if (classes.length > 4 * _few) {
           final declared = f._asDeclared(kind.types.first, own, passed);
@@ -106,7 +106,7 @@ extension on _Builder {
           words.first.as(_Instances(classes)),
           own,
           passed,
-          model.voidType,
+          f.model.voidType,
           after: after,
           held: given,
         );

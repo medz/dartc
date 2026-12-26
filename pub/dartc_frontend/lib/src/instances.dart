@@ -15,7 +15,7 @@ final class _Instance(
 ) extends _Unit {
   this
     : super(
-        _Demand([
+        _Demand.of([
           for (final p in routine.parameters.take(routine.types.length)) p.own,
         ]),
       );
@@ -73,7 +73,15 @@ extension on LibraryMir {
     if (known == null) {
       declarations[id] = routine.element;
       _represent(id, routine, kinds);
-      _wait(_instances[id] = _Instance(id, routine, kinds, limits, origin));
+      _wait(
+        _instances[id] = _Instance(
+          id,
+          routine,
+          _sameKinds(kinds),
+          limits,
+          origin,
+        ),
+      );
       return id;
     }
     final wider = [

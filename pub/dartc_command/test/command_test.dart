@@ -70,6 +70,7 @@ void _arguments() {
     (['a.dart', '-o', 'x', 'b.dart'], 'Only one source file can be given: b'),
     (['a.dart', '-o'], 'Missing value for -o.'),
     (['a.dart', '-o', 'x', '--fast'], 'Unknown option: --fast'),
+    (['a.dart', '-o', 'x', '--kind=exe'], 'Unknown option: --kind=exe'),
     (['a.dart', '-o', 'x', '--symbols=1'], '--symbols takes no value'),
     (['a.dart', '-o', 'x', '--emit=dll'], 'object, static or shared: dll'),
     (['a.dart', '-o', 'x', '--diagnostics=xml'], 'text or json: xml'),
@@ -143,23 +144,16 @@ void main(List<String> arguments) {
     ));
   });
 
-  test('the former names still work, and times are told', () async {
-    final source = _source('void main() => print(3);');
-    final now = '${_work.path}/now', before = '${_work.path}/before';
+  test('the times of a build are told', () async {
     final built = await _command([
-      ...['build', source, '--output', now, '--emit=exe', '--no-optimize'],
-      '--timings',
+      ...['build', _source('void main() => print(3);'), '--timings'],
+      ...['--no-optimize', '--output', '${_work.path}/program'],
     ]);
     expect((built.code, built.output), (0, ''));
     expect(
       built.errors,
       matches(RegExp(r'ms  translate\n(.*\n)*.* ms  in all')),
     );
-    final former = await _command([
-      ...[source, '-o', before, '--kind=exe', '--no-simplify-mir'],
-    ]);
-    expect(former, (code: 0, output: '', errors: ''));
-    expect(File(now).readAsBytesSync(), File(before).readAsBytesSync());
   });
 }
 
@@ -270,11 +264,11 @@ void _requests() {
     'command': command,
     'path': path,
     'target': hostTarget!.name,
-    'simplifies': true,
-    'environment': <String, String>{},
-    'checksAssertions': false,
+    'optimize': true,
+    'define': <String, String>{},
+    'enableAsserts': false,
     'collectsAlways': false,
-    'namesFunctions': false,
+    'symbols': false,
     'threads': null,
   };
 

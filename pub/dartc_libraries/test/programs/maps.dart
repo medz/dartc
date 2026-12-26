@@ -9,6 +9,7 @@ void main() {
   _againstModel(SplayTreeMap<int, int>(), isSorted: true);
   _order();
   _creation();
+  _copies();
   _keys();
   _updates();
   _concurrent();
@@ -86,6 +87,69 @@ void _creation() {
   assert('${Map.fromEntries([const MapEntry(1, 2)])}' == '{1: 2}');
   final texts = squares.map((k, v) => MapEntry('$k', v));
   assert(texts['3'] == 9);
+}
+
+/// Copies are independent of what they were made from.
+void _copies() {
+  for (final length in [1, 4, 5, 9, 100, 1000]) {
+    final map = {for (var key = 0; key < length; key++) key * 7: '$key'};
+    final Map<num, Object?> wide = Map<num, Object?>.of(map);
+    wide[1.5] = null;
+    wide[7] = 'seven';
+    assert(wide.length == (length == 1 ? 3 : length + 1) && wide[0.0] == '0');
+    assert(map.length == length && !map.containsKey(1.5));
+    assert(length == 1 || map[7] == '1');
+
+    // Tables with room left by removed keys, also as the target.
+    for (var key = 1; key < length; key += 2) {
+      assert(map.remove(key * 7) == '$key');
+    }
+    final fewer = Map.of(map)..[7] = 'new';
+    assert(fewer.length == map.length + 1 && fewer.keys.last == 7);
+    assert(_isList(fewer.keys.take(map.length), map.keys));
+    fewer
+      ..clear()
+      ..addAll(map);
+    assert(_isList(fewer.values, map.values) && fewer[7] == null);
+
+    final set = {for (var key = 0; key < length; key++) 'key $key'};
+    final other = set.toSet()..remove('key 0');
+    assert(set.length == length && set.contains('key 0'));
+    assert(other.length == length - 1 && other.add('key 0'));
+    assert(other.last == 'key 0' && other.containsAll(set));
+    final objects = Set<Object>.of(set)..add(length);
+    assert(objects.contains(length) && objects.length == length + 1);
+  }
+  final constant = Map.of(const {'a': 1, 'b': 2})..['c'] = 3;
+  assert(constant.remove('a') == 1 && constant.length == 2);
+  final itself = <int>{};
+  itself.addAll(itself);
+  assert(itself.isEmpty && itself.add(1));
+  itself.addAll(itself);
+  assert(itself.single == 1);
+
+  // Keys that are equal here differ in the source.
+  final identity = Set<List<int>>.identity()
+    ..addAll([
+      [1],
+      [1],
+    ]);
+  final equal = LinkedHashSet<List<int>>(
+    equals: (a, b) => a.first == b.first,
+    hashCode: (key) => key.first,
+  )..addAll(identity);
+  assert(identity.length == 2 && equal.length == 1);
+
+  final growing = <int, int>{};
+  final keys = growing.keys.iterator;
+  growing.addAll({1: 1});
+  var isRefused = false;
+  try {
+    keys.moveNext();
+  } on ConcurrentModificationError {
+    isRefused = true;
+  }
+  assert(isRefused);
 }
 
 void _keys() {

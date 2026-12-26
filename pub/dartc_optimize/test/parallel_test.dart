@@ -154,7 +154,7 @@ void main() {
       final caller = _pair(_caller, _loop);
       for (final op in [
         Invoke(_n, [_n]),
-        ReadBinding((getter: _loop, lane: 0, traced: false)),
+        ReadBinding(BindingWord(_loop, 0, traced: false)),
         NewInstance(1, 0, storage: .heap),
         StaticCall(Declaration(library: 'external', name: 'unknown'), [_n]),
       ]) {

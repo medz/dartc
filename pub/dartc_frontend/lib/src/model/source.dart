@@ -209,7 +209,7 @@ final class Source(
   late final Map<Node, LocalFunctionElement> functions = _index.functions;
   late final _Index _index = _Index(this)..read();
 
-  final _locals = <LocalId, Element>{};
+  late final _locals = <LocalId, Element>{};
 
   /// The variable, the parameter or the function that [local] is.
   Element local(LocalId local) => _locals[local] ??= _index.find(local);
@@ -237,18 +237,18 @@ final class Source(
 
 /// Which function each variable of a source belongs to.
 final class _Index(final Source _source) {
-  final functions = <Node, LocalFunctionElement>{};
+  late final functions = <Node, LocalFunctionElement>{};
 
   /// The first node of each function, those around others at the end.
   final _firsts = <(Node, LocalFunctionElement)>[];
 
   /// The variables that `late` or `const` is in front of.
   /// What stands before each local variable.
-  final _modifiers = <Node, Modifiers>{};
+  late final _modifiers = <Node, Modifiers>{};
   final constants = <Node>[];
 
   /// The patterns that declare each variable, if more than one does.
-  final patterns = <LocalId, List<Node>>{};
+  late final patterns = <LocalId, List<Node>>{};
   late Element _owner = _source.root;
 
   void read() {
@@ -305,7 +305,9 @@ final class _Index(final Source _source) {
 
   Element find(LocalId local) {
     final tree = _source.tree, node = _source.body.nodeOf(local);
-    if (functions[node] case final function?) return function;
+    if (_firsts.isNotEmpty) {
+      if (functions[node] case final function?) return function;
+    }
     final owner = _around(node);
     if (tree.kind(node) == .parameter) {
       return switch (owner) {

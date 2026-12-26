@@ -411,12 +411,29 @@ int _indexAfter(_List<Object?> list, int length, int index) {
   return index < length ? index + 1 : 0;
 }
 
+/// The element of [list] at an [index] that is in range.
+E _slotOf<E>(_List<E> list, int index) {
+  if (isOwn<_List<E>>(list)) return own<_List<E>>(list)._slots[index];
+  rare();
+  return list._at(index);
+}
+
+/// The next element of a list after the first [index] ones, and how many there
+/// are with it, or zero where [_restOf] tells what is next.
+(int, E?) _nextIn<E>(Iterator<E> walked, int length, int index) {
+  if (index < length) {
+    final list = known<_List<E>>(walked);
+    if (list._length == length) return (index + 1, _slotOf<E>(list, index));
+  }
+  return (0, null);
+}
+
 /// The next element of a loop after the first [index] ones, and how many there
 /// are with it, or zero at the end. An iterator does not count them.
 (int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {
   if (index < length) {
     final list = known<_List<E>>(walked);
-    if (list._length == length) return (index + 1, list._at(index));
+    if (list._length == length) return (index + 1, _slotOf<E>(list, index));
   }
   return _restOf<E>(walked, length);
 }
@@ -445,7 +462,7 @@ final class _ListIterator<E>(final _List<E> _list) implements Iterator<E> {
       return false;
     }
     _next = index + 1;
-    _current = _list._slots[index];
+    _current = own<_List<E>>(_list)._slots[index];
     return true;
   }
 

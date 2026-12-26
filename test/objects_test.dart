@@ -46,10 +46,10 @@ void main() {
       }
 
       for (final options in [
-        for (final simplifies in [true, false])
+        for (final optimize in [true, false])
           CompileOptions(
             target: target,
-            simplifies: simplifies,
+            optimize: optimize,
             collectsAlways: true,
           ),
         // What the command builds when it is given no switch.
