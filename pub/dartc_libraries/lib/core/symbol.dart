@@ -22,6 +22,7 @@ final class _Symbol implements Symbol {
 
   int get hashCode => _name.hashCode;
   bool operator ==(Object other) =>
+      identical(this, other) ||
       other is _Symbol && other._name == _name && other._library == _library;
 
   String toString() => 'Symbol("$_name")';
