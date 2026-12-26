@@ -10,12 +10,10 @@ final class _Leaf(final MirFunction body) {
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
-    int offset, {
-    ValueId? destination,
-  }) {
+    int offset,
+  ) {
     final block = body.blocks.single;
     final inputs = _given(body, arguments);
-    if (destination != null) inputs[(block.end as Return).value] = destination;
     ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
     return (
       [

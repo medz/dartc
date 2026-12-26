@@ -1,40 +1,6 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
-  Map<Declaration, MirFunction> _localBodies(
-    Declaration root,
-    Map<Declaration, MirFunction> reached,
-  ) {
-    final products = LeafInliner(reached)
-        .inlineProducts(root, maxValues: _maxInlined);
-    for (final MapEntry(:key, :value) in products.entries) {
-      if (!identical(value, reached[key])) {
-        _code._verifyMir(value, .libraryOptimization, structured: true);
-      }
-    }
-    return _exposeMembers(products);
-  }
-
-  Map<Declaration, MirFunction> _exposeMembers(
-    Map<Declaration, MirFunction> bodies,
-  ) {
-    final locals = LeafInliner(bodies).inlineMembers(
-      maxValues: _maxInlined,
-      initialized: _front.initial.keys.toSet(),
-    );
-    locals.updateAll((id, body) {
-      final local = dissolveObjects(body, maxValues: _maxInlined);
-      final f = _front.generalTags == null
-          ? local
-          : projectGeneralWords(local, locals, (s) => _front.constants[s]?.tag);
-      if (!identical(f, bodies[id])) {
-        _code._verifyMir(f, .libraryOptimization, structured: true);
-      }
-      return f.atRest;
-    });
-    return locals;
-  }
-
   /// What [roots] reach, without the functions that others can stand for.
   Map<Declaration, MirFunction> _united(Iterable<Declaration> roots) {
     if (!_code.simplifies) return _reachable(_functions, roots);
@@ -56,13 +22,10 @@ extension _BindingPlan on ObjectPlan {
     );
   }
 
-  Map<Declaration, MirFunction> _select(
-    Iterable<Declaration> roots, {
-    bool scope = false,
-  }) {
+  Map<Declaration, MirFunction> _select(Iterable<Declaration> roots) {
     final throws = Throws(_united(roots));
     _functions.clear();
-    var candidates = _reachable(
+    final candidates = _reachable(
       throws.settle(_front.failures, readsTraces: _front.readsTraces),
       roots,
     );
@@ -72,7 +35,6 @@ extension _BindingPlan on ObjectPlan {
       _nameBody(id);
       _code._signatures?[id] = body.parameters.length;
     }
-    if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates, _front.layouts);
     final lazy = _front.lazy;
     if (lazy.isEmpty) return selected;

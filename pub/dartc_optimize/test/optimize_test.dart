@@ -50,9 +50,7 @@ void main() {
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
   test('a field that a loop writes becomes a value of the loop', _loopObject);
-  test('a dispatched read survives only independent stores', _dispatch);
   test('all paths must agree on a fresh field', _freshJoin);
-  test('only a shared tag survives a constant join', _constantTags);
   test('only a process exit can cut the error continuation', _exits);
 
   test('a null through a join ends the caller too', _joinedNulls);
@@ -186,54 +184,6 @@ void _assertion() {
   expect((local.end as Return).value, v(0));
   final unknown = dissolveObjects(read(false), maxValues: 20).optimize();
   expect(unknown.blocks, hasLength(3));
-}
-
-void _dispatch() {
-  const v = ValueId.new, b = BlockId.new;
-  const method = Declaration(library: 'test', name: 'read');
-  const effect = Declaration(library: 'test', name: 'opaque');
-  const signature = CallSignature(references: {0});
-  final read = MirFunction(method, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [
-        (v(1), ClassTag(v(0))),
-        (v(2), IntLiteral(1)),
-        (v(3), WordEquals(v(1), v(2))),
-      ],
-      Branch(v(3), Edge(b(1)), Edge(b(2))),
-    ),
-    BasicBlock(b(1), [], [(v(4), ReadField(v(0), 0))], Return(v(4))),
-    BasicBlock(b(2), [], [(v(5), ReadField(v(0), 1))], Return(v(5))),
-  ], signature: signature);
-  final call = StaticCall(method, [v(0)], signature: signature);
-  int reads(MirOp write) {
-    final caller = MirFunction(_sum, [
-      BasicBlock(
-        b(0),
-        [v(0), v(1)],
-        [
-          (v(2), call),
-          (v(3), NewInstance(1, 1)),
-          (v(4), write),
-          (v(5), call),
-          (v(6), IntAdd(v(2), v(5))),
-        ],
-        Return(v(6)),
-      ),
-    ], signature: const CallSignature(references: {0, 1}));
-    final body = LeafInliner({method: read, _sum: caller})
-        .inlineMembers(maxValues: 100)[_sum]!;
-    return body.operations.values
-        .whereType<StaticCall>()
-        .where((op) => op.target == method)
-        .length;
-  }
-
-  expect(reads(WriteField(v(3), 0, v(2))), 1);
-  expect(reads(WriteField(v(1), 0, v(2))), 2);
-  expect(reads(StaticCall(effect, [v(0)], signature: signature)), 2);
 }
 
 void _bits() {
@@ -391,24 +341,6 @@ void _joinedNulls() {
       calls ? isA<Jump>() : isA<Return>(),
     );
   }
-}
-
-void _constantTags() {
-  const v = ValueId.new, b = BlockId.new;
-  final f = MirFunction(_sum, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [(v(1), ConstantReference('a')), (v(2), ConstantReference('b'))],
-      Branch(v(0), Edge(b(1), [v(1)]), Edge(b(1), [v(2)])),
-    ),
-    BasicBlock(b(1), [v(3)], [(v(4), ClassTag(v(3)))], Return(v(4))),
-  ]);
-  MirOp joined(int? other) =>
-      projectGeneralWords(f, {}, (s) => s == 'a' ? 3 : other).operations[v(4)]!;
-  expect((joined(3) as IntLiteral).value, 3);
-  expect(joined(7), isA<ClassTag>());
-  expect(joined(null), isA<ClassTag>());
 }
 
 void _sizes() {
