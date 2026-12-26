@@ -40,7 +40,7 @@ void main() {
     final library = '${work.path}/libadd.bin';
     final made = await command([
       'test/assets/add.dart',
-      ...['--kind', 'shared', '-o', library],
+      ...['--emit', 'shared', '-o', library],
     ]);
     expect(made.code, 0, reason: made.errors);
     for (final threads in [1, 2]) {

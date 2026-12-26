@@ -88,7 +88,7 @@ workspace. That is 6.9 s of the first line, the program itself 0.2 s, and the ho
 with its C compiler 0.13 s. The time of the compiler is spread over all its work:
 27 % reads bodies into MIR, 26 % optimizes them, 16 % selects and writes the
 machine code, 15 % resolves the sources, and the collector has 17 % of all.
-`--no-simplify-mir` would save 1.7 s of it, but the hook would then not have the
+`--no-optimize` would save 1.7 s of it, but the hook would then not have the
 speed of C.
 
 ## Sources

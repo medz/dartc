@@ -22,7 +22,7 @@ host C compiler (tested on macOS ARM64):
 ```sh
 dart pub get
 mkdir -p build/isolate_batch
-dartc example/isolate_batch/batch.dart --kind static \
+dartc example/isolate_batch/batch.dart --emit static \
   -o build/isolate_batch/libbatch.a --header build/isolate_batch/batch.h
 cc -std=c11 -Ibuild/isolate_batch example/isolate_batch/main.c \
   build/isolate_batch/libbatch.a -lm -o build/isolate_batch/caller

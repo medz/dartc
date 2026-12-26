@@ -241,7 +241,7 @@ void main() {
 /// Builds the program called [name] in `language/`.
 Future<String> _compile(String name, bool optimize) => buildByCommand(
   'test/language/$name.dart',
-  flags: [if (!optimize) '--no-simplify-mir'],
+  flags: [if (!optimize) '--no-optimize'],
 );
 
 /// What each call prints with [n] arguments. Argument effects append 2 then 1

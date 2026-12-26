@@ -115,7 +115,7 @@ void main() {
     await writeMap([
       source.path,
       '--target=${target.label}',
-      '--kind=shared',
+      '--emit=shared',
       '-o',
       output,
     ]);

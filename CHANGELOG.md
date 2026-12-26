@@ -8,6 +8,12 @@
 
 - **Windows programs import nothing of the C runtime.** `DynamicLibrary.process()` still finds its functions, and the runtime is loaded only when one is asked for.
 
+### ✨ New
+
+- **`dartc run app.dart` compiles and runs a program in one step**, with the arguments behind the source file, and ends with its exit code. **`dartc check app.dart` only reports the errors** of a program or a library. `dartc build` is what dartc does without a command.
+- **`--diagnostics=json` prints errors for tools**, one object on each line. `--timings` prints how long each part of a build took, and `--version` the version. Each command has a help of its own.
+- `--emit` and `--no-optimize` are the names of `--kind` and `--no-simplify-mir` now. The former names still work.
+
 ### ⚡ Speed
 
 - **Building a small program again is about ten times as fast**, from what dartc keeps about the `dart:` libraries in the user's cache directory. `DARTC_CACHE` names another directory, or none if empty. ([#428](https://github.com/medz/dartc/issues/428))

@@ -130,7 +130,7 @@ void main() {
     const loaded = (exitCode: 0, stdout: '5 1333333000\n', stderr: '');
     final result = await command([
       'test/library/steps.dart',
-      '--kind',
+      '--emit',
       'shared',
       '-o',
       library,
@@ -143,7 +143,7 @@ void main() {
     expect(
       (await command([
         'test/library/steps.dart',
-        '--kind',
+        '--emit',
         'object',
         '-o',
         object,
@@ -165,7 +165,7 @@ void main() {
         Directory(directory).createSync();
         source.copySync('$directory/language.dart');
         final result = await command([
-          ...['$directory/language.dart', '--kind=shared', '--symbols'],
+          ...['$directory/language.dart', '--emit=shared', '--symbols'],
           '--target=$system',
           if (system == 'macos_arm64') '--install-name=language',
           ...['-o', '$directory/language'],
@@ -187,7 +187,7 @@ void main() {
         final caller = '${work.path}/caller.exe';
         final built = await command([
           'test/library/language.dart',
-          '--kind',
+          '--emit',
           kind.name,
           '--header',
           '${work.path}/language.h',

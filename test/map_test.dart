@@ -71,7 +71,7 @@ $classes
         await command([
           source.path,
           '--target=${target.label}',
-          if (kind != null) '--kind=${kind.name}',
+          if (kind != null) '--emit=${kind.name}',
           '-o',
           built,
         ]),
@@ -80,7 +80,7 @@ $classes
       await writeMap([
         source.path,
         '--target=${target.label}',
-        if (kind != null) '--kind=${kind.name}',
+        if (kind != null) '--emit=${kind.name}',
         '-o',
         told,
       ]);

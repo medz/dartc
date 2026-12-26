@@ -1162,7 +1162,7 @@ symbol. For object output, `dartc_object` encodes that relocation as
 `ARM64_RELOC_BRANCH26` in Mach-O or `R_AARCH64_CALL26` in ELF, according to the format selected by
 `dartc_macos` or `dartc_linux`. [Mach-O relocations](https://github.com/apple-oss-distributions/cctools/blob/main/include/mach-o/arm64/reloc.h) · [ELF for AArch64](https://github.com/ARM-software/abi-aa/blob/main/aaelf64/aaelf64.rst)
 
-For `--kind object`, the encoded bytes are the deliverable. For `--kind static`,
+For `--emit object`, the encoded bytes are the deliverable. For `--emit static`,
 `dartc_object` packages relocatable objects for the host linker.
 For an executable or shared library, `dartc_linker` consumes the same in-memory
 objects directly. An AArch64 call to a locally bound function can be resolved

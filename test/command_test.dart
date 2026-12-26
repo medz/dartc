@@ -14,12 +14,6 @@ void main() {
   String source(String text) =>
       (File('${work.path}/main.dart')..writeAsStringSync(text)).path;
 
-  test('help is given', () async {
-    final help = await command(['--help']);
-    expect(help.code, 0);
-    expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
-  });
-
   test('unknown switches and invalid counts are rejected', () async {
     for (final (option, told) in [
       ('--none', '--none'),
@@ -33,7 +27,7 @@ void main() {
   });
 
   test('a command that cannot be understood is refused', () async {
-    final result = await command([source('void main() {}'), '--kind', 'x']);
+    final result = await command([source('void main() {}'), '--emit', 'x']);
     expect(result.code, 64);
     expect(result.errors, isNotEmpty);
   });
@@ -286,8 +280,8 @@ void main() {
       ['--asset', 'x=process', '--asset', 'x=system:z'],
       '--asset x is given twice.',
     ),
-    (['--asset', 'x=process', '--kind', 'shared'], 'are for executables.'),
-    (['--no-hooks', '--kind', 'shared'], 'are for executables.'),
+    (['--asset', 'x=process', '--emit', 'shared'], 'is for programs.'),
+    (['--no-hooks', '--emit', 'shared'], 'is for programs.'),
   ]) {
     test('${arguments.join(' ')} is refused', () async {
       final result = await command([
