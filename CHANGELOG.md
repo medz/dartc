@@ -24,7 +24,7 @@
 - **dartc optimizes and writes machine code on several processors.** On four of them, building `dart_style` takes 15% less time, dartc itself 22% less and a program that serves HTTP 16% less.
 - **dartc does less work for each function.** Building `dart_style` runs 8% fewer instructions, and a small program 8% to 9% fewer.
 - **`Function.apply` calls by the number of arguments**, not with code for each function of the program. A program that uses `package:xml` builds in about half the time and with a quarter less memory.
-- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, and a function of 8,000 statements 1.9 seconds instead of 6.6.
+- **Very large classes and functions build in time that grows with their size**, not with its square. A class of 10,000 methods with a list that calls for each takes 5 seconds instead of 35, a list of 20,000 texts half a second instead of 9, a function of 8,000 statements 1.8 seconds instead of 6.6, and a switch with 4,000 cases 1 second instead of 1.5.
 - **New objects have a part of the heap for themselves**, in programs with at least 128 KB of code. What lives on moves out, so the rest takes no time to free. dartc builds itself in 23% less time and with 13% less memory, and `dart_style` in 21% less time. Reading a large document with `package:yaml` takes 63% less time, `dartdoc` 28% less and `protoc_plugin` 27% less, with 21% less memory.
 - **The collector marks with several threads**, for heaps of 8 MB or more. On four processors, formatting a large file with dart_style takes 27% less time, and 18% less on Windows.
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
@@ -77,6 +77,7 @@
 ### 🐛 Fixes
 
 - **Packages such as `sass` and `protobuf` build.** Three things that dartc refused are right: `case <= 0x1f` behind a `case null`, a super parameter of a primary constructor whose body calls a named constructor, and `list ??= value` where a list is needed and `value` is dynamic.
+- **A constant can be a constructor of an extension type**, as in `const id = UserId.new`. dartc ended with an exception.
 - **Late fields of a mixin work in every class that applies it.** They were read and written at the place that the first of these classes has for them, which crashed the program or changed other fields. All releases since 0.8.0 have this error. ([#689](https://github.com/medz/dartc/pull/689))
 - **A method of a generic mixin is the right one when it is read as a function.** `store.clear` ran the method of another class if a value of the type of `store` could have the one of a mixin with a type argument such as `String`. This affected `clear` of an `UnmodifiableMapView` that is known as a `Map`.
 - **A type without its type arguments is an error where no type arguments fit**, also if an alias hides that. With `typedef Both<T> = T Function(T)`, the class `A<T extends Both<A<T>>>` needs them written. Such an enum is an error, as is, before version 2.14 of the language, a function type with type parameters as a type argument or a bound.

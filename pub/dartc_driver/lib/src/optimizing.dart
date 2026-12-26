@@ -190,12 +190,10 @@ final class _Batch._(
   Iterable<MirFunction> get opened =>
       _functions.map((f) => f!.open(_operations));
 
-  /// What [symbols] has for these functions and for all that they refer to.
-  Map<Declaration, String> named(Map<Declaration, String> symbols) => {
-    for (final function in _functions)
-      function!.declaration: ?symbols[function.declaration],
-    for (final op in _operations)
-      for (final id in op.callees) id: ?symbols[id],
+  /// These functions and all that they refer to.
+  Set<Declaration> get names => {
+    for (final function in _functions) function!.declaration,
+    for (final op in _operations) ...op.callees,
   };
 
   /// What this isolate makes of these functions.

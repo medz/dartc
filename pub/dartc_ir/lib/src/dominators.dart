@@ -1,7 +1,9 @@
 part of '../ssa.dart';
 
 /// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
+final class Dominators<O extends Operation>.of(NumberedBlocks<O> blocks) {
+  new(List<BasicBlock<O>> blocks) : this.of(NumberedBlocks(blocks));
+
   /// The reached blocks. Only a loop's back edge leads to an earlier one.
   late final List<BlockId> order;
 
@@ -14,14 +16,7 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   late final Int32List _parents;
 
   this {
-    var limit = 0;
-    for (final b in body) {
-      if (b.id.index >= limit) limit = b.id.index + 1;
-    }
-    final blocks = List<BasicBlock<O>?>.filled(limit, null);
-    for (final b in body) {
-      blocks[b.id.index] = b;
-    }
+    final body = blocks._blocks, limit = blocks.limit;
     order = _reached(body.first, blocks);
     _places = Int32List(limit)..fillRange(0, limit, -1);
     for (final (i, id) in order.indexed) {
@@ -66,11 +61,11 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// A depth-first walk gives the blocks in reverse postorder.
   static List<BlockId> _reached<O extends Operation>(
     BasicBlock<O> first,
-    List<BasicBlock<O>?> blocks,
+    NumberedBlocks<O> blocks,
   ) {
     // How often the walk looked at each block for its next edge. It looks at a
     // block as soon as it gets there.
-    final taken = Int32List(blocks.length);
+    final taken = Int32List(blocks.limit);
     final postorder = <BlockId>[];
     final pending = [first];
     while (pending.isNotEmpty) {
@@ -80,8 +75,8 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
         postorder.add(block.id);
         pending.removeLast();
       } else {
-        final next = edges[i].block.index;
-        if (taken[next] == 0) pending.add(blocks[next]!);
+        final next = edges[i].block;
+        if (taken[next.index] == 0) pending.add(blocks[next]!);
       }
     }
     return postorder.reversed.toList();
@@ -89,19 +84,41 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
 
   void _findParents() {
     _parents = Int32List(order.length)..fillRange(1, order.length, -1);
-    // Reverse postorder gives a known predecessor before every other block.
-    for (var changed = true; changed;) {
-      changed = false;
+    late final walked = Int32List(order.length);
+    var walk = 0;
+    // Reverse postorder gives a known predecessor before every other block. Only
+    // one that is not known yet can move a parent that was found.
+    for (var again = true, first = true; again; first = false) {
+      again = false;
+      var start = _bounds.first;
       for (var block = 1; block < order.length; block++) {
+        final end = _bounds[block], many = end - start > 4;
         var parent = -1;
-        for (var i = _bounds[block - 1]; i < _bounds[block]; i++) {
-          final p = _sources[i];
-          if (_parents[p] < 0) continue;
-          parent = parent < 0 ? p : _common(parent, p);
+        walk++;
+        for (var i = start; i < end; i++) {
+          var p = _sources[i];
+          if (_parents[p] < 0) {
+            again = true;
+            continue;
+          }
+          if (parent < 0) {
+            parent = p;
+            continue;
+          }
+          if (many) {
+            // From where an earlier walk was, the way leads to the parent.
+            while (p > parent && walked[p] != walk) {
+              walked[p] = walk;
+              p = _parents[p];
+            }
+            if (p >= parent) continue;
+          }
+          parent = _common(parent, p);
         }
+        start = end;
         if (_parents[block] != parent) {
           _parents[block] = parent;
-          changed = true;
+          again |= !first;
         }
       }
     }
@@ -191,17 +208,15 @@ final class Dominators<O extends Operation>(Iterable<BasicBlock<O>> body) {
   /// The blocks that [block] dominates, itself first.
   Iterable<BlockId> dominated(BlockId block) {
     final place = _places[block.index], at = _positions[place];
-    return _byPosition
-        .getRange(at, at + _counts[place])
-        .map((place) => order[place]);
+    return _byPosition.sublist(at, at + _counts[place]);
   }
 
-  late final Int32List _byPosition = () {
-    final places = Int32List(order.length);
-    for (final (place, at) in _positions.indexed) {
-      places[at] = place;
+  late final List<BlockId> _byPosition = () {
+    final blocks = order.toList();
+    for (var i = 0; i < blocks.length; i++) {
+      blocks[_positions[i]] = order[i];
     }
-    return places;
+    return blocks;
   }();
 
   bool reaches(BlockId block) => _places[block.index] >= 0;

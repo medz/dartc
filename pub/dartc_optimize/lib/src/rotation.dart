@@ -30,13 +30,13 @@ MirFunction? _tested(MirFunction f, BlockId id) {
       : (end.no, end.yes);
   if (inside.contains(leave.block) ||
       stay.arguments.isNotEmpty ||
-      graph.incoming[stay.block]!.length != 1 ||
+      graph.incoming.count(stay.block) != 1 ||
       !_readsFixed(loops, id, graph.blocks[stay.block]!)) {
     return null;
   }
   var next = f.withCopies(id, stay.block);
   final lone =
-      leave.arguments.isEmpty && graph.incoming[leave.block]!.length == 1;
+      leave.arguments.isEmpty && graph.incoming.count(leave.block) == 1;
   if (lone) next = next.withCopies(id, leave.block);
   final test = next.blockTable[id]!;
   if (next.readsPast(test, stay.block) || next.readsPast(test, leave.block)) {

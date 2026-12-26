@@ -14,6 +14,12 @@ sealed class Transfer() {
   List<ValueId> get inputs => switch (this) {
     Return(:final value, :final rest) => [value, ...rest],
     Jump(:final edge) => edge.arguments,
+    Branch(
+      :final condition,
+      yes: Edge(arguments: []),
+      no: Edge(arguments: []),
+    ) =>
+      [condition],
     Branch(:final condition, :final yes, :final no) => [
       condition,
       ...yes.arguments,

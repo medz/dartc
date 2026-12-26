@@ -10,7 +10,8 @@ MirFunction _shareArms(MirFunction body) {
   for (final edge in body.blocks.expand((b) => b.end.edges)) {
     entries[edge.block] = (entries[edge.block] ?? 0) + 1;
   }
-  final byId = body.blockTable;
+  final own = body.blockTable, changed = BlockTable<BasicBlock<MirOp>>();
+  BasicBlock<MirOp> at(BlockId id) => changed[id] ?? own[id]!;
   final shared = <ValueId, ValueId>{}, uses = _useCounts(body);
   var next = body.valueLimit;
   // A branch tests a comparison before it without making its result. That of
@@ -23,9 +24,9 @@ MirFunction _shareArms(MirFunction body) {
   bool private(Edge edge) => edge.arguments.isEmpty && entries[edge.block] == 1;
   // An arm can itself end in a branch, whose block comes later.
   for (final BasicBlock(:id) in body.blocks) {
-    final block = byId[id]!, end = block.end;
+    final block = at(id), end = block.end;
     if (end is! Branch || !private(end.yes) || !private(end.no)) continue;
-    final a = byId[end.yes.block]!, b = byId[end.no.block]!;
+    final a = at(end.yes.block), b = at(end.no.block);
     final common = <(ValueId, MirOp)>[];
     for (final (i, (value, op)) in a.definitions.indexed) {
       if (i == b.definitions.length) break;
@@ -38,15 +39,18 @@ MirFunction _shareArms(MirFunction body) {
       common.add((kept, op));
     }
     if (common.isEmpty) continue;
-    byId[id] = _withDefinitions(block, block.definitions.followedBy(common));
+    changed[id] = _withDefinitions(block, block.definitions.followedBy(common));
     for (final arm in [a, b]) {
-      byId[arm.id] = _withDefinitions(arm, arm.definitions.skip(common.length));
+      changed[arm.id] = _withDefinitions(
+        arm,
+        arm.definitions.skip(common.length),
+      );
     }
   }
   if (shared.isEmpty) return body;
   ValueId use(ValueId v) => shared[v] ?? v;
   return body.withBlocks([
-    for (final BasicBlock(:id) in body.blocks) ?byId[id]?.reading(use),
+    for (final BasicBlock(:id) in body.blocks) at(id).reading(use),
   ]);
 }
 

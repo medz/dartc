@@ -196,10 +196,10 @@ MirFunction _foldIntegerLoops(MirFunction f) {
     if (test is! Branch) continue;
     final step = graph.blocks[test.yes.block]!;
     final back = step.end;
-    if (graph.incoming[header.id]?.length != 2) continue;
+    if (graph.incoming.count(header.id) != 2) continue;
     if (back is! Jump ||
         back.edge.block != header.id ||
-        graph.incoming[step.id]!.length != 1 ||
+        graph.incoming.count(step.id) != 1 ||
         step.parameters.isNotEmpty) {
       if (header.parameters.isNotEmpty) {
         (updates ??= _MaskedUpdates(f)).carry(header, graph);

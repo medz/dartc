@@ -22,8 +22,7 @@ MirFunction _testsAtJoins(MirFunction body) {
     var last = join;
     while (last.definitions.isEmpty) {
       if (last.end case Jump(:final edge)
-          when edge.arguments.isEmpty &&
-              body.incoming[edge.block]!.length == 1) {
+          when edge.arguments.isEmpty && body.incoming.count(edge.block) == 1) {
         passed.add(edge.block);
         last = body.blockTable[edge.block]!;
       } else {
@@ -149,7 +148,7 @@ final class _Decided(final MirFunction _body) {
           when yes.block != no.block) {
         for (final holds in const [true, false]) {
           final arm = _Arm((holds ? yes : no).block, holds);
-          if (_graph.incoming[arm.block]!.length == 1) {
+          if (_graph.incoming.count(arm.block) == 1) {
             (taken[_comparisonOf(_graph, condition)] ??= []).add(arm);
           }
         }
