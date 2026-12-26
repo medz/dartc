@@ -17,7 +17,7 @@ final class WrittenTypes(final Program _program) {
       id,
       see: (node, id, arguments) {
         if (_program.bounds.isWell(id, arguments)) return;
-        file.failAt(node, 'A type argument is not below its bound.');
+        file.failAt(node, 'type argument does not match its bound');
       },
     );
     void read(Node node) {
@@ -64,7 +64,7 @@ final class WrittenTypes(final Program _program) {
           types.classOf(type),
           types.arguments(type),
         )) {
-      reader.failAt(node, 'A type argument is not below its bound.');
+      reader.failAt(node, 'type argument does not match its bound');
     }
   }
 

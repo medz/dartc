@@ -170,7 +170,7 @@ extension on Inference {
         modifiers.has(Modifiers.named | .optional) &&
         !modifiers.has(Modifiers.isRequired | .isSuper);
     if (isOptional && !_subtypes.isSubtype(TypeId.nullType, type)) {
-      _fail(parameter, "A '${_text(type)}' needs a default value.");
+      _fail(parameter, 'type ${_text(type)} needs a default value');
     }
   }
 

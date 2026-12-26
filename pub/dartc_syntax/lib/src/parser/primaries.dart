@@ -48,7 +48,7 @@ extension on Parser {
       case .period:
         return _shorthand();
       default:
-        if (!_kind.isName) _fail('An expression has to be here.');
+        if (!_kind.isName) _fail('expected an expression');
         return _tree.add(.name, start, _name().index);
     }
   }
@@ -65,7 +65,7 @@ extension on Parser {
       .isWord || .asWord || .ifNull || .both || .either => false,
       _ => _level != .none || isBehindOperator,
     };
-    if (!hasMember) _fail("'super' is no value.", _tree.start(node));
+    if (!hasMember) _fail("'super' is not a value", _tree.start(node));
     return node;
   }
 
@@ -98,7 +98,7 @@ extension on Parser {
       _ => _create(start),
     };
     if (!isPattern && _tree.kind(value) == .parenthesized) {
-      _fail('Only a record can be constant so.', start);
+      _fail("'const' is not allowed here", start);
     }
     return _add(.constant, start, value);
   }

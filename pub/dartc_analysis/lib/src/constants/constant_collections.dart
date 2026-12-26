@@ -25,9 +25,14 @@ extension ConstantCollections on ConstantExpressions {
     _Items(this, items, isMap: isMap, (place, key) {
       if (key == .unknown || !isMap && !isSet) return;
       if (!_values.hasPrimitiveEquality(key)) {
-        _fail(place, 'This runs a method of the program to be found.');
+        _fail(
+          place,
+          "a constant key or element cannot have its own '==' or 'hashCode'",
+        );
       }
-      if (!seen.add(key)) _fail(place, 'This is here already.');
+      if (!seen.add(key)) {
+        _fail(place, 'duplicate element in a constant collection');
+      }
     }).addAll(_tree.rightPlace(node));
     if (items.contains(ConstantId.unknown)) return .unknown;
     final kind = isMap

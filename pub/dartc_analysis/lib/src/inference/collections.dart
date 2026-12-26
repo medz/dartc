@@ -80,7 +80,7 @@ extension on Inference {
     if (types != .none) {
       final written = _reader.readAll(types);
       if (written.length != _program.headers.variablesOf(type).$2) {
-        _fail(node, 'This has another number of type arguments.');
+        _fail(node, 'wrong number of type arguments');
       }
       final elements = _Elements(written, isMap: isMap);
       for (final element in list) {
@@ -108,7 +108,7 @@ extension on Inference {
       final isFound = elements.found.any((found) => found.length == 2);
       if (elements.found.isEmpty ||
           elements.found.any((found) => (found.length == 2) != isFound)) {
-        _fail(node, 'This could be a set or a map.');
+        _fail(node, 'could be a set or a map');
       }
       return _madeOf(node, _classFor(isFound), elements);
     }
@@ -142,7 +142,7 @@ extension on Inference {
     switch (_tree.kind(node)) {
       case .mapEntry:
         if (elements.isMap == false) {
-          _fail(node, 'An entry can only be in a map.');
+          _fail(node, 'an entry can only be in a map');
         }
         final [key, value] = elements.wanted;
         elements.found.add([
@@ -156,7 +156,7 @@ extension on Inference {
       case .forLoop || .forIn || .awaitForIn:
         _loop(node, (body) => _element(body, elements));
       default:
-        if (elements.isMap ?? false) _fail(node, 'A map has entries.');
+        if (elements.isMap ?? false) _fail(node, 'expected an entry');
         elements.found.add([_aloneElement(node, elements.wanted.single)]);
     }
   }
@@ -182,7 +182,7 @@ extension on Inference {
     final own = _use(value, context), type = _subtypes.nonNull(own);
     final isDynamic = _types.kind(type) == .dynamicType;
     if (!isDynamic && own != type && _tree.kind(node) == .spread) {
-      _fail(value, 'This can be null.');
+      _fail(value, 'may be null');
     }
     if (isDynamic || _subtypes.isBottom(type)) {
       if (isMap == null) return;
@@ -192,7 +192,7 @@ extension on Inference {
     }
     final entries = isMap == false ? null : _argumentsAs(type, map);
     final items = isMap == true ? null : _argumentsAs(type, iterable);
-    final found = entries ?? items ?? _fail(value, 'This has no elements.');
+    final found = entries ?? items ?? _fail(value, 'cannot spread this');
     elements.found.add(found);
     elements.spread.add((value, found));
   }

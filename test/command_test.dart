@@ -302,7 +302,7 @@ void main() {
       "import 'dart:ffi'; void main() => f(1); "
           '@Native<Void Function(VarArgs<(Handle,)>)>() '
           'external void f(Object o);',
-      'main.dart:1:35: Not supported yet: ',
+      'main.dart:1:35: error: not supported yet: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

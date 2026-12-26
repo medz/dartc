@@ -43,7 +43,9 @@ extension on Parser {
         _ => Modifiers.none,
       };
       if (next == .none || _kind.isName && !_isModifier) return modifiers;
-      if (!modifiers.isOnly(_before(next))) _fail('This word is too late.');
+      if (!modifiers.isOnly(_before(next))) {
+        _fail('modifiers are in the wrong order');
+      }
       modifiers |= next;
       _advance();
     }
@@ -88,14 +90,14 @@ extension on Parser {
     };
     if (accessor == .none && !_startsParameters(_at + 1)) {
       if (type.isNone && !modifiers.has(_declaring)) {
-        _fail("A type or 'var' has to be here.", start);
+        _fail("expected a type or 'var'", start);
       }
       return _end(_variables(start, modifiers, type));
     }
     if (modifiers.has(
       _ofVariables | (accessor == .operator ? .static : .none),
     )) {
-      _fail('No such word can be in front of this.', start);
+      _fail('modifier is not allowed here', start);
     }
     if (accessor != .none) _advance();
     final place = _place;
@@ -136,7 +138,7 @@ extension on Parser {
   Node _constructorOf(NameId owner, Modifiers modifiers) {
     final start = _place;
     final allowed = Modifiers.external | .isConst | .factory;
-    if (!modifiers.isOnly(allowed)) _fail('No such word can be here.');
+    if (!modifiers.isOnly(allowed)) _fail('modifier is not allowed here');
     var name = NameId.unnamed;
     if (_kind == .newWord) _since(3, 13, start);
     if (_take(.newWord)) {
@@ -144,10 +146,10 @@ extension on Parser {
     } else if (_kind != .openParen) {
       final first = _name();
       if (_take(.period)) {
-        if (first != owner) _fail('A constructor has the name of its class.');
+        if (first != owner) _fail('a constructor needs the name of its class');
         name = _constructorName();
       } else if (first != owner) {
-        if (!modifiers.has(.factory)) _fail('A type has to be here.', start);
+        if (!modifiers.has(.factory)) _fail('expected a type', start);
         _since(3, 13, start);
         name = first;
       }
@@ -183,7 +185,7 @@ extension on Parser {
     final (:body, :modifiers) = _body(.member);
     _skipsBodies = skipsBodies;
     if (modifiers != .none || _tree.kind(body) == .expressionBody) {
-      _fail('The body of a constructor is a plain block.');
+      _fail('a constructor cannot be async or a generator');
     }
     return _tree.add(.primaryBody, start, initializers.index, body.index);
   }

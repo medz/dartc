@@ -28,6 +28,37 @@ extension on Inference {
   }
 
   void _statement(Node node) {
+    if (_skipped.isNotEmpty && _skipped.contains(node)) return _skip(node);
+    try {
+      _inferStatement(node);
+    } on ProgramFailure {
+      if (failed.isNone) failed = node;
+      rethrow;
+    }
+  }
+
+  /// Goes on behind [node], of which only is known what it declares. Nothing
+  /// that is wrong because of that is to be found: its variables can be all.
+  void _skip(Node node) {
+    final start = _tree.start(node);
+    _locals.each((part, local) {
+      if (part.index > node.index || _tree.start(part) < start) return;
+      if (_locals.nodeOf(local) == part) {
+        body.setType(part, TypeId.dynamicType);
+        _flow.declare(local, TypeId.dynamicType, isInitialized: true);
+      } else if (!_flow.isAssigned(local)) {
+        _flow.assign(local, TypeId.dynamicType);
+      }
+    });
+    final leaves = switch (_tree.kind(node)) {
+      .returning || .breaking || .continuing || .rethrowing => true,
+      .expressionStatement => _tree.kind(_tree.leftNode(node)) == .throwing,
+      _ => false,
+    };
+    if (leaves) _flow.now = _flow.now.unreachable;
+  }
+
+  void _inferStatement(Node node) {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
     _annotationsOf(node);
     switch (_tree.kind(node)) {
@@ -70,7 +101,7 @@ extension on Inference {
       case .tryStatement:
         _try(node);
       default:
-        _fail(node, 'This is no statement.');
+        _fail(node, 'expected a statement');
     }
     _flow.forgetCondition();
   }

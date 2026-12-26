@@ -51,7 +51,7 @@ final class SupertypeRules(final Program _program) {
       if (problem != null) file.failAt(node, problem);
       final arguments = _types.arguments(type);
       if (!_program.bounds.isRegular(_types.classOf(type), arguments)) {
-        file.failAt(node, 'A type argument is not below its bound.');
+        file.failAt(node, 'type argument does not match its bound');
       }
     }
     _checkRepeated(id, file, all);
@@ -73,24 +73,24 @@ final class SupertypeRules(final Program _program) {
     final modifiers = _modifiersOf(other);
     switch (_declarations.kind(other)) {
       case .enumeration:
-        return 'An enum can not be above another class.';
+        return 'an enum cannot be a supertype';
       case .extensionType:
-        return 'An extension type can not be above a class.';
+        return 'an extension type cannot be a supertype of a class';
       case .mixin when clause == .extending:
-        return 'A mixin can not be extended.';
+        return 'a mixin cannot be extended';
       case .classLike when clause == .mixing && !modifiers.has(.mixin):
-        if (!_isOldMixin(id, other)) return 'This class is no mixin.';
+        if (!_isOldMixin(id, other)) return 'class is not a mixin';
       default:
     }
     if (isOther && modifiers.has(.sealed)) {
-      return 'This is sealed in another library.';
+      return 'a sealed class cannot be a supertype in another library';
     }
     if (_ignoresMarks(id, other)) return null;
     if (isOther && modifiers.has(.isFinal)) {
-      return 'This is final in another library.';
+      return 'a final class cannot be a supertype in another library';
     }
     if (isOther && clause == .extending && modifiers.has(.interface)) {
-      return 'This is an interface of another library.';
+      return 'an interface class cannot be extended in another library';
     }
     if (clause != .implementing) return null;
     for (final above in [
@@ -100,7 +100,7 @@ final class SupertypeRules(final Program _program) {
       if (_libraryOf(above) != _libraryOf(id) &&
           _modifiersOf(above).has(_closed) &&
           !_ignoresMarks(id, above)) {
-        return 'This can not be implemented in another library.';
+        return 'a base or final class cannot be implemented in another library';
       }
     }
     return null;
@@ -145,7 +145,7 @@ final class SupertypeRules(final Program _program) {
       final name = _program.names.text(_declarations.name(above));
       _declarations.fail(
         id,
-        "This has to be base, final or sealed, as '$name' above is.",
+        "must be base, final or sealed, because '$name' is",
       );
     }
   }
@@ -159,7 +159,7 @@ final class SupertypeRules(final Program _program) {
     final seen = {_types.classOf(_headers.superclassOf(id))};
     for (final (node, type, clause) in all) {
       if (clause == .implementing && !seen.add(_types.classOf(type))) {
-        file.failAt(node, 'This is already above the class.');
+        file.failAt(node, 'already a supertype of this class');
       }
     }
   }
@@ -172,7 +172,10 @@ final class SupertypeRules(final Program _program) {
       final variance = _types.varianceOf(variable, type);
       if (variance == .none || variance == .covariant) continue;
       final name = _program.names.text(_types.nameOf(variable));
-      file.failAt(node, "'$name' is behind a parameter here.");
+      file.failAt(
+        node,
+        "type parameter '$name' is not allowed in this position of a supertype",
+      );
     }
   }
 
@@ -198,11 +201,11 @@ final class SupertypeRules(final Program _program) {
         for (final wanted in _headers.requiredBy(type)) {
           if (below.any((type) => subtypes.isSubtype(type, wanted))) continue;
           final text = _program.texts.of(wanted);
-          file.failAt(node, "This mixin is on '$text', which is not here.");
+          file.failAt(node, 'mixin needs a superclass that implements $text');
         }
       }
       if (isEnum && _declarations.inside(mixin).any(_program.members.isField)) {
-        file.failAt(node, 'A mixin of an enum has no fields.');
+        file.failAt(node, 'an enum cannot mix in fields');
       }
       below.add(type);
     }
@@ -215,7 +218,7 @@ final class SupertypeRules(final Program _program) {
         ? mixins == 1
         : mixins == 0;
     if (!isPlain || _headers.superclassOf(id) != _headers.objectType) {
-      _declarations.fail(id, 'A mixin class is directly below Object.');
+      _declarations.fail(id, 'a mixin class must extend Object');
     }
     for (final constructor in _declarations.inside(id)) {
       if (_declarations.kind(constructor) != .constructor) continue;
@@ -223,7 +226,7 @@ final class SupertypeRules(final Program _program) {
       if (_isTrivial(constructor)) continue;
       _declarations.fail(
         constructor,
-        'A constructor of a mixin class does nothing.',
+        'a mixin class can only have trivial constructors',
       );
     }
   }
@@ -246,7 +249,10 @@ final class SupertypeRules(final Program _program) {
   void _checkEnum(ClassId id) {
     final isEnum = _declarations.kind(id) == .enumeration;
     if (!isEnum && !_declarations.isAbstractClass(id)) {
-      _declarations.fail(id, 'Only an enum or an abstract class is an Enum.');
+      _declarations.fail(
+        id,
+        'only an enum or an abstract class can implement Enum',
+      );
     }
     for (final name in const ['index', 'hashCode', '==']) {
       final key = _program.names.add(name).index << 2 | Slot.get.index;
@@ -258,7 +264,7 @@ final class SupertypeRules(final Program _program) {
       if (owner == _headers.object || _declarations.isAbstract(own)) continue;
       _declarations.fail(
         owner == id ? own : id,
-        "The '$name' of an enum can not be another one.",
+        "an enum cannot override '$name'",
       );
     }
     for (final slot in const [Slot.get, Slot.set]) {
@@ -267,7 +273,7 @@ final class SupertypeRules(final Program _program) {
       if (own == .none) continue;
       _declarations.fail(
         _declarations.ownerOf(own) == id ? own : id,
-        "The 'values' of an enum is a list of those.",
+        "an enum cannot declare 'values'",
       );
     }
   }

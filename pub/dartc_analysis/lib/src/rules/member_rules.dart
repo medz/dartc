@@ -42,7 +42,7 @@ final class MemberRules(final Program _program) {
       for (final slot in const [Slot.get, Slot.set]) {
         final key = _keyOf(own, slot);
         if (_declarations.find(_headers.object, key) == .none) continue;
-        _failFor(own, own, 'is a member of every object.');
+        _failFor(own, own, 'is a member of every object');
       }
     }
   }
@@ -71,10 +71,10 @@ final class MemberRules(final Program _program) {
     for (final own in _declarations.inside(id)) {
       final isMember = _isMember(own), declared = _declarations.name(own);
       if (isMember && declared == name && _declarations.kind(id).isClass) {
-        _failFor(own, own, 'is the name of the class around this.');
+        _failFor(own, own, 'is the name of its class');
       }
       if (declared != .wildcard && _headers.variableOf(id, declared) != null) {
-        _failFor(id, own, 'is the name of a type parameter, too.');
+        _failFor(id, own, 'is also the name of a type parameter');
       }
     }
     final (first, count) = _headers.variablesOf(id);
@@ -82,7 +82,7 @@ final class MemberRules(final Program _program) {
       final variable = _types.nameOf(VariableId(first.index + i));
       if (variable == .wildcard) continue;
       if (variable == name) {
-        _declarations.fail(id, 'A type parameter has the name of this.');
+        _declarations.fail(id, 'a type parameter already has this name');
       }
     }
   }
@@ -92,7 +92,7 @@ final class MemberRules(final Program _program) {
     if (!_isMember(own) || !_declarations.isStatic(own)) return;
     final constructor = _declarations.find(type, _keyOf(own, .create));
     if (constructor != .none) {
-      _failFor(constructor, own, 'is a static member, too.');
+      _failFor(constructor, own, 'is also a static member');
     }
     for (final slot in const [Slot.get, Slot.set]) {
       final other = _members.find(type, _keyOf(own, slot));
@@ -102,13 +102,13 @@ final class MemberRules(final Program _program) {
     }
     final setter = _declarations.find(type, _keyOf(own, .set));
     if (_declarations.isMethod(own) && setter != .none) {
-      _failFor(setter, own, 'is a method, too.');
+      _failFor(setter, own, 'is also a method');
     }
   }
 
   // Members above.
 
-  static const _isBoth = 'is static and a member of the instances.';
+  static const _isBoth = 'is static and an instance member';
 
   /// Where to fail for the member [id] of the instances of [type].
   DeclarationId _own(ClassId type, DeclarationId id) =>
@@ -147,7 +147,7 @@ final class MemberRules(final Program _program) {
       _failFor(
         at == type ? _own(type, first) : at,
         id,
-        'is a method and a setter.',
+        'is a method and a setter',
       );
     }
   }
@@ -182,7 +182,11 @@ final class MemberRules(final Program _program) {
     final (self, id) = own;
     final (type, other) = above;
     if (_declarations.isMethod(id) != _declarations.isMethod(other)) {
-      _failFor(at, id, 'is a method in one place and none in another.');
+      _failFor(
+        at,
+        id,
+        'is a method here and not in the supertype, or the other way around',
+      );
     }
     final wanted = _members.typeFound(type, key, other);
     final loose = {..._covariance.of(id, slot), ...covariant};
@@ -195,7 +199,7 @@ final class MemberRules(final Program _program) {
         : subtypes.isSubtype(actual, wanted);
     if (fits) return;
     final text = _program.texts.of(actual), needed = _program.texts.of(wanted);
-    _failFor(at, id, "is a '$text', and has to be a '$needed' as above.");
+    _failFor(at, id, 'has type $text, but the supertype needs $needed');
   }
 
   /// The type of a method that takes everything for some [parameters].
@@ -240,7 +244,11 @@ final class MemberRules(final Program _program) {
         final b = _parameterOf(wanted, parameter, slot);
         if (a == TypeId.none || b == TypeId.none) continue;
         if (subtypes.isSubtype(a, b) || subtypes.isSubtype(b, a)) continue;
-        _failFor(own, own, 'has another type for a parameter than above.');
+        _failFor(
+          own,
+          own,
+          'has another type for a covariant parameter than the supertype',
+        );
       }
     }
   }
@@ -268,7 +276,7 @@ final class MemberRules(final Program _program) {
       final owner = _types.classOf(mixin);
       for (final key in _superCalls.of(owner)) {
         if (_runsIn(below, key)) continue;
-        _declarations.fail(type, 'A mixin calls what has no body above it.');
+        _declarations.fail(type, 'mixin calls an abstract super member');
       }
       for (final own in _declarations.inside(owner)) {
         if (!_isMember(own) || _declarations.isStatic(own)) continue;
@@ -328,7 +336,7 @@ final class MemberRules(final Program _program) {
             _declarations.kind(type) == .enumeration &&
             _declarations.ownerOf(id) == _headers.enumClass;
         if (isHidden || isGiven || hasHandler) continue;
-        _failFor(_own(type, id), id, 'is not implemented here.');
+        _failFor(_own(type, id), id, 'is not implemented');
       }
       if (own == id && _declarations.ownerOf(own) == type) continue;
       final slot = Slot.values[key & 3];

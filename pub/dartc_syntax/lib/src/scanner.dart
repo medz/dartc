@@ -125,7 +125,7 @@ final class _Scanner(
     final start = _at;
     var depth = 0;
     do {
-      if (_at >= _end) throw SyntaxFailure(start, 'Nothing ends this comment.');
+      if (_at >= _end) throw SyntaxFailure(start, 'comment is never closed');
       if (_peek() == 0x2f && _peek(1) == 0x2a) {
         depth++;
         _at += 2;
@@ -174,7 +174,7 @@ final class _Scanner(
     while (_isDigit(_peek()) || _peek() == 0x5f) {
       _at++;
     }
-    if (_source[_at - 1] == 0x5f && _at > start) _fail('A digit is missing.');
+    if (_source[_at - 1] == 0x5f && _at > start) _fail('expected a digit');
   }
 
   Never _fail(String message, [int? at]) =>
@@ -182,10 +182,7 @@ final class _Scanner(
 
   Never _failOpen() {
     final open = _open.last;
-    _fail(
-      'Nothing closes this ${_tokens.kind(open).text}.',
-      _tokens.start(open),
-    );
+    _fail("'${_tokens.kind(open).text}' is never closed", _tokens.start(open));
   }
 
   void _number() {
@@ -198,7 +195,7 @@ final class _Scanner(
         _at++;
       }
       if (_at == first || _source[_at - 1] == 0x5f) {
-        _fail('A hexadecimal digit is missing.');
+        _fail('expected a hexadecimal digit');
       }
       _tokens._add(.hexadecimal, start);
       return;
@@ -216,10 +213,10 @@ final class _Scanner(
         _at += 1 + sign;
         _digits();
       } else {
-        _fail('A digit of the exponent is missing.', _at + 1 + sign);
+        _fail('expected a digit in the exponent', _at + 1 + sign);
       }
     }
-    if (_isNameStart(_peek())) _fail('A number ends before a name starts.');
+    if (_isNameStart(_peek())) _fail('expected a space after the number');
     _tokens._add(kind, start);
   }
 
@@ -248,7 +245,7 @@ final class _Scanner(
   void _checkLine(_Quote quote, int start) {
     if (_at >= _end ||
         !quote.isLong && (_source[_at] == 0x0a || _source[_at] == 0x0d)) {
-      _fail('Nothing ends this string.', start);
+      _fail('string is never closed', start);
     }
   }
 
@@ -286,7 +283,7 @@ final class _Scanner(
     final isWhole = hasBraces
         ? digits > 0 && _peek() == 0x7d && value <= 0x10ffff
         : digits == count;
-    if (!isWhole) _fail('This is no character.', start);
+    if (!isWhole) _fail('invalid code point', start);
     if (hasBraces) _at++;
   }
 
@@ -336,7 +333,7 @@ final class _Scanner(
   void _push(Token kind) => _open.add(_tokens._add(kind, _at++));
 
   void _pop(Token kind, Token opening) {
-    if (_open.isEmpty) _fail('Nothing opens what ${kind.text} closes here.');
+    if (_open.isEmpty) _fail("'${kind.text}' closes nothing");
     final open = _open.last;
     if (_tokens.kind(open) != opening) _failOpen();
     _open.removeLast();
@@ -371,7 +368,7 @@ final class _Scanner(
         return _closeBrace();
     }
     final kind = _operatorAt(unit);
-    if (kind == null) _fail('No token starts with this character.');
+    if (kind == null) _fail('unexpected character');
     _tokens._add(kind, _at);
     _at += kind.text.length;
   }

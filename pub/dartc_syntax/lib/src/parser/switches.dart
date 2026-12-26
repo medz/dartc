@@ -7,13 +7,13 @@ extension on Parser {
     final from = _items.length;
     var isLast = false;
     while (_kind != .closeBrace) {
-      if (isLast) _fail("There are no more cases behind 'default'.");
+      if (isLast) _fail("'default' must come last");
       final member = _switchMember(), heads = _tree.leftPlace(member);
       _push(member);
       for (var i = 0; i < _tree.count(heads); i++) {
         final head = _tree.itemNode(heads, i);
         if (isLast) {
-          _fail("'default' has to be the last one.", _tree.start(head));
+          _fail("'default' must come last", _tree.start(head));
         }
         isLast = _tree.kind(head) == .defaultHead;
       }
@@ -29,7 +29,7 @@ extension on Parser {
       _push(_head());
     }
     final heads = _list(from);
-    if (heads == .none) _fail("'case' or 'default' has to be here.");
+    if (heads == .none) _fail("expected 'case' or 'default'");
     while (_kind != .closeBrace && !_startsHead) {
       _push(_statement());
     }

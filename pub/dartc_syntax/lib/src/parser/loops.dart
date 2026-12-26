@@ -10,7 +10,7 @@ extension on Parser {
   Node _loop({required bool isElement}) {
     final start = _place, isAwaiting = _take(.awaitWord);
     if (isAwaiting && !_isAsync) {
-      _fail('Only an asynchronous function can await.', start);
+      _fail("'await' needs an async function", start);
     }
     _expect(.forWord);
     _expect(.openParen);
@@ -23,10 +23,10 @@ extension on Parser {
         .declareFinal || .declareVar => _tree.rightNode(first).isNone,
         _ => false,
       };
-      if (!isVariable) _fail("Only one variable can be in front of 'in'.");
+      if (!isVariable) _fail("only one variable is allowed before 'in'");
       parts = _tree.addRecord(first.index, _within(_expression).index);
     } else {
-      if (isAwaiting) _fail("'in' has to be here.");
+      if (isAwaiting) _fail("expected 'in'");
       _expect(.semicolon);
       final condition = _kind == .semicolon ? Node.none : _expression();
       _expect(.semicolon);

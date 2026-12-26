@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -42,7 +43,7 @@ final class Program._(
   }) {
     final file = File(path);
     if (!file.existsSync()) {
-      throw CompileFailure([SourceProblem(path, 1, 1, 'File not found.')]);
+      throw CompileFailure([SourceProblem(path, 1, 1, 'no such file')]);
     }
     final entry = file.resolveSymbolicLinksSync();
     final disk = Disk(
@@ -180,16 +181,28 @@ final class _Loader(
   final _digests = <analysis.SourceFile, String>{};
 
   SourceProblem _problem(analysis.ProgramFailure failure) {
-    final source = _disk.read(failure.source) ?? Uint8List(0);
-    final (:line, :column) = positionIn(
+    final path = _disk.pathOf(failure.source), message = failure.message;
+    final source = _disk.read(failure.source);
+    if (source == null) return SourceProblem(path, 1, 1, message);
+    final start = min(failure.offset, source.length);
+    final (:line, :column) = positionIn(source, start);
+    final end = Parser(Names()).endOf(
       source,
-      failure.offset <= source.length ? failure.offset : source.length,
+      start,
+      node: failure.node,
+      version: _disk.versionOf(failure.source),
     );
+    final text = utf8
+        .decode(source, allowMalformed: true)
+        .split('\n')[line - 1];
+    final last = positionIn(source, end);
     return SourceProblem(
-      _disk.pathOf(failure.source),
+      path,
       line,
       column,
-      failure.message,
+      message,
+      text: text.trimRight(),
+      length: (last.line == line ? last.column : text.length + 1) - column,
     );
   }
 }

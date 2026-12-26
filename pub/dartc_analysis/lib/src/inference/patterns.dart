@@ -139,7 +139,7 @@ extension on Inference {
         case .nullCheckPattern || .nullAssertPattern || .castPattern:
           pattern = _tree.leftNode(pattern);
         default:
-          _fail(field, 'This field has no name.');
+          _fail(field, 'field needs a name');
       }
     }
   }
@@ -160,7 +160,7 @@ extension on Inference {
     }
     if (_subtypes.isSubtype(own, required)) return own;
     if (value.isCertain && _types.kind(own) != .dynamicType) {
-      _fail(node, "This is no '${_text(required)}' but a '${_text(own)}'.");
+      _fail(node, 'expected ${_text(required)}, found ${_text(own)}');
     }
     final type = _subtypes.isSubtype(nonNull, required) ? nonNull : required;
     final now = _flow.now;
@@ -213,7 +213,7 @@ extension on Inference {
     final left = _tree.leftNode(pattern), right = _tree.rightNode(pattern);
     body.setType(pattern, _typeOf(value));
     if (value.isCertain && _isRefutable(pattern)) {
-      _fail(pattern, 'Not all values match this.');
+      _fail(pattern, 'pattern may not match');
     }
     switch (_tree.kind(pattern)) {
       case .orPattern:
@@ -280,7 +280,7 @@ extension on Inference {
       return;
     }
     if (local == .none && _assigns) {
-      _fail(pattern, 'Only a variable of a function can be set here.');
+      _fail(pattern, 'expected a local variable');
     }
     if (local == .none || !_assigns && _isRead(pattern, local)) {
       return _matchConstant(pattern, value);
@@ -356,7 +356,7 @@ extension on Inference {
       final shape = _types.shapeOf(member.type);
       if (_types.kind(shape.result) != .dynamicType &&
           !_subtypes.isSubtype(shape.result, _bool)) {
-        _fail(pattern, 'This operator does not tell yes or no.');
+        _fail(pattern, 'operator does not return bool');
       }
       wanted = shape.positional(0);
       if (isEquality) wanted = _types.nullable(wanted);
@@ -414,7 +414,7 @@ extension on Inference {
         ? _reader.readAll(types)
         : _argumentsAs(own, map);
     if (known?.length case final count? when count != 2) {
-      _fail(pattern, 'A map has two type arguments.');
+      _fail(pattern, 'expected 2 type arguments');
     }
     final [key, item] = known ?? [other, other];
     _setArguments(pattern, [key, item]);

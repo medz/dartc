@@ -85,7 +85,7 @@ final class Members(
       final name = _names.text(_declarations.name(found.first.$1));
       _declarations.fail(
         type,
-        "'$name' is a method and a getter in what is above this.",
+        "'$name' is a method and a getter in the supertypes",
       );
     }
     final subtypes = _headers.algebra.subtypes;
@@ -113,10 +113,7 @@ final class Members(
     }
     if (first == .none) {
       final name = _names.text(_declarations.name(found.first.$1));
-      _declarations.fail(
-        type,
-        "What is above this has no common type for '$name'.",
-      );
+      _declarations.fail(type, "supertypes disagree about '$name'");
     }
     if (best != typeIn(_headers.thisType(type), first)) {
       _merged.set(type.index, key, best.index);
@@ -317,7 +314,7 @@ final class Members(
     final known = _typed[id.index];
     if (known > _inWork) return TypeId(known - 1);
     if (known == _inWork) {
-      _declarations.fail(id, 'The type of this depends on itself.');
+      _declarations.fail(id, 'type depends on itself');
     }
     _typed[id.index] = _inWork;
     var type = TypeId.none;
@@ -354,7 +351,7 @@ final class Members(
         (_, _) => _accessedAbove(id, .set),
       );
       if (parameters.positional.length != 1 || parameters.required != 1) {
-        _declarations.fail(id, 'A setter has one parameter.');
+        _declarations.fail(id, 'a setter needs exactly 1 parameter');
       }
       return parameters.positional.single;
     }
@@ -485,7 +482,7 @@ final class Members(
             return above!.positional(position);
           }
         }
-        _declarations.fileOf(id).failAt(node, 'There is no such parameter.');
+        _declarations.fileOf(id).failAt(node, 'no such parameter');
       }
       final key = _declarations.keyOf(name, _declarations.libraryOf(id), .get);
       final field = _declarations.find(owner, key);
@@ -496,7 +493,7 @@ final class Members(
         return null;
       }
       if (field == .none) {
-        _declarations.fileOf(id).failAt(node, 'There is no such field.');
+        _declarations.fileOf(id).failAt(node, 'no such field');
       }
       return typeOf(field);
     }
@@ -549,7 +546,7 @@ final class Members(
     );
     if (constructor == .none) {
       final text = _names.text(name);
-      _declarations.fail(type, "There is no constructor '$text' above this.");
+      _declarations.fail(type, "superclass has no constructor '$text'");
     }
     return _types.shapeOf(typeIn(superclass, constructor));
   }

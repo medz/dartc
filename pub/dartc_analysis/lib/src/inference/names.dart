@@ -69,7 +69,7 @@ extension on Inference {
         body.setMeaning(node, meaning);
         return _core('Type');
       default:
-        _fail(node, 'A prefix is no value.');
+        _fail(node, 'a prefix is not a value');
     }
   }
 
@@ -86,10 +86,10 @@ extension on Inference {
 
   TypeId _declaredType(Node node, LocalId local) {
     if (_unshared.contains(local)) {
-      _fail(node, 'Not all cases before this have the same variable.');
+      _fail(node, 'not declared by all cases that share this body');
     }
     return _flow.declaredType(local) ??
-        _fail(node, 'This is used before it is declared.');
+        _fail(node, 'used before its declaration');
   }
 
   /// The type of the value of a declaration that belongs to no instance.
@@ -98,9 +98,9 @@ extension on Inference {
       case .function || .variable || .constant || .enumValues:
         return _program.members.typeOf(id);
       case .none:
-        _fail(node, 'This can only be set.');
+        _fail(node, 'no getter with this name');
       case .extension || .library:
-        _fail(node, 'This is no value.');
+        _fail(node, 'not a value');
       default:
         return _core('Type');
     }
@@ -176,7 +176,7 @@ extension on Inference {
       at: (_file, node),
     );
     if (found == .none && _names.text(name) != 'loadLibrary') {
-      _fail(node, 'There is no such name behind the prefix.');
+      _fail(node, 'prefix has no such name');
     }
     return found;
   }
@@ -216,12 +216,12 @@ extension on Inference {
     body.setMeaning(node, Meaning.of(.static, id.index));
     final constructor = _program.members.constructorType(owner, name, _library);
     if (constructor == TypeId.none) {
-      _fail(node, "There is no constructor '${_names.text(name)}'.");
+      _fail(node, "no constructor '${_names.text(name)}'");
     }
     final (first, count) = headers.variablesOf(type);
     if (arguments != null) {
       if (arguments.length != count) {
-        _fail(node, 'This type has $count type arguments.');
+        _fail(node, 'expected $count type arguments');
       }
       if (!_program.bounds.isRegular(type, arguments)) {
         _fail(node, Inference._outOfBounds);
@@ -280,7 +280,7 @@ extension on Inference {
     final type = _baseOf(_shorthandContext);
     if (_types.kind(type) == .nullType) return _program.headers.nullClass;
     if (_types.kind(type) != .interface) {
-      _fail(node, 'Nothing around this says which class it is about.');
+      _fail(node, 'no context type for this shorthand');
     }
     return _types.classOf(type);
   }

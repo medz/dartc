@@ -381,6 +381,10 @@ enum Kind() {
   bool get isAssignment =>
       index >= assign.index && index <= assignTruncatingDivide.index;
 
+  /// Whether this declares something, whose name stands for it.
+  bool get isDeclaration =>
+      index >= typeParameter.index && index <= alias.index;
+
   /// Whether this sets its target to one more or one less.
   bool get isIncrement =>
       index >= increment.index && index <= decrementAfter.index;
