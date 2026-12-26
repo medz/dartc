@@ -53,11 +53,11 @@ Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
 /// [anchor], so everything up to it keeps its place. A function that
 /// [shares] the bytes of one placed before it adds none.
 ///
-/// Two orders are worked out. One places each function as soon as its
-/// loops fit. The other keeps functions without loops or call maps, apart
-/// from the first, back to fill a gap before a loop. Moving a call map
-/// would lengthen the frame table between its neighbours. The text takes
-/// the order that needs fewer padding bytes.
+/// Orders are worked out until one needs no padding, or the text takes the
+/// one that needs the least. Each places a function as soon as its loops fit.
+/// Every other one keeps functions without loops or call maps, apart from the
+/// first, back to fill a gap before a loop. Moving a call map would lengthen
+/// the frame table between its neighbours.
 void _placeLoops(
   Iterable<Fragment> functions,
   BytesBuilder text,
@@ -66,99 +66,120 @@ void _placeLoops(
   required Object? Function(Fragment) shares,
 }) {
   final chains = _chains(functions).toList();
-  final eager = _arrange(chains, text.length, anchor, shares, fill: false);
-  // Without padding there is no gap to fill.
-  final filled = eager.padding == 0
-      ? eager
-      : _arrange(chains, text.length, anchor, shares, fill: true);
-  final plan = filled.padding < eager.padding ? filled : eager;
-  for (final (skip, chain) in plan.steps) {
+  _Plan? plan;
+  for (var order = 0; order < 32; order++) {
+    final next = _Plan(shares, text.length, order >> 1)
+      ..arrange(chains, anchor, fill: order & 1 != 0);
+    if (plan == null || next.padding < plan.padding) plan = next;
+    if (plan.padding == 0) break;
+  }
+  for (final (i, chain) in plan!.chains.indexed) {
     // Nothing runs between functions. INT3 stops anything that would.
+    final skip = plan.skips[i];
     if (skip != 0) text.add(Uint8List(skip)..fillRange(0, skip, 0xcc));
     chain.functions.forEach(place);
   }
 }
 
-typedef _Plan = ({List<(int, _Chain)> steps, int padding});
+/// Functions in the order they get, and the padding before each.
+final class _Plan(
+  final Object? Function(Fragment) _shares,
+  var int _at,
+  final int _variant,
+) {
+  final chains = <_Chain>[], skips = <int>[];
+  final _seen = <Object>{};
+  final _waiting = <_Chain>[], _fillers = <_Chain>[];
+  var padding = 0;
 
-_Plan _arrange(
-  List<_Chain> chains,
-  int start,
-  String? anchor,
-  Object? Function(Fragment) shares, {
-  required bool fill,
-}) {
-  var at = start, padding = 0;
-  final seen = <Object>{}, steps = <(int, _Chain)>[];
-  int bytes(_Chain chain) {
+  int _bytes(_Chain chain) {
     final keys = <Object>{};
     var n = 0;
     for (final f in chain.functions) {
-      final key = shares(f);
-      if (key == null || !seen.contains(key) && keys.add(key)) {
+      final key = _shares(f);
+      if (key == null || !_seen.contains(key) && keys.add(key)) {
         n += f.code.length;
       }
     }
     return n;
   }
 
-  void put(_Chain chain, [int skip = 0]) {
-    final n = bytes(chain);
-    for (final f in chain.functions) {
-      if (shares(f) case final key?) seen.add(key);
-    }
+  void _put(_Chain chain, int skip) {
     padding += skip;
-    at += skip + n;
-    steps.add((skip, chain));
+    _at += skip + _bytes(chain);
+    for (final f in chain.functions) {
+      if (_shares(f) case final key?) _seen.add(key);
+    }
+    chains.add(chain);
+    skips.add(skip);
   }
 
-  final waiting = <_Chain>[], fillers = <_Chain>[];
-  var fixed = anchor != null;
-  for (final chain in chains) {
-    if (!fixed) {
-      if (fill &&
-          steps.isNotEmpty &&
-          chain.functions.every(
-            (f) => f.loops.isEmpty && f.safepoints.isEmpty,
-          )) {
-        fillers.add(chain);
-        continue;
+  void arrange(List<_Chain> all, String? anchor, {required bool fill}) {
+    var fixed = anchor != null;
+    for (final chain in all) {
+      if (!fixed) {
+        if (fill &&
+            chains.isNotEmpty &&
+            chain.functions.every(
+              (f) => f.loops.isEmpty && f.safepoints.isEmpty,
+            )) {
+          _fillers.add(chain);
+          continue;
+        }
+        if (chain.skipFrom(_at) != 0) {
+          _waiting.add(chain);
+          continue;
+        }
       }
-      if (chain.skipFrom(at) != 0) {
-        waiting.add(chain);
-        continue;
-      }
+      _put(chain, 0);
+      fixed = fixed && chain.functions.every((f) => f.symbol != anchor);
+      if (!fixed) _drain(all: false);
     }
-    put(chain);
-    fixed = fixed && chain.functions.every((f) => f.symbol != anchor);
-    while (!fixed) {
-      final i = waiting.indexWhere((w) => w.skipFrom(at) == 0);
-      if (i < 0) break;
-      put(waiting.removeAt(i));
+    _drain(all: true);
+    for (final chain in _fillers) {
+      _put(chain, 0);
     }
   }
-  while (waiting.isNotEmpty) {
-    var best = 0;
-    var skip = waiting[0].skipFrom(at);
-    for (var i = 1; i < waiting.length && skip != 0; i++) {
-      final next = waiting[i].skipFrom(at);
-      if (next < skip) (best, skip) = (i, next);
-    }
-    if (skip != 0 && fillers.isNotEmpty) {
-      // Only the line offset a filler ends at matters.
-      final ends = waiting.fold(0, (all, w) => all | w._fits);
-      final gap = fillers.indexWhere(
-        (f) => ends >> ((at + bytes(f)) % codeLine) & 1 != 0,
-      );
-      if (gap >= 0) {
-        put(fillers.removeAt(gap));
-        continue;
+
+  /// Places the waiting functions that fit, or [all] of them.
+  void _drain({required bool all}) {
+    while (_waiting.isNotEmpty) {
+      var best = 0, rank = _rank(_waiting[0]);
+      // Nothing goes before what has rank 0.
+      for (var i = 1; rank != 0 && i < _waiting.length; i++) {
+        final next = _rank(_waiting[i]);
+        if (next < rank) (best, rank) = (i, next);
       }
+      final skip = _waiting[best].skipFrom(_at);
+      if (skip != 0) {
+        if (!all) return;
+        final gap = _filler();
+        if (gap >= 0) {
+          _put(_fillers.removeAt(gap), 0);
+          continue;
+        }
+      }
+      _put(_waiting.removeAt(best), skip);
     }
-    put(waiting.removeAt(best), skip);
   }
-  fillers.forEach(put);
-  return (steps: steps, padding: padding);
+
+  /// Lower for what goes first here. Of the functions that skip the same,
+  /// each variant prefers others. The remainder of a prime spreads them.
+  int _rank(_Chain chain) =>
+      chain.skipFrom(_at) * 2 * codeLine + chain._fits * _variant % 67;
+
+  /// The place of a filler that ends where a waiting function fits, or -1.
+  int _filler() {
+    // Only the line offset a filler ends at matters.
+    var ends = 0;
+    for (final chain in _waiting) {
+      ends |= chain._fits;
+    }
+    for (var i = 0; i < _fillers.length; i++) {
+      if (ends >> (_at + _bytes(_fillers[i])) % codeLine & 1 != 0) return i;
+    }
+    return -1;
+  }
 }
 
 /// The boundary that x64 compilers align functions to.
