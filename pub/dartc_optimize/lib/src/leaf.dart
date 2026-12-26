@@ -415,11 +415,10 @@ bool _hasLoop(MirFunction body) =>
 /// the activation.
 final class _Resumed(final int field, final ValueId call);
 
-/// What [definitions] cost, one for each, two for a call, which has to have its
-/// arguments in their places and all other values where it leaves them, and
-/// three for an object, whose allocator is one, or for the choice of a function
-/// or an object from a table. A record costs nothing, as its fields are values
-/// of their own, nor does the high half of a product if the low one is there.
+/// What [definitions] cost, one for each, three for the choice of a function
+/// or an object from a table and for an object, which is a call that all values
+/// have to live across, and none for a record, whose fields are values
+/// of their own, or for the high half of a product if the low one is there too.
 /// A small number to add, to mask with, to compare with or to shift by is part
 /// of the instruction that reads it, unless it is also [passed] on. So is the
 /// mask of 32 bits, which hardly anything else reads.
@@ -438,8 +437,6 @@ int _size(
     switch (op) {
       case SelectedFunction() || SelectedConstant() || NewInstance():
         size += 2;
-      case StaticCall():
-        size++;
       case ConstructRecord():
         size--;
       default:

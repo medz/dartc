@@ -31,7 +31,7 @@
 - **A product of 128 bits takes one instruction**, in any package that works out its upper 64 bits from the halves of the factors, as hash functions, random numbers and arithmetic with large numbers do. `package:xxh3` takes a third less time for 128 bytes. [What the compiler finds](https://github.com/medz/dartc/blob/main/ARCHITECTURE.md#arithmetic-with-an-instruction-of-its-own).
 - **Words compare without signs in one instruction**, where a package turns both with the lowest number, as Dart has no operator for that. The carry of a sum is then added at once, and a condition that only chooses 1 or 0 needs no branch.
 - **Less copying between registers.** The n-body benchmark runs 14% fewer instructions on x64.
-- **Functions that many others call run the small functions that they need without a call.** Programs with many hash tables run up to 13% fewer instructions, `package:yaml` 11% fewer, `package:markdown` 4% fewer, and dartc 1.9% fewer to build a small program.
+- **Functions that many others call run the small functions that they need without a call.** Programs with many hash tables run up to 13% fewer instructions, `package:yaml` 10% fewer, `package:markdown` 3% fewer, and dartc 1.9% fewer to build a small program.
 - **Loops take the length of an array once.** A run of `package:markdown` executes 5% fewer instructions.
 - **`contains`, `indexOf`, `indexWhere` and `every` of a usual list read it themselves.** dartc runs 1% fewer instructions to build a small program.
 - **Whether an object is a usual list takes one comparison**, where it took up to five. Each for-in loop over a `List` and many methods ask it. dartc itself runs 1.9% fewer instructions and is 63 KB smaller.

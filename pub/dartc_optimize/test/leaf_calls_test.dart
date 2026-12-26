@@ -52,21 +52,22 @@ Iterable<MirOp> _chosen(List<MirFunction> targets) {
   return inliner.inline(caller, maxValues: 100).operations.values;
 }
 
-/// Whether a call to a function of [definitions] with two parameters stays.
-bool _staysCall(List<(ValueId, MirOp)> definitions) {
+/// Whether a call to a function of [definitions] with two parameters stays,
+/// which a loop makes if [repeated].
+bool _staysCall(List<(ValueId, MirOp)> definitions, {bool repeated = false}) {
   final callee = _body('callee', [_v(0), _v(1)], definitions);
   // Two calls, as the only one would take the body whatever its size, and
   // neither is the last thing that the caller does, which has a frame anyway.
-  final caller = _body(
-    'caller',
-    [_v(0), _v(1)],
-    [
+  final caller = MirFunction(_id('caller'), [
+    BasicBlock(_b(0), [_v(0), _v(1)], const [], Jump(Edge(_b(1)))),
+    BasicBlock(_b(1), const [], [
       (_v(2), StaticCall(_id('callee'), [_v(0), _v(1)])),
       (_v(3), StaticCall(_id('callee'), [_v(1), _v(0)])),
       (_v(4), StaticCall(_id('other'), [_v(0)])),
       (_v(5), WordEquals(_v(2), _v(3))),
-    ],
-  );
+    ], Branch(_v(5), Edge(_b(repeated ? 1 : 2)), Edge(_b(2)))),
+    BasicBlock(_b(2), const [], const [], Return(_v(0))),
+  ]);
   final inliner = LeafInliner({
     for (final f in [callee, caller]) f.declaration: f,
   });
@@ -473,6 +474,17 @@ void main() {
     ];
     expect(_staysCall(halves(_v(1))), isFalse);
     expect(_staysCall(halves(_v(0))), isTrue);
+  });
+
+  test('a call in a body costs more where no loop repeats it', () {
+    List<(ValueId, MirOp)> calls(int sums) => [
+      (_v(2), StaticCall(_id('inner'), [_v(0)])),
+      for (var i = 0; i < sums; i++) (_v(i + 3), IntAdd(_v(i + 2), _v(1))),
+    ];
+    expect(_staysCall(calls(2)), isFalse);
+    expect(_staysCall(calls(3)), isTrue);
+    expect(_staysCall(calls(3), repeated: true), isFalse);
+    expect(_staysCall(calls(4), repeated: true), isTrue);
   });
 
   test('a small number to compare with costs nothing', () {

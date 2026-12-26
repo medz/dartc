@@ -407,6 +407,7 @@ final class LeafInliner(
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     final moving = _moves(function, isLast: isLast);
+    late final repeated = _repeated(function);
     for (final block in function.blocks) {
       if (!block.names) continue;
       final tail = switch (block.end) {
@@ -440,7 +441,10 @@ final class LeafInliner(
                 (expose && _uses[op.target] == 1 ||
                     moves ||
                     _size(inner) <=
-                        (block.cold ? 1 : 2 + op.arguments.length))) {
+                        (block.cold ? 1 : 2 + op.arguments.length) -
+                            (repeated.contains(block.id)
+                                ? 0
+                                : _callsIn(inner)))) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
@@ -487,6 +491,12 @@ final class LeafInliner(
     return {for (final loop in function.dominators.loops.values) ...loop}
         .difference(cold);
   }
+
+  /// How many calls [definitions] have. Outside a loop each counts twice: it
+  /// has to have its arguments in their places and all other values where it
+  /// leaves them.
+  static int _callsIn(List<(ValueId, MirOp)> definitions) =>
+      definitions.where((d) => d.$2 is StaticCall).length;
 
   int _tailCost(StaticCall call, MirFunction caller) {
     // A last call between two such entries costs two ordinary calls
