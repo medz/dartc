@@ -31,9 +31,20 @@ extension on _Builder {
     final type = scope.resolve(source.type(node)) as InterfaceType;
     final element = type.typeArguments.single;
     final elements = source.all(source.tree.rightPlace(node));
-    final first = elements.takeWhile(_isValue).toList();
-    final values = [for (final e in first) _evaluated(e, element)];
-    final rest = elements.skip(first.length);
+    // The frame keeps each value that is no constant until the list is made,
+    // and every call in between tells the collector of all of them. So a long
+    // list is made before most of its elements.
+    final values = <_Typed>[], seen = <ValueId>{};
+    var kept = 0;
+    for (final value in elements.takeWhile((e) => kept <= 64 && _isValue(e))) {
+      final own = _evaluated(value, element);
+      values.add(own);
+      // A name gives the same value each time, which can be far back.
+      for (final lane in own.lanes) {
+        if (seen.add(lane) && !_isFixed(lane)) kept++;
+      }
+    }
+    final rest = elements.skip(values.length);
     final sure = elements.where(_isValue).length;
     // The room for what is there in any case, and for the first other element
     // if that is a list.

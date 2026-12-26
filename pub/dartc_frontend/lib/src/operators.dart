@@ -484,6 +484,12 @@ extension on _Builder {
     return _present(value, result);
   }
 
+  /// Whether [value] is a number or an address that the code has in it.
+  bool _isFixed(ValueId value) => switch (operationOf(value)) {
+    IntLiteral() || ConstantReference() => true,
+    _ => false,
+  };
+
   /// The int that [value] is known to be from its definition in this block.
   int? _constantOf(ValueId value) {
     final op = operationOf(value);
