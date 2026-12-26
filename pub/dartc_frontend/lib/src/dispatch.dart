@@ -305,18 +305,24 @@ extension on _Builder {
     .of(_Value.string, b),
   ]);
 
-  /// Whether the class with the tag [of] has the equality of Object.
+  /// Whether the class with the tag [of] has the equality of Object, or false
+  /// if it takes many comparisons to tell.
   _Typed _comparesByIdentity(_Typed of) =>
-      _defer(_comparesGeneral, [of], _Value.boolean, (f, tag) {
-        final compares = f._isAmong(tag.single.word, [
-          f._tags.narrow,
-          f._tags.wide,
+      _defer(_comparesGeneral, [of], _Value.boolean, (f, words) {
+        final tags = f._tags;
+        final others = [
+          tags.narrow,
+          tags.wide,
           for (final (tag, _) in f._generalNumbers) tag,
           for (final c in f._comparing) c.tag,
           for (final box in sources._madeBoxes) box.tag,
           for (final t in f._boundWithEquals) t.tag,
-        ]);
-        return f._boolean(f._define(f._isZero(compares)));
+        ];
+        final ranges = sources._ask(() => sources._tags.ranges(others));
+        if (ranges.length > _few) return f._flag(false);
+        return f._boolean(
+          f._define(f._isZero(f._isWithin(words.single.word, ranges))),
+        );
       });
 
   /// [_equalsBody] where the right operand is known to be a String.

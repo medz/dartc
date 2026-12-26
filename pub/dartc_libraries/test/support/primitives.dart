@@ -292,9 +292,10 @@ double _finite(double value) =>
 
 bool isIndex(int index, int length) => index >= 0 && index < length;
 
-int classOf<E>(E object) => 0;
+bool holdsObjects<E>() => true;
+int classOf(Object? object) => 0;
 bool comparesByIdentity(int number) => false;
-bool areSame<E>(E a, Object? b) => identical(a, b);
+bool areSame(Object? a, Object? b) => identical(a, b);
 
 int swapped16(int value) => (value & 0xff) << 8 | value >> 8 & 0xff;
 int swapped32(int value) => swapped16(value) << 16 | swapped16(value >> 16);

@@ -380,18 +380,14 @@ extension on _Builder {
     }
     return switch (name) {
       'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
-      // Values in another form than an object compare as texts do: not by
-      // identity.
       'classOf' => _integer(
-        args.single.kind == _Value.managed
-            ? _define(ValueTag(args.single.word, _tags))
-            : _tagNumber(_tags.narrow),
+        _define(ValueTag(_toGeneral(args.single).word, _tags)),
       ),
       'comparesByIdentity' => _comparesByIdentity(args.single),
       'areSame' => _boolean(
-        args.first.kind == _Value.managed
-            ? _define(WordEquals(args.first.word, _toGeneral(args.last).word))
-            : _literal(0),
+        _define(
+          WordEquals(_toGeneral(args.first).word, _toGeneral(args.last).word),
+        ),
       ),
       'swapped16' => _integer(_define(SwapBytes(2, word()))),
       'swapped32' => _integer(_define(SwapBytes(4, word()))),
