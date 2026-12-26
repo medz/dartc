@@ -45,7 +45,7 @@ final class _Body(final Source source, final Node member) {
 
 /// Whether the cases of a switch on [type] must cover all of its values.
 /// [Exhaustive types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2503-L2516)
-bool _alwaysExhaustive(DartType type) => switch (type.model.erased(type)) {
+bool _alwaysExhaustive(DartType type) => switch (type.erased) {
   NeverType() => true,
   RecordType(:final positionalFields, :final namedFields) => [
     ...positionalFields,

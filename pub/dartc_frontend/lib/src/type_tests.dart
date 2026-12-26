@@ -406,7 +406,7 @@ extension on _Builder {
   /// objects, which have theirs in memory.
   ValueId _tagOf(_Typed value) {
     final types = model;
-    final own = value.type == null ? null : types.erased(value.type!);
+    final own = value.type?.erased;
     final isObject =
         own != null &&
         ![

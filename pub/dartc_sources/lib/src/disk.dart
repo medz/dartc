@@ -39,7 +39,9 @@ final class Disk(
   /// where there is no such package.
   Uri? fileOf(Uri name) {
     if (!name.isScheme('package')) return name.isScheme('file') ? name : null;
-    final [package, ...rest] = name.pathSegments;
+    final parts = name.pathSegments;
+    if (parts.isEmpty) return null;
+    final [package, ...rest] = parts;
     return packages[package]?.libraries.resolve(rest.map(_encoded).join('/'));
   }
 

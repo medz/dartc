@@ -42,11 +42,7 @@ extension on LibraryMir {
     final getter = declarationOf(variable.getter);
     if (variables[getter] case final known?) return known;
     final made = _creationOf(variable, _Routine(variable.getter, const []));
-    final kind = _heldKind(
-      model.erased(variable.type),
-      late: false,
-      made: made,
-    );
+    final kind = _heldKind(variable.type.erased, late: false, made: made);
     if (kind == null) throw const _OutsideSlice();
     final initial = _initial(variable, kind);
     return variables[getter] = ._(
