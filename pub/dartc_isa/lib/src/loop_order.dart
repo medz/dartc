@@ -146,25 +146,28 @@ extension LeafLayout on RegisterAllocation {
     }
 
     final handlers = <BlockId>{};
-    final arms = <BlockId, Set<BlockId>>{};
     for (final BasicBlock(:end) in function.blocks) {
       if (end is Catch) handlers.addAll(end.edges.map((e) => e.block));
-      if (end case Branch(:final yes, :final no)) {
-        (arms[yes.block] ??= {}).add(no.block);
-        (arms[no.block] ??= {}).add(yes.block);
-      }
     }
+    bool isArmBeside(BlockId id, BlockId other) => function.blocks.any(
+      (b) => switch (b.end) {
+        Branch(:final yes, :final no) =>
+          yes.block == id && no.block == other ||
+              no.block == id && yes.block == other,
+        _ => false,
+      },
+    );
     // What most lead to is further on, so from the end each has one step to go.
     for (var i = function.blocks.length - 1; i > 0; i--) {
       final b = function.blocks[i];
       if (b.end case Jump(:final edge)
           when !handlers.contains(b.id) &&
-              !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
               !b.definitions.any((d) => needed(d.$1, d.$2)) &&
               !_moves(edge) &&
               b.parameters.every(
                 (p) => uses(p) == edge.arguments.where((v) => v == p).length,
-              )) {
+              ) &&
+              !(b.cold && isArmBeside(b.id, edge.block))) {
         final last = follow(edge);
         if (last.block != b.id) onward[b.id] = last;
       }
@@ -214,11 +217,10 @@ extension LeafLayout on RegisterAllocation {
   /// other edges into the same block need the same ones, so that these lead
   /// there and the function holds the moves once.
   List<BasicBlock<WordOp>> _movesOnce(List<BasicBlock<WordOp>> blocks) {
-    final into = <BlockId, List<List<Move>>>{};
+    final into = BlockTable<List<Edge>>(_nextBlock);
     for (final b in blocks) {
       for (final e in b.end.edges) {
-        if (e.arguments.isEmpty) continue;
-        (into[e.block] ??= []).add(edgeMoves(e));
+        if (e.arguments.isNotEmpty) (into[e.block] ??= []).add(e);
       }
     }
     bool same(List<Move> a, List<Move> b) =>
@@ -227,10 +229,11 @@ extension LeafLayout on RegisterAllocation {
     for (final (i, b) in blocks.skip(1).indexed) {
       final way = blocks[i];
       final edge = way.end.edges.where((e) => e.block == b.id).firstOrNull;
-      if (edge == null) continue;
+      final ways = into[b.id] ?? const <Edge>[];
+      if (edge == null || ways.length < 2) continue;
       final moves = edgeMoves(edge);
       if (moves.isEmpty) continue;
-      if (into[b.id]!.where((m) => same(m, moves)).length < 2) continue;
+      if (ways.where((e) => same(edgeMoves(e), moves)).length < 2) continue;
       final id = BlockId(_nextBlock++);
       blockParameters[id] = const [];
       final once = BasicBlock<WordOp>(
@@ -275,7 +278,9 @@ extension LeafLayout on RegisterAllocation {
     List<BasicBlock<WordOp>> blocks, {
     BlockId? fixed,
   }) {
-    final tree = Dominators(blocks);
+    final numbered = NumberedBlocks(blocks);
+    if (!numbered.leadBack) return blocks;
+    final tree = Dominators.of(numbered);
     if (tree.loops.isEmpty) return blocks;
     final byId = {for (final b in blocks) b.id: b};
     final before = <BlockId, BasicBlock<WordOp>>{};
@@ -354,7 +359,7 @@ extension LeafLayout on RegisterAllocation {
 // Keep a back edge and the following test together. Each selected group
 // replaces its members at a single position. Groups never overlap.
 List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
-  if (blocks.length < 4) return blocks;
+  if (blocks.length < 4 || !NumberedBlocks(blocks).leadBack) return blocks;
   final at = {for (final (i, b) in blocks.indexed) b.id: i};
   // What a branch reaches from anywhere but the block before it.
   final resumes = {
@@ -437,39 +442,49 @@ List<BasicBlock<WordOp>> _fallThrough(
   List<BasicBlock<WordOp>> blocks, {
   BlockId? fixed,
 }) {
-  final tree = Dominators(blocks);
-  int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
-  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) =>
-      from.end.edges.any((e) => e.block == to.id);
-  final byId = {for (final b in blocks) b.id: b};
-  final before = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
-  final after = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
-  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
-    if (next == null) {
-      after.remove(b);
-    } else {
-      after[b] = next;
-      before[next] = b;
+  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) {
+    for (final e in from.end.edges) {
+      if (e.block == to.id) return true;
     }
+    return false;
   }
 
-  for (final (i, b) in blocks.skip(1).indexed) {
-    link(blocks[i], b);
+  var kept = 1;
+  while (kept < blocks.length &&
+      (blocks[kept - 1].end.edges.isEmpty ||
+          leads(blocks[kept - 1], blocks[kept]))) {
+    kept++;
   }
-  final order = <BasicBlock<WordOp>>{};
+  if (kept == blocks.length) return blocks;
+  final byId = NumberedBlocks(blocks);
+  late final tree = Dominators.of(byId);
+  int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
+  // By number, what stands before and after each block.
+  final before = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
+  final after = List<BasicBlock<WordOp>?>.filled(byId.limit, null);
+  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+    after[b.id.index] = next;
+    if (next != null) before[next.id.index] = b;
+  }
+
+  for (var i = 1; i < blocks.length; i++) {
+    link(blocks[i - 1], blocks[i]);
+  }
+  final order = <BasicBlock<WordOp>>[], placed = Uint8List(byId.limit);
   for (BasicBlock<WordOp>? b = blocks.first, next; b != null; b = next) {
     order.add(b);
-    next = after[b];
+    placed[b.id.index] = 1;
+    next = after[b.id.index];
     if (next == null || leads(b, next)) continue;
     final last = b;
     final runs = {
       for (final edge in b.end.edges)
         if (byId[edge.block]! case final to
-            when !order.contains(to) &&
+            when placed[to.id.index] == 0 &&
                 to.id != fixed &&
                 to.cold == last.cold &&
                 (last.end is Jump || depth(to) >= depth(last)) &&
-                !leads(before[to]!, to))
+                !leads(before[to.id.index]!, to))
           to,
     };
     if (runs.isEmpty) continue;
@@ -480,35 +495,32 @@ List<BasicBlock<WordOp>> _fallThrough(
       first = runs.single;
     } else {
       while (!runs.contains(first)) {
-        first = after[first]!;
+        first = after[first.id.index]!;
       }
     }
     var end = first;
     for (
-      var to = after[end];
+      var to = after[end.id.index];
       to != null && to.id != fixed && leads(end, to);
-      to = after[end]
+      to = after[end.id.index]
     ) {
       end = to;
     }
-    link(before[first]!, after[end]);
+    link(before[first.id.index]!, after[end.id.index]);
     link(end, next);
     link(b, first);
     next = first;
   }
-  return order.toList();
+  return order;
 }
 
 /// The first and last position in [blocks] of each loop around no other.
 /// Blocks that rarely run are not part of it.
 Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
+  final numbered = NumberedBlocks(blocks);
+  if (!numbered.leadBack) return;
   final at = {for (final (i, b) in blocks.indexed) b.id: i};
-  if (!blocks.indexed.any(
-    (b) => b.$2.end.edges.any((e) => at[e.block]! <= b.$1),
-  )) {
-    return;
-  }
-  final loops = Dominators(blocks).loops;
+  final loops = Dominators.of(numbered).loops;
   for (final MapEntry(key: header, value: body) in loops.entries) {
     if (body.any((id) => id != header && loops.containsKey(id))) continue;
     final places = [

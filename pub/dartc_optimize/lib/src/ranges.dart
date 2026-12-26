@@ -68,7 +68,6 @@ const _longest = 1 << 62;
 final class _Ranges(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   late final _dominators = _body.dominators;
-  final _homes = <ValueId, BlockId>{};
   final _upper = <ValueId, _Facts<_Bound>>{};
   final _lower = <ValueId, _Facts<_Bound>>{};
 
@@ -102,17 +101,12 @@ final class _Ranges(final MirFunction _body) {
 
   this {
     for (final b in _body.blocks) {
-      for (final p in b.parameters) {
-        _homes[p] = b.id;
-      }
-      for (final (id, op) in b.definitions) {
-        _homes[id] = b.id;
-        final point = _Point(b.id, .end);
+      for (final (_, op) in b.definitions) {
         if (op
             case NewArray(:final length) ||
                 GrowArray(:final length) ||
                 NewByteList(:final length)) {
-          _between(length, point, 0, _longest);
+          _between(length, _Point(b.id, .end), 0, _longest);
         }
       }
       if (b.end case Branch(:final condition, :final yes, :final no)
@@ -382,7 +376,7 @@ final class _Ranges(final MirFunction _body) {
   /// still on its way.
   bool _stopsShort(_Claim claim, int distance) {
     final _Claim(value: v, :above, :at) = claim;
-    final start = _Point(_homes[v]!, .start);
+    final start = _Point(_body.homes[v]!, .start);
     if (at == start || _graph.ops.containsKey(v)) return false;
     final others = _others[v]?.at(at) ?? const <ValueId>[];
     return others.any(
@@ -491,7 +485,7 @@ final class _Ranges(final MirFunction _body) {
   /// A parameter meets the claim if the argument of every edge does.
   bool _arrives(_Claim claim, int distance) {
     final _Claim(value: v, :base, :at) = claim;
-    final home = _homes[v]!;
+    final home = _body.homes[v]!;
     final start = _Point(home, .start);
     if (at != start) {
       return !_graph.ops.containsKey(v) &&
@@ -530,8 +524,8 @@ final class _Ranges(final MirFunction _body) {
   /// Whether [base] has its value when control enters [block].
   bool _known(ValueId? base, BlockId block) =>
       base == null ||
-      _dominators.dominates(_homes[base]!, block) &&
-          (_homes[base] != block || !_graph.ops.containsKey(base));
+      _dominators.dominates(_body.homes[base]!, block) &&
+          (_body.homes[base] != block || !_graph.ops.containsKey(base));
 
   static int? _sum(int a, int b) {
     final sum = a + b;

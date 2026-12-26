@@ -224,13 +224,17 @@ final class Types() {
 
   // One of each.
 
+  /// Classes and type parameters have numbers in a row. As places they would
+  /// fill the table without a gap, and each search would walk to the end.
+  static int _spreadOut(int hash) => hash * 0x9e3779b97f4a7c15 >>> 32;
+
   TypeId _intern(TypeKind kind, int head, List<int> items) {
     var hash = kind.index * 31 + head;
     for (final item in items) {
       hash = hash * 0x9e3779b1 + item & 0x3fffffffffff;
     }
     final mask = _table.length - 1;
-    var at = (hash ^ hash >> 17) & mask;
+    var at = _spreadOut(hash) & mask;
     while (_table[at] >= 0) {
       if (_isSame(_table[at], kind, head, items)) return TypeId(_table[at]);
       at = at + 1 & mask;
@@ -327,7 +331,7 @@ final class Types() {
       for (var i = 1; i <= _items[place]; i++) {
         hash = hash * 0x9e3779b1 + _items[place + i] & 0x3fffffffffff;
       }
-      var at = (hash ^ hash >> 17) & size - 1;
+      var at = _spreadOut(hash) & size - 1;
       while (_table[at] >= 0) {
         at = at + 1 & size - 1;
       }
