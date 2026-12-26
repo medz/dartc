@@ -134,6 +134,7 @@ final class _Recognizer(
   required final bool isLong,
 }) {
   late var _next = _body.valueLimit;
+  final _products = _ProductTerms();
 
   /// The new operations after the definition of a value.
   final _after = <ValueId, List<(ValueId, MirOp)>>{};
@@ -254,17 +255,27 @@ final class _Recognizer(
 }
 
 /// The keys of [words] in groups, where two that share a word are in one group.
-List<List<ValueId>> _connected(Map<ValueId, Set<int>> words) {
-  final groups = <(Set<int>, List<ValueId>)>[];
-  for (final MapEntry(:key, :value) in words.entries) {
-    final own = ({...value}, <ValueId>[]);
-    groups.removeWhere((group) {
-      if (!group.$1.any(own.$1.contains)) return false;
-      own.$1.addAll(group.$1);
-      own.$2.addAll(group.$2);
-      return true;
-    });
-    groups.add((own.$1, own.$2..add(key)));
+Iterable<List<ValueId>> _connected(Map<ValueId, Set<int>> words) {
+  final groups = <int, List<ValueId>>{}, all = <List<ValueId>>[];
+  for (final MapEntry(key: v, value: own) in words.entries) {
+    var group = <ValueId>[];
+    for (final word in own) {
+      var other = groups[word];
+      if (other == null || identical(other, group)) continue;
+      if (other.length > group.length) (group, other) = (other, group);
+      group.addAll(other);
+      for (final w in other) {
+        for (final word in words[w]!) {
+          groups[word] = group;
+        }
+      }
+      other.clear();
+    }
+    group.add(v);
+    for (final word in own) {
+      groups[word] = group;
+    }
+    all.add(group);
   }
-  return [for (final (_, keys) in groups) keys];
+  return all.toSet().where((group) => group.isNotEmpty);
 }

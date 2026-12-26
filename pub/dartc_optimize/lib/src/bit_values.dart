@@ -70,6 +70,16 @@ final class _BitValues(
   }
 
   List<_Bit> _compute(ValueId v) {
+    if (terms.room < 0) return _unknown;
+    final bits = _find(v);
+    terms.room -= bits.length;
+    for (final bit in bits) {
+      if (bit != null) terms.room -= bit.length;
+    }
+    return bits;
+  }
+
+  List<_Bit> _find(ValueId v) {
     final op = added[v] ?? _body.operations[v];
     switch (op) {
       case IntLiteral(:final value):
@@ -83,12 +93,15 @@ final class _BitValues(
       case LanesArithmetic():
         return _lanes(op);
       case ShuffledLanes(:final left, :final right, :final order):
-        final from = _number(of(order))!;
+        final a = of(left), b = of(right), from = _number(of(order));
+        if (from == null || a.length != 128 || b.length != 128) {
+          return .filled(128, null);
+        }
         return [
           for (var i = 0; i < 4; i++)
             ...() {
               final at = 32 * (from >> 2 * i & 3);
-              return of(i < 2 ? left : right).sublist(at, at + 32);
+              return (i < 2 ? a : b).sublist(at, at + 32);
             }(),
         ];
       case BinaryWord():
@@ -155,9 +168,12 @@ final class _BitValues(
         for (var i = 0; i < 64; i++) i < 32 ? a[i + y & 31] : _zero,
       ],
       IntAdd() => _columns((i) => [a[i], b[i]]),
-      IntMultiply() => _columns(
-        (i) => [for (var j = 0; j <= i; j++) terms.product(a[j], b[i - j])],
-      ),
+      IntMultiply() => () {
+        terms.room -= 2048;
+        return _columns(
+          (i) => [for (var j = 0; j <= i; j++) terms.product(a[j], b[i - j])],
+        );
+      }(),
       // An index that no number in these bits puts outside of a list.
       IntBelow() when y != null && _most(a) < y => _word(1),
       WordEquals() when y != null => _equals(a, y),
@@ -370,8 +386,10 @@ final class _BitValues(
       .takeBytes => [
         for (var i = 0; i < 16; i++)
           ...() {
-            final from = _number(b.sublist(8 * i, 8 * i + 8))!;
-            return a.sublist(8 * from, 8 * from + 8);
+            final from = _number(b.sublist(8 * i, 8 * i + 8));
+            return from == null || from > 15
+                ? List<_Bit>.filled(8, null)
+                : a.sublist(8 * from, 8 * from + 8);
           }(),
       ],
       .polynomialLow => _wholeProduct(a, b, 0),
@@ -445,7 +463,9 @@ final class _Widths(
   late final Set<ValueId> _short = _findShort();
 
   Set<ValueId> _findShort() {
-    final arguments = _body.arguments, short = {...arguments.keys};
+    final arguments = _body.arguments;
+    final short = {...arguments.keys};
+    if (short.length > 64) return const {};
     bool isWide(ValueId p) => arguments[p]!.any((v) => _of(v, short) > 32);
     for (var known = -1; known != short.length;) {
       known = short.length;
@@ -459,8 +479,17 @@ final class _Widths(
 
   int of(ValueId v) => _of(v, _short);
 
-  int _of(ValueId v, Set<ValueId> short) =>
-      _known[v] ??= min(64, _find(v, short));
+  /// How many values are being looked at, each for the one before it.
+  var _under = 0;
+
+  int _of(ValueId v, Set<ValueId> short) {
+    if (_known[v] case final bits?) return bits;
+    if (_under == 64) return 64;
+    _under++;
+    final bits = min(64, _find(v, short));
+    _under--;
+    return _known[v] = bits;
+  }
 
   int _find(ValueId v, Set<ValueId> short) {
     final op = _body.operations[v];

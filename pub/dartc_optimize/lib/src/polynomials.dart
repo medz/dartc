@@ -263,12 +263,17 @@ extension on _Recognizer {
   void _findLoops() {
     final loops = _body.dominators.loops;
     for (final MapEntry(key: header, value: loop) in loops.entries) {
-      _findIn(header, loop);
+      final sums = [
+        for (final id in loop)
+          for (final (_, op) in _body.blockTable[id]!.definitions)
+            if (op is IntXor) op,
+      ];
+      if (sums.length >= 3) _findIn(header, loop);
     }
   }
 
   void _findProducts() {
-    final bits = _BitValues(_body, _ProductTerms(), _data);
+    final bits = _BitValues(_body, _products, _data);
     final roots = <ValueId>{
       for (final block in _body.blocks) ...[
         for (final (_, op) in block.definitions)
@@ -277,10 +282,14 @@ extension on _Recognizer {
       ],
     };
     final found = <ValueId, Set<int>>{};
-    for (final root in roots) {
-      if (_replaced.containsKey(root)) continue;
-      if (_body.operations[root] is! BinaryWord) continue;
-      if (_wordsOf(bits.of(root)) case final words?) found[root] = words;
+    for (final block in _body.blocks) {
+      for (final (v, op) in block.definitions) {
+        // In the order of the function, so that none waits for many others.
+        if (op is! BinaryWord) continue;
+        final words = _wordsOf(bits.of(v));
+        if (words == null || !roots.contains(v)) continue;
+        if (!_replaced.containsKey(v)) found[v] = words;
+      }
     }
     for (final outs in _connected(found)) {
       if (outs.length != 2 && outs.length != 4) continue;
@@ -314,7 +323,7 @@ extension on _Recognizer {
         if (!loop.contains(block.id)) block,
     ];
     if (before case [BasicBlock(:final id, end: Jump(:final edge))]) {
-      final bits = _BitValues(_body, _ProductTerms(), _data);
+      final bits = _BitValues(_body, _products, _data);
       final out = bits.run(header, edge, loop);
       if (out == null) return;
       final own = {

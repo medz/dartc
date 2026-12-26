@@ -57,6 +57,10 @@ bool _equalBits(_Bit a, _Bit b) {
 /// Which functions of the bits that come in have a sum. Those come in words,
 /// each with a number.
 sealed class _Terms() {
+  /// How many more words the sums for one function can take. A long one may
+  /// have so many that nothing more is known once they are used up.
+  int room = 1 << 22;
+
   /// Bit [index] of the word [word].
   Int64List input(int word, int index);
 
