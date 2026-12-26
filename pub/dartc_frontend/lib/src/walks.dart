@@ -8,8 +8,17 @@ extension on _Builder {
     Node node,
     _Typed source,
     DartType element,
-    bool Function(_Typed value, DartType type) body, {
-    List<Element> hidden = const [],
+    bool Function(_Typed value, DartType type) body,
+  ) => _walkCounted(node, source, element, (value, _) => body(value, element));
+
+  /// As [_walk], where [body] also gets the number of elements up to the one
+  /// that it runs for, if it [counts] them.
+  bool _walkCounted(
+    Node node,
+    _Typed source,
+    DartType element,
+    bool Function(_Typed value, ValueId count) body, {
+    bool counts = false,
   }) {
     final kind = _declared(element) ?? (throw const _OutsideSlice());
     final types = [element], walk = _callOwn('_startWalk', types, [source]);
@@ -20,16 +29,16 @@ extension on _Builder {
     final returns = _loop(
       node,
       // At the end there is no value, whose fields could be read.
-      () => body(_as(value, kind).typed(element), element),
+      () => body(_as(value, kind).typed(element), _locals[index]!.word),
       () {
         final place = [walked, length, _locals[index]!];
         final step = _isHeldAlike(element)
-            ? _nextHeld(element, place)
-            : _callOwn('_nextOf', types, place);
+            ? _nextHeld(element, place, counts: counts)
+            : _callOwn(counts ? '_nextCounted' : '_nextOf', types, place);
         value = _fieldOf(step, 1);
         return _decision((_locals[index] = _fieldOf(step, 0)).word);
       },
-      hidden: [index, ...hidden],
+      hidden: [index],
     );
     _locals.remove(index);
     return returns;
@@ -45,31 +54,30 @@ extension on _Builder {
     bool Function(_Typed value, DartType type) body,
   ) {
     final kind = _declared(pair) as _Record;
-    final place = model.freshVariable('place');
-    _locals[place] = _integer(_literal(0));
-    final returns = _walk(
+    return _walkCounted(
       node,
       _readField(source.word, _fieldNamed(cls, '_source')),
       pair.fields.last,
-      (value, _) {
-        final at = _locals[place]!;
-        _locals[place] = _integer(_define(IntAdd(at.word, _literal(1))));
-        final fields = [at, value];
+      (value, count) {
+        final index = _define(IntSubtract(count, _literal(1)));
+        final fields = [_integer(index), value];
         return body(
           _record(kind, (i) => _as(fields[i], kind.fields[i])).typed(pair),
           pair,
         );
       },
-      hidden: [place],
+      counts: true,
     );
-    _locals.remove(place);
-    return returns;
   }
 
-  /// What `_nextOf` gives for the arguments [place], if every list holds an
+  /// What `_nextOf`, or `_nextCounted`, gives for the arguments [place], if every list holds an
   /// [element] the same way. Then the list need not tell how to read one, and
   /// all elements that are held the same way share this function.
-  _Typed _nextHeld(DartType element, List<_Typed> place) {
+  _Typed _nextHeld(
+    DartType element,
+    List<_Typed> place, {
+    required bool counts,
+  }) {
     final type = isExact(element) ? element : model.objectQuestionType;
     final list = objects.own('_GrowableList', [element]);
     final slots = _fieldNamed(list, '_slots'), kind = slots.kind as _Storage;
@@ -77,7 +85,10 @@ extension on _Builder {
     final rest = objects.ownFunction('_restOf', [type]);
     final walked = rest.typeOf(rest.element.formalParameters.first);
     return _defer(
-      Declaration(library: 'dartc:types', name: 'next of ${kind.key}'),
+      Declaration(
+        library: 'dartc:types',
+        name: '${counts ? 'counted' : 'next'} of ${kind.key}',
+      ),
       [_knownAs(walked, place.first), ...place.skip(1)],
       result,
       (f, words) {
@@ -101,7 +112,13 @@ extension on _Builder {
           },
           () {
             final given = f._staticCall(rest, [walked, length]);
-            return step(f._fieldOf(given, 0).word, f._fieldOf(given, 1));
+            final more = f._fieldOf(given, 0), value = f._fieldOf(given, 1);
+            return step(
+              counts
+                  ? f._callOwn('_countAfter', const [], [index, more]).word
+                  : more.word,
+              value,
+            );
           },
         );
       },

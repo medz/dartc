@@ -482,6 +482,15 @@ E _slotOf<E>(_List<E> list, int index) {
   return _restOf<E>(walked, length);
 }
 
+/// As [_nextOf], but an iterator counts its elements too.
+(int, E?) _nextCounted<E>(Iterator<E> walked, int length, int index) {
+  final (more, value) = _nextOf<E>(walked, length, index);
+  return (_countAfter(index, more), value);
+}
+
+/// One more than [index], or zero if [more] is.
+int _countAfter(int index, int more) => more == 0 ? 0 : index + 1;
+
 /// What [_nextOf] gives for an iterator, or past the end of a list whose length
 /// was [length].
 (int, E?) _restOf<E>(Iterator<E> walked, int length) {
