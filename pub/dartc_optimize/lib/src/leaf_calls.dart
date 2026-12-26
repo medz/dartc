@@ -253,8 +253,8 @@ final class LeafInliner(
           continue;
         }
         if (guarded == null || !guarded.brief) {
+          if (_busy.hasGrown(op.target)) continue;
           if (guarded == null || !repeated.contains(block.id)) {
-            if (_busy.hasGrown(op.target)) continue;
             final more = max(1, callee.growth);
             if (!callee.light || more > room) continue;
             if (callee.needsFrameIn(function, id)) continue;

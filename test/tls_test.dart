@@ -3,12 +3,14 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:math';
 
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
+import 'support/maps.dart';
 
 /// What `pub/tls` says of itself on the Dart VM must be true of programs that
 /// dartc builds, and here its use of secrets is judged too.
@@ -71,6 +73,19 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       });
     }
 
+    // A processor may have no instructions for the cipher.
+    for (final use in [
+      'AES-128-GCM',
+      'AES-256-GCM',
+      'opening of AES-256-GCM',
+    ]) {
+      test('$use without instructions for it', () async {
+        final plain = await observer.plain;
+        expect(await plain.leakOf(use), isNull);
+        expect(await plain.choiceOf(use), isNull);
+      });
+    }
+
     // That a tag is wrong shows, and which byte of it is must not. That random
     // bytes are a key shows, and nothing else of them.
     for (final use in [
@@ -92,6 +107,29 @@ ${[for (var i = 0; i < files.length; i++) '  t$i.main();'].join('\n')}
       }
     });
   }, testOn: 'linux');
+
+  test('a processor without instructions for the cipher', () async {
+    final program = '${work.path}/portable';
+    expect(
+      await command([
+        'pub/tls/test/support/constant_time.dart',
+        '--target=linux-x64',
+        '-o',
+        program,
+      ]),
+      (code: 0, output: '', errors: ''),
+    );
+    final secret = File('${work.path}/portable.secret')
+      ..writeAsBytesSync(_secrets.last);
+    final results = <String>{};
+    for (final processor in ['Nehalem', 'max']) {
+      final result = File('${work.path}/portable.$processor');
+      final run = ['AES-256-GCM', secret.path, result.path];
+      await _read('qemu-x86_64-static', ['-cpu', processor, program, ...run]);
+      results.add(base64.encode(result.readAsBytesSync()));
+    }
+    expect(results, hasLength(1));
+  }, testOn: 'linux');
 }
 
 /// Watches `pub/tls/test/support/constant_time.dart` compute with secrets.
@@ -104,13 +142,12 @@ final class _Observer._(
 ) {
   static Future<_Observer> build(String work) async {
     final program = '$work/program';
-    final built = await command([
+    await writeMap([
       'pub/tls/test/support/constant_time.dart',
       '--threads=1',
       '-o',
       program,
     ]);
-    expect(built, (code: 0, output: '', errors: ''));
     final secrets = '$work/libsecrets.so';
     await _read('cc', [
       '-Wall',
@@ -122,7 +159,8 @@ final class _Observer._(
       '-o',
       secrets,
     ]);
-    final undefined = await command([
+    Directory('$work/undefined').createSync();
+    await writeMap([
       'test/tls/undefined.dart',
       '--symbols',
       '--threads=1',
@@ -130,7 +168,6 @@ final class _Observer._(
       '-o',
       '$work/undefined/program',
     ]);
-    expect(undefined, (code: 0, output: '', errors: ''));
     final header = await _read('readelf', ['-h', program]);
     final code = await _read('objdump', ['-d', '--no-show-raw-insn', program]);
     int address(RegExpMatch found) => int.parse(found[1]!, radix: 16);
@@ -143,6 +180,32 @@ final class _Observer._(
       ).allMatches(code).map(address).toSet(),
     );
   }
+
+  /// The same programs where the function that asks the processor for the
+  /// instructions of ciphers says that it has none.
+  late final Future<_Observer> plain = () async {
+    final work = '$_work/plain';
+    Directory(work).createSync();
+    for (final part in ['program', 'undefined']) {
+      await _read('cp', ['-r', '$_work/$part', work]);
+    }
+    for (final program in ['program', 'undefined/program']) {
+      final row = File('$_work/$program.map')
+          .readAsLinesSync()
+          .map((line) => line.split('\t'))
+          .singleWhere((row) => row[4] == 'dartc:processor.cipherInstructions');
+      final file = File('$work/$program').openSync(mode: .append);
+      file
+        ..setPositionSync(int.parse(row[0]))
+        ..writeFromSync(
+          Abi.current() == Abi.linuxX64
+              ? const [0x31, 0xc0, 0xc3] // XOR EAX, EAX and RET
+              : const [0, 0, 0x80, 0xd2, 0xc0, 3, 0x5f, 0xd6], // MOV X0, 0
+        )
+        ..closeSync();
+    }
+    return _Observer._(work, _entry, _divisions);
+  }();
 
   /// The divisions of the program that does nothing with its secret.
   late final _harmless = _divisionsOf('nothing', '$_work/nothing');

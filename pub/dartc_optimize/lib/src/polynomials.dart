@@ -145,7 +145,8 @@ final class _Product(
   /// Puts [_outs] in order. Most products of high degree give one bit each.
   bool _orderOuts() {
     final places = <int, int>{};
-    for (final (p, (low, high)) in _gives.indexed) {
+    for (var p = 0; p < _gives.length; p++) {
+      final (low, high) = _gives[p];
       if (low != 0 && high != 0) continue;
       final word = low | high;
       if (word == 0 || word & word - 1 != 0) continue;
@@ -156,7 +157,8 @@ final class _Product(
     final order = places.keys.toList()..sort((a, b) => places[a]! - places[b]!);
     int part(int i, (int, int) bits) =>
         (i < 64 ? bits.$1 >>> i : bits.$2 >>> i - 64) & (-1 >>> 64 - _width);
-    for (final (p, bits) in _gives.indexed) {
+    for (var p = 0; p < _gives.length; p++) {
+      final bits = _gives[p];
       var low = 0, high = 0;
       for (final (i, from) in order.indexed) {
         final word = part(_width * from, bits), at = _width * i;
@@ -258,11 +260,14 @@ final class _Product(
 }
 
 extension on _Recognizer {
-  void _findProducts() {
+  void _findLoops() {
     final loops = _body.dominators.loops;
     for (final MapEntry(key: header, value: loop) in loops.entries) {
       _findIn(header, loop);
     }
+  }
+
+  void _findProducts() {
     final bits = _BitValues(_body, _ProductTerms(), _data);
     final roots = <ValueId>{
       for (final block in _body.blocks) ...[
@@ -318,21 +323,22 @@ extension on _Recognizer {
           for (final (v, _) in _body.blockTable[id]!.definitions) v,
         ],
       };
-      final outs = [
-        for (final v in out.arguments)
-          if (own.contains(v)) v,
-      ];
+      // What is left when the loop ends is what it computed last.
+      final outs = {
+        ...out.arguments,
+        for (final block in _body.blocks)
+          if (!loop.contains(block.id)) ...[
+            for (final (_, op) in block.definitions) ...op.inputs,
+            ...block.end.inputs,
+          ],
+      }.where(own.contains).toList();
       if (outs.length != 2 && outs.length != 4) return;
-      for (final block in _body.blocks) {
-        if (loop.contains(block.id)) continue;
-        if (block.definitions.any((d) => d.$2.inputs.any(own.contains))) return;
-        if (block.end.inputs.any(own.contains)) return;
-      }
       final maker = _maker(), made = _Product(bits, outs).make(maker);
       if (made == null) return;
       final replaced = Map.fromIterables(outs, made);
       if (!_givesSame(bits, maker, replaced)) return;
       _next = maker._next;
+      _replaced.addAll(replaced);
       _passed[id] = (
         maker.definitions,
         Edge(out.block, [for (final v in out.arguments) replaced[v] ?? v]),

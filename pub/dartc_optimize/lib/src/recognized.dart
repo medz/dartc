@@ -12,14 +12,16 @@ MirFunction recognizeBits(
   ProgramData data, {
   required bool asks,
 }) {
-  var sums = 0;
+  var sums = 0, unions = 0;
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       if (op is IntXor) sums++;
+      if (op is IntOr) unions++;
     }
   }
-  if (sums < _fewestSums) return body;
-  final next = _Recognizer(body, data).result();
+  // A product that is computed bit by bit sums two words and changes one.
+  if (sums < 3) return body;
+  final next = _Recognizer(body, data, isLong: sums + unions >= 12).result();
   return identical(next, body) || !asks ? next : _chosen(next, body);
 }
 
@@ -59,9 +61,6 @@ MirFunction _chosen(MirFunction quick, MirFunction plain) {
         }(),
   ]);
 }
-
-/// A function with fewer exclusive ors has none of what is recognized.
-const _fewestSums = 8;
 
 /// Makes the operations for something that is recognized.
 final class _Maker(var int _next) {
@@ -126,7 +125,14 @@ final class _Maker(var int _next) {
   }
 }
 
-final class _Recognizer(final MirFunction _body, final ProgramData _data) {
+final class _Recognizer(
+  final MirFunction _body,
+  final ProgramData _data, {
+
+  /// Whether the function has as many operations as a round of a cipher for four
+  /// columns, or a product without a loop.
+  required final bool isLong,
+}) {
   late var _next = _body.valueLimit;
 
   /// The new operations after the definition of a value.
@@ -143,8 +149,11 @@ final class _Recognizer(final MirFunction _body, final ProgramData _data) {
   _Maker _maker() => _Maker(_next);
 
   MirFunction result() {
-    _findRounds();
-    _findProducts();
+    _findLoops();
+    if (isLong) {
+      _findRounds();
+      _findProducts();
+    }
     if (_replaced.isEmpty && _passed.isEmpty) return _body;
     ValueId use(ValueId v) => _replaced[v] ?? v;
     final next = _body.withBlocks([

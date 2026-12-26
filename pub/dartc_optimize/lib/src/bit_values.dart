@@ -160,14 +160,22 @@ final class _BitValues(
       ),
       // An index that no number in these bits puts outside of a list.
       IntBelow() when y != null && _most(a) < y => _word(1),
-      // Whether the only bit of a word that can be one is not.
-      WordEquals() when y == 0 && a.where((bit) => bit != _zero).length == 1 =>
-        [
-          _sumOf(_one, a.firstWhere((bit) => bit != _zero)),
-          for (var i = 1; i < 64; i++) _zero,
-        ],
+      WordEquals() when y != null => _equals(a, y),
       _ => _unknown,
     };
+  }
+
+  /// Whether [bits], of which only one can be a one, are the number [value].
+  static List<_Bit> _equals(List<_Bit> bits, int value) {
+    final at = bits.indexWhere((bit) => bit != _zero);
+    if (at < 0 || bits.lastIndexWhere((bit) => bit != _zero) != at) {
+      return _unknown;
+    }
+    if (value & ~(1 << at) != 0) return _word(0);
+    return [
+      value == 0 ? _sumOf(_one, bits[at]) : bits[at],
+      for (var i = 1; i < 64; i++) _zero,
+    ];
   }
 
   /// The sum, with carries, of the bits that [column] has for each place. A bit

@@ -45,6 +45,7 @@ _RoundByte? _roundByte(List<_Bit> bits, int at, int? count) {
     final factor = [1, 2, 3].where((f) => _substitutes(values, f)).firstOrNull;
     if (factor == null) return null;
     var place = factors.indexOf(factor);
+    if (place < 0) return null;
     if (ordered[place] >= 0 && place + 1 < factors.length) place++;
     if (ordered[place] >= 0) return null;
     ordered[place] = byte;
@@ -104,6 +105,7 @@ extension on _Recognizer {
       final from = [for (final v in outs) ...found[v]!];
       if (from.length != 16 || ins.length != 2 && ins.length != 4) continue;
       final width = 16 ~/ ins.length;
+      if (from.any((bytes) => bytes.any((b) => b & 7 >= width))) continue;
       final order = _blockOrder([
         for (final bytes in from)
           [
