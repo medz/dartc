@@ -1,17 +1,11 @@
 /// Tests the text that tool/release_notes.dart writes for a release.
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 
 import '../tool/release_notes.dart';
 
 const _changelog = '''
-## Unreleased
-
-- Not yet.
-
 ## [1.2.0](https://github.com/medz/dartc/compare/v1.1.0...v1.2.0) — 2027-01-01
 
 Two fixes.
@@ -67,25 +61,44 @@ void main() {
     final notes = nightlyNotes(
       tag: 'nightly-20270102-1234567',
       commit: '1234567${'0' * 33}',
-      changelog: _changelog,
+      released: '1.2.0',
+      unreleased: '- Not yet.',
       archives: _archives,
     );
     expect(notes, contains('What is new since v1.2.0'));
     expect(notes, contains('- Not yet.'));
-    expect(notes, isNot(contains('Two fixes.')));
     expect(notes, contains('/download/nightly-20270102-1234567/SHA256SUMS'));
   });
 
-  test('the newest changes are under known groups, in order', () {
-    final changelog = File('CHANGELOG.md').readAsStringSync();
-    final newest = changelog.split(RegExp('^## ', multiLine: true))[1];
-    final used = [
-      for (final heading in RegExp(
-        r'^### (.*)$',
-        multiLine: true,
-      ).allMatches(newest))
-        heading[1]!,
-    ];
-    expect(used, groups.where(used.contains));
+  test('gathers the changes of several files by group', () {
+    final gathered = gather([
+      '### 🐛 Fixes\n\n- **One.**\n',
+      '### ✨ New\n\n- **Two.**\n\n### 🐛 Fixes\n\n- **Three.**\n',
+    ]);
+    expect(
+      gathered,
+      '### ✨ New\n\n- **Two.**\n\n### 🐛 Fixes\n\n- **One.**\n- **Three.**',
+    );
+    expect(() => gather(['### Other\n\n- One.\n']), throwsStateError);
+    expect(() => gather(['- One.\n']), throwsStateError);
+    final changelog = withSection(
+      _changelog,
+      version: '1.3.0',
+      date: '2027-02-01',
+      body: gathered,
+    );
+    expect(section(changelog, '1.3.0'), (body: gathered, previous: '1.2.0'));
+    expect(changelog, endsWith(_changelog));
+  });
+
+  test('the changes since the last release are items of known groups', () {
+    for (final file in changes) {
+      final lines = gather([file.readAsStringSync()]).split('\n');
+      expect(
+        lines.where((line) => line.isNotEmpty),
+        everyElement(matches('^(### |- )')),
+        reason: file.path,
+      );
+    }
   });
 }
