@@ -1,8 +1,4 @@
-import 'dart:io';
-
-import 'package:analyzer/dart/analysis/utilities.dart';
-import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
+import 'syntax.dart';
 
 /// The names in [compiler] that say something else in another one of
 /// [libraries], which are the sources of the libraries that dartc brings.
@@ -15,28 +11,28 @@ List<String> ambiguousNames(
 ) {
   final owners = <String, Set<String>>{};
   for (final path in libraries) {
-    final unit = _parsed(path);
-    final part = unit.directives.whereType<PartOfDirective>().firstOrNull;
+    final source = Syntax(path, skipsBodies: true), tree = source.tree;
+    final part = source.directives
+        .where((node) => tree.kind(node) == .partOf)
+        .firstOrNull;
     final library = part == null
         ? path
-        : Uri.file(path).resolve(part.uri!.stringValue!).toFilePath();
-    for (final declaration in unit.declarations) {
-      final name = switch (declaration) {
-        FunctionDeclaration(:final name) => name,
-        ClassDeclaration(:final namePart) => namePart.typeName,
-        _ => null,
-      };
-      if (name != null) (owners[name.lexeme] ??= {}).add(library);
+        : Uri.file(path)
+              .resolve(stringOf(tree, tree.leftNode(part))!)
+              .toFilePath();
+    for (final node in source.declarations) {
+      if (tree.kind(node) == .function || tree.kind(node) == .classLike) {
+        (owners[source.nameOf(node)] ??= {}).add(library);
+      }
     }
   }
   final found = <String>[];
   for (final path in compiler) {
-    _parsed(path).accept(
-      _Texts((text) {
-        final all = owners[text] ?? const {};
-        if (all.length > 1) found.add('$path: $text of ${all.join(', ')}');
-      }),
-    );
+    final source = Syntax(path);
+    for (final text in _textsIn(source, [source.unit])) {
+      final all = owners[text] ?? const {};
+      if (all.length > 1) found.add('$path: $text of ${all.join(', ')}');
+    }
   }
   return found;
 }
@@ -50,27 +46,23 @@ List<String> namedPackages(Iterable<String> compiler) {
   final found = <String>[];
   final name = RegExp(r'^package:(?!dartc(_libraries)?/)\w+');
   for (final path in compiler) {
-    for (final part in _parsed(path).childEntities) {
-      if (part is! CompilationUnitMember) continue;
-      part.accept(
-        _Texts((text) {
-          if (name.hasMatch(text)) found.add('$path: $text');
-        }),
-      );
+    final source = Syntax(path);
+    for (final text in _textsIn(source, source.declarations)) {
+      if (name.hasMatch(text)) found.add('$path: $text');
     }
   }
   return found;
 }
 
-CompilationUnit _parsed(String path) => parseString(
-  content: File(path).readAsStringSync(),
-  path: path,
-  throwIfDiagnostics: false,
-).unit;
-
-/// Calls [_found] with the value of each string without interpolation.
-final class _Texts(final void Function(String text) _found)
-    extends RecursiveAstVisitor<void> {
-  @override
-  void visitSimpleStringLiteral(SimpleStringLiteral node) => _found(node.value);
+/// Each string without interpolation in [nodes] of [source].
+List<String> _textsIn(Syntax source, List<Node> nodes) {
+  final texts = <String>[];
+  for (final node in nodes) {
+    source.visit(node, (node) {
+      if (source.tree.kind(node) == .string) {
+        texts.add(stringOf(source.tree, node)!);
+      }
+    });
+  }
+  return texts;
 }

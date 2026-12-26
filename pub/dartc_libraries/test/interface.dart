@@ -15,11 +15,12 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'support/interface.dart';
 import 'support/session.dart';
 
-Future<void> main(List<String> arguments) async {
+void main(List<String> arguments) {
   final other = arguments.firstOrNull;
-  final session = other == null ? openLibraries() : openSdk(other);
+  final program = other == null ? openLibraries() : openSdk(other);
+  final interfaces = Interfaces(program);
   for (final name in StandardLibraries.public) {
-    final lines = linesOf(await session.standard(name));
+    final lines = interfaces.linesOf(program.standard(name));
     final file = interfaceOf(name);
     if (other == null) {
       file

@@ -103,17 +103,24 @@ void _commands() {
   test('a program is run with its arguments and its exit code', () async {
     final source = _source(r'''
 import 'dart:io';
+import 'dart:isolate';
 void main(List<String> arguments) {
   File(arguments.first).writeAsStringSync(
-    '${arguments.skip(1)} ${File(Platform.resolvedExecutable).parent.path}',
+    '${arguments.skip(1)} ${File(Platform.resolvedExecutable).parent.path}\n'
+    '${Isolate.packageConfigSync?.toFilePath()}',
   );
   exitCode = 7;
 }
 ''');
+    final packages = File('${_work.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"packages": []}');
     final told = File('${_work.path}/told');
     final ran = await _command(['run', source, told.path, '--help', '-x']);
     expect(ran, (code: 7, output: '', errors: ''));
-    final [given, directory] = told.readAsStringSync().split(') ');
+    final [first, config] = told.readAsLinesSync();
+    expect(config, packages.path);
+    final [given, directory] = first.split(') ');
     expect(given, '(--help, -x');
     expect(Directory(directory).existsSync(), isFalse);
   }, tags: 'native');

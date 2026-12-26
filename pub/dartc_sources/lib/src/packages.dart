@@ -48,17 +48,23 @@ final class Packages(final List<Package> _all) {
     ]);
   }
 
-  /// Those of the configuration that `pub` wrote for the program at [path],
-  /// which is in the nearest directory around that has one.
-  static Packages around(String path) {
-    for (var at = File(path).parent; ; at = at.parent) {
+  /// The configuration that `pub` wrote for the program at [path], which is in
+  /// the nearest directory around that has one, if any does.
+  static File? fileAround(String path) {
+    for (var at = File(path).absolute.parent; ; at = at.parent) {
       final file = File.fromUri(
         at.uri.resolve('.dart_tool/package_config.json'),
       );
-      if (file.existsSync()) return read(file.path);
-      if (at.parent.path == at.path) return Packages([]);
+      if (file.existsSync()) return file;
+      if (at.parent.path == at.path) return null;
     }
   }
+
+  /// Those that [fileAround] names.
+  static Packages around(String path) => switch (fileAround(path)) {
+    final file? => read(file.path),
+    null => Packages([]),
+  };
 
   Package? operator [](String name) => _byName[name];
 

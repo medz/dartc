@@ -30,9 +30,10 @@ jobs:
   # What runs follows from what changed and from how the commit comes.
   #
   # Runners are few for the pull requests there are, so a pull request runs the
-  # quick checks: the rules of the code and `portable`. It runs the rest once it
-  # is labelled ci:full, or as a batch: a branch ci/batch-* of this repository
-  # that holds several pull requests, which are tested once and then merged.
+  # quick checks: the rules of the code, `portable` and `bootstrap`. It runs the
+  # rest once it is labelled ci:full, or as a batch: a branch ci/batch-* of this
+  # repository that holds several pull requests, which are tested once and then
+  # merged.
   #
   # The rest is the native suites on Linux x64 and ARM64, those on macOS or
   # Windows if the change touches what differs there, and the gate.
@@ -238,16 +239,11 @@ jobs:
       - run: dart pub get
       - run: dart test test/code_rules_test.dart
 
-  # What no host changes: the other tests of the repository and the contract of
-  # each package, which builds nothing that runs here or says so with `native`.
+  # The tests of the repository that no host changes. They run on the Dart VM, as
+  # those of the fuzzer do, which compares with it.
   portable:
     needs: scope
     if: needs.scope.outputs.tested != 'true'
-    # The two packages that take the longest go with the tests of the repository.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -257,8 +253,35 @@ jobs:
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       # `scope` has run the rules of the code.
-      - if: matrix.part == 0
-        run: dart test --exclude-tags 'native||rules' test
+      - run: dart test --exclude-tags 'native||rules' test
+      - if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: cd fuzz && dart test --exclude-tags native
+      # What pub/tls says to the servers of BoringSSL. The runner has Go.
+      - if: ${{ !cancelled() && needs.scope.outputs.tls == 'true' }}
+        working-directory: pub/tls
+        run: dart test -P bogo
+
+  # The contract of each package, with no Dart SDK: the latest release builds
+  # the compiler, which then runs the tests of the packages as one program.
+  bootstrap:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      DARTC_INSTALL: ${{ github.workspace }}/build/release
+      DARTC: ${{ github.workspace }}/build/dartc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 third_party/language
+      - run: |
+          sh install.sh
+          release=build/release/bin/dartc
+          "$release" tool/packages.dart --no-hooks -o build/packages
+          build/packages
+          "$release" tool/build.dart --no-hooks -o build/builder
+          build/builder --checkout=. --with="$release" "$DARTC"
       # The vectors of other projects that the tests of pub/tls fetch, at the
       # commit and with the digests that these files name. The tests check every
       # file that they read, also one from here, so an older set may serve too.
@@ -268,35 +291,19 @@ jobs:
           path: pub/tls/.dart_tool/vectors
           key: &vectors vectors-${{ hashFiles('pub/tls/test/**/*.dart') }}
           restore-keys: vectors-
-      # On the Dart VM, pub/tls depends on nothing else here.
-      - if: needs.scope.outputs.code == 'true'
-        env:
+      # On the Dart VM, pub/tls depends on nothing else here. Its tests of
+      # servers in the Internet are in a directory of their own.
+      - env:
           TLS: ${{ needs.scope.outputs.tls }}
-          PART: ${{ matrix.part }}
         run: |
-          failed=0
-          for package in pub/*/ fuzz/; do
-            test -d "$package/test" || continue
-            test "$package" != pub/tls/ || test "$TLS" = true || continue
-            case "$package" in
-              pub/dartc_libraries/ | pub/dartc_hooks/) part=0 ;;
-              *) part=1 ;;
-            esac
-            test "$part" = "$PART" || continue
-            echo "::group::$package"
-            (cd "$package" && dart test --exclude-tags native) || failed=1
-            echo '::endgroup::'
-          done
-          exit "$failed"
-      # What pub/tls says to the servers of BoringSSL. The runner has Go.
-      - if: needs.scope.outputs.tls == 'true' && matrix.part == 1
-        working-directory: pub/tls
-        run: dart test -P bogo
+          tests=$(ls -d pub/*/test | grep -v pub/tls/)
+          test "$TLS" != true || tests+=" $(ls pub/tls/test/*_test.dart)"
+          "$DARTC" test $tests
 
   # A pull request's tree that passed all the suites and the gate, for `scope`
   # to find on main. It is the tree of the merge commit that was checked out.
   mark:
-    needs: [scope, portable, gate, native, macos, windows]
+    needs: [scope, portable, bootstrap, gate, native, macos, windows]
     if: >-
       ${{ !failure() && !cancelled() && github.event_name == 'pull_request' &&
       needs.gate.result == 'success' && needs.native.result == 'success' &&
@@ -510,12 +517,13 @@ jobs:
           key: *vectors
           restore-keys: vectors-
       # How fast a runner is says nothing about the compiler.
-      # One shard stands for a change to the tests of pub/tls alone.
+      # One shard stands for a change to the tests of pub/tls alone. `bootstrap`
+      # runs those of the command on x64.
       - if: needs.scope.outputs.shards != '[0]'
         run: >-
           dart test --tags native --timeout 4x
           --total-shards=3 --shard-index=${{ matrix.shard }}
-          test pub/dartc_command
+          test ${{ matrix.runner == 'ubuntu-24.04-arm' && 'pub/dartc_command' || '' }}
       - if: needs.scope.outputs.shards == '[0]'
         run: dart test --tags native --timeout 4x test/tls_test.dart
       - if: matrix.shard == 0 && needs.scope.outputs.shards != '[0]'
@@ -652,7 +660,7 @@ jobs:
 
   # A failure on main has no pull request to show it.
   report:
-    needs: [portable, gate, limits, native, macos, windows]
+    needs: [portable, bootstrap, gate, limits, native, macos, windows]
     if: >-
       ${{ failure() && (github.event_name == 'push' ||
       github.event_name == 'schedule') }}

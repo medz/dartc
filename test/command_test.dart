@@ -26,6 +26,19 @@ void main() {
     }
   });
 
+  // As `dart pub global activate` runs it: from a snapshot, for which no build
+  // hook has run.
+  test('without its library the command says how to install', () async {
+    final snapshot = '${work.path}/dartc.dill';
+    final compile = await Process.run(Platform.resolvedExecutable, [
+      ...['compile', 'kernel', '-o', snapshot, 'pub/dartc/bin/dartc.dart'],
+    ]);
+    expect(compile.exitCode, 0, reason: '${compile.stderr}');
+    final run = await Process.run(Platform.resolvedExecutable, [snapshot]);
+    expect((run.exitCode, run.stdout), (1, ''));
+    expect(run.stderr, contains('dart install dartc'));
+  });
+
   test('a command that cannot be understood is refused', () async {
     final result = await command([source('void main() {}'), '--emit', 'x']);
     expect(result.code, 64);

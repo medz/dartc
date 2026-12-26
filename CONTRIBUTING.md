@@ -34,6 +34,7 @@ Run the last command again whenever dependencies change.
 | --- | --- |
 | `dart analyze --fatal-infos` | Analyzes the workspace. |
 | `dart test` | Runs the tests of the product. Each package in `pub/`, and `fuzz/`, has its own. |
+| `build/dartc test pub/dartc*/test` | Runs the tests of the packages with the dartc of the checkout, as CI does without a Dart SDK. The latest release builds that dartc, so the sources can only use what it compiles. `DARTC="$PWD/build/dartc"` lets the tests start it. |
 | `dart test --tags native` | Runs what every supported host must pass. |
 | `dart test -P conformance` | Runs co19. `CO19_SHARD=0/16` selects the first of 16 workers. The host needs IPv6 and DNS. The Conformance workflow runs it every week, and by hand on any branch. |
 | `dart run tool/co19_report.dart <report.json>` | Totals the JSON reports of co19. |
