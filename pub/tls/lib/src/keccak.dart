@@ -4,6 +4,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'wipe.dart';
+
 /// SHA-3 or SHAKE, which take bytes and then give some.
 final class Sponge._(
   /// How many bytes the state takes or gives at once.
@@ -56,7 +58,7 @@ final class Sponge._(
   }
 
   /// Overwrites what tells of the input.
-  void clear() => _state.fillRange(0, 25, 0);
+  void clear() => wipe(_state);
 }
 
 /// What each round adds to the first word.
@@ -72,17 +74,6 @@ final _constants = () {
   return constants;
 }();
 
-/// Which word takes the place of the one before it, from the second word on, and
-/// how far that is turned.
-const _places = [
-  10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, //
-  15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
-];
-const _turns = [
-  1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, //
-  27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44,
-];
-
 @pragma('vm:prefer-inline')
 int _turn(int x, int n) => x << n | x >>> 64 - n;
 
@@ -97,28 +88,56 @@ void _permute(Int64List state) {
     final e = state[4] ^ state[9] ^ state[14] ^ state[19] ^ state[24];
     final v = e ^ _turn(b, 1), w = a ^ _turn(c, 1), x = b ^ _turn(d, 1);
     final y = c ^ _turn(e, 1), z = d ^ _turn(a, 1);
-    for (var i = 0; i < 25; i += 5) {
-      state[i] ^= v;
-      state[i + 1] ^= w;
-      state[i + 2] ^= x;
-      state[i + 3] ^= y;
-      state[i + 4] ^= z;
-    }
-    var moved = state[1];
-    for (var i = 0; i < 24; i++) {
-      final place = _places[i], next = state[place];
-      state[place] = _turn(moved, _turns[i]);
-      moved = next;
-    }
-    for (var i = 0; i < 25; i += 5) {
-      final a = state[i], b = state[i + 1], c = state[i + 2];
-      final d = state[i + 3], e = state[i + 4];
-      state[i] = a ^ ~b & c;
-      state[i + 1] = b ^ ~c & d;
-      state[i + 2] = c ^ ~d & e;
-      state[i + 3] = d ^ ~e & a;
-      state[i + 4] = e ^ ~a & b;
-    }
-    state[0] ^= constants[round];
+    // Each word goes to another place and is turned.
+    final s0 = state[0] ^ v;
+    final s1 = _turn(state[6] ^ w, 44);
+    final s2 = _turn(state[12] ^ x, 43);
+    final s3 = _turn(state[18] ^ y, 21);
+    final s4 = _turn(state[24] ^ z, 14);
+    final s5 = _turn(state[3] ^ y, 28);
+    final s6 = _turn(state[9] ^ z, 20);
+    final s7 = _turn(state[10] ^ v, 3);
+    final s8 = _turn(state[16] ^ w, 45);
+    final s9 = _turn(state[22] ^ x, 61);
+    final s10 = _turn(state[1] ^ w, 1);
+    final s11 = _turn(state[7] ^ x, 6);
+    final s12 = _turn(state[13] ^ y, 25);
+    final s13 = _turn(state[19] ^ z, 8);
+    final s14 = _turn(state[20] ^ v, 18);
+    final s15 = _turn(state[4] ^ z, 27);
+    final s16 = _turn(state[5] ^ v, 36);
+    final s17 = _turn(state[11] ^ w, 10);
+    final s18 = _turn(state[17] ^ x, 15);
+    final s19 = _turn(state[23] ^ y, 56);
+    final s20 = _turn(state[2] ^ x, 62);
+    final s21 = _turn(state[8] ^ y, 55);
+    final s22 = _turn(state[14] ^ z, 39);
+    final s23 = _turn(state[15] ^ v, 41);
+    final s24 = _turn(state[21] ^ w, 2);
+    state[0] = s0 ^ ~s1 & s2 ^ constants[round];
+    state[1] = s1 ^ ~s2 & s3;
+    state[2] = s2 ^ ~s3 & s4;
+    state[3] = s3 ^ ~s4 & s0;
+    state[4] = s4 ^ ~s0 & s1;
+    state[5] = s5 ^ ~s6 & s7;
+    state[6] = s6 ^ ~s7 & s8;
+    state[7] = s7 ^ ~s8 & s9;
+    state[8] = s8 ^ ~s9 & s5;
+    state[9] = s9 ^ ~s5 & s6;
+    state[10] = s10 ^ ~s11 & s12;
+    state[11] = s11 ^ ~s12 & s13;
+    state[12] = s12 ^ ~s13 & s14;
+    state[13] = s13 ^ ~s14 & s10;
+    state[14] = s14 ^ ~s10 & s11;
+    state[15] = s15 ^ ~s16 & s17;
+    state[16] = s16 ^ ~s17 & s18;
+    state[17] = s17 ^ ~s18 & s19;
+    state[18] = s18 ^ ~s19 & s15;
+    state[19] = s19 ^ ~s15 & s16;
+    state[20] = s20 ^ ~s21 & s22;
+    state[21] = s21 ^ ~s22 & s23;
+    state[22] = s22 ^ ~s23 & s24;
+    state[23] = s23 ^ ~s24 & s20;
+    state[24] = s24 ^ ~s20 & s21;
   }
 }

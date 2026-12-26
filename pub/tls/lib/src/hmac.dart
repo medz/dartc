@@ -4,6 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'hash.dart';
+import 'wipe.dart';
 
 /// HMAC with one key.
 /// [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)
@@ -15,19 +16,21 @@ final class Hmac._(
   /// Uses the hash function [hash] with [key].
   factory(Hash Function() hash, Uint8List key) {
     final inner = hash(), outer = hash();
-    final pad = Uint8List(inner.blockBytes);
-    final digest = key.length > pad.length ? (hash()..add(key)).close() : null;
-    pad.setAll(0, digest ?? key);
-    for (var i = 0; i < pad.length; i++) {
-      pad[i] ^= 0x36;
+    final block = inner.blockBytes;
+    final digest = key.length > block ? (hash()..add(key)).close() : null;
+    // No block is longer.
+    final all = Uint8List(128)..setAll(0, digest ?? key);
+    final pad = Uint8List.sublistView(all, 0, block);
+    for (var i = 0; i < 128; i++) {
+      all[i] ^= 0x36;
     }
     inner.add(pad);
-    for (var i = 0; i < pad.length; i++) {
-      pad[i] ^= 0x36 ^ 0x5c;
+    for (var i = 0; i < 128; i++) {
+      all[i] ^= 0x36 ^ 0x5c;
     }
     outer.add(pad);
-    pad.fillRange(0, pad.length, 0);
-    digest?.fillRange(0, digest.length, 0);
+    wipe(all);
+    if (digest != null) wipe(digest);
     return Hmac._(inner, outer);
   }
 

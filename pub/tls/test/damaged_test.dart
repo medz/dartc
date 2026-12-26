@@ -12,7 +12,7 @@ import 'package:tls/src/trust.dart';
 
 import 'support/vectors.dart';
 
-final _now = DateTime.utc(2027);
+final _now = DateTime.utc(2027).microsecondsSinceEpoch;
 
 /// The chains of x509-limbo by name.
 final _vectors = {for (final vector in limbo()) vector['id'] as String: vector};

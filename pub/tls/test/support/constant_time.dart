@@ -153,7 +153,7 @@ void main(List<String> arguments) {
 /// What a signature of RSA does with each prime, but with a shorter one, and
 /// before anybody sees the result.
 List<int> _useNumber(Uint8List secret) {
-  final field = AnyPrime(
+  final field = SecretPrime(
     Uint8List.fromList(secret)
       ..[0] |= 128
       ..[secret.length - 1] |= 1,

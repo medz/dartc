@@ -36,7 +36,8 @@ TlsFailure? _judge(Map<String, Object?> vector) {
       _read(vector['untrusted_intermediates']),
       _read(vector['trusted_certs']),
       host: name?['value'] as String? ?? 'example.com',
-      now: time == null ? DateTime.utc(2026) : DateTime.parse(time),
+      now: (time == null ? DateTime.utc(2026) : DateTime.parse(time))
+          .microsecondsSinceEpoch,
     );
   } on TlsFailure catch (failure) {
     return failure;

@@ -40,7 +40,7 @@ abstract final class Int8List implements _TypedIntList {
       buffer.asInt8List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 1);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 1);
     return _Int8List.of(data.buffer, offset, length);
   }
 
@@ -89,7 +89,7 @@ abstract final class Uint8List implements _TypedIntList {
       buffer.asUint8List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 1);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 1);
     return _Uint8List.of(data.buffer, offset, length);
   }
 
@@ -137,7 +137,7 @@ abstract final class Uint8ClampedList implements _TypedIntList {
       buffer.asUint8ClampedList(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 1);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 1);
     return _Uint8ClampedList.of(data.buffer, offset, length);
   }
 
@@ -190,7 +190,7 @@ abstract final class Int16List implements _TypedIntList {
       buffer.asInt16List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 2);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 2);
     return _Int16List.of(data.buffer, offset, length);
   }
 
@@ -237,7 +237,7 @@ abstract final class Uint16List implements _TypedIntList {
       buffer.asUint16List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 2);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 2);
     return _Uint16List.of(data.buffer, offset, length);
   }
 
@@ -284,7 +284,7 @@ abstract final class Int32List implements _TypedIntList {
       buffer.asInt32List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 4);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 4);
     return _Int32List.of(data.buffer, offset, length);
   }
 
@@ -331,7 +331,7 @@ abstract final class Uint32List implements _TypedIntList {
       buffer.asUint32List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 4);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 4);
     return _Uint32List.of(data.buffer, offset, length);
   }
 
@@ -378,7 +378,7 @@ abstract final class Int64List implements _TypedIntList {
       buffer.asInt64List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 8);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 8);
     return _Int64List.of(data.buffer, offset, length);
   }
 
@@ -426,7 +426,7 @@ abstract final class Uint64List implements _TypedIntList {
       buffer.asUint64List(offsetInBytes, length);
 
   factory sublistView(TypedData data, [int start = 0, int? end]) {
-    final (offset, length) = _part(data, start, end, 8);
+    final (offset, length) = _part(data, start, end ?? _lengthOf(data), 8);
     return _Uint64List.of(data.buffer, offset, length);
   }
 

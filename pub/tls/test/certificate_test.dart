@@ -11,7 +11,7 @@ import 'support/certificates.dart';
 import 'support/der.dart';
 import 'support/vectors.dart';
 
-final _now = DateTime.utc(2027);
+final _now = DateTime.utc(2027).microsecondsSinceEpoch;
 final Matcher _isRefused = throwsA(isA<TlsFailure>());
 
 void main() {
@@ -186,7 +186,7 @@ void _testTrustInServer() {
       [],
       roots ?? [other, certificate],
       host: host ?? '$name.test',
-      now: now ?? _now,
+      now: now?.microsecondsSinceEpoch ?? _now,
     );
     expect(judge(), isNull);
     expect(judge(roots: [other])?.alert, Alert.unknownCa);

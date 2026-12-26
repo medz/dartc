@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'hash.dart';
 import 'hmac.dart';
 import 'prime_field.dart';
-import 'public_number.dart';
+import 'wipe.dart';
 
 /// The points of y² = x³ − 3x + b.
 ///
@@ -25,7 +25,7 @@ final class Curve._(
   late final Int64List _b = _field.enter(_bBytes);
 
   /// The numbers modulo the order.
-  late final _scalars = AnyPrime(_order);
+  late final _scalars = AnyModulus(_order);
 
   /// The multiples of the generator.
   late final List<_Point> _generator = _multiples(
@@ -105,17 +105,29 @@ final class Curve._(
   bool verify(Uint8List signer, Uint8List digest, Uint8List r, Uint8List s) {
     final point = _point(signer);
     if (point == null || !_isKey(r) || !_isKey(s)) return false;
-    final n = numberOf(_order), length = bytes;
-    final inverse = numberOf(s).modInverse(n);
-    Uint8List times(Uint8List number) =>
-        bytesOf(numberOf(number) * inverse % n, length);
+    final n = _scalars, length = bytes, inverse = n.invert(n.enter(s));
+    Uint8List times(Uint8List number) {
+      final product = n.enter(number);
+      n.multiply(product, product, inverse);
+      return n.leave(product);
+    }
 
     final used = digest.length > length
         ? Uint8List.sublistView(digest, 0, length)
         : digest;
     final sum = _sumOfMultiples(times(used), times(r), _multiples(point));
     if (sum == null) return false;
-    return numberOf(_coordinates(sum).$1) % n == numberOf(r);
+    // The remainder of its first coordinate is [r]. The field has a few numbers
+    // more than there are scalars.
+    if (_hasFirst(sum, r)) return true;
+    final more = Uint8List(length);
+    var carry = 0;
+    for (var i = length - 1; i >= 0; i--) {
+      carry += r[i] + _order[i];
+      more[i] = carry;
+      carry >>= 8;
+    }
+    return carry == 0 && _hasFirst(sum, more);
   }
 
   /// The numbers of the signature by the private [key], which has a public key,
@@ -178,7 +190,7 @@ final class Curve._(
     once.fillRange(0, length, 0);
     code.fillRange(0, code.length, 0);
     for (final used in [secret, number, inverse, second]) {
-      used.fillRange(0, n.size, 0);
+      wipe(used);
     }
     n.clear();
     return signature;
@@ -207,16 +219,24 @@ final class Curve._(
     final [left, right, ...] = _steps;
     p.multiply(left, y, y);
     p.multiply(right, x, x);
-    for (var i = 0; i < p.size; i++) {
-      right[i] += p.fourTimes[i] - 3 * p.one[i];
-    }
+    p.without(right, right, p.one);
+    p.add(right, right, p.one, -2);
     p.multiply(right, right, x);
-    for (var i = 0; i < p.size; i++) {
-      left[i] -= right[i] + _b[i];
-    }
-    p.settle(left);
+    p.add(right, right, _b, 1);
+    p.settle(left, left, right, -1);
     if (!_isZero(left)) return null;
     return _Point(x, y, Int64List.fromList(p.one));
+  }
+
+  /// Whether [number] is the first coordinate of [point]. The time tells it.
+  bool _hasFirst(_Point point, Uint8List number) {
+    final p = _field;
+    if (!p.isBelow(number)) return false;
+    final x = p.enter(number), zz = Int64List(p.size);
+    p.multiply(zz, point.z, point.z);
+    p.multiply(x, x, zz);
+    p.without(x, x, point.x);
+    return _isZero(x);
   }
 
   /// The coordinates of [point]. Those of the point at infinity are zero.
@@ -227,8 +247,8 @@ final class Curve._(
     p.multiply(point.x, point.x, power);
     p.multiply(power, power, inverse);
     p.multiply(point.y, point.y, power);
-    inverse.fillRange(0, p.size, 0);
-    power.fillRange(0, p.size, 0);
+    wipe(inverse);
+    wipe(power);
     return (p.leave(point.x), p.leave(point.y));
   }
 
@@ -263,9 +283,8 @@ final class Curve._(
         _double(point, point);
       }
       final digit = key[i >> 1] >> 4 * (~i & 1) & 15;
-      chosen.clear();
       for (var j = 0; j < 15; j++) {
-        chosen.mix(-1, multiples[j], (digit ^ j + 1) - 1 >> 63);
+        chosen.mix(j == 0 ? 0 : -1, multiples[j], (digit ^ j + 1) - 1 >> 63);
       }
       _add(sum, point, chosen);
       final adds = -digit >> 63;
@@ -278,7 +297,7 @@ final class Curve._(
       used.clear();
     }
     for (final step in _steps) {
-      step.fillRange(0, size, 0);
+      wipe(step);
     }
     _field.clear();
     return result;
@@ -329,7 +348,7 @@ final class Curve._(
   /// Writes the sum of [a] and [b] to [out], which is neither. The z is zero if
   /// both have the same x.
   void _add(_Point out, _Point a, _Point b) {
-    final p = _field, size = p.size, fourTimes = p.fourTimes;
+    final p = _field;
     final [zz, x, across, slope, square, cube, y, _] = _steps;
     // Both points at the common z.
     p.multiply(zz, b.z, b.z);
@@ -340,10 +359,8 @@ final class Curve._(
     p.multiply(across, b.x, zz);
     p.multiply(zz, zz, a.z);
     p.multiply(slope, b.y, zz);
-    for (var i = 0; i < size; i++) {
-      across[i] += fourTimes[i] - x[i];
-      slope[i] += fourTimes[i] - y[i];
-    }
+    p.without(across, across, x);
+    p.without(slope, slope, y);
     p.multiply(zz, a.z, b.z);
     p.multiply(out.z, zz, across);
     p.multiply(square, across, across);
@@ -352,52 +369,35 @@ final class Curve._(
     p.multiply(y, y, cube);
     final outX = out.x, outY = out.y;
     p.multiply(outX, slope, slope);
-    for (var i = 0; i < size; i++) {
-      outX[i] -= cube[i] + 2 * x[i];
-    }
-    p.settle(outX);
-    for (var i = 0; i < size; i++) {
-      x[i] += fourTimes[i] - outX[i];
-    }
+    p.add(cube, cube, x, 2);
+    p.settle(outX, outX, cube, -1);
+    p.without(x, x, outX);
     p.multiply(outY, slope, x);
-    for (var i = 0; i < size; i++) {
-      outY[i] -= y[i];
-    }
-    p.settle(outY);
+    p.settle(outY, outY, y, -1);
   }
 
   /// Writes [a] twice to [out], which may be [a].
   void _double(_Point out, _Point a) {
-    final p = _field, size = p.size, fourTimes = p.fourTimes;
+    final p = _field;
     final [zz, yy, xyy, slope, minus, plus, _, _] = _steps;
     final x = a.x, y = a.y;
     p.multiply(zz, a.z, a.z);
     p.multiply(yy, y, y);
     p.multiply(xyy, x, yy);
-    for (var i = 0; i < size; i++) {
-      minus[i] = x[i] + fourTimes[i] - zz[i];
-      plus[i] = 3 * (x[i] + zz[i]);
-    }
+    p.without(minus, x, zz);
+    p.add(plus, x, zz, 1);
+    p.add(plus, plus, plus, 2);
     p.multiply(slope, minus, plus);
-    for (var i = 0; i < size; i++) {
-      plus[i] = 2 * y[i];
-    }
+    p.add(plus, y, y, 1);
     p.multiply(out.z, plus, a.z);
     final outX = out.x, outY = out.y;
     p.multiply(outX, slope, slope);
-    for (var i = 0; i < size; i++) {
-      outX[i] -= 8 * xyy[i];
-    }
-    p.settle(outX);
-    for (var i = 0; i < size; i++) {
-      xyy[i] = 4 * xyy[i] + fourTimes[i] - outX[i];
-    }
+    p.settle(outX, outX, xyy, -8);
+    p.add(xyy, xyy, xyy, 3);
+    p.without(xyy, xyy, outX);
     p.multiply(outY, slope, xyy);
     p.multiply(yy, yy, yy);
-    for (var i = 0; i < size; i++) {
-      outY[i] -= 8 * yy[i];
-    }
-    p.settle(outY);
+    p.settle(outY, outY, yy, -8);
   }
 
   /// Whether the sum [a] of a few remainders is zero. Changes it, but not what it
@@ -420,15 +420,16 @@ final class _Point(final Int64List x, final Int64List y, final Int64List z) {
   }
 
   static void _mix(Int64List a, int keep, Int64List b, int take) {
-    for (var i = 0; i < a.length; i++) {
+    // The longest numbers here have eight limbs.
+    for (var i = 0; i < min(a.length, 8); i++) {
       a[i] = a[i] & keep | b[i] & take;
     }
   }
 
   void clear() {
-    x.fillRange(0, x.length, 0);
-    y.fillRange(0, y.length, 0);
-    z.fillRange(0, z.length, 0);
+    wipe(x);
+    wipe(y);
+    wipe(z);
   }
 }
 

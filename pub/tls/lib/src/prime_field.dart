@@ -1,31 +1,35 @@
 /// Arithmetic modulo primes: those of the curves P-256 and P-384, the orders of
-/// these curves, and the secret ones of RSA.
+/// these curves, and the secret ones of RSA. It also takes the product of two of
+/// the latter, a modulus of RSA.
 library;
 
 import 'dart:typed_data';
 
 import 'multiply_high.dart';
+import 'wipe.dart';
 
 /// The bits of a limb, and the greatest one.
 const _bits = 52, _limb = (1 << _bits) - 1;
 
-/// The remainders modulo a prime below 2^(8 [bytes]).
+/// The remainders modulo a prime of [length] bits.
 ///
 /// A number is a list of [size] limbs without signs, of which limb `i` counts
 /// 2^(52 i). A remainder is in the form of Montgomery, which is `R` =
 /// 2^(52 [size]) times as much, and is not always the least.
 ///
-/// Below, p stands for 2^(8 [bytes]), and the last limb has the four bits or more
+/// Below, p stands for 2^[length], and the last limb has the four bits or more
 /// that `R` has beyond that. [multiply] takes numbers whose limbs have at most 56
 /// bits. If they are below a p and b p, the result is below (a b / 16 + 1) p. A
 /// result of [settle] is hardly above 2 p. Neither has a limb above 2^52 but for
 /// the last.
 abstract base class PrimeField(
-  /// From the highest byte, whose highest bit is one.
+  /// From the highest byte, which is not zero.
   final Uint8List _prime,
 ) {
   /// The length of a number.
   int get bytes => _prime.length;
+
+  late final int length = 8 * (bytes - 1) + _prime[0].bitLength;
 
   /// The number of limbs.
   int get size;
@@ -33,7 +37,7 @@ abstract base class PrimeField(
   late final Int64List _limbs = _read(_prime);
 
   /// The bits of the last limb of the prime.
-  late final int _topBits = 8 * bytes - _bits * (size - 1);
+  late final int _topBits = length - _bits * (size - 1);
 
   /// Four times the prime with 53 bits or more in each limb but the last, so
   /// that a number less a result has no limb below zero with this added.
@@ -55,20 +59,33 @@ abstract base class PrimeField(
     return result;
   }
 
-  /// 2^(8 [bytes]), which is above the prime and below its double.
-  Int64List get _power => Int64List(size)..[size - 1] = 1 << _topBits;
+  /// The time tells the prime.
+  Int64List _findSquare() => moveUp(Int64List(size)..[size - 1] = 1, size + 1);
 
-  Int64List _findSquare() {
-    final result = _power;
-    subtract(result, 1);
-    for (var i = 8 * bytes; i < 2 * _bits * size; i++) {
-      for (var j = 0; j < size; j++) {
-        result[j] *= 2;
+  /// The remainder of [a] times 2^(52 [count]), hardly above the prime, in the
+  /// place of [a], which is below twice the prime. The time tells both numbers.
+  Int64List moveUp(Int64List a, int count) {
+    final prime = _limbs, last = size - 1, lower = 1 / (1 << _bits);
+    double topOf(Int64List number) =>
+        number[last] + (number[last - 1] + number[last - 2] * lower) * lower;
+    final top = topOf(prime);
+    for (var i = 0; i < count; i++) {
+      // How often the prime fits, but for a few times.
+      final times = (topOf(a) / top * (1 << _bits)).toInt();
+      var carry = 0, before = 0;
+      for (var j = 0; j <= last; j++) {
+        final (low, high) = _plusProduct(0, 0, times, prime[j] << 12);
+        carry += before - low;
+        before = a[j] - high;
+        a[j] = carry & _limb;
+        carry >>= _bits;
       }
-      subtract(result, 1);
-      subtract(result, result[size - 1] >> 63);
+      a[last] += carry + before << _bits;
+      // Too few times is right too, but not too many.
+      final more = (topOf(a) / top - 1e-9).floor();
+      if (more != 0) subtract(a, more);
     }
-    return result;
+    return a;
   }
 
   /// Writes the remainder of [a] times [b] to [out], which may be one of them.
@@ -126,16 +143,38 @@ abstract base class PrimeField(
         held -= 8;
       }
     }
-    limbs.fillRange(0, limbs.length, 0);
+    wipe(limbs);
     return number;
   }
 
-  /// Brings the sum [a] of a few numbers, whose limbs were just added and may be
-  /// below zero, to one that is above zero and below 2^(8 [bytes] + 1), or
-  /// hardly more.
-  void settle(Int64List a) {
-    subtract(a, 0);
-    subtract(a, (a[size - 1] >> _topBits) - 1);
+  /// Writes [a] and [b] so many [times] to [out].
+  void add(Int64List out, Int64List a, Int64List b, int times) {
+    for (var i = 0; i < size; i++) {
+      out[i] = a[i] + times * b[i];
+    }
+  }
+
+  /// Writes [a] without the result [b] to [out].
+  void without(Int64List out, Int64List a, Int64List b) {
+    final fourTimes = this.fourTimes;
+    for (var i = 0; i < size; i++) {
+      out[i] = a[i] + fourTimes[i] - b[i];
+    }
+  }
+
+  /// As [add], where limbs may come below zero, but brings the sum to a number
+  /// that is above zero and below 2^([length] + 1), or hardly more, and carries.
+  void settle(Int64List out, Int64List a, Int64List b, int times) {
+    final last = size - 1, prime = _limbs;
+    // What the other limbs carry to the last one hardly matters.
+    final whole = (a[last] + times * b[last] >> _topBits) - 1;
+    var carry = 0;
+    for (var i = 0; i < last; i++) {
+      carry += a[i] + times * b[i] - whole * prime[i];
+      out[i] = carry & _limb;
+      carry >>= _bits;
+    }
+    out[last] = a[last] + times * b[last] - whole * prime[last] + carry;
   }
 
   /// Subtracts the prime [times], which may be below zero, from [a], and
@@ -175,14 +214,14 @@ abstract base class PrimeField(
       multiply(result, result, isPublic ? powers[digit] : chosen);
     }
     for (final used in [...powers, chosen]) {
-      used.fillRange(0, size, 0);
+      wipe(used);
     }
     return result;
   }
 
   /// Writes the one of [numbers] at [index] to [out], and reads all.
   void _choose(Int64List out, List<Int64List> numbers, int index) {
-    out.fillRange(0, size, 0);
+    wipe(out);
     for (var i = 0; i < numbers.length; i++) {
       final number = numbers[i], mask = (index ^ i) - 1 >> 63;
       for (var j = 0; j < size; j++) {
@@ -216,19 +255,40 @@ abstract base class PrimeField(
   void clear() {}
 }
 
-/// A prime about which nothing else is known.
-final class AnyPrime(super._prime) extends PrimeField {
+/// An odd number about which nothing else is known. Only modulo a prime does
+/// [invert] work.
+base class AnyModulus(super._prime) extends PrimeField {
   @override
   late final int size = () {
     var size = 1;
-    while (_bits * size < 8 * bytes + 4) {
+    while (_bits * size < length + 4) {
       size++;
     }
     return size;
   }();
 
-  /// How often the prime was added at each limb.
-  late final _times = Int64List(size);
+  /// The bytes of [number] to the power of [exponent], which is odd and above one.
+  /// The time tells both.
+  Uint8List publicPower(Uint8List number, int exponent) {
+    final base = _read(number), result = moveUp(_read(number), size);
+    final factor = Int64List.fromList(result);
+    for (var i = exponent.bitLength - 2; i > 0; i--) {
+      multiply(result, result, result);
+      if (exponent >> i & 1 != 0) multiply(result, result, factor);
+    }
+    multiply(result, result, result);
+    // This one is no multiple of `R`, so the result is none either.
+    multiply(result, result, base);
+    subtract(result, 1);
+    subtract(result, result[size - 1] >> 63);
+    return PrimeField._write(result, bytes);
+  }
+
+  /// Limbs of one factor by turns with how often the prime was added at each.
+  late final _left = Int64List(2 * size);
+
+  /// Limbs of the other factor by turns with those of the prime.
+  late final _right = Int64List(2 * size);
 
   /// What the lowest limb of the prime gives minus one with, modulo 2^52.
   late final int _inverse = () {
@@ -242,36 +302,83 @@ final class AnyPrime(super._prime) extends PrimeField {
   }();
 
   /// Takes only numbers whose limbs have at most 52 bits but for the last. The
-  /// parts of at most 160 products of these stay below 2^62 together.
+  /// parts of at most 320 products of these stay below 2^62 together.
   @override
   void multiply(Int64List out, Int64List a, Int64List b) {
-    final times = _times, prime = _limbs, size = this.size;
-    var below = 0;
-    for (var k = 0; k < size; k++) {
-      var low = below, high = 0;
-      for (var i = 0; i < k; i++) {
-        (low, high) = _plusProduct(low, high, a[i], b[k - i]);
-        (low, high) = _plusProduct(low, high, times[i], prime[k - i]);
-      }
-      (low, high) = _plusProduct(low, high, a[k], b[0]);
-      final time = (low & _limb) * _inverse & _limb;
-      times[k] = time;
-      (low, high) = _plusProduct(low, high, time, prime[0]);
-      below = high + (low >>> _bits);
+    final left = _left, right = _right, prime = _limbs, size = this.size;
+    // The loop below takes two limbs of each factor at a time, and what they give
+    // with the other two. In a square both products are the same.
+    final isSquare = identical(a, b), twice = isSquare ? 1 : 0;
+    for (var i = 0; i < size; i++) {
+      left[2 * i] = a[i] << 12;
+      right[2 * i] = b[i] << twice;
+      right[2 * i + 1] = prime[i] << 12;
     }
-    for (var k = size; k < 2 * size - 1; k++) {
+    var below = 0;
+    for (var k = 0; k < 2 * size - 1; k++) {
+      var i = k < size ? 0 : 2 * (k - size + 1), j = 2 * k - i;
       var low = below, high = 0;
-      for (var i = k - size + 1; i < size; i++) {
-        (low, high) = _plusProduct(low, high, a[i], b[k - i]);
-        (low, high) = _plusProduct(low, high, times[i], prime[k - i]);
+      // The loop takes this one, which is only known after it.
+      if (k < size) left[j + 1] = 0;
+      for (; i < j; i += 2, j -= 2) {
+        (low, high) = _plusProduct(low, high, left[i], right[j]);
+        if (!isSquare) (low, high) = _plusProduct(low, high, left[j], right[i]);
+        (low, high) = _plusProduct(low, high, left[i + 1], right[j + 1]);
+        (low, high) = _plusProduct(low, high, left[j + 1], right[i + 1]);
       }
-      out[k - size] = low & _limb;
+      if (i == j) {
+        (low, high) = _plusProduct(low, high, left[i], b[k >> 1]);
+        (low, high) = _plusProduct(low, high, left[i + 1], right[i + 1]);
+      }
+      if (k < size) {
+        final time = low * _inverse & _limb;
+        left[2 * k + 1] = time;
+        (low, high) = _plusProduct(low, high, time, right[1]);
+      } else {
+        out[k - size] = low & _limb;
+      }
       below = high + (low >>> _bits);
     }
     out[size - 1] = below;
   }
 
-  /// The remainder of 2^(8 [bytes]).
+  @override
+  void clear() {
+    wipe(_left);
+    wipe(_right);
+  }
+}
+
+/// A prime that is a secret, whose highest bit is one.
+final class SecretPrime(super._prime) extends AnyModulus {
+  /// 2^[length], which is above the prime and below its double.
+  Int64List get _power => Int64List(size)..[size - 1] = 1 << _topBits;
+
+  @override
+  Int64List _findSquare() {
+    final result = _power, bits = _bits * size;
+    subtract(result, 1);
+    void twice() {
+      for (var i = 0; i < size; i++) {
+        result[i] *= 2;
+      }
+      subtract(result, 1);
+      subtract(result, result[size - 1] >> 63);
+    }
+
+    // `R` times 2^n, whose square is `R` times 2^(2 n), until n is [bits].
+    var step = 5;
+    for (var i = length; i < bits + (bits >> step); i++) {
+      twice();
+    }
+    while (step > 0) {
+      multiply(result, result, result);
+      if (bits >> --step & 1 != 0) twice();
+    }
+    return result;
+  }
+
+  /// The remainder of 2^[length].
   late final Int64List _half = () {
     final half = _power;
     multiply(half, half, _square);
@@ -287,7 +394,7 @@ final class AnyPrime(super._prime) extends PrimeField {
     for (var i = 0; i < size; i++) {
       result[i] += low[i];
     }
-    low.fillRange(0, size, 0);
+    wipe(low);
     subtract(result, 0);
     return result;
   }
@@ -301,29 +408,24 @@ final class AnyPrime(super._prime) extends PrimeField {
     for (var k = 0; k < 2 * size; k++) {
       var low = below + (k < size ? sum[k] : 0), high = 0;
       for (var i = k < size ? 0 : k - size + 1; i < size && i <= k; i++) {
-        (low, high) = _plusProduct(low, high, a[i], prime[k - i]);
+        (low, high) = _plusProduct(low, high, a[i] << 12, prime[k - i]);
       }
       result[k] = low & _limb;
       below = high + (low >>> _bits);
     }
-    a.fillRange(0, size, 0);
-    sum.fillRange(0, size, 0);
+    wipe(a);
+    wipe(sum);
     return PrimeField._write(result, 2 * bytes);
   }
-
-  @override
-  void clear() => _times.fillRange(0, size, 0);
 }
 
-/// Adds the product of [a] and [b] to a number that is [high] times 2^52 and
-/// [low], where the low part takes 52 bits of the product. The two have at most
-/// 58 bits, so that with the 12 bits they are moved by, the parts of the product
-/// are the halves of 128 bits.
+/// Adds a product to a number that is [high] times 2^52 and [low], where the low
+/// part takes 52 bits of the product. The factors are [a] and [b], which were
+/// moved up by 12 bits together, so that the parts of the product are the halves
+/// of 128 bits.
 @pragma('vm:prefer-inline')
-(int, int) _plusProduct(int low, int high, int a, int b) {
-  final x = a << 6, y = b << 6;
-  return (low + (x * y >>> 12), high + multiplyHigh(x, y));
-}
+(int, int) _plusProduct(int low, int high, int a, int b) =>
+    (low + (a * b >>> 12), high + multiplyHigh(a, b));
 
 /// 2^256 − 2^224 + 2^192 + 2^96 − 1.
 final class Prime256(super._prime) extends PrimeField {
@@ -332,8 +434,10 @@ final class Prime256(super._prime) extends PrimeField {
 
   @override
   void multiply(Int64List out, Int64List a, Int64List b) {
-    final a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4];
-    final b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3], b4 = b[4];
+    // Six of the 12 bits of [_plusProduct] for each factor.
+    final a0 = a[0] << 6, a1 = a[1] << 6, a2 = a[2] << 6, a3 = a[3] << 6;
+    final b0 = b[0] << 6, b1 = b[1] << 6, b2 = b[2] << 6, b3 = b[3] << 6;
+    final a4 = a[4] << 6, b4 = b[4] << 6;
     // The lowest limb of the prime and one is zero, so the lowest limb of the
     // number so far is how often the prime is added.
     var (low, high) = _plusProduct(0, 0, a0, b0);
@@ -386,8 +490,8 @@ final class Prime256(super._prime) extends PrimeField {
     out[4] = high + (low >>> _bits);
   }
 
-  /// The highest limb of the prime.
-  static const _top = 0xffffffff0000;
+  /// The highest limb of the prime, 12 bits higher.
+  static const _top = 0xffffffff0000 << 12;
 }
 
 /// 2^384 − 2^128 − 2^96 + 2^32 − 1.
@@ -404,7 +508,7 @@ final class Prime384(super._prime) extends PrimeField {
     for (var k = 0; k < 15; k++) {
       var low = below, high = 0;
       for (var i = k < 8 ? 0 : k - 7; i <= (k < 8 ? k : 7); i++) {
-        (low, high) = _plusProduct(low, high, a[i], b[k - i]);
+        (low, high) = _plusProduct(low, high, a[i] << 6, b[k - i] << 6);
       }
       product[k] = low;
       below = high;
@@ -432,5 +536,5 @@ final class Prime384(super._prime) extends PrimeField {
   }
 
   @override
-  void clear() => _product.fillRange(0, 16, 0);
+  void clear() => wipe(_product);
 }
