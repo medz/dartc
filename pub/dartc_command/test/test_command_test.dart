@@ -103,9 +103,15 @@ Future<void> _runs() async {
   }
   _write('test/passes_test.dart', '''
 import 'dart:io';
+import 'dart:isolate';
 import 'package:test/test.dart';
 Future<void> main(List<String> arguments) async {
   await null;
+  test('finds packages', () async {
+    final library = Uri.parse('package:test/test.dart');
+    final found = await Isolate.resolvePackageUri(library);
+    expect(File.fromUri(found!).existsSync(), isTrue);
+  });
   test('asserts', () => expect(() { assert(1 > 2); }, throwsA(isA<Error>())));
   // It does not keep the process.
   test('leaves a server', () => ServerSocket.bind('localhost', 0));
@@ -139,7 +145,7 @@ import 'package:nowhere/nowhere.dart';
   expect(
     lines,
     containsAll([
-      '${path}passes_test.dart: +2: All tests passed!',
+      '${path}passes_test.dart: +3: All tests passed!',
       '${path}ends_test.dart: The process ended with exit code 0 before '
           'its tests did.',
       '${path}web_test.dart: skipped, only for browser',

@@ -46,7 +46,7 @@ Future<int> _runEach(
   CommandOptions options,
   StringSink output,
 ) async {
-  final failed = <String>[];
+  final failed = <String>[], environment = options.environment;
   var next = 0;
   Future<void> work() async {
     while (next < files.length) {
@@ -54,6 +54,7 @@ Future<int> _runEach(
       final result = await Process.run(
         options.output,
         ['$number'],
+        environment: environment,
         stdoutEncoding: _text,
         stderrEncoding: _text,
       );

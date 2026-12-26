@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart' show CodeSupply, parseAssets;
+import 'package:dartc_sources/dartc_sources.dart' show Packages;
 
 import 'usage.dart';
 
@@ -36,6 +37,12 @@ final class CommandOptions._({
   required final bool reportsTimes,
   required final CompileOptions compile,
 }) {
+  /// What the program that dartc runs is told, which is where its packages are.
+  /// A program does not know where it was compiled.
+  Map<String, String> get environment => {
+    'DARTC_PACKAGE_CONFIG': ?Packages.fileAround(source)?.path,
+  };
+
   /// Throws [UsageError] if [given] does not make a command.
   factory(Arguments given) {
     final command = given.command, output = given.last(.output);

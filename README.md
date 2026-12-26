@@ -421,8 +421,8 @@ command line has one.
 
 ### Packages at run time
 
-A program does not know where it was compiled, so it finds no package by
-itself. A tool that needs the files of packages gets their configuration at run
+`dartc run` and `dartc test` tell a program where its packages are. One that was
+built does not know where that was, so it finds no package by itself. A tool that needs the files of packages gets their configuration at run
 time:
 
 ```sh
