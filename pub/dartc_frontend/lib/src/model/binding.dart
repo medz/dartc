@@ -30,10 +30,11 @@ final class Binding._(
 
   /// The run-time type that [type] stands for. A narrowed type parameter gives
   /// the narrower type.
-  DartType resolve(DartType type) => _resolved[type] ??= _resolve(type);
+  DartType resolve(DartType type) =>
+      type.isOpen ? _resolved[type] ??= _resolve(type) : type.normal;
 
   DartType _resolve(DartType type) {
-    final result = _model.normalize(substitute(type, _parameters, _types));
+    final result = substitute(type, _parameters, _types).normal;
     if (type case TypeParameterType(:final narrowed?)) {
       final other = resolve(narrowed);
       if (!_model.isSubtypeOf(result, other)) return other;

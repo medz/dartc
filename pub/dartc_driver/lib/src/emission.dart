@@ -4,9 +4,6 @@ part of '../dartc_driver.dart';
 /// share goes to each one.
 const _isolateSize = 1 << 12;
 
-/// Each isolate has a heap of its own, so more of them take more memory.
-const _mostIsolates = 8;
-
 /// The code of the function at `place`, and of the parts of its loops that
 /// threads can run. Its texts have names that count from 0 in each function, so
 /// it does not matter where that is done. No earlier function there needed the
@@ -58,7 +55,7 @@ final class _Emission(
   /// The names of the functions of the program that something here refers to.
   final Map<Declaration, String> _symbols,
   final InitialGrant? _grant,
-) {
+) implements _Server<_Share, List<_Emitted>> {
   /// The services that the code calls.
   final imports = <String>{};
 
@@ -154,7 +151,9 @@ final class _Emission(
     String Function(StringData) literal,
   ) async {
     final all = List<_Emitted?>.filled(bodies.length, null);
-    await for (final function in _inIsolates(bodies)) {
+    final waiting = bodies.values.toList();
+    bodies.clear();
+    await for (final function in _inIsolates(waiting)) {
       all[function.place] = function;
     }
     final code = <Fragment>[], parts = <Fragment>[];
@@ -170,86 +169,55 @@ final class _Emission(
     return (code: code, parts: parts);
   }
 
+  @override
+  List<_Emitted> answer(_Share request) {
+    _symbols.addAll(request.symbols);
+    final _Batch(:first) = request.batch;
+    return [
+      for (final (i, body) in request.batch.opened.indexed)
+        _finish(first + i, body),
+    ];
+  }
+
+  @override
+  InitialGrant? get result => _grant;
+
   /// Finishes [bodies] in any order. A program that is too small for two
   /// isolates stays in this one.
-  Stream<_Emitted> _inIsolates(Map<Declaration, MirFunction> bodies) async* {
+  Stream<_Emitted> _inIsolates(List<MirFunction> bodies) async* {
     final count = [
-      _sizeOf(bodies.values) ~/ _isolateSize,
+      _sizeOf(bodies) ~/ _isolateSize,
       Platform.numberOfProcessors,
       _mostIsolates,
     ].reduce(min);
-    final ids = bodies.keys.toList(growable: false);
     if (count < 2) {
       var packs = false;
       // Tests are small programs, and what is packed has to stay the same.
       assert(packs = true);
-      for (final (place, id) in ids.indexed) {
-        var body = bodies.remove(id)!;
-        if (packs) {
-          final forms = PackedForms();
-          body = forms.pack(body).open(forms.operations);
-        }
-        yield _finish(place, body);
+      for (final (place, body) in bodies.indexed) {
+        yield _finish(place, packs ? _Batch.of([body], 0).opened.single : body);
       }
       return;
     }
-    final shares = List.generate(count, (_) => _Share());
-    for (final (place, id) in ids.indexed) {
-      shares
-          .reduce((a, b) => b._size < a._size ? b : a)
-          .add(place, bodies.remove(id)!);
+    final isolates = await _Isolates.start<_Share, List<_Emitted>>(
+      count,
+      _Emission(_program, {}, _grant),
+    );
+    var sent = 0;
+    for (var first = 0; first < bodies.length; sent++) {
+      final batch = _Batch.of(bodies, first);
+      isolates.send(_Share(batch, batch.named(_symbols)));
+      first = batch.end;
     }
-    final finished = ReceivePort();
-    final done = Future.wait([
-      for (final share in shares)
-        _isolated(
-          _Emission(_program, share.named(_symbols), _grant),
-          share._functions,
-          share._forms.operations,
-          finished.sendPort,
-        ),
-    ], eagerError: true);
-    // No more come from an isolate that failed.
-    done.ignore();
-    unawaited(done.then((_) {}, onError: (_) => finished.close()));
-    yield* finished.cast<_Emitted>().take(ids.length);
-    for (final grant in (await done).nonNulls) {
+    bodies.clear();
+    for (; sent > 0; sent--) {
+      yield* Stream.fromIterable(await isolates.next());
+    }
+    for (final grant in (await isolates.stop()).whereType<InitialGrant>()) {
       _grant!.join(grant);
     }
   }
-
-  /// Sends each function as soon as it is finished, so what is done takes no
-  /// room there. This has nothing around it that would go to the isolate too.
-  static Future<InitialGrant?> _isolated(
-    _Emission emission,
-    List<(int, PackedFunction)> functions,
-    List<MirOp> operations,
-    SendPort finished,
-  ) => Isolate.run(() {
-    for (final (place, function) in functions) {
-      finished.send(emission._finish(place, function.open(operations)));
-    }
-    return emission._grant;
-  });
 }
 
-/// The functions that go to one isolate.
-final class _Share() {
-  final _forms = PackedForms();
-  final _functions = <(int, PackedFunction)>[];
-  int _size = 0;
-
-  void add(int place, MirFunction body) {
-    final packed = _forms.pack(body);
-    _functions.add((place, packed));
-    _size += packed.size;
-  }
-
-  /// What [symbols] has for these functions and for all that they refer to.
-  Map<Declaration, String> named(Map<Declaration, String> symbols) => {
-    for (final (_, body) in _functions)
-      body.declaration: ?symbols[body.declaration],
-    for (final op in _forms.operations)
-      for (final id in op.callees) id: ?symbols[id],
-  };
-}
+/// Functions for an isolate to finish, and the names in them.
+final class _Share(final _Batch batch, final Map<Declaration, String> symbols);

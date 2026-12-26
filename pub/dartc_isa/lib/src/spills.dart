@@ -228,7 +228,7 @@ final class _Crowds(
 
     final definitions = block.definitions;
     for (final edge in block.end.edges) {
-      _plan._liveIn[edge.block]!.forEach(enter);
+      _plan._forEachLiveIn(edge.block, enter);
     }
     _plan._readAtEnd(block.end, enter);
     for (var i = definitions.length - 1; i >= 0; i--) {

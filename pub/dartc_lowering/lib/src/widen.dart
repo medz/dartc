@@ -49,7 +49,7 @@ LirFunction widenLoops(
     function.declaration,
     withoutUnused([
       for (final b in function.blocks) ...ways[b.id] ?? [b],
-    ]),
+    ], names._value),
     signature: function.signature,
   );
 }

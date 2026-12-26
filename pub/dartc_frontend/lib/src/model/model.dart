@@ -216,21 +216,6 @@ final class Model(final Program program) {
   InterfaceType interfaceOf(DartType type) =>
       this.type(program.lookup.interfaceOf(type.id)) as InterfaceType;
 
-  final _erased = <DartType, DartType>{};
-
-  /// [type] with what each extension type in it is at run time.
-  DartType erased(DartType type) =>
-      _erased[type] ??= this.type(members.erased(type.id));
-
-  final _normal = <DartType, DartType>{};
-
-  /// The type that stands at run time for all types that mean the same as
-  /// [type]. An extension type is its representation.
-  /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md#L32-L129)
-  DartType normalize(DartType type) => _normal[type] ??= this.type(
-    algebra.canonical.normalize(members.erased(type.id)),
-  );
-
   /// [type] with others in the place of some type parameters.
   DartType replace(DartType type, Map<VariableId, TypeId> others) {
     TypeId of(TypeId type) {

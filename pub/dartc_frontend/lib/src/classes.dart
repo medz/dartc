@@ -115,10 +115,28 @@ final class _Instances(
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is _Instances && other.key == key;
+      identical(this, other) ||
+      other is _Instances &&
+          other.nullable == nullable &&
+          other.isOwn == isOwn &&
+          _areSame(other.classes, classes) &&
+          _areSame(other.types, types);
+
+  static bool _areSame(List<Object> a, List<Object> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => key.hashCode;
+  late final int hashCode = Object.hash(
+    nullable,
+    isOwn,
+    Object.hashAll([for (final c in classes) c.tag]),
+    Object.hashAll([for (final t in types) t.id.index]),
+  );
 }
 
 bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
@@ -163,8 +181,16 @@ typedef _Message = ({
 /// A mixin that a class applies several times has a member, a field and a
 /// superclass for each, which its place among them from the lowest tells.
 typedef _Layer = ({InterfaceType type, int nth});
-typedef _FieldOf = ({FieldElement field, int nth});
 typedef _SuperOf = ({InterfaceElement element, int nth});
+
+final class const _FieldOf(final FieldElement field, [final int nth = 0]) {
+  @override
+  bool operator ==(Object other) =>
+      other is _FieldOf && other.field == field && other.nth == nth;
+
+  @override
+  int get hashCode => field.hashCode * 31 + nth;
+}
 
 /// The `element` of a `layer` that implements something, and the `field` that
 /// it stands for.
@@ -275,7 +301,7 @@ final class _Class(
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
       for (final (f, kind) in fields) {
-        result[(field: f, nth: nth)] = (slot: next, kind: kind, size: size);
+        result[_FieldOf(f, nth)] = (slot: next, kind: kind, size: size);
         next += kind.lanes.length;
       }
     }
@@ -349,7 +375,7 @@ final class _Class(
             isOriginVariable: true,
             variable: final FieldElement f,
           ) =>
-            fields[(field: f, nth: layer.nth)],
+            fields[_FieldOf(f, layer.nth)],
           _ => null,
         };
         return (element: e, layer: layer, field: field);
@@ -364,9 +390,7 @@ final class _Class(
       ? layer.typeArguments
       : [
           for (final t in layer.typeArguments)
-            model.normalize(
-              substitute(t, [for (final p in parameters) p.own], own),
-            ),
+            substitute(t, [for (final p in parameters) p.own], own).normal,
         ];
 
   /// What the interface has for [message] without an implementation.

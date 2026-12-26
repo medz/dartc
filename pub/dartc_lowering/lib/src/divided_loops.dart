@@ -216,7 +216,7 @@ extension on _Widening {
         BasicBlock(start, [range], out, Jump(Edge(trips, [first, ...firsts]))),
         _round(trips, trip, past, Edge(end)),
         BasicBlock(end, const [], ends, Return(result)),
-      ]),
+      ], _names._value),
     );
     return (body, given);
   }

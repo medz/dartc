@@ -3,19 +3,22 @@ part of '../dartc_x86_64.dart';
 /// The words of [function] whose high half is zero. An instruction on 32 bits
 /// clears that half, so it gives such a word as well as one on 64 bits does,
 /// and is a byte shorter if it names none of the registers from R8 on.
-Set<ValueId> _narrowWords(LirFunction function, Map<ValueId, int> constants) {
+ValueSet _narrowWords(LirFunction function, ValueTable<int> constants) {
   // The number of low bits that a value can use. It only grows from zero, and
   // that of a parameter in few steps, so that a loop which counts settles.
-  final widths = {for (final p in function.parameters) p: 64};
+  final widths = Uint8List(function.valueLimit);
+  for (final p in function.parameters) {
+    widths[p.index] = 64;
+  }
   int width(ValueId v) => switch (constants[v]) {
     final bits? => _widthOf(bits),
-    null => widths[v] ?? 0,
+    null => widths[v.index],
   };
-  final blocks = {for (final b in function.blocks) b.id: b};
+  final blocks = function.blockTable;
   var grown = true;
   void grow(ValueId v, int bits) {
-    if (bits <= (widths[v] ?? 0)) return;
-    widths[v] = bits;
+    if (bits <= widths[v.index]) return;
+    widths[v.index] = bits;
     grown = true;
   }
 
@@ -34,10 +37,10 @@ Set<ValueId> _narrowWords(LirFunction function, Map<ValueId, int> constants) {
       }
     }
   }
-  return {
-    for (final MapEntry(:key, :value) in widths.entries)
-      if (value <= 32) key,
-  };
+  return ValueSet(function.valueLimit)..addAll([
+    for (var i = 0; i < widths.length; i++)
+      if (widths[i] > 0 && widths[i] <= 32) ValueId(i),
+  ]);
 }
 
 const _growth = [0, 1, 8, 16, 32, 64];
@@ -47,7 +50,7 @@ int _widthOf(int bits) => bits < 0 ? 64 : bits.bitLength;
 int _resultWidth(
   WordOp op,
   int Function(ValueId) width,
-  Map<ValueId, int> constants,
+  ValueTable<int> constants,
 ) {
   int larger(ValueId a, ValueId b) => max(width(a), width(b));
   final bits = switch (op) {

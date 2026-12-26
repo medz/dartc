@@ -117,9 +117,7 @@ extension on _Builder {
     final owner = target.element.enclosingElement as ExtensionTypeElement;
     final kind = _declared(target.returnType);
     if (kind == null) throw const _OutsideSlice();
-    return {
-      (field: owner.representation, nth: 0): (slot: 0, kind: kind, size: 0),
-    };
+    return {_FieldOf(owner.representation): (slot: 0, kind: kind, size: 0)};
   }
 
   /// Reads source of [inner] while [run] does.
@@ -253,10 +251,7 @@ extension on _Builder {
       declaring = field;
       _source = field.source;
       _tested = null;
-      _building(
-        init,
-        () => _assignField(parts, (field: field, nth: nth), init),
-      );
+      _building(init, () => _assignField(parts, _FieldOf(field, nth), init));
       declaring = outer.$1;
       _source = outer.$2;
       _tested = outer.$3;
@@ -270,7 +265,7 @@ extension on _Builder {
       parts.fields[field] = _as(value, parts.places[field]!.kind);
 
   /// A [field] that a constructor names, which no mixin has.
-  _FieldOf _own(FieldElement field) => (field: field, nth: 0);
+  _FieldOf _own(FieldElement field) => _FieldOf(field);
 
   /// A fresh object of [cls] with the type arguments [types], if it does not
   /// have those of its class.

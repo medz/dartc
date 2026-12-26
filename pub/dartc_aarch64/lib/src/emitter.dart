@@ -252,9 +252,10 @@ final class FunctionEmitter(
   /// double behind the code takes no more room than two instructions for each.
   late final _constantUses = () {
     final uses = <int, int>{};
-    _allocation.constants.forEach((id, bits) {
+    for (final id in _allocation.constants.keys) {
+      final bits = _allocation.constants[id]!;
       uses[bits] = (uses[bits] ?? 0) + _allocation.uses(id);
-    });
+    }
     return uses;
   }();
 

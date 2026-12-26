@@ -160,6 +160,17 @@ void main() {
     );
   });
 
+  test('a package: import that names no file is an error', () {
+    for (final uri in ['package:', 'package://a.dart', 'package:none/a.dart']) {
+      final path = _write('main.dart', "import '$uri';\nvoid main() {}\n");
+      expect(
+        () => Program.load(path, _standard),
+        _problems([('main.dart', 1, 8)]),
+        reason: uri,
+      );
+    }
+  });
+
   test('libraries outside the native platform do not exist', () {
     final path = _write('main.dart', "import 'dart:html';\nvoid main() {}\n");
     expect(
