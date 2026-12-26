@@ -323,6 +323,9 @@ final class _Queue(final int _queue, var int _next) {
   }
 }
 
+/// Nanoseconds that a thread looks for the next message before it sleeps.
+const _moment = 10000;
+
 final class _Mailbox._(final int address) extends Watcher {
   final _messages = _Queue(address, loadInt64(address + _firstMessage));
   final _controlled = _Queue(
@@ -332,6 +335,11 @@ final class _Mailbox._(final int address) extends Watcher {
 
   /// Whether the pipe is empty until someone wakes this.
   var _isArmed = false;
+
+  /// How often it sleeps at once, and how often it did after the last look that
+  /// was in vain.
+  var _sleeps = 0;
+  var _slept = 0;
 
   this : super(loadInt64(address + _reader)) {
     watch(forReading: true, forWriting: false);
@@ -353,6 +361,7 @@ final class _Mailbox._(final int address) extends Watcher {
     if (_isArmed) clearWait(file);
     _isArmed = false;
     handle();
+    _comesSoon() ? readAgain() : rest();
   }
 
   /// Handles the messages that have come, but none that their handling causes,
@@ -365,8 +374,33 @@ final class _Mailbox._(final int address) extends Watcher {
       _messages.take(_deliver);
       _takeControls();
     }
+  }
+
+  /// Sleeps until someone wakes this.
+  void rest() {
     _arm();
     if ((_messages.isReady || _controlled.isReady) && _disarm()) readAgain();
+  }
+
+  /// Whether a message comes within a moment. To wake a thread takes about that
+  /// long, so that two which answer each other are faster if neither sleeps. A
+  /// moment in vain makes it look half as often, down to one in 1024 times.
+  bool _comesSoon() {
+    if (_sleeps > 0) {
+      _sleeps--;
+      return false;
+    }
+    final end = monotonicNanoseconds() + _moment;
+    do {
+      for (var i = 0; i < 32; i++) {
+        if (_messages.isReady || _controlled.isReady) {
+          if (_slept > 0) _slept--;
+          return true;
+        }
+      }
+    } while (monotonicNanoseconds() < end);
+    _sleeps = _slept = _slept * 2 + 1 & 1023;
+    return false;
   }
 
   void _arm() {
@@ -429,7 +463,9 @@ final class _Mailbox._(final int address) extends Watcher {
 void adoptMailbox(int mailbox, bool Function() hasStarted) {
   final known = _Mailbox._known = _Mailbox._(mailbox);
   awaitControls(hasStarted);
-  known.handle();
+  known
+    ..handle()
+    ..rest();
 }
 
 /// Handles control messages, and nothing else, until [isOver]. Only a control
