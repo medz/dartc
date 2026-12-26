@@ -1,0 +1,6 @@
+{
+  "why": "BigInt.modInverse takes many steps of Euclid's algorithm at once, from the highest bits of both numbers: for 256 bits 2.2 us instead of 15.6, for 2048 bits 27 us instead of 298. base64.normalize copies whole runs of characters: 3.3 ns for a byte instead of 7.0. The compiler carries the source of the libraries.",
+  "bytes": {
+    "dartc": 820
+  }
+}

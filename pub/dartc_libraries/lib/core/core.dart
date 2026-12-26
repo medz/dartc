@@ -40,6 +40,7 @@ export 'dart:collection' show IterableExtensions, NullableIterableExtensions;
 part 'annotations.dart';
 part 'arguments.dart';
 part 'bigint.dart';
+part 'bigint_inverse.dart';
 part 'bigint_text.dart';
 part 'bool.dart';
 part 'comparable.dart';
