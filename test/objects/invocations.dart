@@ -1,7 +1,7 @@
 // An Invocation is an object that its handler can keep. A symbol equals the
 // one of the same name, unless the name is private.
-// [Invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3610-L3632)
-// [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
+// [Invocations](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3612-L3634)
+// [Symbols](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9782-L9892)
 
 import '../support/names.dart' as other;
 

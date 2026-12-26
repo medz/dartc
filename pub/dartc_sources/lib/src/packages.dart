@@ -38,7 +38,7 @@ final class Packages(final List<Package> _all) {
   late final _byName = {for (final package in _all) package.name: package};
 
   /// The packages of the configuration file at [path].
-  /// [Format](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.8/language-versioning/package-config-file-v2.md#L60-L67)
+  /// [Format](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.8/language-versioning/package-config-file-v2.md#L60-L67)
   static Packages read(String path) {
     final file = File(path).absolute.uri;
     final {'packages': packages as List<Object?>} =

@@ -44,7 +44,7 @@ extension on _Builder {
   }
 
   /// The constructor that a redirecting factory hands its arguments to.
-  /// [Redirecting factories](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4738-L4751)
+  /// [Redirecting factories](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4740-L4753)
   _Routine _redirection(
     _Routine factory,
     ConstructorElement next,
@@ -95,7 +95,7 @@ extension on _Builder {
 
   /// Every initializer runs before the object exists, so no collection sees
   /// part of one and no store needs a barrier.
-  /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
+  /// [Execution](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4475-L4513)
   _Typed _createObject(_Routine target, List<_Typed> args) {
     final type = target.returnType, owner = target.element.enclosingElement;
     final cls = owner is ExtensionTypeElement
@@ -210,7 +210,7 @@ extension on _Builder {
 
   /// A mixin application initializes the fields of its mixin, then calls the
   /// constructor of the same name in the class that it extends.
-  /// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6198)
+  /// [Mixin application](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6114-L6200)
   void _initializeSuper(
     ConstructorElement c,
     InterfaceType type,

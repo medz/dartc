@@ -55,7 +55,7 @@ final class ConstantRules(final Program _program) {
 
   /// Checks that what a constant constructor does before its body is
   /// potentially constant.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4791-L4880)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4793-L4882)
   void _checkConstructor(DeclarationId id, TypedBody body) {
     final own = ConstructorSource(_program, id), tree = own.tree;
     if (!own.isGenerative) return;

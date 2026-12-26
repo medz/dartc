@@ -15,7 +15,7 @@ void main() {
   test('comments that are no version', _testComments);
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
 void _testClasses() {
   const others = '''
 class Plain {
@@ -90,7 +90,7 @@ int some(Color color) {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L1027-L1037)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L1027-L1037)
 void _testParameters() {
   expectRules('''
 // @dart = 2.12
@@ -114,7 +114,7 @@ void g([final a = 1, var b]) => b = a;
 ''');
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L79-L138)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.7/wildcard-variables/feature-specification.md#L79-L138)
 void _testUnderscores() {
   expectRules(r'''
 // @dart = 3.6
@@ -154,7 +154,7 @@ class A {
   );
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.18/horizontal-inference/feature-specification.md#L200-L316)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.18/horizontal-inference/feature-specification.md#L200-L316)
 void _testArguments() {
   const code = '''
 int sum(List<int> all) => all.fold(0, (a, b) => a + b);
@@ -164,7 +164,7 @@ var longest = ['a'].fold(0, (a, b) => a.isEven ? a : b.length);''';
   expectRules("// @dart = 2.17\n$code //! no member 'isEven' on Object?\n");
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.8/language-versioning/feature-specification.md#L211)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.8/language-versioning/feature-specification.md#L211)
 void _testLater() {
   const later = {
     'class C<T> { const C(); }\n@C<int>() var a = 1;': (2, 14),
@@ -222,7 +222,7 @@ void _testNull() => expect(
   ),
 );
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.8/language-versioning/feature-specification.md#L91-L133)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.8/language-versioning/feature-specification.md#L91-L133)
 void _testComments() {
   final found = {
     for (final text in [

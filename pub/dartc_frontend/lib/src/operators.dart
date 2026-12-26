@@ -336,7 +336,7 @@ extension on _Builder {
   }
 
   /// `==` with the null rule, then the left operand's operator.
-  /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
+  /// [Equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16461-L16473)
   ValueId _equality(_Typed left, _Typed right, {_SuperOf? after}) {
     final a = left.kind, b = right.kind;
     // Only null is equal to null.
@@ -455,7 +455,7 @@ extension on _Builder {
     );
   }
 
-  /// [If-null expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16337-L16344)
+  /// [If-null expressions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16339-L16346)
   _Typed _ifNull(Node own, Node other) {
     final left = _expression(own);
     _Typed fallback() => _expression(other);
@@ -471,7 +471,7 @@ extension on _Builder {
     );
   }
 
-  /// [Null check](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1408-L1413)
+  /// [Null check](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1408-L1413)
   _Typed _nonNull(Node operand, DartType result) {
     return _presentOrThrow(_expression(operand), result);
   }

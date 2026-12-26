@@ -2,7 +2,7 @@ part of '../dartc_optimize.dart';
 
 /// Where what a program throws can go.
 ///
-/// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
+/// [Throw](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11749-L11792)
 final class Throws(final Map<Declaration, MirFunction> _bodies) {
   /// The functions of each table, and for null those that a value can name.
   final _named = <Declaration?, Set<Declaration>>{null: {}};

@@ -19,7 +19,7 @@ final class const _Matched(
   final bool isCertain = false,
 });
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1892-L2155)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1892-L2155)
 extension on Inference {
   // Declarations and assignments.
 
@@ -37,7 +37,7 @@ extension on Inference {
 
   /// The type of a [value] that a pattern takes apart, which is the method
   /// `call` of an object if the pattern needs a function.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1695-L1701)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1695-L1701)
   TypeId _patternValue(Node value, TypeId context) {
     final own = _use(value, context);
     if (_callOf(own, context) == TypeId.none) return own;
@@ -64,7 +64,7 @@ extension on Inference {
   }
 
   /// The type that a pattern wants of the value that it takes apart.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1753-L1890)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1753-L1890)
   TypeId _patternContext(Node node) {
     final left = _tree.leftNode(node), right = _tree.rightNode(node);
     final down = _algebra.bounds.down;

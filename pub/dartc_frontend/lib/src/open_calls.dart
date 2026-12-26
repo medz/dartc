@@ -90,7 +90,7 @@ extension on _Builder {
   /// The functions of [kind] that a call with [args] and [count] type arguments
   /// can reach, as the static type of the function says how many of both they
   /// take. Each argument also fits if the call needs no [checks].
-  /// [Function subtypes](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L228-L250)
+  /// [Function subtypes](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L228-L250)
   List<_Target> _callees(
     _Functions kind,
     List<_Argument> args,

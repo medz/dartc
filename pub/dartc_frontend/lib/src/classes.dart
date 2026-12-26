@@ -359,7 +359,7 @@ final class _Class(
 
   /// The member that an instance with the type arguments [own] has for
   /// [message], or for a super call the one [after] a layer.
-  /// [Lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
+  /// [Lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3363-L3388)
   _Member? member(_Message message, {_SuperOf? after, List<DartType>? own}) {
     if (message.access == .getter && message.name == 'index') {
       if (_index case final index?) return index;
@@ -441,7 +441,7 @@ final class _Class(
         ];
 
   /// What the interface has for [message] without an implementation.
-  /// [Forwarders](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3599-L3643)
+  /// [Forwarders](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3601-L3645)
   _Member? _forwarder(_Message message, List<DartType>? own) {
     final (:access, :name, library: from, :types, isOwn: _) = message;
     final promised = element.getInterfaceMember(

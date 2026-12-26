@@ -8,7 +8,7 @@ int _doubleBits(double n) => (ByteData(8)..setFloat64(0, n)).getInt64(0);
 
 /// Intern immutable data by class and field identity. Children already
 /// have a canonical index, so one lookup never compares a whole subtree.
-/// [Constant objects](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12590-L12606)
+/// [Constant objects](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12592-L12608)
 final class _Constants() {
   final data = <String, ConstantData>{};
   final _keys = <(int, String), String>{};
@@ -238,7 +238,7 @@ extension on LibraryMir {
 
   /// The constant for the symbol [name], which is private to a [library] if
   /// there is one.
-  /// [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
+  /// [Symbols](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9782-L9892)
   _Word _symbolObject(String name, [LibraryElement? library]) {
     final c = _symbolClass;
     _objects.create(c);
@@ -381,7 +381,7 @@ extension on _Builder {
 
 extension on LibraryMir {
   /// Constants with the same elements and equal type arguments are identical.
-  /// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
+  /// [Constants](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
   DartType _constantType(Constant value) {
     final type = value.type;
     return type is InterfaceType ? type.normal : type;

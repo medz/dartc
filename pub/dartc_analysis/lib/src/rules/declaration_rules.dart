@@ -124,7 +124,7 @@ final class DeclarationRules(final Program _program) {
     _declarations.fail(id, 'return type must be void');
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3279-L3338)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3281-L3340)
   void _checkOperator(DeclarationId id, FunctionParts parts) {
     final tree = _declarations.fileOf(id).tree, list = parts.parameters(tree);
     final name = _declarations.name(id), count = tree.count(list);
@@ -154,7 +154,7 @@ final class DeclarationRules(final Program _program) {
       _declarations.libraryOf(id) == _program.libraries.root &&
       _program.names.text(_declarations.name(id)) == 'main';
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20950-L21050)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20952-L21052)
   void _checkMain(DeclarationId id, FunctionParts parts) {
     if (!_declarations.isMethod(id)) {
       _declarations.fail(id, "'main' must be a function");

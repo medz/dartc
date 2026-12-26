@@ -1,6 +1,6 @@
 // Equal layouts can share field operations. The names still determine
 // equality, the type and the text of each record.
-// [Record members](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L705-L771)
+// [Record members](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L705-L771)
 
 final class Stop {
   int comparisons = 0;

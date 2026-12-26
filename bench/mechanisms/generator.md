@@ -2,7 +2,7 @@
 
 A `sync*` function yields the numbers of a Collatz sequence, and a loop
 counts them and keeps the greatest. [The body starts when the loop asks for
-the first value](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12780-L12782). It goes on after the yield when the
+the first value](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12782-L12784). It goes on after the yield when the
 loop asks for the next.
 
 The length and the greatest number of a sequence follow from those of its

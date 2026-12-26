@@ -1,7 +1,7 @@
 // Two generic functions are compared with the same new type parameters, each
 // with its bound. What stands for the type parameter of a class can be one of
 // these, also inside another function.
-// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L214-L256)
+// [Subtyping](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/subtyping.md#L214-L256)
 import 'dart:async';
 
 class Source<T> {}

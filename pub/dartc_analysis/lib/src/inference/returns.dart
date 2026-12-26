@@ -81,7 +81,7 @@ extension on Inference {
       function.isAsync && !function.isGenerator ? _flattened(type) : type;
 
   /// Requires that a function with [modifiers] can return what [wanted] says.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2055-L2084)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2057-L2086)
   void _requireResult(Node node, Modifiers modifiers, TypeId wanted) {
     final isAsync = modifiers.has(.isAsync);
     final isGenerator = modifiers.has(.generator);
@@ -105,7 +105,7 @@ extension on Inference {
 
   /// Requires that a function that returns a value of [type] does so on all of
   /// its ways. [isEnding] tells if its end can be reached.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19310-L19400)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19312-L19402)
   void _requireReturns(
     Node node,
     _Function function,

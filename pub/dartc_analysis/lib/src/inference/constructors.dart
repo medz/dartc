@@ -55,7 +55,7 @@ extension on Inference {
 
   /// Tells whether the parameters in [list] can not be set, as in front of the
   /// body those that stand for something else, and all in the header of a class.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L892-L894)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L892-L894)
   void _fixParameters(
     Place list, {
     required bool isPrimary,
@@ -71,7 +71,7 @@ extension on Inference {
   }
 
   /// The constructor that a factory only stands for.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4629-L4790)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4631-L4792)
   void _inferTarget(Node target) {
     final (type, name) = _constructorName(target);
     final constructor = _constructorType(target, type.id, name, type.arguments);
@@ -91,7 +91,7 @@ extension on Inference {
 
   /// Requires that the constructor of [type] that [node] means can be asked for
   /// a new object: it is a factory, or its class can have instances.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12326-L12330)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L12328-L12332)
   void _requireInstances(Node node, DeclarationId type) {
     final id = body.meaning(node).declaration, owner = _classOf(type);
     if (_declarations.kind(id) == .constructor &&
@@ -180,7 +180,7 @@ extension on Inference {
 
   /// What the parameters with `super.` are for in the constructor above of
   /// the type [shape].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/super-parameters/feature-specification.md#L49-L95)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L49-L95)
   _Forwarded _forwarded(
     DeclarationId superior,
     FunctionShape shape,

@@ -1,7 +1,7 @@
 # Short interpolations
 
 [An interpolation gives the text of each expression in
-turn](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9724-L9760). The programs join two numbers and a
+turn](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9726-L9762). The programs join two numbers and a
 name (`numbers`) or two objects whose `toString` joins two numbers
 (`objects`), and add up the lengths and the codes of the first digits. [Long
 texts](text.md) are written to a `StringBuffer` elsewhere.

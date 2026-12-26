@@ -3,7 +3,7 @@ part of '../dartc_frontend.dart';
 extension on _Builder {
   /// Evaluates the [target] once. Each section starts from its value, which is
   /// also that of the whole expression.
-  /// [Cascades](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14640-L14744)
+  /// [Cascades](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14642-L14746)
   _Typed _cascade(Node node, Node target) {
     final value = _expression(target);
     final isAware = source.kind(node) == .nullCascade;

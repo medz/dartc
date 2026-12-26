@@ -3,7 +3,7 @@ import 'rewriting.dart';
 import 'types.dart';
 
 /// Takes parts out of types, so that what is left is as close as can be.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L519-L615)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L519-L615)
 final class const Closures(
   final Types _types, {
   required final TypeId _objectOrNull,

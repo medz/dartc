@@ -18,7 +18,7 @@ enum _Clause() {
 }
 
 /// Finds types that can not be above a class.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
 final class SupertypeRules(final Program _program) {
   Types get _types => _program.types;
   Declarations get _declarations => _program.declarations;
@@ -110,7 +110,7 @@ final class SupertypeRules(final Program _program) {
 
   /// Whether [other] comes with the language, and [id] is older than the words
   /// that tell what others can do with it. A few could never be above others.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L983-L1008)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L983-L1008)
   bool _ignoresMarks(ClassId id, ClassId other) =>
       _isOld(id) && _libraryOf(other).isSystem && !_values.contains(other);
 
@@ -121,7 +121,7 @@ final class SupertypeRules(final Program _program) {
 
   /// Whether [id] can mix in the class [other], which does not say so, since it
   /// is from a time when no class did.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L917-L940)
   bool _isOldMixin(ClassId id, ClassId other) =>
       (_isOld(other) || _ignoresMarks(id, other)) &&
       _headers.superclassOf(other) == _headers.objectType &&
@@ -150,7 +150,7 @@ final class SupertypeRules(final Program _program) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5169-L5173)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5171-L5175)
   void _checkRepeated(
     ClassId id,
     SourceFile file,
@@ -164,7 +164,7 @@ final class SupertypeRules(final Program _program) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5194-L5197)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5196-L5199)
   void _checkVariance(ClassId id, SourceFile file, Node node, TypeId type) {
     final (first, count) = _headers.variablesOf(id);
     for (var i = 0; i < count; i++) {
@@ -182,7 +182,7 @@ final class SupertypeRules(final Program _program) {
   // Mixins.
 
   /// Checks that each mixin is applied to what it is on.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6093-L6106)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6095-L6108)
   void _checkMixins(
     ClassId id,
     SourceFile file,
@@ -211,7 +211,7 @@ final class SupertypeRules(final Program _program) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L836-L878)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L836-L878)
   void _checkMixinClass(ClassId id) {
     final mixins = _headers.mixinsOf(id).length;
     final isPlain = _modifiersOf(id).has(.application)
@@ -245,7 +245,7 @@ final class SupertypeRules(final Program _program) {
       .supertypesOf(id)
       .any((type) => _types.classOf(type) == _headers.enumClass);
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
   void _checkEnum(ClassId id) {
     final isEnum = _declarations.kind(id) == .enumeration;
     if (!isEnum && !_declarations.isAbstractClass(id)) {

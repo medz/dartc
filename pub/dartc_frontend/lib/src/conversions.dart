@@ -395,7 +395,7 @@ extension on _Builder {
     return family(from) == family(to);
   }
 
-  /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
+  /// [Assignment](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15922-L15967)
   /// The expression keeps the right operand's representation, even when
   /// a dynamic check unboxes the value for a setter or variable.
   ({_Typed result, _Typed checked}) _incoming(Node rhs, DartType type) {

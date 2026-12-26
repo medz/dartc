@@ -1,4 +1,4 @@
-// The [elements of a literal](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10257-L10265)
+// The [elements of a literal](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10259-L10267)
 // are evaluated in order, each with all its effects before the next. A literal
 // that fails gives nothing, but what ran before it stays done.
 
@@ -61,8 +61,8 @@ void main(List<String> args) {
   final few = [7, 8];
   show(() => [logged(1), ...few, few.removeLast(), ...few, logged(few.length)]);
   show(() => [0, for (final n in few) logged(n + 1), 3]);
-  // [Keys](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10301-L10306) come before their
-  // values. A key met [again](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11732-L11736) gets the new value at its old
+  // [Keys](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10303-L10308) come before their
+  // values. A key met [again](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11734-L11738) gets the new value at its old
   // place.
   show(
     () => {
@@ -74,7 +74,7 @@ void main(List<String> args) {
   );
   show(() => {logged('a'): logged(1), logged('b'): failed(), logged('c'): 1});
   show(() => {logged(1): 0, 2: 2, 3: 3, 4: 4, 5: 5, logged(1): 6});
-  // Without its [key](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.8/null-aware-elements/feature-specification.md#L525-L528)
+  // Without its [key](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.8/null-aware-elements/feature-specification.md#L525-L528)
   // an entry does not ask for its value.
   show(
     () => {
@@ -83,7 +83,7 @@ void main(List<String> args) {
       ?logged(some): ?logged(some),
     },
   );
-  // A set [keeps](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11538-L11543) the first
+  // A set [keeps](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L11540-L11545) the first
   // of equal elements.
   show(() => {logged(2), logged(1), logged(2.0), ...Counted(3)});
   final dynamic text = yes ? 'text' : [1];
@@ -91,7 +91,7 @@ void main(List<String> args) {
   final dynamic mixed = yes ? [1, 'x'] : [1];
   show(() => <int>[...mixed, logged(2)]);
 
-  // Only literals that are [not constant](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10707-L10710)
+  // Only literals that are [not constant](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10709-L10712)
   // can change or are new each time.
   List<int> list() => [1, 2];
   print('${identical(list(), list())} ${identical(fixed, const [1, 2])}');

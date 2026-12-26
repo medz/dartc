@@ -1,8 +1,8 @@
 // main gets as many of the arguments and the message as it takes. A generic
 // function that a dynamic call gives no type arguments gets its bounds, which
 // have to satisfy themselves.
-// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20963-L20981)
-// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13358)
+// [Scripts](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20965-L20983)
+// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13319-L13360)
 
 import 'dart:async';
 

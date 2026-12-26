@@ -34,7 +34,7 @@ final class Members(
 
   /// The member of the instances of [type] that [key] means in its interface,
   /// or in one above.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L5510-L5677)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L5512-L5679)
   DeclarationId find(ClassId type, int key) {
     final own = _declarations.find(type, key);
     if (own != .none && !_declarations.isStatic(own)) return own;
@@ -51,7 +51,7 @@ final class Members(
 
   /// Whether a method in an extension type stands in front of the setter [above]
   /// that has the same name, or a setter in front of a method.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L535-L545)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L535-L545)
   bool hides(ClassId type, int key, DeclarationId above) {
     if (above == .none || _declarations.kind(type) != .extensionType) {
       return false;
@@ -74,7 +74,7 @@ final class Members(
 
   /// The member of the types directly above [type] that has the best type. If
   /// others have one that is as good, [typeAbove] tells what they are together.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L931-L951)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L931-L951)
   DeclarationId findAbove(ClassId type, int key) {
     final found = <(DeclarationId, TypeId)>[];
     var isOne = true;
@@ -247,7 +247,7 @@ final class Members(
 
   /// The type of the constructor [name] of a class, also if the class has it
   /// without a declaration, or none.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4080-L4100)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4082-L4102)
   TypeId constructorType(ClassId type, NameId name, Library from) {
     final id = constructorOf(type, name, from);
     if (id != .none) return typeOf(id);
@@ -294,7 +294,7 @@ final class Members(
 
   /// Whether the constructor [name] of [type] can make constants, also if the
   /// class has it without a declaration.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6126-L6145)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L6128-L6147)
   bool isConst(ClassId type, NameId name, Library from) {
     final id = constructorOf(type, name, from);
     if (id != .none) return isConstant(id);

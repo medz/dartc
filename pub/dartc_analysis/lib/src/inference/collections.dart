@@ -18,7 +18,7 @@ final class _Elements(
   final spread = <(Node, List<TypeId>)>[];
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.3/unified-collections/feature-specification.md#L560-L860)
 extension on Inference {
   TypeId _list(Node node, TypeId context) =>
       _collection(node, _program.headers.list, context, isMap: false);

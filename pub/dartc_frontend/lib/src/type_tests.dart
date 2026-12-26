@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
 /// Tests against types.
-/// [Type test](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17845-L17892)
+/// [Type test](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17847-L17894)
 extension on _Builder {
   _Typed _test(_Typed value, DartType type, {required bool inverted}) {
     final test = _hasType(value, type);
@@ -10,7 +10,7 @@ extension on _Builder {
 
   /// Whether [value] is an instance of [type]. What the kind already says
   /// needs no test.
-  /// [Extension type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
+  /// [Extension type tests](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
   ValueId _hasType(_Typed value, DartType type) {
     type = scope.resolve(type);
     final kind = value.kind;
@@ -365,7 +365,7 @@ extension on _Builder {
     if (type is! InterfaceType && type is! NeverType && !function) {
       throw const _OutsideSlice();
     }
-    // [FutureOr](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21931-L21957)
+    // [FutureOr](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21935-L21961)
     if (type.isDartAsyncFutureOr) {
       final self = _Typed.of(_Value.managed, word);
       return [

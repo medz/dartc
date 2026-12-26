@@ -2,7 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// Libraries that are imported deferred are part of the program, or of its
 /// modules if it is split. Whatever their prefix names fails until the import is executed.
-/// [Deferred imports](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20390-L20450)
+/// [Deferred imports](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20392-L20452)
 extension on _Builder {
   /// Checks that the library of the prefix in front of [name], or of what is
   /// itself that prefix, is loaded, before any arguments are evaluated.

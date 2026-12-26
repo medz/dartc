@@ -23,7 +23,7 @@ final class _Breakable(
   ({OpenBlock header, List<_Body> bodies})? repeated;
 }
 
-/// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
+/// [Flow analysis](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/flow-analysis.md)
 /// knows that a condition made of boolean literals, `!`, `&&` and `||` that
 /// is true never fails, so such a loop completes normally only through a
 /// break. It evaluates nothing. A condition that also has other operands,
@@ -66,7 +66,7 @@ extension on _Builder {
     return .of(_Value.boolean, join.parameters.single);
   }
 
-  /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
+  /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16374-L16393)
   /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Node node) {
     final kind = source.kind(node);
@@ -338,7 +338,7 @@ extension on _Builder {
   // does the test of a do loop. They see new variables in place of the
   // [fresh] ones, which a closure may have captured. The [hidden] ones are
   // not in the source.
-  // [For loops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18478-L18510)
+  // [For loops](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L18480-L18512)
   bool _loop(
     Node node,
     bool Function() body,

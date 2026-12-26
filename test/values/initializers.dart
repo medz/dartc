@@ -12,7 +12,7 @@ int check(int n) => n > 0 ? n : throw n;
 
 // The initializers run in order, then the superconstructor, then the body.
 // Each reads what the ones before it assigned to a parameter.
-// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
+// [Execution](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4475-L4513)
 class Parts extends Cell {
   final int first, last;
 
@@ -76,7 +76,7 @@ final class Rows() {
 final odd = [for (var i = 1; i < 6; i += 2) i];
 
 /// A null-aware element adds what it has and what follows it comes after.
-/// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.8/null-aware-elements/feature-specification.md#L489-L492)
+/// [Constants](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.8/null-aware-elements/feature-specification.md#L489-L492)
 const int? none = null, two = 2, seven = 7;
 const some = [?two, ?none, 3];
 const pairs = {?two: 5, ?none: 6, 4: ?none, 5: ?seven};

@@ -1,10 +1,10 @@
 # Collection literals
 
 A round makes one literal, puts it in one of 16 places and reads the one that
-was there. [The elements are evaluated in order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10177-L10200).
+was there. [The elements are evaluated in order](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10179-L10202).
 
 A list of three numbers (`fixed`) holds i, i + 1 and i + 2, and the second is
-read. A list with [a spread](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10020) of eight numbers between
+read. A list with [a spread](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L10022) of eight numbers between
 two others (`spread`) is read at its end, where i is. A map in which
 [a key occurs twice](https://github.com/dart-lang/sdk/blob/fa8c1270c374c1346931583a17c3b7f278d3822d/sdk/lib/collection/linked_hash_map.dart#L18-L20)
 (`keys`) has the length two and the later value two. All but the last 16 of n

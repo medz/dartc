@@ -9,7 +9,7 @@ import '../program.dart';
 final class LibraryRules(final Program _program) {
   Declarations get _declarations => _program.declarations;
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20160-L20420)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20162-L20422)
   void check(Library library) {
     for (final file in library.files) {
       final behind = <NameId, Import>{};
@@ -33,7 +33,7 @@ final class LibraryRules(final Program _program) {
     }
   }
 
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L233)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L233)
   void _checkDeferred(Import import) {
     for (final id in _program.scopes.givenBy(import.library)) {
       if (_declarations.kind(id) == .extension &&

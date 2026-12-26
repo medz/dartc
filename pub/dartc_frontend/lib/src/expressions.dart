@@ -21,7 +21,7 @@ extension on _Builder {
 
   /// The function that the method `call` of [value] is, which is the value of
   /// [node].
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L1186-L1221)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/inference.md#L1186-L1221)
   _Typed _callOf(Node node, _Typed value) {
     final call = _property(value, node, 'call', source.callOf(node));
     return _instantiated(
@@ -295,7 +295,7 @@ extension on _Builder {
   _Typed _indexed(Node node) =>
       _refined(_elementPlace(node).read(), source.type(node));
 
-  /// [Null shorting](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1446-L1510).
+  /// [Null shorting](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L1446-L1510).
   /// Find the first conditional receiver in evaluation order. Selectors
   /// continue a chain. A parenthesized expression starts a new one.
   Node? _firstGuard(Node node) {

@@ -42,7 +42,7 @@ sealed class DartType(final Model model, final TypeId id) {
 
   /// The type that stands at run time for all types that mean the same as this
   /// one. An extension type is its representation.
-  /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md#L32-L129)
+  /// [Normalization](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/resources/type-system/normalization.md#L32-L129)
   late final DartType normal = model.type(
     model.algebra.canonical.normalize(erased.id),
   );
@@ -87,7 +87,7 @@ sealed class DartType(final Model model, final TypeId id) {
   /// The [key] where a type parameter counts from the last of [bound], the
   /// innermost, because their own names do not tell types apart. So a type with
   /// no others has one name, whatever is around it.
-  /// [Function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2695-L2706)
+  /// [Function types](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2697-L2708)
   String keyWithin(List<TypeParameterElement> bound) =>
       bound.isEmpty || !isOpen ? _keyOf(const []) : _keyOf(bound);
 

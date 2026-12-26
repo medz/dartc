@@ -326,7 +326,7 @@ final class _LibraryReader(
   }
 
   /// What the path at [node], which has no quotes, stands for.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/unquoted-imports/feature-specification.md#L464-L511)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/unquoted-imports/feature-specification.md#L464-L511)
   static String _uriOf(SourceFile file, Node node) {
     final start = file.tree.start(node), end = file.tree.left(node);
     final path = String.fromCharCodes(file.tree.source, start, end);

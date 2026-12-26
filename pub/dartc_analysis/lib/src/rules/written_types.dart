@@ -56,7 +56,7 @@ final class WrittenTypes(final Program _program) {
   }
 
   /// Checks that what an alias stands for keeps to the bounds itself.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21464-L21468)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L21466-L21470)
   void _checkAliased(DeclarationId id, Node node, TypeReader reader) {
     final type = reader.read(node), types = _program.types;
     if (types.kind(type) == .interface &&
@@ -70,7 +70,7 @@ final class WrittenTypes(final Program _program) {
 
   /// Checks that the enum [id] can be named without type arguments, as the list
   /// of its values does.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L150)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/enhanced-enums/feature-specification.md#L150)
   void _checkValues(DeclarationId id) {
     if (!_program.bounds.isWell(id, _program.headers.writtenDefaultsOf(id))) {
       _declarations.fail(

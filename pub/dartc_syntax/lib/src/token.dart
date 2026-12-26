@@ -1,7 +1,7 @@
 /// The kinds of tokens. The names of a few of them tell what follows from
 /// their order: all from [identifier] on can be the name of something, all
 /// from [abstractWord] on are built-in identifiers.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17513-L17530)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L17515-L17532)
 enum Token([final String text = '']) {
   endOfFile,
   integer,

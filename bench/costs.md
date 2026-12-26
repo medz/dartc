@@ -86,7 +86,7 @@ The programs that take arguments hold the code that reads them and the collector
 
 dartc is itself a program with many lists and maps of narrower types than their
 variables. For this table a compiler without the tests for
-[covariant parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13372)
+[covariant parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13360-L13374)
 that a hidden type argument needs built dartc once more, at
 [ff3568597](https://github.com/medz/dartc/commit/ff3568597). Both built the same
 bytes of a program with `package:html`, the median of seven runs.
@@ -110,7 +110,7 @@ fail it.
 | `utf8.decode` of the same bytes alone | | | | 0.22 M cycles, 4.6 MB |
 
 The page is the changelog of `dart_style` as `markdown` renders it. The JSON is
-[a list of made-up people](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/newsletter/20171103/big.json).
+[a list of made-up people](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/archive/newsletter/20171103/big.json).
 The cycles are those of one round out of 200, and the memory is the peak of all.
 
 ## Building

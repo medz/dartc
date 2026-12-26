@@ -1,6 +1,6 @@
 // A call of a member that many classes have runs that of the class of the
 // receiver.
-// [Method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14570-L14580)
+// [Method invocation](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L14572-L14582)
 
 abstract class Shape {
   double scale(int by, [int extra = 0]);

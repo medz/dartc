@@ -6,7 +6,7 @@ import '../program.dart';
 
 /// Tells which parameters of members have to be checked when they are called,
 /// since `covariant` is written for them or for those above.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2486-L2600)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2488-L2602)
 final class Covariance(final Program _program) {
   Declarations get _declarations => _program.declarations;
   final _known = <DeclarationId, Set<int>>{};

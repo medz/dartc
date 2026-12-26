@@ -1,7 +1,7 @@
 # The type of a triangle
 
 A point holds a reference and two coordinates. The coordinates change every
-iteration. The [type of a record](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L723-L771)
+iteration. The [type of a record](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L723-L771)
 depends on the types of its fields. Each reference here can only be a
 `Vertex`, so every triangle has the same type. After folding the comparison
 the sum still depends on the argument. Each block of 256 adds 32,640.

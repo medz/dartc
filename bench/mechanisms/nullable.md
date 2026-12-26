@@ -2,7 +2,7 @@
 
 The nodes of a tree hold an `int?` and a `double?`. Each round stores both
 in every node. Two recursive functions then pass and return the best value
-so far, which starts as [null](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9214).
+so far, which starts as [null](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L9216).
 
 A node of index i in 1 to 4,095 has i + round as its value. The greatest
 count is the greatest value that three does not divide. The least level is

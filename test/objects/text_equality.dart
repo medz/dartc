@@ -1,6 +1,6 @@
 // `==` with a String or null on either side, whatever is known of the other.
 // The operator of the left operand decides unless one of both is null.
-// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
+// [Equality](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16461-L16473)
 
 /// Equal to what a String cannot be equal to in return.
 final class const Name(final String text) {

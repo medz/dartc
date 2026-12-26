@@ -1,7 +1,7 @@
 import 'words_of_the_language_name_things.dart' as show;
 
 /// An annotation can be any constant, also one with the name of a modifier.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8369-L8373)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8371-L8375)
 const required = 1, late = 2, covariant = 3;
 
 class A {

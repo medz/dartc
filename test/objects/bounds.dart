@@ -1,6 +1,6 @@
 // A type argument is checked against the bound that the receiver has, which
 // can be narrower than its static type says.
-// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13369)
+// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13319-L13371)
 
 class C<T extends num> {
   X foo<X extends T>(X x) => x;

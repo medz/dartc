@@ -2,8 +2,8 @@
 
 Two lists of different element types are used as `List<Animal>` and exchange
 their elements. The value of `[]=` is [covariant by
-class](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2602-L2614), so [each write checks it against the element type
-of the list](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13360-L13363). The dogs have two classes, and a
+class](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2604-L2616), so [each write checks it against the element type
+of the list](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13362-L13365). The dogs have two classes, and a
 comparison with a single one is not enough.
 
 The weights are i in one list and 1 in the other. An odd number of rounds

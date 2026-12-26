@@ -1,6 +1,6 @@
 // Two tear-offs of a method are equal if and only if they come from the same
 // object, whatever its class is.
-// [Instance methods](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15313-L15324)
+// [Instance methods](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15315-L15326)
 
 T f<T>(T t) => t;
 int g(int x) => x;

@@ -12,7 +12,7 @@ void main() {
   test('jumps', _testJumps);
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3024-L3194)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3026-L3196)
 void _testMembers() => expectRules('''
 abstract class Shape {
   num get area;
@@ -54,7 +54,7 @@ class Self {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/class-modifiers/feature-specification.md#L663-L893)
 void _testSupertypes() => expectRules('''
 base class Base {}
 class Open extends Base {} //! must be base, final or sealed, because 'Base' is
@@ -76,7 +76,7 @@ extension type Id(int value) {}
 class Ids implements Id {} //! an extension type cannot be a supertype of a class
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/enhanced-enums/feature-specification.md#L141-L170)
 void _testMixins() => expectRules('''
 class Animal { void eat() {} }
 mixin Hunting on Animal {}
@@ -97,7 +97,7 @@ class Made implements Enum {} //! only an enum or an abstract class can implemen
 class Tint extends Color {} //! an enum cannot be a supertype
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4172-L4880)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4174-L4882)
 void _testConstructors() => expectRules('''
 class Point {
   final int x, y;
@@ -142,7 +142,7 @@ class Child extends Parent {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L552-L572)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.12/nnbd/feature-specification.md#L552-L572)
 void _testFields() => expectRules('''
 int top; //! variable needs an initial value
 late int later;
@@ -161,7 +161,7 @@ extension type Id(int value) {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3279-L3338)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3281-L3340)
 void _testFunctions() => expectRules('''
 class Vector {
   Vector operator +(Vector other) => other;
@@ -189,7 +189,7 @@ int early() {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19553-L19607)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L19555-L19609)
 void _testJumps() => expectRules('''
 void loops(List<int> values) {
   outer:

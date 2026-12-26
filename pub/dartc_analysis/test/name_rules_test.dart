@@ -13,7 +13,7 @@ void main() {
   test('variables that are set once', _testFinal);
 }
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20230-L20310)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L20232-L20312)
 void _testLibraries() {
   expectRules('''
 import 'dart:math' as math;
@@ -40,7 +40,7 @@ DeclarationId? id;
 
 /// A prefix hides what is imported by the files above, and two files share one
 /// only if none of its imports is deferred.
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/future-releases/parts-with-imports/feature-specification.md#L244-L306)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/future-releases/parts-with-imports/feature-specification.md#L244-L306)
 void _testParts() => expectRules(
   '''
 part of 'around.dart';
@@ -78,7 +78,7 @@ class Box<T> {
 int outside() => size; //! no name 'size' here
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15470-L15500)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L15472-L15502)
 void _testAbove() => expectRules('''
 abstract class Shape {
   num get area;
@@ -91,7 +91,7 @@ class Circle extends Shape {
 }
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4028-L4040)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L4030-L4042)
 void _testConstructors() => expectRules('''
 class Named {
   Named.of();
@@ -111,7 +111,7 @@ final made = Shape.of;
 final tornOff = Shape.new; //! an abstract class cannot be instantiated
 ''');
 
-/// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
+/// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.7/static-extension-methods/feature-specification.md#L78-L89)
 void _testExtensions() => expectRules('''
 extension Numbers on int {
   int get twice => this * 2;

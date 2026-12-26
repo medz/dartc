@@ -1,6 +1,6 @@
 // A function goes on after an await once the future is done, and its own future
 // is done only when it ends. An await of what is no future waits for its turn.
-// https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899
+// https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L16877-L16901
 
 late final Future<int> own;
 

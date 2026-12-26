@@ -43,7 +43,7 @@ extension on Inference {
       _tree.modifiersAt(_tree.rightPlace(pattern), 0).has(.isFinal);
 
   /// Requires that both sides of a pattern declare the same variables.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L290-L300)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L290-L300)
   void _requireSame(Node left, Node right) {
     final own = _variablesIn(left), others = _variablesIn(right);
     for (final MapEntry(key: name, value: node) in own.entries) {
@@ -62,7 +62,7 @@ extension on Inference {
 
   /// Finds the variables that not all [heads] of the same statements declare in
   /// the same way. The statements can not use them.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2358-L2440)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L2358-L2440)
   void _shareVariables(List<Node> heads) {
     if (heads.length < 2) return;
     final all = [
@@ -98,7 +98,7 @@ extension on Inference {
 
   /// The type that a variable of the type [declared] gets of a [value] that has
   /// to match. Only one that is dynamic is made one of that type here.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L1718-L1751)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/patterns/feature-specification.md#L1718-L1751)
   TypeId _taken(Node pattern, _Matched value, TypeId declared) {
     final own = _typeOf(value);
     if (own == TypeId.voidType && declared != own) {

@@ -38,7 +38,7 @@ extension on _Builder {
   /// Actual indices in the order of [parameters], or of those of [target]. A
   /// missing optional argument uses its default. Reject an incompatible shape
   /// before binding any of the values.
-  /// [Method lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
+  /// [Method lookup](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L3363-L3388)
   List<int?>? _argumentSlots(
     ExecutableElement target,
     Iterable<String?> names, {
@@ -69,7 +69,7 @@ extension on _Builder {
 
   /// Bind only after evaluating every argument in source order. Defaults and
   /// requiredness belong to the selected function, including its override.
-  /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13332-L13371)
   List<_Typed> _bindArguments(
     _Routine target,
     List<_Argument> args, {
@@ -183,7 +183,7 @@ extension on _Builder {
   /// The constant a missing optional parameter takes. That of a redirecting
   /// factory comes from the constructor it leads to, and one for a constructor
   /// above can have it from there.
-  /// [Super parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.17/super-parameters/feature-specification.md#L85-L87)
+  /// [Super parameters](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/2.17/super-parameters/feature-specification.md#L85-L87)
   _Typed _default(FormalParameterElement p) {
     if (p.enclosingElement case ConstructorElement(
       isFactory: true,
@@ -204,7 +204,7 @@ extension on _Builder {
     return _constant(p.owner.source.constant(p.byDefault));
   }
 
-  /// A [function object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
+  /// A [function object](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L22490-L22494)
   /// and its `call` method share a signature. The call gives a value of the
   /// type [result].
   _Typed _callFunction(
@@ -344,7 +344,7 @@ extension on _Builder {
   };
 
   /// [routine] with the [types] of a call that no static type checked.
-  /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13349)
+  /// [Actual type arguments](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L13319-L13351)
   _Routine _dynamicTarget(_Routine routine, List<DartType> types) {
     final parameters = routine.ownParameters;
     if (types.isEmpty) return _bounding(_withBounds(routine));
@@ -447,7 +447,7 @@ extension on _Builder {
     return _staticCall(routine, _bindArguments(routine, _arguments(node)));
   }
 
-  /// [An external function that has no body](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2816-L2821)
+  /// [An external function that has no body](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L2818-L2823)
   /// throws. Only the libraries and C can give one.
   void _connect(ExecutableElement target) {
     if (!_isExternal(target) || _isPrimitive(target) || _isNative(target)) {
@@ -493,11 +493,11 @@ extension on _Builder {
     ]);
   }
 
-  /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8598)
+  /// [Identity](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/specification/dartLangSpec.tex#L8569-L8600)
   ValueId _identical(_Typed left, _Typed right) {
     final a = left.kind, b = right.kind;
     // A record has no identity but that of its fields.
-    // [Records](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L790)
+    // [Records](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.0/records/feature-specification.md#L773-L790)
     if (a is _Record && b is _Record) {
       return _sameRecords(left, right, _identical);
     }

@@ -45,7 +45,7 @@ extension InferenceOfMembers on Inference {
 
   /// The type of the variable that a parameter in the header of a class with
   /// this default [value] declares.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L945-L958)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L945-L958)
   TypeId _declaredByDefault(Node value) {
     final top = _program.headers.objectOrNull;
     if (value.isNone) return top;
@@ -124,7 +124,7 @@ extension InferenceOfMembers on Inference {
 
   /// The parameters in the header of the class around, which its variables can
   /// be made of.
-  /// [Reference](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.13/primary-constructors/feature-specification.md#L720-L790)
+  /// [Reference](https://github.com/dart-lang/language/blob/43fde37774b665d7b6b59070931c3347d63d7949/accepted/3.13/primary-constructors/feature-specification.md#L720-L790)
   Place _parametersAround() {
     final owner = _declarations.ownerOf(_owner);
     final modifiers = _declarations.modifiers(_owner);
