@@ -33,6 +33,10 @@ final class _Wrapped implements Pattern {
 
 /// Compares each operation with one that follows its definition unit by unit.
 void _checkSearch() {
+  // A short match can cross a word boundary and end in a zero unit.
+  expect(indexOfText('1234567x\x00z', 'x\x00', 0), 7);
+  expect(lastIndexOfText('雪雨風雲\x00', '雨風雲\x00', 1), 1);
+
   for (var i = 0; i < 20000; i++) {
     final text = _text(12), part = _text(2);
     final units = text.codeUnits, wanted = part.codeUnits;
