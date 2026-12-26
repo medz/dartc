@@ -38,31 +38,6 @@ final class _PrivateKey._(
 
   Uint8List get _data => _key.whole;
 
-  /// The key of [owner] in PKCS #8 with all that Windows wants to know.
-  /// [RFC 5958, 2](https://www.rfc-editor.org/rfc/rfc5958#section-2)
-  Uint8List _wrapped(Certificate owner) {
-    const version = [_Der.integer, 1, 0];
-    // [RFC 5915, 3](https://www.rfc-editor.org/rfc/rfc5915#section-3)
-    final key = isRsa
-        ? _data
-        : _Der.write(_Der.sequence, [
-            ...[_Der.integer, 1, 1],
-            ..._Der.write(4, _secret),
-            ..._Der.write(0xa1, _Der.write(3, [0, ...owner._publicKey])),
-          ]);
-    // Else Windows takes a key for a curve for one that only agrees on keys.
-    const signs = [
-      ...[0xa0, 0x0d, 0x30, 0x0b, 0x06, 0x03, 0x55, 0x1d, 0x0f],
-      ...[0x31, 0x04, 0x03, 0x02, 0x00, 0x80],
-    ];
-    return _Der.write(_Der.sequence, [
-      ...version,
-      ...owner._keyKind.whole,
-      ..._Der.write(4, key),
-      if (!isRsa) ...signs,
-    ]);
-  }
-
   /// The number of a key for an elliptic curve.
   Uint8List get _secret => _key[1].contents;
 }

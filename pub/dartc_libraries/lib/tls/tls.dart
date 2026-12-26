@@ -1,7 +1,6 @@
-/// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. Android has
-/// none for programs, so they use `package:tls` there. All work on memory, so that
-/// others move the bytes.
+/// Secure connections with `package:tls`, but on macOS and iOS with
+/// Network.framework and Secure Transport. All work on memory, so that others move
+/// the bytes.
 library;
 
 import 'dart:convert';
@@ -16,7 +15,7 @@ import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart'
-    show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
+    show keepMemory, parseAddress, textAt;
 import 'package:tls/files.dart' as own;
 import 'package:tls/system.dart' as own;
 import 'package:tls/tls.dart' as own;
@@ -29,17 +28,11 @@ part 'memory_transport.dart';
 part 'network_events.dart';
 part 'network_framework.dart';
 part 'network_functions.dart';
-part 'openssl.dart';
-part 'openssl_functions.dart';
 part 'own.dart';
-part 'schannel.dart';
-part 'schannel_identity.dart';
 part 'secure_transport.dart';
 part 'secure_transport_functions.dart';
 part 'security.dart';
 part 'security_functions.dart';
-part 'windows_calls.dart';
-part 'windows_crypto.dart';
 
 /// Why there is no secure connection, or why a key or certificate is of no use.
 final class const TlsFailure(
@@ -108,16 +101,12 @@ final class TlsRequest({
   }
 }
 
-/// A library of the system, or [_Own].
+/// A library of the system, or [DartTls].
 abstract final class TlsLibrary() {
   /// Those that this system has.
-  static final List<TlsLibrary> all = _usesOwn || !isDarwin && isMobile
-      ? [_Own()]
-      : isDarwin
-      ? [?_NetworkFramework.load(), _SecureTransport()]
-      : isWindows
-      ? [_Schannel()]
-      : [?OpenSsl.load()];
+  static final List<TlsLibrary> all = _usesOwn || !isDarwin
+      ? [DartTls()]
+      : [?_NetworkFramework.load(), _SecureTransport()];
 
   /// Whether to use `package:tls` where the system has a library too.
   static const _usesOwn = bool.fromEnvironment('dartc.tls.own');
