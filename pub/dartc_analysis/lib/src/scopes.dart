@@ -118,11 +118,15 @@ final class Scopes(final Names _names, final Declarations _declarations) {
     SourceFile? above(SourceFile? file) => file == null || prefix == .none
         ? file?.scope
         : prefixIn(file, prefix, at: at);
-    for (var from = above(file); from != null; from = above(from.parent)) {
+    final nearest = above(file);
+    for (var from = nearest; from != null; from = above(from.parent)) {
+      // A prefix hides what else has its name, and one of a deferred import
+      // has nothing in common with the same one of another file.
+      if (prefix == .none && from.hasPrefix(name)) break;
+      final isDeferred = from.defers(prefix);
+      if (isDeferred && from != nearest) break;
       final found = _importedIn(from, prefix, name, slot, at);
-      if (found != .none || from.parent == null || from.defers(prefix)) {
-        return found;
-      }
+      if (found != .none || from.parent == null || isDeferred) return found;
       final other = slot == .get ? Slot.set : Slot.get;
       if (_importedIn(from, prefix, name, other, at) != .none) break;
     }
