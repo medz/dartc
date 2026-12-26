@@ -19,6 +19,13 @@ const allocateReferences = Declaration(
   name: 'allocateReferences',
 );
 
+/// A tag, the length of an array and its aligned byte count. What
+/// [allocateBytes] and [allocateReferences] have in common.
+const _allocateCleared = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateCleared',
+);
+
 /// Returns one for a young collection and zero for a full trace or mapping.
 const _collectGarbage = Declaration(library: 'dartc:runtime', name: 'collect');
 
@@ -211,13 +218,15 @@ final class HeapPlan(
     }
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
+    final arrays = [
+      for (final id in [allocateUnset, allocateBytes, allocateReferences])
+        if (entries.contains(id)) id,
+    ];
+    final shared = arrays.where((id) => id != allocateUnset).length == 2;
     return [
-      if (entries.contains(allocateUnset))
-        _array(pages, allocateUnset, 1, alone: alone, plan: this),
-      if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone: alone, plan: this),
-      if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone: alone, plan: this),
+      for (final id in arrays)
+        _array(pages, id, alone: alone, shared: shared, plan: this),
+      if (shared) _cleared(indexed),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -225,6 +234,8 @@ final class HeapPlan(
       ),
       _reportExhausted(pages),
       if (entries.contains(rememberStore)) _remember(),
+      if (entries.contains(rememberElement))
+        _rememberPart(indexed, whole: entries.contains(rememberStore)),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill().build(),
@@ -288,6 +299,7 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .whereType<WeakFields>()
       .where((w) => w.native != null)
       .firstOrNull;
+  bool get parts => plan.indexed && entries.contains(rememberElement);
   bool get native => entries.contains(registerResource);
   bool get dartEvents => entries.contains(_nextAttachment);
 
@@ -320,18 +332,36 @@ const _returnsReference = CallSignature(returnsReference: true);
 /// Only the tag and element count cross the call.
 LirFunction _array(
   PageServices pages,
-  Declaration id,
-  int stride, {
+  Declaration id, {
   required bool alone,
+  required bool shared,
   required HeapPlan plan,
 }) {
   final f = WordBuilder(id);
   final entry = f.block(2);
   final [tag, length] = entry.parameters;
-  final (fits, bytes) = _arrayBytes(f, entry, length, stride);
+  final (fits, bytes) = _arrayBytes(
+    f,
+    entry,
+    length,
+    id == allocateReferences ? 8 : 1,
+  );
+  if (id != allocateUnset && !alone) {
+    if (shared) {
+      final result = CallDirect(
+        _allocateCleared,
+        [tag, length, bytes],
+        collects: true,
+        signature: _returnsReference,
+      );
+      fits.end = Return(fits.add(result));
+    } else {
+      _returnCleared(fits, tag, length, bytes, plan.indexed);
+    }
+    return f.finish(signature: _returnsReference);
+  }
   final WordBlock b;
   final ValueId result;
-  ValueId? heap;
   if (alone) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
@@ -345,18 +375,7 @@ LirFunction _array(
     b.write(result, 0, tag);
   } else {
     b = fits;
-    if (plan.indexed && id != allocateUnset) {
-      heap = b.add(DataAddress(heapState));
-      b.write(heap, _added, b.number(-1 >>> 1));
-    }
-    result = b.add(
-      CallDirect(
-        allocateObject,
-        [tag, bytes],
-        collects: true,
-        signature: _returnsReference,
-      ),
-    );
+    result = b.add(_allocation(tag, bytes));
   }
   if (id == allocateUnset) {
     // The caller fills the payload. Equality also reads the padding at
@@ -365,16 +384,48 @@ LirFunction _array(
     b.write(result, heapFormat.offsetOf(0), zero);
     b.write(b.sum(result, bytes), -8, zero);
   } else {
-    var used = bytes;
-    if (heap != null) {
-      final added = b.add(LoadWord(heap, .word, _added));
-      used = b.larger(b.number(8), b.smaller(bytes, b.distance(result, added)));
-    }
-    _clearPayload(b, result, used);
+    _clearPayload(b, result, bytes);
   }
   b.write(result, heapFormat.count, length);
   b.end = Return(result);
   return f.finish(signature: _returnsReference);
+}
+
+CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
+  allocateObject,
+  [tag, bytes],
+  collects: true,
+  signature: _returnsReference,
+);
+
+LirFunction _cleared(bool indexed) {
+  final f = WordBuilder(_allocateCleared);
+  final entry = f.block(3);
+  final [tag, length, bytes] = entry.parameters;
+  _returnCleared(entry, tag, length, bytes, indexed);
+  return f.finish(signature: _returnsReference);
+}
+
+/// Returns a new array whose elements are zero. Only what an earlier object may
+/// have used needs to be cleared.
+void _returnCleared(
+  WordBlock b,
+  ValueId tag,
+  ValueId length,
+  ValueId bytes,
+  bool indexed,
+) {
+  final heap = indexed ? b.add(DataAddress(heapState)) : null;
+  if (heap != null) b.write(heap, _added, b.number(-1 >>> 1));
+  final result = b.add(_allocation(tag, bytes));
+  var used = bytes;
+  if (heap != null) {
+    final fresh = b.distance(result, b.read(heap, _added));
+    used = b.larger(b.number(8), b.smaller(bytes, fresh));
+  }
+  _clearPayload(b, result, used);
+  b.write(result, heapFormat.count, length);
+  b.end = Return(result);
 }
 
 /// The aligned size of an array of [length] elements, in the block that

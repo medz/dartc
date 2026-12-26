@@ -200,7 +200,12 @@ extension on _Lowering {
   Null _writeElement(ValueId id, WriteElement op) {
     final (address, offset) = _word(op.array, op.index);
     _definitions.add((id, StoreWord(address, op.value, .word, offset)));
-    if (op.reference && _covered.add(op.array)) _remember(op.array, op.value);
+    if (!op.reference) return;
+    if (_loneStores.contains(id) && _isAlone(op)) {
+      _rememberElement(op.array, op.index);
+    } else if (_covered.add(op.array)) {
+      _remember(op.array, op.value);
+    }
   }
 }
 

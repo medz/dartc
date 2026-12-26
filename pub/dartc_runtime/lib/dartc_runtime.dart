@@ -50,6 +50,7 @@ final heapServices = {
   allocateBytes: 2,
   allocateReferences: 2,
   rememberStore: 1,
+  rememberElement: 2,
   growStorage: 6,
   releaseStorage: 1,
   _lookupFrame: 1,

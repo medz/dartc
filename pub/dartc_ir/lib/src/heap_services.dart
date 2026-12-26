@@ -27,6 +27,13 @@ const accountExternal = Declaration(
 /// Called after a reference is stored into an object that may be old.
 const rememberStore = Declaration(library: 'dartc:runtime', name: 'remember');
 
+/// As [rememberStore] after one element of an array was stored. The second
+/// word is the index of the element.
+const rememberElement = Declaration(
+  library: 'dartc:runtime',
+  name: 'rememberElement',
+);
+
 /// Makes an array longer, where it is or elsewhere.
 const growStorage = Declaration(library: 'dartc:runtime', name: 'growStorage');
 

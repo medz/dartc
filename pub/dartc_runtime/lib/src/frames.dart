@@ -543,10 +543,20 @@ extension _Frames on _Collector {
   WordBlock _globals(WordBlock done) => roots.globals.fold(done, _words);
 
   WordBlock _words(WordBlock done, RootWords words) {
-    final entry = f.block(), loop = f.block(1), root = f.block();
+    final entry = f.block();
     final start = entry.add(DataAddress(words.symbol));
     final first = entry.offset(start, 8 * words.first);
     final limit = entry.offset(first, 8 * words.count);
+    if (features.inline) {
+      // They wait like the elements of an array.
+      final top = entry.read(heap, _workTop);
+      entry.write(top, 0, limit);
+      entry.write(top, 8, entry.offset(first, 1));
+      entry.write(heap, _workTop, entry.offset(top, 16));
+      entry.end = Jump(done.edge());
+      return entry;
+    }
+    final loop = f.block(1), root = f.block();
     entry.end = Jump(loop.edge([first]));
     final slot = loop.parameters.single;
     loop.end = Branch(
