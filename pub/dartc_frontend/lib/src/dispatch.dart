@@ -359,7 +359,7 @@ extension on _Builder {
         ),
       );
     });
-    _onRecords(a, b, left, right, isIdentity: false);
+    _onRecords(a, b, left, isIdentity: false);
     final opened = closures.opened;
     final bound = sources._ask(
       () => [
@@ -377,41 +377,28 @@ extension on _Builder {
   /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8618)
   void _identicalBody() {
     final tags = _tags;
-
     final [a, b, ...] = _current.parameters;
-    final same = _block(), differ = _block();
-    _current.end = Branch(
-      _define(WordEquals(a, b)),
-      Edge(same.id),
-      Edge(differ.id),
-    );
-    _current = same;
-    _exit(_flag(true));
-    _current = differ;
-    // Separate boxes for the same integer or binary64 bits are identical.
-    final left = _define(ValueTag(a, tags));
-    final right = _define(ValueTag(b, tags));
-    for (final (tag, kind) in _generalNumbers) {
-      _onTag(left, [tag], () {
-        _onTag(
-          right,
-          [tag],
-          () => _exit(
-            _boolean(
-              _define(
-                WordEquals(
-                  _define(FromGeneral(a, kind)),
-                  _define(FromGeneral(b, kind)),
-                ),
-              ),
-            ),
-          ),
-        );
-        _exit(_flag(false));
+    _onTrue(_define(WordEquals(a, b)), () => _exit(_flag(true)));
+    // Separate boxes for the same integer or binary64 bits are identical. Most
+    // values are neither, and those need no tag of the other one.
+    final left = _define(ValueTag(a, tags)), numbers = _generalNumbers;
+    _onTag(left, [for (final (tag, _) in numbers) tag], () {
+      _onTrue(_define(WordEquals(_define(ValueTag(b, tags)), left)), () {
+        for (final (tag, kind) in numbers.skip(1)) {
+          _onTag(left, [tag], () => _exitIfSame(a, b, kind));
+        }
+        _exitIfSame(a, b, numbers.first.$2);
       });
-    }
-    _onRecords(a, b, left, right, isIdentity: true);
+      _exit(_flag(false));
+    });
+    _onRecords(a, b, left, isIdentity: true);
     _exit(_flag(false));
+  }
+
+  /// Leaves with whether [a] and [b] hold the same number of [kind].
+  void _exitIfSame(ValueId a, ValueId b, Scalar kind) {
+    final x = _define(FromGeneral(a, kind)), y = _define(FromGeneral(b, kind));
+    _exit(_boolean(_define(WordEquals(x, y))));
   }
 
   /// Leaves with whether [a] and [b] are equal, or identical, if [a] is a
@@ -419,14 +406,14 @@ extension on _Builder {
   void _onRecords(
     ValueId a,
     ValueId b,
-    ValueId left,
-    ValueId right, {
+    ValueId left, {
     required bool isIdentity,
   }) {
     final same = isIdentity ? _identical : _equality;
     final boxes = sources._madeBoxes;
     final tags = [for (final box in boxes) box.tag];
     _onTag(left, tags, () {
+      final right = _define(ValueTag(b, _tags));
       if (isIdentity && _sharesRecords) {
         _onTag(
           right,
