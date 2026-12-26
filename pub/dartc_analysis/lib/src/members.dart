@@ -534,13 +534,20 @@ final class Members(
     Tree tree,
     ConstructorParts parts,
   ) {
-    final initializers = parts.initializers(tree);
+    final isPrimary = parts.modifiers(tree).has(.primary);
+    final around = ClassParts(tree.rightPlace(_declarations.nodeOf(type)));
     var name = NameId.unnamed;
-    for (var i = 0; i < tree.count(initializers); i++) {
-      final initializer = tree.itemNode(initializers, i);
-      if (tree.kind(initializer) == .superInitializer &&
-          tree.leftName(initializer) != .none) {
-        name = tree.leftName(initializer);
+    for (final list in [
+      parts.initializers(tree),
+      if (isPrimary)
+        for (final body in around.primaryBodies(tree)) tree.leftPlace(body),
+    ]) {
+      for (var i = 0; i < tree.count(list); i++) {
+        final initializer = tree.itemNode(list, i);
+        if (tree.kind(initializer) == .superInitializer &&
+            tree.leftName(initializer) != .none) {
+          name = tree.leftName(initializer);
+        }
       }
     }
     final superclass = _headers.superclassOf(type);

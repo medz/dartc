@@ -73,16 +73,25 @@ void addresses() {
   }
 }
 
-/// One port for messages and connections. Another program may have the port that
-/// is free for one of them for the other, and then the next is tried.
+/// One port for messages and connections. One that is free for either can be
+/// taken for the other. Windows also keeps ranges of ports from programs, not
+/// the same for both, and gives free ports in order, so both choose in turn.
 Future<(RawDatagramSocket, ServerSocket)> freePort([int tries = 9]) async {
   final loopback = InternetAddress.loopbackIPv4;
-  final connections = await ServerSocket.bind(loopback, 0);
+  RawDatagramSocket? packets;
+  ServerSocket? connections;
   try {
-    final port = connections.port;
-    return (await RawDatagramSocket.bind(loopback, port), connections);
+    if (tries.isOdd) {
+      connections = await ServerSocket.bind(loopback, 0);
+      packets = await RawDatagramSocket.bind(loopback, connections.port);
+    } else {
+      packets = await RawDatagramSocket.bind(loopback, 0);
+      connections = await ServerSocket.bind(loopback, packets.port);
+    }
+    return (packets, connections);
   } on SocketException {
-    await connections.close();
+    packets?.close();
+    await connections?.close();
     if (tries == 0) rethrow;
     return freePort(tries - 1);
   }
