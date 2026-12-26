@@ -6,8 +6,6 @@ build
 /native/
 /pub/dartc/native/
 
-pubspec.lock
-
 # Local assistant and editor settings.
 /.agents/
 /.claude/

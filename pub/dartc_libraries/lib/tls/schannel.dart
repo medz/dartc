@@ -15,7 +15,7 @@ TlsFailure _schannelFailure(
 }
 
 /// Schannel, the library of Windows. It tells nobody the keys.
-final class _Schannel() extends _OwnFormats {
+final class _Schannel() extends TlsLibrary {
   @override
   TlsAbilities? abilities({required bool isServer}) =>
       const TlsAbilities('Schannel', newest: .tls13);

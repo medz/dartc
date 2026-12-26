@@ -143,10 +143,13 @@ dartc test
 dartc test test/parser_test.dart
 ```
 
+The tests of several packages of a workspace, as in `dartc test a/test b/test`,
+become one program, which takes much less time than one for each. The tests of a
+file run in the directory of its package.
+
 It heeds `@TestOn`, `@Skip` and `@Timeout` at the top of a file, the last one
 only if its `main` is not asynchronous. It does not read `dart_test.yaml` and has
-no filters by name or tag. `Isolate.packageConfig` and
-`Isolate.resolvePackageUri` give null, as in every compiled program.
+no filters by name or tag.
 
 For a Dart project, resolve its dependencies before compiling the entry point:
 
@@ -300,9 +303,9 @@ dartc math.dart --emit shared \
 Secure connections with `dart:io` use the libraries of iOS. Android has none for
 programs, so clients there use [`pub/tls`](pub/tls), which is written in Dart and
 [has had no outside audit](pub/tls/SECURITY.md). They trust the roots of the
-system that the user has not turned off, and do not read the
-`network_security_config` of the app. Servers, clients with a certificate of
-their own and PKCS #12 still need OpenSSL there, as `libssl.so.3` and
+system that the user has not turned off, do not read the
+`network_security_config` of the app, and take keys of RSA, P-256 and P-384 for a
+certificate of their own. Servers still need OpenSSL there, as `libssl.so.3` and
 `libcrypto.so.3`, and fail without it.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
@@ -421,9 +424,9 @@ command line has one.
 
 ### Packages at run time
 
-A program does not know where it was compiled, so it finds no package by
-itself. A tool that needs the files of packages gets their configuration at run
-time:
+`dartc run` and `dartc test` tell a program where its packages are. One that was
+built does not know where that was, so it finds no package by itself. A tool that
+needs the files of packages gets their configuration at run time:
 
 ```sh
 DARTC_PACKAGE_CONFIG=.dart_tool/package_config.json ./tool
@@ -572,15 +575,15 @@ dart tool/build.dart --checkout="$PWD"
 build/dartc --help
 ```
 
-A standalone dartc builds it without the Dart SDK. The checkout must still have
-the resolved packages at the locations in
-`.dart_tool/package_config.json`, since the build resolves no packages.
-Releases up to 0.7.0 cannot be that seed.
+The latest release builds it without the Dart SDK. `tool/packages.dart` fetches
+the packages that `pubspec.lock` names, with `curl`, `tar` and `sha256sum`, as
+`dart pub get` would.
 
 ```sh
 seed=/absolute/path/to/dartc
 mkdir -p build
-"$seed" tool/build.dart -o build/dartc-build
+"$seed" tool/packages.dart --no-hooks -o build/packages && build/packages
+"$seed" tool/build.dart --no-hooks -o build/dartc-build
 build/dartc-build --checkout="$PWD" --with="$seed"
 ```
 

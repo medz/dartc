@@ -55,7 +55,7 @@ _RuntimeType _recordType(Object record, bool isShown) {
     types[i] = known(typeOf(_fieldAt(record, i, kinds), isShown));
     kinds >>>= 2;
   }
-  return _madeType(form, _Types(types, count), false);
+  return _madeType(form, types, false);
 }
 
 /// Whether the fields of [record] have the arguments of [type], which is one
@@ -63,7 +63,7 @@ _RuntimeType _recordType(Object record, bool isShown) {
 bool _fieldsHave(Object record, _RuntimeType type) {
   var kinds = recordKinds(record);
   for (var i = 0; kinds != 0; i++) {
-    final wanted = type._arguments._at(i);
+    final wanted = type._arguments[i];
     if (!isOfType(_fieldAt(record, i, kinds), wanted)) return false;
     kinds >>>= 2;
   }

@@ -7,9 +7,17 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-final _command = File('bin/dartc.dart').existsSync()
-    ? 'bin/dartc.dart'
-    : 'pub/dartc_command/bin/dartc.dart';
+/// The program and first arguments of `dartc`: the one that `DARTC` names, or
+/// else that of this checkout.
+final _command = switch (Platform.environment['DARTC']) {
+  final built? => [built],
+  null => [
+    Platform.resolvedExecutable,
+    File('bin/dartc.dart').existsSync()
+        ? 'bin/dartc.dart'
+        : 'pub/dartc_command/bin/dartc.dart',
+  ],
+};
 late Directory _work;
 
 /// A program that tells its number, waits for the signal that its argument
@@ -35,8 +43,8 @@ Future<Process> _run(String source, [List<String> arguments = const []]) {
   File(path).writeAsStringSync(source);
   final programs = Directory('${_work.path}/programs')..createSync();
   return Process.start(
-    Platform.resolvedExecutable,
-    [_command, 'run', path, ...arguments],
+    _command.first,
+    [..._command.skip(1), 'run', path, ...arguments],
     environment: {'TMPDIR': programs.path},
   );
 }

@@ -10,7 +10,6 @@ workspace:
   - pub/*
 
 dev_dependencies:
-  analyzer: 14.7.0
   code_assets: ^2.2.0
   dartc:
     path: pub/dartc
@@ -28,6 +27,8 @@ dev_dependencies:
     path: pub/dartc_object
   dartc_sources:
     path: pub/dartc_sources
+  dartc_syntax:
+    path: pub/dartc_syntax
   hooks: ^2.2.0
   html: 0.15.7
   lints: ^6.1.0

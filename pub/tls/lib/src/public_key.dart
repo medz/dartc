@@ -33,7 +33,7 @@ final class SignatureAlgorithm(
   static SignatureAlgorithm? of(Uint8List identifier) {
     final parts = DerReader(identifier).read(Tag.sequence);
     final id = parts.value(Tag.identifier);
-    if (_isBelow(id, _pkcs1)) {
+    if (isBelow(id, _pkcs1)) {
       if (id.last == 10) return _pss(parts.read(Tag.sequence));
       final hash = switch (id.last) {
         11 => Sha256.new,
@@ -45,7 +45,7 @@ final class SignatureAlgorithm(
       _nothing(parts);
       return .new(.pkcs1, hash);
     }
-    if (!_isBelow(id, _ecdsa)) return null;
+    if (!isBelow(id, _ecdsa)) return null;
     final hash = switch (id.last) {
       2 => Sha256.new,
       3 => Sha512.sha384,
@@ -78,7 +78,7 @@ final class SignatureAlgorithm(
   static (Hash Function()?, int) _hash(DerReader identifier) {
     final id = identifier.value(Tag.identifier);
     _nothing(identifier);
-    if (!_isBelow(id, _sha2)) return (null, 0);
+    if (!isBelow(id, _sha2)) return (null, 0);
     return switch (id.last) {
       1 => (Sha256.new, 32),
       2 => (Sha512.sha384, 48),
@@ -315,13 +315,7 @@ void _nothing(DerReader parameters) {
   parameters.close();
 }
 
-/// Whether the identifier [id] is that of [parent] and one more number below
-/// 128.
-bool _isBelow(Uint8List id, List<int> parent) =>
-    id.length == parent.length + 1 &&
-    isSame(Uint8List.sublistView(id, 0, parent.length), parent);
-
-bool _isRsa(Uint8List id) => _isBelow(id, _pkcs1) && id.last == 1;
+bool _isRsa(Uint8List id) => isBelow(id, _pkcs1) && id.last == 1;
 
 Curve? _curveOf(Uint8List name) => isSame(name, _p256)
     ? .p256

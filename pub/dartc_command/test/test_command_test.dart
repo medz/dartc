@@ -103,9 +103,15 @@ Future<void> _runs() async {
   }
   _write('test/passes_test.dart', '''
 import 'dart:io';
+import 'dart:isolate';
 import 'package:test/test.dart';
 Future<void> main(List<String> arguments) async {
   await null;
+  test('finds packages', () async {
+    final library = Uri.parse('package:test/test.dart');
+    final found = await Isolate.resolvePackageUri(library);
+    expect(File.fromUri(found!).existsSync(), isTrue);
+  });
   test('asserts', () => expect(() { assert(1 > 2); }, throwsA(isA<Error>())));
   // It does not keep the process.
   test('leaves a server', () => ServerSocket.bind('localhost', 0));
@@ -123,15 +129,28 @@ import 'dart:io';
 import 'package:test/test.dart';
 void main() => test('ends', () => exit(0));
 ''');
+  // The tests of another package run in its directory.
+  _write('other/pubspec.yaml', 'name: other');
+  _write('other/test/place_test.dart', '''
+import 'dart:io';
+import 'package:test/test.dart';
+void main() => test('is there', () {
+  expect(File('test/place_test.dart').existsSync(), isTrue);
+});
+''');
   _write('test/web_test.dart', '''
 @TestOn('browser')
 import 'package:nowhere/nowhere.dart';
 ''');
-  final run = await Process.run(Platform.resolvedExecutable, [
-    Directory('bin').existsSync()
-        ? File('bin/dartc.dart').absolute.path
-        : File('pub/dartc_command/bin/dartc.dart').absolute.path,
-    'test',
+  final built = Platform.environment['DARTC'];
+  final run = await Process.run(built ?? Platform.resolvedExecutable, [
+    if (built == null)
+      File(
+        Directory('bin').existsSync()
+            ? 'bin/dartc.dart'
+            : 'pub/dartc_command/bin/dartc.dart',
+      ).absolute.path,
+    ...['test', 'test', 'other'],
   ], workingDirectory: _work.path);
   expect(run.stderr, isEmpty);
   final lines = '${run.stdout}'.split('\n').map((line) => line.trimRight());
@@ -139,11 +158,13 @@ import 'package:nowhere/nowhere.dart';
   expect(
     lines,
     containsAll([
-      '${path}passes_test.dart: +2: All tests passed!',
+      '${path}passes_test.dart: +3: All tests passed!',
+      '${Platform.isWindows ? r'other\test\' : 'other/test/'}'
+          'place_test.dart: +1: All tests passed!',
       '${path}ends_test.dart: The process ended with exit code 0 before '
           'its tests did.',
       '${path}web_test.dart: skipped, only for browser',
-      '2 of 3 files failed:',
+      '2 of 4 files failed:',
       '  ${path}ends_test.dart',
       '  ${path}fails_test.dart',
     ]),

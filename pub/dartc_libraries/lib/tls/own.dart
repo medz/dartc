@@ -8,33 +8,34 @@ final class _Own() extends TlsLibrary {
       : const TlsAbilities('dartc', newest: .tls13, logged: {.tls12, .tls13});
 
   @override
-  Uint8List decryptKey(PemPart pem, String password) =>
-      throw UnsupportedError('Another library reads these');
-
-  @override
-  (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password) =>
-      throw UnsupportedError('Another library reads these');
-
-  @override
   Object _prepare(TlsIdentity identity) =>
-      _OwnSession.run(() => own.TlsRoots.der(identity.trusted));
+      _OwnSession.run(() => _OwnIdentity(identity));
 
   @override
   TlsSession _connect(
     TlsIdentity identity,
     Object native,
     TlsRequest request,
-  ) => _OwnSession(identity, native as own.TlsRoots, request);
+  ) => _OwnSession(identity, native as _OwnIdentity, request);
+}
+
+/// What all connections of an identity share.
+final class _OwnIdentity(TlsIdentity identity) {
+  final roots = own.TlsRoots.der(identity.trusted);
+  final own.TlsIdentity? _self = identity.chain.isEmpty
+      ? null
+      : identity.key?._identify(identity.chain);
 }
 
 final class _OwnSession(
   final TlsIdentity _identity,
-  final own.TlsRoots _roots,
+  final _OwnIdentity _shared,
   final TlsRequest _request,
 ) extends TlsSession {
   late final _client = own.TlsClient(
     host: _request.host!,
     protocols: _request.protocols,
+    identity: _shared._self,
     allowsTls12: !_identity.needsTls13,
     keyLog: switch (_request.keyLog) {
       null => null,
@@ -92,8 +93,8 @@ final class _OwnSession(
     certificate = _client.certificates.first;
     final now = DateTime.now();
     final answer = _identity.withSystemRoots
-        ? own.judgeAsSystem(_client, now: now, others: _roots)
-        : _client.judge(_roots, now: now);
+        ? own.judgeAsSystem(_client, now: now, others: _shared.roots)
+        : _client.judge(_shared.roots, now: now);
     if (answer is! Future<own.TlsFailure?>) {
       _decide(answer);
       return true;

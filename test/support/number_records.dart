@@ -1,8 +1,4 @@
-import 'dart:io';
-
-import 'package:analyzer/dart/analysis/utilities.dart';
-import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
+import 'syntax.dart';
 
 /// Where the compiler puts records of numbers with field names in a collection.
 ///
@@ -12,90 +8,103 @@ import 'package:analyzer/dart/ast/visitor.dart';
 /// object of a class shares the code of all other references, and a record
 /// without names that of all records with the same numbers.
 List<String> collectedNumberRecords(Iterable<String> paths) {
-  final types = _Types();
-  final units = {
-    for (final path in paths)
-      path: parseString(content: File(path).readAsStringSync()).unit,
-  };
-  units.forEach(types.declare);
-  final found = <String>[];
-  units.forEach((path, unit) => unit.accept(_Arguments(types, path, found)));
+  final types = _Types(), sources = [for (final path in paths) Syntax(path)];
+  sources.forEach(types.declare);
+  return [
+    for (final source in sources)
+      for (final type in _typeArguments(source))
+        if (types.isExact(source, type) && types.hasNames(source, type))
+          '${source.path}:${source.positionOf(source.tree.start(type)).line}',
+  ];
+}
+
+/// The type arguments in [source].
+List<Node> _typeArguments(Syntax source) {
+  final tree = source.tree, found = <Node>[];
+  source.visit(source.unit, (node) {
+    final list = switch (tree.kind(node)) {
+      .namedType || .prefixedType || .instantiate => tree.rightPlace(node),
+      .list || .setOrMap || .listPattern || .mapPattern => tree.leftPlace(node),
+      .call || .create => Arguments(tree.rightPlace(node)).types(tree),
+      _ => Place.none,
+    };
+    found.addAll(source.all(list));
+  });
   return found;
 }
 
 /// The types of the compiler by name. A private one belongs to its package.
 final class _Types() {
-  final _named = <String, TypeAnnotation>{};
+  final _named = <String, (Syntax, Node)>{};
 
   static const _numbers = {'int', 'double', 'num', 'bool'};
 
-  String _key(String path, String name) =>
-      name.startsWith('_') ? '${path.split('/')[1]} $name' : name;
+  String _key(Syntax source, String name) =>
+      name.startsWith('_') ? '${source.path.split('/')[1]} $name' : name;
 
-  void declare(String path, CompilationUnit unit) {
-    for (final declaration in unit.declarations) {
-      final (name, type) = switch (declaration) {
-        GenericTypeAlias(:final name, :final type) => (name, type),
-        ExtensionTypeDeclaration(
-          :final PrimaryConstructorDeclaration namePart,
-        ) =>
-          (namePart.typeName, namePart.formalParameters.parameters.single.type),
-        _ => (null, null),
+  void declare(Syntax source) {
+    final tree = source.tree;
+    for (final node in source.declarations) {
+      final right = tree.rightPlace(node);
+      final type = switch (tree.kind(node)) {
+        .alias => tree.nodeAt(right, 1),
+        .extensionType => _represented(source, ClassParts(right).primary(tree)),
+        _ => Node.none,
       };
-      if (name != null && type != null) {
-        _named[_key(path, name.lexeme)] = type;
+      if (!type.isNone) {
+        _named[_key(source, source.nameOf(node))] = (source, type);
       }
     }
+  }
+
+  /// The type that the primary [constructor] of an extension type stands for.
+  Node _represented(Syntax source, Node constructor) {
+    final tree = source.tree;
+    final parts = ConstructorParts(tree.rightPlace(constructor));
+    final [parameter] = source.all(parts.parameters(tree));
+    return ParameterParts(tree.rightPlace(parameter)).type(tree);
   }
 
   /// Whether [type] is a number or a record of numbers.
-  bool isExact(String path, TypeAnnotation type) =>
-      switch (_resolved(path, type)) {
-        NamedType(:final name) => _numbers.contains(name.lexeme),
-        final RecordTypeAnnotation type => _fields(
-          type,
-        ).every((field) => isExact(path, field)),
-        _ => false,
-      };
+  bool isExact(Syntax source, Node type) {
+    final (at, node) = _resolved(source, type);
+    return switch (at.tree.kind(node)) {
+      .namedType => _numbers.contains(at.nameOf(node)),
+      .recordType => _fields(at, node).every(
+        (field) => isExact(
+          at,
+          ParameterParts(at.tree.rightPlace(field)).type(at.tree),
+        ),
+      ),
+      _ => false,
+    };
+  }
 
   /// Whether [type] is a record with a field name or has one that is.
-  bool hasNames(String path, TypeAnnotation type) =>
-      switch (_resolved(path, type)) {
-        final RecordTypeAnnotation type =>
-          type.namedFields != null ||
-              _fields(type).any((field) => hasNames(path, field)),
-        _ => false,
+  bool hasNames(Syntax source, Node type) {
+    final (at, node) = _resolved(source, type);
+    return at.tree.kind(node) == .recordType &&
+        _fields(at, node).any((field) {
+          final parts = ParameterParts(at.tree.rightPlace(field));
+          return parts.modifiers(at.tree).has(.named) ||
+              hasNames(at, parts.type(at.tree));
+        });
+  }
+
+  /// What [type] names in the end, without the question mark behind it.
+  (Syntax, Node) _resolved(Syntax source, Node type) {
+    var (at, node) = (source, type);
+    while (true) {
+      final next = switch (at.tree.kind(node)) {
+        .nullableType => (at, at.tree.leftNode(node)),
+        .namedType => _named[_key(at, at.nameOf(node))],
+        _ => null,
       };
-
-  TypeAnnotation _resolved(String path, TypeAnnotation type) {
-    var at = type;
-    while (at is NamedType) {
-      final next = _named[_key(path, at.name.lexeme)];
-      if (next == null) break;
-      at = next;
+      if (next == null) return (at, node);
+      (at, node) = next;
     }
-    return at;
   }
 
-  Iterable<TypeAnnotation> _fields(RecordTypeAnnotation type) => [
-    for (final field in type.positionalFields) field.type,
-    if (type.namedFields case final named?)
-      for (final field in named.fields) field.type,
-  ];
-}
-
-final class _Arguments(
-  final _Types _types,
-  final String _path,
-  final List<String> _found,
-) extends RecursiveAstVisitor<void> {
-  @override
-  void visitTypeArgumentList(TypeArgumentList node) {
-    for (final type in node.arguments) {
-      if (_types.isExact(_path, type) && _types.hasNames(_path, type)) {
-        _found.add('$_path $type');
-      }
-    }
-    super.visitTypeArgumentList(node);
-  }
+  List<Node> _fields(Syntax source, Node type) =>
+      source.all(source.tree.leftPlace(type));
 }
