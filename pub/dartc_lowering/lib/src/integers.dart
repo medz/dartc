@@ -165,8 +165,8 @@ extension on _Lowering {
       _ => MulI64(left, right),
     },
     IntAnd() => _lowBits(left, right) ?? AndI64(left, right),
-    IntOr() => OrI64(left, right),
-    IntXor() => XorI64(left, right),
+    IntOr() => _turned(left, right) ?? OrI64(left, right),
+    IntXor() => _turned(left, right) ?? XorI64(left, right),
     IntMultiplyHigh(:final signed) => MultiplyHighI64(
       left,
       right,
@@ -204,6 +204,19 @@ extension on _Lowering {
       right,
     ),
   };
+
+  /// The word that two shifts turn, if these are of the same and leave no bit
+  /// to both.
+  WordOp? _turned(ValueId left, ValueId right) {
+    var (up, down) = (_sources[left], _sources[right]);
+    if (up is! IntShiftLeft) (up, down) = (down, up);
+    if (up is! IntShiftLeft || down is! IntShiftRight) return null;
+    final by = _bounds.literal(down.right), rest = _bounds.literal(up.right);
+    if (by == null || rest == null || by < 1 || rest < 1) return null;
+    return up.left == down.left && !down.signed && by + rest == 64
+        ? RotateRightI64(up.left, by)
+        : null;
+  }
 
   /// A read of only those bytes of a field that the [mask] keeps, if the field
   /// is as it was when [value] was read.

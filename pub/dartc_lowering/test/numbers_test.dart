@@ -45,6 +45,8 @@ void main() {
     );
   });
 
+  test('two shifts of a word turn it if no bit is left to both', _turns);
+
   test('a product divides by a number in a loop', () {
     const b = BlockId.new;
     Iterable<WordOp> divide(BlockId next) =>
@@ -62,4 +64,40 @@ void main() {
     expect(divide(b(1)).whereType<DivideI64>(), isEmpty);
     expect(divide(b(2)).whereType<SignedDivideI64>(), hasLength(1));
   });
+}
+
+void _turns() {
+  const v = ValueId.new, b0 = BlockId(0);
+  List<WordOp> joined(int up, int down, {bool signed = false}) =>
+      MirFunction(Declaration(library: 'test', name: 'turned'), [
+            BasicBlock(
+              b0,
+              [v(0)],
+              [
+                (v(1), IntLiteral(up)),
+                (v(2), IntShiftLeft(v(0), v(1))),
+                (v(3), IntLiteral(down)),
+                (v(4), IntShiftRight(v(0), v(3), signed: signed)),
+                (v(5), IntXor(v(2), v(4))),
+              ],
+              Return(v(5)),
+            ),
+          ])
+          .lower()
+          .blocks
+          .single
+          .definitions
+          .map((d) => d.$2)
+          .where((op) => op is! ConstI64)
+          .toList();
+
+  final [turn as RotateRightI64] = joined(25, 39);
+  expect((turn.value, turn.bits), (v(0), 39));
+  for (final operations in [
+    joined(25, 38),
+    joined(25, 39, signed: true),
+    joined(64, 0),
+  ]) {
+    expect(operations.whereType<RotateRightI64>(), isEmpty);
+  }
 }

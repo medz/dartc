@@ -325,9 +325,7 @@ extension on _Recognizer {
       if (made != null) _accept(bits, maker, .fromIterables(outs, made));
     }
     _replaced.addAll(bits.same);
-    for (final MapEntry(key: v, value: op) in bits.turned.entries) {
-      _after[v] = [(_replaced[v] = ValueId(_next++), op)];
-    }
+    _turn(bits);
   }
 
   /// The words that the terms of [bits] multiply, if they have no others.

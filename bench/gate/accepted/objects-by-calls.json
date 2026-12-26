@@ -1,0 +1,6 @@
+{
+  "why": "Code that calls something anyway, or seldom runs, now makes its objects with a call instead of in place. The dart_style command is 2.3% smaller, dartc 2.7% and the medium program 1.5%. That takes a few more instructions for each such object, 245 in all that medium runs.",
+  "instructions": {
+    "run medium": 245
+  }
+}

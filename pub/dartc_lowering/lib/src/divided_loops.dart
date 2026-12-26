@@ -24,13 +24,16 @@ final class LoopDivision(
 typedef _Course = ({ValueId first, ValueId end, Edge entry});
 
 extension on _Widening {
-  /// Whether trips can run at the same time. None may ever reach what another
-  /// one writes, and only one word comes out of a part, which is added up.
-  bool get _divides {
+  /// Whether trips can run at the same time, and may be enough for two threads.
+  /// None may ever reach what another one writes, and only one word comes out of
+  /// a part, which is added up.
+  bool _divides(LoopDivision division) {
+    final most = _loop.most;
+    if (most != null && most * _unit < 2 * division.grain) return false;
     if (_loop.sums.length > 1 || _loop.sums.any((s) => s.fold != .add)) {
       return false;
     }
-    if (_loop.sums.isEmpty && !_division!.moves) {
+    if (_loop.sums.isEmpty && !division.moves) {
       if (_trip.every((d) => _isMove(d.$2))) return false;
     }
     for (final (i, first) in _accesses.indexed) {

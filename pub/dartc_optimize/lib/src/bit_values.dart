@@ -19,6 +19,9 @@ final class _BitValues(
 
   /// Whether [same] and [turned] are wanted.
   final bool _reorders = false,
+
+  /// Whether [turned] is, for all values and not only for inputs.
+  final bool _turns = false,
 }) {
   final added = <ValueId, MirOp>{};
 
@@ -150,7 +153,7 @@ final class _BitValues(
   /// The [bits] of [v], or those of a new input if they are those of what it is
   /// computed from with the bytes in the other order.
   List<_Bit> _reordered(ValueId v, List<_Bit> bits) {
-    if (!_reorders || bits.contains(null)) return bits;
+    if (!_reorders && !_turns || bits.contains(null)) return bits;
     var value = v;
     for (var steps = 0; steps < 8; steps++) {
       final op = _body.operations[value];
@@ -164,7 +167,7 @@ final class _BitValues(
         break;
       }
       final old = of(value);
-      for (final bytes in const [1, 4, 8]) {
+      for (final bytes in _turns ? const [4, 8] : const [1, 4, 8]) {
         if (!_isTurned(bits, old, bytes)) continue;
         if (bytes == 1) {
           same[v] = value;
@@ -180,7 +183,7 @@ final class _BitValues(
   /// Whether [bits] are those of [old] with the [count] lowest bytes in the other
   /// order and none above, or just those if that is one. Only an input in the
   /// other order is worth to be one too, and all of it.
-  static bool _isTurned(List<_Bit> bits, List<_Bit> old, int count) {
+  bool _isTurned(List<_Bit> bits, List<_Bit> old, int count) {
     for (var i = 0; i < 64; i++) {
       final from = count == 1
           ? old[i]
@@ -189,6 +192,7 @@ final class _BitValues(
           : _zero;
       if (from == null || !_equalBits(bits[i], from)) return false;
       if (count > 1 && i < 8 * count) {
+        if (_turns && from.isNotEmpty && !_isConstant(from)) continue;
         if (from case [final kind, final place]
             when kind == old.first?.firstOrNull &&
                 place == 1 << (i ^ 8 * count - 8)) {
