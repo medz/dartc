@@ -23,15 +23,9 @@ final class _LoopBounds(final MirFunction body) {
   /// The blocks entered only after a test has shown a value nonnegative, each
   /// with the greatest number that it can be, if the test tells.
   late final _nonnegative = () {
-    final incoming = <BlockId, int>{};
-    for (final b in body.blocks) {
-      for (final edge in b.end.edges) {
-        incoming[edge.block] = (incoming[edge.block] ?? 0) + 1;
-      }
-    }
     final facts = <ValueId, List<_Nonnegative>>{};
     void hold(ValueId value, Edge edge, [int? limit]) {
-      if (incoming[edge.block] == 1) {
+      if (body.incoming.count(edge.block) == 1) {
         (facts[value] ??= []).add(_Nonnegative(edge.block, limit));
       }
     }
