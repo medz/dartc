@@ -1,0 +1,6 @@
+{
+  "why": "The optimizer finds the rounds of AES and products of polynomials in plain Dart by what each bit of them is, and uses the instructions of the processor. AES-GCM of package:tls takes a fifteenth of the time on x64 and a tenth on ARM64, that of package:cryptography about a quarter. The analysis is new code in the compiler. No program that the gate builds grows.",
+  "bytes": {
+    "dartc": 75712
+  }
+}
