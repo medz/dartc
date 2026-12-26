@@ -32,6 +32,7 @@
 - **The collector looks only through the parts of a large old list that changed**, a kilobyte each, not the whole list. Building `dart_style` spends 22% less time in the collector.
 - **Messages to other isolates cost less.** One of 4,000 objects or of 1 KB of text takes a fifth less time to go and come in.
 - **HTTP servers and clients send the last part of a message at once.** The kernel held a small one back for up to 40 ms. To post 64 KB and get them back takes 0.12 ms instead of 2.2 on average.
+- **Copies and new lists of 1 KB or more take a fifth to a third less time on Linux ARM64**, where the source and the target do not start alike or memory is cleared.
 - **`gzip` and `zlib` compress in up to a third less time**, at the highest level in up to two thirds less, and most results are a little smaller.
 - **Isolates that answer each other no longer sleep in between.** A number goes and comes in 1.4 microseconds instead of 27, since a thread looks for the next message for a moment before it sleeps, less often where none comes. 16 MB take a third less time. ([#811](https://github.com/medz/dartc/pull/811))
 - **Calls are cheaper.** Tail calls of function values and members jump, and more small functions, also ones that return several values, become part of their callers. Loops over a list wrapped in a class or extension type take up to half the time.
