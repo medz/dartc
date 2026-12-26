@@ -78,7 +78,7 @@ LirFunction growingService() {
     final other = b.add(
       CallDirect(
         service,
-        [tag, count],
+        [count, tag],
         collects: true,
         signature: _returnsReference,
       ),

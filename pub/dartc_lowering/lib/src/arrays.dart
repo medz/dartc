@@ -108,13 +108,18 @@ extension on _Lowering {
 
   // Scaling a length past the arena could wrap to a small request. The
   // allocator refuses the largest word like any length it cannot hold.
-  ValueId _wordBytes(ValueId length) => _add(
-    SelectI64(
-      _add(UnsignedLessI64(length, _number(1 << 60))),
-      _add(MulI64(length, _number(8))),
-      _number(0x7fffffffffffffff),
-    ),
-  );
+  ValueId _wordBytes(ValueId length) {
+    const limit = 1 << 60;
+    final words = _bounds.literal(length);
+    if (words != null && 0 <= words && words < limit) return _number(8 * words);
+    return _add(
+      SelectI64(
+        _add(UnsignedLessI64(length, _number(limit))),
+        _add(MulI64(length, _number(8))),
+        _number(0x7fffffffffffffff),
+      ),
+    );
+  }
 
   /// The address of an element and the offset the access has to add. What
   /// lies a number of elements apart shares one address until the next call.

@@ -62,7 +62,34 @@ void main() {
     }
   });
 
+  test('the compiler counts the bytes of a known length', _bytes);
   test('numbers in tables behind each other share one scaled address', _tables);
+}
+
+void _bytes() {
+  const v = ValueId.new;
+  for (final (known, choices) in [(true, 0), (false, 1)]) {
+    final body = MirFunction(Declaration(library: 'test', name: 'array'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), IntLiteral(3)),
+          (v(2), NewArray(7, known ? v(1) : v(0), reference: false)),
+        ],
+        Return(v(2)),
+      ),
+    ], signature: const CallSignature(returnsReference: true)).lower();
+    final definitions = {
+      for (final block in body.blocks) ...{
+        for (final (id, op) in block.definitions) id: op,
+      },
+    };
+    expect(definitions.values.whereType<SelectI64>(), hasLength(choices));
+    final call = definitions.values.whereType<CallDirect>().single;
+    final size = definitions[call.arguments.first];
+    if (known) expect((size! as ConstI64).bits, 24);
+  }
 }
 
 void _tables() {

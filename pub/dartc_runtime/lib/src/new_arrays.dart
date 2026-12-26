@@ -13,7 +13,7 @@ LirFunction _array(
 }) {
   final f = WordBuilder(id);
   final entry = f.block(2);
-  final [tag, length] = entry.parameters;
+  final [length, tag] = entry.parameters;
   final (fits, bytes) = _arrayBytes(
     f,
     entry,
@@ -24,7 +24,7 @@ LirFunction _array(
     if (shared) {
       final result = CallDirect(
         _allocateCleared,
-        [tag, length, bytes],
+        [bytes, tag, length],
         collects: true,
         signature: _returnsReference,
       );
@@ -67,7 +67,7 @@ LirFunction _array(
 
 CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
   allocateObject,
-  [tag, bytes],
+  [bytes, tag],
   collects: true,
   signature: _returnsReference,
 );
@@ -75,7 +75,7 @@ CallDirect _allocation(ValueId tag, ValueId bytes) => CallDirect(
 LirFunction _cleared(bool indexed) {
   final f = WordBuilder(_allocateCleared);
   final entry = f.block(3);
-  final [tag, length, bytes] = entry.parameters;
+  final [bytes, tag, length] = entry.parameters;
   _returnCleared(entry, tag, length, bytes, indexed);
   return f.finish(signature: _returnsReference);
 }

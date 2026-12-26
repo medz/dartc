@@ -61,8 +61,8 @@ LirFunction _armNooks() {
   grow.write(heap, _grown, grow.choose(apart, grown, before));
   grow.write(heap, _spent, grow.number(-_inChunks));
   final more = grow.call(allocateObject, [
-    grow.number(0),
     grow.offset(left, _nook),
+    grow.number(0),
   ]);
   grow.jump(got, [more, left]);
   fewer.fork(

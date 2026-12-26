@@ -56,6 +56,7 @@ void main() {
               .map((d) => d.$2)
               .whereType<CallDirect>();
           expect(calls.single.target, allocateObject);
+          expect(calls.single.arguments, hasLength(1));
           final stores = [
             for (final block in body.blocks)
               for (final (_, op) in block.definitions)

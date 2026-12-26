@@ -327,7 +327,7 @@ LirFunction _moveObject(_Features features) {
   next.write(heap, _gapEnd, stop);
   next.jump(fill, [following, stop]);
   // This cannot collect, as nothing counts as spent.
-  final wide = other.call(allocateObject, [other.number(0), bytes]);
+  final wide = other.call(allocateObject, [bytes, other.number(0)]);
   other.jump(place, [wide]);
   return (place, place.parameters.single);
 }

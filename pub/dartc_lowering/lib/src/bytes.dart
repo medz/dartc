@@ -54,7 +54,7 @@ extension on _Lowering {
   WordOp _storage(Declaration service, ValueId tag, ValueId length) =>
       CallDirect(
         service,
-        [tag, length],
+        [length, tag],
         signature: const CallSignature(returnsReference: true),
         collects: true,
       );

@@ -67,7 +67,7 @@ extension on _Lowering {
     final object = _add(
       CallDirect(
         allocateObject,
-        [_number(tag), _number(heapFormat.allocationSize(1))],
+        [_number(heapFormat.allocationSize(1)), _number(tag)],
         signature: const CallSignature(returnsReference: true),
         collects: true,
       ),

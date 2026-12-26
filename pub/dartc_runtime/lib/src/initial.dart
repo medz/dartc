@@ -27,7 +27,7 @@ final class InitialGrant(final Declaration entry, final String symbol) {
       }
       for (final (_, op) in b.definitions) {
         switch (op) {
-          case CallDirect(target: allocateObject, arguments: [_, final size])
+          case CallDirect(target: allocateObject, arguments: [final size, ...])
               when owner && b.id == first.id && _bytes == null:
             for (final (id, def) in b.definitions) {
               if (id == size &&
