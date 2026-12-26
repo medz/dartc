@@ -5,6 +5,7 @@
 - AES-GCM takes a fifteenth of the time in programs that dartc compiles, on
   processors with instructions for AES and for products of polynomials. dartc
   finds both in the code, which is still plain Dart without tables.
+- A client can have a certificate, its `TlsIdentity`.
 
 ## 0.0.0-dev.3
 

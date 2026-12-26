@@ -14,12 +14,16 @@ another secret is. The code is written for that:
   never the distance of a shift.
 - Secrets are in lists of a fixed type and size, such as `Uint32List`.
 - A number made from a secret stays from −2^62 to 2^62 − 1, which the Dart VM
-  holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519 and the
-  curves of NIST are the exceptions. Their words, or products, have 64 bits.
+  holds without an object of its own. SHA-384, SHA-512, AES-GCM, X25519, the
+  curves of NIST and signatures of RSA are the exceptions. Their words, or
+  products, have 64 bits.
   Whether the Dart VM allocates for one of these can depend on a secret, and so
   can the time.
 - Signatures are checked with `BigInt`, whose time tells the numbers. All of
-  them are public.
+  them are public. They are not made with it.
+- How long it takes to read a private key from its file may tell something of the
+  key. A program should read it once, and use the same `TlsIdentity` for all of
+  its connections.
 
 That a sealed text was altered is no secret, and shows. Where it was altered
 does not.
@@ -71,8 +75,15 @@ system writes to disk.
   ([RFC 5746](https://www.rfc-editor.org/rfc/rfc5746)), and nothing is
   negotiated again. One without the extended main secret
   ([RFC 7627](https://www.rfc-editor.org/rfc/rfc7627)) is accepted, since
-  nothing here depends on it: there is no resumption and no certificate of the
-  client.
+  nothing here depends on it: no session is resumed, and the key exchange gives
+  no two connections the same secret.
+- A server gets to know who the client is only after somebody has accepted that
+  server. TLS 1.2 shows the certificate to everybody on the way.
+- A signature of RSA is checked before it goes out, since a wrong one can tell the
+  key. That of a curve is not. It takes a secret number from the key, the text and
+  random bytes together
+  ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979#section-3.6)), so that
+  neither bad random bytes nor two signatures of which one is wrong tell the key.
 - The lengths of records tell how much is sent, since nothing pads them.
 - `keyLog` gives the secrets of a connection away. It is for finding errors.
 

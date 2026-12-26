@@ -137,28 +137,45 @@ extension on FunctionEmitter {
 
   /// One instruction for the orders that have one, or else lane by lane.
   void _shuffleLanes(ShuffleLanes op, int d) {
-    final n = _readLanes(op.left, _doubleScratch);
-    final m = op.left == op.right ? n : _readLanes(op.right, d0 + 30);
+    final isOne = op.left == op.right;
     final wanted = [
       for (var i = 0; i < 4; i++)
-        (op.order >> 2 * i & 3) + (i < 2 || n == m ? 0 : 4),
+        (op.order >> 2 * i & 3) + (i < 2 || isOne ? 0 : 4),
     ];
-    final numbers = n == m ? 3 : 7;
+    final numbers = isOne ? 3 : 7;
     for (final MapEntry(key: opcode, value: order) in _orders.entries) {
       if (sameValues([for (final at in order) at & numbers], wanted)) {
+        final n = _readLanes(op.left, _doubleScratch);
+        final m = isOne ? n : _readLanes(op.right, d0 + 30);
         return _words.add(opcode | m << 16 | n << 5 | d);
       }
     }
-    final first = wanted.first;
-    final made = wanted.any((at) => at != first) && (d == n || d == m) ? 29 : d;
-    _words.add(0x4e040400 | first << 19 | n << 5 | made); // DUP
-    for (final (i, at) in wanted.indexed) {
-      if (at == first) continue;
-      final from = at < 4 ? n : m;
-      final lanes = (at & 3) << 13 | (i << 3 | 4) << 16;
-      _words.add(0x6e000400 | lanes | from << 5 | made); // INS
+    // Another value can be in any register but V30 and V31, and the last of
+    // these is that of a result on the stack. So V30 takes one operand after the
+    // other, if they are there too.
+    void keep(int spare) =>
+        _words.add(0x4ea01c00 | d << 16 | d << 5 | spare); // MOV
+    void put(int i, int n) {
+      final at = (wanted[i] & 3) << 13;
+      // DUP sets all lanes, and INS the others.
+      if (i == 0) _words.add(0x4e040400 | at << 6 | n << 5 | d);
+      if (wanted[i] == wanted[0]) return;
+      _words.add(0x6e040400 | i << 19 | at | n << 5 | d);
     }
-    if (made != d) _words.add(0x4ea01c00 | made << 16 | made << 5 | d);
+
+    var n = _readLanes(op.left, d0 + 30);
+    final right = _allocation.locations[op.right]!;
+    final isOver = right.isRegister && right.register == d0 + d;
+    if (n == d) {
+      keep(n = 30);
+    } else if (isOver) {
+      keep(31);
+    }
+    put(0, n);
+    put(1, n);
+    if (!isOne) n = isOver ? 31 : _readLanes(op.right, d0 + 30);
+    put(2, n);
+    put(3, n);
   }
 
   /// AESE adds a key before it substitutes the bytes. That of [op] comes last,

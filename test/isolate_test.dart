@@ -18,6 +18,10 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
+  test('isolates wake each other as they look or sleep', () async {
+    await expectRuns(await buildByCommand('test/isolates/waking.dart'));
+  });
+
   test('a heap without room says so and ends the process', () async {
     final program = await buildByCommand('test/isolates/exhausted.dart');
     final result = await runTestProgram(program);
