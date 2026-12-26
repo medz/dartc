@@ -1,0 +1,4 @@
+{
+  "why": "A program reads all of the files of Linux that tell no size, such as those of /proc/sys. It got one byte. Each way to read a whole file has the test for it.",
+  "bytes": {"dart_style": 112}
+}

@@ -115,6 +115,7 @@
 
 ### 🐛 Fixes
 
+- **`File` reads all of a file of `/proc/sys`.** Linux tells that these have no bytes, and `readAsString`, `readAsBytes` and `readAsLines` stopped after the first one.
 - **`BytesBuilder(copy: false)` counts what it keeps** of a list that changes its length while it is read. Bytes that nothing had written could follow.
 - **The end of an isolate no longer clears four bytes of other memory on Linux.** Its thread freed its stack, and the system then cleared a word where that had been, which another thread could already use for something else.
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.

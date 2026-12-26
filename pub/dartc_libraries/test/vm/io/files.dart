@@ -8,6 +8,7 @@ Future<void> main() async {
   final home = Directory.systemTemp.createTempSync('files_');
   try {
     contents(home);
+    await untold();
     await streams(home);
     await positions(home);
     await flushes(home);
@@ -71,6 +72,18 @@ void contents(Directory home) {
     ..setLastAccessedSync(DateTime.fromMillisecondsSinceEpoch(-1500));
   assert(file.lastModifiedSync() == time);
   assert(file.lastAccessedSync().millisecondsSinceEpoch == -1500);
+}
+
+/// Linux tells that some files are empty, and gives a number in one piece.
+Future<void> untold() async {
+  final file = File('/proc/sys/kernel/pid_max');
+  if (!Platform.isLinux || !file.existsSync()) return;
+  final text = utf8.decode(await file.openRead().expand((e) => e).toList());
+  assert(text.length > 2 && int.parse(text) > 9);
+  assert(file.readAsStringSync() == text);
+  assert(await file.readAsString() == text);
+  assert(file.readAsBytesSync().length == text.length);
+  assert((await file.readAsLines()).single == text.trimRight());
 }
 
 Future<void> streams(Directory home) async {
