@@ -293,6 +293,15 @@ void _concurrent() {
     map[key] = 0;
   }
   assert(_isList(map.values, [0, 0]));
+  assert(
+    _throws<ConcurrentModificationError>(() {
+      map.removeWhere((key, value) {
+        assert(key == 1);
+        map[3] = 0;
+        return false;
+      });
+    }),
+  );
 }
 
 void _constants() {

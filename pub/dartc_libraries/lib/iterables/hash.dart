@@ -96,8 +96,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// How many of the indices in use are of removed keys.
   int _gone = 0;
 
-  /// Whether another table may have the same [_keys] and [_cells]. They have no
-  /// room for another key, and one is removed only after [enterAgain].
+  /// Shared [_keys] and [_cells] must not be changed in place.
   bool _isShared = false;
 
   /// Tells an iterator that the keys changed.
@@ -159,10 +158,10 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Replaces what belongs to the keys by [pack] of it.
   void packEntries(int capacity);
 
-  bool isLive(int index) {
-    final removed = _removed;
-    return removed == null || !_isRemoved(removed, index);
-  }
+  bool isLive(int index) => switch (_removed) {
+    null => true,
+    final removed => !_isRemoved(removed, index),
+  };
 
   /// 64 bits, of which the high ones depend on all of [hash].
   static int _spread(int hash) => hash * 0x9e3779b97f4a7c15;
@@ -334,24 +333,25 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
     final changes = _changes;
-    final doomed = Bytes((_used >> 3) + 1);
+    final doomed = Bytes((_used + 7) >> 3);
+    var last = -1;
     for (var i = 0; i < _used; i++) {
-      if (!isLive(i) || !test(i)) continue;
-      doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
+      if (!isLive(i)) continue;
+      if (test(i)) {
+        last = i;
+        doomed.set8(i >> 3, doomed.getUint8(i >> 3) | 1 << (i & 7));
+      }
+      checkChanges(changes);
     }
-    checkChanges(changes);
-    _removeAll(doomed);
+    if (last >= 0) _removeAll(doomed, last);
   }
 
-  /// Removes the live keys that have a bit in [doomed].
-  void _removeAll(Bytes doomed) {
-    final before = _gone;
-    for (var i = 0; i < _used; i++) {
-      if (!_isRemoved(doomed, i)) continue;
-      if (_isShared) enterAgain();
-      _mark(i);
-    }
-    if (_gone > before) _rebuild(_packKeys(count), count);
+  /// Removes the keys marked in [doomed].
+  void _removeAll(Bytes doomed, int last) {
+    do {
+      if (_isRemoved(doomed, last)) _mark(last);
+    } while (--last >= 0);
+    enterAgain();
   }
 
   /// Removes all keys and gives back their memory, unless it is so little that
