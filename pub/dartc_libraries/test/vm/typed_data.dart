@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -215,6 +216,26 @@ void _vectors() {
   });
 }
 
+/// A list that has more elements once one was read.
+final class _Growing() extends ListBase<int> {
+  var _length = 1;
+
+  @override
+  int get length => _length;
+
+  @override
+  set length(int value) => throw UnsupportedError('A length of its own.');
+
+  @override
+  int operator [](int index) {
+    _length = 1000;
+    return 7;
+  }
+
+  @override
+  void operator []=(int index, int value) => throw UnsupportedError('Fixed.');
+}
+
 void _builders() {
   for (final copy in [true, false]) {
     test('BytesBuilder(copy: $copy) joins what it is given', () {
@@ -232,6 +253,12 @@ void _builders() {
       expect(taken.buffer.asUint8List().skip(1003), everyElement(0));
       expect(builder.isEmpty, isTrue);
       expect(builder.takeBytes(), isEmpty);
+    });
+
+    test('BytesBuilder(copy: $copy) takes a list that grows as it is read', () {
+      final builder = BytesBuilder(copy: copy)..add(_Growing());
+      expect(builder.length, 1);
+      expect(builder.takeBytes(), [7]);
     });
   }
 }

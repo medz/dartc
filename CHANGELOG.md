@@ -114,6 +114,7 @@
 
 ### 🐛 Fixes
 
+- **`BytesBuilder(copy: false)` counts what it keeps** of a list that changes its length while it is read. Bytes that nothing had written could follow.
 - **The end of an isolate no longer clears four bytes of other memory on Linux.** Its thread freed its stack, and the system then cleared a word where that had been, which another thread could already use for something else.
 - `ProcessSignal.watch` gives an event for each time that a signal arrived, also when it arrives again before the program could look.
 - **Programs that print or compare records of many shapes now compile even if they never read `runtimeType`.** dartc could stop with `An object has a class without members`. ([#852](https://github.com/medz/dartc/pull/852))
