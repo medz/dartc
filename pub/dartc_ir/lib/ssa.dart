@@ -130,7 +130,7 @@ final class FunctionBody<O extends Operation>(
   Iterable<BasicBlock<O>> blocks, {
   final CallSignature signature = const CallSignature(),
 }) {
-  final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
+  final List<BasicBlock<O>> blocks = .unmodifiableOf(blocks);
 
   /// This function with [blocks], or this one itself if they are its own.
   FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) {
@@ -187,7 +187,7 @@ final class FunctionBody<O extends Operation>(
         if (op.trait?.names ?? false) found.addAll(op.callees);
       }
     }
-    return found.isEmpty ? const [] : .unmodifiable(found);
+    return found.isEmpty ? const [] : .unmodifiableOf(found);
   }
 
   /// Whether an operation here is a [trait].
@@ -315,8 +315,8 @@ final class BasicBlock<O extends Operation>._(
     bool cold = false,
   }) : this._(
          id,
-         .unmodifiable(parameters),
-         .unmodifiable(definitions),
+         .unmodifiableOf(parameters),
+         .unmodifiableOf(definitions),
          end,
          cold,
        );
@@ -329,8 +329,8 @@ final class BasicBlock<O extends Operation>._(
     bool? cold,
   }) => ._(
     id,
-    parameters == null ? this.parameters : .unmodifiable(parameters),
-    definitions == null ? this.definitions : .unmodifiable(definitions),
+    parameters == null ? this.parameters : .unmodifiableOf(parameters),
+    definitions == null ? this.definitions : .unmodifiableOf(definitions),
     end ?? this.end,
     cold ?? this.cold,
   );

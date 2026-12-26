@@ -46,5 +46,5 @@ final class ForeignCall(
   Iterable<ValueId> operands, {
   final ValueId? record,
 }) extends ForeignOp {
-  final List<ValueId> arguments = .unmodifiable(operands);
+  final List<ValueId> arguments = .unmodifiableOf(operands);
 }

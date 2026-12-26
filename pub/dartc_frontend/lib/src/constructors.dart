@@ -117,7 +117,7 @@ extension on _Builder {
     final owner = target.element.enclosingElement as ExtensionTypeElement;
     final kind = _declared(target.returnType);
     if (kind == null) throw const _OutsideSlice();
-    return {_FieldOf(owner.representation): (slot: 0, kind: kind, size: 0)};
+    return {_FieldOf(owner.representation): _Field(0, kind, 0)};
   }
 
   /// Reads source of [inner] while [run] does.

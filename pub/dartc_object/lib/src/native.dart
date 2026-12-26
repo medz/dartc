@@ -116,7 +116,7 @@ final class NativeObject._(
            zeroFill: zeroFill,
          ),
          externals,
-         .unmodifiable(exports),
+         .unmodifiableOf(exports),
          finalizer,
          buildIdSymbol,
          alignment,
@@ -138,7 +138,7 @@ final class NativeObject._(
   });
 
   /// Use local definitions for both calls and data pointers.
-  final List<String> externals = .unmodifiable(
+  final List<String> externals = .unmodifiableOf(
     imports.where(
       (name) =>
           !text.symbols.containsKey(name) &&
@@ -250,7 +250,7 @@ final class NativeObject._(
   );
 
   /// The imports and the subset needing a local branch stub, in file order.
-  late final Map<String, int> importNumbers = .unmodifiable({
+  late final Map<String, int> importNumbers = .unmodifiableOf({
     for (final (i, name) in externals.indexed) name: i,
   });
   late final taken = () {
@@ -260,7 +260,7 @@ final class NativeObject._(
         stubs[symbol] ??= stubs.length;
       }
     }
-    return Map<String, int>.unmodifiable(stubs);
+    return Map<String, int>.unmodifiableOf(stubs);
   }();
 
   /// The 16-byte identity is independent of optional profiling symbols.

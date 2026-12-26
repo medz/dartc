@@ -360,7 +360,7 @@ final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
 /// collector before it returns.
 sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
     extends WordOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = .unmodifiableOf(arguments);
 }
 
 /// The result at [index] of [call], which counts as the first. The lanes a

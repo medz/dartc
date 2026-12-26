@@ -102,8 +102,8 @@ final class FunctionReference(final Declaration target) extends FunctionOp;
 /// functions select from it, one body names what it has.
 sealed class TableOp<T>(Iterable<int> places, Iterable<T> targets)
     extends FunctionOp {
-  final List<int> places = .unmodifiable(places);
-  final List<T> targets = .unmodifiable(targets);
+  final List<int> places = .unmodifiableOf(places);
+  final List<T> targets = .unmodifiableOf(targets);
 
   @override
   bool operator ==(Object other) =>
@@ -160,7 +160,7 @@ final class Invoke(
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = .unmodifiableOf(arguments);
 }
 
 /// A call of [target] that has not begun: an object of [classTag] whose
@@ -174,7 +174,7 @@ final class Activate(
   Iterable<ValueId> arguments,
   final int classTag,
 ) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = .unmodifiableOf(arguments);
 }
 
 /// Returns [value] to whoever resumed this activation. The next one to do so
@@ -207,7 +207,7 @@ final class StaticCall(
   final int? classTag,
   final bool fails = false,
 }) extends FunctionOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
+  final List<ValueId> arguments = .unmodifiableOf(arguments);
 }
 
 /// Where [b] calls what never returns, if it does.
