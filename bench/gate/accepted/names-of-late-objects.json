@@ -1,0 +1,7 @@
+{
+  "why": "Each function that tells the names of objects asks for them itself, so that it is built anew when a type argument is no longer known. A literal that is spread in a set is a set. The value is 200 on one commit of main and less than nothing on another, and other changes move it.",
+  "fixes": "#755",
+  "bytes": {
+    "dartc": 400
+  }
+}
