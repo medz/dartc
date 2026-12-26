@@ -61,6 +61,7 @@ part 'src/classes.dart';
 part 'src/object_classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
+part 'src/walks.dart';
 part 'src/weak.dart';
 part 'src/callbacks.dart';
 part 'src/callees.dart';
