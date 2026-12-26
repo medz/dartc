@@ -17,12 +17,6 @@ final class Certificate(final Uint8List der) {
   DateTime get start => _fields[_first + 3][0].time;
   DateTime get end => _fields[_first + 3][1].time;
 
-  /// The bits of the public key.
-  Uint8List get _publicKey => _fields[_first + 5][1].bits;
-
-  bool _isIssuedBy(Certificate other) =>
-      base64.encode(_issuer.whole) == base64.encode(other._subject.whole);
-
   static const _names = {
     '2.5.4.3': 'CN',
     '2.5.4.4': 'SN',
@@ -43,25 +37,4 @@ final class Certificate(final Uint8List der) {
       for (final entry in set.parts)
         '/${_names[entry[0].name] ?? entry[0].name}=${entry[1].text}',
   ].join();
-
-  /// The certificates in the order in which they are sent: that of the owner,
-  /// and then the issuer of each one. Files have them in either order.
-  static List<Uint8List> chainOf(List<Uint8List> certificates) {
-    final left = [for (final data in certificates) Certificate(data)];
-    if (left.isEmpty) return const [];
-    var next = left.firstWhere(
-      (owner) => left.every(
-        (other) => identical(other, owner) || !other._isIssuedBy(owner),
-      ),
-      orElse: () => left.first,
-    );
-    final chain = <Uint8List>[];
-    while (true) {
-      chain.add(next.der);
-      left.remove(next);
-      final issuer = left.where(next._isIssuedBy).firstOrNull;
-      if (issuer == null) return chain;
-      next = issuer;
-    }
-  }
 }

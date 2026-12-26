@@ -14,6 +14,8 @@
   ChaCha20-Poly1305, which the first connection tries out, and otherwise
   ChaCha20-Poly1305. A server gives a client that has the latter first what it
   likes.
+- Keys are exchanged with X25519 and ML-KEM-768 together, X25519MLKEM768, if the
+  other side knows that. The first message of a client is 1.2 KB longer.
 - `TlsClient` and `TlsServer` are both a `TlsConnection`.
 - A connection that ends in the middle of a message fails with `decodeError`, and
   with `closeNotify` only if the last message is whole.

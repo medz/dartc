@@ -126,12 +126,7 @@ Future<void> main(List<String> args) async {
 }
 '''),
       );
-      for (final name in switch (target.system) {
-        .macos => ['Network.framework/', 'Security.framework/'],
-        _ => ['The other side does not speak TLS.'],
-      }) {
-        expect(bytes.contains(name), uses, reason: name);
-      }
+      expect(bytes.contains('The other side does not speak TLS.'), uses);
       if (target.system == .linux) {
         // No system has to bring a library, not even that of C.
         expect(bytes, isNot(contains('.so.')), reason: type);
