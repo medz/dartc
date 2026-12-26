@@ -36,7 +36,7 @@ final class SourceFile(final Uri uri, final Tree tree, final Node unit) {
     uri,
     tree.start(node),
     message,
-    node: tree.kind(node).isDeclaration ? .none : node,
+    node: tree.kind(node).isNamedInside ? .none : node,
   );
 
   /// Where each line starts.

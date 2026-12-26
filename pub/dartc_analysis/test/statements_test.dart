@@ -1,0 +1,56 @@
+import 'package:test/test.dart';
+
+import 'support/snippets.dart';
+
+void main() {
+  test('each statement tells what is wrong in it', () {
+    expectRules('''
+int half(int value) => value ~/ 2;
+int first() {
+  half('a'); //! expected int, found String
+  if (half(1) > 0) {
+    half(true); //! expected int, found bool
+  }
+  void inner() {
+    half(null); //! expected int, found Null
+  }
+  inner();
+  return ''; //! expected int, found String
+}
+''');
+  });
+
+  test('nothing is wrong because of another statement', () {
+    expectRules('''
+int half(int value) => value ~/ 2;
+int declares() {
+  int a = ''; //! expected int, found String
+  final b = half(''); //! expected int, found String
+  final (c, d) = half(''); //! expected int, found String
+  void e() => half(''); //! expected int, found String
+  int f(String text) => text; //! expected int, found String
+  e();
+  return a + b + c.length + d + f('').isEven;
+}
+int assigns(int? value) {
+  final int a;
+  a = half(''); //! expected int, found String
+  if (value == null) {
+    return half(''); //! expected int, found String
+  }
+  half(a, value); //! too many positional arguments
+  return a + value;
+}
+int throws(int? value) {
+  if (value == null) throw half(''); //! expected int, found String
+  return value;
+}
+int returns(bool some) {
+  if (some) return half(''); //! expected int, found String
+  while (half('')) { //! expected int, found String
+    return 1;
+  }
+}
+''');
+  });
+}
