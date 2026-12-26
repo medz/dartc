@@ -323,12 +323,13 @@ final class BasicBlock<O extends Operation>._(
 
   /// This block with what is given in place of its own.
   BasicBlock<O> changed({
+    BlockId? id,
     Iterable<ValueId>? parameters,
     Iterable<(ValueId, O)>? definitions,
     Transfer? end,
     bool? cold,
   }) => ._(
-    id,
+    id ?? this.id,
     parameters == null ? this.parameters : .unmodifiableOf(parameters),
     definitions == null ? this.definitions : .unmodifiableOf(definitions),
     end ?? this.end,

@@ -168,6 +168,9 @@ var longest = ['a'].fold(0, (a, b) => a.isEven ? a : b.length);''';
 void _testLater() {
   const later = {
     'class C<T> { const C(); }\n@C<int>() var a = 1;': (2, 14),
+    'List<T Function<T>(T)>? a;': (2, 14),
+    'T f<T>(T a) => a;\nvar a = [f];': (2, 14),
+    'typedef F = T Function<T>(T);\nclass A<T extends F> {}': (2, 14),
     'class C {}\nvar a = C.new;': (2, 15),
     'T f<T>(T a) => a;\nvar g = f<int>;': (2, 15),
     'class A { A(int a); }\nclass B extends A { B(super.a); }': (2, 17),

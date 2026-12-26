@@ -12,6 +12,10 @@ MirFunction _moveBodies(
   final blocks = <BasicBlock<MirOp>>[];
   var nextBlock = function.blockLimit, nextValue = function.valueLimit;
   for (final block in function.blocks) {
+    if (!block.names || !block.definitions.any((d) => bodies[d.$1] != null)) {
+      blocks.add(block);
+      continue;
+    }
     var id = block.id, parameters = block.parameters;
     var definitions = <(ValueId, MirOp)>[];
     void end(Transfer transfer) => blocks.add(
@@ -27,10 +31,7 @@ MirFunction _moveBodies(
       final offset = nextValue, first = nextBlock;
       nextValue += body.valueLimit;
       nextBlock += body.blockLimit + 1;
-      final inputs = Map.fromIterables(
-        body.parameters,
-        (op as StaticCall).arguments,
-      );
+      final inputs = _given(body, (op as StaticCall).arguments);
       ValueId value(ValueId v) => inputs[v] ?? ValueId(offset + v.index);
       BlockId label(BlockId b) => BlockId(first + b.index);
       final rest = BlockId(nextBlock - 1);
@@ -78,17 +79,29 @@ MirFunction _moveBodies(
   return function.withBlocks(_numbered(_reachable(blocks)));
 }
 
+/// What a call with [arguments] gives each parameter of [body].
+ValueTable<ValueId> _given(MirFunction body, List<ValueId> arguments) {
+  final given = ValueTable<ValueId>(body.valueLimit);
+  for (final (i, p) in body.parameters.indexed) {
+    given[p] = arguments[i];
+  }
+  return given;
+}
+
 /// [blocks] by the numbers of their places.
 List<BasicBlock<MirOp>> _numbered(List<BasicBlock<MirOp>> blocks) {
-  final order = {for (final (i, b) in blocks.indexed) b.id: BlockId(i)};
+  var inOrder = true;
+  final order = BlockTable<BlockId>();
+  for (final (i, b) in blocks.indexed) {
+    inOrder &= b.id.index == i;
+    order[b.id] = BlockId(i);
+  }
+  if (inOrder) return blocks;
   return [
     for (final b in blocks)
-      BasicBlock(
-        order[b.id]!,
-        b.parameters,
-        b.definitions,
-        mapTransfer(b.end, (v) => v, (id) => order[id]!),
-        cold: b.cold,
+      b.changed(
+        id: order[b.id]!,
+        end: mapTransfer(b.end, (v) => v, (id) => order[id]!),
       ),
   ];
 }

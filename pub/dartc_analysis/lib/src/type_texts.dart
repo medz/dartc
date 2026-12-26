@@ -23,6 +23,9 @@ final class TypeTexts(
     .interface =>
       _names.text(_declarations.name(_types.classOf(type))) +
           _list(_types.arguments(type)),
+    .alias =>
+      _names.text(_declarations.name(_types.aliasOf(type))) +
+          _list(_types.aliasArguments(type)),
     .futureOr => 'FutureOr<${of(_types.partOf(type))}>',
     .nullable => '${of(_types.partOf(type))}?',
     .variable => _names.text(_types.nameOf(_types.variableOf(type))),

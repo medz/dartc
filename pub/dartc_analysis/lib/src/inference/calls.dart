@@ -130,7 +130,7 @@ extension on Inference {
       );
     }
     final types = arguments.types(_tree);
-    if (types != .none) body.setArguments(node, _reader.readAll(types));
+    if (types != .none) _setArguments(node, _reader.readAll(types));
     for (final argument in _all(arguments.values(_tree))) {
       _use(_valueIn(argument), TypeId.unknown);
     }
@@ -184,7 +184,7 @@ extension on Inference {
         type.arguments ?? (written == .none ? null : _reader.readAll(written));
     final constructor = _constructorType(node, type.id, name, own);
     _requireInstances(node, type.id);
-    if (own != null) body.setArguments(node, own);
+    if (own != null) _setArguments(node, own);
     final values = _all(arguments.values(_tree));
     return _applied(node, constructor, values, context, declared: type.id);
   }
@@ -272,7 +272,7 @@ extension on Inference {
         _fail(node, 'This function has $count type arguments.');
       }
       _requireBounds(node, type, written);
-      body.setArguments(node, written);
+      _setArguments(node, written);
       function = _types.instantiate(type, written);
     } else if (count > 0) {
       return _appliedGeneric(node, type, arguments, context, declared);
@@ -416,7 +416,7 @@ extension on Inference {
       ),
     );
     _requireBounds(node, type, solution);
-    body.setArguments(node, solution);
+    _setArguments(node, solution);
     for (final value in values) {
       _coerce(value.value, value.type, inPart(value.parameter));
     }

@@ -387,7 +387,7 @@ extension on Inference {
                   ? TypeId.dynamicType
                   : _program.headers.objectOrNull);
     final type = _types.interface(list, [element]);
-    body.setArguments(pattern, [element]);
+    _setArguments(pattern, [element]);
     _require(pattern, value, type);
     final elements = _all(_tree.rightPlace(pattern));
     final isAny =
@@ -417,7 +417,7 @@ extension on Inference {
       _fail(pattern, 'A map has two type arguments.');
     }
     final [key, item] = known ?? [other, other];
-    body.setArguments(pattern, [key, item]);
+    _setArguments(pattern, [key, item]);
     _require(pattern, value, _types.interface(map, [key, item]));
     if (!value.isCertain) _miss(_flow.now);
     for (final entry in _all(_tree.rightPlace(pattern))) {

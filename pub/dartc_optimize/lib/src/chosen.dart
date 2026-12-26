@@ -16,6 +16,7 @@ extension ChosenCalls on LeafInliner {
     }
     final chosen = <ValueId, StaticCall>{};
     for (final block in function.blocks) {
+      if (!block.names) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall) continue;
         final call = _chosen(op, function.operations);
@@ -44,7 +45,7 @@ extension ChosenCalls on LeafInliner {
     if (body == null || !body.blocks.first.definitions.every(_onlyAsks)) {
       return null;
     }
-    final arguments = Map.fromIterables(body.parameters, call.arguments);
+    final arguments = _given(body, call.arguments);
     final words = <ValueId, int>{}, names = <ValueId, ValueId>{};
     final passed = <BlockId>{};
     (ValueId, StaticCall)? found;
