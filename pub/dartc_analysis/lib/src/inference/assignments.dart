@@ -41,10 +41,12 @@ extension on Inference {
       var present = _promoted(before, slot, nonNull, own);
       if (_subtypes.isAlwaysNull(own)) present = present.unreachable;
       _flow.now = _canBeNull(own) ? before : before.unreachable;
-      final type = _coerce(right, _infer(right, wanted), target.type);
-      _write(target, type);
+      final type = _infer(right, wanted);
+      final coerced = _coerce(right, type, target.type);
+      _write(target, coerced);
       _flow.now = _flow.join(_flow.now, present).unsplit;
-      return _oneOf([nonNull, type], context);
+      final isDynamic = _types.kind(type) == .dynamicType;
+      return _oneOf([nonNull, isDynamic ? type : coerced], context);
     }
     if (kind.isIncrement) {
       final name = kind == .increment || kind == .incrementAfter
