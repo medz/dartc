@@ -26,8 +26,8 @@ extension on _Builder {
     ValueId value,
     _Typed Function(_Typed single) each, {
     bool Function(_Class type)? admits,
-    bool byShape = false,
     _Typed Function()? record,
+    bool byLayout = false,
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = model;
@@ -72,18 +72,18 @@ extension on _Builder {
       final kind = _Instances(classes);
       on([for (final c in classes) c.tag], first, () => each(.of(kind, value)));
     }
-    final boxes = sources._boxesByTag(byShape: byShape);
+    final boxes = sources._madeBoxes;
     on(
-      [for (final (tag, _) in boxes) tag],
+      [for (final box in boxes) box.tag],
       objects.core(types.recordClass),
       record ??
-          () => _selectByTag(boxes, () => tag, (own, _, _) {
-            final record = own.length == 1
-                ? _fieldsIn(value, own.single)
-                : _unboxed(value, own.first.kind.general);
-            _exit(each(record));
-            throw const _Abrupt();
-          }),
+          () => _byLayout(
+            tag,
+            byLayout
+                ? boxes._layoutsByTag
+                : [for (final box in boxes) (box.tag, box)],
+            (box) => each(_fieldsIn(value, box)),
+          ),
     );
     final functions = _anyFunctions;
     on(
@@ -159,6 +159,7 @@ extension on _Builder {
           words.first.word,
           (single) => f._as(each(f, single, given, own), result),
           admits: admits,
+          byLayout: message.access == .getter && message.name == 'hashCode',
         );
         return null;
       },

@@ -8,69 +8,53 @@ part of '../dartc_frontend.dart';
 /// int, and in one with two general words where it was made as an
 /// `(Object, Object)`. They are equal and have the same types.
 final class _RecordBox(final _Record kind, final int tag) {
-  /// Whether the program makes any.
-  bool isMade = false;
+  /// What the fields have at every construction, widened to the storage
+  /// representation when two constructions disagree.
+  _Record? made;
 
-  /// The numbers that each field with a general word can have.
-  final List<_Numbers> _general = [
-    for (final _ in kind.fields) const _Numbers(),
-  ];
+  /// The possible values of each field, as in [_possible].
+  final List<int> _values = List.filled(kind.fields.length, 0);
 
   /// Two bits for the kind of each field, from the lowest on.
-  int get kinds => kind.fields.reversed.fold(
-    0,
-    (bits, field) =>
-        bits << 2 |
-        switch (field) {
-          _Value.integer => 2,
-          _Value.floating => 3,
-          _ => 1,
-        },
-  );
+  int get kinds {
+    var bits = 0;
+    for (var i = kind.fields.length - 1; i >= 0; i--) {
+      bits =
+          bits << 2 |
+          switch (kind.fields[i]) {
+            _Value.integer => 2,
+            _Value.floating => 3,
+            _ => 1,
+          };
+    }
+    return bits;
+  }
 
   /// Whether a record of the kind [other], of the same shape, can be in one.
   bool holds(_Record other) {
-    if (!isMade) return false;
-    for (final (i, own) in kind.fields.indexed) {
-      final wanted = other.fields[i];
-      final fits = switch ((own, wanted)) {
-        (_Value.managed, _Value.integer) => _general[i].integer,
-        (_Value.managed, _Value.floating) => _general[i].floating,
-        (_Value.managed, _) => true,
-        (_Value.integer, _) => _isNumber(wanted, integer: true),
-        (_, _) => _isNumber(wanted, integer: false),
-      };
-      if (!fits) return false;
+    if (made == null) return false;
+    for (var i = 0; i < _values.length; i++) {
+      if (_values[i] & _possible(other.fields[i]) == 0) return false;
     }
     return true;
   }
 
-  /// Whether a value of [kind] can be an int, or else a double. Each kind that
-  /// cannot has to be named here.
-  static bool _isNumber(_Kind kind, {required bool integer}) => switch (kind) {
-    _Value.integer => integer,
-    _Value.floating => !integer,
-    _Numbers() => integer ? kind.integer : kind.floating,
-    _Value.boolean ||
-    _Value.optionalBoolean ||
-    _Value.string ||
-    _Value.optionalString ||
-    _Value.nullValue ||
-    _Instances() ||
-    _Functions() ||
-    _Record() => false,
-    _ => true,
+  /// One bit each for int, double and every other value including null.
+  static int _possible(_Kind field) => switch (field) {
+    _Value.integer => 1,
+    _Value.floating => 2,
+    _Numbers() =>
+      (field.integer ? 1 : 0) | (field.floating ? 2 : 0) | (field.none ? 4 : 0),
+    _Value.managed => 7,
+    _ => 4,
   };
 
-  /// The program puts a record of the kind [made] in one.
-  void add(_Record made) {
-    isMade = true;
-    for (final (i, field) in made.fields.indexed) {
-      _general[i] = _general[i].union(
-        field == _Value.managed
-            ? const _Numbers(integer: true, floating: true)
-            : _numbers(field) ?? const _Numbers(),
-      );
+  /// The program puts a record of the kind [record] in one.
+  void add(_Record record) {
+    made ??= record;
+    if (made != record) made = kind;
+    for (var i = 0; i < _values.length; i++) {
+      _values[i] |= _possible(record.fields[i]);
     }
   }
 }
@@ -88,12 +72,16 @@ extension on _Builder {
   /// A record as an object.
   _Typed _box(_Typed value) {
     final box = sources._makeBox(value.kind as _Record);
-    final record = _as(value, box.kind), fields = box.kind.fields;
+    return _packedRecord(box, _as(value, box.kind));
+  }
+
+  _Typed _packedRecord(_RecordBox box, _Typed record) {
+    final fields = box.kind.fields;
     final object = _define(
       NewInstance(box.tag, fields.length, storage: .unlessEscaping),
     );
     for (final (i, field) in fields.indexed) {
-      final word = _fieldOf(record, i).word;
+      final word = record.lanes[i];
       _define(WriteField(object, i, word, reference: field == _Value.managed));
     }
     return .of(_Value.managed, object);
@@ -118,17 +106,16 @@ extension on _Builder {
     );
   }
 
-  /// The record in [value], which the static types know as one of [kind]. It is
-  /// mostly in the box that such a record gets.
+  /// A single layout lets the caller read just the fields it uses. With
+  /// several, duplicating a read of a pair is small enough to save a call.
   _Typed _unbox(ValueId value, _Record kind) {
     final own = sources._boxOf(kind);
+    final only = _define(_SoleBox(own, kind));
+    final matches = kind.lanes.length > 2
+        ? _literal(0)
+        : _define(WordEquals(_define(ClassTag(value)), _tagNumber(own.tag)));
     return _choose(
-      _define(
-        IntOr(
-          _define(_SoleBox(own, kind)),
-          _define(WordEquals(_define(ClassTag(value)), _tagNumber(own.tag))),
-        ),
-      ),
+      _define(IntOr(only, matches)),
       () => _as(_fieldsIn(value, own), kind),
       () => _unboxed(value, kind),
     );
@@ -159,57 +146,69 @@ extension on _Builder {
           (box, _, _) => each(_fieldsIn(value, box), box),
         );
 
-  /// Whether the general word [value] is a record of [type].
-  ValueId _isBoxed(ValueId value, RecordType type) {
-    final kind = _declared(type) as _Record, own = sources._boxOf(kind);
-    final tag = _define(ValueTag(value, _tags));
-    ValueId present() => _choose(
-      _define(WordEquals(tag, _tagNumber(own.tag))),
-      () => _boolean(_hasType(_fieldsIn(value, own), type)),
-      () => _choose(
-        _define(_isZero(_define(_SoleBox(own, kind)))),
-        () => _deferFor(
-          [type],
-          (types) => Declaration(
-            library: 'dartc:types',
-            name: 'record is ${types.single.key}',
-          ),
-          [.of(_Value.managed, value)],
-          _Value.boolean,
-          (f, words, types) =>
-              f._isInOther(words.single.word, own, types.single),
-        ),
-        () => _flag(false),
-      ),
-    ).word;
-    return model.isNullable(type)
-        ? _choose(
-            _define(IsNull(value)),
-            () => _flag(true),
-            () => _boolean(present()),
-          ).word
-        : present();
+  /// Tags of one layout can be apart. Join their paths after the last test
+  /// so all jumps to the code that reads those words go forward.
+  Never _byLayout(
+    ValueId tag,
+    List<(int, _RecordBox)> layouts,
+    _Typed Function(_RecordBox box) each,
+  ) {
+    final paths = <_RecordBox, _Paths>{};
+    _normal(
+      () => _selectByTag(layouts, () => tag, (box, _, _) {
+        (paths[box] ??= []).add((_current, const []));
+        throw const _Abrupt();
+      }),
+    );
+    for (final entry in paths.entries) {
+      _joinPaths(const [], entry.value);
+      _normal(() => _exit(each(entry.key)));
+    }
+    throw const _Abrupt();
   }
 
-  /// Whether [value] is a record of [type] in another box than [own].
-  _Typed _isInOther(ValueId value, _RecordBox own, DartType type) {
-    final boxes = [
-      for (final box in sources._boxesOf(own.kind))
-        if (box != own) box,
-    ];
+  /// Whether the general word [value] is a record of [type]. Where all
+  /// constructions agree, the tag can tell this even for reference fields.
+  ValueId _isBoxed(ValueId value, RecordType type) => _deferFor(
+    [type],
+    (types) => Declaration(
+      library: 'dartc:types',
+      name: 'record is ${types.single.key}',
+    ),
+    [.of(_Value.managed, value)],
+    _Value.boolean,
+    (f, words, types) =>
+        f._isInBox(words.single.word, types.single as RecordType),
+  ).word;
+
+  _Typed _isInBox(ValueId value, RecordType type) {
+    final kind = _declared(type) as _Record;
+    final accepted = [if (type.isNullable) _tags.none];
+    final asked = <_RecordBox>[];
+    for (final box in sources._boxesOf(kind)) {
+      final made = sources._madeAs(box);
+      final known = type.isOpen ? null : sources._onlyType(made, false);
+      if (known != null) {
+        if (model.isSubtypeOf(known, type)) accepted.add(box.tag);
+      } else if (_recordFits(made, type)) {
+        accepted.add(box.tag);
+      } else {
+        asked.add(box);
+      }
+    }
     final tag = _define(ValueTag(value, _tags));
-    _onTag(tag, [for (final box in boxes) box.tag], () {
+    _onTag(tag, [for (final box in asked) box.tag], () {
       _exit(
-        _perBox(value, boxes, (record, _) => _boolean(_hasType(record, type))),
+        _perBox(value, asked, (record, _) => _boolean(_hasType(record, type))),
       );
     });
-    return _flag(false);
+    return accepted.isEmpty ? _flag(false) : _boolean(_isAmong(tag, accepted));
   }
 
   /// Whether [left] and [right] are equal, of which one is the [record] of
   /// [kind] and the other a general value, mostly such a record too.
   ValueId _withBoxed(_Typed left, _Typed right, _Typed record, _Record kind) {
-    final own = sources._boxOf(kind), isLeft = identical(record, left);
+    final own = sources._makeBox(kind), isLeft = identical(record, left);
     final general = isLeft ? right.word : left.word;
     final tag = _define(ValueTag(general, _tags));
     return _choose(
@@ -222,11 +221,25 @@ extension on _Builder {
               : _sameFields(held, record, _equality),
         );
       },
-      () => _boolean(
-        _generalCall(_equalsGeneral, [
-          _toGeneral(left).word,
-          _toGeneral(right).word,
-        ]),
+      // Unlike tags can still compare equal. Share the boxing and dispatch
+      // for the uncommon case, keeping the receiver of operator == on the left.
+      () => _defer(
+        Declaration(
+          library: 'dartc:members',
+          name: isLeft ? '${own.kind.key} == any' : 'any == ${own.kind.key}',
+        ),
+        [.of(_Value.managed, general), _as(record, own.kind)],
+        _Value.boolean,
+        (f, args) {
+          final other = args.first.word;
+          final object = f._packedRecord(own, args.last).word;
+          return f._boolean(
+            f._generalCall(
+              _equalsGeneral,
+              isLeft ? [object, other] : [other, object],
+            ),
+          );
+        },
       ),
     ).word;
   }
@@ -253,26 +266,16 @@ extension on LibraryMir {
 
   _RecordBox _makeBox(_Record kind) => _boxOf(kind)..add(kind);
 
+  /// A later construction can change this answer without adding a box.
+  _Record _madeAs(_RecordBox box) => _ask(() => [box.made!]).single;
+
   /// All boxes that the program makes.
   List<_RecordBox> get _madeBoxes => _ask(
     () => [
       for (final box in _boxes.values)
-        if (box.isMade) box,
+        if (box.made != null) box,
     ],
   );
-
-  /// The tag of each box, with the boxes that one arm is for: those of its
-  /// shape if [byShape], and else only this one.
-  List<(int, List<_RecordBox>)> _boxesByTag({required bool byShape}) {
-    final shapes = <String, List<_RecordBox>>{};
-    for (final box in _madeBoxes) {
-      (shapes[box.kind.shape] ??= []).add(box);
-    }
-    return [
-      for (final own in shapes.values)
-        for (final box in own) (box.tag, byShape ? own : [box]),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-  }
 
   /// The boxes that can have a record of [kind].
   List<_RecordBox> _boxesOf(_Record kind) => _ask(
@@ -281,4 +284,43 @@ extension on LibraryMir {
         if (box.kind.shape == kind.shape && box.holds(kind)) box,
     ],
   );
+}
+
+/// Operations on the boxes that a single dispatch can see.
+extension on List<_RecordBox> {
+  /// The library can share one implementation if two bits per field fit.
+  bool get _sharesRecords =>
+      length > _few && every((box) => box.kind.fields.length <= 32);
+
+  /// Hashing and comparisons of two records with the same tag only depend
+  /// on how the fields are stored. Even distant tags can use the same code.
+  List<(int, _RecordBox)> get _layoutsByTag {
+    final layouts = <int, _RecordBox>{};
+    return [
+      for (final box in this)
+        (
+          box.tag,
+          box.kind.fields.length > 32 ? box : layouts[box.kinds] ??= box,
+        ),
+    ];
+  }
+
+  /// All representations of each shape that the program makes.
+  Iterable<List<_RecordBox>> get _byShape {
+    final shapes = <String, List<_RecordBox>>{};
+    for (final box in this) {
+      (shapes[box.kind.shape] ??= []).add(box);
+    }
+    return shapes.values;
+  }
+
+  /// The tag of each box and all boxes of its shape.
+  List<(int, List<_RecordBox>)> get _shapesByTag => [
+    for (final own in _byShape)
+      for (final box in own) (box.tag, own),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+}
+
+extension on List<(int, _RecordBox)> {
+  bool get _hasSeveralLayouts => any((entry) => entry.$2 != first.$2);
 }

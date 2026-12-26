@@ -101,14 +101,13 @@ final class _RuntimeType implements Type {
 
   bool get _isNullable => hashCode & 1 != 0;
 
+  // The compiler emits a single constant for each normalized type.
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is _RuntimeType && _isSameType(this, other);
+      makesTypes() && other is _RuntimeType && _isSameType(this, other);
 
   String toString() => typeText(this);
 }
-
-bool _hasForm(_RuntimeType type, _TypeForm form) => identical(type._form, form);
 
 /// Whether [tag] is in one of the ranges of [type] after the first two.
 bool _isInOthers(_RuntimeType type, int tag) {
@@ -122,8 +121,6 @@ bool _isInOthers(_RuntimeType type, int tag) {
 
 bool _isFutureOr(_RuntimeType type) =>
     hasFutureOr() && type._form._sort == .futureOr;
-
-_RuntimeType _argumentAt(_RuntimeType type, int i) => type._arguments[i];
 
 bool _isSameType(_RuntimeType a, _RuntimeType b) {
   if (identical(a, b)) return true;
@@ -515,33 +512,36 @@ String _describeType(_RuntimeType type, int outer) {
   final isClass = !isFunction && sort != .recordShape;
   if (isClass && types.length == 0) return _orNull(form._name, type);
   final all = outer + shape._parameters, end = types.length - shape._parameters;
-  final first = isFunction ? 1 : 0, named = first + shape._positional;
-  var text = isClass ? '${form._name}<' : '', close = isClass ? '>' : ')';
-  for (var i = end; i < types.length; i++) {
-    text += '${i == end ? '<' : ', '}T${outer + i - end}';
-    final bound = types[i];
-    // This is the bound of a parameter that declares none.
-    if (bound._form._sort != .object || !bound._isNullable) {
-      text += ' extends ${_describeType(bound, all)}';
+  final first = isFunction ? 1 : 0, named = end - shape._names.length;
+  var text = isClass ? '${form._name}<' : '(', close = isClass ? '>' : ')';
+  if (hasGenericFunctions() && shape._parameters != 0) {
+    text = '';
+    for (var i = end; i < types.length; i++) {
+      text += '${i == end ? '<' : ', '}T${outer + i - end}';
+      final bound = types[i];
+      // This is the bound of a parameter that declares none.
+      if (bound._form._sort != .object || !bound._isNullable) {
+        text += ' extends ${_describeType(bound, all)}';
+      }
     }
-    if (i == types.length - 1) text += '>';
+    text += '>(';
   }
-  if (!isClass) text += '(';
   for (var i = first; i < end; i++) {
     if (i > first) text += ', ';
-    final isNamed = !isClass && i >= named;
-    if (isNamed && i == named) {
-      text += '{';
-      close = '})';
-    } else if (isFunction && !isNamed && i == first + shape._needed) {
+    if (i >= named) {
+      if (i == named) {
+        text += '{';
+        close = '})';
+      }
+      if (isFunction && shape._required._at(i - named)) text += 'required ';
+    } else if (isFunction && i == first + shape._needed) {
       text += '[';
       close = '])';
     }
-    if (isNamed && shape._required._at(i - named)) text += 'required ';
     text += _describeType(types[i], all);
-    if (isNamed) text += ' ${shape._names._at(i - named)}';
+    if (i >= named) text += ' ${shape._names._at(i - named)}';
   }
-  if (sort == .recordShape && end == 1 && named == 1) text += ',';
+  if (sort == .recordShape && end == 1 && named == 1) close = ',)';
   text += close;
   if (!isFunction) return _orNull(text, type);
   text += ' => ${_describeType(types[0], all)}';

@@ -126,6 +126,11 @@ extension on _Builder {
           when isOpen || !sources._isCalled(p) =>
         _as(taken, formal._or(nullable: nullable)),
       (_, _Value.managed) when isOpen => _as(taken, _Value.managed),
+      (final _Record record, _Value.managed)
+          when p.type is TypeParameterType &&
+              p.isChecked &&
+              _sharedRecords(p, record) =>
+        _as(taken, _Value.managed),
       _ => taken,
     };
   }
@@ -155,6 +160,24 @@ extension on _Builder {
       _ when sources._specializes(formal) => value,
       _ => _as(value, formal),
     };
+  }
+
+  /// Whether enough kinds of record reach [p] to pay for shared code.
+  /// Earlier callers must make the same decision as later ones.
+  bool _sharedRecords(FormalParameterElement p, _Record kind) {
+    final (:kinds, :users) = sources._recordArguments[p] ??= (
+      kinds: <_Record>{},
+      users: <_Unit>{},
+    );
+    if (kinds.length > _few) return true;
+    kinds.add(kind);
+    if (kinds.length > _few) {
+      sources._rebuild(users);
+      users.clear();
+      return true;
+    }
+    users.add(_unit);
+    return false;
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting
