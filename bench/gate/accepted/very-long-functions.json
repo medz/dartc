@@ -1,0 +1,6 @@
+{
+  "why": "Very long functions and lists take time that grows with their size: words that move, known fields, ranges and registers are found by place and not by a search of all others.",
+  "bytes": {
+    "dartc": 2000
+  }
+}
