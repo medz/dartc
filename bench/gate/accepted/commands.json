@@ -1,6 +1,6 @@
 {
   "why": "dartc has the commands build, run and check, each with a help of its own, and options for errors as JSON and for the times of a build.",
   "bytes": {
-    "dartc": BYTES
+    "dartc": 12200
   }
 }
