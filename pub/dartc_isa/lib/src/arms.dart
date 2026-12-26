@@ -53,7 +53,7 @@ List<BasicBlock<WordOp>> _armsAside(
 /// The first place from [start] on that nothing falls into, near enough for a
 /// short jump.
 int? _gap(List<BasicBlock<WordOp>> blocks, int start, BlockId? fixed) {
-  var room = 16;
+  var room = 24;
   for (var i = start; i < blocks.length; i++) {
     final b = blocks[i];
     room -= b.definitions.length + 1;

@@ -239,6 +239,7 @@ final class LeafInliner(
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
+    late final brief = _inBriefLoops(function);
     var values = function.valueLimit, room = _busy.roomIn(function);
     final self = _Leaf(function);
     // Callers take this one in as it is.
@@ -254,6 +255,12 @@ final class LeafInliner(
         }
         if (guarded == null || !guarded.brief) {
           if (_busy.hasGrown(op.target)) continue;
+          if (guarded != null &&
+              guarded.growth > 3 &&
+              repeated.contains(block.id) &&
+              !brief.contains(block.id)) {
+            continue;
+          }
           if (guarded == null || !repeated.contains(block.id)) {
             final more = max(1, callee.growth);
             if (!callee.light || more > room) continue;
@@ -404,6 +411,27 @@ final class LeafInliner(
             tails: tails,
           );
     return moved.isEmpty ? small : _moveBodies(small, moved);
+  }
+
+  /// The blocks of the loops that are short or usually call nothing but guarded
+  /// bodies. In others a call more is a small part of a trip.
+  Set<BlockId> _inBriefLoops(MirFunction function) {
+    bool calls(MirOp op) => switch (op) {
+      StaticCall(:final target) => _guarded(target) == null,
+      MirOp(:final effects) => effects.calls || effects.collects,
+    };
+    final brief = <BlockId>{};
+    for (final loop in function.dominators.loops.values) {
+      final usual = [
+        for (final id in loop)
+          if (function.blockTable[id]! case final b when !b.cold)
+            ...b.definitions,
+      ];
+      if (usual.length <= 16 || !usual.any((d) => calls(d.$2))) {
+        brief.addAll(loop);
+      }
+    }
+    return brief;
   }
 
   /// The blocks that run on every trip of a loop or on some of them, unless

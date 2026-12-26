@@ -70,6 +70,21 @@ extension on _Builder {
     );
   }
 
+  /// Runs [body] for each element of what [source], of the class [cls], goes
+  /// through itself, as an [element].
+  bool _walkCast(
+    Node node,
+    _Typed source,
+    _Class cls,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) => _walk(
+    node,
+    _readField(source.word, _fieldNamed(cls, '_source')),
+    model.objectQuestionType,
+    (value, own) => body(_checked(element, value, own: own), element),
+  );
+
   /// What `_nextOf`, or `_nextCounted`, gives for the arguments [place], if every list holds an
   /// [element] the same way. Then the list need not tell how to read one, and
   /// all elements that are held the same way share this function.
@@ -111,6 +126,8 @@ extension on _Builder {
             );
           },
           () {
+            // A loop leaves here once. An iterator is the rarer source.
+            f._rare();
             final given = f._staticCall(rest, [walked, length]);
             final more = f._fieldOf(given, 0), value = f._fieldOf(given, 1);
             return step(
