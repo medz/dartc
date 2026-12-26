@@ -127,6 +127,7 @@ Future<void> _writeReleases(
       [
         library.path,
         version,
+        '-Ddartc.isolates=false',
         '--emit=shared',
         '--target=$label',
         '--symbols',

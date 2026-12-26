@@ -271,6 +271,11 @@ external (Iterator<E>, int) startWalk<E>(Iterable<E> elements);
 /// [restOf] tells what is next.
 external (int, E?) nextIn<E>(Iterator<E> walked, int length, int index);
 
+/// The last of the first [left] elements of the list that [startWalk] gave with
+/// its [length], and [left], or zero where that is no list, has another length
+/// or [left] is zero.
+external (int, E?) priorIn<E>(Iterator<E> walked, int length, int left);
+
 /// The next element of an iterator that [startWalk] gave, and 1, or null and
 /// zero at the end. At the end of a list it only checks the [length].
 external (int, E?) restOf<E>(Iterator<E> walked, int length);
