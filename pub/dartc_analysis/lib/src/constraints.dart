@@ -292,23 +292,19 @@ final class Constraints(
   /// which are not type arguments: the type parameter itself, or what that is
   /// known to be where only this fits. One can be the bound of another.
   List<TypeId> _demoted(List<TypeId> solution) {
-    final promoted = [
-      for (final (i, type) in solution.indexed)
-        if (_types.kind(type) == .promoted) (i, type),
+    bool isPromoted(TypeId type) => _types.kind(type) == .promoted;
+    if (!solution.any(isPromoted)) return solution;
+    final types = [
+      for (final type in solution)
+        isPromoted(type) ? _types.variable(_types.variableOf(type)) : type,
     ];
-    if (promoted.isEmpty) return solution;
-    final types = [...solution];
-    for (final (i, type) in promoted) {
-      types[i] = _types.variable(_types.variableOf(type));
-    }
-    for (var isDone = false; !isDone;) {
-      isDone = true;
-      for (final (i, type) in promoted) {
-        final known = _types.promotionOf(type);
-        if (types[i] == known || _fits(i, types)) continue;
-        types[i] = known;
-        isDone = false;
-      }
+    for (var i = 0; i < _count; i++) {
+      if (!isPromoted(solution[i])) continue;
+      final known = _types.promotionOf(solution[i]);
+      if (types[i] == known || _fits(i, types)) continue;
+      types[i] = known;
+      // The bounds of those in front can have changed.
+      i = -1;
     }
     return types;
   }
@@ -320,13 +316,12 @@ final class Constraints(
   /// type parameter that nothing is known of yet can be as far as its bound.
   bool _fits(int index, List<TypeId> solution) {
     final bound = _boundIn([
-      for (final (i, type) in solution.indexed)
-        type == TypeId.unknown ? _boundOf(i) : type,
+      for (var i = 0; i < _count; i++)
+        solution[i] == TypeId.unknown ? _boundOf(i) : solution[i],
     ], index);
-    return [bound, _merged(index).upper].every(
-      (above) =>
-          !_types.isKnown(above) || _subtypes.isSubtype(solution[index], above),
-    );
+    final type = solution[index], upper = _merged(index).upper;
+    return _subtypes.isSubtype(type, bound) &&
+        (!_types.isKnown(upper) || _subtypes.isSubtype(type, upper));
   }
 
   TypeId _groundedSolution(({TypeId lower, TypeId upper}) merged) {

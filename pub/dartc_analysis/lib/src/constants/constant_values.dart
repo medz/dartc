@@ -83,15 +83,16 @@ final class ConstantValues(final Program program) {
     try {
       return _bodies[id] ??= Inference(program, id).infer();
     } on ProgramFailure catch (failure) {
-      _inBodies.add(failure);
+      _inBody = failure;
       rethrow;
     }
   }
 
-  final _inBodies = <ProgramFailure>{};
+  ProgramFailure? _inBody;
 
-  /// Whether [failure] is one of the code itself, whatever its values are.
-  bool isInBody(ProgramFailure failure) => _inBodies.contains(failure);
+  /// Whether the last [failure] is one of the code itself, whatever its values
+  /// are.
+  bool isInBody(ProgramFailure failure) => identical(failure, _inBody);
 
   // Types.
 
