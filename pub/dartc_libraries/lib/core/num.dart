@@ -48,6 +48,12 @@ sealed class num implements Comparable<num> {
   double toDouble();
 
   num clamp(num lowerLimit, num upperLimit) {
+    if (this is int && lowerLimit is int && upperLimit is int) {
+      if (lowerLimit <= upperLimit) {
+        if (this < lowerLimit) return lowerLimit;
+        return this > upperLimit ? upperLimit : this;
+      }
+    }
     if (lowerLimit.compareTo(upperLimit) > 0) {
       throw ArgumentError.value(
         lowerLimit,
