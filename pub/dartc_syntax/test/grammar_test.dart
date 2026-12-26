@@ -87,6 +87,21 @@ void main() {
     });
   });
 
+  test('takes the type of a function before a field and what super takes', () {
+    const members = {
+      'C(void Function() this.a);':
+          '⟨d new ( ⟨f ⟨t ⟨t void ⟩ Function ( ) ⟩ this . a ⟩ ) ⟩',
+      'C(a Function(b)? super.c);':
+          '⟨d new ( ⟨f ⟨t ⟨t a ⟩ Function ( ⟨f ⟨t b ⟩ ⟩ ) ? ⟩ super . c ⟩ ) ⟩',
+      'C({required Function<a>(a) this.b});': '⟨d new ( { ⟨f required ⟨t Function < ⟨f a ⟩ > ( ⟨f ⟨t a ⟩ ⟩ ) ⟩ this . b ⟩ } ) ⟩',
+      'C(void Function());': '⟨d new ( ⟨f ⟨t void ⟩ Function ( ) ⟩ ) ⟩',
+      'C(void this.a());': '⟨d new ( ⟨f ⟨t void ⟩ this . a ( ) ⟩ ) ⟩',
+    };
+    members.forEach((source, tokens) {
+      expect(_member(source), tokens, reason: source);
+    });
+  });
+
   test('lets the grammar decide where a function can be', () {
     expect(
       _member('C() : a = (b) { c; }'),
