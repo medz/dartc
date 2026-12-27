@@ -227,6 +227,23 @@ void everywhere() {
   final none = Holder(Float32x4.splat(double.nan)), zero = Float32x4.zero();
   print(compared(none.value, Float32x4.splat(double.nan)).toSet());
   print(compared(zero, Float32x4.splat(-0.0)).toSet());
+  // What is bound to a value is bound to its bits.
+  final text = b.place.toString, other = b.marks.withX;
+  print([text == b.place.toString, text == zero.toString]);
+  print([other == b.marks.withX, other.hashCode == b.marks.withX.hashCode]);
+  final Object scale = b.place.scale, again = same(b.place.scale)!;
+  print([scale == again, scale.hashCode == again.hashCode]);
+  for (final use in [
+    () => Expando<int>()[b.place] = 1,
+    () => WeakReference<Object>(b.marks),
+    () => Finalizer<int>((_) {}).attach(b.place, 1),
+  ]) {
+    try {
+      use();
+    } on ArgumentError catch (e) {
+      print(e.message);
+    }
+  }
   final wide = Float64x2(double.nan, 0);
   print(compared(wide, Holder(wide).value).toSet());
   print(compared(wide, Float64x2(double.nan, -0.0)).toSet());
