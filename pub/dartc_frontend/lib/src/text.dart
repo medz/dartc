@@ -400,37 +400,31 @@ extension on _Builder {
         plain,
       );
     }
-    final origins = {for (final t in targets) t.tag: _originOf(t.element)};
+    final names = {for (final t in targets) t.tag: _nameOf(t.element)};
     return _joined([
-      'Closure: ',
-      _runtimeType(function),
       _tellByTag(
         model.stringType,
         tag,
-        origins.map(
-          (t, text) => .new(t, _address(sources._string(text).symbol)),
-        ),
+        names.map((t, text) => .new(t, _address(sources._string(text).symbol))),
         (tabled) => _selectByTag(
           [
-            for (final MapEntry(:key, :value) in origins.entries)
+            for (final MapEntry(:key, :value) in names.entries)
               if (!tabled.contains(key)) (key, value),
           ],
           () => tag,
           (text, _, _) => _text(text),
         ),
       ),
+      _runtimeType(function),
     ]);
   }
 
-  /// What the text of the function [e] says after its type. An unnamed
-  /// constructor is torn off as `new`.
-  String _originOf(ExecutableElement e) {
+  /// The name of the function [e] with that of the class around it, or an
+  /// empty one if it is local.
+  String _nameOf(ExecutableElement e) {
     if (e is LocalFunctionElement) return '';
-    final name = e is ConstructorElement
-        ? '${e.enclosingElement.name}.${e.name}'
-        : e.name;
-    final kind = e is MethodElement && !e.isStatic ? '' : ' static';
-    return " from Function '$name':$kind.";
+    final name = e.name ?? '', around = e.enclosingElement?.name ?? '';
+    return around == '' ? name : '$around.$name';
   }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
