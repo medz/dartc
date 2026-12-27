@@ -343,12 +343,14 @@ jobs:
           echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
           line="${GITHUB_BASE_REF#v}"
           if [[ "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" =~ \
-            ^workflow_dispatch/backport/([0-9]+\.[0-9]+)- ]]; then
-            # The Maintenance workflow runs a backport by hand, as the pull
+            ^workflow_dispatch/(backport|forward)/([0-9]+\.[0-9]+|main)- ]]; then
+            # The Maintenance workflow runs a port by hand, as the pull
             # request that its token opens starts no run.
-            line="${BASH_REMATCH[1]}"
+            line="${BASH_REMATCH[2]}"
             # Where it left the branch, which may have moved on since.
-            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/v$line...$GITHUB_SHA" \
+            target="v$line"
+            [ "$line" != main ] || target=main
+            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$target...$GITHUB_SHA" \
               --jq .merge_base_commit.sha)"
             git fetch --depth 1 origin "$base"
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then

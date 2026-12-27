@@ -47,4 +47,41 @@ void main() {
     expect(end(1, 1), _day('2027-11-01'));
     expect(end(2, 0), isNull);
   });
+
+  test('takes a fix of a line up, past what a label skips', () {
+    final releases = _releases({
+      'v0.8.0': '2027-01-01',
+      'v0.9.0': '2027-02-01',
+      'v0.10.0': '2027-03-01',
+    });
+    const eight = (major: 0, minor: 8), nine = (major: 0, minor: 9);
+    String? next(
+      Line from, {
+      Set<String> skipped = const {},
+      Set<Line> branches = const {eight},
+      String now = '2027-03-10',
+    }) => nextOf(
+      from,
+      releases,
+      branches: branches,
+      skipped: skipped,
+      now: _day(now),
+    );
+
+    expect(next(eight), '0.9');
+    expect(next(nine), 'main');
+    // It fits 0.9 and not main.
+    expect(next(nine, skipped: {'main'}), isNull);
+    expect(next(eight, skipped: {'0.9'}), 'main');
+    expect(next(eight, skipped: {'0.9', 'main'}), isNull);
+    // 0.9 has ended, and 0.10 has no branch until it needs one.
+    expect(next(eight, now: '2027-04-01'), 'main');
+    expect(next(nine, branches: {(major: 0, minor: 10)}), '0.10');
+  });
+
+  test('leaves what prepares a release or changes only workflows', () {
+    expect(upkeep(['CHANGELOG.md', 'pub/dartc/pubspec.yaml']), isTrue);
+    expect(upkeep(['.github/workflows/ci.yml']), isTrue);
+    expect(upkeep(['lib/a.dart', 'changes/a.md']), isFalse);
+  });
 }

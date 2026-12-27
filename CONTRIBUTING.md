@@ -283,11 +283,19 @@ version before the latest one:
 Its patch releases come from the branch `v<major>.<minor>`, made only when
 there is something to fix there.
 
-- Fix `main` first. Then label the merged pull request
-  `backport <major>.<minor>`. The [Maintenance](.github/workflows/maintenance.yml)
-  workflow makes the branch from the last release of that version if there is
-  none, picks the fix and opens a pull request to it. It says so on the pull
-  request where it cannot.
+- A fix that `main` needs too goes to `main` first. Label the merged pull
+  request `backport <major>.<minor>`, once for each version that takes it.
+- A fix that starts on a maintenance branch goes up without being asked: to the
+  next maintained version, and from there to `main`. Where it does not belong,
+  label the pull request `skip <major>.<minor>` or `skip main` and write a line
+  `skip <major>.<minor>: <reason>` or `skip main: <reason>` in it or in a
+  comment. Closing a pull request that was opened for it does the same.
+- The [Maintenance](.github/workflows/maintenance.yml) workflow picks the fix,
+  making a branch from the last release of its version if there is none, and
+  opens the pull request. Where it cannot, it says so on the pull request. It
+  runs on each push to `main`, every four hours and by hand.
+- A release fails while it lacks a fix of an earlier version that no label skips
+  with a reason.
 - Release from the branch as from `main`, on a commit of the branch. Then add
   the section of the release to CHANGELOG.md on `main`.
 - Once the version is no longer maintained, the same workflow deletes the

@@ -1,15 +1,15 @@
 # Keeps the branches that maintain an earlier minor version, v<major>.<minor>:
-# a label `backport <major>.<minor>` picks a merged pull request onto one, and
-# each day those of versions no longer maintained are deleted.
+# merged fixes are taken to the branches they belong on, up and down, and each
+# day those of versions no longer maintained are deleted.
 name: Maintenance
 
+# Every run is that of main, and looks for what is left to do, so none is lost.
+# A merge into a maintenance branch waits for the next run on the clock.
 on:
-  # The token may write, so only tool/maintenance.dart of main runs here, and
-  # nothing of the pull request.
-  pull_request_target:
-    types: [closed, labeled]
+  push:
     branches: [main]
   schedule:
+    - cron: '17 */4 * * *'
     - cron: '37 6 * * *'
   # A run by hand only tells what it would delete, unless asked.
   workflow_dispatch:
@@ -23,18 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  backport:
-    if: >-
-      github.event_name == 'pull_request_target' &&
-      github.event.pull_request.merged &&
-      (github.event.action == 'closed' &&
-      contains(join(github.event.pull_request.labels.*.name, ','), 'backport ') ||
-      startsWith(github.event.label.name, 'backport '))
+  sync:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    # One run of a pull request at a time, and none replaces another that waits.
-    concurrency:
-      group: backport-${{ github.event.pull_request.number }}
-      queue: max
+    concurrency: maintenance-sync
     permissions:
       actions: write
       contents: write
@@ -42,27 +34,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: main
           fetch-depth: 0
       - uses: dart-lang/setup-dart@v1
       - run: dart pub get
       - env:
           GH_TOKEN: ${{ github.token }}
-          PULL: ${{ github.event.pull_request.number }}
-          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
-          LABELS: >-
-            ${{ github.event.action == 'labeled' &&
-            format('["{0}"]', github.event.label.name) ||
-            toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          lines="$(jq -r '.[] | select(startswith("backport ")) | ltrimstr("backport ")' <<< "$LABELS")"
-          # shellcheck disable=SC2086
-          dart tool/maintenance.dart backport "$PULL" "$COMMIT" $lines
+          dart tool/maintenance.dart sync
 
   clean:
-    if: github.event_name != 'pull_request_target'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.schedule == '37 6 * * *'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
