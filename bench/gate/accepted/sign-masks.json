@@ -1,6 +1,6 @@
 {
   "why": "signMask of Float32x4, Int32x4 and Float64x2 takes one instruction on x64 and four or five on ARM64 instead of eleven operations. A comparison with its mask takes a third of the time. No other program changes. The changes to lanes since #955 together stay below the 7.5 KB which that one took off the compiler.",
   "bytes": {
-    "dartc": 1172
+    "dartc": 1164
   }
 }
