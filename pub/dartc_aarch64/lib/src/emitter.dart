@@ -393,6 +393,8 @@ final class FunctionEmitter(
         _makeLanes(id, operation);
       case LaneWord(:final value, :final index):
         _takeLane(id, value, index);
+      case LaneSigns():
+        _takeSigns(id, operation);
       case ConstI64():
         break;
       default:

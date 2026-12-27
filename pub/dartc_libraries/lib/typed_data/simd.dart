@@ -323,7 +323,7 @@ final class Float32x4._(final double _low, final double _high) {
   Float32x4 clamp(Float32x4 lowerLimit, Float32x4 upperLimit) =>
       min(upperLimit).max(lowerLimit);
 
-  int get signMask => _signs(_low, _high);
+  int get signMask => signsOfSingles(_halves);
 
   Float32x4 shuffle(int mask) => shuffleMix(this, mask);
 
@@ -380,12 +380,6 @@ double _first(double half, int bits) =>
 double _second(double half, int bits) =>
     doubleFromBits(doubleBits(half) & 0xffffffff | bits << 32);
 
-/// The sign bits of four lanes, that of the first one lowest.
-int _signs(double low, double high) {
-  final a = doubleBits(low), b = doubleBits(high);
-  return a >>> 31 & 1 | a >>> 62 & 2 | b >>> 29 & 4 | b >>> 60 & 8;
-}
-
 /// Two 64-bit floating-point numbers.
 final class Float64x2._(final double x, final double y) {
   factory(double x, double y) = Float64x2._;
@@ -423,7 +417,7 @@ final class Float64x2._(final double x, final double y) {
   Float64x2 clamp(Float64x2 lowerLimit, Float64x2 upperLimit) =>
       min(upperLimit).max(lowerLimit);
 
-  int get signMask => doubleBits(x) >>> 63 | doubleBits(y) >>> 63 << 1;
+  int get signMask => signsOfDoubles(_halves);
 
   Float64x2 withX(double x) => Float64x2._(x, y);
 

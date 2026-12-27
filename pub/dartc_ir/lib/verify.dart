@@ -172,6 +172,7 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
         SelectLanes() => op.inputs,
         StoreLanes(:final value) ||
         LaneWord(:final value) ||
+        LaneSigns(:final value) ||
         RootLanes(:final value) ||
         WidenLanes(:final value) ||
         NarrowLanes(:final value) ||

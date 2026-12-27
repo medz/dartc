@@ -88,6 +88,8 @@ extension on _Builder {
     final op = switch (name) {
       'rootSingles' => LanesRoot(.word32, lanes()),
       'rootDoubles' => LanesRoot(.word, lanes()),
+      'signsOfSingles' => SignsOf(.word32, lanes()),
+      'signsOfDoubles' => SignsOf(.word, lanes()),
       'lowDoubles' => DoublesOf(lanes(), upper: false),
       'highDoubles' => DoublesOf(lanes(), upper: true),
       'singlesOf' => SinglesOf(lanes()),
@@ -106,6 +108,7 @@ extension on _Builder {
         null => throw const _OutsideSlice(),
       },
     };
-    return _halvesOf(_define(op));
+    final value = _define(op);
+    return op is SignsOf ? _integer(value) : _halvesOf(value);
   }
 }

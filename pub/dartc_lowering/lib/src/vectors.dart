@@ -8,6 +8,7 @@ extension on _Lowering {
       floating: true,
     ),
     LanesRoot(:final lanes, :final width) => RootLanes(lanes, width),
+    SignsOf(:final lanes, :final width) => LaneSigns(lanes, width),
     DoublesOf(:final singles, :final upper) => WidenLanes(
       singles,
       upper: upper,

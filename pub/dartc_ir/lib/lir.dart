@@ -32,6 +32,7 @@ sealed class WordOp() implements Operation {
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
     LaneWord(:final value) ||
+    LaneSigns(:final value) ||
     RootLanes(:final value) ||
     WidenLanes(:final value) ||
     NarrowLanes(:final value) ||

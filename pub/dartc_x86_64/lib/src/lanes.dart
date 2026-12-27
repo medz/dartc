@@ -191,9 +191,11 @@ extension on _Emitter {
     }
   }
 
-  void _takeLane(int d, ValueId value, int index) {
-    final lanes = _readLanes(value, _floatTemp);
-    if (index == 0) return _copy(d, lanes + _xmm);
+  void _takeFrom(int lanes, int d, WordOp op) {
+    if (op case LaneSigns(:final width)) {
+      return a.sse(width == .word ? .movmskpd : .movmskps, d, lanes);
+    }
+    if ((op as LaneWord).index == 0) return _copy(d, lanes + _xmm);
     final to = d >= _xmm ? d : _floatTemp;
     a
       ..sse(.pshufd, to - _xmm, lanes)
