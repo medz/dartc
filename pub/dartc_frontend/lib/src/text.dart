@@ -373,8 +373,7 @@ extension on _Builder {
       for (final t in _targetsOf(kind)) t.tag,
   };
 
-  /// The name of [function] and its type, if it is one of
-  /// [shown]. Such a text is the only way from a function to its name.
+  /// The declaration of [function], if it is one of [shown]. Such a text is the only way from a function to its name.
   _Typed _functionText(_Typed function, [Set<int>? shown]) {
     final kind = function.kind as _Functions, targets = kind.targets;
     if (kind.isOpen) {
@@ -400,9 +399,9 @@ extension on _Builder {
         plain,
       );
     }
-    final names = {for (final t in targets) t.tag: _nameOf(t.element)};
-    return _joined([
-      'Function ',
+    final names = {for (final t in targets) t.tag: _declaredName(t.element)};
+    return _callOwn('_describeFunction', const [], [
+      _describedText(_runtimeType(function)),
       _tellByTag(
         model.stringType,
         tag,
@@ -416,16 +415,28 @@ extension on _Builder {
           (text, _, _) => _text(text),
         ),
       ),
-      _runtimeType(function),
     ]);
   }
 
-  /// The name of the function [e], with that of the class around it. It is
-  /// empty for a function expression.
-  String _nameOf(ExecutableElement e) {
-    if (e is LocalFunctionElement) return e.name;
-    final around = e.enclosingElement?.name ?? '';
-    return around == '' ? e.name : '$around.${e.name}';
+  /// The name of [e] as `_describeFunction` takes it.
+  String _declaredName(ExecutableElement e) => switch (e) {
+    // All share this. Names of their own would add much more than they tell.
+    LocalFunctionElement(name: '') => '<closure>',
+    ConstructorElement(enclosingElement: ExtensionTypeElement()) =>
+      ' ${_nameWithin(e)}',
+    ConstructorElement() => '.${e.name}',
+    MethodElement(isStatic: true) => 'static ${_nameWithin(e)}',
+    _ => _nameWithin(e),
+  };
+
+  /// The name of [e] with those of the declarations around it.
+  String _nameWithin(Element e) {
+    final name = e.name ?? '', around = e.enclosingElement;
+    if (e is LocalFunctionElement) {
+      return '${_nameWithin(e.owner)}.${name == '' ? '<closure>' : name}';
+    }
+    final outer = around is InstanceElement ? around.name : '';
+    return outer == '' ? name : '$outer.$name';
   }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {

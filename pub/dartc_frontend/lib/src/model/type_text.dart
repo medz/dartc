@@ -22,8 +22,7 @@ String typeText(DartType type, [List<TypeParameterElement> outer = const []]) {
     ),
     _ => type.key,
   };
-  if (!type.isNullable) return own;
-  return type is FunctionType ? '($own)?' : '$own?';
+  return type.isNullable ? '$own?' : own;
 }
 
 String _functionText(FunctionType type, List<TypeParameterElement> outer) {
@@ -54,8 +53,8 @@ String _functionText(FunctionType type, List<TypeParameterElement> outer) {
         : named,
     named.isEmpty ? ']' : '}',
   );
-  return '${generic.isEmpty ? '' : '<${generic.join(', ')}>'}$parameters'
-      ' => ${text(type.returnType)}';
+  return '${text(type.returnType)} Function'
+      '${generic.isEmpty ? '' : '<${generic.join(', ')}>'}$parameters';
 }
 
 String _listed(

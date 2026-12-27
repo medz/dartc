@@ -140,6 +140,9 @@ jobs:
             # The limits fall on main, and the gate holds each change to them.
             gated="$(digest)"
             gated+="-$(git rev-parse --short=12 HEAD:bench/gate/limits.json)"
+            # A maintenance branch is held to the releases of its own line.
+            [[ ! "$GITHUB_BASE_REF" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+              gated+="-$GITHUB_BASE_REF"
           fi
           # Whether the job $1 passed for $2, as .github/actions/passed records
           # for a pull request of this repository.
@@ -338,13 +341,37 @@ jobs:
             echo "$1=$name" >> "$GITHUB_OUTPUT"
           }
           echo "own=$(named HEAD)" >> "$GITHUB_OUTPUT"
-          test "$GITHUB_EVENT_NAME" = pull_request || exit 0
-          measure base HEAD^1
+          line="${GITHUB_BASE_REF#v}"
+          if [[ "$GITHUB_EVENT_NAME/$GITHUB_REF_NAME" =~ \
+            ^workflow_dispatch/(backport|forward)/([0-9]+\.[0-9]+|main)- ]]; then
+            # The Maintenance workflow runs a port by hand, as the pull
+            # request that its token opens starts no run.
+            line="${BASH_REMATCH[2]}"
+            # Where it left the branch, which may have moved on since.
+            target="v$line"
+            [ "$line" != main ] || target=main
+            base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$target...$GITHUB_SHA" \
+              --jq .merge_base_commit.sha)"
+            git fetch --depth 1 origin "$base"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            exit 0
+          fi
+          measure base "$base"
           # Small rises that each pass add up, so what is measured is also held
           # to the latest release.
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$line" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            # That of the line that the branch maintains.
+            tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select((.draft or .prerelease) | not) | .tag_name |
+              select(startswith(\"v$line.\"))" | sed -n 1p)
+          else
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
           git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
           measure release "$tag"
+          echo 'compare=--base=gate-base.json --release=gate-release.json' >> "$GITHUB_OUTPUT"
       - if: steps.measures.outputs.base
         uses: actions/upload-artifact@v7
         with:
@@ -359,10 +386,7 @@ jobs:
           path: gate-release.json
           retention-days: 30
           overwrite: true
-      - run: >-
-          dart tool/gate.dart --out=gate-own.json
-          ${{ github.event_name == 'pull_request' &&
-          '--base=gate-base.json --release=gate-release.json' || '' }}
+      - run: dart tool/gate.dart --out=gate-own.json ${{ steps.measures.outputs.compare }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.measures.outputs.own }}

@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Fixes go into the latest release. Please check that a problem is still there
-in it before reporting.
+Fixes go into the latest release, and for a while into the minor version
+before it, as [CONTRIBUTING.md](CONTRIBUTING.md#earlier-versions) says. Please
+check that a problem is still there before reporting.
 
 ## Reporting a vulnerability
 

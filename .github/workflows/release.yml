@@ -216,6 +216,8 @@ jobs:
     permissions:
       actions: read
       contents: write
+      # For the check that no fix of an earlier version is missing.
+      pull-requests: read
       # pub.dev knows the workflow by the token that GitHub signs for it.
       id-token: write
     steps:
@@ -259,12 +261,19 @@ jobs:
             > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
       - run: cd pub/dartc && dart pub publish --dry-run
-      - name: Check that the tag names this version of a commit of main
+      - name: Check that no fix of an earlier version is missing
+        # The nightly build releases no version.
+        if: inputs.ref == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dart tool/maintenance.dart check "${{ steps.package.outputs.version }}"
+      - name: Check that the tag names this version of main or of its line
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           version="${{ steps.package.outputs.version }}"
           test "$GITHUB_REF_NAME" = "v$version"
-          git merge-base --is-ancestor HEAD origin/main
+          git merge-base --is-ancestor HEAD origin/main ||
+            git merge-base --is-ancestor HEAD "origin/v$(cut -d. -f1,2 <<< "$version")"
       # The release stays a draft until pub.dev has the package, which nobody
       # can take back from there. A run that failed can be run again: it keeps
       # the draft and what pub.dev already has.
@@ -297,4 +306,14 @@ jobs:
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        # A release of an earlier line leaves the latest one as it is, which
+        # the install scripts take.
+        run: |
+          # A tag whose release failed does not count.
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          highest="$(printf '%s\n' "$published" "$GITHUB_REF_NAME" |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          latest=false
+          test "$highest" != "$GITHUB_REF_NAME" || latest=true
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$latest"
