@@ -159,9 +159,12 @@ bool _isSubtype(InterfaceType a, DartType b) => a.model.isSubtypeOf(a, b);
 final class _Field(
   final int slot,
   final _Kind kind,
-  final int size, [
+  final int size, {
   final _Content? content,
-]) {
+
+  /// Whether it is the second half of an object of lanes.
+  final bool isUpper = false,
+}) {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -217,7 +220,7 @@ _Field? _sameField(List<_Member> members) {
       field.kind,
       min(field.size, common.size),
       // Nothing is known of two that only lie at the same place.
-      identical(field.content, common.content) ? field.content : null,
+      content: identical(field.content, common.content) ? field.content : null,
     );
   }
   return common;
@@ -371,7 +374,13 @@ final class _Class(
         final content = kind is! _Late && _canBeNull(kind)
             ? objects.contents[f] ??= _Content()
             : null;
-        result[_FieldOf(f, nth)] = _Field(next, kind, size, content);
+        result[_FieldOf(f, nth)] = _Field(
+          next,
+          kind,
+          size,
+          content: content,
+          isUpper: element.isLanes && next > _reserved,
+        );
         next += kind.lanes.length;
       }
     }

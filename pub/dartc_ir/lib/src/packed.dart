@@ -50,7 +50,10 @@ final class PackedForms([Iterable<MirOp> known = const []]) {
         known.reference == op.reference &&
         switch (op) {
           ReadField() => known is ReadField && op.weak == known.weak,
-          WriteField() => known is WriteField && op.memo == known.memo,
+          WriteField() =>
+            known is WriteField &&
+                op.memo == known.memo &&
+                op.isUpper == known.isUpper,
         };
   }
 

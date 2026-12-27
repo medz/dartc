@@ -33,7 +33,7 @@ extension on _Lowering {
       null => RepeatLane(low, .word, floating: true),
     },
     final n? when n == _knownNumber(high) => RepeatLane(low, .word),
-    _ => JoinWords(low, high),
+    _ => _loadOf(low, high) ?? JoinWords(low, high),
   };
 
   /// What both halves of the word [v] are.
@@ -46,6 +46,61 @@ extension on _Lowering {
     },
     _ => null,
   };
+
+  /// The value of which [low] and [high] are the halves.
+  ValueId _whole(ValueId low, ValueId high) =>
+      switch ((_sources[low], _sources[high])) {
+        (HalfOf(:final lanes, index: 0), HalfOf(lanes: final other, index: 1))
+            when lanes == other =>
+          lanes,
+        _ => _add(_ofHalves(low, high)),
+      };
+
+  /// Reads [low] and [high] at once if they are from words side by side that
+  /// nothing has written since.
+  WordOp? _loadOf(ValueId low, ValueId high) {
+    if (_sources[low] is! ReadField && _sources[low] is! ReadBinding) {
+      return null;
+    }
+    LoadWord? lower, upper;
+    for (final (id, op) in _definitions.reversed) {
+      if (op.effects.writes.isNotEmpty) return null;
+      if (op is! LoadWord) continue;
+      if (id == low) lower = op;
+      if (id == high) upper = op;
+      if (lower == null || upper == null) continue;
+      return lower.address == upper.address && lower.offset + 8 == upper.offset
+          ? LoadLanes(lower.address, lower.offset)
+          : null;
+    }
+    return null;
+  }
+
+  /// Stores [value], with the word before it if that is its lower half.
+  WordOp _storeHalf(
+    ValueId address,
+    ValueId value,
+    int offset, {
+    required bool isUpper,
+  }) {
+    var at = isUpper ? _definitions.length - 1 : -1;
+    while (at >= 0 && _definitions[at].$2 is ComputeOp) {
+      at--;
+    }
+    if (at >= 0) {
+      if (_definitions[at].$2
+          case StoreWord(
+            address: final same,
+            value: final lower,
+            offset: final before,
+          )
+          when same == address && before == offset - 8) {
+        _definitions.removeAt(at);
+        return StoreLanes(address, _whole(lower, value), before);
+      }
+    }
+    return StoreWord(address, value, .word, offset);
+  }
 
   WordOp _shuffle(ShuffledLanes op) {
     final ShuffledLanes(:left, :right, :order) = op;

@@ -233,7 +233,11 @@ extension on _Builder {
     final members = [for (final c in own.classes) lookup(c)];
     final field = args.isEmpty ? _sameField(members) : null;
     if (field != null) {
-      return _as(_readField(self.word, field), held ?? field.kind);
+      final value = _readField(self.word, field);
+      return _as(
+        value,
+        held ?? (field.kind is _Lanes ? value.kind : field.kind),
+      );
     }
     // Each class keeps the values of its own type argument in its own way.
     final kinds = {for (final m in members) m.field?.kind};
