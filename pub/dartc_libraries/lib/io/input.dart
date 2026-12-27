@@ -1,22 +1,25 @@
 part of 'io.dart';
 
-/// The most that one read gives.
+/// How much one read gives, unless somebody asks for another number of bytes.
 const _blockSize = 65536;
+
+/// The most that one read gives. Four of the longest records of TLS fit.
+const _mostRead = _blockSize + 256;
 
 /// Where reads put their bytes. A list of its own size gets few of them, and
 /// many keep the block.
-var _block = Bytes.unset(_blockSize);
+var _block = Bytes.unset(_mostRead);
 
 /// Reads up to [most] bytes of what [file] has now. Gives an error code if it
 /// has none or fails, and no bytes at the end.
 (Uint8List, int) _readBlock(int file, [int most = _blockSize]) {
-  final length = readFile(file, _block, 0, min(most, _blockSize));
+  final length = readFile(file, _block, 0, min(most, _mostRead));
   if (length <= _blockSize ~/ 2) {
     return (_listOf(_block, max(0, length)), length);
   }
-  _block.fill(length, _blockSize, 0);
+  _block.fill(length, _mostRead, 0);
   final bytes = listOf(_block, length) as Uint8List;
-  _block = Bytes.unset(_blockSize);
+  _block = Bytes.unset(_mostRead);
   return (bytes, length);
 }
 

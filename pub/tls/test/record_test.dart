@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:tls/src/aead.dart';
+import 'package:tls/src/channel.dart';
 import 'package:tls/src/cipher_suite.dart';
 import 'package:tls/src/input.dart';
 import 'package:tls/src/record.dart';
@@ -58,6 +59,33 @@ void _arrival() {
       expect(nextRecord(input, longestText)?.sublist(5), everyElement(i & 255));
     }
     expect(nextRecord(input, longestText), isNull);
+  });
+
+  test('is best read up to the end of a record', () {
+    final channel = Channel(isClient: true);
+    Uint8List record(int length) =>
+        Unprotected().seal(ContentType.applicationData, Uint8List(length));
+    void add(Uint8List bytes) {
+      channel.add(bytes);
+      while (channel.next() != null) {}
+    }
+
+    // Nobody knows yet how long records are.
+    expect(channel.wholeRecords(1000), 1000);
+    add(Uint8List.sublistView(record(95), 0, 10));
+    expect(channel.wholeRecords(1000), 990);
+    expect(channel.wholeRecords(10), 10);
+    add(Uint8List.sublistView(record(95), 10));
+    expect(channel.wholeRecords(1000), 1000);
+    expect(channel.wholeRecords(999), 900);
+    expect(channel.wholeRecords(99), 99);
+    // One of another length is over before the next ones count.
+    add(Uint8List.sublistView(record(295), 0, 4));
+    expect(channel.wholeRecords(1000), 996);
+    add(Uint8List.sublistView(record(295), 4, 5));
+    expect(channel.wholeRecords(1000), 995);
+    add(Uint8List.sublistView(record(295), 5));
+    expect(channel.wholeRecords(1000), 900);
   });
 
   test('has a limit', () {

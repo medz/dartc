@@ -55,6 +55,10 @@ final class TlsSession._(
 
   var _isClosed = false;
 
+  /// How many bytes to read next, at most [most], so that they likely end with
+  /// a record.
+  int wholeRecords(int most) => _side.wholeRecords(most);
+
   /// Takes what the other side sent. Nobody else may change [data] any more.
   void receive(Uint8List data) => _side.add(data);
 

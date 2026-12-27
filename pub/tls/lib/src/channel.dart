@@ -39,6 +39,16 @@ final class Channel({required bool isClient}) {
   bool get isClosed => _isClosed;
   var _isClosed = false;
 
+  /// The bytes of the last record, or one before the first.
+  var _usual = 1;
+
+  /// How many bytes, at most [most], end a record together with those that have
+  /// arrived, if all are as long as the last one.
+  int wholeRecords(int most) {
+    final count = most ~/ _usual * _usual - _arrived.length;
+    return count > 0 ? count : most;
+  }
+
   /// Takes what the network brought.
   void add(Uint8List bytes) => _arrived.add(bytes);
 
@@ -63,6 +73,7 @@ final class Channel({required bool isClient}) {
       if (message != null) return (ContentType.handshake, message);
       final record = nextRecord(_arrived, _reading.limit);
       if (record == null) return null;
+      _usual = record.length;
       final isChange = record[0] == ContentType.changeCipherSpec;
       if (_early > 0 && _isEarly(record)) continue;
       final (type, content) = isChange && dropsChanges

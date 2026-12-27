@@ -206,12 +206,15 @@ final class _RawSocket(
   @override
   int available() => _isClosed ? 0 : availableBytes(_file);
 
+  /// How many bytes a read gives that asks for no number.
+  var _usual = _blockSize;
+
   @override
   Uint8List? read([int? len]) {
     if (len != null && len < 0) throw ArgumentError.value(len, 'len');
     if (_isClosed || _isReadOver || len == 0) return null;
     // The end and errors follow as events.
-    final (bytes, result) = _readBlock(_file, len ?? _blockSize);
+    final (bytes, result) = _readBlock(_file, len ?? _usual);
     _wasRead();
     return result <= 0 ? null : bytes;
   }
