@@ -117,6 +117,10 @@ final class _Ranges(final MirFunction _body) {
                 GrowArray(:final length) ||
                 NewByteList(:final length)) {
           _between(length, _Point(b.id, .end), 0, _longest);
+        } else if (op case WriteElement(:final index)) {
+          // A storage write requires an index in bounds. Only a path that
+          // has made the write may use that fact.
+          _between(index, _Point(b.id, .end), 0, _longest - 1);
         }
       }
       if (b.end case Branch(:final condition, :final yes, :final no)
@@ -544,9 +548,11 @@ final class _Ranges(final MirFunction _body) {
     return holds;
   }
 
-  /// Whether [base] has its value when control enters [block].
+  /// Whether [base] has its value when control enters [block]. A literal
+  /// stands for its number even if the comparison defines it later.
   bool _known(ValueId? base, BlockId block) =>
       base == null ||
+      _graph.ops[base] is IntLiteral ||
       _dominators.dominates(_body.homes[base]!, block) &&
           (_body.homes[base] != block || !_graph.ops.containsKey(base));
 

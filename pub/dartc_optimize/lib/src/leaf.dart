@@ -36,9 +36,25 @@ final class _Leaf(final MirFunction body) {
   /// unless it fails, and few enough for the time of the call to count.
   late final guarded = straight && _usual.isEmpty && _room <= 64;
 
+  /// A call on just one arm of a test of a library variable. Nothing in
+  /// the caller has to be passed until that arm is taken. Allow for setting
+  /// up the outer call, another such call and the test.
+  late final guardsCall =
+      body.blocks.first.end is Branch &&
+      body.blocks.first.has(.binding) &&
+      _room <= 2 * _callRoom + 1 &&
+      !loops &&
+      _usual.length == 1 &&
+      _usual.single.$2 is StaticCall &&
+      !body.blocks.first.has(.call);
+
+  /// Whether the usual path calls only known functions, so the caller
+  /// can take over each one's handler.
+  late final direct = _usual.every((d) => d.$2 is StaticCall);
+
   /// The calls of a body that is like a guarded one but for them.
   late final List<(ValueId, Declaration)> onward = [
-    if (straight && _usual.every((d) => d.$2 is StaticCall))
+    if (straight && direct)
       for (final (id, op) in _usual) (id, (op as StaticCall).target),
   ];
 
@@ -229,7 +245,8 @@ final class _Leaf(final MirFunction body) {
   /// to memory scales its index and names no owner, and a comparison reads a
   /// field.
   int get _parts {
-    final ops = body.operations, reads = <ValueId, int>{}, taken = <ValueId>{};
+    final ops = body.operations, reads = ValueTable<int>(body.valueLimit);
+    final taken = ValueSet(body.valueLimit);
     for (final b in body.blocks) {
       for (final (_, op) in b.definitions) {
         final (needs, takes) = switch (op) {
@@ -241,14 +258,10 @@ final class _Leaf(final MirFunction body) {
           IntBelow() || IntLess() => (op.inputs, op.inputs),
           _ => (op.inputs, const <ValueId>[]),
         };
-        for (final v in needs) {
-          reads[v] = (reads[v] ?? 0) + 1;
-        }
+        reads.count(needs);
         taken.addAll(takes);
       }
-      for (final v in b.end.inputs) {
-        reads[v] = (reads[v] ?? 0) + 1;
-      }
+      reads.count(b.end.inputs);
     }
     bool isPart(ValueId id, MirOp op) => switch (op) {
       ReadField() => switch (reads[id]) {
@@ -273,31 +286,35 @@ final class _Leaf(final MirFunction body) {
   }
 
   /// Whether every call gives a new object that nothing else names.
-  late final makes = switch ([
-    for (final b in body.blocks)
-      if (b.end case Return(:final value) when failureIn(b) == null) value,
-  ]) {
-    [final object] when body.blocks.length == 1 || _short =>
-      body.operations[object] is NewInstance &&
-          body.blocks.every(
-            (b) =>
-                (b.end is Return || !b.end.inputs.contains(object)) &&
-                b.definitions.every((d) => _onlyFields(d.$2, object)),
-          ),
-    _ => false,
-  };
+  late final makes =
+      body.has(.object) &&
+      switch ([
+        for (final b in body.blocks)
+          if (b.end case Return(:final value) when failureIn(b) == null) value,
+      ]) {
+        [final object] when body.blocks.length == 1 || _short =>
+          body.operations[object] is NewInstance &&
+              body.blocks.every(
+                (b) =>
+                    (b.end is Return || !b.end.inputs.contains(object)) &&
+                    b.definitions.every((d) => _onlyFields(d.$2, object)),
+              ),
+        _ => false,
+      };
 
   /// Whether what the body returns can be a new object once the calls in it are
   /// their bodies.
-  late final mayMake = body.blocks.any(
-    (b) => switch (b.end) {
-      Return(:final value) => switch (body.operations[value]) {
-        NewInstance() || StaticCall() || null => true,
-        _ => false,
-      },
-      _ => false,
-    },
-  );
+  late final mayMake =
+      body.has(.call) &&
+      body.blocks.any(
+        (b) => switch (b.end) {
+          Return(:final value) => switch (body.operations[value]) {
+            NewInstance() || StaticCall() || null => true,
+            _ => false,
+          },
+          _ => false,
+        },
+      );
 
   /// Whether the body can stand where an object is made: it has no loop and
   /// calls only what rarely runs.

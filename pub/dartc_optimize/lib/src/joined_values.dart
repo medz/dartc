@@ -9,7 +9,6 @@ MirFunction _computeBehind(MirFunction body) {
 }
 
 final class _JoinedValues(final MirFunction _body) {
-  late final _uses = _useCounts(_body);
   late final _ops = _body.operations;
   late var _next = _body.valueLimit;
 
@@ -46,7 +45,7 @@ final class _JoinedValues(final MirFunction _body) {
     final op = _ops[values.first];
     if (op == null || op.inputs.isEmpty) return false;
     for (final (i, v) in values.indexed) {
-      if (_uses[v] != 1 || _ops[v]?.form != op.form) return false;
+      if (_body.usesOf(v) != 1 || _ops[v]?.form != op.form) return false;
       if (!_canFollow(ways[i], v)) return false;
     }
     return op.inputs.indexed.every((input) {

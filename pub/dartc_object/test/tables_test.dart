@@ -4,6 +4,21 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a wide table comes first only if it saves space', () {
+    int bytes(List<int> many, List<int> wide) => NativeObject(
+      TextSection(Uint8List(0), const {}, const []),
+      tables: {
+        'many': {for (final i in many) i: 'a'},
+        'wide': {for (final i in wide) i: 'b'},
+      },
+    ).constants.bytes.length;
+
+    // Three adjacent words fit between the two ends of the wide table.
+    expect(bytes([0, 1, 2], [0, 4]), 5 * 4);
+    // Here the wide table fits best starting at the gap at index three.
+    expect(bytes([0, 1, 2, 4], [0, 3, 6]), 10 * 4);
+  });
+
   test('tables with the same functions share an address in the section', () {
     const tables = {
       'few': {9: 'a', 10: 'b'},

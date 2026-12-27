@@ -80,18 +80,6 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
     return null;
   }
   final returning = _Returns(body);
-  final uses = <ValueId, int>{};
-  void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
-  for (final block in body.blocks) {
-    for (final (_, op) in block.definitions) {
-      op.inputs.forEach(use);
-    }
-    if (block.end case Return(:final value)) use(value);
-    if (block.end case Branch(:final condition)) use(condition);
-    for (final edge in block.end.edges) {
-      edge.arguments.forEach(use);
-    }
-  }
   final recursive = <BlockId, (ValueId, List<ValueId>)>{};
   var calls = 0;
   for (final block in body.blocks) {
@@ -108,7 +96,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
           StaticCall(:final target, :final arguments),
           IntAdd(:final left, :final right),
         )
-        when target == self && returned == sum && uses[call] == 1) {
+        when target == self && returned == sum && body.usesOf(call) == 1) {
       if (left != right && (left == call || right == call)) {
         recursive[block.id] = (left == call ? right : left, arguments);
       }

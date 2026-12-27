@@ -14,9 +14,10 @@ extension ChosenCalls on LeafInliner {
       _replace(divided);
       return inline(divided, maxValues: maxValues);
     }
+    if (!function.has(.call)) return function;
     final chosen = <ValueId, StaticCall>{};
     for (final block in function.blocks) {
-      if (!block.names) continue;
+      if (!block.has(.call)) continue;
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall) continue;
         final call = _chosen(op, function.operations);

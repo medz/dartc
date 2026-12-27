@@ -220,6 +220,28 @@ extension on LibraryMir {
     }
   }
 
+  /// Sharing an inherited forwarder across subclasses would make its one
+  /// call dispatch on the class that the caller already knows.
+  bool _forwards(ExecutableElement method) {
+    if (method is! MethodElement || method.isStatic || method.body.isNone) {
+      return false;
+    }
+    final source = method.source;
+    if (source.kind(method.body) != .expressionBody) return false;
+    final call = source.left(method.body);
+    if (source.kind(call) != .call || source.values(call).isNotEmpty) {
+      return false;
+    }
+    final callee = source.left(call);
+    if (source.kind(callee) != .name &&
+        !(source.kind(callee) == .property &&
+            source.kind(source.left(callee)) == .thisExpression)) {
+      return false;
+    }
+    final target = source.meant(callee);
+    return target is MethodElement && !target.isStatic;
+  }
+
   Declaration _instance(
     _Routine routine,
     List<_Kind> kinds,
@@ -228,7 +250,14 @@ extension on LibraryMir {
     final id = routine.declaration;
     final facts = [
       for (final (i, kind) in kinds.indexed)
-        if (_isShared(kind) && _isShared(limits[i]))
+        if (i == 0 &&
+            kind is _Instances &&
+            kind.types.isEmpty &&
+            kind.classes.length == 1 &&
+            kind.classes.single.element != routine.element.enclosingElement &&
+            _forwards(routine.element))
+          kind.key
+        else if (_isShared(kind) && _isShared(limits[i]))
           'object'
         else if (limits[i] == null ||
             kind is _Box ||

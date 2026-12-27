@@ -136,32 +136,15 @@ Map<ValueId, _StringPart> _stringParts(MirFunction body) => {
 /// The decimal texts that one [JoinStrings] copies and nothing else sees, with
 /// the tag of a narrow String. They stay in the frame, which holds only the
 /// last one of a loop.
-Map<ValueId, int> _joinedDigits(MirFunction body) {
-  final joins = <ValueId, int>{}, uses = <ValueId, int>{};
-  void count(Iterable<ValueId> values) {
-    for (final v in values) {
-      uses[v] = (uses[v] ?? 0) + 1;
-    }
-  }
-
-  for (final b in body.blocks) {
-    for (final (_, op) in b.definitions) {
-      count(op.inputs);
-      if (op is JoinStrings) {
-        for (final v in op.values) {
-          joins[v] = op.tags.narrow;
-        }
-      }
-    }
-    count(b.end.inputs);
-  }
-  return {
-    for (final b in body.blocks)
-      for (final (id, op) in b.definitions)
-        if (op is StaticCall && op.target == integerString)
-          if (uses[id] == 1) id: ?joins[id],
-  };
-}
+Map<ValueId, int> _joinedDigits(MirFunction body) => {
+  for (final b in body.blocks)
+    for (final (_, op) in b.definitions)
+      if (op is JoinStrings)
+        for (final v in op.values)
+          if (body.usesOf(v) == 1)
+            if (body.operations[v] case StaticCall(target: integerString))
+              v: op.tags.narrow,
+};
 
 extension on _Lowering {
   /// A narrow String in this frame. Its count is the length word of the view.
