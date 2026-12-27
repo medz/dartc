@@ -295,7 +295,8 @@ class can come.
 Nothing runs at a call because it has a handler. A throw looks for the return
 addresses of the frames in a [table](pub/dartc_runtime/lib/src/unwinding.dart), from
 the innermost outwards. An exception never crosses a frame of C. A stack trace is
-recorded only in a program that reads one. An exhausted stack ends the isolate, and
+recorded only in a program that reads one, or that `dartc run` or `dartc test`
+builds, which reports an uncaught error with its trace. An exhausted stack ends the isolate, and
 [no handler runs](https://github.com/medz/dartc/issues/424).
 
 ## Arithmetic with an instruction of its own

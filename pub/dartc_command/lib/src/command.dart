@@ -207,6 +207,7 @@ Future<String> _writeExecutable(
     compile,
     assets: demands,
     splits: options.splits,
+    tracesErrors: options.command != .build,
     times: times,
   );
   final String path;

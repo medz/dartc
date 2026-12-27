@@ -31,7 +31,11 @@ extension _BindingPlan on ObjectPlan {
     final throws = Throws(_united(roots));
     _functions.clear();
     final candidates = _reachable(
-      throws.settle(_front.failures, readsTraces: _front.readsTraces),
+      throws.settle(
+        _front.failures,
+        readsTraces: _front.readsTraces,
+        tracesErrors: _front.tracesErrors,
+      ),
       roots,
     );
     // Many functions were united or changed, and the old ones are dead.

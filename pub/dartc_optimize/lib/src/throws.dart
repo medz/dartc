@@ -148,10 +148,12 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   /// value at once, since no code would run in between. The text for the
   /// object of a failed check is known from the function in [failures] that
   /// makes it, which gives a constant unless the program [readsTraces]. Throws
-  /// that are alike share one function, which the result has too.
+  /// that are alike share one function, which the result has too. Any report of
+  /// a program that [tracesErrors] asks for its object.
   Map<Declaration, MirFunction> settle(
     Map<Declaration, ({String text, String symbol})> failures, {
     required bool readsTraces,
+    bool tracesErrors = false,
   }) {
     final ends = _ThrowEnds(failures, readsTraces: readsTraces);
     MirFunction settled(
@@ -178,7 +180,10 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       for (final MapEntry(key: id, value: body) in _bodies.entries)
         id: _guarded.contains(id)
             ? settled(ends.share(body), (_) => _passOn)
-            : settled(body, (all) => _report(all, failures)),
+            : settled(
+                body,
+                (all) => _report(all, tracesErrors ? const {} : failures),
+              ),
       for (final MapEntry(key: id, value: body) in ends.shared.entries)
         id: settled(body, (_) => _passOn),
     };
